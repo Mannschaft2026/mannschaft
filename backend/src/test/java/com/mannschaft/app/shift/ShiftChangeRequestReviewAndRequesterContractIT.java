@@ -11,6 +11,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.jayway.jsonpath.JsonPath;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,9 +27,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -93,6 +96,8 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
         MembershipTestHelper.insertMembership(em, deputyId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, deputyId, "DEPUTY_ADMIN", teamId, null);
+        // CMP-261125-2114: 審査は ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
+        MembershipTestHelper.grantTeamDeputyPermission(em, deputyId, teamId, "MANAGE_SHIFTS");
         MembershipTestHelper.insertMembership(em, memberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, sysAdminMemberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, sysAdminMemberId, "SYSTEM_ADMIN", null, null);
@@ -131,8 +136,8 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
         }
 
         @Test
-        @DisplayName("AC-B1: SYSTEM_ADMIN も例外なく、自分の依頼の審査は403 SHIFT_045（却下も同じ）")
-        void AC_B1_SYSTEM_ADMINの自己審査も403_SHIFT_045() throws Exception {
+        @DisplayName("AC-B1（CMP-261125-2114 で改訂）: チームロールを持たない SYSTEM_ADMIN は自分の依頼でも審査できず403 COMMON_002（SYSTEM_ADMIN の短絡は無い。却下も同じ）")
+        void AC_B1_SYSTEM_ADMINの自己審査も403() throws Exception {
             Long requestId = insertRequest(sysAdminMemberId);
 
             setAuth(sysAdminMemberId);
@@ -140,7 +145,7 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(reviewBody("REJECTED", 0))))
                     .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("SHIFT_045"));
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
 
             em.flush();
             em.clear();
@@ -205,9 +210,13 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
             assertThat(changeRequestRepository.count()).isEqualTo(before);
         }
 
+        /**
+         * CMP-260905-1630 で DRAFT を受付対象から外した（意図した変更）。未公開の DRAFT は閲覧権限の無い一般メンバーに
+         * 不在と同じ 404 SHIFT_001（{@link #AC_J3a_未公開のDRAFTは不在と同じ404で行が増えない}）。
+         */
         @ParameterizedTest(name = "{0}")
-        @EnumSource(value = ShiftScheduleStatus.class, names = {"DRAFT", "COLLECTING", "ADJUSTING"})
-        @DisplayName("AC-J3a: 境界（公開前の DRAFT / COLLECTING / ADJUSTING）では従来どおり201")
+        @EnumSource(value = ShiftScheduleStatus.class, names = {"COLLECTING", "ADJUSTING"})
+        @DisplayName("AC-J3a: 境界（公開前の COLLECTING / ADJUSTING）では従来どおり201")
         void AC_J3a_公開前は201(ShiftScheduleStatus status) throws Exception {
             Long openScheduleId = insertSchedule(status);
             em.flush();
@@ -218,6 +227,26 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createBody(openScheduleId))))
                     .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("AC-J3a（CMP-260905-1630 で 201 から反転）: 未公開の DRAFT への作成は、一般メンバーには不在と同じ 404 SHIFT_001 で、行は増えない")
+        void AC_J3a_未公開のDRAFTは不在と同じ404で行が増えない() throws Exception {
+            Long draftScheduleId = insertSchedule(ShiftScheduleStatus.DRAFT);
+            em.flush();
+            em.clear();
+            long before = changeRequestRepository.count();
+
+            setAuth(memberId);
+            mockMvc.perform(post(BASE)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(createBody(draftScheduleId))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
+
+            em.flush();
+            em.clear();
+            assertThat(changeRequestRepository.count()).isEqualTo(before);
         }
     }
 
@@ -319,6 +348,70 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // version: 楽観ロック用 version の返却
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("V. 応答の version と審査の楽観ロック")
+    class VersionRoundTrip {
+
+        @Test
+        @DisplayName("AC-V1: 一覧応答の各依頼に DB と同じ version が入る（更新済みの依頼は 0 以外）")
+        void AC_V1_一覧にversionが入る() throws Exception {
+            Long fresh = insertRequest(memberId);
+            Long updated = insertRequest(memberId);
+            setVersion(updated, 3L);
+
+            setAuth(adminId);
+            mockMvc.perform(get(BASE).param("scheduleId", scheduleId.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[?(@.id == " + fresh + ")].version").value(0))
+                    .andExpect(jsonPath("$.data[?(@.id == " + updated + ")].version").value(3));
+        }
+
+        @Test
+        @DisplayName("AC-V2: 一度更新された依頼も、応答の version で審査でき、審査後の応答は更新後の version を返す")
+        void AC_V2_更新済み依頼を応答のversionで審査できる() throws Exception {
+            Long requestId = insertRequest(memberId);
+            setVersion(requestId, 3L);
+
+            setAuth(adminId);
+            MvcResult list = mockMvc.perform(get(BASE).param("scheduleId", scheduleId.toString()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            List<Integer> versions = JsonPath.read(list.getResponse().getContentAsString(),
+                    "$.data[?(@.id == " + requestId + ")].version");
+            int version = versions.get(0);
+
+            mockMvc.perform(patch(BASE + "/{id}/review", requestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(reviewBody("ACCEPTED", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.reviewInfo.status").value("ACCEPTED"))
+                    .andExpect(jsonPath("$.data.version").value(4));
+        }
+
+        @Test
+        @DisplayName("AC-V3: 古い version（画面取得後に他者が更新）での審査は409 SHIFT_018で、status は変わらない")
+        void AC_V3_古いversionの審査は409() throws Exception {
+            Long requestId = insertRequest(memberId);
+            setVersion(requestId, 3L);
+
+            setAuth(adminId);
+            mockMvc.perform(patch(BASE + "/{id}/review", requestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(reviewBody("ACCEPTED", 2))))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_018"));
+
+            em.flush();
+            em.clear();
+            assertThat(changeRequestRepository.findById(requestId).orElseThrow().getStatus())
+                    .isEqualTo(ChangeRequestStatus.OPEN);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -335,6 +428,13 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                 .build()).getId();
     }
 
+    private void setVersion(Long requestId, long version) {
+        em.flush();
+        em.createNativeQuery("UPDATE shift_change_requests SET version = :v WHERE id = :id")
+                .setParameter("v", version).setParameter("id", requestId).executeUpdate();
+        em.clear();
+    }
+
     private Long insertSchedule(ShiftScheduleStatus status) {
         return scheduleRepository.save(ShiftScheduleEntity.builder()
                 .teamId(teamId)
@@ -343,6 +443,10 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                 .startDate(LocalDate.of(2026, 11, 1))
                 .endDate(LocalDate.of(2026, 11, 7))
                 .status(status)
+                // ARCHIVED は公開を経たもの（publishedAt あり）にする。公開を経ない ARCHIVED は未公開で、閲覧権限の無い
+                // 一般メンバーには不在と同じ 404 になる（CMP-260905-1630。ShiftUnpublishedReadConcealmentContractIT が固定）。
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED || status == ShiftScheduleStatus.ARCHIVED
+                        ? LocalDateTime.of(2026, 10, 20, 10, 0) : null)
                 .createdBy(adminId)
                 .build()).getId();
     }

@@ -23,6 +23,8 @@ import { computed, ref } from 'vue'
 
 /** BE の Service 層が要求する権限名（`accessControlService.checkPermission` の引数と同一）。 */
 export const BUDGET_ADMIN_PERMISSION = 'BUDGET_ADMIN'
+/** 予算の閲覧権限。BE の ShiftBudgetSummaryService#hasOrgPermission（在籍＋BUDGET_VIEW）と同じ（CMP-261121-2127）。 */
+export const BUDGET_VIEW_PERMISSION = 'BUDGET_VIEW'
 
 interface ScopeLike {
   type: string
@@ -61,6 +63,20 @@ export function hasBudgetAdminPermission(
 ): boolean {
   if (!organizationSlug) return false
   return permissions.includes(BUDGET_ADMIN_PERMISSION)
+}
+
+/**
+ * 予算の閲覧画面（`/admin/shift-budget/*`）に入ってよいか。
+ *
+ * <p>BE は「その組織に在籍し、かつ BUDGET_VIEW を持つ」ことを要求する。slug が解決できない
+ * （他テナント／未取得）ときは、権限リストの内容に関わらず false。</p>
+ */
+export function hasBudgetViewPermission(
+  organizationSlug: string | null,
+  permissions: readonly string[],
+): boolean {
+  if (!organizationSlug) return false
+  return permissions.includes(BUDGET_VIEW_PERMISSION)
 }
 
 /** 取得済みの権限と、それが<b>どの組織のものか</b>。両者を切り離して持たないこと。 */
@@ -123,6 +139,16 @@ export function canManageBudgetWith(
   return hasBudgetAdminPermission(currentSlug, granted.permissions)
 }
 
+/** 保持している権限が表示中の組織のものであり、かつ BUDGET_VIEW を含むか。 */
+export function canViewBudgetWith(
+  currentSlug: string | null,
+  granted: GrantedBudgetPermissions | null,
+): boolean {
+  if (!currentSlug || granted === null) return false
+  if (granted.slug !== currentSlug) return false
+  return hasBudgetViewPermission(currentSlug, granted.permissions)
+}
+
 /**
  * 予算管理画面で使う権限判定 composable。
  *
@@ -150,6 +176,7 @@ export function useShiftBudgetAdminAccess() {
   })
 
   const canManageBudget = computed(() => canManageBudgetWith(organizationSlug.value, granted.value))
+  const canViewBudget = computed(() => canViewBudgetWith(organizationSlug.value, granted.value))
 
   /**
    * slug の解決に必要な所属組織一覧を取得したうえで、現在の組織の権限を読み込む。
@@ -161,5 +188,5 @@ export function useShiftBudgetAdminAccess() {
     await load(organizationSlug.value)
   }
 
-  return { organizationSlug, canManageBudget, ensureLoaded }
+  return { organizationSlug, canManageBudget, canViewBudget, ensureLoaded }
 }

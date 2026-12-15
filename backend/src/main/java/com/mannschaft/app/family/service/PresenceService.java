@@ -1,6 +1,6 @@
 package com.mannschaft.app.family.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CursorPagedResponse;
@@ -35,12 +35,12 @@ public class PresenceService {
     private static final int UNKNOWN_THRESHOLD_HOURS = 24;
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private final PresenceEventRepository presenceEventRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @Transactional
     public ApiResponse<PresenceEventResponse> sendHome(Long teamId, Long userId, PresenceHomeRequest request) {
         // 認可根治 Wave2-2C: 非メンバーによる他チームへのプレゼンス送信を 403 で拒否する
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE_TEAM);
         closeOpenGoingOut(teamId, userId);
         PresenceEventEntity event = PresenceEventEntity.builder()
                 .teamId(teamId).userId(userId).eventType(EventType.HOME)
@@ -51,7 +51,7 @@ public class PresenceService {
     @Transactional
     public ApiResponse<PresenceEventResponse> sendGoingOut(Long teamId, Long userId, PresenceGoingOutRequest request) {
         // 認可根治 Wave2-2C: 非メンバーによる他チームへのプレゼンス送信を 403 で拒否する
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE_TEAM);
         if (request.getExpectedReturnAt() != null && request.getExpectedReturnAt().isBefore(LocalDateTime.now())) {
             throw new BusinessException(FamilyErrorCode.FAMILY_001);
         }
@@ -101,7 +101,7 @@ public class PresenceService {
 
     public ApiResponse<List<PresenceStatusResponse>> getStatus(Long teamId, Long actorUserId) {
         // 認可根治 Wave2-2C: 在宅状況は行動パターン PII。非メンバーの閲覧を 403 で拒否する
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<PresenceEventEntity> latestEvents = presenceEventRepository.findLatestByTeamId(teamId);
         LocalDateTime threshold = LocalDateTime.now().minusHours(UNKNOWN_THRESHOLD_HOURS);
         List<PresenceStatusResponse> responses = latestEvents.stream().map(event -> {
@@ -119,7 +119,7 @@ public class PresenceService {
     public CursorPagedResponse<PresenceEventResponse> getHistory(Long teamId, Long actorUserId,
                                                                  Long userId, Long cursor, int limit) {
         // 認可根治 Wave2-2C: 非メンバーの履歴閲覧を 403 で拒否する
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<PresenceEventEntity> events = presenceEventRepository.findHistory(teamId, userId, cursor, PageRequest.of(0, limit + 1));
         boolean hasNext = events.size() > limit;
         List<PresenceEventEntity> page = hasNext ? events.subList(0, limit) : events;
@@ -130,7 +130,7 @@ public class PresenceService {
 
     public ApiResponse<PresenceStatsResponse> getStats(Long teamId, Long actorUserId, String period) {
         // 認可根治 Wave2-2C: 統計は ADMIN 用 EP（既存仕様）のため checkAdminOrAbove
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         int days = switch (period) { case "7d" -> 7; case "90d" -> 90; default -> 30; };
         LocalDateTime after = LocalDateTime.now().minusDays(days);
         List<PresenceEventEntity> events = presenceEventRepository.findByTeamIdAndCreatedAtAfterOrderByCreatedAtDesc(teamId, after);

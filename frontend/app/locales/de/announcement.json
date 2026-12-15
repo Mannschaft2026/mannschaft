@@ -19,6 +19,10 @@
     "display_in_announcement_hint": "Wird oben auf dem Dashboard an prominenter Stelle angezeigt.",
     "pin": "Anheften",
     "unpin": "Lösen",
+    "pin_titled": "\"{title}\" anheften",
+    "unpin_titled": "\"{title}\" lösen",
+    "remove_titled": "\"{title}\" aus Ankündigungen entfernen",
+    "pinned_status": "Angeheftet",
     "priority": {
       "URGENT": "Dringend",
       "IMPORTANT": "Wichtig",
@@ -175,6 +179,10 @@
     "target_range_pick_group": "Gruppe auswählen",
     "preview_loading": "Empfänger werden geprüft…",
     "preview_failed": "Die Empfänger konnten nicht geprüft werden",
-    "broadcast_done_title": "Mitteilung gesendet"
+    "broadcast_done_title": "Mitteilung gesendet",
+    "feed": {
+      "unavailable": "Diese Ankündigungen können nicht angezeigt werden. Sie existieren möglicherweise nicht oder du hast keine Berechtigung, sie anzusehen.",
+      "load_failed": "Ankündigungen konnten nicht geladen werden"
+    }
   }
 }

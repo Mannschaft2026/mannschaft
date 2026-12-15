@@ -3,7 +3,6 @@ package com.mannschaft.app.circulation.controller;
 import com.mannschaft.app.circulation.dto.AddRecipientsRequest;
 import com.mannschaft.app.circulation.dto.AdminSkipRecipientRequest;
 import com.mannschaft.app.circulation.dto.RecipientResponse;
-import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.circulation.service.CirculationStampService;
 import com.mannschaft.app.common.ApiResponse;
@@ -36,6 +35,7 @@ public class CirculationRecipientController {
 
     private final CirculationService circulationService;
     private final CirculationStampService stampService;
+    private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
     /**
      * 受信者一覧を取得する。
@@ -45,6 +45,10 @@ public class CirculationRecipientController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<RecipientResponse>>> listRecipients(
             @PathVariable Long documentId) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
         List<RecipientResponse> recipients = circulationService.listRecipients(documentId);
         return ResponseEntity.ok(ApiResponse.of(recipients));
     }
@@ -62,9 +66,9 @@ public class CirculationRecipientController {
         // （添付ファイル F13 Phase 5-a と同じ手本）。0L 直書きでは findDocumentOrThrow が
         // 実 teamId≠0 でヒットせず必ず DOCUMENT_NOT_FOUND になっていた。
         // per-scope の ADMIN/DEPUTY 認可は Service 側で実施する。
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
         List<RecipientResponse> recipients = circulationService.addRecipients(
-                doc.getScopeType(), doc.getScopeId(), documentId, request);
+                doc.scopeType(), doc.scopeId(), documentId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(recipients));
     }
 
@@ -79,8 +83,8 @@ public class CirculationRecipientController {
             @PathVariable Long recipientId) {
         // 受信者削除 scopeId=0L バグ修正: ドキュメントから動的に scopeType/scopeId を解決する。
         // per-scope の ADMIN/DEPUTY 認可は Service 側で実施する。
-        CirculationDocumentEntity doc = circulationService.findDocumentById(documentId);
-        circulationService.removeRecipient(doc.getScopeType(), doc.getScopeId(), documentId, recipientId);
+        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
+        circulationService.removeRecipient(doc.scopeType(), doc.scopeId(), documentId, recipientId);
         return ResponseEntity.noContent().build();
     }
 

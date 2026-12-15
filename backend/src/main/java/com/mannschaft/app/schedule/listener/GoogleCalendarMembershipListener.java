@@ -31,6 +31,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class GoogleCalendarMembershipListener {
 
     private final GoogleCalendarService googleCalendarService;
+    /** 退出後の再加入の確認（CMP-261124-0159）。 */
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * メンバー退会時に該当ユーザー×スコープのカレンダー同期を無効化＋Google イベント削除する。
@@ -43,13 +45,29 @@ public class GoogleCalendarMembershipListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleMembershipEnded(MembershipEndedEvent event) {
         try {
-            googleCalendarService.handleMembershipEnded(
-                    event.userId(), event.scopeType().name(), event.scopeId());
+            // 同期設定の行を取ってから今の在籍を確かめる（再加入後の有効化と直列化。CMP-261124-0159）
+            googleCalendarService.handleMembershipEndedUnlessRejoined(
+                    event.userId(), event.scopeType().name(), event.scopeId(), () -> rejoinedSinceEnded(event));
         } catch (Exception ex) {
             // AFTER_COMMIT のベストエフォート掃除。失敗は記録するが他リスナーを巻き込まない
             // （症状は握り潰さずログに残す）。
             log.warn("退会連動 カレンダー同期無効化失敗: userId={}, scopeType={}, scopeId={}, error={}",
                     event.userId(), event.scopeType(), event.scopeId(), ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * 退出の後、この後始末より前に同じスコープへ再加入しているか（CMP-261124-0159）。後始末と同じトランザクションの中で
+     * 今の在籍を確かめ、再加入していれば再加入後の状態を消さないよう何もしない（非公開化の一括退出は後始末がコミット後に
+     * 遅れて届くため、その間の再加入を取り違えない。通常の退会でも同じ）。判定は共通の門（読み取り専用の認可境界）に委ねる。
+     */
+    private boolean rejoinedSinceEnded(MembershipEndedEvent event) {
+        boolean rejoined = scopeContentAccessGate.canAccessScopeContent(
+                event.userId(), event.scopeId(), event.scopeType().name());
+        if (rejoined) {
+            log.info("GoogleCalendarMembershipListener: 退出後に再加入済みのため後始末を見送る: userId={}, scopeType={}, scopeId={}",
+                    event.userId(), event.scopeType(), event.scopeId());
+        }
+        return rejoined;
     }
 }

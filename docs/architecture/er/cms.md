@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 13
+- テーブル数: 14
 - ビュー数: 0
 
 ## ER 図
@@ -52,6 +52,7 @@ erDiagram
         bigint organization_id "ID参照"
         bigint user_id "ID参照"
         bigint timeline_post_id "ID参照"
+        varchar preview_token_hash UK
         bigint series_id FK
         bigint visibility_template_id "ID参照"
         bigint first_published_author_user_id "ID参照"
@@ -67,6 +68,11 @@ erDiagram
     blog_ranch_witnesses {
         binary id PK
         bigint recipient_user_id "ID参照"
+    }
+    blog_scope_settings {
+        binary id PK
+        bigint team_id UK "ID参照"
+        bigint organization_id UK "ID参照"
     }
     blog_tags {
         bigint id PK
@@ -105,6 +111,8 @@ erDiagram
     users ||..o{ blog_ranch_admin_commands : "ID参照(FKなし) actor_user_id"
     users ||..o{ blog_ranch_outboxes : "ID参照(FKなし) recipient_user_id"
     users ||..o{ blog_ranch_witnesses : "ID参照(FKなし) recipient_user_id"
+    organizations |o..o| blog_scope_settings : "ID参照(FKなし) organization_id"
+    teams |o..o| blog_scope_settings : "ID参照(FKなし) team_id"
     organizations |o..o{ blog_tags : "ID参照(FKなし) organization_id"
     teams |o..o{ blog_tags : "ID参照(FKなし) team_id"
     users ||..o| user_blog_settings : "ID参照(FKなし) user_id"
@@ -194,7 +202,7 @@ erDiagram
 | `blog_post_id` | `bigint unsigned` | NO | （なし） |  |
 | `revision_number` | `int unsigned` | NO | （なし） |  |
 | `title` | `varchar(200)` | NO | （なし） |  |
-| `body` | `text` | NO | （なし） |  |
+| `body` | `mediumtext` | NO | （なし） |  |
 | `editor_id` | `bigint unsigned` | YES | NULL |  |
 | `change_summary` | `varchar(200)` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
@@ -243,7 +251,7 @@ erDiagram
 | `author_real_name_snapshot` | `varchar(100)` | YES | NULL |  |
 | `title` | `varchar(200)` | NO | （なし） |  |
 | `slug` | `varchar(200)` | NO | （なし） |  |
-| `body` | `text` | NO | （なし） |  |
+| `body` | `mediumtext` | NO | （なし） |  |
 | `excerpt` | `varchar(500)` | YES | NULL |  |
 | `cover_image_url` | `varchar(500)` | YES | NULL |  |
 | `post_type` | `varchar(15)` | NO | `BLOG` |  |
@@ -263,7 +271,7 @@ erDiagram
 | `view_count` | `int unsigned` | NO | `0` |  |
 | `reading_time_minutes` | `smallint unsigned` | NO | `0` |  |
 | `version` | `int unsigned` | NO | `1` |  |
-| `preview_token` | `varchar(64)` | YES | NULL |  |
+| `preview_token_hash` | `varchar(64)` | YES | NULL | プレビュートークンのSHA-256ハッシュ(hex)。平文は保存しない |
 | `preview_token_expires_at` | `datetime` | YES | NULL |  |
 | `series_id` | `bigint unsigned` | YES | NULL |  |
 | `series_order` | `smallint unsigned` | YES | NULL |  |
@@ -277,6 +285,7 @@ erDiagram
 | `first_published_at` | `datetime(6)` | YES | NULL |  |
 | `first_published_author_user_id` | `bigint unsigned` | YES | NULL |  |
 | `is_publication_history_known` | `tinyint(1)` | NO | `0` |  |
+| `active_unique_key` | `tinyint` | YES | NULL |  |
 
 ### `blog_ranch_admin_commands`
 
@@ -334,6 +343,18 @@ erDiagram
 | `content_digest` | `binary(32)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
+
+### `blog_scope_settings`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `team_id` | `bigint unsigned` | YES | NULL |  |
+| `organization_id` | `bigint unsigned` | YES | NULL |  |
+| `publication_auto_approve` | `tinyint(1)` | NO | `0` |  |
+| `version` | `int unsigned` | NO | `1` |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `blog_tags`
 

@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-1445",
+  "scope": "app",
+  "implementation": {
+    "pr": 3219,
+    "sha": "95caa612558e321f1d094c6c16a6cdee79b944da"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "UI/API の手動 ARCHIVED 遷移が、公開世代を伴う ShiftArchivedEvent を発行し、アーカイブ時点の公開世代を上限に対象の PLANNED 消化を取り消して割当の消化額を減算する。",
+      "tests": [
+        {
+          "name": "ShiftManualArchiveConsumptionCancelIT.手動アーカイブで消化が取り消される()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftManualArchiveConsumptionCancelIT.java"
+        },
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.手動アーカイブは現在公開世代を取り消す()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "PLANNED 消化が残る間の割当削除は409であり、アーカイブ取消後は204で削除できる。正式UIで公開→409→アーカイブ→CANCELLED・0円→204を確認する。",
+      "tests": [
+        {
+          "name": "ShiftManualArchiveConsumptionCancelIT.手動アーカイブ後は割当を削除できる()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftManualArchiveConsumptionCancelIT.java"
+        },
+        {
+          "name": "正式ランナーのシフト割当・公開・アーカイブ・割当削除と固定SELECT照合",
+          "evidence": "docs/evidence/CMP-261021-0718.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同一シフトの並行取消は、PLANNED 条件付きclaimに成功した消化だけを同一 REQUIRES_NEW トランザクションで減算し、二重減算しない。",
+      "tests": [
+        {
+          "name": "ShiftBudgetConsumptionCancelRaceIT.整合バッチと取消リスナーが競合しても二重減算しない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "ShiftBudgetConsumptionCancelRaceIT.減算途中失敗時は消化更新も全件巻き戻る()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "遅延・再配送された旧世代の取消は、新世代の PLANNED 消化と実額を変更しない。現行の公開済みから希望収集中・調整中への戻し禁止も維持する。",
+      "tests": [
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.担当変更して再公開した後の旧取消は新消化を取り消さない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "ShiftBudgetPublicationGenerationIT.世代0の旧取消は二回の再公開後も最新消化を取り消さない()",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "ShiftScheduleServiceTest.不許可遷移は外部副作用を呼ばない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleServiceTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 34495891064
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-1445.md",
+      "summary": "親実装HEADと再検分対象main 72d75332e22aacb9d854d468facb35a528127a21を照合し、手動archiveイベント、世代付き取消、PLANNED条件付きclaim、成功claimだけの同一TX減算を確認。2026-10-21の指摘2件が子CMP-261021-0717・0718で是正済みであることを確認した。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0718.json",
+      "summary": "子0718の正式UI証跡で、3ロールを確認し、公開→割当削除409→アーカイブ→CANCELLED・0円→割当削除204を確認。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0718.json",
+      "summary": "子0718で同一HEADに対して実施した住民3名の独立探索を引き継ぐ。子証跡で未観測とした項目は未観測のままであり、本親行の新規探索とは記録しない。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "整合バッチとアーカイブ取消リスナーが同一消化を並行取消して二重減算しうる欠陥を、PLANNED条件付きclaimと成功claim限定減算で是正した。",
+      "test": "ShiftBudgetConsumptionCancelRaceIT.整合バッチと取消リスナーが競合しても二重減算しない()",
+      "redEvidence": "docs/evidence/CMP-260909-1445.md",
+      "greenEvidence": "docs/evidence/CMP-261021-0717.json"
+    },
+    {
+      "description": "旧公開世代の遅延取消が再公開後の新世代消化を取り消しうる欠陥を、イベントと取消候補の世代上限照合で是正した。",
+      "test": "ShiftBudgetPublicationGenerationIT.世代0の旧取消は二回の再公開後も最新消化を取り消さない()",
+      "redEvidence": "docs/evidence/CMP-260909-1445.md",
+      "greenEvidence": "docs/evidence/CMP-261021-0718.json"
+    }
+  ],
+  "limitations": [
+    "子CMP-261021-0718の住民A/B/Cが未観測として記録した項目は、そのまま未観測である。本親行の再検分は既存の正式実機・探索証跡と現行ソースの照合であり、新規実行ではない。",
+    "CI run 34495891064の実装head一致およびsuccessは完了申告時点で確認済み。"
+  ]
+}

@@ -2,6 +2,8 @@ package com.mannschaft.app.tournament.entry;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +22,17 @@ public interface TournamentEntryTemplateMemberRepository extends JpaRepository<T
     @Modifying
     void deleteByTemplateId(UUID templateId);
 
-    /** テンプレートのメンバー件数を取得する */
-    long countByTemplateId(UUID templateId);
+    interface TemplateMemberCount {
+        UUID getTemplateId();
+        long getMemberCount();
+    }
+
+    /** メンバーが存在するテンプレートの件数を一括取得する */
+    @Query("""
+            SELECT m.templateId AS templateId, COUNT(m) AS memberCount
+            FROM TournamentEntryTemplateMemberEntity m
+            WHERE m.templateId IN :templateIds
+            GROUP BY m.templateId
+            """)
+    List<TemplateMemberCount> findMemberCountsByTemplateIds(@Param("templateIds") List<UUID> templateIds);
 }

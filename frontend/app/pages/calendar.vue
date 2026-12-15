@@ -15,6 +15,7 @@ const router = useRouter()
 const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
+const errorReport = useErrorReport()
 
 type CalendarTab = 'calendar' | 'gantt'
 const route = useRoute()
@@ -137,14 +138,16 @@ const ganttTodos = ref<GanttTodo[]>([])
 const ganttFromDate = ref('')
 const ganttToDate = ref('')
 const ganttLoading = ref(false)
+/** 取得失敗は「TODO なし」ではない。空のガントに化けさせずエラー状態を出す。 */
+const ganttLoadFailed = ref(false)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
 const {
-  currentYear, currentMonth, loading, calendarLoading, refresh,
+  currentYear, currentMonth, loading, calendarLoading, loadError, refresh,
   onPrevMonth: calPrevMonth, onNextMonth: calNextMonth, goToToday, navigateTo,
   extendedEvents, todosFailed, layersFailed, layers, availableScopes, allScopeOptions, selectedScopes,
-  filteredEvents, toggleScope, initialize, view,
+  filteredEvents, toggleScope, setSelectedScopes, initialize, view,
   setLayerColor, resetLayerColor,
 } = useMyCalendarData()
 
@@ -449,7 +452,8 @@ function onShowHiddenLayer() {
   const scopeKey = hiddenLayerNoticeScopeKey.value
   if (!scopeKey) return
   if (!selectedScopes.value.includes(scopeKey)) {
-    selectedScopes.value = [...selectedScopes.value, scopeKey]
+    // チップ操作と同じ入口を通し、表示にしたことをサーバーの hidden へも保存する（CMP-260901-1247）。
+    setSelectedScopes([...selectedScopes.value, scopeKey])
   }
   hiddenLayerNoticeScopeKey.value = null
 }
@@ -524,6 +528,7 @@ async function loadGantt() {
   const { from, to } = getMonthRange(year, month)
   ganttFromDate.value = from
   ganttToDate.value = to
+  ganttLoadFailed.value = false
 
   if (ganttCache.has(ganttCacheKey(year, month))) {
     // キャッシュヒット: ローディングなしで即表示
@@ -532,8 +537,10 @@ async function loadGantt() {
     ganttLoading.value = true
     try {
       ganttTodos.value = await fetchGanttMonth(year, month)
-    } catch {
+    } catch (error) {
       ganttTodos.value = []
+      ganttLoadFailed.value = true
+      errorReport.captureQuiet(error, { context: 'calendar.loadGantt' })
     } finally {
       ganttLoading.value = false
     }
@@ -544,7 +551,8 @@ async function loadGantt() {
 }
 
 // レイヤーチップでの表示絞り込みは filteredEvents（手元データのみ）で完結し、再取得を伴わない
-// （AC-12c: 全画面スピナーを一度も出さない・ネットワークリクエストも発生しない）。
+// （AC-12c: 全画面スピナーを一度も出さない・予定の再取得も発生しない）。表示/非表示の保存
+// （PATCH /me/calendar-layers の hidden・CMP-260901-1247）は裏で送り、画面の切替は待たせない。
 // 疑似的な calendarLoading 演出（旧 withScopeLoading）は撤去した。calendarLoading 自体は
 // 月移動（本物の通信）のためだけに使う。
 function onToggleScope(value: string) {
@@ -552,7 +560,22 @@ function onToggleScope(value: string) {
 }
 
 function onMultiSelectChange(vals: string[]) {
-  selectedScopes.value = vals
+  setSelectedScopes(vals)
+}
+
+/**
+ * 非表示（選択されていない）レイヤーの件数（CMP-260901-1247）。
+ * 非表示はサーバー保存で端末間共有されるため、PC で隠したレイヤーはスマホでも隠れたまま
+ * 一覧から除かれる。モバイルの一覧は空でも「予定が無い」のか「隠している」のかを区別できるよう、
+ * この件数で注記を出す。
+ */
+const hiddenLayerCount = computed(() =>
+  allScopeOptions.value.filter(o => !selectedScopes.value.includes(o.value)).length,
+)
+
+/** 「すべて表示」: チップ操作と同じ入口を通し、表示に戻したことをサーバーの hidden へも保存する。 */
+function onShowAllLayers() {
+  setSelectedScopes(allScopeOptions.value.map(o => o.value))
 }
 
 /**
@@ -803,12 +826,62 @@ onMounted(async () => {
     </div>
 
     <!-- カレンダービュー -->
-    <div v-show="activeTab === 'calendar'">
+    <!-- 予定の取得失敗は「予定なし」ではない。空のカレンダーに見せず、再試行を出す -->
+    <div
+      v-if="activeTab === 'calendar' && loadError && !loading && calendarLoading"
+      class="space-y-3"
+      data-testid="calendar-retrying"
+    >
+      <Skeleton v-for="i in 5" :key="i" height="2rem" />
+    </div>
+    <DashboardErrorState
+      v-else-if="activeTab === 'calendar' && loadError && !loading"
+      testid="calendar-load-error-state"
+      @retry="refresh"
+    />
+
+    <div v-show="activeTab === 'calendar' && !loadError" data-testid="calendar-body">
       <!-- ===== モバイル（<768px）: リストビュー（F03.19 §6.8・Wave 3-c） =====
            狭幅では月グリッドが読めないため、共通コンポーネント ScheduleMobileListView を使う。
            週／アジェンダビュー本体（CalendarWeekGrid・CalendarAgendaList）は別戦役（W3-a/W3-b）の
            担当でまだ存在しないため、モバイルの表示はここでは常にこのリストで代替する。 -->
       <div class="md:hidden">
+        <!-- レイヤーの表示切替（F03.19 §6.4・§6.8／CMP-260901-1247）。非表示はサーバー保存で端末間共有
+             されるため、モバイルにも確認・切替の手段と「隠しているレイヤーがある」注記が要る。
+             タップ対象は 44px 以上（touch）。 -->
+        <div
+          v-if="allScopeOptions.length > 0"
+          class="mb-3 space-y-2"
+          data-testid="calendar-mobile-layers"
+        >
+          <div
+            v-if="hiddenLayerCount > 0"
+            class="flex items-center justify-between gap-2 rounded-lg border border-surface-300 bg-surface-50 px-3 py-1 text-sm text-surface-600 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-300"
+            role="status"
+            data-testid="mobile-hidden-layers-hint"
+          >
+            <span>
+              <i class="pi pi-eye-slash mr-1.5" aria-hidden="true" />{{ t('schedule.calendar.layer.hiddenCount', { count: hiddenLayerCount }) }}
+            </span>
+            <button
+              type="button"
+              class="min-h-11 shrink-0 rounded-md px-3 text-sm font-medium text-primary"
+              data-testid="mobile-show-all-layers"
+              @click="onShowAllLayers"
+            >
+              {{ t('schedule.calendar.layer.showAll') }}
+            </button>
+          </div>
+          <CalendarLayerChips
+            :options="allScopeOptions"
+            :selected="selectedScopes"
+            touch
+            @toggle="onToggleScope"
+            @update:selected="onMultiSelectChange"
+            @color="onChangeLayerColor"
+            @reset-color="onResetLayerColor"
+          />
+        </div>
         <ScheduleMobileListView
           :year="currentYear"
           :month="currentMonth"
@@ -947,7 +1020,7 @@ onMounted(async () => {
           </div>
 
           <!-- レイヤー凡例・フィルタ（F03.19 §6.4） -->
-          <div class="mt-4 text-xs text-surface-500">
+          <div class="mt-4 text-xs text-surface-500" data-testid="calendar-desktop-layers">
             <CalendarLayerChips
               v-if="allScopeOptions.length > 0"
               :options="allScopeOptions"
@@ -1043,6 +1116,11 @@ onMounted(async () => {
         <div v-if="ganttLoading" class="space-y-3">
           <Skeleton v-for="i in 5" :key="i" height="2rem" />
         </div>
+        <DashboardErrorState
+          v-else-if="ganttLoadFailed"
+          testid="calendar-gantt-error-state"
+          @retry="loadGantt"
+        />
         <Transition v-else name="fade">
           <TodoGanttView
             :key="ganttKey"

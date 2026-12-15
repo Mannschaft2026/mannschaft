@@ -11,19 +11,21 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.GeneratedColumn;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
  * F08.7 シフト予算消化記録エンティティ。
  *
- * <p>1 レコード = 1 (slot, user) ペア。シフト公開時に {@link ShiftBudgetConsumptionStatus#PLANNED}
+ * <p>1 レコード = ある公開世代の 1 (slot, user) ペア。シフト公開時に {@link ShiftBudgetConsumptionStatus#PLANNED}
  * で INSERT され、月次締めで {@link ShiftBudgetConsumptionStatus#CONFIRMED} へ昇格、
  * シフトキャンセル等で {@link ShiftBudgetConsumptionStatus#CANCELLED} へ遷移する。</p>
  *
@@ -42,14 +44,16 @@ import java.util.UUID;
         uniqueConstraints = {
                 @UniqueConstraint(
                         name = "uq_sbc_slot_user_status",
-                        columnNames = {"slot_id", "user_id", "status", "deleted_at_uq"}
+                        columnNames = {"slot_id", "user_id", "active_status", "deleted_at_uq"}
                 )
         },
         indexes = {
                 @Index(name = "idx_sbc_allocation_status", columnList = "allocation_id, status"),
                 @Index(name = "idx_sbc_slot", columnList = "slot_id"),
                 @Index(name = "idx_sbc_user_recorded", columnList = "user_id, recorded_at"),
-                @Index(name = "idx_sbc_shift", columnList = "shift_id, status")
+                @Index(name = "idx_sbc_shift", columnList = "shift_id, status"),
+                @Index(name = "idx_sbc_allocation_status_work_date", columnList = "allocation_id, status, work_date"),
+                @Index(name = "idx_sbc_close_event", columnList = "close_event_id")
         }
 )
 @Getter
@@ -65,9 +69,28 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
     @Column(name = "shift_id", nullable = false)
     private Long shiftId;
 
+    /** 記録元の公開世代。既存の消化記録は世代 0 として保持する。 */
+    @Column(name = "publication_generation", nullable = false)
+    @Builder.Default
+    private long publicationGeneration = 0L;
+
     /** FK → shift_slots。ON DELETE RESTRICT */
     @Column(name = "slot_id", nullable = false)
     private Long slotId;
+
+    /**
+     * 勤務日（CMP-260909-2152）。勤務枠の slot_date（深夜跨ぎは開始日）。締め期間への振り分けの正本。
+     * 枠の日付が変わったら Prepare／再公開で追従する。
+     */
+    @Column(name = "work_date", nullable = false)
+    private LocalDate workDate;
+
+    /**
+     * 締めイベントの印（CMP-260909-2152）。Prepare で付け、Abort で外す。状態は PLANNED のまま。
+     * 旧締めの行には付かない（追加2の合計一致規則）。
+     */
+    @Column(name = "close_event_id")
+    private UUID closeEventId;
 
     /** FK → users。ON DELETE RESTRICT */
     @Column(name = "user_id", nullable = false)
@@ -94,6 +117,11 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
     @Column(name = "status", nullable = false, length = 20)
     private ShiftBudgetConsumptionStatus status;
 
+    /** CANCELLED 履歴を UNIQUE の対象から外す、NULL 許容の STORED 生成カラム。 */
+    @GeneratedColumn("CASE WHEN status = 'CANCELLED' THEN NULL ELSE status END")
+    @Column(name = "active_status", length = 20, insertable = false, updatable = false)
+    private String activeStatus;
+
     /** 公開イベント発火時刻 */
     @Column(name = "recorded_at", nullable = false)
     private LocalDateTime recordedAt;
@@ -101,14 +129,6 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
     /** CONFIRMED 昇格時刻（月次締め時にセット） */
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
-
-    /**
-     * この行を CONFIRMED にした月次締めイベント（{@code shift_budget_monthly_close_events.id}、同一ドメイン FK）。
-     * 月次締めは割当内の全 PLANNED を昇格させるため、複数月にまたがる割当で「どの締めの明細か」を特定する正本。
-     * NULL は本列の導入前に確定した旧行（原本の金額・時間・状態は変えない）。
-     */
-    @Column(name = "close_event_id")
-    private UUID closeEventId;
 
     /** CANCELLED 遷移時刻 */
     @Column(name = "cancelled_at")
@@ -119,7 +139,11 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
     @Column(name = "cancel_reason", length = 40)
     private ShiftBudgetCancelReason cancelReason;
 
-    /** 論理削除タイムスタンプ（運用上は status 遷移を優先するが UNIQUE 制約用に保持） */
+    /**
+     * 論理削除タイムスタンプ（運用上は status 遷移を優先するが UNIQUE 制約用に保持）。
+     * CANCELLED 行は一意制約の対象外（{@code active_status} が NULL。CMP-261021-0718）なので、同じ枠×人の取消履歴は
+     * 退避せずにすべて残る。
+     */
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
@@ -150,11 +174,8 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
         this.confirmedAt = LocalDateTime.now();
     }
 
-    /**
-     * PLANNED → CONFIRMED 昇格を行い、昇格させた締めイベントの ID を印として残す（月次締め用）。
-     */
-    public void confirm(UUID closeEventId) {
-        confirm();
-        this.closeEventId = closeEventId;
+    /** 勤務枠の日付変更への追従（CMP-260909-2152。Prepare の勤務枠日付追従）。 */
+    public void moveWorkDate(LocalDate newWorkDate) {
+        this.workDate = newWorkDate;
     }
 }

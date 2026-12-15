@@ -1,6 +1,9 @@
 package com.mannschaft.app.team.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +32,7 @@ public class TeamAffiliationAccessGuard {
     private static final String SCOPE_TYPE_TEAM = "TEAM";
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 操作者がそのチームの加盟操作者であることを要求する。違反時は 403。
@@ -38,5 +42,22 @@ public class TeamAffiliationAccessGuard {
      */
     public void requireOperator(Long userId, Long teamId) {
         accessControlService.checkPermission(userId, teamId, SCOPE_TYPE_TEAM, MANAGE_ORG_AFFILIATION);
+    }
+
+    /**
+     * 加盟の一覧（申請中・受信した招待・止めている招待）を読む操作者であることを要求する（CMP-261124-0159）。
+     *
+     * <p>{@link #requireOperator} の権限判定（ロールだけで通る経路を含む）に親チーム上限を AND する。非公開チームでは
+     * そのチームの正式メンバー以上でない者（在籍を失って権限ロールだけ残った元管理者等）を、権限なしと同一の 403
+     * （COMMON_002）で拒否する。公開側のチームでは {@link #requireOperator} と同一（挙動不変）。</p>
+     *
+     * @param userId 操作者
+     * @param teamId チーム ID
+     */
+    public void requireOperatorForRead(Long userId, Long teamId) {
+        requireOperator(userId, teamId);
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, SCOPE_TYPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

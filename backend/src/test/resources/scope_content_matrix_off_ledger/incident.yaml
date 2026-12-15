@@ -1,0 +1,42 @@
+# CMP-261124-0159 PR-W2 incident（インシデント一覧・詳細・コメント・カテゴリ一覧・メンテナンススケジュール一覧）。
+# 権限あり=既存の認可どおり。権限なし=部外者と同一応答。インシデントの報告者は MEMBER（他人の報告は MEMBER に見えない既存契約）。
+# メンテナンススケジュール一覧は管理者専用（MEMBER は既存の追加認可どおり 403）。
+package: incident
+routes:
+  - id: W2-incident-1
+    method: GET
+    path: /api/v1/incidents?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-incident-2
+    method: GET
+    path: /api/v1/incidents/{incidentId}
+    params: { incidentId: "@incident" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-incident-3
+    method: GET
+    path: /api/v1/incidents/{incidentId}/comments
+    params: { incidentId: "@incident" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-incident-4
+    method: GET
+    path: /api/v1/incidents/categories?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: W2-incident-5
+    method: GET
+    path: /api/v1/maintenance-schedules?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

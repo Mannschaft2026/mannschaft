@@ -198,8 +198,11 @@ public class AnnouncementBroadcastService {
         boolean includeSupporters = !AnnouncementVisibility.MEMBERS_AND_ABOVE.equals(req.getTargetRole());
         // ポートの実装は social の outbox に1行書くだけ（social の tx から notification の表へは書かない。
         // 宛先集合とジョブはコミット後に通知ドメインの relay が登録する。CLAUDE.md DB 設計の原則 #5・D-3P）。
+        // 遷移先の組織 slug は宛先の解決（トランザクションの外）で organization の公開 Service から引いて運ばれてくる
+        // （ここで引き直すと本トランザクションから organization ドメインへ届く。D-3T。CMP-261206-0224）。
         pushEnqueuer.enqueue(new AnnouncementPushEnqueuer.NarrowedAnnouncementPush(
                 req.getScopeId(),
+                audience.pushScopeSlug(),
                 audience.resolvedTeamIds(),
                 feedId,
                 contentId,

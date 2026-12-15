@@ -191,6 +191,8 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
                 .transactionType(BudgetTransactionType.EXPENSE).amount(BigDecimal.ZERO).transactionDate(JUNE_END)
                 .title("2026年6月 シフト人件費（自動集計）").isAutoRecorded(true).sourceType(SOURCE_MONTHLY)
                 .sourceId(legacy).approvalStatus(BudgetApprovalStatus.APPROVED).recordedBy(adminId).build()));
+        // α の移行が旧締めを取り込んだ状態（LEGACY_IMPORT の締めイベント）にする
+        legacyCloseEvent(legacy, JUNE_KEY, JUNE_1, JUNE_END, JUNE_END, originalJournalId(legacy));
         Long controlFy = tx.execute(s -> insertFiscalYear(orgId, adminId));
         Long control = allocation(orgId, teamId, controlFy, tx.execute(s -> insertCategory(controlFy)), "50000");
 

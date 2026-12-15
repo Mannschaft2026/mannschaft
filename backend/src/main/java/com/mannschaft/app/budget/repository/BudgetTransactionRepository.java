@@ -62,9 +62,12 @@ public interface BudgetTransactionRepository extends JpaRepository<BudgetTransac
      */
     long countByFiscalYearId(Long fiscalYearId);
 
-    /** 年度削除の監査履歴保護用。SQLRestrictionを迂回し論理削除済み取引も数える。 */
-    @Query(value = "SELECT COUNT(*) FROM budget_transactions WHERE fiscal_year_id = :fiscalYearId", nativeQuery = true)
-    long countAllHistoryByFiscalYearId(@Param("fiscalYearId") Long fiscalYearId);
+    /**
+     * 年度削除の監査履歴保護用。SQLRestrictionを迂回し論理削除済み取引も数える（CMP-260909-2152 r21 P1: ロック読み（{@code FOR SHARE}）で最新の確定値を読む。REPEATABLE READ では通常の読みは TX 最初の読みのスナップショットを
+     * 返すため、年度行ロックを待つ間に締めの Post がコミットした仕訳を見落とす。共有ロックは判定後の仕訳の追加も TX 終了まで待たせる）。
+     */
+    @Query(value = "SELECT COUNT(*) FROM budget_transactions WHERE fiscal_year_id = :fiscalYearId FOR SHARE", nativeQuery = true)
+    long countAllHistoryByFiscalYearIdForShare(@Param("fiscalYearId") Long fiscalYearId);
 
     /**
      * 年度IDと費目IDで承認済み取引を検索する。

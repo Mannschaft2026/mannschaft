@@ -1,6 +1,7 @@
 package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.entity.WebAuthnCredentialEntity;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -103,6 +104,7 @@ class AuthWebAuthnServiceTest {
     private static final String TEST_WEBAUTHN_CREDENTIAL_ID = "credential-id-base64";
     private static final String TEST_PUBLIC_KEY = "public-key-base64";
     private static final String TEST_DEVICE_NAME = "My MacBook";
+    private static final String TEST_SESSION = "session-hash-for-test";
 
     private UserEntity createActiveUser() {
         UserEntity user = UserEntity.builder()
@@ -511,7 +513,8 @@ class AuthWebAuthnServiceTest {
 
             // When
             ApiResponse<WebAuthnReauthenticateBeginResponse> response =
-                    authWebAuthnService.beginReauthenticate(TEST_USER_ID);
+                    authWebAuthnService.beginReauthenticate(
+                            TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT);
 
             // Then
             assertThat(response.getData().getChallenge()).isNotNull().isNotBlank();
@@ -534,7 +537,8 @@ class AuthWebAuthnServiceTest {
         void beginReauthenticate_ユーザー不在_AUTH015() {
             given(userRepository.findById(TEST_USER_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(TEST_USER_ID))
+            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_015"));
@@ -546,7 +550,8 @@ class AuthWebAuthnServiceTest {
             given(userRepository.findById(TEST_USER_ID)).willReturn(Optional.of(createActiveUser()));
             given(webAuthnCredentialRepository.findByUserId(TEST_USER_ID)).willReturn(List.of());
 
-            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(TEST_USER_ID))
+            assertThatThrownBy(() -> authWebAuthnService.beginReauthenticate(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_024"));
@@ -562,10 +567,12 @@ class AuthWebAuthnServiceTest {
         void completeReauthenticate_チャレンジ不在_AUTH027() {
             WebAuthnReauthenticateCompleteRequest req = new WebAuthnReauthenticateCompleteRequest(
                     TEST_WEBAUTHN_CREDENTIAL_ID, "auth-data", "client-data", "signature", 6L);
+            given(webAuthnCredentialRepository.findByCredentialId(TEST_WEBAUTHN_CREDENTIAL_ID))
+                    .willReturn(Optional.of(createWebAuthnCredential()));
             given(redisTemplate.opsForValue()).willReturn(valueOperations);
-            given(valueOperations.get(anyString())).willReturn(null);
+            given(valueOperations.getAndDelete(anyString())).willReturn((String) null);
 
-            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(TEST_USER_ID, req))
+            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(TEST_USER_ID, TEST_SESSION, req))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_027"));
@@ -576,12 +583,10 @@ class AuthWebAuthnServiceTest {
         void completeReauthenticate_credential未登録_AUTH024() {
             WebAuthnReauthenticateCompleteRequest req = new WebAuthnReauthenticateCompleteRequest(
                     "nonexistent-cred-id", "auth-data", "client-data", "signature", 6L);
-            given(redisTemplate.opsForValue()).willReturn(valueOperations);
-            given(valueOperations.get(anyString())).willReturn("stored-challenge");
             given(webAuthnCredentialRepository.findByCredentialId("nonexistent-cred-id"))
                     .willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(TEST_USER_ID, req))
+            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(TEST_USER_ID, TEST_SESSION, req))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_024"));
@@ -593,14 +598,12 @@ class AuthWebAuthnServiceTest {
             WebAuthnReauthenticateCompleteRequest req = new WebAuthnReauthenticateCompleteRequest(
                     TEST_WEBAUTHN_CREDENTIAL_ID, "auth-data", "client-data", "signature", 6L);
             WebAuthnCredentialEntity credential = createWebAuthnCredential(); // userId=TEST_USER_ID
-            given(redisTemplate.opsForValue()).willReturn(valueOperations);
-            given(valueOperations.get(anyString())).willReturn("stored-challenge");
             given(webAuthnCredentialRepository.findByCredentialId(TEST_WEBAUTHN_CREDENTIAL_ID))
                     .willReturn(Optional.of(credential));
 
             // 他人 (otherUserId) として呼ぶ
             Long otherUserId = 999L;
-            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(otherUserId, req))
+            assertThatThrownBy(() -> authWebAuthnService.completeReauthenticate(otherUserId, TEST_SESSION, req))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("AUTH_024"));
@@ -608,63 +611,42 @@ class AuthWebAuthnServiceTest {
     }
 
     @Nested
-    @DisplayName("isReauthenticatedRecently / consumeReauthentication (F18 §9.6)")
+    @DisplayName("consumeReauthentication（F18 §9.6）")
     class ReauthFlag {
 
         @Test
-        @DisplayName("正常系: フラグキー存在で true、削除後 false")
-        void isReauthenticatedRecently_キー存在で真() {
-            given(redisTemplate.hasKey(anyString())).willReturn(Boolean.TRUE);
-            assertThat(authWebAuthnService.isReauthenticatedRecently(TEST_USER_ID)).isTrue();
-        }
+        @DisplayName("正常系: セッション束縛フラグを getAndDelete で原子的に消費")
+        void consumeReauthentication_原子的に消費() {
+            given(redisTemplate.opsForValue()).willReturn(valueOperations);
+            given(valueOperations.getAndDelete(anyString())).willReturn("1");
 
-        @Test
-        @DisplayName("正常系: キー不在で false")
-        void isReauthenticatedRecently_キー不在で偽() {
-            given(redisTemplate.hasKey(anyString())).willReturn(Boolean.FALSE);
-            assertThat(authWebAuthnService.isReauthenticatedRecently(TEST_USER_ID)).isFalse();
-        }
-
-        @Test
-        @DisplayName("正常系: null userId は false")
-        void isReauthenticatedRecently_nullUserId_偽() {
-            assertThat(authWebAuthnService.isReauthenticatedRecently(null)).isFalse();
-        }
-
-        @Test
-        @DisplayName("正常系: consumeReauthentication で reauth_verified キーを削除")
-        void consumeReauthentication_キー削除() {
-            authWebAuthnService.consumeReauthentication(TEST_USER_ID);
+            assertThat(authWebAuthnService.consumeReauthentication(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT)).isTrue();
 
             org.mockito.ArgumentCaptor<String> keyCaptor =
                     org.mockito.ArgumentCaptor.forClass(String.class);
-            verify(redisTemplate).delete(keyCaptor.capture());
+            verify(valueOperations).getAndDelete(keyCaptor.capture());
             assertThat(keyCaptor.getValue())
                     .startsWith("mannschaft:auth:webauthn_reauth_verified:")
-                    .contains(String.valueOf(TEST_USER_ID));
+                    .contains(String.valueOf(TEST_USER_ID), TEST_SESSION);
         }
 
         @Test
-        @DisplayName("正常系: null userId なら何もしない")
-        void consumeReauthentication_nullUserId_noop() {
-            authWebAuthnService.consumeReauthentication(null);
-            verify(redisTemplate, never()).delete(anyString());
+        @DisplayName("異常系: セッション不明なら false で Valkey に触れない")
+        void consumeReauthentication_セッション不明は偽() {
+            assertThat(authWebAuthnService.consumeReauthentication(
+                    TEST_USER_ID, null, ReauthPurpose.POINTCARD_PRESENT)).isFalse();
+            verify(redisTemplate, never()).opsForValue();
         }
 
         @Test
-        @DisplayName("正常系: 一連の流れ — フラグ書き込み→isReauth=true→consume→false")
-        void reauthFlow_書き込み消費の流れ() {
-            // 1. consume 前の状態: キー存在
-            given(redisTemplate.hasKey(anyString())).willReturn(Boolean.TRUE);
-            assertThat(authWebAuthnService.isReauthenticatedRecently(TEST_USER_ID)).isTrue();
+        @DisplayName("異常系: 結果フラグ不在なら false")
+        void consumeReauthentication_フラグ不在は偽() {
+            given(redisTemplate.opsForValue()).willReturn(valueOperations);
+            given(valueOperations.getAndDelete(anyString())).willReturn((String) null);
 
-            // 2. consume
-            authWebAuthnService.consumeReauthentication(TEST_USER_ID);
-            verify(redisTemplate).delete(anyString());
-
-            // 3. consume 後の状態: キー不在
-            given(redisTemplate.hasKey(anyString())).willReturn(Boolean.FALSE);
-            assertThat(authWebAuthnService.isReauthenticatedRecently(TEST_USER_ID)).isFalse();
+            assertThat(authWebAuthnService.consumeReauthentication(
+                    TEST_USER_ID, TEST_SESSION, ReauthPurpose.POINTCARD_PRESENT)).isFalse();
         }
 
         // 補助: WebAuthnReauthenticateCompleteResponse の DTO がコンパイル時依存となっていること

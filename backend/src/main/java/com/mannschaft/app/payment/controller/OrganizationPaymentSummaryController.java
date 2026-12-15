@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.PaymentSummaryResponse;
 import com.mannschaft.app.payment.service.PaymentSummaryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 見せるべきでない財務情報のため、{@link AccessControlService#checkMembership}（"ORGANIZATION" scope）
  * で保護する。双子の {@link TeamPaymentSummaryController} も同一戦役で同水準の認可を敷設した。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}")
 @Tag(name = "組織支払いサマリー", description = "F08.2 組織支払いサマリー")

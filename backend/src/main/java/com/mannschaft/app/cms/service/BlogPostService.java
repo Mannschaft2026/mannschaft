@@ -10,6 +10,7 @@ import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
@@ -19,6 +20,7 @@ import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.dto.SharePostRequest;
 import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
+import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostTagEntity;
 import com.mannschaft.app.cms.media.BlogBodyMediaResolver;
@@ -26,12 +28,12 @@ import com.mannschaft.app.cms.media.BlogMediaScope;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostTagRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
-import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -39,15 +41,18 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.payment.service.ContentAccessState;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.publicview.service.PostAuthorSnapshotService;
-import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -76,6 +81,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class BlogPostService {
+
+    /**
+     * 自動保存を拒否する状態（公開側に出る状態。CMP-261206-0729）。PUBLISHED は公開一覧・詳細に出て、ARCHIVED は URL を
+     * 直接開けば出る（F06.1）。FE の {@code frontend/app/utils/blogAutoSave.ts} の集合と同じに保つ（仕様 F06.1 に明記）。
+     */
+    static final Set<PostStatus> AUTO_SAVE_REJECTED_STATUSES = Set.of(PostStatus.PUBLISHED, PostStatus.ARCHIVED);
+
     private final BlogMediaAclService mediaAclService;
     private final BlogMediaCopyService mediaCopyService;
     private final BlogRanchPublicationCapture ranchPublicationCapture;
@@ -89,19 +101,28 @@ public class BlogPostService {
     // TODO: publicview ドメインが cms ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
     private final PostAuthorSnapshotService postAuthorSnapshotService;
     // TODO: cms ドメインが team/organization ドメインを参照（CLAUDE.md 原則5）。将来はイベント駆動化を検討。
-    private final TeamRepository teamRepository;
-    private final OrganizationRepository organizationRepository;
     // 検分第2巡 残存経路チェック用（assertScopeNotProvisioned）。CrossDomainEntityImportArchTest(D-1)
     // 根治のため Entity 直参照ではなく boolean のみを返す Service API 経由にする。
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final AccessControlService accessControlService;
+    /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     // TODO: cms ドメインが payment ドメインを参照（CLAUDE.md 原則5）。クロスドメイン FK は張らず
     //       PaymentGateService のメソッド呼び（ID 渡し）に限定する。将来はイベント駆動化を検討。
     private final PaymentGateService paymentGateService;
 
     /** 表示経路でのみ使用する本文メディア解決部品（編集経路では絶対に呼ばない。{@link #getMyPostById} 参照）。 */
     private final BlogBodyMediaResolver blogBodyMediaResolver;
+
+    /** 複製タイトルの接尾辞を利用者の言語で解決する（messages_*.properties の {@value #DUPLICATE_TITLE_KEY}）。 */
+    private final MessageSource messageSource;
+
+    /** 複製タイトルの訳キー。値は「{0}（コピー）」の形で、{0} に元のタイトルを差し込む。 */
+    static final String DUPLICATE_TITLE_KEY = "blog.post.duplicate.title";
+
+    /** 記事タイトルの上限（{@code blog_posts.title VARCHAR(200)}・作成/更新リクエストの {@code @Size(max = 200)}）。 */
+    static final int MAX_TITLE_LENGTH = 200;
 
     /**
      * チーム別記事一覧をページング取得する。
@@ -118,16 +139,22 @@ public class BlogPostService {
      * </ol>
      * <p>未ログイン開放は別戦役（Controller 側で 401 のまま）。</p>
      *
-     * @param teamIdStr チームの内部Long ID文字列（門で解決済みのもの。slug も後方互換で受ける）
+     * <p>CMP-261202-1047: 閲覧者がこのチームの ADMIN/DEPUTY_ADMIN（{@code viewerManagesScope}）なら、F00 では
+     * 見えない非公開（{@link #ADMIN_LISTABLE_STATUSES}）のチーム記事も一覧と件数に含める（書込の門と同じ判定。
+     * 判定は取引の外で {@link BlogScopeAccessGuard#isScopeManager} が行う）。</p>
+     *
+     * @param teamIdStr          チームの内部Long ID文字列（門で解決済みのもの。slug も後方互換で受ける）
+     * @param viewerManagesScope 閲覧者がこのチームの ADMIN/DEPUTY_ADMIN か（SYSTEM_ADMIN 単独は false）
      */
-    public Page<BlogPostResponse> listByTeam(String teamIdStr, Pageable pageable) {
+    public Page<BlogPostResponse> listByTeam(String teamIdStr, Pageable pageable, boolean viewerManagesScope) {
         if (teamIdStr == null) {
             return Page.empty(pageable);
         }
         Long teamId = resolveTeamId(teamIdStr);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        return scanVisiblePage(pageable, viewerUserId,
-                request -> postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(teamId, request));
+        return scanVisiblePage(pageable, viewerUserId, new ListingSource(
+                request -> postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(teamId, request),
+                viewerManagesScope ? post -> teamId.equals(post.getTeamId()) : null));
     }
 
     /**
@@ -136,16 +163,24 @@ public class BlogPostService {
      * <p>{@link #listByTeam} と同じ契約。スコープ判定は取引の外で
      * {@link BlogScopeAccessGuard#resolveVisibleOrganization} が行う（不可視は {@link CmsErrorCode#ORG_NOT_FOUND}）。</p>
      *
-     * @param organizationIdStr 組織の内部Long ID文字列（門で解決済みのもの）。null の場合は空ページを返す。
+     * <p>CMP-261202-1047: 閲覧者がこの組織の ADMIN/DEPUTY_ADMIN なら、非公開の組織記事（チームに属さないもの。
+     * チームに属する記事の書込判定はチームのロールで行うため含めない）も一覧と件数に含める。</p>
+     *
+     * @param organizationIdStr  組織の内部Long ID文字列（門で解決済みのもの）。null の場合は空ページを返す。
+     * @param viewerManagesScope 閲覧者がこの組織の ADMIN/DEPUTY_ADMIN か（SYSTEM_ADMIN 単独は false）
      */
-    public Page<BlogPostResponse> listByOrganization(String organizationIdStr, Pageable pageable) {
+    public Page<BlogPostResponse> listByOrganization(String organizationIdStr, Pageable pageable,
+                                                     boolean viewerManagesScope) {
         if (organizationIdStr == null) {
             return Page.empty(pageable);
         }
         Long organizationId = resolveOrganizationId(organizationIdStr);
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        return scanVisiblePage(pageable, viewerUserId,
-                request -> postRepository.findByOrganizationIdOrderByPinnedDescCreatedAtDesc(organizationId, request));
+        return scanVisiblePage(pageable, viewerUserId, new ListingSource(
+                request -> postRepository.findByOrganizationIdOrderByPinnedDescCreatedAtDesc(organizationId, request),
+                viewerManagesScope
+                        ? post -> post.getTeamId() == null && organizationId.equals(post.getOrganizationId())
+                        : null));
     }
 
     /**
@@ -161,8 +196,37 @@ public class BlogPostService {
                 request -> postRepository.findByUserIdOrderByCreatedAtDesc(userId, request));
     }
 
+    /** スコープ管理者の一覧に、F00 で見えなくても含める状態（CMP-261202-1047。0531 はこの集合を広げる後続）。 */
+    static final Set<PostStatus> ADMIN_LISTABLE_STATUSES = Set.of(PostStatus.UNPUBLISHED);
+
+    /**
+     * 一覧の取得元と、スコープ管理者の一覧に含める記事の条件（CMP-261202-1047）。
+     *
+     * <p>{@link #scanVisiblePage} の引数の型（{@link Function}）を変えずに条件を渡すための入れ物。引数の型を変えると
+     * 番人 D-3T の凍結ストアのキー（メソッドの署名）が変わるため、署名は据え置き、本型かどうかで条件を取り出す。</p>
+     *
+     * @param query          ページ単位の取得
+     * @param managedByViewer 閲覧者が書込スコープの管理者である記事か（閲覧者が管理者でなければ null）
+     */
+    private record ListingSource(Function<Pageable, Page<BlogPostEntity>> query,
+                                 java.util.function.Predicate<BlogPostEntity> managedByViewer)
+            implements Function<Pageable, Page<BlogPostEntity>> {
+
+        @Override
+        public Page<BlogPostEntity> apply(Pageable pageable) {
+            return query.apply(pageable);
+        }
+
+        /** スコープ管理者として一覧に含める記事か（F00 の可視性とペイウォールを当てない）。 */
+        boolean adminListed(BlogPostEntity post) {
+            return managedByViewer != null && ADMIN_LISTABLE_STATUSES.contains(post.getStatus())
+                    && managedByViewer.test(post);
+        }
+    }
+
     private Page<BlogPostResponse> scanVisiblePage(Pageable pageable, Long viewerUserId,
                                                    Function<Pageable, Page<BlogPostEntity>> source) {
+        ListingSource listing = source instanceof ListingSource l ? l : null;
         int scanSize = Math.max(100, pageable.getPageSize());
         long offset = pageable.getOffset();
         long visibleTotal = 0;
@@ -189,9 +253,13 @@ public class BlogPostService {
             Map<Long, GateCheckResponse> gates = paymentGateService.checkAccessBatch(
                     ContentGateType.POST, content.stream().map(BlogPostEntity::getId).toList(), viewerUserId, targets);
             for (BlogPostEntity entity : content) {
-                if (!accessibleIds.contains(entity.getId())) continue;
-                BlogPostResponse response = applyListPaywall(entity, systemAdmin,
-                        gates == null ? null : gates.get(entity.getId()));
+                // CMP-261202-1047: スコープ管理者には非公開の記事を F00 の可視性とペイウォールに関わらず含める
+                // （書込の門で編集・再公開できる記事を一覧から落とさない）。
+                boolean adminListed = listing != null && listing.adminListed(entity);
+                if (!adminListed && !accessibleIds.contains(entity.getId())) continue;
+                BlogPostResponse response = adminListed
+                        ? stripBody(cmsMapper.toBlogPostResponse(entity)).withAccessState(ContentAccessState.FULL.name())
+                        : applyListPaywall(entity, systemAdmin, gates == null ? null : gates.get(entity.getId()));
                 if (response == null) continue;
                 long index = visibleTotal++;
                 if (index >= offset && result.size() < pageable.getPageSize()) result.add(response);
@@ -228,8 +296,8 @@ public class BlogPostService {
      *
      * <p>F00 可視性認可（{@link #getById} と同一挙動）: slug→entity 解決直後に
      * {@link ContentVisibilityChecker#assertCanView} を呼び、閲覧不可なら
-     * {@link com.mannschaft.app.common.BusinessException}（{@code VISIBILITY_001}=403 /
-     * {@code VISIBILITY_004}=404 相当）を投げる。これを欠くと slug 経由で他人の
+     * {@link com.mannschaft.app.common.BusinessException}（{@link CmsErrorCode#POST_NOT_FOUND}=404 CMS_001。
+     * 存在オラクル対策で VISIBILITY_001/004 は不存在 slug と同一応答に畳む）を投げる。これを欠くと slug 経由で他人の
      * MEMBERS_ONLY/DRAFT 記事が漏洩する（実機E2Eで捕捉した認可漏洩バグ）。
      * viewerUserId は認証コンテキストから取得する（リクエスト引数 {@code userId} は
      * スコープ解決用であり閲覧者IDではないため使用しない）。</p>
@@ -268,7 +336,9 @@ public class BlogPostService {
         }
         // 可視性判定を ContentVisibilityChecker に一元化（getById と完全に同じ認可挙動）。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, entity.getId(), viewerUserId);
+        // 存在オラクル対策: 閲覧不可（他人の下書き等）は VISIBILITY_001（403）ではなく、不存在 slug と同一の
+        // POST_NOT_FOUND（404 CMS_001）に畳む。403 のままだと「その slug の記事が存在する」ことが判ってしまう。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, entity.getId(), viewerUserId);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         // 表示経路なので、マスクを免れた本文のみ r2Key を署名 URL へ解決する。
         return resolveBodyMedia(
@@ -280,8 +350,8 @@ public class BlogPostService {
      *
      * <p>F00 Phase B (設計書 §12.3): 可視性判定を
      * {@link ContentVisibilityChecker#assertCanView} に委譲する。
-     * 閲覧不可の場合は {@link com.mannschaft.app.common.BusinessException}
-     * ({@code VISIBILITY_001} = 403 / {@code VISIBILITY_004} = 404 相当) を投げる。
+     * 閲覧不可・不在の場合は {@link com.mannschaft.app.common.BusinessException}
+     * ({@link CmsErrorCode#POST_NOT_FOUND} = 404 CMS_001。存在オラクル対策で VISIBILITY_001/004 を畳む) を投げる。
      *
      * <p><b>注意（本文メディアの解決）</b>: 本メソッドは現状どの Controller からも呼ばれていない
      * （呼び出し元はテストのみ）ため、本文メディアの署名 URL 解決を結線していない。
@@ -293,7 +363,8 @@ public class BlogPostService {
         // 実存確認 + 可視性判定を ContentVisibilityChecker に一元化する。
         // viewerUserId が null（未認証）の場合は PUBLIC かつ PUBLISHED の記事のみ可。
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.BLOG_POST, id, viewerUserId);
+        // 存在オラクル対策: 閲覧不可・不在とも POST_NOT_FOUND（404 CMS_001）に畳む（getBySlug と同一）。
+        BlogPostViewAccessGuard.assertCanViewOrNotFound(contentVisibilityChecker, id, viewerUserId);
         BlogPostEntity entity = findPostOrThrow(id);
         // 可視性(F00)通過の「後段」でペイウォール本文ゲートを適用する（可視性 deny が優先）。
         return applyPaywallMask(cmsMapper.toBlogPostResponse(entity), entity, viewerUserId);
@@ -301,29 +372,47 @@ public class BlogPostService {
 
     /**
      * 記事を作成する。
+     *
+     * <p>slug の同時作成競合（事前確認後に別リクエストが同じ slug を確定させた一意制約違反）は、
+     * 自動採番なら {@link BlogSlugConflictRetryAspect} がトランザクションの外側から採番し直し、
+     * 明示指定なら 409（CMS_005）にする。</p>
+     *
+     * <p>個人スコープの新規投稿だけは、visibility 未指定時に {@link Visibility#PRIVATE} を既定にする。
+     * チーム・組織スコープ、および明示された visibility は従来どおりである。これは作成サービスの既定であり、
+     * 既存行と DB スキーマの既定値は変更しない。</p>
      */
     @Transactional
+    @RetryOnAutoSlugConflict
     public BlogPostResponse createPost(Long userId, CreateBlogPostRequest request) {
         PostType postType = request.getPostType() != null
                 ? EnumInputParser.parse(PostType.class, request.getPostType(), "postType") : PostType.BLOG;
-        Visibility visibility = request.getVisibility() != null
-                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : Visibility.MEMBERS_ONLY;
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : PostPriority.NORMAL;
 
-        String slug = request.getSlug() != null ? request.getSlug() : generateSlug(request.getTitle());
         short readingTime = calculateReadingTime(request.getBody());
 
         // teamId / organizationId の文字列（UUID or Long文字列）を内部Long IDに解決する
         Long resolvedTeamId = request.getTeamId() != null ? resolveTeamId(request.getTeamId()) : null;
         Long resolvedOrgId = request.getOrganizationId() != null ? resolveOrganizationId(request.getOrganizationId()) : null;
+        Long slugUserId = resolvedTeamId == null && resolvedOrgId == null ? userId : null;
+        Visibility visibility = request.getVisibility() != null
+                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
+                : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
 
-        // メンバーシップチェック: チームまたは組織への帰属確認（非メンバーは403）
+        // チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
+        // （掲載申請モデル。CMP-261207-0832。MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN・SUPPORTER・非所属・
+        // SYSTEM_ADMIN 単独は 403。部員は個人ブログに書いて掲載申請する）。判定は書込の門と同じ。
+        // 照会は越境読み取り専用の認可境界 ScopeContentAccessGate を経由する（番人 D-3T）。
         if (resolvedTeamId != null) {
-            accessControlService.checkMembership(userId, resolvedTeamId, "TEAM");
+            requireScopeManager(userId, resolvedTeamId, "TEAM");
         } else if (resolvedOrgId != null) {
-            accessControlService.checkMembership(userId, resolvedOrgId, "ORGANIZATION");
+            requireScopeManager(userId, resolvedOrgId, "ORGANIZATION");
         }
+
+        // slug 決定: 明示指定は重複なら 409（CMS_005）、自動生成は同一スコープで一意になるまで連番を付与する
+        String slug = request.getSlug() != null
+                ? requireUniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, request.getSlug(), null)
+                : uniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, generateSlug(request.getTitle()));
 
         // F19.1 Phase 2: チーム/組織が REAL_NAME モードの場合に投稿者本名スナップショットを取得する（§4.7 非対称切替ルール対応）
         String authorRealNameSnapshot;
@@ -358,7 +447,7 @@ public class BlogPostService {
                 .authorRealNameSnapshot(authorRealNameSnapshot)
                 .build();
 
-        BlogPostEntity saved = postRepository.save(entity);
+        BlogPostEntity saved = saveAndFlushSlug(entity, request.getSlug() == null);
 
         mediaAclService.bindBodyMedia(saved, userId);
 
@@ -374,18 +463,57 @@ public class BlogPostService {
     }
 
     /**
-     * 記事を更新する。
+     * 書込の門（{@link BlogPostViewAccessGuard#canWrite}）と同じ判定を、取引の中から role ドメインへ越境せずに行う
+     * （{@link ScopeContentAccessGate} 経由。D-3T）。チーム・組織の記事はスコープ ADMIN・{@code MANAGE_CONTENT} を持つ
+     * DEPUTY_ADMIN、個人ブログの記事は作者本人。
+     */
+    private boolean canWriteViaGate(BlogPostEntity post, Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        if (post.getTeamId() != null) {
+            return scopeContentAccessGate.hasScopeAdminOrPermission(
+                    userId, post.getTeamId(), "TEAM", BlogPostViewAccessGuard.MANAGE_CONTENT);
+        }
+        if (post.getOrganizationId() != null) {
+            return scopeContentAccessGate.hasScopeAdminOrPermission(
+                    userId, post.getOrganizationId(), "ORGANIZATION", BlogPostViewAccessGuard.MANAGE_CONTENT);
+        }
+        return userId.equals(post.getAuthorId());
+    }
+
+    /** チーム・組織のスコープ管理者でなければ 403（COMMON_002）。判定は書込の門（{@link BlogPostViewAccessGuard}）と同じ。 */
+    private void requireScopeManager(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.hasScopeAdminOrPermission(
+                userId, scopeId, scopeType, BlogPostViewAccessGuard.MANAGE_CONTENT)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * 記事を更新する。slug は明示指定のみなので、同時更新の一意制約違反は 409（CMS_005）。
      */
     @Transactional
     public BlogPostResponse updatePost(Long id, Long userId, UpdateBlogPostRequest request) {
-        BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        // 最初の読みを FOR UPDATE にする（CMP-261205-0530）。同一記事の並行 PUT を直列化し、待機後は最新のコミット済みの
+        // 行（version・リビジョン）を読むので、敗者は version 照合で 409 CMS_009 になり、リビジョン採番も衝突しない。
+        // 非ロック読みだと REPEATABLE READ のスナップショットが勝者の更新・版を見せず、同じ番号を採って一意制約違反になる。
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(id)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        // 認可の門の後・書込（リビジョン保存・更新・タグ再紐付け）の前に、読み込んだ entity との比較だけで照合する
+        assertVersionMatches(entity, request.getVersion());
 
         Visibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : entity.getPriority();
-        String slug = request.getSlug() != null ? request.getSlug() : entity.getSlug();
+        // 自分自身は除外して判定する。DB 照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと
+        // "abc" → "ABC" の変更が自分自身に一致して 409 になる。
+        String slug = request.getSlug() != null
+                ? requireUniqueSlug(entity.getTeamId(), entity.getOrganizationId(), entity.getUserId(),
+                        request.getSlug(), entity.getId())
+                : entity.getSlug();
         short readingTime = calculateReadingTime(request.getBody());
 
         // PUBLISHED 記事を再編集する場合、リビジョンを自動保存
@@ -393,8 +521,13 @@ public class BlogPostService {
             revisionService.saveRevision(entity, userId);
         }
 
-        entity.update(request.getTitle(), slug, request.getBody(), request.getExcerpt(),
-                request.getCoverImageUrl(), visibility, priority, readingTime);
+        // 部分更新（CMP-261204-1335）: excerpt / coverImageUrl は未送信（null）なら変更なし、空文字なら明示的に消去
+        entity.update(request.getTitle(), slug, request.getBody(),
+                resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
+                resolveOptionalText(request.getCoverImageUrl(), entity.getCoverImageUrl()),
+                visibility, priority, readingTime);
+        // タグだけの変更や同一内容の PUT でも version を必ず進める（entity が dirty にならないと @Version が加算されない）
+        entity.forceVersionIncrement();
 
         // タグの再紐付け
         if (request.getTagIds() != null) {
@@ -404,10 +537,21 @@ public class BlogPostService {
             }
         }
 
-        BlogPostEntity saved = postRepository.save(entity);
+        BlogPostEntity saved = saveAndFlushSlug(entity, false, true);
         log.info("記事更新: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
+    }
+
+    /**
+     * 任意テキスト項目（要約・カバー画像 URL）の部分更新の解決（CMP-261204-1335）。
+     * 未送信（null）は「変更なし」で現在値を保持し、空文字（空白のみを含む）は「明示的に消す」として null にする。
+     */
+    private static String resolveOptionalText(String requested, String current) {
+        if (requested == null) {
+            return current;
+        }
+        return requested.isBlank() ? null : requested;
     }
 
     /**
@@ -418,13 +562,15 @@ public class BlogPostService {
         BlogPostEntity entity = request.getRanchCaptureContext()!=null && request.getRanchCaptureContext().qualified()
                 ? postRepository.findForPublicationUpdate(id).orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND))
                 : findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         PostStatus newStatus = BlogRanchNativeMutationRules.changeStatus(entity, request, LocalDateTime.now());
 
         if(request.getRanchCaptureContext()!=null) ranchPublicationCapture.capture(entity,userId,request.getRanchCaptureContext(),
                 java.util.Objects.equals(entity.getAuthorId(),userId) ? com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.MANUAL : com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.EDITOR_APPROVAL);
 
         BlogPostEntity saved = postRepository.save(entity);
+        // flush して、応答の audit.version を加算後の値にする（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("記事ステータス変更: postId={}, status={}", id, newStatus);
         return cmsMapper.toBlogPostResponse(saved);
     }
@@ -435,28 +581,38 @@ public class BlogPostService {
     @Transactional
     public void deletePost(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         entity.softDelete();
         postRepository.save(entity);
         log.info("記事削除: postId={}", id);
     }
 
     /**
-     * 記事を複製する。
+     * 記事を複製する。slug は自動採番なので、同時作成の競合は {@link #createPost} と同じく採番し直す。
+     *
+     * <p>名義（{@code social_profile_id}）は元の記事を保つ（CMP-261206-2114。匿名名義の記事の複製が実名名義に
+     * ならないように）。タイトルの接尾辞は複製した利用者の言語（{@link LocaleContextHolder}。ログイン済みは
+     * users.locale）で付ける。コピー対象は F06.1「記事の複製」の節に従う。</p>
+     *
+     * <p>名義の持ち主・有効性の検証は {@link BlogPostDuplicateService} が本メソッドの前に行う（social ドメインへの
+     * 問い合わせを本クラスのトランザクションの外に置くため）。Controller は必ずそちらを呼ぶこと。</p>
      */
     @Transactional
+    @RetryOnAutoSlugConflict
     public BlogPostResponse duplicatePost(Long id, Long userId) {
         BlogPostEntity original = findPostOrThrow(id);
-        checkWriteAccess(original, userId);
-        String newSlug = generateSlug(original.getTitle() + "-copy");
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, original, userId);
+        String newSlug = uniqueSlug(original.getTeamId(), original.getOrganizationId(), original.getUserId(),
+                generateSlug(original.getTitle() + "-copy"));
         short readingTime = calculateReadingTime(original.getBody());
 
         BlogPostEntity copy = BlogPostEntity.builder()
                 .teamId(original.getTeamId())
                 .organizationId(original.getOrganizationId())
                 .userId(original.getUserId())
+                .socialProfileId(original.getSocialProfileId())
                 .authorId(userId)
-                .title(original.getTitle() + "（コピー）")
+                .title(duplicateTitle(original.getTitle()))
                 .slug(newSlug)
                 .body(original.getBody())
                 .excerpt(original.getExcerpt())
@@ -467,7 +623,7 @@ public class BlogPostService {
                 .seriesId(original.getSeriesId())
                 .build();
 
-        BlogPostEntity saved = postRepository.save(copy);
+        BlogPostEntity saved = saveAndFlushSlug(copy, true);
         mediaCopyService.copyMedia(original, saved, userId);
 
         // タグのコピー
@@ -481,6 +637,23 @@ public class BlogPostService {
     }
 
     /**
+     * 複製タイトル（元のタイトル＋利用者の言語の接尾辞）。未対応言語は messages.properties（ja）に倒れる。
+     *
+     * <p>タイトルの列（{@code blog_posts.title}）は {@value #MAX_TITLE_LENGTH} 文字まで。接尾辞を付けても収まるよう、
+     * 接尾辞の文字数を差し引いた長さへ元のタイトルを codePoint 単位で切り詰める（サロゲートペアを割らない）。</p>
+     */
+    String duplicateTitle(String originalTitle) {
+        java.util.Locale locale = LocaleContextHolder.getLocale();
+        String suffixOnly = messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {""}, locale);
+        int room = Math.max(0, MAX_TITLE_LENGTH - suffixOnly.codePointCount(0, suffixOnly.length()));
+        String title = originalTitle;
+        if (title.codePointCount(0, title.length()) > room) {
+            title = title.substring(0, title.offsetByCodePoints(0, room));
+        }
+        return messageSource.getMessage(DUPLICATE_TITLE_KEY, new Object[] {title}, locale);
+    }
+
+    /**
      * リビジョン一覧を取得する（{@link BlogPostRevisionService} へ委譲）。
      */
     public List<RevisionResponse> listRevisions(Long postId) {
@@ -490,6 +663,7 @@ public class BlogPostService {
     /**
      * リビジョンから復元する（{@link BlogPostRevisionService} へ委譲）。
      */
+    @Transactional
     public BlogPostResponse restoreRevision(Long postId, Long revisionId, Long userId) {
         return revisionService.restoreRevision(postId, revisionId, userId);
     }
@@ -497,39 +671,52 @@ public class BlogPostService {
     /**
      * プレビュートークンを発行する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
-    public BlogPostResponse issuePreviewToken(Long id, Long userId) {
+    @Transactional
+    public BlogPreviewTokenResponse issuePreviewToken(Long id, Long userId) {
         return shareService.issuePreviewToken(id, userId);
     }
 
     /**
      * プレビュートークンを無効化する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokePreviewToken(Long id, Long userId) {
         shareService.revokePreviewToken(id, userId);
     }
 
     /**
      * 下書きを自動保存する（エディタ30秒間隔）。
+     *
+     * <p>判定の順序は「書込の門（404/403）→ version 照合（409 CMS_009）→ 状態の確認（409 CMS_030）」。
+     * 公開側に出る状態（{@link #AUTO_SAVE_REJECTED_STATUSES}）の記事は、記事・version・リビジョン・本文メディアの紐付けを
+     * 一切変えずに {@link CmsErrorCode#AUTO_SAVE_NOT_ALLOWED} で拒否する（CMP-261206-0729）。version を先に見るのは、
+     * 編集中に他者が公開した場合（公開の PATCH で version が進む）を「他者の更新」（CMS_009）として正しく伝えるため。
+     * 読んでから flush までに状態が変わっても、状態の変更は version を進めるので楽観ロックの失敗（CMS_009）に写る。</p>
      */
     @Transactional
     public BlogPostResponse autoSave(Long id, Long userId, AutoSaveRequest request) {
         BlogPostEntity entity = findPostOrThrow(id);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        assertVersionMatches(entity, request.getVersion());
+        if (AUTO_SAVE_REJECTED_STATUSES.contains(entity.getStatus())) {
+            throw new BusinessException(CmsErrorCode.AUTO_SAVE_NOT_ALLOWED);
+        }
 
         if (request.getTitle() != null) {
             entity.update(request.getTitle(), entity.getSlug(),
                     request.getBody() != null ? request.getBody() : entity.getBody(),
-                    request.getExcerpt() != null ? request.getExcerpt() : entity.getExcerpt(),
+                    resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
                     entity.getCoverImageUrl(), entity.getVisibility(), entity.getPriority(),
                     request.getBody() != null ? calculateReadingTime(request.getBody()) : entity.getReadingTimeMinutes());
         } else if (request.getBody() != null) {
             entity.update(entity.getTitle(), entity.getSlug(), request.getBody(),
-                    request.getExcerpt() != null ? request.getExcerpt() : entity.getExcerpt(),
+                    resolveOptionalText(request.getExcerpt(), entity.getExcerpt()),
                     entity.getCoverImageUrl(), entity.getVisibility(), entity.getPriority(),
                     calculateReadingTime(request.getBody()));
         }
 
-        BlogPostEntity saved = postRepository.save(entity);
+        // flush して、並行更新による楽観ロック失敗をここで CMS_009 に確定させる（応答の audit.version も更新後の値になる）
+        BlogPostEntity saved = saveAndFlushSlug(entity, false, true);
         log.info("自動保存: postId={}", id);
         mediaAclService.bindBodyMedia(saved, userId);
         return cmsMapper.toBlogPostResponse(saved);
@@ -556,9 +743,14 @@ public class BlogPostService {
                 continue;
             }
             // 認可根治戦役 Wave3-B7: 一括操作は対象記事ごとに所有者/スコープADMINを検証する。
-            // 非所有者かつ非ADMINの記事が1件でも含まれる場合は即座に403で全体を中断する
+            // 閲覧できるが書込できない記事が1件でも含まれる場合は即座に403で全体を中断する
             // （fail-closed。部分適用による越境操作の既成事実化を防ぐ）。
-            checkWriteAccess(entity, userId);
+            // CMP-261125-2033: 書込できず閲覧もできない記事は、存在オラクル対策として不存在 ID と同じく skip する。
+            if (!BlogPostViewAccessGuard.writableOrSkipHidden(
+                    contentVisibilityChecker, accessControlService, entity, userId)) {
+                skippedIds.add(id);
+                continue;
+            }
 
             switch (request.getAction().toUpperCase()) {
                 case "ARCHIVE" -> {
@@ -639,6 +831,7 @@ public class BlogPostService {
     /**
      * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
         return shareService.sharePost(postId, userId, request);
     }
@@ -646,6 +839,7 @@ public class BlogPostService {
     /**
      * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
+    @Transactional
     public void revokeShare(Long postId, Long shareId, Long userId) {
         shareService.revokeShare(postId, shareId, userId);
     }
@@ -658,7 +852,7 @@ public class BlogPostService {
         BlogPostEntity entity = request.getRanchCaptureContext()!=null && request.getRanchCaptureContext().qualified()
                 ? postRepository.findForPublicationUpdate(postId).orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND))
                 : findPostOrThrow(postId);
-        checkWriteAccess(entity, userId);
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
 
         BlogRanchNativeMutationRules.selfReview(entity, request, LocalDateTime.now());
 
@@ -666,25 +860,21 @@ public class BlogPostService {
                 com.mannschaft.app.ranch.reward.api.RanchRewardEnvelope.PublicationKind.SELF_APPROVAL);
 
         BlogPostEntity saved = postRepository.save(entity);
+        // flush して、応答の audit.version を加算後の値にする
+        postRepository.flush();
         log.info("セルフレビュー: postId={}, action={}", postId, request.getAction());
         return cmsMapper.toBlogPostResponse(saved);
     }
 
     /**
-     * slug でプレビュートークン付き記事を取得する。
-     */
-    public BlogPostResponse getBySlugWithPreviewToken(Long teamId, Long organizationId, Long userId,
-                                                       String slug, String previewToken) {
-        BlogPostResponse response = getBySlug(teamId, organizationId, userId, slug);
-        // プレビュートークン検証はgetBySlug内で将来実装
-        // 現時点ではパラメータを受け取るのみ
-        return response;
-    }
-
-    /**
      * F19.1 Phase 7: 投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。それ以外は {@link PublicViewErrorCode#PUBLIC_011}（403）を返す。</p>
+     * <p>書込の門（{@link BlogPostViewAccessGuard#canWrite}）と同じ判定で通す（CMP-261207-0832 の裁定）。
+     * チーム・組織の記事はスコープ ADMIN と {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN だけ（作者本人でも
+     * スコープ管理者でなければ不可）、個人ブログの記事は作者本人だけ。書けない人には、記事を閲覧できるなら
+     * {@link PublicViewErrorCode#PUBLIC_011}（403）、閲覧できないなら存在オラクル対策として不存在と同一の
+     * {@link CmsErrorCode#POST_NOT_FOUND}（404）を返す（CMP-261125-2033）。スコープ管理者の判定は取引の中で
+     * role ドメインへ越境しないよう {@link ScopeContentAccessGate} 経由で行う（D-3T）。</p>
      *
      * <p>TODO: BlogPostService (cms ドメイン) が PublicViewErrorCode (publicview ドメイン) を参照している。
      *          将来はイベント駆動化 or cms ドメイン内に独自エラーコードを定義することで解消する。</p>
@@ -693,17 +883,22 @@ public class BlogPostService {
      * @param requestUserId 操作ユーザー ID
      * @param publicVisible true=公開ページに表示 / false=非表示
      * @throws BusinessException 記事が存在しない場合（CMS_001、404）
-     * @throws BusinessException 投稿者本人以外が操作した場合（PUBLIC_011、403）
+     * @throws BusinessException 書けない人が閲覧できない記事を操作した場合（CMS_001、404）
+     * @throws BusinessException 書けない人が閲覧できる記事を操作した場合（PUBLIC_011、403）
      */
     @Transactional
-    public void patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
+    public UpdatePublicVisibleResponse patchPublicVisible(Long postId, Long requestUserId, boolean publicVisible) {
         BlogPostEntity post = findPostOrThrow(postId);
-        if (!post.getAuthorId().equals(requestUserId)) {
-            throw new BusinessException(PublicViewErrorCode.PUBLIC_011);
-        }
+        // CMP-261207-0832: 書込可は書込の門と同じ（チーム・組織の記事はスコープ管理者、個人記事は作者本人）。
+        // 書けない人は、閲覧できれば 403 PUBLIC_011、閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
+                canWriteViaGate(post, requestUserId), PublicViewErrorCode.PUBLIC_011);
         post.updatePublicVisible(publicVisible);
-        postRepository.save(post);
+        BlogPostEntity saved = postRepository.save(post);
+        // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("public_visible 更新: postId={}, publicVisible={}, userId={}", postId, publicVisible, requestUserId);
+        return new UpdatePublicVisibleResponse(publicVisible, saved != null ? saved.getVersion() : post.getVersion());
     }
 
     /**
@@ -863,32 +1058,6 @@ public class BlogPostService {
     }
 
     /**
-     * 記事書込操作の認可を検証する（認可根治戦役 Wave3-B7）。
-     *
-     * <p>投稿者本人（{@code authorId == actorUserId}）はスコープ種別を問わず許可する。
-     * それ以外は、記事が所属するスコープ（teamId優先→organizationId）の ADMIN/DEPUTY_ADMIN
-     * であることを {@link AccessControlService#checkAdminOrAbove} で要求する（違反時 403 = COMMON_002）。
-     * 個人ブログ（teamId/organizationId ともに null）で非所有者の場合はスコープ判定不能のため
-     * 直接 403（COMMON_002）とする。</p>
-     *
-     * @param entity      対象記事エンティティ
-     * @param actorUserId 操作ユーザー ID
-     * @throws BusinessException 非所有者かつスコープ ADMIN 未満の場合（COMMON_002、403）
-     */
-    private void checkWriteAccess(BlogPostEntity entity, Long actorUserId) {
-        if (actorUserId != null && actorUserId.equals(entity.getAuthorId())) {
-            return;
-        }
-        if (entity.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        } else if (entity.getOrganizationId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        } else {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-    }
-
-    /**
      * 推定読了時間を算出する（日本語: 500文字/分、最小1分）。
      */
     private short calculateReadingTime(String body) {
@@ -898,6 +1067,101 @@ public class BlogPostService {
         int charCount = body.length();
         int minutes = (int) Math.ceil((double) charCount / 500);
         return (short) Math.max(1, minutes);
+    }
+
+    /**
+     * slug を確定させる INSERT/UPDATE を即時に flush し、slug 一意制約違反をこの場で判定する。
+     *
+     * <p>違反した永続化コンテキストとトランザクションはロールバック専用になるため、ここでは再試行しない。
+     * 自動採番なら {@link BlogSlugAutoConflictException} を投げ、{@link BlogSlugConflictRetryAspect} が
+     * トランザクションの外側で採番からやり直す。明示指定なら 409（CMS_005）。slug 以外の制約違反はそのまま投げる。</p>
+     */
+    private BlogPostEntity saveAndFlushSlug(BlogPostEntity entity, boolean autoSlug) {
+        return saveAndFlushSlug(entity, autoSlug, false);
+    }
+
+    /**
+     * 保存済みの version と request の version が一致しなければ 409 CMS_009。
+     * 比較は読み込んだ entity との間だけで行い、追加のクエリは発行しない。
+     */
+    private static void assertVersionMatches(BlogPostEntity entity, Integer requestVersion) {
+        if (!java.util.Objects.equals(entity.getVersion(), requestVersion)) {
+            throw new BusinessException(CmsErrorCode.VERSION_CONFLICT);
+        }
+    }
+
+    /**
+     * @param versionChecked true なら楽観ロック失敗（読み取りから flush までの間の並行更新）を CMS_009 に写像する
+     */
+    private BlogPostEntity saveAndFlushSlug(BlogPostEntity entity, boolean autoSlug, boolean versionChecked) {
+        try {
+            return postRepository.saveAndFlush(entity);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            if (!versionChecked) {
+                throw e;
+            }
+            throw new BusinessException(CmsErrorCode.VERSION_CONFLICT, e);
+        } catch (DataIntegrityViolationException e) {
+            if (!BlogSlugAutoConflictException.isSlugUniqueViolation(e)) {
+                throw e;
+            }
+            throw autoSlug
+                    ? new BlogSlugAutoConflictException(e)
+                    : new BusinessException(CmsErrorCode.DUPLICATE_SLUG, e);
+        }
+    }
+
+    /**
+     * 同一スコープ（チーム・組織・個人）に生存中の同 slug があるか。論理削除済みは数えない。
+     * 照合は DB の照合順序に従う（大文字小文字を区別しない＝一意制約と同じ基準）。
+     *
+     * @param excludeId 判定から除く記事 ID（更新時の自分自身）。作成時は {@code null}
+     */
+    private boolean slugExists(Long teamId, Long organizationId, Long userId, String slug, Long excludeId) {
+        if (teamId != null) {
+            return excludeId == null
+                    ? postRepository.existsByTeamIdAndSlug(teamId, slug)
+                    : postRepository.existsByTeamIdAndSlugAndIdNot(teamId, slug, excludeId);
+        }
+        if (organizationId != null) {
+            return excludeId == null
+                    ? postRepository.existsByOrganizationIdAndSlug(organizationId, slug)
+                    : postRepository.existsByOrganizationIdAndSlugAndIdNot(organizationId, slug, excludeId);
+        }
+        // 個人スコープ。userId が null のときに user_id IS NULL（チーム・組織記事）へ一致させない
+        if (userId == null) {
+            return false;
+        }
+        return excludeId == null
+                ? postRepository.existsByUserIdAndSlug(userId, slug)
+                : postRepository.existsByUserIdAndSlugAndIdNot(userId, slug, excludeId);
+    }
+
+    /**
+     * 明示指定された slug が同一スコープで未使用であることを確認する。使用済みなら 409（CMS_005）。
+     *
+     * @param excludeId 判定から除く記事 ID（更新時の自分自身）。作成時は {@code null}
+     */
+    private String requireUniqueSlug(Long teamId, Long organizationId, Long userId, String slug, Long excludeId) {
+        if (slugExists(teamId, organizationId, userId, slug, excludeId)) {
+            throw new BusinessException(CmsErrorCode.DUPLICATE_SLUG);
+        }
+        return slug;
+    }
+
+    /** 自動生成した base が使用済みなら -2, -3 ... の連番を付けて同一スコープで一意にする。 */
+    private String uniqueSlug(Long teamId, Long organizationId, Long userId, String base) {
+        if (!slugExists(teamId, organizationId, userId, base, null)) {
+            return base;
+        }
+        for (int n = 2; n <= 1000; n++) {
+            String candidate = base + "-" + n;
+            if (!slugExists(teamId, organizationId, userId, candidate, null)) {
+                return candidate;
+            }
+        }
+        // 連番が尽きた場合は乱数サフィックスで確定させる（base は 180 文字以内なので 200 文字に収まる）
+        return base + "-" + java.util.UUID.randomUUID().toString().substring(0, 8);
     }
 
     /**
@@ -916,7 +1180,7 @@ public class BlogPostService {
      * チームID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.team.repository.TeamRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link TeamService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr チームのスラッグまたは内部Long ID文字列
@@ -927,9 +1191,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return teamRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND))
-                    .getId();
+            return teamService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND));
         }
     }
 
@@ -937,7 +1200,7 @@ public class BlogPostService {
      * 組織ID文字列（スラッグ or Long文字列）を内部Long IDに解決する。
      *
      * <p>後方互換のため Long 文字列（数値文字列）も受け入れる。
-     * 数値でない場合はスラッグとして {@link com.mannschaft.app.organization.repository.OrganizationRepository#findBySlugAndDeletedAtIsNull}
+     * 数値でない場合はスラッグとして {@link OrganizationService#findIdBySlug}
      * から内部IDを引く。</p>
      *
      * @param idStr 組織のスラッグまたは内部Long ID文字列
@@ -948,9 +1211,8 @@ public class BlogPostService {
         try {
             return Long.parseLong(idStr);
         } catch (NumberFormatException e) {
-            return organizationRepository.findBySlugAndDeletedAtIsNull(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND))
-                    .getId();
+            return organizationService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND));
         }
     }
 

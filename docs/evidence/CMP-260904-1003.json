@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260904-1003",
+  "scope": "app",
+  "implementation": {
+    "pr": 5803,
+    "sha": "660058d7faa47fc00e4418c833377f9df54fa9fc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "発行スコープの登録受領者は、初回の表示名と、次回の確定した宛名・郵便番号・住所を入力候補に使える",
+      "tests": [{ "name": "通常画面で初回発行と次回の3項目復元を確認", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "郵便番号・住所の空欄を保持し、入力値の文字数上限を適用する",
+      "tests": [
+        { "name": "文字数上限と必須項目を検証する", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/service/ReceiptManualIssueServiceTest.java" },
+        { "name": "空欄で確定した郵便番号・住所の実機での復元", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "受領者選択や手入力に古い候補応答を混ぜず、候補の取得失敗時に再試行できる",
+      "tests": [
+        { "name": "候補取得中の手入力を遅い応答が上書きしない", "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts" },
+        { "name": "登録受領者の候補を編集し、失敗した発行を同じIDで再試行する", "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "発行スコープの管理権限と、指定受領者の現役所属の両方を確認する",
+      "tests": [
+        { "name": "領収書管理権限のロール横断契約", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java" },
+        { "name": "非所属、退会済みの受領者の拒否と、組織の所属確認", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/service/ReceiptRecipientDefaultsServiceTest.java" },
+        { "name": "チーム管理者と一般会員の通常導線と直接アクセスの独立探索", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "手動発行の確定と入力補助を同時に保存し、途中失敗・再送・並行発行を扱い、発行済み原本を保持する",
+      "tests": [
+        { "name": "実MySQLで再送、並行発行、暗号化、途中失敗時のロールバックを確認", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptRecipientDefaultsPersistenceIT.java" },
+        { "name": "次回値の変更前後で発行済みPDFをバイト照合", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "候補を発行スコープと受領者の複合一意キーで1件まで取得する",
+      "tests": [{ "name": "実MySQLのEXPLAINで複合一意キーのconst検索を確認", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }]
+    },
+    {
+      "id": "AC-7",
+      "description": "外部受領者に手入力で発行でき、登録受領者の候補が同名の外部受領者に渡らない",
+      "tests": [{ "name": "外部への手入力発行と、登録受領者から同名の外部手入力への切替を確認", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }]
+    },
+    {
+      "id": "AC-8",
+      "description": "退会受付後に入力補助と再送照合を消去し、並行発行でも残さず、既発行原本を保持する",
+      "tests": [
+        { "name": "退会申請、匿名化、同意失効、強消去の購読と2表の削除", "evidence": "backend/src/test/java/com/mannschaft/app/receipt/listener/ReceiptRecipientDefaultsAnonymizationListenerTest.java" },
+        { "name": "退会先行・発行先行の両順序で退会後のDB件数と原本を照合", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 49287972031 }, { "runId": 49287971936 }, { "runId": 49287971853 }, { "runId": 49287971944 }, { "runId": 49287972000 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-260904-1003-verification.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260904-1003-verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260904-1003-verification.md" }
+  },
+  "regressions": [
+    {
+      "description": "退会申請時に入力候補と再送照合がDBに残った",
+      "test": "退会申請と手動発行を並行させ、退会APIの応答直後にDBと原本を確認する",
+      "redEvidence": "docs/evidence/CMP-260904-1003/withdrawal-red.json",
+      "greenEvidence": "docs/evidence/CMP-260904-1003-verification.md"
+    }
+  ]
+}

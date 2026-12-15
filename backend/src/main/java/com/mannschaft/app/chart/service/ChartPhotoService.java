@@ -6,10 +6,8 @@ import com.mannschaft.app.chart.ChartPhotoUrlProvider;
 import com.mannschaft.app.chart.PhotoType;
 import com.mannschaft.app.chart.dto.ChartPhotoResponse;
 import com.mannschaft.app.chart.entity.ChartPhotoEntity;
-import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartPhotoRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
 import lombok.RequiredArgsConstructor;
@@ -44,10 +42,7 @@ public class ChartPhotoService {
     private final ChartMapper chartMapper;
     private final ChartPhotoUrlProvider photoUrlProvider;
     private final StorageService storageService;
-    private final AccessControlService accessControlService;
-
-    /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
-    private static final String SCOPE_TEAM = "TEAM";
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /**
      * 写真をアップロードする。
@@ -55,11 +50,12 @@ public class ChartPhotoService {
     @Transactional
     public ChartPhotoResponse uploadPhoto(Long teamId, Long chartId, Long actorUserId, MultipartFile file,
                                           String photoType, String note, Boolean isSharedToCustomer) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         // カルテ存在確認
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
+        recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         // ファイルバリデーション
         validateFile(file);
@@ -78,6 +74,9 @@ public class ChartPhotoService {
         String extension = getFileExtension(file.getOriginalFilename());
         String s3Key = String.format("charts/%d/%s/%d/%s.%s",
                 teamId, yearMonth, chartId, UUID.randomUUID(), extension);
+
+        var expiresAt = photoUrlProvider.getExpiresAt();
+        String signedUrl = photoUrlProvider.generateSignedUrl(s3Key);
 
         try {
             storageService.upload(s3Key, file.getBytes(), file.getContentType());
@@ -100,9 +99,7 @@ public class ChartPhotoService {
         ChartPhotoEntity saved = photoRepository.save(entity);
         log.info("写真アップロード: chartId={}, photoId={}", chartId, saved.getId());
 
-        return chartMapper.toPhotoResponse(saved,
-                photoUrlProvider.generateSignedUrl(saved.getS3Key()),
-                photoUrlProvider.getExpiresAt());
+        return chartMapper.toPhotoResponse(saved, signedUrl, expiresAt);
     }
 
     /**
@@ -110,14 +107,15 @@ public class ChartPhotoService {
      */
     @Transactional
     public void deletePhoto(Long teamId, Long photoId, Long actorUserId) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartPhotoEntity photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.PHOTO_NOT_FOUND));
 
         // カルテがこのチームに属しているか確認
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(photo.getChartRecordId(), teamId)
+        recordRepository.findByIdAndTeamId(photo.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         photoRepository.delete(photo);
         log.info("写真削除: photoId={}", photoId);

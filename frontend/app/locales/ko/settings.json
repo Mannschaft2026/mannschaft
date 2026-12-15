@@ -247,6 +247,8 @@
           "saved_check": "백업 코드를 안전한 곳에 저장했습니다"
         },
         "reauth": {
+          "show_password": "비밀번호 표시",
+          "hide_password": "비밀번호 숨기기",
           "disable_title": "2단계 인증 해제",
           "regenerate_title": "백업 코드 다시 생성",
           "disable_description": "본인 확인을 위해 다음 정보를 모두 입력해 주세요.",

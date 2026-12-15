@@ -31,7 +31,6 @@ public class ShiftBudgetAllocationReadFacade {
 
     private final ShiftBudgetAllocationService allocationService;
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
-    private final ShiftBudgetCorrectionSnapshotService snapshotService;
     private final ShiftBudgetScopeAccessPolicy scopePolicy;
     private final ShiftBudgetFeatureService featureService;
     private final ShiftBudgetAllocationRepository allocationRepository;
@@ -65,18 +64,14 @@ public class ShiftBudgetAllocationReadFacade {
     }
 
     /**
-     * 割当を削除する。締めイベントの無い旧締めの月は、budget に月次締め仕訳があることを確認したうえで
-     * 操作者 UNKNOWN の締めイベントを補完し、削除側（割当行ロック）の HAS_CLOSED_MONTHS 判定に載せる。
-     * 補完は削除の認可・組織の確認が通った後にだけ行う。
+     * 割当を削除する。締め済み（PREPARED／CLOSED の締めイベントあり）の割当の拒否は削除 TX 側（α）が判定する。
+     * 旧締めは α の移行で締めイベントとして取り込み済みのため、ここで補完しない。
      */
     public void delete(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
         scopePolicy.requireAllocationAdmin(SecurityUtils.getCurrentUserId(), organizationId);
         allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND));
-        for (ShiftBudgetCorrectionQueryService.ClosedMonth month : correctionQueryService.closedMonths(allocationId)) {
-            snapshotService.ensureCloseEvent(allocationId, month.month(), month.closedAt());
-        }
         allocationService.deleteAllocation(organizationId, allocationId);
     }
 

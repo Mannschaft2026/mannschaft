@@ -10,6 +10,7 @@ import {
   toSurveyActionItem,
   toAttendanceActionItem,
   shouldShowAdminSection,
+  commandCenterItemPath,
   type CommandCenterItem,
   type CommandCenterTodoRawResponse,
 } from '~/composables/useCommandCenter'
@@ -107,7 +108,7 @@ describe('mergeCommandCenterData', () => {
     const result = mergeCommandCenterData(actionResult, todoResult, now, TZ)
 
     expect(result.items).toHaveLength(4)
-    expect(result.counts).toEqual({ circulation: 1, survey: 1, attendance: 1, overdueTodo: 1, total: 4 })
+    expect(result.counts).toEqual({ circulation: 1, survey: 1, attendance: 1, confirmable: 0, overdueTodo: 1, total: 4 })
     expect(result.actionRequiredFailed).toBe(false)
     expect(result.todoFailed).toBe(false)
     expect(result.isEmpty).toBe(false)
@@ -201,7 +202,7 @@ describe('mergeCommandCenterData', () => {
       { key: 'c', kind: 'TODO', title: '', scopeName: null, deadline: null, deadlineLabel: 'overdue' },
     ]
     const counts = computeCommandCenterCounts(items)
-    expect(counts).toEqual({ circulation: 2, survey: 0, attendance: 0, overdueTodo: 1, total: 3 })
+    expect(counts).toEqual({ circulation: 2, survey: 0, attendance: 0, confirmable: 0, overdueTodo: 1, total: 3 })
   })
 })
 
@@ -252,5 +253,107 @@ describe('shouldShowAdminSection（司令塔第二弾: 承認待ち横断集約�
 
   it('承認待ちがあり、かつ取得失敗フラグも立っている場合も表示', () => {
     expect(shouldShowAdminSection(5, true)).toBe(true)
+  })
+})
+
+/**
+ * 試練: 確認通知（CMP-261002-1602 PR2・AC2-1/2-2/2-4/2-7/2-8）。
+ * BE の個人横断「要対応」は item_type=CONFIRMABLE、締切は deadline（基準ゾーンの壁時計）で返す。
+ */
+describe('確認通知（CONFIRMABLE）の合流', () => {
+  const now = dayjs.tz('2026-07-14T10:00:00', TZ)
+  const emptyTodo: PromiseSettledResult<CommandCenterTodoRawResponse> = {
+    status: 'fulfilled',
+    value: { items: [], overdue_count: 0, total_incomplete: 0 },
+  }
+
+  it('CC-014: AC2-1/2-2 CONFIRMABLE は区分 CONFIRMABLE として合流し、締切は deadline で分類する', () => {
+    const result = mergeCommandCenterData(
+      {
+        status: 'fulfilled',
+        value: {
+          items: [
+            actionItem({ itemType: 'CONFIRMABLE', itemId: '77', title: '確認通知1', scopeType: 'ORGANIZATION', deadline: '2026-07-14T18:00:00' }),
+          ],
+          totalCount: 1,
+        },
+      },
+      emptyTodo,
+      now,
+      TZ,
+    )
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      kind: 'CONFIRMABLE',
+      title: '確認通知1',
+      deadline: '2026-07-14T18:00:00',
+      deadlineLabel: 'today',
+    })
+    expect(result.items[0]!.actionItem?.itemId).toBe('77')
+    expect(result.counts).toEqual({ circulation: 0, survey: 0, attendance: 0, confirmable: 1, overdueTodo: 0, total: 1 })
+  })
+
+  it('CC-015: AC2-8 既存3種類・TODO と並んでも件数が混ざらない', () => {
+    const result = mergeCommandCenterData(
+      {
+        status: 'fulfilled',
+        value: {
+          items: [
+            actionItem({ itemType: 'CIRCULATION', itemId: '1' }),
+            actionItem({ itemType: 'SURVEY', itemId: '2' }),
+            actionItem({ itemType: 'ATTENDANCE', itemId: '3', startsAt: '2026-07-20T10:00:00' }),
+            actionItem({ itemType: 'CONFIRMABLE', itemId: '4' }),
+            actionItem({ itemType: 'CONFIRMABLE', itemId: '5' }),
+          ],
+          totalCount: 5,
+        },
+      },
+      {
+        status: 'fulfilled',
+        value: {
+          items: [{ id: 9, title: 'TODO', status: 'OPEN', priority: 'HIGH', due_date: '2026-07-01' }],
+          overdue_count: 1,
+          total_incomplete: 1,
+        },
+      },
+      now,
+      TZ,
+    )
+    expect(result.counts).toEqual({ circulation: 1, survey: 1, attendance: 1, confirmable: 2, overdueTodo: 1, total: 6 })
+    // 同じ ID でも区分が違えば行は別（key が衝突しない）
+    expect(new Set(result.items.map((i) => i.key)).size).toBe(6)
+  })
+
+  it('CC-016: 締切なしの確認通知は none に分類し、締切ありより後ろに並ぶ', () => {
+    const result = mergeCommandCenterData(
+      {
+        status: 'fulfilled',
+        value: {
+          items: [
+            actionItem({ itemType: 'CONFIRMABLE', itemId: '1', deadline: null }),
+            actionItem({ itemType: 'CONFIRMABLE', itemId: '2', deadline: '2026-07-20T10:00:00' }),
+          ],
+          totalCount: 2,
+        },
+      },
+      emptyTodo,
+      now,
+      TZ,
+    )
+    expect(result.items.map((i) => [i.actionItem?.itemId, i.deadlineLabel])).toEqual([
+      ['2', 'upcoming'],
+      ['1', 'none'],
+    ])
+  })
+
+  it('CC-017: AC2-4 CONFIRMABLE の行き先は /confirmations/{itemId}', () => {
+    const item = actionItem({ itemType: 'CONFIRMABLE', itemId: '123' })
+    expect(commandCenterItemPath(item)).toBe('/confirmations/123')
+  })
+
+  it('CC-018: AC2-8 既存3種類はページ遷移せずモーダルで扱う（行き先を持たない）', () => {
+    for (const itemType of ['CIRCULATION', 'SURVEY', 'ATTENDANCE']) {
+      expect(commandCenterItemPath(actionItem({ itemType, itemId: '1' }))).toBeNull()
+    }
   })
 })

@@ -6,7 +6,6 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseCorrectionRequest;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseReversalRequest;
-import com.mannschaft.app.shiftbudget.dto.UncountedShiftsResponse;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCorrectionCoordinator;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCorrectionHistoryFacade;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST .../monthly-closes/{yyyy-MM}/corrections} — 訂正（MODIFY / CANCEL / ADD）登録（組織 BUDGET_ADMIN）</li>
  *   <li>{@code POST .../corrections/{correctionId}/reversals} — 最新訂正の取消（組織 BUDGET_ADMIN）</li>
  *   <li>{@code GET .../corrections} — 締め事実と訂正履歴（組織 BUDGET_VIEW）</li>
- *   <li>{@code GET .../uncounted-shifts} — 締め後に未計上の勤務（組織 BUDGET_ADMIN）</li>
+ *   <li>締め後に未計上の勤務の一覧は α の {@code ShiftBudgetClosePeriodController}（同じ URL）が提供する</li>
  * </ul>
  * <p>いずれも SYSTEM_ADMIN 単独では拒否する。検証・応答 DTO・実装は出陣で行う。</p>
  */
@@ -72,11 +71,4 @@ public class MonthlyShiftBudgetCorrectionController {
         return ApiResponse.of(historyFacade.history(organizationId, allocationId, yearMonth, page, size));
     }
 
-    @GetMapping("/uncounted-shifts")
-    public ApiResponse<UncountedShiftsResponse> uncountedShifts(
-            @RequestHeader("X-Organization-Id") Long organizationId,
-            @PathVariable Long allocationId,
-            @PathVariable String yearMonth) {
-        return ApiResponse.of(historyFacade.uncountedShifts(organizationId, allocationId, yearMonth));
-    }
 }

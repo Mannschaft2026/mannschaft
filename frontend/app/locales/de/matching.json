@@ -31,6 +31,25 @@
     "create": {
       "button": "Inserat erstellen"
     },
+    "received": {
+      "title": "Eingegangene Bewerbungen",
+      "requests": "Inserate deines Teams",
+      "empty": "Keine Inserate",
+      "emptyProposals": "Keine Bewerbungen",
+      "proposalCount": "{count} Bewerbungen",
+      "venue": "Vorgeschlagener Ort",
+      "status": { "PENDING": "Ausstehend", "ACCEPTED": "Angenommen", "REJECTED": "Abgelehnt", "CANCELLED": "Abgesagt", "WITHDRAWN": "Zurückgezogen" },
+      "accept": "Annehmen",
+      "reject": "Ablehnen",
+      "cancel": "Abbrechen",
+      "acceptConfirmTitle": "Diese Bewerbung annehmen?",
+      "acceptConfirmBody": "Wenn du diese Bewerbung annimmst, werden die anderen Bewerbungen für dieses Inserat abgelehnt.",
+      "accepted": "Bewerbung angenommen",
+      "rejected": "Bewerbung abgelehnt",
+      "loadFailed": "Eingegangene Bewerbungen konnten nicht geladen werden",
+      "updateFailed": "Bewerbung konnte nicht aktualisiert werden",
+      "notFound": "Das angeforderte Inserat oder die Bewerbung wurde nicht gefunden"
+    },
     "guide": {
       "title": "Spiele suchen — Anleitung",
       "browse": {

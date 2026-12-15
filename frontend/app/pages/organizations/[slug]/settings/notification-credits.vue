@@ -3,6 +3,16 @@ import type { NotificationCreditBalance, NotificationCreditPurchase } from '~/ty
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
+/**
+ * F09.13 通知クレジット管理画面。
+ *
+ * 先行リリース（戦役 CMP-261201-2347 陣 A3-2・マスター裁可 3）: 決済が閉じている（範囲外の閉鎖中）間は購入導線を出さない
+ * （パッケージ一覧 API を呼ばず、購入カード・ボタンを描画しない。BE もパッケージ一覧・Checkout を閉鎖キーで閉じている）。
+ * 無料枠（組織ごと月 10,000 通）の残量と、上限に近い／上限到達（72 時間の猶予後に送信停止）の予告は
+ * {@link NotificationCreditQuotaNotice} で常に出す。
+ *
+ * API の組織 ID は slug ではなく数値 ID（slug から組織を引いて解決する。確認通知設定ページと同じ作法）。
+ */
 const { t } = useI18n()
 const { formatDate: formatDateBase } = useDatetime()
 const route = useRoute()
@@ -10,6 +20,10 @@ const toast = useToast()
 const orgSlug = String(route.params.slug)
 
 const creditApi = useNotificationCreditApi()
+const orgApi = useOrganizationApi()
+const { isOpen: purchasable, ensureLoaded } = useExtendedScope()
+/** 組織の数値 ID（文字列）。slug から解決する。 */
+const orgId = ref('')
 
 // ─── 状態 ───────────────────────────────────────────────────
 const balance = ref<NotificationCreditBalance | null>(null)
@@ -19,17 +33,27 @@ const purchasingId = ref<number | null>(null)
 const loading = ref(false)
 
 // ─── 初期ロード ─────────────────────────────────────────────
+async function resolveOrgId(): Promise<string> {
+  if (orgId.value) return orgId.value
+  const response = await orgApi.getOrganization(orgSlug)
+  const numericId = Number(response.data.numericId)
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) throw new Error('organization_numeric_id_missing')
+  orgId.value = String(numericId)
+  return orgId.value
+}
+
 async function fetchAll() {
   loading.value = true
   try {
-    const [balanceRes, packagesRes, purchasesRes] = await Promise.all([
-      creditApi.getBalance(orgSlug),
-      creditApi.listPackages(),
-      creditApi.listPurchases(orgSlug),
+    const [id] = await Promise.all([resolveOrgId(), ensureLoaded()])
+    const [balanceRes, purchasesRes] = await Promise.all([
+      creditApi.getBalance(id),
+      creditApi.listPurchases(id),
     ])
     balance.value = balanceRes.data
-    packages.value = packagesRes.data
     purchases.value = purchasesRes.data
+    // 閉鎖中（決済無効）は購入導線を出さないため、パッケージ一覧を呼ばない（BE も 403 FEATURE_GATE_001 で閉じている）。
+    packages.value = purchasable.value ? (await creditApi.listPackages()).data : []
   } catch (e) {
     console.error('通知クレジット情報の取得失敗', e)
   } finally {
@@ -83,7 +107,7 @@ const progressColor = computed(() => {
 async function handlePurchase(packageId: number) {
   purchasingId.value = packageId
   try {
-    const res = await creditApi.createCheckout(orgSlug, packageId)
+    const res = await creditApi.createCheckout(orgId.value, packageId)
     // Stripe Checkout へリダイレクト
     window.location.href = res.data.checkoutUrl
   } catch (e) {
@@ -144,17 +168,8 @@ function formatNumber(n: number): string {
           {{ $t('notificationCredit.balanceTitle') }}
         </h2>
 
-        <!-- 猶予期間中バナー -->
-        <UAlert
-          v-if="balance?.inGracePeriod"
-          icon="i-heroicons-exclamation-triangle"
-          color="red"
-          :title="$t('notificationCredit.gracePeriodAlert')"
-          :description="$t('notificationCredit.gracePeriodDescription', {
-            endsAt: balance.gracePeriodEndsAt ? formatDate(balance.gracePeriodEndsAt) : '—',
-            debt: formatNumber(balance.gracePeriodDebt),
-          })"
-        />
+        <!-- 残量と、上限に近い／上限到達（72 時間の猶予後に送信停止）の予告（陣 A3-2） -->
+        <NotificationCreditQuotaNotice v-if="balance" :balance="balance" :purchasable="purchasable" />
 
         <!-- 無料枠プログレスバー -->
         <div class="space-y-2">
@@ -187,8 +202,8 @@ function formatNumber(n: number): string {
         </div>
       </section>
 
-      <!-- ─── セクション2: パッケージ購入カード ────────────────────── -->
-      <section class="space-y-4">
+      <!-- ─── セクション2: パッケージ購入カード（閉鎖中＝決済無効は出さない。陣 A3-2） ─── -->
+      <section v-if="purchasable" class="space-y-4" data-testid="credit-packages">
         <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">
           {{ $t('notificationCredit.packageTitle') }}
         </h2>
@@ -215,6 +230,7 @@ function formatNumber(n: number): string {
             <div class="mt-auto pt-2">
               <UButton
                 block
+                data-testid="credit-purchase-button"
                 color="primary"
                 :loading="purchasingId === pkg.id"
                 :disabled="purchasingId !== null"

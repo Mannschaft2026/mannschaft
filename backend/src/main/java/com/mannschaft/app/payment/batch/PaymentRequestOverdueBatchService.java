@@ -58,7 +58,7 @@ public class PaymentRequestOverdueBatchService {
      * 期限超過バッチ。毎日 23:30 JST に実行する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_BILLING_PAYMENT_ENABLED",
+            gateKeys = {"FEATURE_BILLING_PAYMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "期限超過判定は支払期限日という時刻条件のみで冪等に決まり、止めても請求行そのものは残るため再開後にまとめて OVERDUE にできる")
     @BatchEndpoint(name = "payment-request-overdue-batch",
             description = "協会請求 期限超過（SENT/VIEWED→OVERDUE）バッチ")

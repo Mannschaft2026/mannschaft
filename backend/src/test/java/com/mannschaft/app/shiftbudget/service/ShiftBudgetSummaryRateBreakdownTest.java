@@ -69,10 +69,46 @@ class ShiftBudgetSummaryRateBreakdownTest {
                 List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED));
     }
 
+    @Test
+    void 内訳と人の通貨は割当ではなく消化記録の通貨を返す() throws Exception {
+        given(consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(42L,
+                List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED)))
+                .willReturn(List.of(row("1200", "1"), row("1200", "2")));
+        JsonNode user = byUser(service.getConsumptionSummary(1L, 42L, true)).get(0);
+        assertThat(user.path("currency").asText()).isEqualTo("JPY");
+        assertThat(user.path("rate_breakdown").get(0).path("currency").asText()).isEqualTo("JPY");
+        assertThat(user.path("rate_breakdown").size()).isEqualTo(1);
+    }
+
+    @Test
+    void 通貨が混在すれば同じ時給でも通貨ごとに分け人の通貨を付けない() throws Exception {
+        given(consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(42L,
+                List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED)))
+                .willReturn(List.of(row("10", "2", "USD"), row("10", "1", "JPY")));
+        JsonNode user = byUser(service.getConsumptionSummary(1L, 42L, true)).get(0);
+        assertThat(user.path("currency").isNull()).isTrue();
+        JsonNode rates = user.path("rate_breakdown");
+        assertThat(rates.size()).isEqualTo(2);
+        assertThat(rates.get(0).path("currency").asText()).isEqualTo("JPY");
+        assertThat(rates.get(0).path("hours").decimalValue()).isEqualByComparingTo("1");
+        assertThat(rates.get(1).path("currency").asText()).isEqualTo("USD");
+        assertThat(rates.get(1).path("amount").decimalValue()).isEqualByComparingTo("20");
+    }
+
+    private JsonNode byUser(Object response) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        return mapper.readTree(mapper.writerWithView(BudgetView.BudgetAdmin.class)
+                .writeValueAsString(response)).path("by_user");
+    }
+
     private ShiftBudgetConsumptionEntity row(String rate, String hours) {
+        return row(rate, hours, "JPY");
+    }
+
+    private ShiftBudgetConsumptionEntity row(String rate, String hours, String currency) {
         BigDecimal r = new BigDecimal(rate);
         BigDecimal h = new BigDecimal(hours);
         return ShiftBudgetConsumptionEntity.builder().userId(6L).hourlyRateSnapshot(r)
-                .hours(h).amount(r.multiply(h)).build();
+                .hours(h).amount(r.multiply(h)).currency(currency).build();
     }
 }

@@ -1,0 +1,177 @@
+{
+ "adm_desk": "代理入力デスク 非デジタル住民の紙申込書を代理で入力できます 代理入力デスク 代理入力モード稼働中 代理入力モード稼働中 (対象住民ID: 991970 / 代理入力同意書 #6) 入力元 紙申込書 原本保管場所 同意書を選択 代理入力同意書 #6 有効 対象住民ID: 991970 同意方法: 紙面署名 2026/12/06 〜 2027/01/06 アンケート 代理入力同意書 #7 対象住民ID: 991971 同意方法: 紙面署名 2026/12/06 〜 2027/01/06 出欠確認 代理入力同意書 #9 対象住民ID: 991975 同意方法: 紙面署名 2026/12/06 〜 2027/01/06 アンケート ピン留め解除",
+ "adm_submit": {
+  "hasForm": true,
+  "status": 201,
+  "body": "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:00.990312493+09:00\",\"updatedAt\":\"2026-12-08T11:26:00.990312493+09:00\"}]}",
+  "toasts": [
+   "回答を送信しました"
+  ],
+  "main": "戻る p3616-公開アンケートA 受付中 回答済み 対象組織 p3616-org-a 管理者として管理中 回答: 2 アンケートを締切る 集計結果 結果を再読込 ご意見 2件 p3616-代理回答（本人991970分・UI） チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+  "url": "http://localhost:3002/surveys/264?scope=organization&scopeSlug=p3616-org-a"
+ },
+ "adm_revisit": "戻る p3616-公開アンケートA 受付中 回答済み 対象組織 p3616-org-a 管理者として管理中 回答: 2 アンケートを締切る 集計結果 結果を再読込 ご意見 2件 p3616-代理回答（本人991970分・UI） チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+ "adm_me_bodies_spa": [
+  "{\"data\":[]}",
+  "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:01+09:00\",\"updatedAt\":\"2026-12-08T11:26:01+09:00\"}]}",
+  "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:01+09:00\",\"updatedAt\":\"2026-12-08T11:26:01+09:00\"}]}"
+ ],
+ "adm_after_reload": "戻る p3616-公開アンケートA 受付中 対象組織 p3616-org-a 管理者として管理中 回答: 2 アンケートを締切る このアンケートに回答する 集計結果 結果を再読込 ご意見 2件 p3616-代理回答（本人991970分・UI） チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+ "adm_me_bodies_all": [
+  "{\"data\":[]}",
+  "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:01+09:00\",\"updatedAt\":\"2026-12-08T11:26:01+09:00\"}]}",
+  "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:01+09:00\",\"updatedAt\":\"2026-12-08T11:26:01+09:00\"}]}",
+  "{\"data\":[]}"
+ ],
+ "adm_net_me": [
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "POST 201 /api/v1/surveys/264/responses @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081"
+ ],
+ "adm_oos": {
+  "hasForm": true,
+  "status": 403,
+  "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}",
+  "toasts": [
+   "回答の送信に失敗しました"
+  ],
+  "main": "戻る p3616-公開アンケートA 受付中 対象組織 p3616-org-a 管理者として管理中 回答: 2 アンケートを締切る ご意見 必須 9 / 2000 回答を送信 チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+  "url": "http://localhost:3002/surveys/264?scope=ORGANIZATION&scopeSlug=p3616-org-a"
+ },
+ "adm_xt": {
+  "hasForm": true,
+  "status": 403,
+  "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}",
+  "toasts": [
+   "回答の送信に失敗しました"
+  ],
+  "main": "戻る p3616-公開アンケートA 受付中 対象組織 p3616-org-a 管理者として管理中 回答: 2 アンケートを締切る ご意見 必須 11 / 2000 回答を送信 チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+  "url": "http://localhost:3002/surveys/264?scope=ORGANIZATION&scopeSlug=p3616-org-a"
+ },
+ "adm_xt266": {
+  "hasForm": false,
+  "status": null,
+  "body": null,
+  "toasts": [],
+  "main": "アンケート情報を取得できませんでした 戻る",
+  "url": "http://localhost:3002/surveys/266?scope=ORGANIZATION&scopeSlug=p3616-org-b"
+ },
+ "adm_draft": {
+  "hasForm": false,
+  "status": null,
+  "body": null,
+  "toasts": [],
+  "main": "戻る p3616-他人の下書き 下書き 対象組織 p3616-org-a 管理者として管理中 回答: 0 このアンケートは下書き状態です。公開するまで回答を受け付けません。 設問を1つ以上追加してから公開してください。設問がないアンケートは公開できません。 設問を追加 0. ご意見 * 自由記述 設問を追加 公開する 削除 チーム別内訳 再読み込み チーム別内訳の対象データがありません。 回答者一覧 表示",
+  "url": "http://localhost:3002/surveys/265?scope=ORGANIZATION&scopeSlug=p3616-org-a"
+ },
+ "adm_hdr": [
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991970 consent=6",
+  "POST /api/v1/surveys/264/responses X-Proxy-For-User-Id=991970 consent=6",
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991970 consent=6",
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991970 consent=6",
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=- consent=-",
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991971 consent=7",
+  "POST /api/v1/surveys/264/responses X-Proxy-For-User-Id=991971 consent=7",
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991975 consent=9",
+  "POST /api/v1/surveys/264/responses X-Proxy-For-User-Id=991975 consent=9",
+  "GET /api/v1/surveys/265/responses/me X-Proxy-For-User-Id=991970 consent=6"
+ ],
+ "adm_net": [
+  "GET 200 /api/v1/proxy-input-consents/active @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "POST 201 /api/v1/surveys/264/responses @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "GET 200 /api/v1/proxy-input-consents/active @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 403 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "POST 403 /api/v1/surveys/264/responses @8081",
+  "GET 200 /api/v1/proxy-input-consents/active @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 403 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results @8081",
+  "GET 200 /api/v1/surveys/264/results/team-breakdown @8081",
+  "POST 403 /api/v1/surveys/264/responses @8081",
+  "GET 404 /api/v1/surveys/266/thread @8081",
+  "GET 403 /api/v1/organizations/p3616-org-b/surveys/266 @8081",
+  "GET 200 /api/v1/proxy-input-consents/active @8081",
+  "GET 404 /api/v1/surveys/265/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/265 @8081",
+  "GET 200 /api/v1/surveys/265/responses/me @8081",
+  "GET 200 /api/v1/surveys/265/results/team-breakdown @8081",
+  "GET 200 /api/v1/proxy-input-consents/active @8081"
+ ],
+ "noperm": {
+  "hasForm": true,
+  "status": 403,
+  "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}",
+  "toasts": [
+   "回答の送信に失敗しました"
+  ],
+  "main": "戻る p3616-公開アンケートA 受付中 対象組織 p3616-org-a 回答: 2 ご意見 必須 10 / 2000 回答を送信",
+  "url": "http://localhost:3002/surveys/264?scope=ORGANIZATION&scopeSlug=p3616-org-a"
+ },
+ "noperm_hdr": [
+  "GET /api/v1/surveys/264/responses/me X-Proxy-For-User-Id=991970",
+  "POST /api/v1/surveys/264/responses X-Proxy-For-User-Id=991970"
+ ],
+ "noperm_net": [
+  "GET 200 /api/v1/proxy-input-consents/active @8081",
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 403 /api/v1/surveys/264/responses/me @8081",
+  "POST 403 /api/v1/surveys/264/responses @8081"
+ ],
+ "mem_nav_has_proxy": false,
+ "mem_desk": {
+  "url": "http://localhost:3002/dashboard",
+  "toasts": [
+   "アクセスできません 管理者権限が必要です"
+  ],
+  "main": "個人 チーム 組織 容量 詳細を見る 個人 0.0% 0 B / 1.0 GB チーム 容量データなし p3616-org-a 0.0% 0 B / 50.0 GB l o a d i n g おはようございます、E2Eユーザー 一般さん できることから始めましょう。それが一番大切です。 自分の連絡先QR ウィジェット設定 今やること 未対応 1件 アンケート 1 p3616-公開アンケートA p3616-org-a お知らせ すべて 要対応 1 運営お知らせ 1 全て既読 新しいデバイスからのログイン HeadlessChrome on Windows 10 からログインがありました。心当たりがない場合はセッション管理画面を確認してください。 すべて表示 マイカレンダー 全画面で開く 2026年12月 日 月 火 水 木 金 土 29 30 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 クリスマス 26 27 28 29 30 31 大晦日 1 元日 2 銀行休業日 3 銀行休業日 4 5 6 7 8 9 表示: 個人 p3616-org-a 個人 TODO チーム/組織 📆 予定・時間 今後の予定 / 今日の時間割ほか3件 5 ✅ やること 個人TODO / 解散通知リマインダーほか2件 4"
+ },
+ "admb_nav_has_proxy": false,
+ "admb_desk": {
+  "url": "http://localhost:3002/dashboard",
+  "toasts": [
+   "アクセスできません 管理者権限が必要です"
+  ],
+  "main": "個人 チーム 組織 容量 詳細を見る 個人 0.0% 0 B / 1.0 GB チーム 容量データなし p3616-org-b 0.0% 0 B / 50.0 GB l o a d i n g おはようございます、E2Eユーザー 一般さん 午前中に大事なことを片付けると、午後が楽になりますよ。 自分の連絡先QR ウィジェット設定 お知らせ すべて 要対応 1 運営お知らせ 1 全て既読 新しいデバイスからのログイン HeadlessChrome on Windows 10 からログインがありました。心当たりがない場合はセッション管理画面を確認してください。 すべて表示 マイカレンダー 全画面で開く 2026年12月 日 月 火 水 木 金 土 29 30 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 クリスマス 26 27 28 29 30 31 大晦日 1 元日 2 銀行休業日 3 銀行休業日 4 5 6 7 8 9 表示: 個人 p3616-org-b 個人 TODO チーム/組織 📆 予定・時間 今後の予定 / 今日の時間割ほか3件 5 ✅ やること 個人TODO / 解散通知リマインダーほか2件 4 💬 連絡・お知らせ 未読チャット / チームのお知らせほか1件 3 📰 フィード 最"
+ },
+ "admb_264": {
+  "url": "http://localhost:3002/surveys/264?scope=ORGANIZATION&scopeSlug=p3616-org-a",
+  "main": "アンケート情報を取得できませんでした 戻る"
+ },
+ "subj_list": "P3 p3616-org-a メンバー メンバー 4人 サポーター 1人 お気に入り 市の管理 組織内告知 組織から退出 ダッシュボード 基本情報 メンバー 所属チーム 戻る アンケート・投票 すべて アンケート作成 受付中 p3616-公開アンケートA 10時間前 2 回答",
+ "subj_me_body": "{\"data\":[{\"id\":45,\"surveyId\":264,\"questionId\":218,\"userId\":991970,\"optionId\":null,\"textResponse\":\"p3616-代理回答（本人991970分・UI）\",\"createdAt\":\"2026-12-08T11:26:01+09:00\",\"updatedAt\":\"2026-12-08T11:26:01+09:00\"}]}",
+ "subj_264": "戻る p3616-公開アンケートA 受付中 回答済み 対象組織 p3616-org-a 回答: 2 集計結果 結果を再読込 ご意見 2件 p3616-代理回答（本人991970分・UI）",
+ "subj_net": [
+  "GET 404 /api/v1/surveys/264/thread @8081",
+  "GET 200 /api/v1/organizations/p3616-org-a/surveys/264 @8081",
+  "GET 200 /api/v1/surveys/264/responses/me @8081",
+  "GET 200 /api/v1/surveys/264/results @8081"
+ ],
+ "mem_264": "戻る p3616-公開アンケートA 受付中 対象組織 p3616-org-a 回答: 2 ご意見 必須 0 / 2000 回答を送信"
+}

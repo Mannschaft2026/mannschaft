@@ -106,9 +106,12 @@ updates:
 
 ---
 
-### 4.3. node-forge / braces の個別例外は撤去済み（2026-11-03）
+### 4.3. picomatch の期限付き個別例外（2026-11-18）と、撤去済みの node-forge / braces 例外
 
-現状: 監査例外の仕組み（`frontend/scripts/audit-with-exemption.mjs` の `EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。
+現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-16T00:00:00Z に失効。2026-12-15 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
+
+（以下は撤去済みの旧例外の記録）
+旧状態: 監査例外の仕組み（`EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。
 
 撤去の経緯（履歴）:
 
@@ -173,6 +176,7 @@ Webhook の URL は Zod 4 により前後の空白と ASCII tab/CR/LF を除い�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |
 | 2026-10-17 | ユーザー再承認により§4.3/§4.4の既存2例外を10月23日UTC当日まで7日延長。対象・経路・拒否条件は不変 |

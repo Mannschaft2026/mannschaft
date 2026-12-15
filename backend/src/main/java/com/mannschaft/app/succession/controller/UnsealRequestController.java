@@ -2,6 +2,7 @@ package com.mannschaft.app.succession.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.succession.dto.UnsealApprovalRequest;
 import com.mannschaft.app.succession.dto.UnsealRequestCreateRequest;
 import com.mannschaft.app.succession.dto.UnsealRequestResponse;
@@ -31,6 +32,7 @@ import java.util.UUID;
  * <p>認可は Service 層（{@link UnsealRequestService}）に委譲する。
  * Controller はパスパラメータの組織 ID と現在ユーザー ID の引き渡しのみを行う。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "封緘解除申請（F09.15）", description = "F09.15 居住者継承支援 - 封緘解除二者承認 API")
 @RequiredArgsConstructor

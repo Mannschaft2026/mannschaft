@@ -451,7 +451,7 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
 
         Long manual = allocation("50000");
         planned(manual, workerId, "1200", "4");
-        asUser(closer, () -> closeService.close(orgId, JUNE));
+        closePeriod(closer, JUNE);
 
         Long batch = allocation("50000");
         planned(batch, workerId, "1200", "4");
@@ -468,6 +468,8 @@ class MonthlyCloseCorrectionCoreIT extends MonthlyCloseCorrectionTestBase {
                     .isAutoRecorded(true).sourceType(SOURCE_MONTHLY).sourceId(legacy)
                     .approvalStatus(BudgetApprovalStatus.APPROVED).recordedBy(adminId).build());
         });
+        // α の移行が旧締めを取り込んだ状態（LEGACY_IMPORT・UNKNOWN の締めイベント）にする
+        legacyCloseEvent(legacy, JUNE_KEY, JUNE_1, JUNE_END, JUNE_END, originalJournalId(legacy));
 
         postCorrection(adminId, manual, modify(consumptionIdOf(manual, "1200"), "3", "1200", 0, "訂正"))
                 .andExpect(status().isCreated());

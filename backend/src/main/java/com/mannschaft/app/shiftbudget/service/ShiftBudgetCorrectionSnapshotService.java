@@ -1,13 +1,12 @@
 package com.mannschaft.app.shiftbudget.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionCommand.ClosedLine;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionCommand.Snapshot;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
-import com.mannschaft.app.shiftbudget.dto.UncountedShiftResponse;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetMonthlyCloseEventEntity;
@@ -22,16 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.Instant;
-import java.time.LocalTime;
 import java.time.YearMonth;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * CMP-260909-2152 月次締め後訂正で shiftbudget が受け持つ TX（自ドメインの Repository だけを使う）。
@@ -49,7 +42,6 @@ public class ShiftBudgetCorrectionSnapshotService {
     private final ShiftBudgetConsumptionRepository consumptionRepository;
     private final ShiftBudgetMonthlyCloseEventRepository closeEventRepository;
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
-    private final ObjectMapper objectMapper;
 
     /**
      * 割当と締め時点の事実。
@@ -70,8 +62,7 @@ public class ShiftBudgetCorrectionSnapshotService {
      */
     public Facts snapshot(Long organizationId, Long allocationId, YearMonth month) {
         ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
-        ShiftBudgetMonthlyCloseEventEntity event = closeEventRepository
-                .findByAllocationIdAndTargetMonth(allocationId, month.toString()).orElse(null);
+        ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
         // 締めた明細は close_event_id で特定する（複数月にまたがる割当で、他の月の締めの明細を混ぜない）。
         List<ClosedLine> lines = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(allocationId,
@@ -85,7 +76,7 @@ public class ShiftBudgetCorrectionSnapshotService {
                 allocationId, List.of(ShiftBudgetConsumptionStatus.PLANNED))) {
             planned.add(c.getSlotId() + ":" + c.getUserId());
         }
-        Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind(),
+        Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind().name(),
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
                 lines, planned);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
@@ -93,16 +84,24 @@ public class ShiftBudgetCorrectionSnapshotService {
     }
 
     /**
+     * 割当×締め期間キーの CLOSED の締めイベント（α の3段締めの Commit 済み、または旧締めの取り込み）。無ければ null（未締め）。
+     */
+    private ShiftBudgetMonthlyCloseEventEntity closedEvent(Long allocationId, YearMonth periodKey) {
+        return closeEventRepository.findByAllocationIdAndTargetMonthAndState(allocationId, periodKey.toString(),
+                ShiftBudgetCloseEventState.CLOSED).orElse(null);
+    }
+
+    /**
      * 確定明細が、この締めイベントの明細か。印（close_event_id）がこの締めと一致する行、または
-     * 印の無い旧行（導入前に確定。{@code NULL}）で、この締めが導入前の旧締め（締めイベントが無い、または補完した UNKNOWN）の場合。
-     * 印の無い旧行を新しい印付きの締め（MANUAL / BATCH）へは混ぜない。旧締めが複数ある割当では旧行の合計が
+     * 印の無い旧行（導入前に確定。{@code NULL}）で、この締めが旧締めの取り込み（α の LEGACY_IMPORT）の場合。
+     * 印の無い旧行を新しい印付きの締め（3段締め）へは混ぜない。旧締めが複数ある割当では旧行の合計が
      * 原仕訳と一致せず、budget の締め記録の作成が BUDGET_033 で拒否する（誤った月へ訂正を作らない）。
      */
     private static boolean belongsToClose(ShiftBudgetConsumptionEntity c, ShiftBudgetMonthlyCloseEventEntity event) {
         if (c.getCloseEventId() != null) {
             return event != null && c.getCloseEventId().equals(event.getId());
         }
-        return event == null || ShiftBudgetMonthlyCloseEventEntity.KIND_UNKNOWN.equals(event.getActorKind());
+        return event == null || event.getOrigin() == ShiftBudgetCloseEventOrigin.LEGACY_IMPORT;
     }
 
     /**
@@ -112,8 +111,7 @@ public class ShiftBudgetCorrectionSnapshotService {
     public boolean confirmedInOtherClose(Long organizationId, Long allocationId, YearMonth month, Long slotId,
                                          Long userId) {
         requireAllocation(organizationId, allocationId);
-        ShiftBudgetMonthlyCloseEventEntity event = closeEventRepository
-                .findByAllocationIdAndTargetMonth(allocationId, month.toString()).orElse(null);
+        ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
         return consumptionRepository.findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId,
                         ShiftBudgetConsumptionStatus.CONFIRMED)
                 .filter(c -> allocationId.equals(c.getAllocationId()))
@@ -126,31 +124,6 @@ public class ShiftBudgetCorrectionSnapshotService {
         ShiftBudgetAllocationEntity a = requireAllocation(organizationId, allocationId);
         return new AllocationAmounts(a.getOrganizationId(), a.getTeamId(), a.getAllocatedAmount(),
                 a.getConsumedAmount(), a.getConfirmedAmount());
-    }
-
-    /**
-     * 旧締め（締めイベント導入前）の月に、操作者 UNKNOWN の締めイベントを補完する。
-     * 割当行を {@code FOR UPDATE} で握るので、月次締め・再公開・割当削除と直列化される。
-     * 段取り役が budget の原仕訳の存在を確認した後にだけ呼ぶ。
-     * 既存の締めイベント・確定明細の印（close_event_id）は書き換えない（印の無い旧行は旧締めに属するとみなし、
-     * 属する月の特定は {@link #snapshot} と budget 側の合計照合に任せる）。
-     */
-    @Transactional
-    public void ensureCloseEvent(Long allocationId, String targetMonth, Instant closedAt) {
-        ShiftBudgetAllocationEntity allocation = allocationRepository.findByIdForUpdate(allocationId).orElse(null);
-        if (allocation == null || allocation.getDeletedAt() != null) {
-            throw new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND);
-        }
-        if (closeEventRepository.existsByAllocationIdAndTargetMonth(allocationId, targetMonth)) {
-            return;
-        }
-        closeEventRepository.save(ShiftBudgetMonthlyCloseEventEntity.builder()
-                .allocationId(allocationId)
-                .targetMonth(targetMonth)
-                .actorKind(ShiftBudgetMonthlyCloseEventEntity.KIND_UNKNOWN)
-                .closedAt(closedAt != null ? closedAt : Instant.now())
-                .build());
-        log.info("月次締めイベントを旧締めから補完: allocId={}, month={}", allocationId, targetMonth);
     }
 
     /**
@@ -183,102 +156,6 @@ public class ShiftBudgetCorrectionSnapshotService {
         if (!slotDate.equals(workDate)) {
             throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_INVALID_REQUEST);
         }
-    }
-
-    /**
-     * 締め後に未計上の勤務の候補（再公開でスキップされた分を含む）。確定済みの明細がある（枠×人）は除く。
-     * 追加済み（生存 ADD）の除外は呼出側（budget の値を持つ段取り役）が行う。
-     * 予定（PLANNED）が残る勤務は候補に出すが追加は不可にする。時給は勤務日に有効なものを初期値にする。
-     */
-    public List<UncountedShiftResponse> uncountedCandidates(Long organizationId, Long allocationId, YearMonth month) {
-        ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
-        LocalDate from = month.atDay(1).isBefore(allocation.getPeriodStart()) ? allocation.getPeriodStart() : month.atDay(1);
-        LocalDate to = month.atEndOfMonth().isAfter(allocation.getPeriodEnd()) ? allocation.getPeriodEnd() : month.atEndOfMonth();
-        if (from.isAfter(to)) {
-            return List.of();
-        }
-        List<Long> teams = allocation.getTeamId() != null
-                ? List.of(allocation.getTeamId())
-                : rateQueryRepository.findOrgWideTeamIds(organizationId, from, to);
-
-        Set<String> confirmed = new HashSet<>();
-        for (ShiftBudgetConsumptionEntity c : consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(
-                allocationId, List.of(ShiftBudgetConsumptionStatus.CONFIRMED))) {
-            confirmed.add(c.getSlotId() + ":" + c.getUserId());
-        }
-        Set<String> planned = new HashSet<>();
-        for (ShiftBudgetConsumptionEntity c : consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(
-                allocationId, List.of(ShiftBudgetConsumptionStatus.PLANNED))) {
-            planned.add(c.getSlotId() + ":" + c.getUserId());
-        }
-
-        List<UncountedShiftResponse> result = new ArrayList<>();
-        for (Long teamId : teams) {
-            List<Object[]> slots = rateQueryRepository.findPublishedSlotsOfTeam(teamId, from, to);
-            Set<Long> userIds = new TreeSet<>();
-            Map<Object[], List<Long>> assigned = new java.util.IdentityHashMap<>();
-            for (Object[] slot : slots) {
-                List<Long> users = parseUserIds((String) slot[5]);
-                assigned.put(slot, users);
-                userIds.addAll(users);
-            }
-            Map<Long, List<Object[]>> ratesByUser = new HashMap<>();
-            if (!userIds.isEmpty()) {
-                for (Object[] rate : rateQueryRepository.findRatesOfUsers(teamId, userIds)) {
-                    ratesByUser.computeIfAbsent(((Number) rate[0]).longValue(), k -> new ArrayList<>()).add(rate);
-                }
-            }
-            for (Object[] slot : slots) {
-                Long slotId = ((Number) slot[0]).longValue();
-                Long shiftId = ((Number) slot[1]).longValue();
-                LocalDate workDate = LocalDate.parse((String) slot[2]);
-                BigDecimal hours = ShiftBudgetConsumptionService.calculateHours(
-                        LocalTime.parse((String) slot[3]), LocalTime.parse((String) slot[4]));
-                for (Long userId : assigned.get(slot)) {
-                    String key = slotId + ":" + userId;
-                    if (confirmed.contains(key)) {
-                        continue;
-                    }
-                    BigDecimal rate = effectiveRate(ratesByUser.get(userId), workDate);
-                    boolean hasPlanned = planned.contains(key);
-                    boolean available = rate != null && rate.signum() > 0 && !hasPlanned;
-                    String reason = hasPlanned ? "PLANNED_EXISTS"
-                            : (rate == null || rate.signum() <= 0) ? "HOURLY_RATE_MISSING" : null;
-                    result.add(new UncountedShiftResponse(slotId, shiftId, userId, workDate, hours, rate, available,
-                            reason));
-                }
-            }
-        }
-        return result;
-    }
-
-    private static BigDecimal effectiveRate(List<Object[]> rates, LocalDate date) {
-        if (rates == null) {
-            return null;
-        }
-        BigDecimal found = null;
-        for (Object[] r : rates) {
-            if (!LocalDate.parse((String) r[2]).isAfter(date)) {
-                found = new BigDecimal(r[1].toString());
-            }
-        }
-        return found;
-    }
-
-    private List<Long> parseUserIds(String json) {
-        List<Long> ids = new ArrayList<>();
-        if (json == null || json.isBlank()) {
-            return ids;
-        }
-        try {
-            JsonNode node = objectMapper.readTree(json);
-            if (node.isArray()) {
-                node.forEach(n -> ids.add(n.asLong()));
-            }
-        } catch (Exception e) {
-            log.warn("勤務枠の担当者 JSON を読めない（候補から除外）: {}", json, e);
-        }
-        return ids;
     }
 
     private ShiftBudgetAllocationEntity requireAllocation(Long organizationId, Long allocationId) {

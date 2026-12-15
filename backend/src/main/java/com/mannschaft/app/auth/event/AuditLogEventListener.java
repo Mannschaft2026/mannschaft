@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.event;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
@@ -8,6 +9,9 @@ import com.mannschaft.app.circulation.event.CirculationExportRequestedEvent;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.recruitment.RecruitmentScopeType;
+import com.mannschaft.app.recruitment.event.RecruitmentNoShowWaiverAuditRequestedEvent;
 import com.mannschaft.app.member.event.MemberSubtabVisibilityUpdatedEvent;
 import com.mannschaft.app.template.event.ScopeFeatureDisplayPolicyUpdatedEvent;
 import com.mannschaft.app.loyalty.LoyaltyCommittedEvent;
@@ -18,6 +22,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
@@ -31,6 +36,25 @@ public class AuditLogEventListener {
 
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+
+    /** 募集の免除原本が確定した後、操作UUIDと公開結果を中央監査に投影する。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "確定済みの募集免除の監査証跡は募集機能の稼働状態にかかわらず記録する")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleRecruitmentNoShowWaived(RecruitmentNoShowWaiverAuditRequestedEvent event)
+            throws JsonProcessingException {
+        String metadata = objectMapper.writeValueAsString(Map.of(
+                "operationId", event.operationId().toString(),
+                "selectedCount", event.selectedCount(),
+                "outcome", event.outcome().name()));
+        auditLogService.recordSync(AuditEventType.RECRUITMENT_NO_SHOW_WAIVED.name(),
+                event.actorUserId(), event.targetUserId(),
+                event.scopeType() == RecruitmentScopeType.TEAM ? event.scopeId() : null,
+                event.scopeType() == RecruitmentScopeType.ORGANIZATION ? event.scopeId() : null,
+                null, null, null, metadata,
+                LocalDateTime.ofInstant(event.createdAt(), UserZoneLocalDateTimeParser.SERVER_ZONE));
+    }
 
     // ─────────────────────────────────────────────
     // AUTH
@@ -50,8 +74,24 @@ public class AuditLogEventListener {
             event.getIpAddress(),
             event.getUserAgent(),
             event.getSessionHash(),
-            null
+            loginSuccessMetadata(event)
         );
+    }
+
+    /**
+     * LOGIN_SUCCESS の metadata（入口方式 {@code method}・2FA 実施有無 {@code mfa}・使用要素 {@code mfa_factor}。
+     * 2FA を経ないログインは {@code mfa_factor} を載せない。CMP-261012-0911 判断②）。
+     */
+    private String loginSuccessMetadata(LoginSuccessEvent event) {
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        if (event.getMethod() != null) {
+            metadata.put("method", event.getMethod());
+        }
+        metadata.put("mfa", event.getMfaFactor() != null);
+        if (event.getMfaFactor() != null) {
+            metadata.put("mfa_factor", event.getMfaFactor());
+        }
+        return toJson(metadata);
     }
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,

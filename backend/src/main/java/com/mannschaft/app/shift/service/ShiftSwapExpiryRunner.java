@@ -3,6 +3,9 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.shift.SwapRequestStatus;
 import com.mannschaft.app.shift.entity.ShiftSwapRequestEntity;
 import com.mannschaft.app.shift.event.ShiftSwapExpiredNotificationEvent;
+import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
+import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +37,8 @@ import java.util.List;
 public class ShiftSwapExpiryRunner {
 
     private final ShiftSwapRequestRepository swapRepository;
+    private final ShiftSlotRepository slotRepository;
+    private final ShiftScheduleRepository scheduleRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -60,7 +65,15 @@ public class ShiftSwapExpiryRunner {
         if (swap.getTargetUserId() != null) {
             recipients.add(swap.getTargetUserId());
         }
-        eventPublisher.publishEvent(new ShiftSwapExpiredNotificationEvent(swap.getId(), recipients));
+        eventPublisher.publishEvent(new ShiftSwapExpiredNotificationEvent(swap.getId(), resolveTeamId(swap), recipients));
         return true;
+    }
+
+    /** 通知の遷移先 slug の解決用に、申請の枠→スケジュール→所属チームを辿る。引けなければ {@code null}。 */
+    private Long resolveTeamId(ShiftSwapRequestEntity swap) {
+        return slotRepository.findScheduleIdById(swap.getSlotId())
+                .flatMap(scheduleRepository::findById)
+                .map(ShiftScheduleEntity::getTeamId)
+                .orElse(null);
     }
 }

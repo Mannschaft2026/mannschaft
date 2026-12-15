@@ -1,0 +1,26 @@
+# CMP-261124-0159 PR-D4 タイムラインダイジェスト（設定・履歴一覧・詳細）。先頭が _ のため経路台帳（TEAM パスの GET のみ）との突き合わせ対象外。
+# 権限あり=既存の認可どおり（設定は未作成のため既存どおり 404 DIGEST_014）、権限なし=部外者と同一応答（403 COMMON_002）。
+package: _digest
+routes:
+  - id: R-digest-list
+    method: GET
+    path: /api/v1/timeline-digest?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-digest-detail
+    method: GET
+    path: /api/v1/timeline-digest/{digestId}
+    params: { digestId: "@digest" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-digest-config
+    method: GET
+    path: /api/v1/timeline-digest/config?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404

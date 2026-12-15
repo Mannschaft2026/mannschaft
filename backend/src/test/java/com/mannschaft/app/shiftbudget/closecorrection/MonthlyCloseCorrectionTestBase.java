@@ -18,7 +18,11 @@ import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
-import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
+import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetBusinessDateProvider;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
+import org.springframework.http.MediaType;
+import java.util.LinkedHashMap;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -70,7 +74,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 派生クラスはこの構成を変えないこと（Spring TestContext を1つに保つ）。</p>
  *
  * <h2>クラスに {@code @Transactional} を付けない理由</h2>
- * <p>月次締め {@link MonthlyShiftBudgetCloseService#close} は {@code Propagation.NEVER} であり、
+ * <p>締め（α の {@link MonthlyShiftBudgetCloseCoordinator#close}。3段締めで TX の外から呼ぶ）は越境 TX を持たず、
  * 訂正は「各ドメインの TX が実際にコミットされること」を観測する必要がある。フィクスチャは
  * {@link TransactionTemplate} で明示コミットし、試験ごとに新しい組織・チーム・年度を作って分離する。</p>
  *
@@ -98,7 +102,7 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
     protected static final String JUNE_KEY = "2026-06";
     protected static final LocalDate JUNE_1 = LocalDate.of(2026, 6, 1);
     protected static final LocalDate JUNE_END = LocalDate.of(2026, 6, 30);
-    protected static final String SOURCE_MONTHLY = MonthlyShiftBudgetCloseService.SOURCE_TYPE_SHIFT_BUDGET_MONTHLY;
+    protected static final String SOURCE_MONTHLY = "SHIFT_BUDGET_MONTHLY";
     protected static final String SOURCE_CORRECTION = "SHIFT_BUDGET_CORRECTION";
 
     /** 利用者・スロットの採番（同一 JVM の全派生クラスで共有し、衝突させない）。 */
@@ -111,7 +115,10 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
     @Autowired protected JdbcTemplate jdbc;
     @Autowired protected FeatureFlagRepository featureFlags;
     @Autowired protected CacheManager caches;
-    @Autowired protected MonthlyShiftBudgetCloseService closeService;
+    @Autowired protected MonthlyShiftBudgetCloseCoordinator closeCoordinator;
+    @Autowired protected ShiftBudgetClosePeriodResolver periodResolver;
+    /** 締め日変更の受理条件（今日を含む期間以降）と締めの終了判定の業務日を差し替える（α の試練と同じ）。 */
+    @MockitoSpyBean protected ShiftBudgetBusinessDateProvider dateProvider;
     @MockitoSpyBean protected BudgetTransactionRepository budgetTransactionRepository;
     @PersistenceContext protected EntityManager em;
 
@@ -149,7 +156,7 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
         SecurityContextHolder.clearContext();
         // authentication() 後処理が積んだテスト用の認証が次の試験の未認証リクエストへ漏れないようにする
         org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
-        Mockito.reset(budgetTransactionRepository);
+        Mockito.reset(budgetTransactionRepository, dateProvider);
     }
 
     // ───────────────────────── フィクスチャ ─────────────────────────
@@ -172,19 +179,51 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
         });
     }
 
-    /** PLANNED 消化を作り、記録時と同じく consumed_amount キャッシュへ（DECIMAL(12,0) へ丸めて）加算する。 */
+    /**
+     * PLANNED 消化を作り、記録時と同じく consumed_amount キャッシュへ（DECIMAL(12,0) へ丸めて）加算する。
+     * 勤務日は割当の開始日。α の締め（Prepare）は勤務枠の現在の日付で締め期間へ振り分け、枠の無い PLANNED は
+     * 締め対象外にするため、公開済みの実在の勤務枠を作って紐付ける。
+     */
     protected Long planned(Long allocationId, Long userId, String rate, String hours) {
-        return consumption(allocationId, nextSlot(), userId, rate, hours, ShiftBudgetConsumptionStatus.PLANNED);
+        LocalDate start = jdbc.queryForObject("SELECT period_start FROM shift_budget_allocations WHERE id = ?",
+                LocalDate.class, allocationId);
+        return planned(allocationId, userId, rate, hours, start);
     }
 
+    /** 勤務日を指定した PLANNED 消化（公開済みの実在の勤務枠に紐付ける）。 */
+    protected Long planned(Long allocationId, Long userId, String rate, String hours, LocalDate workDate) {
+        Long team = jdbc.queryForObject("SELECT team_id FROM shift_budget_allocations WHERE id = ?", Long.class,
+                allocationId);
+        long[] slot = publishedSlot(team != null ? team : teamId, workDate, LocalTime.of(9, 0), LocalTime.of(17, 0),
+                userId);
+        return consumption(allocationId, slot[0], slot[1], userId, rate, hours, ShiftBudgetConsumptionStatus.PLANNED,
+                workDate);
+    }
+
+    /**
+     * 消化行を直接作る。勤務日（α で NOT NULL）は、勤務枠が実在すればその日付、無ければ割当の開始日にする。
+     */
     protected Long consumption(Long allocationId, Long slotId, Long userId, String rate, String hours,
                                ShiftBudgetConsumptionStatus status) {
+        List<LocalDate> slotDate = jdbc.queryForList("SELECT slot_date FROM shift_slots WHERE id = ?", LocalDate.class,
+                slotId);
+        LocalDate workDate = !slotDate.isEmpty() ? slotDate.get(0)
+                : jdbc.queryForObject("SELECT period_start FROM shift_budget_allocations WHERE id = ?",
+                        LocalDate.class, allocationId);
+        List<Long> scheduleId = jdbc.queryForList("SELECT schedule_id FROM shift_slots WHERE id = ?", Long.class,
+                slotId);
+        return consumption(allocationId, scheduleId.isEmpty() ? 1L : scheduleId.get(0), slotId, userId, rate, hours,
+                status, workDate);
+    }
+
+    protected Long consumption(Long allocationId, Long shiftId, Long slotId, Long userId, String rate, String hours,
+                               ShiftBudgetConsumptionStatus status, LocalDate workDate) {
         return tx.execute(s -> {
             BigDecimal r = new BigDecimal(rate);
             BigDecimal h = new BigDecimal(hours);
             BigDecimal amount = r.multiply(h).setScale(2, RoundingMode.HALF_UP);
             ShiftBudgetConsumptionEntity c = ShiftBudgetConsumptionEntity.builder()
-                    .allocationId(allocationId).shiftId(1L).slotId(slotId).userId(userId)
+                    .allocationId(allocationId).shiftId(shiftId).slotId(slotId).userId(userId).workDate(workDate)
                     .hourlyRateSnapshot(r).hours(h).amount(amount).currency("JPY").status(status)
                     .recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0)).build();
             em.persist(c);
@@ -202,15 +241,93 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
         return SLOT_SEQ.incrementAndGet();
     }
 
-    /** 予算担当者による手動の月次締め（MANUAL）。 */
+    /** 予算担当者による手動の締め（MANUAL。2026-06 の期間）。 */
     protected void closeJune() {
-        asUser(adminId, () -> closeService.close(orgId, JUNE));
+        closePeriod(JUNE);
     }
 
-    /** cron 経路の月次締め（BATCH、SecurityContext なし）。 */
+    /**
+     * 予算担当者による手動の締め（MANUAL）。画面と同じく、確認ダイアログが表示する期間の境界を送る（α の手動締め API）。
+     * 期間の終了日当日以降でなければ締められない（409 SHIFT_BUDGET_032）。
+     */
+    protected void closePeriod(YearMonth periodKey) {
+        closePeriod(adminId, periodKey);
+    }
+
+    /** 指定の利用者による手動の締め（MANUAL）。 */
+    protected void closePeriod(Long actorId, YearMonth periodKey) {
+        try {
+            ShiftBudgetClosePeriodResolver.ResolvedPeriod shown = periodResolver.resolve(orgId, periodKey);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("organization_id", orgId);
+            body.put("year_month", periodKey.toString());
+            body.put("expected_period_start", shown.start().toString());
+            body.put("expected_period_end", shown.end().toString());
+            mvc.perform(as(post("/api/v1/shift-budget/monthly-close"), actorId, orgId)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                            .is2xxSuccessful());
+        } catch (Exception e) {
+            throw new IllegalStateException("締めに失敗: " + periodKey, e);
+        }
+    }
+
+    /** cron 経路の締め（BATCH、SecurityContext なし。2026-06 の期間）。 */
     protected void closeJuneFromBatch() {
         SecurityContextHolder.clearContext();
-        closeService.closeFromBatch(orgId, JUNE);
+        closeCoordinator.closeFromBatch(orgId, JUNE);
+    }
+
+    /** 業務日（JST）を差し替える。 */
+    protected void today(LocalDate date) {
+        Mockito.doReturn(date).when(dateProvider).today();
+    }
+
+    /**
+     * 組織の締め日を変更する（0＝末日）。適用開始は「今日を含む期間以降」に限られるため、呼出側は先に {@link #today} で
+     * 業務日を適用開始より前へ動かしておく。
+     */
+    protected void setClosingDay(int closingDay, String effectivePeriodKey) {
+        try {
+            long revision = data(mvc.perform(as(get("/api/v1/shift-budget/closing-settings"), adminId, orgId)))
+                    .path("revision").asLong();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("expected_revision", revision);
+            body.put("closing_day", closingDay);
+            body.put("effective_period_key", effectivePeriodKey);
+            body.put("reason", "2152β 締め日の設定");
+            mvc.perform(as(post("/api/v1/shift-budget/closing-settings/changes"), adminId, orgId)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                            .is2xxSuccessful());
+        } catch (Exception e) {
+            throw new IllegalStateException("締め日の設定に失敗: " + closingDay, e);
+        }
+    }
+
+    /**
+     * α の移行（V287 の旧締め取り込み）が作るのと同じ、旧締めの締めイベント（CLOSED・LEGACY_IMPORT・操作者 UNKNOWN）と
+     * 締め期間の行を作る。消化行の印（close_event_id）は付けない。
+     */
+    protected void legacyCloseEvent(Long allocationId, String periodKey, LocalDate periodStart, LocalDate periodEnd,
+                                    LocalDate journalDate, Long journalTransactionId) {
+        List<byte[]> existing = jdbc.queryForList("SELECT id FROM shift_budget_close_periods "
+                + "WHERE organization_id = ? AND period_key = ?", byte[].class, orgId, periodKey);
+        byte[] periodId;
+        if (existing.isEmpty()) {
+            periodId = com.mannschaft.app.shiftbudget.UuidBytes.toBytes(com.mannschaft.app.common.UuidV7.generate());
+            jdbc.update("INSERT INTO shift_budget_close_periods (id, organization_id, period_key, period_start, "
+                    + "period_end, closing_day, created_at) VALUES (?, ?, ?, ?, ?, 0, NOW(6))",
+                    periodId, orgId, periodKey, periodStart, periodEnd);
+        } else {
+            periodId = existing.get(0);
+        }
+        jdbc.update("INSERT INTO shift_budget_monthly_close_events (id, allocation_id, target_month, close_period_id, "
+                + "journal_date, state, origin, line_count, planned_total, actor_kind, actor_user_id, prepared_at, "
+                + "closed_at, journal_transaction_id) VALUES (?, ?, ?, ?, ?, 'CLOSED', 'LEGACY_IMPORT', 0, 0, 'UNKNOWN', "
+                + "NULL, NOW(6), NOW(6), ?)",
+                com.mannschaft.app.shiftbudget.UuidBytes.toBytes(com.mannschaft.app.common.UuidV7.generate()),
+                allocationId, periodKey, periodId, journalDate, journalTransactionId);
     }
 
     protected void asUser(Long userId, Runnable action) {
@@ -395,7 +512,11 @@ abstract class MonthlyCloseCorrectionTestBase extends AbstractMySqlIntegrationTe
     }
 
     protected ResultActions uncounted(Long actorId, Long allocationId) throws Exception {
-        return mvc.perform(as(get(base(allocationId, JUNE_KEY) + "/uncounted-shifts"), actorId, orgId));
+        return uncounted(actorId, allocationId, JUNE_KEY);
+    }
+
+    protected ResultActions uncounted(Long actorId, Long allocationId, String periodKey) throws Exception {
+        return mvc.perform(as(get(base(allocationId, periodKey) + "/uncounted-shifts"), actorId, orgId));
     }
 
     protected ResultActions detail(Long actorId, Long allocationId) throws Exception {

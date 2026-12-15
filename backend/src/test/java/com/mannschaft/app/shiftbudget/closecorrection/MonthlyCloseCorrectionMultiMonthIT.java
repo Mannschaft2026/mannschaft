@@ -7,6 +7,8 @@ import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -20,36 +22,43 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-260909-2152 試練（AC22 複数月にまたがる割当）。
+ * CMP-260909-2152 試練42〜44（AC22（改）複数の締め期間にまたがる割当。確定設計 r12 §11「試練の置き換え」）。
  *
- * <p>月次締めは勤務枠の月に関係なく割当内の全 PLANNED を CONFIRMED にするため、4〜6月の割当では
- * 2回目以降の締めの明細を「確定明細の全部」からは特定できない。締めた明細の集合を
- * {@code shift_budget_consumptions.close_event_id} で永続化し、訂正は当該締めの明細だけを対象にする。
- * 印の無い旧締めが2回ある割当は月を特定できないため BUDGET_033（409）で、変更は0。
- * 実装前は 4 月の訂正が全月の確定明細の合計と原仕訳の不一致で BUDGET_033 になり red。</p>
+ * <p>締めの単位は α（#4615）で組織の締め期間になった。締めは勤務日（勤務枠の現在の日付）で期間に振り分け、
+ * 締めた明細は消化行の {@code close_event_id} で特定する。β の訂正・追加は「締め期間キー」単位で行い、
+ * 別の期間の締めの明細は対象にしない。印の無い旧締め（α の移行が LEGACY_IMPORT として取り込む）が2回ある割当は
+ * 期間を特定できないため BUDGET_033（409）で、変更は0。</p>
+ *
+ * <p>red の理由（β 未実装）: 訂正・追加・取消・履歴の「期間化」（締め記録 (a) の仕訳日を期間の仕訳日＝
+ * min(締め日, 割当終了日) にする、ADD の勤務日を期間の範囲で検証する）が未実装。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-260909-2152 複数月の割当の締め後訂正（実DB・実HTTP）")
+@DisplayName("CMP-260909-2152 複数の締め期間にまたがる割当の締め後訂正（実DB・実HTTP）")
 class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase {
 
     private static final YearMonth APRIL = YearMonth.of(2026, 4);
     private static final YearMonth MAY = YearMonth.of(2026, 5);
 
-    /** 4/1〜6/30 の割当（キャッシュは 0）。 */
-    private Long quarterAllocation(String allocated) {
+    /** 指定期間の割当（キャッシュは 0）。 */
+    private Long allocationBetween(String allocated, LocalDate start, LocalDate end) {
         Long allocationId = allocation(allocated);
         jdbc.update("UPDATE shift_budget_allocations SET period_start = ?, period_end = ? WHERE id = ?",
-                LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30), allocationId);
+                start, end, allocationId);
         return allocationId;
     }
 
-    private void closeMonth(YearMonth month) {
-        asUser(adminId, () -> closeService.close(orgId, month));
+    /** 締め日を設定する（0＝末日は既定のまま）。適用開始 2026-04 より前の業務日で変更し、締めは期間終了後の業務日で行う。 */
+    private void closingDay(int day) {
+        if (day != 0) {
+            today(LocalDate.of(2026, 3, 1));
+            setClosingDay(day, "2026-04");
+        }
+        today(LocalDate.of(2026, 7, 1));
     }
 
-    private int recordCount(Long allocationId, String month) {
+    private int recordCount(Long allocationId, String periodKey) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM budget_monthly_close_records "
-                + "WHERE allocation_id = ? AND target_month = ?", Integer.class, allocationId, month);
+                + "WHERE allocation_id = ? AND target_month = ?", Integer.class, allocationId, periodKey);
         return n == null ? 0 : n;
     }
 
@@ -60,89 +69,156 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         return n == null ? 0 : n;
     }
 
-    private org.springframework.test.web.servlet.ResultActions correct(Long allocationId, String month,
-                                                                       Map<String, Object> body) throws Exception {
-        return postCorrection(adminId, orgId, allocationId, month, body);
+    private String closeEventOf(Long consumptionId) {
+        List<String> key = jdbc.queryForList("SELECT e.target_month FROM shift_budget_consumptions c "
+                + "JOIN shift_budget_monthly_close_events e ON e.id = c.close_event_id WHERE c.id = ?",
+                String.class, consumptionId);
+        return key.isEmpty() ? null : key.get(0);
     }
 
-    @Test
-    @DisplayName("試練42 AC22 4〜6月の割当で4月・5月を締め、4月の締めの明細だけを訂正できる。5月の締めは不変")
-    void 試練42_四月五月を締め四月の明細だけを訂正できる() throws Exception {
-        Long allocationId = quarterAllocation("90000");
-        Long aprilA = planned(allocationId, workerId, "1200", "4");
-        planned(allocationId, workerId, "1300", "4");
-        closeMonth(APRIL);
-        Long mayLine = planned(allocationId, workerId, "1500", "2");
-        closeMonth(MAY);
-        assertThat(journals(allocationId, SOURCE_MONTHLY)).hasSize(2);
+    private org.springframework.test.web.servlet.ResultActions correct(Long allocationId, String periodKey,
+                                                                       Map<String, Object> body) throws Exception {
+        return postCorrection(adminId, orgId, allocationId, periodKey, body);
+    }
+
+    @ParameterizedTest(name = "締め日={0}（0＝末日）")
+    @ValueSource(ints = {0, 15})
+    @DisplayName("試練42 AC22（改） 4/1〜6/30 の割当・勤務 4/10, 4/20, 5/20, 6/10 で 2026-04・2026-05 を締め、"
+            + "2026-04 の締めの明細だけを訂正できる。別期間の明細の訂正は 404 BUDGET_027 で変更0")
+    void 試練42_締め期間ごとに締めた明細だけを訂正できる(int day) throws Exception {
+        closingDay(day);
+        boolean monthEnd = day == 0;
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
+        Long apr10 = planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        Long apr20 = planned(allocationId, workerId, "1300", "4", LocalDate.of(2026, 4, 20));
+        Long may20 = planned(allocationId, workerId, "1500", "2", LocalDate.of(2026, 5, 20));
+        Long jun10 = planned(allocationId, workerId, "1100", "2", LocalDate.of(2026, 6, 10));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+
+        // 期間への振り分け（月末締め: 4月=4/10・4/20、5月=5/20。15日締め: 4月(3/16〜4/15)=4/10、5月(4/16〜5/15)=4/20）
+        assertThat(closeEventOf(apr10)).isEqualTo("2026-04");
+        assertThat(closeEventOf(apr20)).isEqualTo(monthEnd ? "2026-04" : "2026-05");
+        assertThat(closeEventOf(may20)).isEqualTo(monthEnd ? "2026-05" : null);
+        assertThat(closeEventOf(jun10)).as("6月の勤務はどちらの締めにも入らない").isNull();
+        List<Map<String, Object>> originals = journals(allocationId, SOURCE_MONTHLY);
+        assertThat(originals).hasSize(2);
+        assertThat(originals).extracting(j -> j.get("transaction_date").toString())
+                .containsExactlyInAnyOrder(monthEnd ? "2026-04-30" : "2026-04-15",
+                        monthEnd ? "2026-05-31" : "2026-05-15");
 
         List<Map<String, Object>> consumptionsBefore = consumptionRows(allocationId);
-        List<Map<String, Object>> originalBefore = journals(allocationId, SOURCE_MONTHLY);
-        assertThat(recordCount(allocationId, "2026-05")).isZero();
+        Long otherPeriodLine = monthEnd ? may20 : apr20;
 
-        correct(allocationId, "2026-04", modify(aprilA, "1.5", "1200", 0, "4月の締めの訂正"))
+        correct(allocationId, "2026-04", modify(apr10, "1.5", "1200", 0, "2026-04 の締めの訂正"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.kind").value("MODIFY"))
                 .andExpect(jsonPath("$.data.revision").value(1));
 
         assertThat(recordCount(allocationId, "2026-04")).isEqualTo(1);
-        assertThat(recordCount(allocationId, "2026-05")).as("5月の締め記録は作られない").isZero();
+        assertThat(recordCount(allocationId, "2026-05")).as("2026-05 の締め記録は作られない").isZero();
         assertThat(consumptionRows(allocationId)).as("元消化行は不変").isEqualTo(consumptionsBefore);
-        assertThat(journals(allocationId, SOURCE_MONTHLY)).as("5月を含む原月次仕訳は不変").isEqualTo(originalBefore);
+        assertThat(journals(allocationId, SOURCE_MONTHLY)).as("原月次仕訳は不変").isEqualTo(originals);
         List<Map<String, Object>> deltas = journals(allocationId, SOURCE_CORRECTION);
         assertThat(deltas).hasSize(1);
         assertThat((BigDecimal) deltas.get(0).get("amount")).isEqualByComparingTo("-3000");
-        assertThat(deltas.get(0).get("transaction_date").toString()).isEqualTo("2026-04-30");
+        assertThat(deltas.get(0).get("transaction_date").toString()).as("差額仕訳は当該期間の仕訳日")
+                .isEqualTo(monthEnd ? "2026-04-30" : "2026-04-15");
 
-        // 4月の締めの明細ではない5月の明細は、4月の訂正の対象にならない（変更0）
+        // 2026-05 の締めの明細は 2026-04 の訂正の対象にならない（404 BUDGET_027、変更0）
         int correctionsBefore = correctionCount(allocationId);
-        correct(allocationId, "2026-04", modify(mayLine, "1", "1500", 1, "5月の明細を4月で訂正"))
-                .andExpect(status().is4xxClientError());
+        correct(allocationId, "2026-04", modify(otherPeriodLine, "1", "1300", 1, "別期間の明細を 2026-04 で訂正"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_027"));
         assertThat(correctionCount(allocationId)).isEqualTo(correctionsBefore);
         assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(1);
 
-        // 5月の明細は5月の締めの訂正として通る
-        correct(allocationId, "2026-05", modify(mayLine, "1", "1500", 0, "5月の締めの訂正"))
+        // その明細は自分の期間（2026-05）の締めの訂正として通る
+        correct(allocationId, "2026-05", modify(otherPeriodLine, "1", monthEnd ? "1500" : "1300", 0,
+                "2026-05 の締めの訂正"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.revision").value(1));
         assertThat(recordCount(allocationId, "2026-05")).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("試練43 AC22 4/30 の勤務が5月の締めで確定した場合、5月の締めの明細として訂正できる")
-    void 試練43_四月末の勤務が五月の締めで確定したら五月の明細として訂正できる() throws Exception {
-        Long allocationId = quarterAllocation("90000");
-        planned(allocationId, workerId, "1200", "4");
-        closeMonth(APRIL);
-        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 30), LocalTime.of(20, 0), LocalTime.of(22, 0),
+    @DisplayName("試練43a AC22（改）・AC29 月末締めで 2026-04 を締めた後の 4/30 の勤務は PLANNED にならず、"
+            + "未計上の候補に出て、2026-04 への締め後追加（ADD）で計上できる")
+    void 試練43a_月末締めで締め後の四月末の勤務は候補から締め後追加で計上できる() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        closePeriod(APRIL);
+        // 締めた後に公開された 4/30 の勤務（α の再公開ガードにより PLANNED は作られない）
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 30), LocalTime.of(9, 0), LocalTime.of(11, 0),
                 workerId);
-        Long late = consumption(allocationId, slot[1], workerId, "1000", "2", ShiftBudgetConsumptionStatus.PLANNED);
-        closeMonth(MAY);
-        List<Map<String, Object>> originalBefore = journals(allocationId, SOURCE_MONTHLY);
-        assertThat(originalBefore).hasSize(2);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ?",
+                Integer.class, slot[1])).isZero();
 
-        correct(allocationId, "2026-05", modify(late, "1", "1000", 0, "4/30 勤務の5月の締めでの訂正"))
+        uncounted(adminId, allocationId, "2026-04")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.slot_id == " + slot[1] + ")].work_date").value("2026-04-30"));
+
+        List<Map<String, Object>> originals = journals(allocationId, SOURCE_MONTHLY);
+        correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 30), slot[1], slot[0], "2", "1000", 0,
+                "締め後に公開された 4/30 の勤務の追加"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.kind").value("ADD"));
+
+        assertThat(recordCount(allocationId, "2026-04")).isEqualTo(1);
+        assertThat(journals(allocationId, SOURCE_MONTHLY)).isEqualTo(originals);
+        List<Map<String, Object>> deltas = journals(allocationId, SOURCE_CORRECTION);
+        assertThat(deltas).hasSize(1);
+        assertThat((BigDecimal) deltas.get(0).get("amount")).isEqualByComparingTo("2000");
+        assertThat(deltas.get(0).get("transaction_date").toString()).isEqualTo("2026-04-30");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ?",
+                Integer.class, slot[1])).as("追加は消化行を作らない（budget の訂正履歴に残る）").isZero();
+    }
+
+    @Test
+    @DisplayName("試練43b AC22（改）・AC24 15日締めで割当 4/1〜4/30 の 4/30 の勤務は 2026-05（4/16〜5/15）の締めで確定し、"
+            + "仕訳日は min(締め日, 割当終了日)＝4/30。2026-05 の締めの明細として訂正できる")
+    void 試練43b_十五日締めで四月末の勤務は二〇二六年五月の締めの明細として訂正できる() throws Exception {
+        closingDay(15);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30));
+        Long apr10 = planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        Long late = planned(allocationId, workerId, "1000", "2", LocalDate.of(2026, 4, 30));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+        assertThat(closeEventOf(apr10)).isEqualTo("2026-04");
+        assertThat(closeEventOf(late)).isEqualTo("2026-05");
+        List<Map<String, Object>> originalBefore = journals(allocationId, SOURCE_MONTHLY);
+        assertThat(originalBefore).extracting(j -> j.get("transaction_date").toString())
+                .containsExactlyInAnyOrder("2026-04-15", "2026-04-30");
+
+        correct(allocationId, "2026-05", modify(late, "1", "1000", 0, "4/30 勤務の 2026-05 の締めでの訂正"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.kind").value("MODIFY"));
 
         assertThat(recordCount(allocationId, "2026-05")).isEqualTo(1);
-        assertThat(recordCount(allocationId, "2026-04")).as("4月の締め記録は作られない").isZero();
+        assertThat(recordCount(allocationId, "2026-04")).as("2026-04 の締め記録は作られない").isZero();
         assertThat(journals(allocationId, SOURCE_MONTHLY)).isEqualTo(originalBefore);
         List<Map<String, Object>> deltas = journals(allocationId, SOURCE_CORRECTION);
         assertThat(deltas).hasSize(1);
         assertThat((BigDecimal) deltas.get(0).get("amount")).isEqualByComparingTo("-1000");
-        assertThat(deltas.get(0).get("transaction_date").toString()).isEqualTo("2026-05-31");
+        assertThat(deltas.get(0).get("transaction_date").toString()).isEqualTo("2026-04-30");
     }
 
     @Test
-    @DisplayName("試練44 AC22 印の無い旧締めが2回ある割当は BUDGET_033（409）で、仕訳・訂正・締め記録・消化行の変更は0")
-    void 試練44_印の無い旧締めが2回ある割当は月を特定できず拒否される() throws Exception {
-        Long allocationId = quarterAllocation("90000");
+    @DisplayName("試練44 AC22 印の無い旧締め（α の移行が取り込んだ LEGACY_IMPORT）が2回ある割当は BUDGET_033（409）で、"
+            + "仕訳・訂正・締め記録・消化行の変更は0")
+    void 試練44_印の無い旧締めが2回ある割当は期間を特定できず拒否される() throws Exception {
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
         Long aprilLine = consumption(allocationId, nextSlot(), workerId, "1200", "4",
                 ShiftBudgetConsumptionStatus.CONFIRMED);
         consumption(allocationId, nextSlot(), workerId, "1300", "4", ShiftBudgetConsumptionStatus.CONFIRMED);
-        legacyJournal(allocationId, LocalDate.of(2026, 4, 30), "4800");
-        legacyJournal(allocationId, LocalDate.of(2026, 5, 31), "5200");
+        Long aprilJournal = legacyJournal(allocationId, LocalDate.of(2026, 4, 30), "4800");
+        Long mayJournal = legacyJournal(allocationId, LocalDate.of(2026, 5, 31), "5200");
+        legacyCloseEvent(allocationId, "2026-04", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30),
+                LocalDate.of(2026, 4, 30), aprilJournal);
+        legacyCloseEvent(allocationId, "2026-05", LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31),
+                LocalDate.of(2026, 5, 31), mayJournal);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE allocation_id = ? "
                 + "AND close_event_id IS NULL", Integer.class, allocationId)).isEqualTo(2);
 
@@ -166,13 +242,18 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         assertThat(consumptionRows(allocationId)).isEqualTo(consumptionsBefore);
     }
 
-    /** 締めイベント導入前の締め（原月次仕訳だけがあり、締めイベントも消化行の印も無い）を作る。 */
-    private void legacyJournal(Long allocationId, LocalDate date, String amount) {
-        tx.executeWithoutResult(s -> em.persist(BudgetTransactionEntity.builder().fiscalYearId(fiscalYearId)
-                .categoryId(categoryId).scopeType("TEAM").scopeId(teamId)
-                .transactionType(BudgetTransactionType.EXPENSE).amount(new BigDecimal(amount)).transactionDate(date)
-                .title(date.getYear() + "年" + date.getMonthValue() + "月 シフト人件費（自動集計）")
-                .isAutoRecorded(true).sourceType(SOURCE_MONTHLY).sourceId(allocationId)
-                .approvalStatus(BudgetApprovalStatus.APPROVED).recordedBy(adminId).build()));
+    /** 締めイベント導入前の締めの原月次仕訳（印の無い旧締め）を作り、仕訳 ID を返す。 */
+    private Long legacyJournal(Long allocationId, LocalDate date, String amount) {
+        return tx.execute(s -> {
+            BudgetTransactionEntity journal = BudgetTransactionEntity.builder().fiscalYearId(fiscalYearId)
+                    .categoryId(categoryId).scopeType("TEAM").scopeId(teamId)
+                    .transactionType(BudgetTransactionType.EXPENSE).amount(new BigDecimal(amount)).transactionDate(date)
+                    .title(date.getYear() + "年" + date.getMonthValue() + "月 シフト人件費（自動集計）")
+                    .isAutoRecorded(true).sourceType(SOURCE_MONTHLY).sourceId(allocationId)
+                    .approvalStatus(BudgetApprovalStatus.APPROVED).recordedBy(adminId).build();
+            em.persist(journal);
+            em.flush();
+            return journal.getId();
+        });
     }
 }

@@ -129,16 +129,13 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
 
     // ───────────────────────── 内部 ─────────────────────────
 
-    /** 割当・当月の事実を取得し、月次締め仕訳があることを確認する。旧締めは締めイベントを補完する。 */
+    /** 割当・当該締め期間の事実を取得し、締め済み（CLOSED の締めイベントあり）であることを確認する。 */
     private ShiftBudgetCorrectionSnapshotService.Facts loadClosedFacts(Long organizationId, Long allocationId,
                                                                        YearMonth month) {
         ShiftBudgetCorrectionSnapshotService.Facts facts = snapshotService.snapshot(organizationId, allocationId, month);
+        // 締めイベント (c) は α が作る（旧締めも α の移行で LEGACY_IMPORT として取り込み済み）。CLOSED が無ければ未締め。
         if (!facts.closeEventPresent()) {
-            if (!queryService.closeExists(allocationId, month.atEndOfMonth())) {
-                throw new BusinessException(BudgetErrorCode.BUDGET_024);
-            }
-            snapshotService.ensureCloseEvent(allocationId, month.toString(), null);
-            facts = snapshotService.snapshot(organizationId, allocationId, month);
+            throw new BusinessException(BudgetErrorCode.BUDGET_024);
         }
         return facts;
     }

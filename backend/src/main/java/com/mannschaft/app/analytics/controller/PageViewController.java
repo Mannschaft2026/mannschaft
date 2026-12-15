@@ -3,6 +3,7 @@ package com.mannschaft.app.analytics.controller;
 import com.mannschaft.app.analytics.dto.PageViewBeaconRequest;
 import com.mannschaft.app.analytics.service.PageViewRecordingService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,6 +53,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @IntentionallyPublic("/api/v1/page-views")
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/page-views")
 @Tag(name = "アクセス解析ビーコン")

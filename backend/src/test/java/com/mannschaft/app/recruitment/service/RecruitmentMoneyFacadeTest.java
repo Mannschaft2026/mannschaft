@@ -49,6 +49,8 @@ class RecruitmentMoneyFacadeTest {
     @Mock private RecruitmentCancellationPolicyService policyService;
     @Mock private AccessControlService accessControlService;
     @Mock private ConnectChargeService connectChargeService;
+    /** 在籍の判定（親チーム上限つき）の共通の門。canAccessScopeContent・isBeyondTeamContentCap の既定は false。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     private static final Long RECORD_ID = 77L;
     private static final Long LISTING_ID = 100L;
@@ -64,7 +66,7 @@ class RecruitmentMoneyFacadeTest {
     private RecruitmentMoneyFacade facade() {
         return new RecruitmentMoneyFacade(
                 waiveService, penaltyService, listingService, policyService, accessControlService,
-                connectChargeService);
+                connectChargeService, scopeContentAccessGate);
     }
 
     private static ErrorCode errorOf(Throwable t) {
@@ -114,7 +116,7 @@ class RecruitmentMoneyFacadeTest {
             facade().waive(RECORD_ID, SYSTEM_ADMIN_ID, "運営判断");
 
             verify(waiveService).waive(RECORD_ID, SYSTEM_ADMIN_ID, "運営判断", false);
-            verify(accessControlService, never()).isMember(any(), any(), any());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
         }
 
         @Test
@@ -140,10 +142,10 @@ class RecruitmentMoneyFacadeTest {
             given(accessControlService.isSystemAdmin(any())).willReturn(false);
             given(waiveService.resolveListingScope(LISTING_ID))
                     .willReturn(Optional.of(new ListingScope(RecruitmentScopeType.TEAM, TEAM_ID)));
-            given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isMember(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isMember(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             for (Long knower : new Long[] {MEMBER_ID, ADMIN_ID}) {
@@ -168,7 +170,7 @@ class RecruitmentMoneyFacadeTest {
             assertThatThrownBy(() -> facade().waive(RECORD_ID, OUTSIDER_ID, "免除したい"))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(CommonErrorCode.COMMON_005));
 
-            verify(accessControlService, never()).isMember(any(), any(), any());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
             verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
         }
 
@@ -235,7 +237,7 @@ class RecruitmentMoneyFacadeTest {
             order.verify(accessControlService).isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
             order.verify(penaltyService).liftPenalty(5L, ADMIN_ID);
             verify(accessControlService, never()).isSystemAdmin(any());
-            verify(accessControlService, never()).isMember(any(), any(), any());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
         }
 
         @Test
@@ -246,8 +248,8 @@ class RecruitmentMoneyFacadeTest {
             given(accessControlService.isSystemAdmin(SYSTEM_ADMIN_ID)).willReturn(true);
             given(accessControlService.isSystemAdmin(MEMBER_ID)).willReturn(false);
             given(accessControlService.isSystemAdmin(OUTSIDER_ID)).willReturn(false);
-            given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isMember(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             for (Long knower : new Long[] {SYSTEM_ADMIN_ID, MEMBER_ID}) {
                 assertThatThrownBy(() -> facade().liftPenalty("TEAM", TEAM_ID, 5L, knower))
@@ -270,7 +272,7 @@ class RecruitmentMoneyFacadeTest {
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.PENALTY_NOT_FOUND));
 
             verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
-            verify(accessControlService, never()).isMember(any(), any(), any());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
         }
 
         @Test
@@ -293,7 +295,7 @@ class RecruitmentMoneyFacadeTest {
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isSystemAdmin(OUTSIDER_ID)).willReturn(false);
-            given(accessControlService.isMember(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID);
             verify(listingService).confirmApplication(PARTICIPANT_ID, ADMIN_ID);
@@ -312,7 +314,7 @@ class RecruitmentMoneyFacadeTest {
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(accessControlService.isSystemAdmin(OUTSIDER_ID)).willReturn(false);
-            given(accessControlService.isMember(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             facade().getPolicy(9L, ADMIN_ID);
             facade().updatePolicy(9L, ADMIN_ID, null);

@@ -65,6 +65,7 @@ import java.util.List;
         "/api/v1/public/market/summary",
         "/api/v1/public/market/categories"
 })
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/public/market")
 @Tag(name = "F22.1 市（Market）公開閲覧", description = "地域×ジャンルで束ねた募集の公開ビュー（未ログイン可・PII抑制）")

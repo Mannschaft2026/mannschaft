@@ -122,6 +122,13 @@ public class StripeWebhookService {
             // プラン変更を実装する PR6b が永久に拾えなくなる。
             // PR6b-1 AC-76/AC-75: pending_update_expired / pending_update_applied も同型
             // （billing が所有しなければ従来どおり保留。会費側には無い種別のため渡さない）。
+            // CMP-261203-2043: ただし updated のうち、会費側が stripe_subscription_id で所有するものは会費側の
+            // handler（Stripe/DB の期末解約予約のずれの収束・警報）へ回す。所有判定は会費側の行の有無だけで行い、
+            // 誰も所有しない updated は従来どおり RECEIVED のまま保留する（AC-83/AC-87 を保つ）。
+            if (BillingContractOperationRecoveryService.isRecoveryEntryEvent(event.type())
+                    && membershipSubscriptionWebhookService.handleSubscriptionUpdatedIfMembership(payload, sigHeader)) {
+                return;
+            }
             if (BillingContractOperationRecoveryService.isRecoveryEntryEvent(event.type())
                     || BillingSubscriptionWebhookService.SUBSCRIPTION_PENDING_UPDATE_EXPIRED.equals(event.type())
                     || BillingSubscriptionWebhookService.SUBSCRIPTION_PENDING_UPDATE_APPLIED.equals(event.type())) {
