@@ -45,6 +45,11 @@ const {
   widgetVisibilitySettings,
 } = useTeamShellContext()
 
+const canViewBilling = computed(() =>
+  roleResolved.value && !roleLoadFailed.value
+  && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(effectiveViewerRole.value),
+)
+
 // F09.19.10: Spotlight 掲載面用の数値スコープ ID。team.id は URL 識別子（slug）で数値化できないため
 // （旧実装は team.id を誤って数値扱いしていた）、BE が内部連携専用に公開する numericId を文字列化して渡す。
 const teamScopeNumericId = computed(() =>
@@ -65,6 +70,15 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScop
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
   <div class="mt-4">
+    <GuardedLink
+      v-if="canViewBilling"
+      :to="`/teams/${teamSlug}/settings/billing`"
+      class="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-primary hover:underline"
+      data-testid="team-dashboard-billing-link"
+    >
+      <i class="pi pi-credit-card" aria-hidden="true" />
+      {{ t('teamSidebar.item.billing') }}
+    </GuardedLink>
     <section v-if="showSchoolAttendance" class="mb-4 rounded-lg border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900" data-testid="school-attendance-links">
       <h2 class="text-base font-semibold text-surface-800 dark:text-surface-100">
         {{ t('school.attendance.navigation.title') }}

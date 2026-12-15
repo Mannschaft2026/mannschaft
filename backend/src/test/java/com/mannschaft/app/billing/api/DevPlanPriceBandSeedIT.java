@@ -230,7 +230,7 @@ class DevPlanPriceBandSeedIT extends AbstractMySqlIntegrationTest {
     }
 
     private ActiveContract activePlan(EntitlementScopeKind scope, long scopeId) {
-        EntitlementSummaryResponse summary = entitlementQueryService.getSummary(scope, scopeId);
+        EntitlementSummaryResponse summary = entitlementQueryService.getSummary(scopeId, scope, scopeId);
         assertThat(summary.getActivePlan()).as("scope=%s の BASIC 契約が投影に出る", scope).isNotNull();
         return summary.getActivePlan();
     }
