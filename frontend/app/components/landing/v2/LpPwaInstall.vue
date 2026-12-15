@@ -90,7 +90,7 @@ const points = computed(() => {
               icon="pi pi-mobile"
               text
               rounded
-              class="!bg-primary/10 font-semibold hover:!bg-primary/20"
+              class="!border !border-primary/40 !bg-primary/10 font-semibold hover:!bg-primary/20"
               @click="openGuide"
             />
           </div>
@@ -102,41 +102,37 @@ const points = computed(() => {
               icon="pi pi-mobile"
               text
               rounded
-              class="!bg-primary/10 font-semibold hover:!bg-primary/20"
+              class="!border !border-primary/40 !bg-primary/10 font-semibold hover:!bg-primary/20"
               @click="openGuide"
             />
           </div>
         </div>
 
-        <!-- CSSミニUIモック: ホーム画面に Mannschaft のアイコンが並んでいる様子（入り口セクションのモックと同じ枠） -->
+        <!-- CSSミニUIモック: スマホのホーム画面に Mannschaft のアイコンが並んでいる様子。
+             ブラウザ窓の飾り（3つの点）は付けない（窓の中にスマホがあると不自然なため）。枠は入り口セクションと同じ -->
         <div
           aria-hidden="true"
-          class="rounded-2xl field-bordered bg-surface-50 p-3 shadow-sm dark:bg-surface-800"
+          class="flex flex-col items-center rounded-2xl field-bordered bg-surface-50 px-3 py-6 shadow-sm dark:bg-surface-800"
         >
-          <div class="mb-3 flex items-center gap-1.5 px-1">
-            <span class="h-2.5 w-2.5 rounded-full bg-surface-300 dark:bg-surface-600" />
-            <span class="h-2.5 w-2.5 rounded-full bg-surface-300 dark:bg-surface-600" />
-            <span class="h-2.5 w-2.5 rounded-full bg-surface-300 dark:bg-surface-600" />
-            <span class="ml-2 text-[0.65rem] font-medium text-surface-400">
-              {{ t('landing.v2.pwa.mock_caption') }}
-            </span>
-          </div>
-
-          <!-- スマホ本体 -->
+          <!-- スマホ本体（縦長） -->
           <div
-            class="mx-auto w-44 rounded-[1.75rem] border-4 border-surface-800 bg-gradient-to-b from-primary/20 to-primary/5 px-3 pb-4 pt-2 dark:border-surface-600"
+            class="w-40 rounded-[2rem] border-4 border-surface-800 bg-gradient-to-b from-primary/20 to-primary/5 px-3 pb-2 pt-2 dark:border-surface-600"
           >
-            <div class="mx-auto mb-3 h-1.5 w-12 rounded-full bg-surface-800/80 dark:bg-surface-600" />
-            <div class="grid grid-cols-4 gap-2.5">
-              <template v-for="n in 12" :key="n">
-                <!-- 6番目に Mannschaft のアイコン -->
-                <div v-if="n === 6" class="flex flex-col items-center gap-0.5">
-                  <div
-                    class="relative flex aspect-square w-full items-center justify-center rounded-lg bg-primary text-xs font-black text-white shadow-md ring-2 ring-primary/30 ring-offset-1 ring-offset-transparent"
-                  >
-                    M
-                    <span class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-500" />
-                  </div>
+            <!-- ステータスバー -->
+            <div class="mb-4 flex items-center justify-between px-1">
+              <span class="h-1.5 w-5 rounded-full bg-surface-800/70 dark:bg-surface-500" />
+              <span class="h-1.5 w-10 rounded-full bg-surface-800/80 dark:bg-surface-600" />
+              <span class="h-1.5 w-5 rounded-full bg-surface-800/70 dark:bg-surface-500" />
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <template v-for="n in 20" :key="n">
+                <!-- 10番目に Mannschaft のアイコン -->
+                <div
+                  v-if="n === 10"
+                  class="relative flex aspect-square w-full items-center justify-center rounded-lg bg-primary text-xs font-black text-white shadow-md ring-2 ring-primary/30 ring-offset-1 ring-offset-transparent"
+                >
+                  M
+                  <span class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-500" />
                 </div>
                 <div
                   v-else
@@ -146,10 +142,15 @@ const points = computed(() => {
               </template>
             </div>
             <!-- ドック -->
-            <div class="mt-4 grid grid-cols-4 gap-2.5 rounded-xl bg-white/50 p-1.5 dark:bg-surface-700/50">
+            <div class="mt-5 grid grid-cols-4 gap-2 rounded-xl bg-white/50 p-1.5 dark:bg-surface-700/50">
               <div v-for="n in 4" :key="n" class="aspect-square w-full rounded-lg bg-white/80 dark:bg-surface-600" />
             </div>
+            <!-- ホームインジケーター -->
+            <div class="mx-auto mt-2 h-1 w-12 rounded-full bg-surface-800/70 dark:bg-surface-500" />
           </div>
+          <span class="mt-3 text-xs font-medium text-surface-400">
+            {{ t('landing.v2.pwa.mock_caption') }}
+          </span>
         </div>
       </div>
     </div>

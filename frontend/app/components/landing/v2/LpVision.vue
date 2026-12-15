@@ -60,7 +60,7 @@ const dialogVisible = ref(false)
         icon="pi pi-book"
         text
         rounded
-        class="mt-10 !bg-primary/10 font-semibold hover:!bg-primary/20"
+        class="mt-10 !border !border-primary/40 !bg-primary/10 font-semibold hover:!bg-primary/20"
         @click="dialogVisible = true"
       />
     </div>
