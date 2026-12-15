@@ -40,7 +40,7 @@ const points = computed(() => {
 
 <template>
   <!-- 他セクションと同じ「小見出し → 見出し → 説明 → 本文」の形にそろえ、入り口と同じく左に説明・右に絵を置く -->
-  <section id="lp-pwa" aria-labelledby="lp-pwa-heading" class="py-14 dark:bg-surface-900">
+  <section id="lp-pwa" aria-labelledby="lp-pwa-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4">
       <div class="mb-8 text-center">
         <LpSectionEyebrow :label="t('landing.v2.sections.pwa')" />

@@ -34,7 +34,7 @@ function openFeature(f: LpFeature) {
 </script>
 
 <template>
-  <section id="lp-features" aria-labelledby="lp-features-heading" class="py-14 dark:bg-surface-900">
+  <section id="lp-features" aria-labelledby="lp-features-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4">
       <div class="mb-6 text-center">
         <LpSectionEyebrow :label="t('landing.v2.sections.features')" />

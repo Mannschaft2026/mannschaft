@@ -21,7 +21,7 @@ const dialogVisible = ref(false)
 </script>
 
 <template>
-  <section id="lp-vision" aria-labelledby="lp-vision-heading" class="py-14 dark:bg-surface-900">
+  <section id="lp-vision" aria-labelledby="lp-vision-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4 text-center">
       <LpSectionEyebrow :label="t('landing.v2.vision.label')" />
       <h2

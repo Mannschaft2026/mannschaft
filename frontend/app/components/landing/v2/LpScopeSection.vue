@@ -7,7 +7,7 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <section id="lp-scope" aria-labelledby="lp-scope-heading" class="py-14 dark:bg-surface-900">
+  <section id="lp-scope" aria-labelledby="lp-scope-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-5xl px-4 text-center">
       <LpSectionEyebrow :label="t('landing.v2.sections.scope')" />
       <h2 id="lp-scope-heading" class="text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">

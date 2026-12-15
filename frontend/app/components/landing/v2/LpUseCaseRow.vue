@@ -44,7 +44,7 @@ function openUseCase(p: LpUseCase) {
 
 <template>
   <!-- 他セクションと同じ地色にそろえ、横スクロールをやめて全業種を一度に見せるグリッドにする -->
-  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="py-14 dark:bg-surface-900">
+  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4">
       <div class="mb-6 text-center">
         <LpSectionEyebrow :label="t('landing.v2.sections.usecases')" />
