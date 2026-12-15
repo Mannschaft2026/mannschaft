@@ -405,6 +405,10 @@ class UserServiceTest {
 
             // Then
             assertThat(user.getDeletedAt()).isNotNull();
+            var lockOrder = org.mockito.Mockito.inOrder(userRowLockService, userRepository, eventPublisher);
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+            lockOrder.verify(userRepository).findById(USER_ID);
+            lockOrder.verify(eventPublisher).publish(any());
             verify(userRepository).save(user);
             verify(authTokenService).setUserInvalidationTimestamp(USER_ID);
             verify(eventPublisher).publish(any());

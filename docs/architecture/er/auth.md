@@ -375,6 +375,9 @@ erDiagram
 | [moderation](moderation.md) | `moderation_appeals` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings` | `updated_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings_history` | `changed_by` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_report_history` | `actor_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `reporter_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `target_user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `report_actions` | `action_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `user_violations` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `warning_re_reviews` | `admin_reviewed_by` | ID参照 | `users` |
