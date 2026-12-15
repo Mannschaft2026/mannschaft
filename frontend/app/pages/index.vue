@@ -45,6 +45,7 @@ useHead({
   <div>
     <!-- pageTransition out-in の制約により template 直下はこの <div> 1ノードのみ（コメントも置くと非要素根で遷移先が空白になる） -->
     <LpHero />
+    <LpVision />
     <LpFeatureChips />
     <LpUseCaseRow />
     <LpPwaInstall />

@@ -1119,6 +1119,40 @@
           "close": "关闭"
         }
       },
+      "vision": {
+        "label": "我们的理念",
+        "heading": "从摇篮到坟墓。",
+        "tagline_segments": [
+          "将每个人的人生，",
+          "连接为一。"
+        ],
+        "lifeline_label": "人生的阶段",
+        "stages": {
+          "family": "家庭",
+          "school": "学校",
+          "club": "社团活动",
+          "work": "职场",
+          "community": "社区"
+        },
+        "read_more": "阅读 Mannschaft 的理念",
+        "dialog_title": "Mannschaft 的理念",
+        "intro": [
+          "人的一生中，会加入各种各样的组织，结识许多人，不断积累经验。",
+          "Mannschaft 致力于成为一个陪伴人生的平台，将每个人的日程、活动、经历、努力与回忆连接在一起。"
+        ],
+        "wishes": [
+          "让你减少对遗忘的不安，专注于当下该做的事。",
+          "让你回顾过去的自己，察觉到自身的成长。",
+          "正因为身处 AI 发展的时代，让你培养独立思考、用自己的语言表达的能力。"
+        ],
+        "outro": "即使所属的组织发生变化，人生的记录也会作为你自己的东西一直保留下去。",
+        "closing_segments": [
+          "将每个人的人生，",
+          "连接为一。"
+        ],
+        "signature": "这就是 Mannschaft。",
+        "close": "关闭"
+      },
       "trust": {
         "heading": "对安全与保障的承诺",
         "badges": {

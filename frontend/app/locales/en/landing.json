@@ -1106,6 +1106,40 @@
           "close": "Close"
         }
       },
+      "vision": {
+        "label": "Our Vision",
+        "heading": "From cradle to grave.",
+        "tagline_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "lifeline_label": "Stages of life",
+        "stages": {
+          "family": "Family",
+          "school": "School",
+          "club": "Clubs",
+          "work": "Work",
+          "community": "Community"
+        },
+        "read_more": "Read the Mannschaft vision",
+        "dialog_title": "The Mannschaft Vision",
+        "intro": [
+          "Throughout our lives, we belong to many different organizations, meet many people, and build up experience.",
+          "Mannschaft aims to be a platform that stays by your side through life, connecting your plans, activities, experiences, efforts, and memories."
+        ],
+        "wishes": [
+          "So you can worry less about forgetting and focus on what matters now.",
+          "So you can look back on your past self and notice how much you have grown.",
+          "So that, precisely in an age of advancing AI, you can nurture the ability to think for yourself and express yourself in your own words."
+        ],
+        "outro": "Even when the organizations you belong to change, the record of your life remains yours.",
+        "closing_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "signature": "That is Mannschaft.",
+        "close": "Close"
+      },
       "trust": {
         "heading": "Our commitment to safety and security",
         "badges": {
