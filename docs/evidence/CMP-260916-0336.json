@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260916-0336",
+  "scope": "app",
+  "implementation": {
+    "pr": 5714,
+    "sha": "b46e0ca4fb4feabc8a7a40e3e41c76117b546c4f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現行の請求管理権限を持つ利用者は保留中の上位変更を取り消せる",
+      "tests": [
+        {
+          "name": "現行管理者の取消、権限喪失後の再送、他スコープからの操作拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangeCancelRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取消確定後は旧プランと利用権限を維持し、後続操作を再開できる",
+      "tests": [
+        {
+          "name": "署名付き Webhook を通じて取消確定と操作ポインタ解除を確認",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+        },
+        {
+          "name": "ブラウザー再読込後にプラン変更の導線が復帰",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7666420499"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "利用者起因の取消を Stripe 起因の失効・回収不能と区別して記録する",
+      "tests": [
+        {
+          "name": "失効通知と void 通知の順序、回収不能の webhook・回収処理、監査と決着を検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangeCancelRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "支払い先行時は取消を拒否し、支払いが確定した変更を適用する",
+      "tests": [
+        {
+          "name": "Stripe テスト環境で支払先行の HTTP 409 と新プラン適用を確認",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+        },
+        {
+          "name": "同時取消の一意性、元の回収処理と取消予約の競合を検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangeCancelRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "本人認証中の差額請求はイベントの到着順にかかわらず保留を維持する",
+      "tests": [
+        {
+          "name": "本人認証と支払失敗の両順序、取消後の遅延認証を検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/invoice/BillingPlanUpgradeConfirmWebhookRedIT.java"
+        },
+        {
+          "name": "Stripe の実署名で両配送順および取消後に届く認証イベントを再検証",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "役割に応じてプランの表示とアクセスを制御する",
+      "tests": [
+        {
+          "name": "住民3名の独立探索で通常導線、モバイル、非メンバーの直接アクセスを調査",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7663593616"
+        },
+        {
+          "name": "管理者・一般メンバー・非メンバーの表示を Chromium で再検証",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7666420499"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49466929432
+    },
+    {
+      "runId": 49466929383
+    },
+    {
+      "runId": 49466929232
+    },
+    {
+      "runId": 49466929212
+    },
+    {
+      "runId": 49466929258
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7663593616"
+    }
+  },
+  "regressions": [
+    {
+      "description": "本人認証待ちの変更が支払失敗イベントの到着順で失敗扱いになった",
+      "test": "Stripe の署名付き本人認証・支払失敗イベントを両順序で処理する",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7666420499",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7724150292"
+    },
+    {
+      "description": "現行プランと取消結果の表示に不整合があった",
+      "test": "管理者・モバイル一般メンバー・非メンバーで表示と導線を検証する",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7663593616",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5714#issuecomment-7666420499"
+    }
+  ]
+}
