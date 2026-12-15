@@ -50,9 +50,10 @@ describe('pages/teams/[slug]/admin/index.vue — カードが実リンクとし�
     const wrapper = await mountSuspended(TeamAdminConsolePage)
     await flushMicrotasks()
 
-    // to を持つカードは reservations/budget/paymentRequests/members/memberCards/settings の6件（approvals は to: null）。
+    // to を持つカードは reservations/budget/paymentRequests/members/memberCards/settings/personReports の7件（approvals は to: null）。
     const anchors = wrapper.findAll('a[href]')
-    expect(anchors.length).toBe(6)
+    expect(anchors.length).toBe(7)
+    expect(anchors.map(anchor => anchor.attributes('href'))).toContain('/teams/team-000001/admin/person-reports')
   })
 
   it('TAC-002: 設定ハブ・メンバー管理・QR会員証管理がそれぞれの画面を指す', async () => {
@@ -69,13 +70,14 @@ describe('pages/teams/[slug]/admin/index.vue — カードが実リンクとし�
 })
 
 describe('pages/teams/[slug]/admin/index.vue — 閉鎖中の範囲外カード', () => {
-  it.each(['closed', 'unknown'] as const)('TAC-003: 閉鎖状態 %s では予約・予算・支払い依頼のカードを出さない', async (state) => {
+  it.each(['closed', 'unknown'] as const)('TAC-003: 閉鎖状態 %s では予約・予算・支払い依頼・通報のカードを出さない', async (state) => {
     useFeatureFlagStore().closureState = state
     try {
       const wrapper = await mountSuspended(TeamAdminConsolePage)
       await flushMicrotasks()
       const hrefs = wrapper.findAll('a[href]').map(a => a.attributes('href'))
       expect(hrefs).not.toContain('/teams/team-000001/admin/reservations')
+      expect(hrefs).not.toContain('/teams/team-000001/admin/person-reports')
       expect(hrefs).not.toContain('/teams/team-000001/budget')
       expect(hrefs).not.toContain('/teams/team-000001/payment-requests')
       expect(hrefs).toContain('/teams/team-000001/members')

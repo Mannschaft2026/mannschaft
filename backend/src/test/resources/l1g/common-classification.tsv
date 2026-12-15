@@ -27,6 +27,7 @@ com.mannschaft.app.common.HolidayService	業務返却
 com.mannschaft.app.common.IpAddressUtils	kernel
 com.mannschaft.app.common.MarkdownConverter	kernel
 com.mannschaft.app.common.MembershipScopeQueryService	業務返却
+com.mannschaft.app.common.MembershipScopeQueryService$CommonScope	業務返却
 com.mannschaft.app.common.MembershipScopeQueryService$CurrentMembershipScope	業務返却
 com.mannschaft.app.common.NameResolverService	業務返却
 com.mannschaft.app.common.NameResolverService$DisplayScope	業務返却
