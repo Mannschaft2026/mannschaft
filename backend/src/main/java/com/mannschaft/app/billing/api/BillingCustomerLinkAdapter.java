@@ -23,7 +23,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
 
-    private final BillingCustomerJpaRepository billingCustomerJpaRepository;
     private final BillingCustomerProvisioner billingCustomerProvisioner;
 
     /** 呼び出し元にトランザクションがないことを確認する。 */
@@ -34,7 +33,7 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
 
         // uk_bcu_scope は deleted_at を含まない（＝論理削除済みでも UNIQUE を占有する）ため、
         // 存在判定も deleted_at で絞らない。絞ると「見つからないのに INSERT できない」状態になる。
-        UUID existing = findByScope(scopeKind, scopeId);
+        UUID existing = billingCustomerProvisioner.findInNewTransaction(scopeKind, scopeId);
         if (existing != null) {
             return existing;
         }
@@ -52,15 +51,4 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
         }
     }
 
-    /**
-     * 顧客解決の事前確認として scope を検索する。
-     *
-     * <p>INSERT との間に別の要求が作成する可能性があるため、UNIQUE 競合後は
-     * {@link BillingCustomerProvisioner#findInNewTransaction} で読み直す。</p>
-     */
-    private UUID findByScope(EntitlementScopeKind scopeKind, Long scopeId) {
-        return billingCustomerJpaRepository.findByScopeKindAndScopeId(scopeKind, scopeId)
-                .map(BillingCustomerEntity::getId)
-                .orElse(null);
-    }
 }
