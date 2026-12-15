@@ -19,7 +19,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
 import com.mannschaft.app.gdpr.GdprErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.auth.dto.ChangePasswordRequest;
 import com.mannschaft.app.auth.dto.MessageResponse;
 import com.mannschaft.app.auth.dto.RequestEmailChangeRequest;
@@ -96,9 +95,6 @@ class UserServiceTest {
 
     @Mock
     private EncryptionService encryptionService;
-
-    @Mock
-    private UserRoleRepository userRoleRepository;
 
     @Mock
     private ParentalConsentService parentalConsentService;
