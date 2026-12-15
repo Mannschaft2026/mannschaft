@@ -75,7 +75,7 @@ class MonthlyCloseCorrectionAuthorizationIT extends MonthlyCloseCorrectionTestBa
     }
 
     @Test
-    @DisplayName("試練10 組織 BUDGET_ADMIN は登録でき、BUDGET_VIEW のみは履歴を読めるが登録・取消・未計上勤務は403")
+    @DisplayName("試練10 組織 BUDGET_ADMIN は登録でき、BUDGET_VIEW のみは履歴と未計上勤務の一覧を読めるが登録・取消は403")
     void 試練10_予算担当と閲覧者() throws Exception {
         String correctionId = data(postCorrection(adminId, allocationId, modify(lineA, "3", "1200", 0, "担当者の訂正"))
                 .andExpect(status().isCreated())).path("id").asText();
@@ -86,7 +86,8 @@ class MonthlyCloseCorrectionAuthorizationIT extends MonthlyCloseCorrectionTestBa
         postCorrection(viewer, allocationId, add(workerId, LocalDate.of(2026, 6, 15), null, null, "1", "1200", 1,
                 "閲覧者の追加")).andExpect(status().isForbidden());
         postReversal(viewer, allocationId, correctionId, 1, "閲覧者の取消").andExpect(status().isForbidden());
-        uncounted(viewer, allocationId).andExpect(status().isForbidden());
+        // 殿の裁定（2026-12-16）: 未計上勤務の一覧は候補の閲覧で BUDGET_VIEW（α の実装どおり）。ADD は BUDGET_ADMIN
+        uncounted(viewer, allocationId).andExpect(status().isOk());
         assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(1);
     }
 
@@ -171,20 +172,34 @@ class MonthlyCloseCorrectionAuthorizationIT extends MonthlyCloseCorrectionTestBa
     // ───────────── 試練41 ワンクリック追加の権限（AC21） ─────────────
 
     @Test
-    @DisplayName("試練41 未計上勤務の一覧とそこからの ADD は、閲覧者・SYSTEM_ADMIN 単独では403")
+    @DisplayName("試練41 未計上勤務の一覧は BUDGET_VIEW で読める（SYSTEM_ADMIN 単独は403・他組織は404/403）。一覧からの ADD は BUDGET_ADMIN のみで、閲覧者は403・変更0")
     void 試練41_未計上勤務の一覧とボタンの権限() throws Exception {
+        // 殿の裁定（2026-12-16）: 設計書の認可の総括（新規訂正・ADD・取消は BUDGET_ADMIN、履歴・候補は BUDGET_VIEW、
+        // SYSTEM_ADMIN 単独は403）を正とする。AC21 の「権限は ADD と同じ」はボタン（＝ADD）の権限と読む。
         long[] slot = publishedSlot(teamId, LocalDate.of(2026, 6, 20), java.time.LocalTime.of(9, 0),
                 java.time.LocalTime.of(13, 0), workerId);
         hourlyRate(workerId, teamId, "1200", LocalDate.of(2026, 1, 1));
-        uncounted(adminId, allocationId).andExpect(status().isOk());
+        Long viewer = viewOnly();
 
-        for (Long actor : List.of(viewOnly(), sysAdminOnly())) {
-            uncounted(actor, allocationId).andExpect(status().isForbidden());
-            Map<String, Object> body = add(workerId, LocalDate.of(2026, 6, 20), slot[1], slot[0], "4", "1200", 0,
-                    "候補からの追加");
-            ResultActions r = postCorrection(actor, allocationId, body);
-            r.andExpect(status().isForbidden());
-        }
+        uncounted(adminId, allocationId).andExpect(status().isOk());
+        uncounted(viewer, allocationId).andExpect(status().isOk());
+        uncounted(sysAdminOnly(), allocationId).andExpect(status().isForbidden());
+
+        Long otherOrg = tx.execute(s -> insertOrganization());
+        Long foreignAdmin = newUser();
+        grantBudget(foreignAdmin, otherOrg, true);
+        mvc.perform(as(get(base(allocationId, JUNE_KEY) + "/uncounted-shifts"), foreignAdmin, otherOrg))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(get(base(allocationId, JUNE_KEY) + "/uncounted-shifts"), foreignAdmin, orgId))
+                .andExpect(status().isForbidden());
+
+        Map<String, Object> body = add(workerId, LocalDate.of(2026, 6, 20), slot[1], slot[0], "4", "1200", 0,
+                "候補からの追加");
+        postCorrection(viewer, allocationId, body).andExpect(status().isForbidden());
+        postCorrection(sysAdminOnly(), allocationId, body).andExpect(status().isForbidden());
         assertNothingChanged();
+
+        postCorrection(adminId, allocationId, body).andExpect(status().isCreated());
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(1);
     }
 }
