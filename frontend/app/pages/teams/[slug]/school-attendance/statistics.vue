@@ -60,7 +60,7 @@ async function loadTerm(): Promise<void> {
 
 function onExportCsv(): void {
   if (!canQuery.value) return
-  downloadCsv(termFrom.value, termTo.value)
+  void downloadCsv(termFrom.value, termTo.value)
 }
 
 watch([selectedYear, selectedMonth], () => {
@@ -207,7 +207,7 @@ onGateOk(loadPage)
           <Button
             :label="$t('school.statistics.exportCsv')"
             :loading="exporting"
-            :disabled="!canQuery"
+            :disabled="!canQuery || exporting"
             severity="secondary"
             size="small"
             data-testid="statistics-export-csv"

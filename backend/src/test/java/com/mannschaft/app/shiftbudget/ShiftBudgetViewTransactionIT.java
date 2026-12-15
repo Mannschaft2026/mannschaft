@@ -10,6 +10,7 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryFacade;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -39,6 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetSummaryService summary;
+    /** 消化サマリの公開入口（認可は Facade、計算は Service。CMP-260910-1559）。 */
+    @Autowired private ShiftBudgetSummaryFacade summaryFacade;
     @Autowired private ShiftBudgetProperties properties;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private UserRepository users;
@@ -121,7 +124,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 閲覧専用会員の消化サマリが個人別を隠し正常コミットする() {
-        var result = readOnly().execute(tx -> summary.getConsumptionSummary(org, allocation));
+        var result = readOnly().execute(tx -> summaryFacade.getConsumptionSummary(org, allocation));
         assertThat(result.byUser()).isEmpty();
         assertThat(result.flags()).containsExactly("BY_USER_HIDDEN");
         assertThat(result.consumedAmount()).isEqualByComparingTo("1200");

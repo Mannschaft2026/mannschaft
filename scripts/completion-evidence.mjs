@@ -172,13 +172,89 @@ function parseTimestamp(value, label) {
   return time;
 }
 
+function isNewerCompletedCheck(current, completed, id) {
+  return !current || completed > current.completed || (completed === current.completed && (id ?? 0) > (current.id ?? 0));
+}
+
+const TASK_LIST_GATE_CHECK = 'Task-List PR Gate';
+const TASK_LIST_GATE_WORKFLOW = '.github/workflows/task-list-pr-gate.yml';
+
+function gateJobStepContains(job, name, time) {
+  return job.steps?.some(step => step.name === name && step.conclusion === 'success'
+    && Date.parse(step.started_at) <= time && time <= Date.parse(step.completed_at));
+}
+
+/**
+ * Actions の公式 run とジョブを再取得し、同一 PR・head・suite の後続成功で置き換わった未完了記録を特定する。
+ * チェック名や成功メッセージ単体では公式 run とみなさず、チェックの作成・完了時刻を公式ジョブの各ステップに突き合わせる。
+ */
+export async function verifySupersededTaskListGateChecks({
+  checkRuns, repository, prNumber, headSha, mergedAt, getRun, listJobs,
+}) {
+  const gateChecks = checkRuns.filter(check => check.name === TASK_LIST_GATE_CHECK);
+  const mergeTime = Date.parse(mergedAt);
+  // 要約が採る最新の完了記録だけを照合する。無関係な同名 success が後にあっても、
+  // 先の公式 success を根拠に未完了記録を除いたうえで、その無関係な success を採ることはできない。
+  const latest = gateChecks.reduce((current, check) => {
+    const completed = Date.parse(check.completed_at);
+    if (!(completed <= mergeTime)) return current;
+    return isNewerCompletedCheck(current, completed, check.id) ? { check, completed, id: check.id } : current;
+  }, null);
+  const superseded = new Set();
+  const success = latest?.check;
+  const isGitHubActionsCheck = check => check.app?.slug === 'github-actions' && Number.isSafeInteger(check.app.id)
+    && Number.isSafeInteger(check.id) && Number.isSafeInteger(check.check_suite?.id) && check.head_sha === headSha;
+  if (!success || success.status !== 'completed' || success.conclusion !== 'success'
+    || !isGitHubActionsCheck(success)) return superseded;
+
+  const started = Date.parse(success.started_at);
+  const completed = latest.completed;
+  if (!(started <= completed)) return superseded;
+  // 開始が後の不合格が先に完了する場合も、先に開始した合格で隠さない。
+  if (gateChecks.some(check => isGitHubActionsCheck(check)
+    && check.app.id === success.app.id && check.check_suite.id === success.check_suite.id
+    && check.id > success.id && Date.parse(check.started_at) <= mergeTime
+    && check.status === 'completed' && !['success', 'neutral', 'skipped'].includes(check.conclusion))) return superseded;
+  const pendingSummary = `PR #${prNumber} の台帳登録・完了証拠を検査している。`;
+  const predecessors = gateChecks.filter(check => isGitHubActionsCheck(check)
+    && check.status === 'in_progress' && check.conclusion === null && check.completed_at == null
+    && check.output?.summary === pendingSummary && check.app.id === success.app.id
+    && check.check_suite.id === success.check_suite.id && check.id < success.id
+    && Date.parse(check.started_at) < started);
+  const runUrlPrefix = `https://github.com/${repository}/actions/runs/`;
+  const successPrefix = `PR #${prNumber} の台帳登録・完了証拠の検査に合格した。\n\n詳細: ${runUrlPrefix}`;
+  if (predecessors.length === 0 || !success.output?.summary?.startsWith(successPrefix)) return superseded;
+
+  const runIdText = success.output.summary.slice(successPrefix.length);
+  if (!/^[1-9]\d*$/.test(runIdText)) return superseded;
+  const runId = Number(runIdText);
+  if (!Number.isSafeInteger(runId)) return superseded;
+  // Checks API は GitHub Actions の details_url をチェック自身の URL に正規化することがある。
+  if (success.details_url !== runUrlPrefix + runIdText
+    && success.details_url !== `https://github.com/${repository}/runs/${success.id}`) return superseded;
+  const run = await getRun(runId);
+  if (run.id !== runId || run.html_url !== runUrlPrefix + runIdText || run.repository?.full_name !== repository
+    || run.head_repository?.full_name !== repository || run.path !== TASK_LIST_GATE_WORKFLOW
+    || run.head_branch !== 'main' || run.event !== 'workflow_run' || !/^[a-f0-9]{40}$/.test(run.head_sha)
+    || run.status !== 'completed' || run.conclusion !== 'success'
+    || !(Date.parse(run.run_started_at) <= started && completed <= Date.parse(run.updated_at))) return superseded;
+  const jobs = await listJobs(runId);
+  if (!jobs.some(job => job.run_id === runId && job.run_attempt === run.run_attempt && job.head_sha === run.head_sha
+    && job.name === 'Task-List PR Gate (evaluate)' && job.conclusion === 'success'
+    && gateJobStepContains(job, 'Start check run', started)
+    && gateJobStepContains(job, 'Report check run', completed)
+    && job.steps?.some(step => step.name === 'Validate registration and completion evidence'
+      && step.conclusion === 'success'))) return superseded;
+  return new Set(predecessors.map(check => check.id));
+}
+
 /**
  * 実装PRのマージ時点の世代だけで check/status を要約する。
  * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視する。
  * マージ時点で実行中だったcheck（マージ前に開始し、マージ後に完了）は実装PRの世代なので最終結果で判定し、
  * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
  */
-export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [] } = {}) {
+export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set() } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
   if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
   if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) throw new Error('実装PRのcheck/status一覧を取得できません');
@@ -196,7 +272,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
     const completed = parseTimestamp(check?.completed_at, `check ${name}`);
     if (completed !== null && completed <= mergedTime) {
       const current = latestChecks.get(name);
-      if (!current || completed > current.completed || (completed === current.completed && (check.id ?? 0) > (current.id ?? 0))) {
+      if (isNewerCompletedCheck(current, completed, check.id)) {
         latestChecks.set(name, { completed, id: check.id, conclusion: conclusionOf(check) });
       }
     } else if (started !== null && started > mergedTime) {
@@ -205,6 +281,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
     } else if (started === null) {
       throw new Error(`check ${name} は開始時刻が無く、マージ時点の世代か判定できません（started_at=${check?.started_at}, completed_at=${check?.completed_at}）`);
     } else if (completed === null) {
+      if (name === TASK_LIST_GATE_CHECK && supersededTaskListGateChecks.has(check.id)) continue;
       throw new Error(`check ${name} はマージ時点で実行中で、まだ完了していません。完了後にゲートを再実行すれば最終結果で判定します（started_at=${check?.started_at}）`);
     } else {
       // マージ前に開始しマージ後に完了したcheckは、最終結果（conclusion）をそのまま判定に加える。失敗なら呼び出し側が拒否する。

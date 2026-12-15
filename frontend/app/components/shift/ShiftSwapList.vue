@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SwapRequestResponse } from '~/types/shift'
+import { formatClockTime, formatNumericLocalDate } from '~/utils/localDate'
 
 const props = defineProps<{
   /** 対象チームの数値ID。slug 文字列ではない（BEは `@RequestParam Long teamId` で受ける） */
@@ -14,7 +15,7 @@ const props = defineProps<{
 const shiftApi = useShiftApi()
 const authStore = useAuthStore()
 const notification = useNotification()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { conflictMessage } = useShiftOverlapMessage()
 
 const swaps = ref<SwapRequestResponse[]>([])
@@ -36,6 +37,40 @@ const statusConfig: Record<string, { labelKey: string; severity: string }> = {
 function statusLabel(status: string): string {
   const key = statusConfig[status]?.labelKey
   return key ? t(key) : status
+}
+
+function requesterLabel(swap: SwapRequestResponse): string {
+  const name = swap.requesterName?.trim()
+  return name
+    ? t('shift.swap.list.requester', { name })
+    : t('shift.swap.list.requesterUnavailable')
+}
+
+function accepterLabel(swap: SwapRequestResponse): string {
+  if (swap.status === 'PENDING' || swap.accepterId == null) {
+    return t('shift.swap.list.accepterUndecided')
+  }
+  const name = swap.accepterName?.trim()
+  return name
+    ? t('shift.swap.list.accepter', { name })
+    : t('shift.swap.list.accepterUnavailable')
+}
+
+function slotDetails(swap: SwapRequestResponse): { date: string; timeRange: string } | null {
+  if (!swap.slotDate || !swap.startTime || !swap.endTime) return null
+  const date = formatNumericLocalDate(swap.slotDate, locale.value)
+  const startTime = formatClockTime(swap.startTime, locale.value)
+  const endTime = formatClockTime(swap.endTime, locale.value)
+  if (!date || !startTime || !endTime) return null
+  const separator = locale.value.split('-')[0]?.toLowerCase() === 'ja' ? '〜' : ' – '
+  return { date, timeRange: `${startTime}${separator}${endTime}` }
+}
+
+function slotLabel(swap: SwapRequestResponse): string {
+  const details = slotDetails(swap)
+  if (!details) return t('shift.swap.list.slotUnavailable')
+  const nextDay = swap.endsNextDay === true ? ` ${t('shift.swap.list.endsNextDay')}` : ''
+  return `${t('shift.swap.list.slotDetails', details)}${nextDay}`
 }
 
 /**
@@ -151,17 +186,11 @@ onMounted(load)
       >
         <div class="min-w-0 flex-1">
           <p class="text-sm">
-            <span class="font-medium">{{
-              t('shift.swap.list.requester', { id: swap.requesterId })
-            }}</span>
+            <span class="font-medium">{{ requesterLabel(swap) }}</span>
             <span class="text-surface-500"> → </span>
-            <span class="font-medium">{{
-              swap.accepterId
-                ? t('shift.swap.list.accepter', { id: swap.accepterId })
-                : t('shift.swap.list.accepterUndecided')
-            }}</span>
+            <span class="font-medium">{{ accepterLabel(swap) }}</span>
           </p>
-          <p class="text-xs text-surface-500">{{ t('shift.swap.list.slot', { id: swap.slotId }) }}</p>
+          <p class="text-xs text-surface-500">{{ slotLabel(swap) }}</p>
           <p v-if="swap.reason" class="text-xs text-surface-400">
             {{ t('shift.swap.list.reason', { reason: swap.reason }) }}
           </p>
