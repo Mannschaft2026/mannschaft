@@ -25,7 +25,7 @@ class StripeSavedCardDetachGatewayTest {
             stripe.when(() -> PaymentMethod.retrieve(eq("pm_card"), any(RequestOptions.class))).thenReturn(method);
 
             assertThatThrownBy(() -> gateway.detach("pm_card", "cus_org", "retry-key"))
-                    .isInstanceOf(IllegalStateException.class);
+                    .isInstanceOf(StripeSavedCardDetachGateway.CustomerMismatchException.class);
             verify(method, never()).detach(any(RequestOptions.class));
         }
     }
