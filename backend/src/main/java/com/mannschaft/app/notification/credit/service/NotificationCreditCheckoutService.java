@@ -2,8 +2,9 @@ package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
@@ -17,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -38,7 +40,8 @@ public class NotificationCreditCheckoutService {
 
     private static final String ORGANIZATION_CUSTOMER = "ORGANIZATION";
 
-    private final NameResolverService nameResolver;
+    private final NotificationCreditOrganizationScopeLock organizations;
+    private final AccessControlService access;
     private final NotificationCreditPurchaseRepository purchaseRepository;
     private final NotificationCreditPurchaseReservationService reservationService;
     private final NotificationCreditCustomerService customerService;
@@ -55,12 +58,14 @@ public class NotificationCreditCheckoutService {
     // ─────────────────────────────────────────────────────────
 
     /** 承認に束縛した金額と操作IDを使い、Stripe Session の発行前に購入を予約する。 */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     NotificationCreditCheckoutResponse createApprovedCheckout(
             Long orgId, NotificationCreditPackageEntity pkg, Long userId, UUID approvalId) {
-        String slug = nameResolver.resolveScopeSlug("ORGANIZATION", orgId);
-        if (!StringUtils.hasText(slug)) {
-            throw new BusinessException(NotificationCreditErrorCode.CHECKOUT_FAILED);
+        // 手動決済と同じ順序で、組織閉鎖・退会・降格と Stripe の採番を直列化する。
+        String slug = organizations.lockActiveSlugById(orgId)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
+        if (!access.lockOrganizationAdmin(userId, orgId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         String returnUrl = UriComponentsBuilder.fromUriString(appBaseUrl)
                 .pathSegment("organizations", slug, "settings", "notification-credits")

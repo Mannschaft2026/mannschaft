@@ -129,8 +129,12 @@ class CrossDomainTransactionalTransitiveArchTest {
             "com.mannschaft.app.social.repository.TeamFriendRepository",
             // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
             "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"),
-        // CMP-260902-1454 / F09.13。組織閉鎖、退会、降格、カード失効と Stripe 手動確定を直列化する。
+        // CMP-260902-1454 / F09.13。組織閉鎖、退会、降格、カード失効と Stripe の採番・確定を直列化する。
         // 組織と認可先の状態はロックして読み取る。更新は既存の各ドメインが担当する。
+        "com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService.createApprovedCheckout("
+                + "java.lang.Long, com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
+                + "java.lang.Long, java.util.UUID)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
         NOTIFICATION_PAYMENT_EXECUTION + "reserve(java.lang.Long, java.lang.Long, java.lang.String, "
                 + "com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
                 + "com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest)",
