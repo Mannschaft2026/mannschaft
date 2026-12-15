@@ -1,4 +1,4 @@
-package com.mannschaft.app.notification.credit;
+package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
@@ -7,8 +7,6 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
-import com.mannschaft.app.notification.credit.service.NotificationCreditApprovalService;
-import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

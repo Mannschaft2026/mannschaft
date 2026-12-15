@@ -13,8 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationCreditPurchaseReservationService {
     private final NotificationCreditPurchaseRepository purchaseRepository;
 
+    /** Entity を扱う予約は通知クレジット内部に閉じ、外部APIへ公開しない。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public NotificationCreditPurchaseEntity reserve(NotificationCreditPurchaseEntity purchase) {
+    NotificationCreditPurchaseEntity reserve(NotificationCreditPurchaseEntity purchase) {
         return purchaseRepository.saveAndFlush(purchase);
     }
 }

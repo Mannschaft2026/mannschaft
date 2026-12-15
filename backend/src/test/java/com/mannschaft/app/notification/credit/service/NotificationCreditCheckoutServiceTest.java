@@ -1,4 +1,4 @@
-package com.mannschaft.app.notification.credit;
+package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
@@ -6,10 +6,6 @@ import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEn
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
-import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
-import com.mannschaft.app.notification.credit.service.NotificationCreditCustomerService;
-import com.mannschaft.app.notification.credit.service.NotificationCreditPurchaseReservationService;
-import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

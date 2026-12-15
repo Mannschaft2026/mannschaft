@@ -75,9 +75,9 @@ public class NotificationCreditCheckoutService {
         return createApprovedCheckout(orgId, pkg, userId);
     }
 
-    /** 承認消費済みの呼出し元が確定した価格・通数のスナップショットで Checkout を作る。 */
+    /** 同じパッケージ内の承認アダプターだけが、確定した価格・通数で Checkout を作る。 */
     @Transactional
-    public NotificationCreditCheckoutResponse createApprovedCheckout(
+    NotificationCreditCheckoutResponse createApprovedCheckout(
             Long orgId, NotificationCreditPackageEntity pkg, Long userId) {
         Long packageId = pkg.getId();
         // Stripe Price の遅延生成
