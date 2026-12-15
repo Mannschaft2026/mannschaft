@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.BillingPlanChangeConfirmationService.PaymentFailureDisposition;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -294,7 +295,8 @@ public class BillingSubscriptionWebhookService {
                 BillingContractEntity contract = bySubscription.get();
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
-                        () -> applyContractTransition(event, invoiceRef));
+                        () -> applyContractTransition(event, invoiceRef, null, false, Optional.empty(),
+                                PaymentFailureDisposition.KEEP_PENDING));
             }
             // subscription は billing のものだが customer が scope 所有 Customer と一致しない。
             // 所有と断定できないので投影せず、確定もさせない（再送で customer 行が整えば成功しうる）。
@@ -307,12 +309,20 @@ public class BillingSubscriptionWebhookService {
         }
 
         BillingInvoiceOwner resolved = owner.get();
+        // Stripe の補助照合は invoice の INSERT/UPDATE と行ロックより前に済ませる。
+        Optional<BillingContractChangeEntity> resolvedPlanChange =
+                planChangeConfirmationService.resolveByInvoice(invoiceRef, event.subscriptionId());
         return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                 resolved.contractId(), resolved.billingCustomerId(),
                 () -> {
+                    PaymentFailureDisposition paymentFailure =
+                            INVOICE_PAYMENT_FAILED.equals(event.type()) && resolvedPlanChange.isPresent()
+                                    ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
+                                    : PaymentFailureDisposition.KEEP_PENDING;
                     invoiceProjectionService.project(
                             invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
-                    return applyContractTransition(event, invoiceRef);
+                    return applyContractTransition(event, invoiceRef,
+                            payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });
     }
 
@@ -326,11 +336,10 @@ public class BillingSubscriptionWebhookService {
      * {@link BillingPlanChangeConfirmationService} が change 側だけで完結させる。</p>
      */
     private WebhookProcessStatus applyContractTransition(
-            BillingSubscriptionWebhookEventInfo event, String invoiceRef) {
+            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified,
+            Optional<BillingContractChangeEntity> planChange, PaymentFailureDisposition paymentFailure) {
         String subscriptionId = event.subscriptionId();
 
-        Optional<BillingContractChangeEntity> planChange =
-                planChangeConfirmationService.resolveByInvoice(invoiceRef, subscriptionId);
         if (planChange.isPresent()) {
             return switch (event.type()) {
                 case INVOICE_PAID -> {
@@ -358,11 +367,22 @@ public class BillingSubscriptionWebhookService {
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_PAYMENT_FAILED -> {
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_PAYMENT_FAILED");
+                    switch (paymentFailure) {
+                        case TERMINAL -> planChangeConfirmationService.confirmFailed(
+                                planChange.get(), "INVOICE_PAYMENT_FAILED");
+                        case PROVIDER_UNCOLLECTIBLE -> planChangeConfirmationService.confirmFailed(
+                                planChange.get(), BillingPlanChangeCancellationService.PROVIDER_UNCOLLECTIBLE,
+                                null, invoiceRef);
+                        case REQUIRES_ACTION -> planChangeConfirmationService.confirmRequiresAction(planChange.get());
+                        case KEEP_PENDING -> { /* 支払試行の失敗だけでは進行中の変更を閉じない。 */ }
+                    }
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_VOIDED -> {
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED");
+                    if (!ownerVerified) {
+                        yield WebhookProcessStatus.IGNORED;
+                    }
+                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED", requestKey, invoiceRef);
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_FINALIZED -> WebhookProcessStatus.PROCESSED;

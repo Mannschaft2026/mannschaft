@@ -358,7 +358,12 @@ public class BillingInvoiceProjectionService {
             if (line.id() == null || line.description() == null) {
                 throw reject("line の識別子/名称が欠けているため投影しない: invoice=%s".formatted(invoice.id()));
             }
-            if (line.amount() < 0 || line.discountAmount() < 0 || line.taxAmount() < 0) {
+            // 上位変更の差額請求では、旧プランの未使用分が負額の日割り明細になる。
+            boolean prorationCredit = "subscription_update".equals(invoice.billingReason())
+                    && line.proration() && line.amount() < 0;
+            if (line.discountAmount() < 0
+                    || (prorationCredit ? line.discountAmount() != 0 || line.taxAmount() > 0
+                            : line.amount() < 0 || line.taxAmount() < 0)) {
                 throw reject("line の金額が負のため投影しない: invoice=%s, line=%s"
                         .formatted(invoice.id(), line.id()));
             }
@@ -371,7 +376,7 @@ public class BillingInvoiceProjectionService {
                 throw reject("税率が範囲外のため投影しない: invoice=%s, line=%s, basisPoints=%d"
                         .formatted(invoice.id(), line.id(), bp));
             }
-            if (line.taxAmount() > 0 && (bp == null || line.taxName() == null)) {
+            if (line.taxAmount() != 0 && (bp == null || line.taxName() == null)) {
                 throw reject("税額があるのに税率/税名の裏付けが無いため投影しない: invoice=%s, line=%s"
                         .formatted(invoice.id(), line.id()));
             }
