@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>表: {@code scope_content_matrix/closing_z4.yaml}。管理者・権限の判定が user_roles だけを見ていた読み取り（行動メモ・管理モジュール・
  * 監査ログ・連絡先・ポイントのスタッフ向け・資格の一覧）に上限を AND した。帰省予定は既存の判定（role_kind=MEMBER の在籍必須）で上限の内側。非公開チームでは
  * 正式メンバー以上だけが既存の認可どおり読め、在籍サポーター・ゲスト・部外者・他チーム・他組織・ロールだけ残った元管理者・非在籍の
- * 親組織 ADMIN は部外者と同一応答。</p>
+ * 親組織 ADMIN は部外者と同一応答。Z4 で新しく上限を付けた入口は、docs/security/03 §3.6（#4965）に従い運用管理者（SYSTEM_ADMIN）も免除しない。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 PR-Z4 締めで残った経路の親チーム上限 Matrix IT")
@@ -132,8 +132,8 @@ class ClosingZ4ScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixI
     }
 
     @Test
-    @DisplayName("管理者ロールを兼ねる SYSTEM_ADMIN（在籍なし）は行動メモ・監査ログ・管理モジュールを本戦役前どおり読める（区分 (a)）")
-    void 管理者ロールを兼ねるSYSTEM_ADMINは本戦役前どおり() throws Exception {
+    @DisplayName("§3.6 に従い運用管理者は業務データを読めない: 管理者ロールを兼ねる在籍なしの SYSTEM_ADMIN は、非公開チームの行動メモ・監査ログ・管理モジュールで部外者と同一応答（docs/security/03 §3.6・#4965）")
+    void 運用管理者は業務データを読めない() throws Exception {
         Long sysAdmin = new TransactionTemplate(tm).execute(t -> {
             Long id = RoleOnlyAdminSupport.create(em, fixture.teamId);
             com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, id, "SYSTEM_ADMIN", null, null);
@@ -145,7 +145,10 @@ class ClosingZ4ScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixI
             for (String path : List.of("/api/v1/teams/" + fixture.teamId + "/members/" + member + "/action-memos",
                     "/api/v1/teams/" + fixture.teamId + "/audit-logs", "/api/v1/teams/" + fixture.teamId + "/admin/modules")) {
                 Response r = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, sysAdmin);
-                assertThat(r.status()).as("%s SYSTEM_ADMIN: %s", path, r).isBetween(200, 299);
+                Response outsider = RoleOnlyAdminSupport.getAs(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+                assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider).isTrue();
+                assertThat(sameAsOutsider(r, outsider)).as("%s 運用管理者は部外者と同一応答: actual=%s outsider=%s",
+                        path, r, outsider).isTrue();
             }
         } finally {
             new TransactionTemplate(tm).executeWithoutResult(t -> RoleOnlyAdminSupport.delete(em, sysAdmin));

@@ -166,12 +166,13 @@ class AccessGuardTest {
     class WithinTeamContentCapForRead {
 
         @Test
-        @DisplayName("読み取りでは親チーム上限の内側なら true、越えれば false（既存の withinContentCapForRead と同じ判定）")
+        @DisplayName("親チーム上限の内側なら true、越えれば false（免除なしの isBeyondTeamContentCap。§3.6 に従い運用管理者も免除しない）")
         void 上限の内側だけ真() {
-            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
             assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isTrue();
-            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
             assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isFalse();
+            org.mockito.Mockito.verify(accessControlService, org.mockito.Mockito.never()).isSystemAdmin(USER_ID);
         }
 
         @Test
