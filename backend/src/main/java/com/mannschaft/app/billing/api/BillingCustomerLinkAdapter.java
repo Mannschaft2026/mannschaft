@@ -42,13 +42,7 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
             return billingCustomerProvisioner.provision(
                     scopeKind, scopeId, organizationId, pspCustomerRef);
         } catch (DataIntegrityViolationException e) {
-            // 並行する同一 scope の予約が先に INSERT して commit した。UNIQUE 違反は
-            // 【独立トランザクションの中】で起きたので呼び出し元の tx1 は生きている。
-            //
-            // ★読み直しは【新しいトランザクション】で行う。tx1 のまま読むと見えない ——
-            //   InnoDB は duplicate key エラーを相手の commit 後に返すが、tx1 は
-            //   REPEATABLE READ で自分が始まった時点のビューを持ち続けるため、
-            //   勝者の行は commit 済みなのに tx1 からは存在しない（CI 実測で判明）。
+            // 作成側のトランザクションは失敗済み。新しいビューで同一 scope を読み直す。
             UUID winner = billingCustomerProvisioner.findInNewTransaction(scopeKind, scopeId);
             if (winner == null) {
                 // 本当に行が無い＝uk_bcu_scope 以外の整合性違反である。事実を隠さずそのまま上げる。
@@ -59,7 +53,7 @@ class BillingCustomerLinkAdapter implements BillingCustomerLinkPort {
     }
 
     /**
-     * 呼び出し元の tx1 のビューで探す（事前確認用）。
+     * 顧客解決の事前確認として scope を検索する。
      *
      * <p>INSERT との間に別の要求が作成する可能性があるため、UNIQUE 競合後は
      * {@link BillingCustomerProvisioner#findInNewTransaction} で読み直す。</p>

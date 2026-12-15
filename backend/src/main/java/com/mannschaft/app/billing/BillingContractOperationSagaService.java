@@ -149,21 +149,6 @@ public class BillingContractOperationSagaService {
             Long contractVersion) {
     }
 
-    /**
-     * tx1: 契約を {@code SELECT ... FOR UPDATE} で取り、version CAS を検証し、operation 行と
-     * pointer 行を<b>同一トランザクションで</b> INSERT して commit する（AC-1/AC-2/AC-3/AC-4/AC-13/AC-14）。
-     *
-     * <p>Stripe はここでは<b>呼ばない</b>（AC-4）。{@code idempotency_key} 列には
-     * operationId（UUID 36文字）を格納する（AC-32。任意長の HTTP ヘッダ値を入れない）。</p>
-     *
-     * @param command 予約要求
-     * @return 予約結果
-     * @throws com.mannschaft.app.common.BusinessException
-     *         {@link EntitlementErrorCode#CHANGE_CONFLICT}（409）—
-     *         pointer が既に存在する（AC-3/AC-14）／version CAS 不一致（AC-1）／
-     *         契約が検疫中（AC-8）のとき
-     * @throws IllegalArgumentException actor_kind と actorUserId の組合せが CHECK 制約に反するとき（AC-13）
-     */
     /** 予約前の契約スナップショット。生成はこのサービスだけが行う。 */
     public static final class PreparedCustomerLink {
         private final UUID contractId;
@@ -184,21 +169,25 @@ public class BillingContractOperationSagaService {
         }
     }
 
-    /** 顧客解決中は予約トランザクションの接続を保持しない。 */
-    public PreparedCustomerLink prepareCustomerLink(UUID contractId) {
-        Objects.requireNonNull(contractId, "contractId は必須である");
+    /** 認可と契約の検証を済ませたトランザクション内で不変値を保持する。 */
+    public PreparedCustomerLink captureCustomerLink(BillingContractEntity contract) {
+        Objects.requireNonNull(contract, "contract は必須である");
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("契約の捕捉にはトランザクションが必要である");
+        }
+        return new PreparedCustomerLink(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
+                contract.getOrganizationId(), contract.getPspCustomerRef(), contract.getBillingCustomerId());
+    }
+
+    /** 認可済みスナップショットに基づき、トランザクション外で顧客を解決する。 */
+    public PreparedCustomerLink prepareCustomerLink(PreparedCustomerLink snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot は必須である");
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("顧客解決はトランザクション開始前に行う必要がある");
         }
-        PreparedCustomerLink snapshot = transactionTemplate.execute(tx -> {
-            BillingContractEntity contract = entityManager.find(BillingContractEntity.class, contractId);
-            if (contract == null || contract.getDeletedAt() != null) {
-                throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
-            }
-            return new PreparedCustomerLink(contractId, contract.getScopeKind(), contract.getScopeId(),
-                    contract.getOrganizationId(), contract.getPspCustomerRef(), contract.getBillingCustomerId());
-        });
-        if (snapshot.customerId != null) return snapshot;
+        if (snapshot.customerId != null) {
+            return snapshot;
+        }
         UUID customerId = billingCustomerLinkPort.resolveOrProvision(snapshot.scopeKind, snapshot.scopeId,
                 snapshot.organizationId, snapshot.pspCustomerRef);
         return new PreparedCustomerLink(snapshot.contractId, snapshot.scopeKind, snapshot.scopeId,
@@ -212,6 +201,21 @@ public class BillingContractOperationSagaService {
         }
     }
 
+    /**
+     * tx1: 契約を {@code SELECT ... FOR UPDATE} で取り、version CAS を検証し、operation 行と
+     * pointer 行を<b>同一トランザクションで</b> INSERT して commit する（AC-1/AC-2/AC-3/AC-4/AC-13/AC-14）。
+     *
+     * <p>Stripe はここでは<b>呼ばない</b>（AC-4）。{@code idempotency_key} 列には
+     * operationId（UUID 36文字）を格納する（AC-32。任意長の HTTP ヘッダ値を入れない）。</p>
+     *
+     * @param command 予約要求
+     * @return 予約結果
+     * @throws com.mannschaft.app.common.BusinessException
+     *         {@link EntitlementErrorCode#CHANGE_CONFLICT}（409）—
+     *         pointer が既に存在する（AC-3/AC-14）／version CAS 不一致（AC-1）／
+     *         契約が検疫中（AC-8）のとき
+     * @throws IllegalArgumentException actor_kind と actorUserId の組合せが CHECK 制約に反するとき（AC-13）
+     */
     public OperationReservation reserve(ReserveCommand command) {
         boolean mayPrepare = !TransactionSynchronizationManager.isActualTransactionActive();
         try {
@@ -709,7 +713,9 @@ public class BillingContractOperationSagaService {
             throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
         }
         UUID linked = contract.getBillingCustomerId();
-        if (linked != null) return linked;
+        if (linked != null) {
+            return linked;
+        }
         if (prepared == null || prepared.customerId == null) {
             if (mayPrepare) {
                 throw new CustomerPreparationRequired(new PreparedCustomerLink(contract.getId(),
