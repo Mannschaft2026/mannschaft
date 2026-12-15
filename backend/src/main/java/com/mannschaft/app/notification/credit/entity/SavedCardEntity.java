@@ -7,7 +7,8 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.Objects;
 
 /** 通知クレジット専用カードの状態。認可は呼び出し側で行う。 */
 @Entity
@@ -24,11 +25,13 @@ public class SavedCardEntity extends UuidV7Entity {
     @Enumerated(EnumType.STRING) @Column(length = 20) private SavedCardLifecycle.Evidence evidence;
     private Boolean delegated;
     private Long confirmedByUserId;
-    private LocalDateTime confirmedAt;
+    @Column(columnDefinition = "DATETIME(6)") private Instant confirmedAt;
     @Column(length = 100) private String consentVersion;
+    @Column(columnDefinition = "DATETIME(6)") private Instant nextDetachAt;
+    @Column(columnDefinition = "DATETIME(6)") private Instant detachedAt;
     @Version private long version;
-    @CreationTimestamp @Column(nullable = false, updatable = false) private LocalDateTime createdAt;
-    @UpdateTimestamp @Column(nullable = false) private LocalDateTime updatedAt;
+    @CreationTimestamp @Column(nullable = false, updatable = false, columnDefinition = "DATETIME(6)") private Instant createdAt;
+    @UpdateTimestamp @Column(nullable = false, columnDefinition = "DATETIME(6)") private Instant updatedAt;
 
     public static SavedCardEntity organization(Long organizationId, Long registeredByUserId, String paymentMethodId) {
         return create(organizationId, registeredByUserId, paymentMethodId, SavedCardLifecycle.organization());
@@ -68,7 +71,7 @@ public class SavedCardEntity extends UuidV7Entity {
         return card;
     }
 
-    public void confirm(SavedCardLifecycle.Evidence evidence, boolean delegated, Long actorId, LocalDateTime at, String consentVersion) {
+    public void confirm(SavedCardLifecycle.Evidence evidence, boolean delegated, Long actorId, Instant at, String consentVersion) {
         if (actorId == null || actorId <= 0 || at == null || consentVersion == null || consentVersion.isBlank() || consentVersion.length() > 100) {
             throw new IllegalArgumentException("確認者、日時と同意文の版が必要です");
         }
@@ -82,10 +85,30 @@ public class SavedCardEntity extends UuidV7Entity {
         this.state = lifecycle.state();
     }
 
-    public void revoke() {
+    /** 利用停止と Stripe 取り外しの予約を、同じトランザクションで確定する。 */
+    public void revoke(Instant now) {
+        if (state == SavedCardLifecycle.State.REVOKED) {
+            return;
+        }
+        nextDetachAt = Objects.requireNonNull(now);
         var lifecycle = lifecycle();
         lifecycle.revoke();
         state = lifecycle.state();
+    }
+
+    public boolean claimDetach(Instant now, Instant leaseUntil) {
+        if (state != SavedCardLifecycle.State.REVOKED || nextDetachAt == null || nextDetachAt.isAfter(now)) {
+            return false;
+        }
+        nextDetachAt = leaseUntil;
+        return true;
+    }
+
+    public void completeDetach(Instant leaseUntil, Instant now) {
+        if (leaseUntil.equals(nextDetachAt)) {
+            detachedAt = now;
+            nextDetachAt = null;
+        }
     }
 
     public boolean isUsable() { return lifecycle().isUsable(); }

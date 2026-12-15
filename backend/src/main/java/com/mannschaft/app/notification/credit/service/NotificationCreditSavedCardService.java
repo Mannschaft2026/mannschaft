@@ -17,7 +17,6 @@ import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardMethod;
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -149,7 +148,7 @@ public class NotificationCreditSavedCardService {
             }
             var method = requireAttached(stripe.getNotificationCardMethod(card.getStripePaymentMethodId()),
                     customers.findExisting(orgId));
-            card.confirm(evidence, true, actorId, LocalDateTime.now(clock), CONFIRMATION_VERSION);
+            card.confirm(evidence, true, actorId, clock.instant(), CONFIRMATION_VERSION);
             return view(card, method);
         });
     }
