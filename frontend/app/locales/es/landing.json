@@ -598,18 +598,6 @@
         "welcome_message": "★ ¡Bienvenido a Mannschaft! La plataforma para maximizar el poder de tu equipo ★"
       }
     },
-    "vision": {
-      "name": "Mannschaft",
-      "motto_segments": ["De la cuna ", "a la tumba."],
-      "journey": "A lo largo de la vida pertenecemos a distintas organizaciones, conocemos a muchas personas y acumulamos experiencias.",
-      "purpose": "Mannschaft aspira a acompañar la vida de cada persona, conectando sus planes, actividades, experiencias, esfuerzos y recuerdos.",
-      "focus": "Para reducir la inquietud de olvidar y centrarnos en lo que debemos hacer ahora.",
-      "growth": "Para mirar atrás y reconocer nuestro propio crecimiento.",
-      "thinking": "En una era de avances de la IA, para cultivar la capacidad de pensar y expresarnos con nuestras propias palabras.",
-      "ownership": "Aunque cambien las organizaciones a las que pertenecemos, el registro de nuestra vida sigue siendo nuestro.",
-      "connection_segments": ["Conectamos cada vida ", "en un todo."],
-      "closing": "Eso es Mannschaft."
-    },
     "v2": {
       "seo_title": "Mannschaft — ¿Cuál es tu entrada?",
       "hero": {

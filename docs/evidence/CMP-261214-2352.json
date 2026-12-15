@@ -7,7 +7,7 @@
     {
       "id": "AC-1",
       "description": "日本語の理念文を指定原文の順に表示する",
-      "tests": [{ "name": "日本語の原文を順に表示し、見出しと締めを指定の句で区切る", "evidence": "frontend/app/components/landing/v2/LpVision.spec.ts" }]
+      "tests": [{ "name": "日本語の原文を順に表示し、見出しと締めを指定の句で区切る", "evidence": "docs/evidence/CMP-261214-2352.md" }]
     },
     {
       "id": "AC-2",
