@@ -40,7 +40,7 @@ import java.util.Optional;
  * 新規列を足さずに単調性を判定できるようにしている。</p>
  *
  * <p><b>トランザクション境界</b>: 本サービスは自前で {@code @Transactional} を宣言しない。
- * 呼び出し元（webhook 1 イベントの処理）のトランザクションに必ず参加させ、
+ * 呼び出し元（{@code BillingSubscriptionWebhookService#handleSubscriptionEventIfBilling}）のトランザクションに必ず参加させ、
  * 「invoice 投影と契約期間延長が一体に成否する」ことを担保するためである（AC-20 / AC-26）。</p>
  */
 @Slf4j

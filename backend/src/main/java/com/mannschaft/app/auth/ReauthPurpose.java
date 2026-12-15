@@ -10,5 +10,7 @@ public enum ReauthPurpose {
     /** パスキーの登録・削除（CMP-261021-1338）。 */
     PASSKEY_MANAGE,
     /** パスキーの登録専用。 */
-    PASSKEY_REGISTER
+    PASSKEY_REGISTER,
+    /** 支払取引ごとの本人確認（取引 UUID への束縛が必須）。 */
+    PAYMENT_APPROVAL
 }
