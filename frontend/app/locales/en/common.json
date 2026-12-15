@@ -2331,7 +2331,7 @@
     "registerCard": "Register a card",
     "managerCard": "Link to my administrator account",
     "organizationCard": "Link to the organization",
-    "cardConsent": "I agree to save this card with Stripe using the selected option.",
+    "cardConsent": "I agree to save this card with Stripe using the selected option so that this organization’s administrators can purchase notification credits.",
     "saveCard": "Save card",
     "cardPending": "Organization verification pending",
     "verifyOrganizationCard": "Verify corporate card",

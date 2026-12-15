@@ -2331,7 +2331,7 @@
     "registerCard": "Karte registrieren",
     "managerCard": "Meinem Administratorkonto zuordnen",
     "organizationCard": "Der Organisation zuordnen",
-    "cardConsent": "Ich stimme zu, die Karte mit der gewählten Option bei Stripe zu speichern.",
+    "cardConsent": "Ich stimme zu, die Karte mit der gewählten Option bei Stripe zu speichern, damit Administratoren dieser Organisation Benachrichtigungsguthaben kaufen können.",
     "saveCard": "Karte speichern",
     "cardPending": "Prüfung durch die Organisation ausstehend",
     "verifyOrganizationCard": "Firmenkarte prüfen",

@@ -2331,7 +2331,7 @@
     "registerCard": "Registrar tarjeta",
     "managerCard": "Vincular a mi cuenta de administración",
     "organizationCard": "Vincular a la organización",
-    "cardConsent": "Acepto guardar la tarjeta en Stripe con la opción elegida.",
+    "cardConsent": "Acepto guardar esta tarjeta en Stripe con la opción elegida para que los administradores de esta organización puedan comprar créditos de notificaciones.",
     "saveCard": "Guardar tarjeta",
     "cardPending": "Pendiente de verificación por la organización",
     "verifyOrganizationCard": "Verificar tarjeta corporativa",

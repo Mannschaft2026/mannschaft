@@ -2331,7 +2331,7 @@
     "registerCard": "카드 등록",
     "managerCard": "내 관리자 계정에 연결",
     "organizationCard": "조직에 연결",
-    "cardConsent": "선택한 방식으로 이 카드를 Stripe에 저장하는 데 동의합니다.",
+    "cardConsent": "이 조직의 관리자가 알림 크레딧을 구매할 수 있도록 선택한 방식으로 카드를 Stripe에 저장하는 데 동의합니다.",
     "saveCard": "카드 저장",
     "cardPending": "조직 확인 대기",
     "verifyOrganizationCard": "법인 카드 확인",

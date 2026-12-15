@@ -2331,7 +2331,7 @@
     "registerCard": "カードを登録",
     "managerCard": "管理者本人に紐づける",
     "organizationCard": "法人に紐づける",
-    "cardConsent": "選んだ方法でこのカードをStripeに保存することに同意します。",
+    "cardConsent": "この組織の管理者が通知クレジットの購入に使えるよう、選んだ方法でカードをStripeに保存することに同意します。",
     "saveCard": "カードを保存する",
     "cardPending": "法人確認待ち",
     "verifyOrganizationCard": "法人カードを確認する",

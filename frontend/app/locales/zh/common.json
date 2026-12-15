@@ -2331,7 +2331,7 @@
     "registerCard": "登记银行卡",
     "managerCard": "关联到我的管理员账户",
     "organizationCard": "关联到组织",
-    "cardConsent": "我同意按所选方式将此卡保存到 Stripe。",
+    "cardConsent": "我同意按所选方式将此卡保存到 Stripe，以便本组织的管理员购买通知额度。",
     "saveCard": "保存银行卡",
     "cardPending": "等待组织核验",
     "verifyOrganizationCard": "核验公司卡",
