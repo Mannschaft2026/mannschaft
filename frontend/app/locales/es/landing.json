@@ -1106,6 +1106,13 @@
           "close": "Cerrar"
         }
       },
+      "sections": {
+        "features": "Qué puedes hacer",
+        "usecases": "Casos de uso",
+        "pwa": "Siempre a mano",
+        "trust": "Seguridad y confianza",
+        "cta": "Empezar"
+      },
       "vision": {
         "label": "Nuestra visión",
         "heading": "De la cuna a la tumba.",

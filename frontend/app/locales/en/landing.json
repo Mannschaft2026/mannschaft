@@ -1106,6 +1106,13 @@
           "close": "Close"
         }
       },
+      "sections": {
+        "features": "What you can do",
+        "usecases": "Use cases",
+        "pwa": "Always at hand",
+        "trust": "Safety & trust",
+        "cta": "Get started"
+      },
       "vision": {
         "label": "Our Vision",
         "heading": "From cradle to grave.",

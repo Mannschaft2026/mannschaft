@@ -28,9 +28,10 @@ function openUseCase(p: LpUseCase) {
 </script>
 
 <template>
-  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="border-y border-surface-200 bg-surface-50 py-16 dark:border-surface-700 dark:bg-surface-800">
+  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="border-y border-surface-200 bg-surface-50 py-14 dark:border-surface-700 dark:bg-surface-800">
     <div class="mx-auto max-w-5xl px-4">
-      <div class="mb-8 text-center">
+      <div class="mb-6 text-center">
+        <LpSectionEyebrow :label="t('landing.v2.sections.usecases')" />
         <h2 id="lp-usecases-heading" class="text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">
           <LpWrapText path="landing.v2.usecases.heading_segments" />
         </h2>

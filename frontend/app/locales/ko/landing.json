@@ -1107,6 +1107,13 @@
           "close": "닫기"
         }
       },
+      "sections": {
+        "features": "할 수 있는 일",
+        "usecases": "활용 사례",
+        "pwa": "언제나 손안에",
+        "trust": "안심·안전",
+        "cta": "시작하기"
+      },
       "vision": {
         "label": "우리의 생각",
         "heading": "요람에서 무덤까지.",

@@ -1106,6 +1106,13 @@
           "close": "Schließen"
         }
       },
+      "sections": {
+        "features": "Was du tun kannst",
+        "usecases": "Anwendungsfälle",
+        "pwa": "Immer zur Hand",
+        "trust": "Sicherheit & Vertrauen",
+        "cta": "Loslegen"
+      },
       "vision": {
         "label": "Unsere Vision",
         "heading": "Von der Wiege bis zur Bahre.",

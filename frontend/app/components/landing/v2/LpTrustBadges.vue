@@ -23,7 +23,8 @@ const badges = [
 <template>
   <section id="lp-trust" aria-labelledby="lp-trust-heading" class="py-10 dark:bg-surface-900">
     <div class="mx-auto max-w-3xl px-4 text-center">
-      <h2 id="lp-trust-heading" class="mb-5 text-sm font-semibold tracking-wide text-surface-500 dark:text-surface-400">
+      <LpSectionEyebrow :label="t('landing.v2.sections.trust')" />
+      <h2 id="lp-trust-heading" class="mb-6 text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">
         {{ t('landing.v2.trust.heading') }}
       </h2>
       <ul class="flex flex-wrap items-center justify-center gap-2.5">

@@ -1119,6 +1119,13 @@
           "close": "关闭"
         }
       },
+      "sections": {
+        "features": "功能",
+        "usecases": "使用场景",
+        "pwa": "随时在手边",
+        "trust": "安全与安心",
+        "cta": "开始使用"
+      },
       "vision": {
         "label": "我们的理念",
         "heading": "从摇篮到坟墓。",

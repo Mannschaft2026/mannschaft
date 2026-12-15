@@ -34,9 +34,10 @@ function openFeature(f: LpFeature) {
 </script>
 
 <template>
-  <section id="lp-features" aria-labelledby="lp-features-heading" class="py-16 dark:bg-surface-900">
+  <section id="lp-features" aria-labelledby="lp-features-heading" class="py-10 dark:bg-surface-900">
     <div class="mx-auto max-w-4xl px-4">
-      <div class="mb-8 text-center">
+      <div class="mb-6 text-center">
+        <LpSectionEyebrow :label="t('landing.v2.sections.features')" />
         <h2 id="lp-features-heading" class="text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">
           <LpWrapText path="landing.v2.features.heading_segments" />
         </h2>

@@ -916,6 +916,13 @@
           "close": "閉じる"
         }
       },
+      "sections": {
+        "features": "できること",
+        "usecases": "使い方",
+        "pwa": "いつでも手元に",
+        "trust": "安心・安全",
+        "cta": "はじめる"
+      },
       "vision": {
         "label": "私たちの想い",
         "heading": "ゆりかごから墓場まで。",

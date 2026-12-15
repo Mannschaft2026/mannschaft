@@ -32,8 +32,9 @@ function openGuide() {
 </script>
 
 <template>
-  <section id="lp-pwa" aria-labelledby="lp-pwa-heading" class="py-14 dark:bg-surface-900">
-    <div class="mx-auto max-w-xl px-4">
+  <section id="lp-pwa" aria-labelledby="lp-pwa-heading" class="py-10 dark:bg-surface-900">
+    <div class="mx-auto max-w-xl px-4 text-center">
+      <LpSectionEyebrow :label="t('landing.v2.sections.pwa')" />
       <div
         class="rounded-2xl border border-surface-200 bg-white px-6 py-6 text-center dark:border-surface-700 dark:bg-surface-800"
       >
