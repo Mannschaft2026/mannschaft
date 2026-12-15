@@ -170,13 +170,13 @@ public class BillingContractOperationSagaService {
     }
 
     /** 認可と契約の検証を済ませたトランザクション内で不変値を保持する。 */
-    public PreparedCustomerLink captureCustomerLink(BillingContractEntity contract) {
-        Objects.requireNonNull(contract, "contract は必須である");
+    public PreparedCustomerLink captureCustomerLink(UUID contractId, EntitlementScopeKind scopeKind,
+            Long scopeId, Long organizationId, String pspCustomerRef) {
+        Objects.requireNonNull(contractId, "contractId は必須である");
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("契約の捕捉にはトランザクションが必要である");
         }
-        return new PreparedCustomerLink(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
-                contract.getOrganizationId(), contract.getPspCustomerRef(), contract.getBillingCustomerId());
+        return new PreparedCustomerLink(contractId, scopeKind, scopeId, organizationId, pspCustomerRef, null);
     }
 
     /** 認可済みスナップショットに基づき、トランザクション外で顧客を解決する。 */

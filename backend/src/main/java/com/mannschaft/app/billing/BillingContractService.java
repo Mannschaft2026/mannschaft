@@ -251,7 +251,8 @@ public class BillingContractService {
             if (isPaidContract(contract) && contract.getBillingCustomerId() == null) {
                 // 認可と対象確認を済ませた読み取りを閉じ、顧客の準備に同じ接続を持ち越さない。
                 return new CancellationAttempt(null,
-                        billingContractOperationSagaService.captureCustomerLink(contract));
+                        billingContractOperationSagaService.captureCustomerLink(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
+                                contract.getOrganizationId(), contract.getPspCustomerRef()));
             }
             return new CancellationAttempt(applyCancellation(contract, operatorUserId, null), null);
         });

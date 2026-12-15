@@ -317,7 +317,8 @@ class BillingContractServicePaymentTest {
         given(transactionManager.getTransaction(any())).willReturn(preflight, cancellation);
         var snapshot = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
         var customerLink = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
-        given(billingContractOperationSagaService.captureCustomerLink(paid)).willReturn(snapshot);
+        given(billingContractOperationSagaService.captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef())).willReturn(snapshot);
         given(billingContractOperationSagaService.prepareCustomerLink(snapshot)).willReturn(customerLink);
         given(billingContractOperationSagaService.reserve(any(), eq(customerLink)))
                 .willReturn(new BillingContractOperationSagaService.OperationReservation(
@@ -339,7 +340,8 @@ class BillingContractServicePaymentTest {
 
         var order = inOrder(transactionManager, billingOperationAuthorizer, billingContractOperationSagaService);
         order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);
-        order.verify(billingContractOperationSagaService).captureCustomerLink(paid);
+        order.verify(billingContractOperationSagaService).captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef());
         order.verify(transactionManager).commit(preflight);
         order.verify(billingContractOperationSagaService).prepareCustomerLink(snapshot);
         order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);

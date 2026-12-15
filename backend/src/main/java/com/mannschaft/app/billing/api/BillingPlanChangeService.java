@@ -265,7 +265,8 @@ public class BillingPlanChangeService {
                 throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
             }
             // preview 消費・予約・change 起票は顧客解決後の同じ tx に残す。
-            return new PreparationAttempt(null, sagaService.captureCustomerLink(contract));
+            return new PreparationAttempt(null, sagaService.captureCustomerLink(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
+                                contract.getOrganizationId(), contract.getPspCustomerRef()));
         }
 
         // AC-7/AC-8: 一回消費の CAS（実 DB の並行実行に対する唯一の防波堤）。

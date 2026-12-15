@@ -339,7 +339,7 @@ class BillingContractServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(EntitlementErrorCode.CONTRACT_NOT_FOUND);
-        verify(billingContractOperationSagaService, never()).captureCustomerLink(any());
+        verify(billingContractOperationSagaService, never()).captureCustomerLink(any(), any(), any(), any(), any());
     }
 
     @Test
