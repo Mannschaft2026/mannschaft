@@ -92,19 +92,14 @@ public class StripeWebhookService {
         // 先に判定したドメインが「自分のものだ」と言えば、後段のドメインには渡らない。
         // ─────────────────────────────────────────────────────────────────
 
-        if (event.notificationCreditPurchaseId() != null) {
-            switch (event.type()) {
-                case "checkout.session.completed", "checkout.session.async_payment_succeeded",
-                        "payment_intent.succeeded" -> handleNotificationCreditPayment(event);
-                default -> log.debug("通知購入の決済確定対象外イベント: type={}", event.type());
-            }
-            return;
-        }
-
         // F22.1: 与信系（Destination Charge の PaymentIntent）は platform 上に作られ platform Webhook で届く。
         // event_id 冪等＋escrow 特定は EscrowWebhookService に委譲する（設計書 02 §4.2・専用 record で再パース）。
         if (event.type() != null && event.type().startsWith(ESCROW_EVENT_PREFIX)) {
-            escrowWebhookService.handleWebhook(payload, sigHeader);
+            if (event.notificationCreditPurchaseId() == null) {
+                escrowWebhookService.handleWebhook(payload, sigHeader);
+            } else if ("payment_intent.succeeded".equals(event.type())) {
+                handleNotificationCreditPayment(event);
+            }
             return;
         }
 
@@ -153,7 +148,16 @@ public class StripeWebhookService {
                 // F20.1: metadata.billingContractId があれば billing（サブスク契約 PENDING→ACTIVE）が処理。
                 // 無ければ従来の会員費/通知クレジット処理へ。
                 if (!billingSubscriptionWebhookService.handleCheckoutCompletedIfBilling(payload, sigHeader)) {
-                    handleCheckoutCompleted(event);
+                    if (event.notificationCreditPurchaseId() == null) {
+                        handleCheckoutCompleted(event);
+                    } else {
+                        handleNotificationCreditPayment(event);
+                    }
+                }
+            }
+            case "checkout.session.async_payment_succeeded" -> {
+                if (event.notificationCreditPurchaseId() != null) {
+                    handleNotificationCreditPayment(event);
                 }
             }
             case "checkout.session.expired" -> {
