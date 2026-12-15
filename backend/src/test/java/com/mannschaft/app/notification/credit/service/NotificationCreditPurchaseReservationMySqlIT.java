@@ -341,13 +341,14 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
         assertThat(purchases.findById(purchaseId).orElseThrow().getRemainingCredits()).isEqualTo(100L);
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
             assertThat(jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM event_publication
-                    WHERE listener_id = 'receipt.notification-credit-purchase-paid'
-                      AND JSON_EXTRACT(serialized_event, '$.purchaseId') = ? AND completion_date IS NOT NULL
-                    """, Long.class, purchaseId)).isEqualTo(1L);
-            assertThat(jdbc.queryForObject("""
                     SELECT COUNT(*) FROM receipts WHERE source_type = 'NOTIFICATION_CREDIT_PURCHASE' AND source_ref = ?
                     """, Long.class, purchaseId.toString())).isEqualTo(1L);
+            // 本番の completion-mode: delete では、配信完了後にイベント行は残らない。
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM event_publication
+                    WHERE listener_id = 'receipt.notification-credit-purchase-paid'
+                      AND JSON_EXTRACT(serialized_event, '$.purchaseId') = ?
+                    """, Long.class, purchaseId)).isZero();
         });
     }
 
