@@ -10,6 +10,8 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
+      # 管理職でない正式メンバーは上限の内側で、既存の追加認可（Service）の 403 ACTION_MEMO_024 のまま
+      MEMBER: STATUS:403
   - id: R-admin-1
     method: GET
     path: /api/v1/teams/{teamId}/admin/modules
@@ -28,6 +30,7 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
   - id: R-loyalty-2
     method: GET
     path: /api/v1/teams/{teamId}/loyalty/operation-catalog

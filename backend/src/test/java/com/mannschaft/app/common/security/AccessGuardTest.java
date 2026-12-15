@@ -168,6 +168,26 @@ class AccessGuardTest {
     // ========================================
 
     @Nested
+    @DisplayName("withinTeamContentCapForRead（CMP-261124-0159 PR-Z4）")
+    class WithinTeamContentCapForRead {
+
+        @Test
+        @DisplayName("読み取りでは親チーム上限の内側なら true、越えれば false（既存の withinContentCapForRead と同じ判定）")
+        void 上限の内側だけ真() {
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isTrue();
+            given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isFalse();
+        }
+
+        @Test
+        @DisplayName("未認証は false")
+        void 未認証は偽() {
+            assertThat(accessGuard.withinTeamContentCapForRead(null, SCOPE_ID)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("isScopeMember")
     class IsScopeMember {
 

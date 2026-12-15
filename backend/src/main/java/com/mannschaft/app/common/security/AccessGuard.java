@@ -199,6 +199,26 @@ public class AccessGuard {
     }
 
     /**
+     * チームの親チーム上限の内側なら true（CMP-261124-0159 PR-Z4。管理者・所属の判定は呼び出し先の既存の認可に任せる入口用）。
+     *
+     * <p>公開側のチームでは常に true（既存の認可の応答コードを変えない）。非公開チーム（{@code MEMBERS_AND_ABOVE}）の読み取りでは、
+     * 在籍を失ってロールだけが残った元管理者・サポーター・ゲスト・部外者を {@code @PreAuthorize} で部外者と同一の 403 にする。
+     * 判定は既存の {@link #isScopeAdmin} 等と同じ {@code withinContentCapForRead}（閲覧者本人の読み取りの区分 (a)。書き込みの要求では常に true）
+     * を使い、新たな判定を作らない。構築子の署名が凍結されている Service の読み取りに、コントローラから上限を AND するために使う。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param teamId         チーム ID
+     * @return 上限の内側なら true（未認証は false）
+     */
+    public boolean withinTeamContentCapForRead(Authentication authentication, Long teamId) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return withinContentCapForRead(userId, teamId, "TEAM");
+    }
+
+    /**
      * 読み取りの要求なら親チーム上限の内側か（CMP-261124-0159 PR-SA）。書き込みの要求では常に true（従来と同一）。
      * 上限の照会はロール判定が真のときだけ撃つ（拒否経路・書き込みの照会本数を増やさない）。
      */

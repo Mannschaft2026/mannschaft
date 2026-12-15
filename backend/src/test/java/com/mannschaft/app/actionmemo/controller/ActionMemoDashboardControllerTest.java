@@ -89,7 +89,7 @@ class ActionMemoDashboardControllerTest {
      * 実コンテキストの {@code ClosingZ4ScopeContentAccessMatrixIT}（R-actionmemo-1）が固定する。ここでは入口の式そのものを固定する。</p>
      */
     @Test
-    @DisplayName("CMP-261124-0159 PR-Z4: 一覧の入口に親チーム上限の @PreAuthorize（isScopeAdminWithinContentCap）が付いている")
+    @DisplayName("CMP-261124-0159 PR-Z4: 一覧の入口に親チーム上限の @PreAuthorize（withinTeamContentCapForRead）が付いている")
     void listMemberMemos_hasContentCapPreAuthorize() throws Exception {
         java.lang.reflect.Method method = java.util.Arrays.stream(ActionMemoDashboardController.class.getDeclaredMethods())
                 .filter(m -> m.getName().equals("listMemberMemos")).findFirst().orElseThrow();
@@ -97,7 +97,7 @@ class ActionMemoDashboardControllerTest {
                 method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
         org.assertj.core.api.Assertions.assertThat(pre).as("@PreAuthorize が無い").isNotNull();
         org.assertj.core.api.Assertions.assertThat(pre.value())
-                .isEqualTo("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')");
+                .isEqualTo("@accessGuard.withinTeamContentCapForRead(authentication, #teamId)");
     }
 
     @Test
