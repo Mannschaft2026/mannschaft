@@ -1198,4 +1198,6 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `yabai_unflag_requests` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
 | `receipt_recipient_defaults` | `recipient_user_id` | 弱消去 | 退会申請コミット後に次回入力用の宛名を削除し、匿名化・強消去時にも再削除。領収書原本は法定保存する |
 | `receipt_manual_requests` | `recipient_user_id` | 弱消去 | 退会申請コミット後に手動発行の再送照合記録を削除し、匿名化・強消去時にも再削除する。領収書原本は法定保存する |
+| `person_reports` | `reporter_user_id`, `target_user_id` | 匿名化 | 退会受付と同じトランザクションで双方のID・理由・補足を消し、未対応を受付終了。対応済みの結果は保持し、取消時に復元しない |
+| `person_report_history` | `actor_user_id` | 匿名化 | 退会者の対応者IDを退会受付時に消し、操作と時刻を保持する |
 <!-- PERSONAL_OWNER_TABLE_LEDGER_END -->

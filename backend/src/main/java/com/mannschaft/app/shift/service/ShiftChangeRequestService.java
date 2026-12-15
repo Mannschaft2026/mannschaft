@@ -191,7 +191,7 @@ public class ShiftChangeRequestService {
         }
 
         // 楽観ロックチェック
-        if (!entity.getVersion().equals(request.version().longValue())) {
+        if (!entity.getVersion().equals(request.version())) {
             throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
 

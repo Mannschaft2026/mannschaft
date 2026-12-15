@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDashboardWidgets, WidgetKeyMap } from '~/composables/useDashboardWidgets'
 import {
   EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS,
+  EXTENDED_SCOPE_PROFILE_COMPONENTS,
   EXTENDED_SCOPE_WIDGET_COMPONENTS,
   isExtendedScopeWidget,
 } from '~/utils/extendedScopeWidgets'
@@ -206,11 +207,13 @@ describe('番人: ダッシュボードは範囲外ウィジェットの部品�
     })
   }
 
-  it('部品表は範囲外ウィジェット 14 部品と管理者レンズの範囲外カード 6 キー（4 部品）を持つ', () => {
-    expect(registered).toHaveLength(20)
+  it('部品表にはウィジェット 14 キー、管理者レンズ 6 キー、プロフィールの通報部品がある', () => {
+    expect(registered).toHaveLength(21)
     expect(registered.length).toBe(
-      Object.keys(EXTENDED_SCOPE_WIDGET_COMPONENTS).length + Object.keys(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS).length,
+      Object.keys(EXTENDED_SCOPE_WIDGET_COMPONENTS).length + Object.keys(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS).length
+        + Object.keys(EXTENDED_SCOPE_PROFILE_COMPONENTS).length,
     )
+    expect(Object.keys(EXTENDED_SCOPE_PROFILE_COMPONENTS)).toEqual(['person-report-dialog'])
     expect(Object.keys(EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS).sort()).toEqual([
       'ADMIN_ORG_BUDGET', 'ADMIN_ORG_PAYMENTS', 'ADMIN_ORG_REPORTS',
       'ADMIN_TEAM_BUDGET', 'ADMIN_TEAM_REPORTS', 'ADMIN_TEAM_RESERVATIONS',
