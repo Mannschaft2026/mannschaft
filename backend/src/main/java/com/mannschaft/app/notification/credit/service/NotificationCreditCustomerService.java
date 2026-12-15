@@ -60,5 +60,13 @@ public class NotificationCreditCustomerService {
         });
     }
 
+    String findExisting(Long organizationId) {
+        return jdbc.query("""
+                SELECT stripe_customer_id FROM notification_credit_customers WHERE organization_id = ?
+                """, (rs, row) -> rs.getString(1), organizationId).stream()
+                .filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
     private record CustomerRow(String customerId, String key, LocalDateTime createdAt) { }
 }

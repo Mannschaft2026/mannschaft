@@ -433,6 +433,21 @@ public interface StripePaymentProvider {
     void reverseTransfer(String transferId, long amountMinor, String idempotencyKey);
 
     // ========================================
+    /** 決済に使わず、完了時にも Customer へ自動保存しない通知カード登録を開始する。 */
+    SetupIntentInfo createNotificationCardSetup(String registrationId);
+
+    NotificationCardSetup getNotificationCardSetup(String setupId);
+
+    NotificationCardMethod getNotificationCardMethod(String paymentMethodId);
+
+    /** 確認済み SetupIntent から得たカードを、通知専用 Customer にだけ紐付ける。 */
+    void attachNotificationCardMethod(String paymentMethodId, String customerId, String registrationId);
+
+    record NotificationCardSetup(String registrationId, String customerId, String status, String paymentMethodId) {}
+
+    /** 保存や監査には利用せず、カードの照合と画面上の末尾表示だけに使う。 */
+    record NotificationCardMethod(String customerId, String type, String brand, String last4) {}
+
     // F08.9 P5 継続課金（SetupIntent 基盤＋Subscription・設計書 02 §4.1。既存メソッドは破壊しない追加）
     // ========================================
 

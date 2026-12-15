@@ -4,7 +4,7 @@ package com.mannschaft.app.notification.credit.entity;
 public final class SavedCardLifecycle {
     public enum Evidence { CONTRACT, PORTAL }
     public enum Ownership { MANAGER, ORGANIZATION }
-    public enum State { PENDING, CONFIRMED, REVOKED }
+    public enum State { REGISTERING, PENDING, CONFIRMED, REVOKED }
 
     private final Ownership ownership;
     private final Long ownerId;
@@ -33,6 +33,17 @@ public final class SavedCardLifecycle {
             throw new IllegalArgumentException("責任者が必要です");
         }
         return new SavedCardLifecycle(Ownership.MANAGER, ownerId, State.CONFIRMED);
+    }
+
+    static SavedCardLifecycle registering(Ownership ownership, Long ownerId) {
+        return restore(ownership, ownerId, State.REGISTERING);
+    }
+
+    void finishRegistration() {
+        if (state != State.REGISTERING) {
+            throw new IllegalStateException("カードは登録処理中ではありません");
+        }
+        state = ownership == Ownership.ORGANIZATION ? State.PENDING : State.CONFIRMED;
     }
 
     public void confirm(Evidence evidence, boolean delegated) {

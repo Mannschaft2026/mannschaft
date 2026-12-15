@@ -38,6 +38,21 @@ public class SavedCardEntity extends UuidV7Entity {
         return create(organizationId, registeredByUserId, paymentMethodId, SavedCardLifecycle.managedBy(ownerId));
     }
 
+    public static SavedCardEntity registering(Long organizationId, Long registeredByUserId, String paymentMethodId,
+                                              SavedCardLifecycle.Ownership ownership, String consentVersion) {
+        Long ownerId = ownership == SavedCardLifecycle.Ownership.MANAGER ? registeredByUserId : null;
+        var card = create(organizationId, registeredByUserId, paymentMethodId,
+                SavedCardLifecycle.registering(ownership, ownerId));
+        card.consentVersion = consentVersion;
+        return card;
+    }
+
+    public void finishRegistration() {
+        var lifecycle = lifecycle();
+        lifecycle.finishRegistration();
+        state = lifecycle.state();
+    }
+
     private static SavedCardEntity create(Long organizationId, Long registeredByUserId, String paymentMethodId, SavedCardLifecycle lifecycle) {
         if (organizationId == null || organizationId <= 0 || registeredByUserId == null || registeredByUserId <= 0
                 || paymentMethodId == null || paymentMethodId.isBlank() || paymentMethodId.length() > 200) {
