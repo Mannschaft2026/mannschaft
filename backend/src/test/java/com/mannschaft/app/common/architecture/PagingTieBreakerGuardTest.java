@@ -57,10 +57,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PagingTieBreakerGuardTest {
 
     /** 凍結リストの総出現数（＝現在の負債量。凍結リストと一致必須）。 */
-    static final int FREEZE_TOTAL_CEILING = 211;
+    static final int FREEZE_TOTAL_CEILING = 206;
 
     /** 凍結リストのキー数（FQCN#メソッド。凍結リストと一致必須）。 */
-    static final int FREEZE_KEY_CEILING = 211;
+    static final int FREEZE_KEY_CEILING = 206;
 
     /** CMP-261021-0661 で是正したメソッド。凍結に載せず、違反 0 を要求する。 */
     static final List<String> FIXED = List.of(

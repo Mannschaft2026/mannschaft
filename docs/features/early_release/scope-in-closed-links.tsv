@@ -31,12 +31,9 @@ pages/calendar.vue	/reflections/recall?entry=${referenceUuid}	1	閉鎖先 /refle
 pages/calendar.vue	/reflections/themes/${referenceUuid}	1	閉鎖先 /reflections/themes/* への直書き（共通部品未経由）
 pages/help/qa.vue	/my/onboarding	1	閉鎖先 /my/onboarding への直書き（共通部品未経由）
 pages/my/member-qr.vue	/wallet	1	閉鎖先 /wallet への直書き（共通部品未経由）
-pages/organizations/[slug].vue	${base}/supporters	1	閉鎖先 /organizations/*/supporters への直書き（共通部品未経由）
 pages/product.vue	/pricing	1	閉鎖先 /pricing への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/ad-preferences	1	閉鎖先 /settings/ad-preferences への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/billing	1	閉鎖先 /settings/billing への直書き（共通部品未経由）
 pages/settings/index.vue	/settings/seals	1	閉鎖先 /settings/seals への直書き（共通部品未経由）
 pages/social/[handle].vue	/users/${profile.id}/followers	1	閉鎖先 /users/*/followers への直書き（共通部品未経由）
 pages/social/[handle].vue	/users/${profile.id}/following	1	閉鎖先 /users/*/following への直書き（共通部品未経由）
-pages/teams/[slug].vue	${base}/reservations	1	閉鎖先 /teams/*/reservations への直書き（共通部品未経由）
-pages/teams/[slug].vue	${base}/supporters	1	閉鎖先 /teams/*/supporters への直書き（共通部品未経由）

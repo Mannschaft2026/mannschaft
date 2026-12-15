@@ -2379,6 +2379,7 @@
     "addRecord": "Agregar registro",
     "participantCount": "{count} participantes",
     "noRecords": "No hay registros de actividad",
+    "accessGuideLink": "¿Quién puede ver los registros de actividad?",
     "membersOnly": "Solo los miembros de este equipo u organización pueden ver su lista de actividades.",
     "loadError": "Error al cargar los registros de actividad",
     "create": {

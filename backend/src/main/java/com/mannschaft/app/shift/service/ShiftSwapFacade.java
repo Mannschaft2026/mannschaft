@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
@@ -12,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * シフト交代リクエストの <b>認可ファサード</b>（トランザクションの外）。
@@ -55,6 +59,7 @@ public class ShiftSwapFacade {
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
     private final UserStatusLookupService userStatusLookupService;
+    private final NameResolverService nameResolverService;
 
     /**
      * 指定チームの交代リクエスト一覧を取得する。
@@ -70,7 +75,18 @@ public class ShiftSwapFacade {
      */
     public List<SwapRequestResponse> listSwapRequests(Long teamId, String status, Long userId) {
         boolean privileged = checkListAccessAndIsPrivileged(teamId, userId);
-        return swapService.listSwapRequests(teamId, status, userId, privileged);
+        List<SwapRequestResponse> responses = swapService.listSwapRequests(teamId, status, userId, privileged);
+        List<Long> userIds = responses.stream()
+                .flatMap(response -> Stream.of(response.getRequesterId(), response.getAccepterId()))
+                .filter(Objects::nonNull).distinct().toList();
+        if (userIds.isEmpty()) {
+            return responses;
+        }
+        Map<Long, String> names = nameResolverService.resolveUserFullNames(userIds);
+        return responses.stream().map(response -> response.toBuilder()
+                .requesterName(response.getRequesterId() == null ? null : names.get(response.getRequesterId()))
+                .accepterName(response.getAccepterId() == null ? null : names.get(response.getAccepterId()))
+                .build()).toList();
     }
 
     /**

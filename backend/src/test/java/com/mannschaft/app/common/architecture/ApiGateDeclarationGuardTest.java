@@ -44,7 +44,12 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3816);   // 3816 = 3812 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本
+                .isEqualTo(3823);   // 3823 = 3820 + CMP-261021-1338 パスキー管理再認証の手段取得・要素確認・メールOTP発行3本。
+                                    // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
+                                    // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
+                                    //   （ReceiptAdminController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|15 → 0|17）。
+                                    // 3817 = 3816 + CMP-261001-0631 児童別学校出欠 GET 1本。
+                                    // 3816 = 3812 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本
                                     //   （BlogScopeSettingsController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 4|4。
                                     //   認可は BlogScopeSettingsAccessGuard#requireScopeManager）。
                                     // 3812 = 3811 (main) + CMP-261202-1736 ブログ下書きのプレビュー閲覧 GET /api/v1/public/blog-posts/preview/{token} 1本
