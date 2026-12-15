@@ -107,7 +107,7 @@ jobs:
           MANNSCHAFT_ALLOWED_ORIGINS: 'http://localhost:8081,http://localhost:8080'
         run: |
           JAR=$(ls backend/build/libs/*.jar | grep -v plain | head -1)
-          java -jar "$JAR" --spring.profiles.active=ci > /tmp/backend.log 2>&1 &
+          java -Xmx2g -jar "$JAR" --spring.profiles.active=ci > /tmp/backend.log 2>&1 &
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
 
       - name: Wait for backend health
@@ -161,7 +161,10 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          # FE 本番ビルドは 6GB ヒープでは OOM(exit 134) するほど育った。frontend-ci.yml の typecheck と同じ 8192 に揃える。
+          # ubuntu-24.04 標準ランナー（公開リポジトリ）は RAM 16GB。このジョブはビルド中も BE(JVM)・MySQL・Valkey が常駐するため、
+          # 8GB + BE 上限 2GB + MySQL/Valkey/OS で 16GB に収まる範囲に留める（これ以上は上げない）。
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run build
 
       - name: Start frontend on 8081
