@@ -8,8 +8,9 @@ import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
-import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockStepHooks;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 
 /**
@@ -49,7 +51,8 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
 
     private static final BigDecimal TOTAL = new BigDecimal("10000");
 
-    @Autowired private MonthlyShiftBudgetCloseService closeService;
+    /** α の締めを Prepare コミット後で止めるための試験用フック（α の ClosePeriodConcurrencyIT と同じ）。 */
+    @MockitoSpyBean private ShiftBudgetLockStepHooks hooks;
     @Autowired private ShiftBudgetConsumptionService consumptionService;
     @Autowired private ShiftScheduleRepository scheduleRepository;
     @Autowired private ShiftSlotRepository slotRepository;
@@ -67,7 +70,7 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
         Long slotId = seedSlot(LocalDate.of(2026, 6, 15));
 
         consumptionService.recordSingleConsumption(allocationId, scheduleId, slotId, budgetAdminId,
-                new BigDecimal("1200"), new BigDecimal("3"));
+                new BigDecimal("1200"), new BigDecimal("3"), slotDate(slotId), publicationGeneration(scheduleId));
 
         assertThat(plannedCountForSlot(slotId))
                 .as("締め後の PLANNED は永久に締められず、消化額だけが膨らむ（二重計上の入口）")
@@ -90,7 +93,7 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
         BigDecimal consumedBefore = consumedAmount(allocationId);
 
         consumptionService.recordSingleConsumption(allocationId, scheduleId, slotId, budgetAdminId,
-                new BigDecimal("1200"), new BigDecimal("3"));
+                new BigDecimal("1200"), new BigDecimal("3"), slotDate(slotId), publicationGeneration(scheduleId));
 
         assertThat(plannedCountForSlot(slotId)).as("ADD 済みの勤務を再公開で二重に計上しない").isZero();
         assertThat(consumedAmount(allocationId)).isEqualByComparingTo(consumedBefore);
@@ -121,7 +124,7 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
             try {
                 start.await(30, TimeUnit.SECONDS);
                 consumptionService.recordSingleConsumption(allocationId, scheduleId, slotId, budgetAdminId,
-                        new BigDecimal("1200"), new BigDecimal("3"));
+                        new BigDecimal("1200"), new BigDecimal("3"), slotDate(slotId), publicationGeneration(scheduleId));
             } catch (Throwable t) {
                 errors.add(t);
             }
@@ -145,45 +148,41 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
         seedAllocationWithTwoPlanned();
         Long lateSlot = seedSlot(LocalDate.of(2026, 6, 20));
 
-        // 締めを「割当行の排他ロック取得直後（月次仕訳の重複確認）」で止める。金型: MonthlyShiftBudgetCloseTransactionIT。
+        // α の締めを Prepare コミット後（締めイベント PREPARED）で止める。金型: α の ClosePeriodConcurrencyIT。
         CountDownLatch closeInside = new CountDownLatch(1);
         CountDownLatch releaseClose = new CountDownLatch(1);
-        AtomicInteger existsCalls = new AtomicInteger();
+        AtomicInteger hookCalls = new AtomicInteger();
         doAnswer(inv -> {
-            if (existsCalls.getAndIncrement() == 0) {
+            if (hookCalls.getAndIncrement() == 0) {
                 closeInside.countDown();
                 releaseClose.await(30, TimeUnit.SECONDS);
-                return false;
             }
-            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM budget_transactions WHERE source_type = ? "
-                            + "AND source_id = ? AND deleted_at IS NULL", Integer.class,
-                    MonthlyShiftBudgetCloseService.SOURCE_TYPE_SHIFT_BUDGET_MONTHLY, allocationId);
-            return n != null && n > 0;
-        }).when(budgetTransactionRepository).existsBySourceTypeAndSourceIdAndTransactionDate(any(), any(), any());
+            return null;
+        }).when(hooks).afterPrepared(anyLong(), any());
 
         AtomicReference<Throwable> closeError = new AtomicReference<>();
         Thread closer = new Thread(() -> {
             setAuth(budgetAdminId);
             try {
-                closeService.close(orgId, TARGET_MONTH);
+                closeTargetMonth();
             } catch (Throwable t) {
                 closeError.set(t);
             }
         }, "cmp2152-close");
         closer.start();
-        assertThat(closeInside.await(30, TimeUnit.SECONDS)).as("締めが割当行ロックを握った状態を作れないと並行にならない").isTrue();
+        assertThat(closeInside.await(30, TimeUnit.SECONDS)).as("締めが Prepare 済み（PREPARED）の状態を作れないと並行にならない").isTrue();
 
         AtomicReference<Throwable> recordError = new AtomicReference<>();
         Thread recorder = new Thread(() -> {
             try {
                 consumptionService.recordSingleConsumption(allocationId, scheduleId, lateSlot, budgetAdminId,
-                        new BigDecimal("1200"), new BigDecimal("2"));
+                        new BigDecimal("1200"), new BigDecimal("3"), slotDate(lateSlot), publicationGeneration(scheduleId));
             } catch (Throwable t) {
                 recordError.set(t);
             }
         }, "cmp2152-record");
         recorder.start();
-        Thread.sleep(1500); // 記録側が割当行ロック待ちに入るまで
+        Thread.sleep(1500); // 記録側が PREPARED の締めイベントを見て遅延記録に回るまで
         releaseClose.countDown();
         closer.join(60_000);
         recorder.join(60_000);
@@ -205,21 +204,34 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
         allocationId = seedTeamAllocation(teamId, "500000", "10000", "0");
         scheduleId = scheduleRepository.save(ShiftScheduleEntity.builder().teamId(teamId).title("CMP2152 6月")
                 .periodType(ShiftPeriodType.MONTHLY).startDate(PERIOD_START).endDate(PERIOD_END)
-                .status(ShiftScheduleStatus.PUBLISHED).build()).getId();
-        seedConsumption(allocationId, seedSlot(LocalDate.of(2026, 6, 1)), budgetAdminId, "1200", "4",
-                ShiftBudgetConsumptionStatus.PLANNED);
-        seedConsumption(allocationId, seedSlot(LocalDate.of(2026, 6, 2)), budgetAdminId, "1300", "4",
-                ShiftBudgetConsumptionStatus.PLANNED);
+                .status(ShiftScheduleStatus.PUBLISHED).publishedAt(java.time.LocalDateTime.of(2026, 5, 20, 10, 0))
+                .publishedBy(budgetAdminId).createdBy(budgetAdminId).build()).getId();
+        // α の Prepare は実在の勤務枠に紐付いた PLANNED だけを確定する（勤務枠 9:00〜13:00＝4時間）
+        LocalDate june1 = LocalDate.of(2026, 6, 1);
+        LocalDate june2 = LocalDate.of(2026, 6, 2);
+        seedConsumption(allocationId, scheduleId, seedSlot(june1, LocalTime.of(13, 0)), budgetAdminId, "1200", "4",
+                ShiftBudgetConsumptionStatus.PLANNED, june1);
+        seedConsumption(allocationId, scheduleId, seedSlot(june2, LocalTime.of(13, 0)), budgetAdminId, "1300", "4",
+                ShiftBudgetConsumptionStatus.PLANNED, june2);
     }
 
+    /** 締め後に公開される勤務枠（9:00〜12:00＝3時間。記録の勤務時間と一致させる）。 */
     private Long seedSlot(LocalDate date) {
+        return seedSlot(date, LocalTime.of(12, 0));
+    }
+
+    private Long seedSlot(LocalDate date, LocalTime end) {
         return slotRepository.save(ShiftSlotEntity.builder().scheduleId(scheduleId).slotDate(date)
-                .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(12, 0)).requiredCount(1).build()).getId();
+                .startTime(LocalTime.of(9, 0)).endTime(end).requiredCount(1)
+                .assignedUserIds("[" + budgetAdminId + "]").build()).getId();
+    }
+
+    private LocalDate slotDate(Long slotId) {
+        return jdbc.queryForObject("SELECT slot_date FROM shift_slots WHERE id = ?", LocalDate.class, slotId);
     }
 
     private void close() {
-        setAuth(budgetAdminId);
-        assertThat(closeService.close(orgId, TARGET_MONTH).closedAllocations()).as("前提: 月次締めが成立").isEqualTo(1);
+        assertThat(closeTargetMonth().closedAllocations()).as("前提: 月次締めが成立").isEqualTo(1);
     }
 
     private JsonNode summaryData() throws Exception {

@@ -3,12 +3,12 @@ package com.mannschaft.app.shiftbudget;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.budget.service.BudgetFiscalYearService;
-import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -36,7 +36,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("CMP-260909-2152 試練5・20 締め後訂正の冪等・同時実行と年度クローズ並行（実DB）")
 class MonthlyShiftBudgetCorrectionConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBase {
 
-    @Autowired private MonthlyShiftBudgetCloseService closeService;
     @Autowired private BudgetFiscalYearService fiscalYearService;
     @Autowired private ObjectMapper objectMapper;
 
@@ -93,7 +92,7 @@ class MonthlyShiftBudgetCorrectionConcurrencyIT extends ShiftBudgetCmp2152RealDb
         Thread holder = new Thread(() -> transactionTemplate.executeWithoutResult(status -> {
             jdbc.queryForList("SELECT id FROM budget_transactions WHERE source_type = ? AND source_id = ? "
                             + "AND deleted_at IS NULL FOR UPDATE", Long.class,
-                    MonthlyShiftBudgetCloseService.SOURCE_TYPE_SHIFT_BUDGET_MONTHLY, allocationId);
+                    SOURCE_TYPE_MONTHLY, allocationId);
             holding.countDown();
             try {
                 releaseHolder.await(60, TimeUnit.SECONDS);
@@ -135,6 +134,7 @@ class MonthlyShiftBudgetCorrectionConcurrencyIT extends ShiftBudgetCmp2152RealDb
         close.start();
         boolean closeFinishedWhileCorrectionOpen = closeDone.await(3, TimeUnit.SECONDS);
 
+        long releasedAt = System.nanoTime();
         releaseHolder.countDown();
         holder.join(60_000);
         correction.join(60_000);
@@ -145,21 +145,30 @@ class MonthlyShiftBudgetCorrectionConcurrencyIT extends ShiftBudgetCmp2152RealDb
                 .as("年度行ロックが無いと、クローズは訂正の確定前に終わり、その後に訂正が CLOSED 年度へ書かれる")
                 .isFalse();
         assertThat(closeError.get()).as("クローズ自体は訂正の確定後に成立する").isNull();
-        assertThat(closeDoneAt.get()).as("クローズの確定は訂正の確定より後").isGreaterThan(correctionDoneAt.get());
+        // 訂正スレッドの終了時刻は HTTP 応答の組み立て後で、訂正 TX のコミット直後に再開したクローズより遅れうる。
+        // 待たされたことは「原月次仕訳を握る別接続を放すまでクローズが終わらない」で確かめる（α 取り込み時に判定を差し替え）
+        assertThat(closeDoneAt.get()).as("クローズの確定は、訂正が待つ原月次仕訳のロックを放した後").isGreaterThan(releasedAt);
         assertThat(fiscalYearStatus()).isEqualTo("CLOSED");
         assertThat(correctionTransactionCount(allocationId)).isEqualTo(1);
     }
 
     // ───────────── ヘルパー ─────────────
 
-    /** 2 件の PLANNED（4,800 円・5,200 円）を持つ割当を作り、2026-06 を実サービスで締める。 */
+    /**
+     * 2 件の PLANNED（4,800 円・5,200 円）を持つ割当を作り、2026-06 を α の締め（MonthlyShiftBudgetCloseCoordinator）で締める。
+     * α の Prepare は実在しない勤務枠の PLANNED を確定しないため、公開済みの実在の勤務枠に紐付ける。
+     */
     private void seedClosedMonth() {
         Long teamId = seedTeam();
         allocationId = seedTeamAllocation(teamId, "500000", "10000", "0");
-        consumptionA = seedConsumption(allocationId, nextId(), budgetAdminId, "1200", "4", ShiftBudgetConsumptionStatus.PLANNED);
-        seedConsumption(allocationId, nextId(), budgetAdminId, "1300", "4", ShiftBudgetConsumptionStatus.PLANNED);
-        setAuth(budgetAdminId);
-        MonthlyShiftBudgetCloseService.CloseResult result = closeService.close(orgId, TARGET_MONTH);
+        LocalDate june1 = LocalDate.of(2026, 6, 1);
+        LocalDate june2 = LocalDate.of(2026, 6, 2);
+        long[] s1 = seedPublishedSlot(teamId, june1, budgetAdminId);
+        long[] s2 = seedPublishedSlot(teamId, june2, budgetAdminId);
+        consumptionA = seedConsumption(allocationId, s1[0], s1[1], budgetAdminId, "1200", "4",
+                ShiftBudgetConsumptionStatus.PLANNED, june1);
+        seedConsumption(allocationId, s2[0], s2[1], budgetAdminId, "1300", "4", ShiftBudgetConsumptionStatus.PLANNED, june2);
+        var result = closeTargetMonth();
         assertThat(result.closedAllocations()).as("前提: 月次締めが成立している").isEqualTo(1);
     }
 

@@ -18,6 +18,12 @@ import com.mannschaft.app.shiftbudget.repository.BudgetThresholdAlertRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
+import com.mannschaft.app.shift.ShiftPeriodType;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
+import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetNotificationResendService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -86,6 +92,8 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
     protected static final LocalDate PERIOD_START = LocalDate.of(2026, 6, 1);
     protected static final LocalDate PERIOD_END = LocalDate.of(2026, 6, 30);
     protected static final String ALERT_SOURCE_TYPE = "BUDGET_THRESHOLD_ALERT";
+    /** 月次締め仕訳（α）の source_type。source_id は割当 ID。 */
+    protected static final String SOURCE_TYPE_MONTHLY = "SHIFT_BUDGET_MONTHLY";
 
     /** users.id / slot_id の採番器。他の試練クラスの固定 ID 帯（1559xxxxx 等）と重ならない帯を使う。 */
     private static final AtomicLong SEQ = new AtomicLong(2_152_000_000L + (System.nanoTime() % 1_000_000L) * 100);
@@ -102,6 +110,8 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
     @Autowired protected BudgetConfigRepository budgetConfigRepository;
     @Autowired protected WorkflowTemplateRepository workflowTemplateRepository;
     @Autowired protected WorkflowTemplateStepRepository workflowTemplateStepRepository;
+    @Autowired protected MonthlyShiftBudgetCloseCoordinator closeCoordinator;
+    @Autowired protected ShiftBudgetClosePeriodResolver periodResolver;
     @PersistenceContext protected EntityManager em;
 
     /** 月次締め・訂正の途中で止めるための差し込み口（既定は実体へ委譲）。 */
@@ -210,6 +220,58 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
                 .status(status)
                 .recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0))
                 .build()).getId();
+    }
+
+    /** 実在の勤務枠に紐付いた消化（α の Prepare は実在しない勤務枠の PLANNED を確定しないため、締める試練はこちらを使う）。 */
+    protected Long seedConsumption(Long allocationId, Long scheduleId, Long slotId, Long userId, String rate, String hours,
+                                   ShiftBudgetConsumptionStatus status, LocalDate workDate) {
+        BigDecimal r = new BigDecimal(rate);
+        BigDecimal h = new BigDecimal(hours);
+        return consumptionRepository.save(ShiftBudgetConsumptionEntity.builder()
+                .allocationId(allocationId)
+                .shiftId(scheduleId)
+                .slotId(slotId)
+                .userId(userId)
+                .workDate(workDate)
+                .hourlyRateSnapshot(r)
+                .hours(h)
+                .amount(r.multiply(h))
+                .currency("JPY")
+                .status(status)
+                .recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0))
+                .build()).getId();
+    }
+
+    /** 公開済みのシフトと、その勤務枠（9:00〜13:00・利用者を割当済み）を作る。戻り値は {scheduleId, slotId}。 */
+    protected long[] seedPublishedSlot(Long teamId, LocalDate date, Long userId) {
+        return transactionTemplate.execute(status -> {
+            ShiftScheduleEntity schedule = ShiftScheduleEntity.builder().teamId(teamId).title("CMP2152 シフト")
+                    .periodType(ShiftPeriodType.WEEKLY).startDate(date).endDate(date.plusDays(6))
+                    .status(ShiftScheduleStatus.PUBLISHED).publishedAt(LocalDateTime.of(2026, 5, 20, 10, 0))
+                    .publishedBy(budgetAdminId).createdBy(budgetAdminId).build();
+            em.persist(schedule);
+            em.flush();
+            ShiftSlotEntity slot = ShiftSlotEntity.builder().scheduleId(schedule.getId()).slotDate(date)
+                    .startTime(java.time.LocalTime.of(9, 0)).endTime(java.time.LocalTime.of(13, 0)).requiredCount(1)
+                    .assignedUserIds("[" + userId + "]").build();
+            em.persist(slot);
+            em.flush();
+            return new long[] {schedule.getId(), slot.getId()};
+        });
+    }
+
+    /** 対象月（2026-06）を α の手動締めで締める。確認ダイアログが示す期間の境界を渡す（認可は試練の対象外）。 */
+    protected MonthlyShiftBudgetCloseCoordinator.CloseResult closeTargetMonth() {
+        setAuth(budgetAdminId);
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod shown = periodResolver.resolve(orgId, TARGET_MONTH);
+        return closeCoordinator.close(orgId, TARGET_MONTH,
+                new ShiftBudgetClosePeriodResolver.ExpectedBoundary(shown.start(), shown.end()));
+    }
+
+    /** シフトの現在の公開世代（記録の呼出に渡す）。 */
+    protected long publicationGeneration(Long scheduleId) {
+        return jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?", Long.class,
+                scheduleId);
     }
 
     protected Long seedAlert(Long allocationId, int thresholdPercent, String consumedAtTrigger) {
