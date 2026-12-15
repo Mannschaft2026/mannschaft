@@ -102,6 +102,9 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "GET", "/api/v1/notification-credits/packages"):
         "閉鎖中は購入カードを出さずパッケージ一覧を呼ばない（notification-credits.spec.ts）",
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
+     "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare"):
+        "閉鎖中は購入ボタンを出さず購入準備を呼ばない（notification-credits.spec.ts）",
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
     # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、

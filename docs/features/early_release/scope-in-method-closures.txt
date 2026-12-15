@@ -44,3 +44,8 @@ publicview/controller/AdminSupporterNameDisclosureController.java#getOrganizatio
 # --- 陣 A3-4 追補: 範囲外の event を読む公開経路（殿裁可 2026-12-07: 閉鎖中は 403）---
 publicview/controller/PublicEventController.java#listTeamEvents チームの公開イベント一覧（event は範囲外）
 publicview/controller/PublicEventController.java#listOrganizationEvents 組織の公開イベント一覧（event は範囲外）
+notification/credit/controller/NotificationCreditController.java#prepareApproval 購入内容の本人確認準備
+notification/credit/controller/NotificationCreditController.java#beginApprovalPasskey 購入のパスキー確認開始
+notification/credit/controller/NotificationCreditController.java#completeApprovalPasskey 購入のパスキー確認完了
+notification/credit/controller/NotificationCreditController.java#sendApprovalEmail 購入のメールOTP送信
+notification/credit/controller/NotificationCreditController.java#verifyApprovalEmail 購入のメールOTP照合

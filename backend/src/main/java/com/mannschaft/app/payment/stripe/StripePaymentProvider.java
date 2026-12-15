@@ -75,6 +75,9 @@ public interface StripePaymentProvider {
      */
     String createCustomer(String email, Long userId);
 
+    /** 通知クレジット専用の組織 Customer を冪等に作成する。 */
+    String createNotificationCreditCustomer(Long organizationId, String idempotencyKey);
+
     /**
      * Stripe Checkout Session を作成する（一回払い）。
      *
@@ -103,6 +106,12 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,
                                                                 String successUrl, String cancelUrl);
+
+    /** 購入単位の冪等キーを指定して通知クレジット用 Session を作成する。 */
+    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
+                                                                Long notificationCreditPurchaseId,
+                                                                String successUrl, String cancelUrl,
+                                                                String idempotencyKey);
 
     /**
      * Stripe Refund（全額返金）を実行する。

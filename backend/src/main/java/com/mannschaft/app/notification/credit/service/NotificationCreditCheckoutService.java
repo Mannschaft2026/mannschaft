@@ -1,8 +1,6 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.AuditEventType;
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
@@ -14,8 +12,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPackageRepository;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
-import com.mannschaft.app.payment.entity.StripeCustomerEntity;
-import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,11 +35,11 @@ public class NotificationCreditCheckoutService {
 
     private final NotificationCreditPackageRepository packageRepository;
     private final NotificationCreditPurchaseRepository purchaseRepository;
-    private final StripeCustomerRepository stripeCustomerRepository;
+    private final NotificationCreditPurchaseReservationService reservationService;
+    private final NotificationCreditCustomerService customerService;
     private final StripePaymentProvider stripePaymentProvider;
     private final NotificationCreditService creditService;
     private final AuditLogService auditLogService;
-    private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.base-url}")
@@ -60,7 +56,7 @@ public class NotificationCreditCheckoutService {
      * <ol>
      *   <li>パッケージ取得・検証</li>
      *   <li>{@code stripe_price_id} が null の場合は Stripe へ Product/Price を遅延登録</li>
-     *   <li>購入ユーザーの Stripe Customer を取得 or 生成</li>
+     *   <li>組織の通知クレジット専用 Customer を取得 or 生成</li>
      *   <li>{@code notification_credit_purchases} に PENDING レコードを作成</li>
      *   <li>Stripe Checkout Session を作成し URL を返す</li>
      * </ol>
@@ -76,6 +72,14 @@ public class NotificationCreditCheckoutService {
         NotificationCreditPackageEntity pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new BusinessException(NotificationCreditErrorCode.CREDIT_PACKAGE_NOT_FOUND));
 
+        return createApprovedCheckout(orgId, pkg, userId);
+    }
+
+    /** 同じパッケージ内の承認アダプターだけが、確定した価格・通数で Checkout を作る。 */
+    @Transactional
+    NotificationCreditCheckoutResponse createApprovedCheckout(
+            Long orgId, NotificationCreditPackageEntity pkg, Long userId) {
+        Long packageId = pkg.getId();
         // Stripe Price の遅延生成
         if (pkg.getStripePriceId() == null) {
             try {
@@ -92,24 +96,14 @@ public class NotificationCreditCheckoutService {
             }
         }
 
-        // 購入ユーザーの Stripe Customer 取得 or 生成
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_999));
-
-        StripeCustomerEntity stripeCustomer = stripeCustomerRepository.findByUserId(userId)
-                .orElseGet(() -> {
-                    String stripeCustomerId = stripePaymentProvider.createCustomer(
-                            user.getEmail(), userId);
-                    StripeCustomerEntity newCustomer = StripeCustomerEntity.builder()
-                            .userId(userId)
-                            .stripeCustomerId(stripeCustomerId)
-                            .build();
-                    return stripeCustomerRepository.save(newCustomer);
-                });
+        // 通知クレジット専用の組織 Customer を利用する。
+        String stripeCustomerId = customerService.resolve(orgId);
 
         // 購入レコードを PENDING で作成
         NotificationCreditPurchaseEntity purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(orgId)
+                .stripeCustomerRef(stripeCustomerId)
+                .customerScope("ORGANIZATION")
                 .packageId(pkg.getId())
                 .purchasedByUserId(userId)
                 .creditsGranted(pkg.getCredits())
@@ -118,7 +112,7 @@ public class NotificationCreditCheckoutService {
                 .paymentStatus(NotificationCreditPurchaseStatus.PENDING)
                 .idempotencyKey(UUID.randomUUID().toString())
                 .build();
-        purchase = purchaseRepository.save(purchase);
+        purchase = reservationService.reserve(purchase);
 
         // Stripe Checkout Session 作成
         try {
@@ -130,19 +124,17 @@ public class NotificationCreditCheckoutService {
             StripePaymentProvider.CheckoutSessionInfo sessionInfo =
                     stripePaymentProvider.createNotificationCreditCheckoutSession(
                             pkg.getStripePriceId(),
-                            stripeCustomer.getStripeCustomerId(),
+                            stripeCustomerId,
                             purchase.getId(),
                             successUrl,
-                            cancelUrl
+                            cancelUrl,
+                            purchase.getIdempotencyKey()
                     );
 
-            // Stripe Session ID を購入レコードに保存。
-            // L118 で save 済み（id 採番済み）の managed entity を直接ミューテートして
-            // 同一行 UPDATE にする。toBuilder().build() は id を引き継がず id=null の
-            // 新インスタンスになり、idempotency_key の UNIQUE 制約違反（二重 INSERT）で
-            // 500 になるため使わない。
-            purchase.assignCheckoutSession(sessionInfo.sessionId());
-            purchaseRepository.save(purchase);
+            // Session だけを条件付き更新し、並行 Webhook の決済状態を上書きしない。
+            if (purchaseRepository.assignSessionIfCompatible(purchase.getId(), sessionInfo.sessionId()) != 1) {
+                throw new BusinessException(NotificationCreditErrorCode.CHECKOUT_FAILED);
+            }
 
             log.info("通知クレジット Checkout Session 作成: orgId={}, packageId={}, purchaseId={}, sessionId={}",
                     orgId, packageId, purchase.getId(), sessionInfo.sessionId());

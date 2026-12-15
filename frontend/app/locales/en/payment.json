@@ -297,6 +297,19 @@
     },
     "ticket": {
       "create_success": "Product added"
+    },
+    "purchaseReauth": {
+      "title": "Verify purchase",
+      "organization": "Organization",
+      "item": "Item",
+      "amount": "Amount",
+      "passkey": "Verify with passkey",
+      "email": "Send code to registered email",
+      "code": "Verification code",
+      "verify": "Verify",
+      "error": "Verification failed. Please try again.",
+      "unavailable": "No verification method is available.",
+      "cancel": "Cancel"
     }
   }
 }

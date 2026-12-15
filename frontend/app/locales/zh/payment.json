@@ -297,6 +297,19 @@
     },
     "ticket": {
       "create_success": "已添加商品"
+    },
+    "purchaseReauth": {
+      "title": "购买身份验证",
+      "organization": "组织",
+      "item": "商品",
+      "amount": "金额",
+      "passkey": "使用通行密钥验证",
+      "email": "向注册邮箱发送验证码",
+      "code": "验证码",
+      "verify": "验证",
+      "error": "验证失败，请重试。",
+      "unavailable": "没有可用的验证方式。",
+      "cancel": "取消"
     }
   }
 }
