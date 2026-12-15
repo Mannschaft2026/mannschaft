@@ -36,7 +36,7 @@ public interface NotificationCreditPurchaseRepository extends JpaRepository<Noti
             VALUES (:#{#purchase.organizationId}, :#{#purchase.packageId}, :#{#purchase.purchasedByUserId},
                 :#{#purchase.creditsGranted}, 0, :#{#purchase.priceJpy}, :#{#purchase.stripeCustomerRef},
                 :#{#purchase.customerScope}, :#{#purchase.hostedCheckoutReturnUrl}, :#{#purchase.idempotencyKey},
-                'PENDING', FALSE, FALSE, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
+                'PENDING', FALSE, FALSE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
             ON DUPLICATE KEY UPDATE idempotency_key = idempotency_key
             """, nativeQuery = true)
     void reserveHostedIfAbsent(@Param("purchase") NotificationCreditPurchaseEntity purchase);

@@ -36,14 +36,15 @@ public class NotificationCreditCustomerService {
             byte[] bytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits())
                     .putLong(id.getLeastSignificantBits()).array();
             jdbc.update("""
-                    INSERT INTO notification_credit_customers (id, organization_id, idempotency_key)
-                    VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE organization_id = organization_id
+                    INSERT INTO notification_credit_customers (id, organization_id, idempotency_key, created_at, updated_at)
+                    VALUES (?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                    ON DUPLICATE KEY UPDATE organization_id = organization_id
                     """, bytes, organizationId, "notification-credit-customer-" + id);
         });
         return transaction.execute(status -> {
             CustomerRow row = jdbc.queryForObject("""
                     SELECT stripe_customer_id, idempotency_key,
-                           created_at < CURRENT_TIMESTAMP(6) - INTERVAL 23 HOUR AS retry_window_expired
+                           created_at < UTC_TIMESTAMP(6) - INTERVAL 23 HOUR AS retry_window_expired
                     FROM notification_credit_customers WHERE organization_id = ? FOR UPDATE
                     """, (rs, n) -> new CustomerRow(rs.getString(1), rs.getString(2),
                     rs.getBoolean(3)), organizationId);
@@ -55,8 +56,11 @@ public class NotificationCreditCustomerService {
                 throw new BusinessException(NotificationCreditErrorCode.CHECKOUT_FAILED);
             }
             String customerId = stripe.createNotificationCreditCustomer(organizationId, row.key());
-            jdbc.update("UPDATE notification_credit_customers SET stripe_customer_id = ? WHERE organization_id = ?",
-                    customerId, organizationId);
+            jdbc.update("""
+                    UPDATE notification_credit_customers
+                    SET stripe_customer_id = ?, updated_at = UTC_TIMESTAMP(6)
+                    WHERE organization_id = ?
+                    """, customerId, organizationId);
             return customerId;
         });
     }
