@@ -52,6 +52,13 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 0)
     private BigDecimal priceJpy;
 
+    /** 新規購入に使った組織 Customer。旧購入は両列とも null。 */
+    @Column(length = 255)
+    private String stripeCustomerRef;
+
+    @Column(length = 20)
+    private String customerScope;
+
     /** Stripe Checkout Session ID */
     @Column(length = 200)
     private String stripeCheckoutSessionId;

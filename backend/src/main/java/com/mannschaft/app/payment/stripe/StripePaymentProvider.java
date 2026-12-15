@@ -107,6 +107,12 @@ public interface StripePaymentProvider {
                                                                 Long notificationCreditPurchaseId,
                                                                 String successUrl, String cancelUrl);
 
+    /** 購入単位の冪等キーを指定して通知クレジット用 Session を作成する。 */
+    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
+                                                                Long notificationCreditPurchaseId,
+                                                                String successUrl, String cancelUrl,
+                                                                String idempotencyKey);
+
     /**
      * Stripe Refund（全額返金）を実行する。
      *

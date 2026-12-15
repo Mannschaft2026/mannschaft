@@ -101,6 +101,8 @@ public class NotificationCreditCheckoutService {
         // 購入レコードを PENDING で作成
         NotificationCreditPurchaseEntity purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(orgId)
+                .stripeCustomerRef(stripeCustomerId)
+                .customerScope("ORGANIZATION")
                 .packageId(pkg.getId())
                 .purchasedByUserId(userId)
                 .creditsGranted(pkg.getCredits())
@@ -124,7 +126,8 @@ public class NotificationCreditCheckoutService {
                             stripeCustomerId,
                             purchase.getId(),
                             successUrl,
-                            cancelUrl
+                            cancelUrl,
+                            purchase.getIdempotencyKey()
                     );
 
             // Stripe Session ID を購入レコードに保存。

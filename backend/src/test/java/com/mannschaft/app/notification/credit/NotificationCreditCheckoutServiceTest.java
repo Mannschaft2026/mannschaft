@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -67,6 +68,14 @@ class NotificationCreditCheckoutServiceTest {
     private NotificationCreditCheckoutService service;
 
     @Test
+    @DisplayName("旧購入は Customer 参照と方式が未設定のまま扱える")
+    void legacyPurchase_customer情報はnullのまま() {
+        var purchase = NotificationCreditPurchaseEntity.builder().build();
+        assertThat(purchase.getStripeCustomerRef()).isNull();
+        assertThat(purchase.getCustomerScope()).isNull();
+    }
+
+    @Test
     @DisplayName("回帰: Checkout作成時のsession id後付けが同一purchaseのUPDATEになる（toBuilderで二重INSERTしない）")
     void createCheckout_sessionId後付け_同一インスタンスUPDATE() {
         // given
@@ -93,7 +102,7 @@ class NotificationCreditCheckoutServiceTest {
                         "cs_test_123", "https://checkout.stripe.test/cs_test_123",
                         LocalDateTime.now().plusHours(1));
         given(stripePaymentProvider.createNotificationCreditCheckoutSession(
-                anyString(), anyString(), any(), anyString(), anyString()))
+                anyString(), anyString(), any(), anyString(), anyString(), anyString()))
                 .willReturn(sessionInfo);
 
         // when
@@ -118,6 +127,10 @@ class NotificationCreditCheckoutServiceTest {
         assertThat(secondSaved.getStripeCheckoutSessionId()).isEqualTo("cs_test_123");
         // idempotencyKey は PENDING 作成時に採番されており、書き換わっていない（UNIQUE 維持）
         assertThat(secondSaved.getIdempotencyKey()).isNotNull();
+        assertThat(secondSaved.getStripeCustomerRef()).isEqualTo("cus_123");
+        assertThat(secondSaved.getCustomerScope()).isEqualTo("ORGANIZATION");
+        verify(stripePaymentProvider).createNotificationCreditCheckoutSession(
+                anyString(), eq("cus_123"), any(), anyString(), anyString(), eq(firstSaved.getIdempotencyKey()));
         // 業務フィールドが維持されている（packageId は pkg.getId() 由来＝UT では未採番のため検証しない）
         assertThat(secondSaved.getOrganizationId()).isEqualTo(orgId);
         assertThat(secondSaved.getCreditsGranted()).isEqualTo(100_000L);
@@ -136,7 +149,7 @@ class NotificationCreditCheckoutServiceTest {
         given(customerService.resolve(2L)).willReturn("cus_org_b");
         given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
-        given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString()))
+        given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString(), anyString()))
                 .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_1", "https://example.test", LocalDateTime.now().plusHours(1)));
 
         service.createCheckout(1L, 10L, 100L);
@@ -145,7 +158,7 @@ class NotificationCreditCheckoutServiceTest {
 
         var customers = ArgumentCaptor.forClass(String.class);
         verify(stripePaymentProvider, times(3)).createNotificationCreditCheckoutSession(
-                anyString(), customers.capture(), any(), anyString(), anyString());
+                anyString(), customers.capture(), any(), anyString(), anyString(), anyString());
         assertThat(customers.getAllValues().get(0)).isEqualTo(customers.getAllValues().get(1));
         assertThat(customers.getAllValues().get(0)).isNotEqualTo(customers.getAllValues().get(2));
         var purchases = ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);

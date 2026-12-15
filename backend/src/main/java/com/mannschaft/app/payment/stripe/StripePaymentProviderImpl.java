@@ -393,6 +393,17 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                                                                        Long notificationCreditPurchaseId,
                                                                        String successUrl,
                                                                        String cancelUrl) {
+        return createNotificationCreditCheckoutSession(stripePriceId, stripeCustomerId,
+                notificationCreditPurchaseId, successUrl, cancelUrl, null);
+    }
+
+    @Override
+    public CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId,
+                                                                       String stripeCustomerId,
+                                                                       Long notificationCreditPurchaseId,
+                                                                       String successUrl,
+                                                                       String cancelUrl,
+                                                                       String idempotencyKey) {
         try {
             SessionCreateParams params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.PAYMENT)
@@ -405,7 +416,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .build())
                     .putMetadata("notificationCreditPurchaseId", notificationCreditPurchaseId.toString())
                     .build();
-            Session session = Session.create(params);
+            Session session = idempotencyKey == null ? Session.create(params)
+                    : Session.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
 
             LocalDateTime expiresAt = LocalDateTime.ofInstant(
                     Instant.ofEpochSecond(session.getExpiresAt()),
