@@ -1,18 +1,25 @@
 package com.mannschaft.app.notification.credit.entity;
 
+import com.mannschaft.app.notification.credit.batch.SavedCardDetachBatch;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
+import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachTransactions;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
@@ -77,6 +84,44 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
             assertThat(detached.getDetachedAt()).isEqualTo(retryAt);
             assertThat(detached.isUsable()).isFalse();
             assertThat(detach.claim(id, retryAt.plus(Duration.ofHours(1)))).isEmpty();
+        } finally {
+            tx.executeWithoutResult(status -> cards.deleteById(id));
+        }
+    }
+
+    @Test
+    void Stripeの一時障害後は利用停止を維持して取り外しを再試行する() {
+        var now = new AtomicReference<>(Instant.parse("2026-12-15T02:00:00Z"));
+        var clock = mock(Clock.class);
+        when(clock.instant()).thenAnswer(invocation -> now.get());
+        var gateway = mock(SavedCardDetachGateway.class);
+        doThrow(new IllegalStateException("temporary test failure"))
+                .doAnswer(invocation -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    return null;
+                })
+                .when(gateway).detach(eq("pm_tx_batch_retry"), anyString());
+        var batch = new SavedCardDetachBatch(cards, detach, gateway, clock);
+        var id = tx.execute(status -> {
+            var card = SavedCardEntity.managedBy(3001L, 3002L, "pm_tx_batch_retry", 3003L);
+            card.revoke(now.get());
+            return cards.saveAndFlush(card).getId();
+        });
+
+        try {
+            batch.runBatch();
+            var pending = cards.findById(id).orElseThrow();
+            assertThat(pending.getDetachedAt()).isNull();
+            assertThat(pending.isUsable()).isFalse();
+
+            batch.runBatch();
+            verify(gateway).detach(eq("pm_tx_batch_retry"), anyString());
+
+            now.set(pending.getNextDetachAt());
+            batch.runBatch();
+            assertThat(cards.findById(id).orElseThrow().getDetachedAt()).isEqualTo(now.get());
+            batch.runBatch();
+            verify(gateway, times(2)).detach(eq("pm_tx_batch_retry"), anyString());
         } finally {
             tx.executeWithoutResult(status -> cards.deleteById(id));
         }
