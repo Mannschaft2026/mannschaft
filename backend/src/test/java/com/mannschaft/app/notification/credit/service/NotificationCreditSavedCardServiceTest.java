@@ -14,6 +14,7 @@ import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.organization.service.OrganizationQueryService;
+import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardMethod;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardSetup;
@@ -165,6 +166,36 @@ class NotificationCreditSavedCardServiceTest {
         assertThat(card.getConfirmedByUserId()).isEqualTo(ACTOR);
         assertThat(card.getEvidence()).isEqualTo(Evidence.CONTRACT);
         assertThat(card.getConsentVersion()).isEqualTo(NotificationCreditSavedCardService.CONFIRMATION_VERSION);
+        assertThat(card.getRegistrationConsentVersion()).isEqualTo("test");
+
+        service.revoke(ORG, ACTOR, view.id());
+        assertThat(card.getState()).isEqualTo(State.REVOKED);
+        assertThat(card.getRevokedByUserId()).isEqualTo(ACTOR);
+        assertThat(card.getRevokedAt()).isEqualTo(CLOCK.instant());
+        assertThat(card.getRevocationReason().name()).isEqualTo("ORGANIZATION_CONFIRMATION_REVOKED");
+    }
+
+    @Test
+    void hidesUnavailableCardFromPurchaseWithoutLosingItsRemovalReference() {
+        when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
+        when(customers.findExisting(ORG)).thenReturn(CUSTOMER);
+        var badCard = SavedCardEntity.managedBy(ORG, ACTOR, "pm_unavailable", ACTOR);
+        badCard.setId(UUID.randomUUID());
+        var goodCard = SavedCardEntity.managedBy(ORG, ACTOR, METHOD, ACTOR);
+        goodCard.setId(UUID.randomUUID());
+        when(cards.findByOrganizationId(ORG)).thenReturn(List.of(badCard, goodCard));
+        when(stripe.getNotificationCardMethod("pm_unavailable"))
+                .thenThrow(new BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
+        when(stripe.getNotificationCardMethod(METHOD)).thenReturn(
+                new NotificationCardMethod(CUSTOMER, "card", "visa", "4242"));
+
+        var listed = service.list(ORG, ACTOR);
+
+        assertThat(listed).containsExactly(
+                new NotificationCreditSavedCardService.Card(badCard.getId(), Ownership.MANAGER, State.CONFIRMED,
+                        null, null, false),
+                new NotificationCreditSavedCardService.Card(goodCard.getId(), Ownership.MANAGER, State.CONFIRMED,
+                        "visa", "4242", true));
     }
 
     private void allowMutation() {

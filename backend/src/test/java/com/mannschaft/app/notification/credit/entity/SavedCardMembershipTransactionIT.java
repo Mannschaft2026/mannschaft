@@ -136,6 +136,36 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void 期限切れの登録中カードだけ利用停止して取り外しを予約する() {
+        var now = Instant.parse("2026-12-15T02:00:00Z");
+        var ids = tx.execute(status -> {
+            var card = cards.save(SavedCardEntity.registering(3001L, 3002L, "pm_tx_expired",
+                    SavedCardLifecycle.Ownership.MANAGER, "manager-test"));
+            var registration = registrations.save(SavedCardRegistrationEntity.start(3001L, 3002L,
+                    SavedCardLifecycle.Ownership.MANAGER, "manager-test", "cus_tx_expired", now));
+            registration.reserveCard(card.getId());
+            return java.util.List.of(card.getId(), registration.getId());
+        });
+        try {
+            assertThat(registrations.findExpiredRegistrationCardIds(now, SavedCardLifecycle.State.REGISTERING,
+                    org.springframework.data.domain.PageRequest.of(0, 20))).contains(ids.get(0));
+            detach.revokeExpiredRegistration(ids.get(0), now);
+            var revoked = cards.findById(ids.get(0)).orElseThrow();
+            assertThat(revoked.isUsable()).isFalse();
+            assertThat(revoked.getState()).isEqualTo(SavedCardLifecycle.State.REVOKED);
+            assertThat(revoked.getRevocationReason()).isEqualTo(SavedCardLifecycle.RevocationReason.REGISTRATION_EXPIRED);
+            assertThat(revoked.getNextDetachAt()).isEqualTo(now.plusSeconds(60));
+            assertThat(registrations.findExpiredRegistrationCardIds(now, SavedCardLifecycle.State.REGISTERING,
+                    org.springframework.data.domain.PageRequest.of(0, 20))).doesNotContain(ids.get(0));
+        } finally {
+            tx.executeWithoutResult(status -> {
+                registrations.deleteById(ids.get(1));
+                cards.deleteById(ids.get(0));
+            });
+        }
+    }
+
+    @Test
     void Stripeの一時障害後は利用停止を維持して取り外しを再試行する() {
         var now = new AtomicReference<>(Instant.parse("2026-12-15T02:00:00Z"));
         var clock = mock(Clock.class);
