@@ -53,6 +53,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Mock private StripeNotificationCreditPaymentIntents stripe;
     @Mock private AccessControlService access;
     @Mock private OrganizationService organizations;
+    @Mock private NotificationCreditOrganizationScopeLock organizationScopeLock;
     @InjectMocks private NotificationCreditPaymentIntentExecution execution;
 
     @BeforeEach
@@ -68,8 +69,8 @@ class NotificationCreditPaymentIntentExecutionTest {
 
         execution.ensureIntent(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
 
-        var order = inOrder(organizations, access, purchases, stripe);
-        order.verify(organizations).lockActiveSlugById(ORG_ID);
+        var order = inOrder(organizationScopeLock, access, purchases, stripe);
+        order.verify(organizationScopeLock).lockActiveSlugById(ORG_ID);
         order.verify(access).lockOrganizationAdmin(USER_ID, ORG_ID);
         order.verify(purchases).findByIdForUpdate(PURCHASE_ID);
         order.verify(stripe).requireCardOwnership("pm_selected", null);
@@ -150,7 +151,7 @@ class NotificationCreditPaymentIntentExecutionTest {
 
     @Test
     void 組織が閉鎖されたら予約とIntent発行と確定はいずれも副作用を起こさない() {
-        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.empty());
+        given(organizationScopeLock.lockActiveSlugById(ORG_ID)).willReturn(Optional.empty());
         var request = new NotificationCreditPaymentIntentRequest(1L, UUID.randomUUID(), CARD_ID, null);
         var pkg = NotificationCreditPackageEntity.builder().build();
 
@@ -183,7 +184,7 @@ class NotificationCreditPaymentIntentExecutionTest {
 
     @Test
     void ロールを失うとStripeに照会しない() {
-        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
+        given(organizationScopeLock.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
         assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(purchases, stripe);
@@ -228,7 +229,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     }
 
     private NotificationCreditPurchaseEntity allowPurchase(UUID cardId) {
-        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
+        given(organizationScopeLock.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
         given(access.lockOrganizationAdmin(USER_ID, ORG_ID)).willReturn(true);
         var purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(ORG_ID).purchasedByUserId(USER_ID).priceJpy(BigDecimal.valueOf(1200))

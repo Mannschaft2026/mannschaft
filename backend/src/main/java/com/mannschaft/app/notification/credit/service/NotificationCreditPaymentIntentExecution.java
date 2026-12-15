@@ -12,7 +12,6 @@ import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseE
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
-import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents.Intent;
 import java.time.LocalDateTime;
@@ -34,7 +33,7 @@ class NotificationCreditPaymentIntentExecution {
     private final NotificationCreditPaymentCards cards;
     private final StripeNotificationCreditPaymentIntents stripe;
     private final AccessControlService access;
-    private final OrganizationService organizations;
+    private final NotificationCreditOrganizationScopeLock organizationScopeLock;
 
     @Value("${app.base-url}")
     private String appBaseUrl;
@@ -116,7 +115,7 @@ class NotificationCreditPaymentIntentExecution {
     }
 
     private String lockPaymentScope(Long organizationId, Long userId) {
-        String slug = organizations.lockActiveSlugById(organizationId)
+        String slug = organizationScopeLock.lockActiveSlugById(organizationId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
         if (!access.lockOrganizationAdmin(userId, organizationId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
