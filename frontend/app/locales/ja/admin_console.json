@@ -129,6 +129,38 @@
     },
     "settingsHub": {
       "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。"
+    },
+    "personReports": {
+      "title": "人への通報",
+      "description": "通報を確認・対応します",
+      "report": "通報する",
+      "privacy": "補足に個人を特定できる情報を書かないでください。",
+      "emptyScopes": "選択できる共通所属がありません。",
+      "scope": "送付先",
+      "reason": "理由",
+      "details": "補足",
+      "submit": "送信",
+      "sent": "送信しました。",
+      "duplicate": "既に未対応の通報があります。",
+      "unavailable": "対象または所属を確認できません。",
+      "error": "処理できませんでした。もう一度お試しください。",
+      "empty": "通報はありません。",
+      "block": "ブロックする",
+      "blocked": "ブロック済み",
+      "blockFailed": "ブロックできませんでした。対応結果は更新されていません。",
+      "blockWarning": "ブロックすると、このスコープから対象者が除名されます。",
+      "resolve": "対応済みにする",
+      "dismiss": "却下する",
+      "reasons": {
+        "SPAM": "スパム",
+        "HARASSMENT": "嫌がらせ",
+        "INAPPROPRIATE": "不適切",
+        "VIOLENCE": "暴力",
+        "MISINFORMATION": "誤情報",
+        "COPYRIGHT": "著作権侵害",
+        "OTHER": "その他"
+      },
+      "recordFailedAfterBlock": "ブロックは完了しましたが、通報の対応記録は更新されていません。対応記録だけ再試行してください。"
     }
   },
   "deletedTeams": {

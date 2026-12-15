@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PersonReportDialog from '~/components/person-report/PersonReportDialog.vue'
 import type { SocialProfile } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
@@ -39,6 +40,7 @@ watch(handle, loadProfile)
 
 <template>
   <div class="mx-auto max-w-2xl">
+    <PersonReportDialog v-if="profile" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
 
     <template v-else-if="profile">

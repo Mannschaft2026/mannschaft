@@ -129,6 +129,38 @@
     },
     "settingsHub": {
       "readOnly": "View only. Only an administrator can edit these labels."
+    },
+    "personReports": {
+      "title": "Person reports",
+      "description": "Review and handle reports",
+      "report": "Report person",
+      "privacy": "Do not include identifying information in the details.",
+      "emptyScopes": "No shared scopes are available.",
+      "scope": "Recipient",
+      "reason": "Reason",
+      "details": "Details",
+      "submit": "Submit",
+      "sent": "Report submitted.",
+      "duplicate": "An open report already exists.",
+      "unavailable": "The target or membership is no longer available.",
+      "error": "The action failed. Please try again.",
+      "empty": "No reports.",
+      "block": "Block",
+      "blocked": "Already blocked",
+      "blockFailed": "Block failed. The report outcome was not updated.",
+      "blockWarning": "Blocking removes this person from this scope.",
+      "resolve": "Resolve",
+      "dismiss": "Dismiss",
+      "reasons": {
+        "SPAM": "Spam",
+        "HARASSMENT": "Harassment",
+        "INAPPROPRIATE": "Inappropriate",
+        "VIOLENCE": "Violence",
+        "MISINFORMATION": "Misinformation",
+        "COPYRIGHT": "Copyright",
+        "OTHER": "Other"
+      },
+      "recordFailedAfterBlock": "The person is blocked, but the report outcome was not saved. Retry only the outcome."
     }
   },
   "deletedTeams": {
