@@ -126,16 +126,16 @@ public class BillingPlanChangeService {
             long actorId, UUID contractId, BillingPlanChangeRequest request,
             String idempotencyKey, String requestBody) {
 
-        Prepared firstAttempt = newTransactionTemplate.execute(
+        PreparationAttempt firstAttempt = newTransactionTemplate.execute(
                 tx -> prepare(actorId, contractId, request, requestBody, null, true));
         Prepared prepared;
-        if (firstAttempt == null) {
+        if (firstAttempt.customerToPrepare() != null) {
             // 事前検証の tx を閉じてから顧客を解決し、次の tx で認可と preview を再検証する。
-            PreparedCustomerLink customerLink = sagaService.prepareCustomerLink(contractId);
+            PreparedCustomerLink customerLink = sagaService.prepareCustomerLink(firstAttempt.customerToPrepare());
             prepared = newTransactionTemplate.execute(
-                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false));
+                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false).reservation());
         } else {
-            prepared = firstAttempt;
+            prepared = firstAttempt.reservation();
         }
 
         // AC-136: change の作成（= upgrade 実行要求の受理）を監査する。予約 tx の commit 後
@@ -200,8 +200,12 @@ public class BillingPlanChangeService {
                             Instant prorationAt) {
     }
 
-    private Prepared prepare(long actorId, UUID contractId, BillingPlanChangeRequest request, String requestBody,
-                             PreparedCustomerLink customerLink, boolean canPrepareCustomerOutsideTransaction) {
+    private record PreparationAttempt(Prepared reservation, PreparedCustomerLink customerToPrepare) {
+    }
+
+    private PreparationAttempt prepare(long actorId, UUID contractId, BillingPlanChangeRequest request,
+                                       String requestBody, PreparedCustomerLink customerLink,
+                                       boolean canPrepareCustomerOutsideTransaction) {
         BillingChangePreviewEntity preview = changePreviewRepository
                 .findByIdAndContractIdAndDeletedAtIsNull(request.previewId(), contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
@@ -261,7 +265,7 @@ public class BillingPlanChangeService {
                 throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
             }
             // preview 消費・予約・change 起票は顧客解決後の同じ tx に残す。
-            return null;
+            return new PreparationAttempt(null, sagaService.captureCustomerLink(contract));
         }
 
         // AC-7/AC-8: 一回消費の CAS（実 DB の並行実行に対する唯一の防波堤）。
@@ -299,8 +303,9 @@ public class BillingPlanChangeService {
         changeRepository.save(change);
 
         // 見積り時に Stripe へ渡した按分基準日時をそのまま持ち回る（再計算しない）。
-        return new Prepared(reservation.operationId(), change.getId(), contract, change, toBand, memberCount,
-                preview.getProrationAt());
+        Prepared prepared = new Prepared(reservation.operationId(), change.getId(), contract, change, toBand,
+                memberCount, preview.getProrationAt());
+        return new PreparationAttempt(prepared, null);
     }
 
     // ============================================================
