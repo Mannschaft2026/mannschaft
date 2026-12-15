@@ -100,9 +100,7 @@ class NotificationCreditCheckoutServiceTest {
         // 独立トランザクションで予約された購入を返す。
         given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
-        // 発行後の更新は同一購入を対象にする。
-        given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+        given(purchaseRepository.assignSessionIfCompatible(any(), anyString())).willReturn(1);
 
         StripePaymentProvider.CheckoutSessionInfo sessionInfo =
                 new StripePaymentProvider.CheckoutSessionInfo(
@@ -119,18 +117,12 @@ class NotificationCreditCheckoutServiceTest {
         assertThat(response.checkoutUrl()).isEqualTo("https://checkout.stripe.test/cs_test_123");
         assertThat(response.sessionId()).isEqualTo("cs_test_123");
 
-        // 予約済みの購入を Session 発行後に更新する。
         ArgumentCaptor<NotificationCreditPurchaseEntity> captor =
                 ArgumentCaptor.forClass(NotificationCreditPurchaseEntity.class);
         verify(reservationService).reserve(captor.capture());
-        verify(purchaseRepository).save(captor.capture());
-
-        NotificationCreditPurchaseEntity firstSaved = captor.getAllValues().get(0);
-        NotificationCreditPurchaseEntity secondSaved = captor.getAllValues().get(1);
-        // 2回とも同一インスタンス（=同一行 UPDATE）
-        assertThat(secondSaved).isSameAs(firstSaved);
-        // session id が in-place で書き込まれている
-        assertThat(secondSaved.getStripeCheckoutSessionId()).isEqualTo("cs_test_123");
+        NotificationCreditPurchaseEntity firstSaved = captor.getValue();
+        NotificationCreditPurchaseEntity secondSaved = firstSaved;
+        verify(purchaseRepository).assignSessionIfCompatible(firstSaved.getId(), "cs_test_123");
         // idempotencyKey は PENDING 作成時に採番されており、書き換わっていない（UNIQUE 維持）
         assertThat(secondSaved.getIdempotencyKey()).isNotNull();
         assertThat(secondSaved.getStripeCustomerRef()).isEqualTo("cus_123");
@@ -155,8 +147,7 @@ class NotificationCreditCheckoutServiceTest {
         given(customerService.resolve(2L)).willReturn("cus_org_b");
         given(reservationService.reserve(any(NotificationCreditPurchaseEntity.class)))
                 .willAnswer(inv -> inv.getArgument(0));
-        given(purchaseRepository.save(any(NotificationCreditPurchaseEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+        given(purchaseRepository.assignSessionIfCompatible(any(), anyString())).willReturn(1);
         given(stripePaymentProvider.createNotificationCreditCheckoutSession(anyString(), anyString(), any(), anyString(), anyString(), anyString()))
                 .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_1", "https://example.test", LocalDateTime.now().plusHours(1)));
 
