@@ -306,7 +306,7 @@ public class ShiftSlotService {
         }
 
         // 楽観ロックチェック: version が一致しない場合は 409
-        if (!entity.getVersion().equals(request.slotVersion().longValue())) {
+        if (!entity.getVersion().equals(request.slotVersion())) {
             throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
 

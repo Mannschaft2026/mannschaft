@@ -61,7 +61,7 @@
                   :masked="slot.assignmentMasked"
                   :can-assign="canAssign"
                   :busy="busySlotIds.includes(slot.id)"
-                  @drop="(userId) => $emit('dropUser', { fromSlotId: null, toSlotId: slot.id, userId })"
+                  @drop="(payload) => $emit('dropUser', { ...payload, toSlotId: slot.id })"
                   @remove-user="(userId) => $emit('removeUser', { slotId: slot.id, userId })"
                   @add-user="$emit('addUser', slot.id)"
                 />
