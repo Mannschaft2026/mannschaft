@@ -299,6 +299,9 @@
       "create_success": "商品を追加しました"
     },
     "purchaseReauth": {
+      "paymentMethod": "支払い方法",
+      "verifiedEmailRequired": "確認済みの登録メールが必要です。パスキーで本人確認してください。",
+      "verifiedEmailOrPasskeyRequired": "メールで本人確認するには登録アドレスの確認が必要です。設定からメールを確認するか、パスキーを利用してください。",
       "title": "購入の本人確認",
       "organization": "組織",
       "item": "品目",

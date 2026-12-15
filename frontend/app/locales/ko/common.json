@@ -2318,8 +2318,6 @@
   "notificationCredit": {
     "cardUnavailable": "Stripe의 카드 정보를 확인할 수 없습니다.",
     "retrySamePurchase": "같은 구매 다시 시도",
-    "verifiedEmailRequired": "확인된 등록 이메일이 필요합니다. 패스키로 본인 인증을 진행하세요.",
-    "verifiedEmailOrPasskeyRequired": "설정에서 계정 이메일 주소를 확인하거나 패스키로 본인 인증을 진행하세요.",
     "paymentMethod": "결제 수단",
     "oneTimeCard": "이번에만 사용할 카드",
     "maskedCard": "{brand} •••• {last4}",

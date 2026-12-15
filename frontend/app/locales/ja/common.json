@@ -2318,8 +2318,6 @@
   "notificationCredit": {
     "cardUnavailable": "Stripeのカード情報を確認できません。",
     "retrySamePurchase": "同じ購入を再試行する",
-    "verifiedEmailRequired": "確認済みの登録メールが必要です。パスキーで本人確認してください。",
-    "verifiedEmailOrPasskeyRequired": "メールで本人確認するには登録アドレスの確認が必要です。設定からメールを確認するか、パスキーを利用してください。",
     "paymentMethod": "支払い方法",
     "oneTimeCard": "今回だけ使うカード",
     "maskedCard": "{brand} •••• {last4}",

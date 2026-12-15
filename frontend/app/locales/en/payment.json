@@ -299,6 +299,9 @@
       "create_success": "Product added"
     },
     "purchaseReauth": {
+      "paymentMethod": "Payment method",
+      "verifiedEmailRequired": "Email verification requires a verified account address. Verify your identity with a passkey.",
+      "verifiedEmailOrPasskeyRequired": "Verify your account email address in settings, or use a passkey to verify your identity.",
       "title": "Verify purchase",
       "organization": "Organization",
       "item": "Item",

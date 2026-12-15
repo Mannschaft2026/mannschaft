@@ -53,8 +53,8 @@ async function run(action: () => Promise<boolean>, success: () => void) {
         emailSent.value = false
         code.value = ''
         errorDetail.value = props.passkeyAvailable
-          ? t('notificationCredit.verifiedEmailRequired')
-          : t('notificationCredit.verifiedEmailOrPasskeyRequired')
+          ? t('payment.purchaseReauth.verifiedEmailRequired')
+          : t('payment.purchaseReauth.verifiedEmailOrPasskeyRequired')
       }
     }
   } finally {
@@ -84,7 +84,7 @@ function cancel() {
       <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
       <dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd>
       <template v-if="paymentMethod">
-        <dt>{{ t('notificationCredit.paymentMethod') }}</dt><dd>{{ paymentMethod }}</dd>
+        <dt>{{ t('payment.purchaseReauth.paymentMethod') }}</dt><dd>{{ paymentMethod }}</dd>
       </template>
     </dl>
     <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>

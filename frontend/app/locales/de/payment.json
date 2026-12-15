@@ -299,6 +299,9 @@
       "create_success": "Produkt hinzugefügt"
     },
     "purchaseReauth": {
+      "paymentMethod": "Zahlungsmethode",
+      "verifiedEmailRequired": "Für die Bestätigung per E-Mail ist eine verifizierte Kontoadresse erforderlich. Bestätigen Sie Ihre Identität mit einem Passkey.",
+      "verifiedEmailOrPasskeyRequired": "Bestätigen Sie Ihre E-Mail-Adresse in den Einstellungen oder verwenden Sie einen Passkey.",
       "title": "Kauf bestätigen",
       "organization": "Organisation",
       "item": "Artikel",

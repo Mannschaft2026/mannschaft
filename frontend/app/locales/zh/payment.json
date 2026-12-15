@@ -299,6 +299,9 @@
       "create_success": "已添加商品"
     },
     "purchaseReauth": {
+      "paymentMethod": "付款方式",
+      "verifiedEmailRequired": "电子邮件验证需要已验证的账户邮箱。请使用通行密钥验证身份。",
+      "verifiedEmailOrPasskeyRequired": "请在设置中验证账户邮箱，或使用通行密钥验证身份。",
       "title": "购买身份验证",
       "organization": "组织",
       "item": "商品",
