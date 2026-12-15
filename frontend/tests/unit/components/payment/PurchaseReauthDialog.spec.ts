@@ -39,4 +39,15 @@ describe('購入再認証', () => {
     expect(w.emitted('authenticated')).toBeUndefined()
   })
 
+  it('期限切れや取引変更時には再確認を求めるサーバーの文言を表示する', async () => {
+    const p = props()
+    p.authenticatePasskey.mockRejectedValue({ data: { error: {
+      code: 'PAYMENT_APPROVAL_001', message: 'Review the purchase details and verify your identity again.',
+    } } })
+    const w = await mountSuspended(PurchaseReauthDialog, { props: p, global: { stubs: { teleport: true } } })
+    await w.get('[data-testid="passkey"]').trigger('click'); await flushPromises()
+    expect(w.get('[role="alert"]').text()).toBe('Review the purchase details and verify your identity again.')
+    expect(w.emitted('authenticated')).toBeUndefined()
+  })
+
 })

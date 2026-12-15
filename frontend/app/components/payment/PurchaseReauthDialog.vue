@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseApiError } from '~/utils/apiError'
 interface Props {
   open: boolean
   organization: string
@@ -17,6 +18,7 @@ const busy = ref(false)
 const emailSent = ref(false)
 const code = ref('')
 const error = ref(false)
+const errorDetail = ref('')
 const completed = ref(false)
 let generation = 0
 watch(() => [props.open, props.organization, props.item, props.amount], () => {
@@ -24,20 +26,26 @@ watch(() => [props.open, props.organization, props.item, props.amount], () => {
   emailSent.value = false
   code.value = ''
   error.value = false
+  errorDetail.value = ''
   completed.value = false
 }, { flush: 'sync' })
 async function run(action: () => Promise<boolean>, success: () => void) {
   if (busy.value || completed.value || !props.open) return
   busy.value = true
   error.value = false
+  errorDetail.value = ''
   const current = generation
   try {
     const ok = await action()
     if (current !== generation || !props.open) return
     if (ok) success()
     else error.value = true
-  } catch {
-    if (current === generation && props.open) error.value = true
+  } catch (cause) {
+    if (current === generation && props.open) {
+      error.value = true
+      const apiError = parseApiError(cause)
+      if (apiError.code === 'PAYMENT_APPROVAL_001') errorDetail.value = apiError.message ?? ''
+    }
   } finally {
     busy.value = false
   }
@@ -65,7 +73,7 @@ function cancel() {
       <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
       <dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd>
     </dl>
-    <p v-if="error" role="alert">{{ t('payment.purchaseReauth.error') }}</p>
+    <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>
     <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="run(authenticatePasskey, authenticated)">{{ t('payment.purchaseReauth.passkey') }}</button>
     <button v-if="emailAvailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
     <form v-if="emailSent" @submit.prevent="run(() => authenticateEmail(code), authenticated)">

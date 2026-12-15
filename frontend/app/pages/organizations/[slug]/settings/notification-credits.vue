@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { NotificationCreditBalance, NotificationCreditPurchase } from '~/types/notification-credit'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
@@ -126,6 +127,12 @@ function transaction() {
   if (!p) throw new Error('purchase_not_prepared')
   return { packageId: p.packageId, transactionId: p.transactionId }
 }
+function purchaseErrorMessage(error: unknown): string {
+  const apiError = parseApiError(error)
+  return apiError.code === 'PAYMENT_APPROVAL_001' && apiError.message
+    ? apiError.message
+    : t('notificationCredit.checkoutFailed')
+}
 async function handlePurchase(packageId: number) {
   if (purchasingId.value !== null || !orgId.value) return
   purchasingId.value = packageId
@@ -140,7 +147,7 @@ async function handlePurchase(packageId: number) {
   } catch (e) {
     if (current !== generation) return
     console.error('購入準備失敗', e)
-    toast.add({ severity: 'error', summary: t('notificationCredit.checkoutFailed'), life: 3000 })
+    toast.add({ severity: 'error', summary: purchaseErrorMessage(e), life: 3000 })
     invalidatePurchase()
   }
 }
@@ -182,7 +189,7 @@ async function finishPurchase() {
   } catch (e) {
     if (current !== generation) return
     console.error('Checkout 作成失敗', e)
-    toast.add({ severity: 'error', summary: t('notificationCredit.checkoutFailed'), life: 3000 })
+    toast.add({ severity: 'error', summary: purchaseErrorMessage(e), life: 3000 })
     invalidatePurchase()
   }
 }
