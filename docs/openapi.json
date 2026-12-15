@@ -83766,7 +83766,7 @@
           "学校出欠管理"
         ],
         "summary": "保護者連絡送信",
-        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。",
+        "description": "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。",
         "operationId": "submitNotice",
         "requestBody": {
           "content": {
@@ -93422,6 +93422,56 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReceiptPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/receipts/manual-issue": {
+      "post": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "登録受領者への手動発行",
+        "operationId": "manualIssue",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualIssueReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptResponse"
                 }
               }
             }
@@ -135439,11 +135489,16 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "消化サマリ",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MappingJacksonValue"
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConsumptionSummaryResponse"
+                    }
+                  }
                 }
               }
             }
@@ -149748,6 +149803,48 @@
         }
       }
     },
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+      "get": {
+        "tags": [
+          "学校出欠管理"
+        ],
+        "summary": "ケア対象児童の学校出欠タイムライン",
+        "description": "保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。",
+        "operationId": "getChildTimeline",
+        "parameters": [
+          {
+            "name": "studentUserId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseGuardianSchoolAttendanceTimelineResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/attendance-stats": {
       "get": {
         "tags": [
@@ -155615,6 +155712,55 @@
                 "schema": {
                   "type": "string",
                   "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/receipts/recipient-defaults": {
+      "get": {
+        "tags": [
+          "領収書管理（ADMIN）"
+        ],
+        "summary": "受領者の入力候補取得",
+        "operationId": "recipientDefaults",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "recipientUserId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReceiptRecipientDefaultsResponse"
                 }
               }
             }
@@ -204806,6 +204952,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "accepterName": {
+            "type": "string"
+          },
           "adminNote": {
             "type": "string"
           },
@@ -204821,6 +204970,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "endTime": {
+            "type": "string",
+            "example": "14:30:00"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -204835,6 +204991,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "requesterName": {
+            "type": "string"
+          },
           "resolvedAt": {
             "type": "string",
             "format": "date-time"
@@ -204843,9 +205002,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "slotDate": {
+            "type": "string",
+            "format": "date"
+          },
           "slotId": {
             "type": "integer",
             "format": "int64"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "14:30:00"
           },
           "status": {
             "type": "string"
@@ -221517,6 +221684,47 @@
             }
           }
         }
+      },
+      "ManualIssueReceiptRequest": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "recipientName": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "recipientPostalCode": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 0
+          },
+          "recipientUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "amount",
+          "recipientUserId",
+          "requestId"
+        ]
       },
       "DownloadZipRequest": {
         "type": "object",
@@ -247272,17 +247480,96 @@
           }
         }
       },
-      "FilterProvider": {
-        "type": "object"
-      },
-      "MappingJacksonValue": {
+      "ConsumptionSummaryResponse": {
         "type": "object",
         "properties": {
-          "filters": {
-            "$ref": "#/components/schemas/FilterProvider"
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertResponse"
+            }
           },
-          "value": {
-            "type": "object"
+          "allocated_amount": {
+            "type": "number"
+          },
+          "allocation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "by_user": {
+            "type": "array",
+            "description": "予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。",
+            "items": {
+              "$ref": "#/components/schemas/UserConsumptionDto"
+            }
+          },
+          "confirmed_amount": {
+            "type": "number"
+          },
+          "consumed_amount": {
+            "type": "number"
+          },
+          "consumption_rate": {
+            "type": "number"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planned_amount": {
+            "type": "number"
+          },
+          "remaining_amount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "HourlyRateConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "hourly_rate_snapshot": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          }
+        }
+      },
+      "UserConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "type": "number"
+          },
+          "rate_breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyRateConsumptionDto"
+            }
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -257375,6 +257662,80 @@
           }
         }
       },
+      "ApiResponseGuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GuardianSchoolAttendanceTimelineResponse"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceClass": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          }
+        }
+      },
+      "GuardianSchoolAttendancePeriod": {
+        "type": "object",
+        "properties": {
+          "lateMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periodNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ATTENDING",
+              "PARTIAL",
+              "ABSENT",
+              "UNDECIDED"
+            ]
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuardianSchoolAttendanceTimelineResponse": {
+        "type": "object",
+        "properties": {
+          "attendanceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendanceClass"
+            }
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuardianSchoolAttendancePeriod"
+            }
+          },
+          "studentUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PagedResponseJobApplicationResponse": {
         "type": "object",
         "properties": {
@@ -261725,6 +262086,28 @@
           },
           "sealStamped": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReceiptRecipientDefaultsResponse"
+          }
+        }
+      },
+      "ReceiptRecipientDefaultsResponse": {
+        "type": "object",
+        "properties": {
+          "recipientAddress": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPostalCode": {
+            "type": "string"
           }
         }
       },

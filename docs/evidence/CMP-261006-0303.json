@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261006-0303",
+  "scope": "app",
+  "implementation": {
+    "pr": 5760,
+    "sha": "f9361267ff2479c727bec9cba4450aca59a8d2ce"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "無効化前に始まった詳細GETが旧値を後続GETへ残さない。",
+      "tests": [
+        {
+          "name": "SupporterHeadcountCacheContractIT の並行GET",
+          "evidence": "docs/evidence/CMP-261006-0303-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チームと組織の個別無効化・コミット後の一括無効化が共有キャッシュに反映される。",
+      "tests": [
+        {
+          "name": "共有Valkeyの個別・一括無効化とロールバック、実画面の応援操作",
+          "evidence": "docs/evidence/CMP-261006-0303-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49119685446
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0303-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0303-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-0303-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "無効化済みの旧値を別ノードの詳細読取りがキャッシュに戻す。",
+      "test": "実Valkeyの競合再現および SupporterHeadcountCacheContractIT",
+      "redEvidence": "docs/evidence/CMP-261006-0303-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261006-0303-verification.md"
+    }
+  ]
+}

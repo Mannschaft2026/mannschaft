@@ -72,6 +72,8 @@ class ShiftChangeRequestServiceAuthzTest {
                 nameResolverService);
     }
 
+    // シフト表の builder の既定は DRAFT（未公開）。未公開は閲覧権限の無い一般メンバーに不在と同じ応答で隠す
+    // （CMP-260905-1630）ので、越境・権限の契約を見る本テストのシフト表は一般メンバーにも見える COLLECTING にする。
     private static final Long REQUEST_ID = 500L;
     private static final Long SCHEDULE_ID = 70L;
     private static final Long TEAM_ID = 10L;
@@ -95,7 +97,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void review_非権限者_COMMON_002() {
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(openRequest()));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         // MANAGE_SHIFTS 無し（hasAdminOrPermissionInScope は既定で false）の所属者は 403（CMP-261125-2114）
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
@@ -112,7 +114,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void review_越境_CHANGE_REQUEST_NOT_FOUND() {
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(openRequest()));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -130,7 +132,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void review_SYSTEM_ADMINは短絡しない() {
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(openRequest()));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -148,7 +150,7 @@ class ShiftChangeRequestServiceAuthzTest {
     void review_MANAGE_SHIFTS付きは審査できる() {
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(openRequest()));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.hasAdminOrPermissionInScope(REVIEWER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS"))
                 .willReturn(true);
         org.mockito.Mockito.lenient().when(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).thenReturn(true);
@@ -173,7 +175,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("list: 一般メンバーには自分の依頼のみ返す（全件クエリは呼ばれない）")
     void list_一般メンバーは自分の分のみ() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(changeRequestRepository.findAllByRequestedByAndScheduleId(MEMBER_ID, SCHEDULE_ID))
@@ -190,7 +192,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("list: 当該チーム ADMIN には全件返す")
     void list_ADMINは全件() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.hasAdminOrPermissionInScope(REVIEWER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS"))
                 .willReturn(true);
@@ -208,7 +210,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("list: 非メンバーは不在scheduleIdと同一の SHIFT_SCHEDULE_NOT_FOUND（存在オラクル是正）")
     void list_非メンバーはCOMMON_002() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -246,7 +248,7 @@ class ShiftChangeRequestServiceAuthzTest {
         given(changeRequestRepository.findById(REQUEST_ID))
                 .willReturn(Optional.of(requestedBy(MEMBER_ID)));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.hasAdminOrPermissionInScope(REVIEWER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS"))
                 .willReturn(true);
@@ -261,7 +263,7 @@ class ShiftChangeRequestServiceAuthzTest {
         given(changeRequestRepository.findById(REQUEST_ID))
                 .willReturn(Optional.of(requestedBy(MEMBER_ID)));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatThrownBy(() -> service.get(REQUEST_ID, REVIEWER_ID))
@@ -284,7 +286,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("create: 非メンバーは不在scheduleIdと同一の SHIFT_SCHEDULE_NOT_FOUND（存在オラクル是正）")
     void create_非メンバーは不在と同一() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -300,7 +302,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("create: チームロールを持たない SYSTEM_ADMIN は部外者と同じ SHIFT_SCHEDULE_NOT_FOUND（SYSTEM_ADMIN を特別扱いしない。CMP-261125-2114）")
     void create_非メンバーSYSTEM_ADMINは部外者と同じ() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
@@ -317,7 +319,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("create: 在籍メンバーでもある SYSTEM_ADMIN は、メンバーとして作成できる")
     void create_メンバーSYSTEM_ADMINは作成できる() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(changeRequestRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
@@ -330,7 +332,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("create: 別スケジュールの slotId を指定すると SHIFT_SLOT_NOT_FOUND（BOLA・存在秘匿）")
     void create_別スケジュールのslotは404() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(
                 ShiftSlotEntity.builder().scheduleId(999L).build()));
@@ -347,7 +349,7 @@ class ShiftChangeRequestServiceAuthzTest {
     @DisplayName("create: メンバー＋自スケジュールの slot なら作成できる（機能非回帰）")
     void create_メンバーは作成できる() {
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
         given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(
                 ShiftSlotEntity.builder().scheduleId(SCHEDULE_ID).build()));
@@ -415,7 +417,7 @@ class ShiftChangeRequestServiceAuthzTest {
         ShiftChangeRequestEntity entity = requestedBy(MEMBER_ID);
         given(changeRequestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
         given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(
-                ShiftScheduleEntity.builder().teamId(TEAM_ID).build()));
+                ShiftScheduleEntity.builder().teamId(TEAM_ID).status(com.mannschaft.app.shift.ShiftScheduleStatus.COLLECTING).build()));
         given(accessControlService.isMember(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(REVIEWER_ID, TEAM_ID, "TEAM")).willReturn(false);
 

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260903-0658",
+  "scope": "app",
+  "implementation": {
+    "pr": 5273,
+    "sha": "21a83dc6ef037b3d12bf553a4809e4844d577182"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "遷移元を検査し、下書きからの直接アーカイブ・公開済みから希望収集中への直接逆行を含む許可外遷移は、副作用を起こさず 409 SHIFT_012 で拒否する。",
+      "tests": [
+        {
+          "name": "遷移元と遷移先の25組を対象とする HTTP・DB 契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleTransitionContractIT.java"
+        },
+        {
+          "name": "許可操作・拒否時の状態不変と認可の実機確認",
+          "evidence": "docs/evidence/CMP-260903-0658-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "設計書の許可表と実装が一致する。汎用遷移は前進3組・アーカイブ1組・後戻り2組を許し、アーカイブ解除は専用操作とする。希望収集への差し戻しの補完は #5322。",
+      "tests": [
+        {
+          "name": "遷移表の単体検査",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleStatusTransitionTableTest.java"
+        },
+        {
+          "name": "画面の遷移表の単体検査",
+          "evidence": "frontend/tests/unit/utils/shiftStatusTransition.spec.ts"
+        },
+        {
+          "name": "設計書のステータス遷移表",
+          "evidence": "docs/features/F03.5_shift/03_business_logic.md"
+        },
+        {
+          "name": "補完実装と実機・探索PRの採用および検査の照合",
+          "evidence": "docs/evidence/CMP-260903-0658-completion.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47393180468
+    },
+    {
+      "runId": 47393180481
+    },
+    {
+      "runId": 47393181194
+    },
+    {
+      "runId": 47393181566
+    },
+    {
+      "runId": 47393181163
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5273"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260903-0658-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260903-0658-verification.md"
+    }
+  },
+  "regressions": []
+}

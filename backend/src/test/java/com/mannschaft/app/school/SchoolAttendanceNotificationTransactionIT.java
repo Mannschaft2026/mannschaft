@@ -16,10 +16,11 @@ import com.mannschaft.app.school.entity.FamilyNoticeType;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
 import com.mannschaft.app.school.repository.FamilyAttendanceNoticeRepository;
 import com.mannschaft.app.school.service.DailyAttendanceService;
-import com.mannschaft.app.school.service.FamilyAttendanceNoticeService;
+import com.mannschaft.app.school.service.GuardianSchoolAttendanceFacade;
 import com.mannschaft.app.school.service.SchoolAttendanceNotificationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.LocalDate;
@@ -47,7 +48,7 @@ import static org.mockito.Mockito.verify;
  *
  * <h2>是正前に何が巻き戻っていたか</h2>
  * <p>{@code DailyAttendanceService#submitDailyRollCall} と
- * {@code FamilyAttendanceNoticeService#submitNotice} / {@code #acknowledgeNotice} は
+ * {@code FamilyAttendanceNoticeService#saveAuthorizedNotice} / {@code #acknowledgeNotice} は
  * {@code @Transactional} の内側から {@link SchoolAttendanceNotificationService} を直接呼んでいた。
  * 同サービスは {@code @Transactional} を宣言していないため既定の {@code REQUIRED} で
  * 呼び出し元の業務トランザクションに参加する。通知側が例外を投げれば、そのまま業務トランザクションへ
@@ -85,7 +86,7 @@ class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegration
     private DailyAttendanceService dailyAttendanceService;
 
     @Autowired
-    private FamilyAttendanceNoticeService familyAttendanceNoticeService;
+    private GuardianSchoolAttendanceFacade guardianSchoolAttendanceFacade;
 
     @Autowired
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
@@ -144,10 +145,18 @@ class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegration
     @DisplayName("担任向け通知が失敗しても、保護者が送った欠席連絡はコミットされる")
     void 通知失敗でも保護者連絡はコミットされる() {
         long base = 940_000_000L + (System.nanoTime() % 1_000_000L);
-        long teamId = base;
         long guardianId = base + 1L;
         long studentId = base + 2L;
-
+        long teamId = transactionTemplate.execute(tx -> {
+            long id = TeamOrgFixtureHelper.insertTeam(em, "通知試練クラス", "attendance-notice-" + base);
+            em.createNativeQuery("UPDATE teams SET template = 'CLASS' WHERE id = :id")
+                    .setParameter("id", id)
+                    .executeUpdate();
+            MembershipTestHelper.insertActiveUser(em, studentId);
+            MembershipTestHelper.insertActiveUser(em, guardianId);
+            MembershipTestHelper.insertMembership(em, studentId, ScopeType.TEAM, id, RoleKind.MEMBER);
+            return id;
+        });
         insertActiveCareLink(studentId, guardianId);
 
         willThrow(new RuntimeException("模擬通知失敗（#2990 L6 検証用）"))
@@ -160,7 +169,7 @@ class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegration
                 .noticeType(FamilyNoticeType.ABSENCE)
                 .build();
 
-        assertThatCode(() -> familyAttendanceNoticeService.submitNotice(guardianId, req))
+        assertThatCode(() -> guardianSchoolAttendanceFacade.submitNotice(guardianId, req))
                 .as("担任向け通知の失敗が業務メソッドの外へ伝播してはならない")
                 .doesNotThrowAnyException();
 

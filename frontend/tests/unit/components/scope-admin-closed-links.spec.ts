@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ref } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import type { VueWrapper } from '@vue/test-utils'
 import SystemAdminQuickLinks from '~/components/system-admin/SystemAdminQuickLinks.vue'
 import MemberProfileCard from '~/components/member-profile/MemberProfileCard.vue'
 import TeamPageHeader from '~/components/team/TeamPageHeader.vue'
@@ -107,16 +108,23 @@ describe('TeamPageHeader / OrgPageHeader（市・募集・免除申請の導線�
     ancestors: [],
   } as unknown as InstanceType<typeof OrgPageHeader>['$props']
 
-  const cases = [
-    { name: 'チーム', component: TeamPageHeader, props: teamProps, pre: 'team' },
-    { name: '組織', component: OrgPageHeader, props: orgProps, pre: 'organization' },
-  ] as const
+  // 2 つのコンポーネント型の union を describe.each に渡すと TS2590（union が複雑すぎる）になるため、
+  // マウント処理を VueWrapper を返す関数にして型を揃える。
+  interface HeaderCase {
+    name: string
+    pre: string
+    mountHeader: () => Promise<VueWrapper>
+  }
+  const cases: HeaderCase[] = [
+    { name: 'チーム', pre: 'team', mountHeader: () => mountSuspended(TeamPageHeader, { props: teamProps }) as Promise<VueWrapper> },
+    { name: '組織', pre: 'organization', mountHeader: () => mountSuspended(OrgPageHeader, { props: orgProps }) as Promise<VueWrapper> },
+  ]
   const TESTIDS = (pre: string) => [`${pre}-market-link`, `${pre}-listing-new-link`, `${pre}-waiver-link`]
 
-  describe.each(cases)('$name', ({ component, props, pre }) => {
+  describe.each(cases)('$name', ({ pre, mountHeader }) => {
     it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では市・札・免除申請のボタン／リンクとメニュー項目を描かない', async (state) => {
       setClosure(state)
-      const wrapper = await mountSuspended(component, { props })
+      const wrapper = await mountHeader()
       for (const id of TESTIDS(pre)) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false)
       const keys = (wrapper.findComponent({ name: 'Menu' }).props('model') as Array<{ key?: string }>).map((i) => i.key)
       expect(keys).not.toContain('market')
@@ -126,7 +134,7 @@ describe('TeamPageHeader / OrgPageHeader（市・募集・免除申請の導線�
 
     it('閉鎖が開なら市・札・免除申請のボタン／リンクとメニュー項目を出す', async () => {
       setClosure('open')
-      const wrapper = await mountSuspended(component, { props })
+      const wrapper = await mountHeader()
       for (const id of TESTIDS(pre)) expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(true)
       const keys = (wrapper.findComponent({ name: 'Menu' }).props('model') as Array<{ key?: string }>).map((i) => i.key)
       expect(keys).toEqual(expect.arrayContaining(['market', 'listing-new', 'waiver']))
