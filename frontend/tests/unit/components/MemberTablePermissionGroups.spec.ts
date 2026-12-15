@@ -16,6 +16,8 @@ vi.mock('~/composables/useMemberProfileApi', () => ({ useMemberProfileApi: () =>
 
 const apiMock = vi.fn()
 vi.mock('~/composables/useApi', () => ({ useApi: () => apiMock }))
+const notificationMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => notificationMocks }))
 vi.mock('~/composables/returnStayPlan/useReturnStayPlanApi', () => ({
   useReturnStayPlanTeamApi: () => ({ fetchForMembers: vi.fn().mockResolvedValue([]) }),
 }))
@@ -157,5 +159,36 @@ describe('MemberTable — 権限グループ', () => {
   it('MTP-03: 既定では出さない', async () => {
     const w = await mountTable()
     expect(w.find('[data-testid="member-permission-groups-11"]').exists()).toBe(false)
+  })
+
+  it('MTP-04（CMP-261211-1354 裁定 2026-12-15）: 割当を持つメンバーの除名・ロール変更は、権限グループを操作できない管理者（副管理者）には出さず理由を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    // 割当なしの行（11）は従来どおり操作できる
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(true)
+    // 割当ありの行（12）は除名・ロール変更を出さず、ADMIN だけが操作できる理由を出す
+    expect(w.find('[data-testid="member-remove-12"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-role-select-12"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(true)
+  })
+
+  it('MTP-05: 権限グループを操作できる管理者（ADMIN 本人）には割当ありの行も操作を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    expect(w.find('[data-testid="member-remove-12"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-role-select-12"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(false)
+  })
+
+  it('MTP-06: 除名・ロール変更が 403 で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    apiMock.mockReset()
+    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } })
+    apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await w.get('[data-testid="member-remove-12"]').trigger('click')
+    await flushPromises()
+    const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(reason).not.toBe('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(notificationMocks.error).toHaveBeenCalledWith(reason)
   })
 })

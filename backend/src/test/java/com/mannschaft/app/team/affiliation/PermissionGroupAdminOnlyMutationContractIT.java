@@ -82,7 +82,8 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
     /** 1 スコープ分のフィクスチャ。 */
     private record Fx(Scope scope, long scopeId, String base, long admin, long deputy, long delegatedDeputy,
                       long deputy2, long plainDeputy, long member, long supporter, long otherAdmin,
-                      long delegatedGroup, long plainGroup, long memberGroup) {
+                      long delegatedGroup, long plainGroup, long memberGroup,
+                      long groupedMember, long member2) {
         String scopeType() {
             return scope.name();
         }
@@ -139,6 +140,12 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
         join(member, scope, scopeId, null);
         MembershipTestHelper.insertMembership(em, supporter, scopeType(scope), scopeId, RoleKind.SUPPORTER);
         join(otherAdmin, scope, otherScopeId, "ADMIN");
+        // 裁定 2026-12-15: 割当の有無で判定する。MEMBER 対象グループの割当を持つ MEMBER と、割当を持たない MEMBER。
+        // 所属は memberships だけ（user_roles の MEMBER 行は作らない）。ロール変更・ブロックの対象に使う。
+        long groupedMember = newUser();
+        long member2 = newUser();
+        join(groupedMember, scope, scopeId, null);
+        join(member2, scope, scopeId, null);
 
         List<Long> delegatedIds = DELEGATED.stream().map(this::permissionId).toList();
         long delegatedGroup = insertGroup(scope, scopeId, "DEPUTY_ADMIN", "委譲-" + sfx, admin, delegatedIds);
@@ -148,8 +155,9 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
                 List.of(permissionId(plainPerm)));
         insertAssignment(delegatedDeputy, delegatedGroup, admin);
         insertAssignment(plainDeputy, plainGroup, admin);
+        insertAssignment(groupedMember, memberGroup, admin);
         return new Fx(scope, scopeId, base, admin, deputy, delegatedDeputy, deputy2, plainDeputy, member, supporter,
-                otherAdmin, delegatedGroup, plainGroup, memberGroup);
+                otherAdmin, delegatedGroup, plainGroup, memberGroup, groupedMember, member2);
     }
 
     // =====================================================================
@@ -618,44 +626,193 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
     }
 
     // =====================================================================
-    // AC6: 除名
+    // AC6・AC7・AC9: 割当を持つメンバーの除名・ロール変更・ブロック（マスター裁定 2026-12-15）
     // =====================================================================
 
+    private long roleId(String name) {
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :n")
+                .setParameter("n", name).getSingleResult()).longValue();
+    }
+
+    private MvcResult changeRole(Fx f, long actor, long targetUserId, String roleName) throws Exception {
+        return call(patch(f.base() + "/members/{u}/role", targetUserId).contentType(MediaType.APPLICATION_JSON)
+                .content(body(Map.of("roleId", roleId(roleName)))), actor);
+    }
+
+    private MvcResult block(Fx f, long actor, long targetUserId) throws Exception {
+        return call(post(f.base() + "/blocks").contentType(MediaType.APPLICATION_JSON)
+                .content(body(Map.of("userId", targetUserId, "reason", "IT1354"))), actor);
+    }
+
+    private MvcResult unblock(Fx f, long actor, long targetUserId) throws Exception {
+        return call(delete(f.base() + "/blocks/{u}", targetUserId), actor);
+    }
+
+    /** 対象のスコープ内のロール名（user_roles の行。無ければ null）。 */
+    private String userRoleName(Fx f, long userId) {
+        em.flush();
+        em.clear();
+        String column = f.scope() == Scope.TEAM ? "team_id" : "organization_id";
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery("SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                        + "WHERE ur.user_id = :u AND ur." + column + " = :s")
+                .setParameter("u", userId).setParameter("s", f.scopeId()).getResultList();
+        return rows.isEmpty() ? null : rows.get(0).toString();
+    }
+
+    /** 在籍中の区分（memberships.role_kind。無ければ null）。 */
+    private String activeRoleKind(Fx f, long userId) {
+        em.flush();
+        em.clear();
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery("SELECT role_kind FROM memberships WHERE user_id = :u "
+                        + "AND scope_type = :t AND scope_id = :s AND left_at IS NULL")
+                .setParameter("u", userId).setParameter("t", f.scopeType()).setParameter("s", f.scopeId())
+                .getResultList();
+        return rows.isEmpty() ? null : rows.get(0).toString();
+    }
+
+    private boolean blocked(Fx f, long userId) {
+        em.flush();
+        em.clear();
+        String sql = f.scope() == Scope.TEAM
+                ? "SELECT COUNT(*) FROM team_blocks WHERE team_id = :s AND user_id = :u"
+                : "SELECT COUNT(*) FROM organization_blocks WHERE organization_id = :s AND user_id = :u";
+        return ((Number) em.createNativeQuery(sql).setParameter("s", f.scopeId()).setParameter("u", userId)
+                .getSingleResult()).longValue() > 0;
+    }
+
+    private List<String> assignmentsOf(Fx f, long userId) {
+        return assignmentsSnapshot(f).stream().filter(a -> a.startsWith(userId + ":")).toList();
+    }
+
     @Nested
-    @DisplayName("AC6: 委譲権限を含むグループを持つメンバーの除名は ADMIN だけ（ロール変更の降格と同じ条件）")
+    @DisplayName("AC6: 権限グループの割当を 1 件でも持つメンバーの除名は ADMIN だけ（割当の権限の中身を問わない）")
     class RemoveMember {
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("DEPUTY_ADMIN が委譲済みメンバーを除名すると 403 で、在籍・ロール・割当は残る")
-        void DEPUTYによる委譲済みメンバーの除名は403(Scope scope) throws Exception {
+        @DisplayName("DEPUTY_ADMIN が割当を持つメンバー（委譲権限のグループ・DEPUTY_ADMIN 既定権限だけのグループ）を除名すると 403 で、在籍・ロール・割当は残る")
+        void DEPUTYによる割当持ちメンバーの除名は403(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             List<String> before = assignmentsSnapshot(f);
-            assertForbidden(removeMember(f, f.deputy(), f.delegatedDeputy()), "remove delegated");
-            assertThat(hasUserRole(f, f.delegatedDeputy())).isTrue();
-            assertThat(hasActiveMembership(f, f.delegatedDeputy())).isTrue();
+            for (long target : new long[] {f.delegatedDeputy(), f.plainDeputy()}) {
+                assertForbidden(removeMember(f, f.deputy(), target), "remove " + target);
+                assertThat(hasUserRole(f, target)).isTrue();
+                assertThat(hasActiveMembership(f, target)).isTrue();
+            }
             assertThat(assignmentsSnapshot(f)).isEqualTo(before);
         }
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("ADMIN は委譲済みメンバーを除名できる（204）")
-        void ADMINは委譲済みメンバーを除名できる(Scope scope) throws Exception {
+        @DisplayName("ADMIN は割当を持つメンバーを除名できる（204）。割当も消える")
+        void ADMINは割当持ちメンバーを除名できる(Scope scope) throws Exception {
             Fx f = fx.get(scope);
-            assertThat(status(removeMember(f, f.admin(), f.delegatedDeputy()))).isEqualTo(204);
-            assertThat(hasUserRole(f, f.delegatedDeputy())).isFalse();
-            assertThat(assignmentsSnapshot(f)).noneMatch(s -> s.startsWith(f.delegatedDeputy() + ":"));
+            for (long target : new long[] {f.delegatedDeputy(), f.plainDeputy()}) {
+                assertThat(status(removeMember(f, f.admin(), target))).isEqualTo(204);
+                assertThat(hasUserRole(f, target)).isFalse();
+                assertThat(assignmentsOf(f, target)).isEmpty();
+            }
         }
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("回帰: 委譲権限グループを持たないメンバー（グループ無し・既定権限だけのグループ）は DEPUTY_ADMIN が除名できる（204）")
-        void 委譲なしメンバーの除名は従来どおり(Scope scope) throws Exception {
+        @DisplayName("回帰: 割当を持たないメンバーは DEPUTY_ADMIN が除名できる（204）")
+        void 割当なしメンバーの除名は従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             assertThat(status(removeMember(f, f.deputy(), f.deputy2()))).isEqualTo(204);
             assertThat(hasUserRole(f, f.deputy2())).isFalse();
-            assertThat(status(removeMember(f, f.deputy(), f.plainDeputy()))).isEqualTo(204);
-            assertThat(hasUserRole(f, f.plainDeputy())).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("AC7: 割当を持つメンバーのロール変更（降格・昇格）は ADMIN だけ")
+    class ChangeRole {
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("DEPUTY_ADMIN による割当持ちメンバーの降格（DEPUTY_ADMIN→MEMBER）・昇格（MEMBER→DEPUTY_ADMIN）は 403 で、ロール・在籍区分・割当は変わらない")
+        void DEPUTYによる割当持ちメンバーのロール変更は403(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            List<String> before = assignmentsSnapshot(f);
+            assertForbidden(changeRole(f, f.deputy(), f.plainDeputy(), "MEMBER"), "demote plainDeputy");
+            assertForbidden(changeRole(f, f.deputy(), f.delegatedDeputy(), "MEMBER"), "demote delegatedDeputy");
+            assertForbidden(changeRole(f, f.deputy(), f.groupedMember(), "DEPUTY_ADMIN"), "promote groupedMember");
+            assertThat(userRoleName(f, f.plainDeputy())).isEqualTo("DEPUTY_ADMIN");
+            assertThat(userRoleName(f, f.delegatedDeputy())).isEqualTo("DEPUTY_ADMIN");
+            assertThat(userRoleName(f, f.groupedMember())).isNull();
+            assertThat(activeRoleKind(f, f.groupedMember())).isEqualTo("MEMBER");
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("ADMIN は割当持ちメンバーの降格・昇格ができ、対象ロールに合わない割当は外れる")
+        void ADMINは割当持ちメンバーのロールを変えられる(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            assertThat(status(changeRole(f, f.admin(), f.plainDeputy(), "MEMBER"))).isEqualTo(200);
+            assertThat(assignmentsOf(f, f.plainDeputy())).isEmpty();
+            assertThat(status(changeRole(f, f.admin(), f.groupedMember(), "DEPUTY_ADMIN"))).isEqualTo(200);
+            assertThat(userRoleName(f, f.groupedMember())).isEqualTo("DEPUTY_ADMIN");
+            assertThat(assignmentsOf(f, f.groupedMember())).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("回帰: 割当を持たないメンバーの降格・昇格は DEPUTY_ADMIN でもできる（200）")
+        void 割当なしメンバーのロール変更は従来どおり(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            assertThat(status(changeRole(f, f.deputy(), f.deputy2(), "MEMBER"))).isEqualTo(200);
+            assertThat(activeRoleKind(f, f.deputy2())).isEqualTo("MEMBER");
+            assertThat(status(changeRole(f, f.deputy(), f.member2(), "DEPUTY_ADMIN"))).isEqualTo(200);
+            assertThat(userRoleName(f, f.member2())).isEqualTo("DEPUTY_ADMIN");
+        }
+    }
+
+    @Nested
+    @DisplayName("AC9: ブロックは除名と同じ扱い（割当持ちは ADMIN だけ）で、ブロック時に当該スコープの割当を消す")
+    class Block {
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("DEPUTY_ADMIN が割当持ちメンバーをブロックすると 403 で、ブロック行は作られず在籍・割当は残る")
+        void DEPUTYによる割当持ちメンバーのブロックは403(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            List<String> before = assignmentsSnapshot(f);
+            assertForbidden(block(f, f.deputy(), f.groupedMember()), "block groupedMember");
+            assertThat(blocked(f, f.groupedMember())).isFalse();
+            assertThat(hasActiveMembership(f, f.groupedMember())).isTrue();
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("回帰: 割当を持たないメンバーは DEPUTY_ADMIN がブロックできる（201）")
+        void 割当なしメンバーのブロックは従来どおり(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            assertThat(status(block(f, f.deputy(), f.member2()))).isEqualTo(201);
+            assertThat(blocked(f, f.member2())).isTrue();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("ADMIN が割当持ちメンバーをブロックすると割当が消え、解除・再加入しても割当と権限は戻らない")
+        void ADMINのブロックで割当が消え再加入で戻らない(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            assertThat(myPermissions(f, f.groupedMember())).as("前提: グループ経由の権限を持つ").contains(plainPerm);
+            assertThat(status(block(f, f.admin(), f.groupedMember()))).isEqualTo(201);
+            assertThat(blocked(f, f.groupedMember())).isTrue();
+            assertThat(assignmentsOf(f, f.groupedMember())).as("ブロックで当該スコープの割当を消す").isEmpty();
+
+            assertThat(status(unblock(f, f.admin(), f.groupedMember()))).isEqualTo(204);
+            assertThat(blocked(f, f.groupedMember())).isFalse();
+            // 再加入（招待の受諾等と同じく、在籍が無ければ MEMBER として在籍を作り直す）
+            if (activeRoleKind(f, f.groupedMember()) == null) {
+                join(f.groupedMember(), f.scope(), f.scopeId(), null);
+            }
+            assertThat(assignmentsOf(f, f.groupedMember())).as("再加入で古い割当は戻らない").isEmpty();
+            assertThat(myPermissions(f, f.groupedMember())).doesNotContain(plainPerm);
         }
     }
 
@@ -695,7 +852,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
         }
 
         @Test
-        @DisplayName("新しく足した権限（DEPUTY_ADMIN の既定に無い）を含むグループを持つメンバーの、DEPUTY_ADMIN による除名・降格は 403")
+        @DisplayName("新しく足した権限だけのグループでも、割当を持つメンバーの DEPUTY_ADMIN による除名・降格は 403（権限名に依存しない）")
         void 新しい権限も委譲権限として扱う() throws Exception {
             Fx f = fx.get(Scope.TEAM);
             String fresh = "IT1354_NEW2_" + sfx;
