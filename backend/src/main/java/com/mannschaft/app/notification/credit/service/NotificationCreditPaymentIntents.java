@@ -15,6 +15,7 @@ import com.mannschaft.app.organization.service.OrganizationService;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -46,23 +47,9 @@ public class NotificationCreditPaymentIntents {
         }
         String sessionDigest = SessionHashUtil.hash(session);
         String key = purchaseKey(request.transactionId());
-        var existing = purchases.findByIdempotencyKey(key);
-        Long purchaseId;
-        if (existing.isPresent()) {
-            var purchase = existing.get();
-            requireSameInitiator(purchase, organizationId, userId, sessionDigest);
-            if (!Objects.equals(purchase.getPackageId(), request.packageId())
-                    || !Objects.equals(purchase.getSavedCardId(), request.savedCardId())
-                    || (request.savedCardId() == null
-                            && !Objects.equals(purchase.getPaymentMethodRef(), request.paymentMethodId()))) {
-                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-            }
-            purchaseId = purchase.getId();
-        } else {
-            var pkg = approvals.consumePaymentElement(organizationId, request.packageId(),
-                    userId, session, request.transactionId(), request.savedCardId());
-            purchaseId = execution.reserve(organizationId, userId, sessionDigest, pkg, request);
-        }
+        Long purchaseId = purchases.findByIdempotencyKey(key)
+                .map(purchase -> requireMatchingReservation(purchase, organizationId, userId, sessionDigest, request))
+                .orElseGet(() -> reserve(organizationId, userId, session, sessionDigest, key, request));
         // Stripe の ID が初回 confirm の前に永続化され、確定Webhookが参照できる。
         execution.ensureIntent(organizationId, userId, sessionDigest, purchaseId);
         return execution.confirm(organizationId, userId, sessionDigest, purchaseId, requireOrganizationSlug(organizationId));
@@ -74,6 +61,33 @@ public class NotificationCreditPaymentIntents {
         if (session == null || session.isBlank()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         return execution.confirm(organizationId, userId, SessionHashUtil.hash(session), purchaseId,
                 requireOrganizationSlug(organizationId));
+    }
+
+    private Long reserve(Long organizationId, Long userId, String session, String sessionDigest,
+                         String key, NotificationCreditPaymentIntentRequest request) {
+        var pkg = approvals.consumePaymentElement(organizationId, request.packageId(), userId, session,
+                request.transactionId(), request.savedCardId());
+        try {
+            return execution.reserve(organizationId, userId, sessionDigest, pkg, request);
+        } catch (DataIntegrityViolationException raced) {
+            // 同一承認の並行再送で一意制約が競合した場合だけ、確定済みの予約を使う。
+            return purchases.findByIdempotencyKey(key)
+                    .map(purchase -> requireMatchingReservation(purchase, organizationId, userId, sessionDigest, request))
+                    .orElseThrow(() -> raced);
+        }
+    }
+
+    private static Long requireMatchingReservation(NotificationCreditPurchaseEntity purchase,
+                                                   Long organizationId, Long userId, String sessionDigest,
+                                                   NotificationCreditPaymentIntentRequest request) {
+        requireSameInitiator(purchase, organizationId, userId, sessionDigest);
+        if (!Objects.equals(purchase.getPackageId(), request.packageId())
+                || !Objects.equals(purchase.getSavedCardId(), request.savedCardId())
+                || (request.savedCardId() == null
+                        && !Objects.equals(purchase.getPaymentMethodRef(), request.paymentMethodId()))) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        return purchase.getId();
     }
 
     private String requireOrganizationSlug(Long organizationId) {
