@@ -15,5 +15,6 @@ CREATE TABLE notification_credit_saved_cards (
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     UNIQUE KEY uq_ncs_card_payment_method (stripe_payment_method_id),
-    INDEX idx_ncs_card_org (organization_id, state)
+    INDEX idx_ncs_card_org (organization_id, state),
+    INDEX idx_ncs_card_owner (organization_id, owner_id, ownership, state)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
