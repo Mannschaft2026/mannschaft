@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -123,6 +124,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     private void awaitLockWait(long blockingConnection) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (System.nanoTime() < deadline) {
+            LockDataPageResidency.touch(jdbc, "users", TARGET);
             Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM performance_schema.data_lock_waits w
                 JOIN performance_schema.threads t ON t.THREAD_ID = w.BLOCKING_THREAD_ID
