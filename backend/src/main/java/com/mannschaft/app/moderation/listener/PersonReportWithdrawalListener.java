@@ -1,4 +1,4 @@
-package com.mannschaft.app.personreport.listener;
+package com.mannschaft.app.moderation.listener;
 
 import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.auth.service.UserRowLockService;
