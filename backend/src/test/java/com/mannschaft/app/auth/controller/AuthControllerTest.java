@@ -421,7 +421,7 @@ class AuthControllerTest {
             given(auth2faService.resolvePasskeyManageReauthMethod(USER_ID))
                     .willReturn(PasskeyManageReauthMethod.EMAIL_OTP);
 
-            var response = authWebAuthnController.getReauthenticateMethod();
+            var response = authWebAuthnController.getReauthenticateMethod(false);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData().getMethod()).isEqualTo(PasskeyManageReauthMethod.EMAIL_OTP);
@@ -435,7 +435,7 @@ class AuthControllerTest {
             given(auth2faService.sendPasskeyManageReauthEmailOtp(USER_ID))
                     .willReturn(ApiResponse.of(sendResponse));
 
-            var response = authWebAuthnController.sendReauthenticateEmailOtp();
+            var response = authWebAuthnController.sendReauthenticateEmailOtp(false);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             verify(auth2faService).sendPasskeyManageReauthEmailOtp(USER_ID);
@@ -451,7 +451,7 @@ class AuthControllerTest {
             given(auth2faService.reauthenticateForPasskeyManage(USER_ID, SESSION_HASH, req))
                     .willReturn(ApiResponse.of(completeResponse));
 
-            var response = authWebAuthnController.reauthenticateByFactor(req);
+            var response = authWebAuthnController.reauthenticateByFactor(req, false);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             verify(auth2faService).reauthenticateForPasskeyManage(USER_ID, SESSION_HASH, req);

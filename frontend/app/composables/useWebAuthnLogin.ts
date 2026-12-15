@@ -33,7 +33,11 @@ export function useWebAuthnLogin() {
   }
 
   function prefetchPasskeyLogin(): void {
-    if (supported() && !prepared) void prepareDiscoverableLogin().catch(() => {})
+    if (!supported() || prepared) return
+    void prepareDiscoverableLogin().catch(() => {
+      // ボタンを押したときにもう一度取得し、その失敗はログイン画面に表示する。
+      if (import.meta.dev) console.warn('[passkey-login] challenge prefetch failed')
+    })
   }
 
   async function beginEmailLogin(email: string): Promise<WebAuthnLoginBeginResponse> {
