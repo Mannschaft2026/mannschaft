@@ -16,6 +16,8 @@ const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
 const { formatDateTime } = useDatetime()
 const { t } = useI18n()
+// 免除監査（先行リリースの範囲外）へのリンクは、閉鎖中・閉鎖状態が未取得のときは出さず種別名だけを表示する（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
 
 const PAGE_SIZE = 30
 
@@ -83,7 +85,7 @@ onMounted(() => loadLogs())
         </template>
       </Column>
       <Column :header="t('auditLog.column.event')"><template #body="{ data }">
-        <NuxtLink v-if="canViewWaiverAudit && data.organizationId != null && waiverOperationId(data.eventType, data.metadata)" :to="`/scopes/ORGANIZATION/${data.organizationId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span>
+        <NuxtLink v-if="canViewWaiverAudit && data.organizationId != null && waiverOperationId(data.eventType, data.metadata) && isRouteAvailable(`/scopes/ORGANIZATION/${data.organizationId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`)" :to="`/scopes/ORGANIZATION/${data.organizationId}/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span>
       </template></Column>
     </DataTable>
     <div v-if="hasNext" class="flex justify-center py-4">

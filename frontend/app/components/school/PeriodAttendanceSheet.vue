@@ -13,6 +13,7 @@ const props = defineProps<{
   entries: PeriodEntry[]
   periodNumber: number
   date: string
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -30,6 +31,7 @@ const STATUS_OPTIONS = [
 ]
 
 function updateEntry(index: number, patch: Partial<PeriodEntry>): void {
+  if (props.readonly) return
   const updated = props.entries.map((e, i) => (i === index ? { ...e, ...patch } : e))
   emit('change', updated)
   emit('touch', props.entries[index]!.studentUserId)
@@ -75,6 +77,7 @@ function statusLabel(status: AttendanceStatus | null | undefined): string {
               v-for="opt in STATUS_OPTIONS"
               :key="opt.value"
               type="button"
+              :disabled="readonly"
               :data-testid="'period-row-' + entry.studentUserId + '-' + opt.value.toLowerCase()"
               class="px-2 py-1 rounded text-xs font-medium transition-colors"
               :class="
@@ -91,6 +94,7 @@ function statusLabel(status: AttendanceStatus | null | undefined): string {
 
         <div class="mt-2">
           <InputText
+            :disabled="readonly"
             :model-value="entry.comment ?? ''"
             :placeholder="$t('school.attendance.label.comment')"
             class="w-full text-sm"

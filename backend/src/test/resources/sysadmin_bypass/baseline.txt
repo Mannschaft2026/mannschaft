@@ -253,7 +253,6 @@ com/mannschaft/app/seal/controller/SealAdminController.java	checkSystemAdmin( @ 
 com/mannschaft/app/search/service/SearchViewerResolver.java	"SYSTEM_ADMIN" @ resolve	1
 com/mannschaft/app/search/service/SearchViewerResolver.java	isSystemAdmin( @ resolve	1
 com/mannschaft/app/securityincident/service/SecurityIncident70hAlertBatchService.java	findSystemAdminUserIds( @ checkAndAlert	1
-com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryController.java	isSystemAdmin( @ resolveView	1
 com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertService.java	isSystemAdmin( @ requireBudgetAdmin	1
 com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertService.java	isSystemAdmin( @ requireBudgetView	1
 com/mannschaft/app/shiftbudget/service/ShiftBudgetAllocationService.java	isSystemAdmin( @ requireAllocationCreationAccess	1

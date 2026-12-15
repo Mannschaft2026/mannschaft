@@ -312,6 +312,19 @@ describe('交代依頼の候補者取得', () => {
   })
 })
 
+describe('交代依頼フォームの任意理由ラベル', () => {
+  it('理由（任意）は訳済みの一つのラベルとして表示する', async () => {
+    const wrapper = await mountForm()
+
+    expect(wrapper.text()).toContain('shift.changeRequest.reason')
+    expect(wrapper.text()).not.toContain('shift.field.reason')
+    expect(wrapper.text()).not.toContain('label.optional')
+    const reasonLabel = wrapper.findAll('label').find((label) => label.text().includes('shift.changeRequest.reason'))
+    expect(reasonLabel).toBeDefined()
+    expect(reasonLabel!.attributes('for')).toBe(wrapper.find('textarea').attributes('id'))
+  })
+})
+
 describe('交代依頼の二重送信防止', () => {
   it('disabledを無視するイベント経路でも送信中の再入を拒否する', async () => {
     const pending = deferred<unknown>()

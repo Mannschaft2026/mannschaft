@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1817",
+  "scope": "app",
+  "implementation": {
+    "pr": 5733,
+    "sha": "ac08dfe227ab3df2112cb88d0bb1ea26c6b98998"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "認証済み非所属者が公開TEAM・ORGを通常の検索から開き、活動記録の閲覧案内をクリックすると、所属者向け一覧の利用範囲を理解できる。",
+      "tests": [
+        {"name": "公開TEAMとORGの閲覧案内リンク、非公開と所属者の対照", "evidence": "frontend/tests/unit/components/ScopeDashboard.closed-links.spec.ts"},
+        {"name": "公開スコープの通常導線からのブラウザ検証と独立探索", "evidence": "docs/evidence/CMP-261008-1817-real.md"}
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "正常な非所属と一覧の取得失敗を区別し、通信復旧後は画面から再試行できる。",
+      "tests": [
+        {"name": "TEAM・ORGの所属一覧、応答欠落、通信障害と再試行", "evidence": "frontend/app/components/activity/ActivityRecordList.scope.spec.ts"},
+        {"name": "実通信の遮断後にブラウザから再試行して一覧GET 200へ復旧", "evidence": "docs/evidence/CMP-261008-1817-real.md"}
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "所属者の一覧・作成導線を維持し、非所属者には一覧取得や作成を行わず、公開タブに非公開下書きを表示しない。",
+      "tests": [
+        {"name": "既存の所属者表示、数値IDの403・404、別スコープ応答の対照", "evidence": "frontend/app/components/activity/ActivityRecordList.scope.spec.ts"},
+        {"name": "実機で所属者と非所属者の取得を比較し公開タブに非公開下書きが出ないことを確認", "evidence": "docs/evidence/CMP-261008-1817-real.md"}
+      ]
+    }
+  ],
+  "ci": [
+    {"runId": 48987346930},
+    {"runId": 48987347031},
+    {"runId": 48987347012},
+    {"runId": 48987346933},
+    {"runId": 48987346914},
+    {"runId": 48987346919}
+  ],
+  "stages": {
+    "review": {"status": "passed", "evidence": "docs/evidence/CMP-261008-1817-real.md"},
+    "real": {"status": "passed", "evidence": "docs/evidence/CMP-261008-1817-real.md"},
+    "exploratory": {"status": "passed", "evidence": "docs/evidence/CMP-261008-1817-real.md"}
+  },
+  "regressions": [
+    {
+      "description": "非所属者の画面に所属者向け一覧の閲覧案内へ進むリンクがなく、通常検索から案内に到達できなかった。",
+      "test": "ScopeDashboard.closed-links.spec.ts の公開TEAM・ORG案内リンク2件",
+      "redEvidence": "docs/evidence/CMP-261008-1817-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48987346930"
+    },
+    {
+      "description": "有効な所属一覧で対象がない場合も通信障害と同じ表示になっていた。",
+      "test": "ActivityRecordList.scope.spec.ts の対象なし・空配列をTEAM/ORGで確認する4件",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5646",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48987346930"
+    }
+  ]
+}
