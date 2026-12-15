@@ -6,6 +6,7 @@ import desktopBaselines from './fixtures/common-controls-desktop.json' with { ty
 
 // 実Nuxt/PrimeVue/CSSを使い、外部API境界だけをstubする。実ログインは行わない。
 test.use({ storageState: { cookies: [], origins: [] } })
+const passkeyLoginBeginPath = '/api/v1/auth/webauthn/login/begin'
 const actor = { id: 1, email: 'ui-fixture@example.invalid', fullName: 'UI Fixture', profileImageUrl: null, systemRole: null, timezone: 'Asia/Tokyo' }
 
 function defaultFeatureDisplayPolicies(scope: 'T' | 'O') {
@@ -101,7 +102,9 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/organizations/ui-fixture/permission-groups': [],
       '/api/v1/organizations/ui-fixture/ancestors': [],
     }
-    if (method === 'GET' && path === '/api/v1/admin/receipts') {
+    if (!authenticated && method === 'POST' && path === passkeyLoginBeginPath && url.search === '') {
+      await route.fulfill({ json: { data: { challenge: 'AQID', rpId: url.hostname, allowCredentials: [], timeout: 60_000 } } })
+    } else if (method === 'GET' && path === '/api/v1/admin/receipts') {
       const number = Number(url.searchParams.get('page') ?? '0')
       await route.fulfill({ json: { data: emptyReceipts ? [] : [{ id: number + 1, receiptNumber: 'UI-1', status: 'ISSUED', recipientName: 'UI Fixture', issuerName: 'UI Fixture', isQualifiedInvoice: false, description: 'UI Fixture', amount: 100, taxRate: 10, taxAmount: 9, amountExclTax: 91, issuedAt: '2026-10-17T12:00:00', createdAt: '2026-10-17T12:00:00', updatedAt: '2026-10-17T12:00:00' }], meta: { total: emptyReceipts ? 0 : 120, page: number, size: 20, totalPages: emptyReceipts ? 0 : 6 } } })
     } else if (method === 'GET' && path === '/api/v1/users/1/stamps') {
@@ -200,7 +203,10 @@ for (const width of [360, 390]) {
     await page.locator('.p-password-toggle-mask-icon').click()
     await expect(page.locator('#password')).toHaveAttribute('type', 'text')
     await noPagePan(page)
-    expect(boundary.requests.filter(r => r.method === 'POST')).toEqual([])
+    // 初期表示の匿名チャレンジだけを許し、入力・表示切替で認証が送られないことを確認する。
+    const posts = boundary.requests.filter(r => r.method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toEqual({ method: 'POST', path: passkeyLoginBeginPath, search: '' })
     expect(boundary.unhandled).toEqual([])
   })
 

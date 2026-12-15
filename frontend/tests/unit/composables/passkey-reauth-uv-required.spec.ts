@@ -157,7 +157,10 @@ describe('useWebAuthnRegister（パスキー登録）', () => {
       getPublicKey: () => new Uint8Array([2]).buffer,
     }))
 
-    await useWebAuthnRegister().registerPasskey('試験端末')
+    const registration = useWebAuthnRegister()
+    expect(await registration.prepareRegistration()).toBe(true)
+    expect(credentialsCreate).not.toHaveBeenCalled()
+    expect(await registration.registerPasskey('試験端末')).toBe(true)
 
     expect(credentialsCreate).toHaveBeenCalledTimes(1)
     const options = credentialsCreate.mock.calls[0]![0] as CredentialCreationOptions
