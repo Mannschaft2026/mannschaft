@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class StripeNotificationCreditPaymentIntents {
     public static final String PURCHASE_METADATA = "notificationCreditPurchaseId";
+    private static final int CONNECT_TIMEOUT_MILLIS = 5_000;
+    private static final int READ_TIMEOUT_MILLIS = 15_000;
 
     public record Intent(String id, String customer, String paymentMethod, Long amount, String currency,
                          String status, String clientSecret, String confirmationMethod, String purchaseId, String actionDigest) {
@@ -41,6 +43,11 @@ public class StripeNotificationCreditPaymentIntents {
                 .addPaymentMethodType("card")
                 .setConfirmationMethod(PaymentIntentCreateParams.ConfirmationMethod.MANUAL)
                 .setConfirm(false)
+                .setPaymentMethodOptions(PaymentIntentCreateParams.PaymentMethodOptions.builder()
+                        .setCard(PaymentIntentCreateParams.PaymentMethodOptions.Card.builder()
+                                .setSetupFutureUsage(PaymentIntentCreateParams.PaymentMethodOptions.Card.SetupFutureUsage.NONE)
+                                .build())
+                        .build())
                 .putMetadata(PURCHASE_METADATA, purchaseId.toString())
                 .build();
         try {
@@ -52,7 +59,7 @@ public class StripeNotificationCreditPaymentIntents {
 
     public Intent retrieve(String paymentIntentId) {
         try {
-            return view(PaymentIntent.retrieve(paymentIntentId));
+            return view(PaymentIntent.retrieve(paymentIntentId, options(null)));
         } catch (StripeException ex) {
             throw failure("retrieve", ex);
         }
@@ -81,7 +88,7 @@ public class StripeNotificationCreditPaymentIntents {
 
     public void requireCardOwnership(String paymentMethodId, String expectedCustomer) {
         try {
-            var method = PaymentMethod.retrieve(paymentMethodId);
+            var method = PaymentMethod.retrieve(paymentMethodId, options(null));
             if (!Objects.equals(expectedCustomer, method.getCustomer()) || !"card".equals(method.getType())) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }
@@ -96,9 +103,10 @@ public class StripeNotificationCreditPaymentIntents {
     /** 確定済みの結果はWebhookに委ね、それ以外は Stripe の許す範囲で取消す。 */
     public void cancelIfUnsettled(String paymentIntentId) {
         try {
-            var intent = PaymentIntent.retrieve(paymentIntentId);
+            var intent = PaymentIntent.retrieve(paymentIntentId, options(null));
             if (!"succeeded".equals(intent.getStatus()) && !"canceled".equals(intent.getStatus())) {
-                intent.cancel(PaymentIntentCancelParams.builder().build(), options("ncp-cancel-" + paymentIntentId));
+                // 取消済み状態を再照会できる。取り消せない processing の応答を冪等キーに残さない。
+                intent.cancel(PaymentIntentCancelParams.builder().build(), options(null));
             }
         } catch (StripeException ex) {
             throw failure("cancel", ex);
@@ -106,7 +114,12 @@ public class StripeNotificationCreditPaymentIntents {
     }
 
     private static RequestOptions options(String idempotencyKey) {
-        return RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+        return RequestOptions.builder()
+                .setConnectTimeout(CONNECT_TIMEOUT_MILLIS)
+                .setReadTimeout(READ_TIMEOUT_MILLIS)
+                .setMaxNetworkRetries(0)
+                .setIdempotencyKey(idempotencyKey)
+                .build();
     }
 
     private static Intent view(PaymentIntent intent) {
