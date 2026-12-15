@@ -298,6 +298,22 @@
     },
     "ticket": {
       "create_success": "Producto añadido"
+    },
+    "purchaseReauth": {
+      "paymentMethod": "Método de pago",
+      "verifiedEmailRequired": "Para verificar por correo necesitas una dirección confirmada. Verifica tu identidad con una clave de acceso.",
+      "verifiedEmailOrPasskeyRequired": "Confirma el correo de tu cuenta en los ajustes o usa una clave de acceso para identificarte.",
+      "title": "Verificar compra",
+      "organization": "Organización",
+      "item": "Artículo",
+      "amount": "Importe",
+      "passkey": "Verificar con clave de acceso",
+      "email": "Enviar código al correo registrado",
+      "code": "Código de verificación",
+      "verify": "Verificar",
+      "error": "Error de verificación. Inténtalo de nuevo.",
+      "unavailable": "No hay ningún método de verificación disponible.",
+      "cancel": "Cancelar"
     }
   }
 }

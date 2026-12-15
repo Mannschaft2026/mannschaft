@@ -1064,6 +1064,10 @@ class RoleServiceTest {
             verify(userRoleRepository).delete(targetUserRole);
             verify(userRoleRepository).delete(currentUserRole);
             verify(userRowLockService).lockAll(USER_ID, TARGET_USER_ID);
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED, false, true));
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    TARGET_USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED));
             // F00.5 認可基盤根治（防御補填）: 譲渡当事者両名に冪等 join を補填する
             ArgumentCaptor<MembershipCreateRequest> captor =
                     ArgumentCaptor.forClass(MembershipCreateRequest.class);

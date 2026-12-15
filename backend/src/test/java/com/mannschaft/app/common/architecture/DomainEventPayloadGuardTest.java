@@ -8,6 +8,7 @@ import com.mannschaft.app.common.ranchsource.api.SourceOutboxLeasedEvent;
 import com.mannschaft.app.moduleevent.api.event.ModuleEventOperationalAlertEvent;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,7 +25,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Domain event payload 番人の実装先。
  *
- * <p>Registry へ残る ReliableEvent は再実行・運用者の目に触れるため、識別子と scope だけを運ぶ
+ * <p>Registry へ残る ReliableEvent は再実行・運用者の目に触れるため、識別子・scope・発生時刻を運ぶ
  * record に限定する。API event は scope を必須とし、SYSTEM 運用異常だけは理由付き仮想 scope を持てる。</p>
  */
 @SuppressWarnings("unused")
@@ -96,13 +97,18 @@ class DomainEventPayloadGuardTest {
                     violations.add(new Violation(type.getName() + "#" + name + " -> INVALID_TENANT_SCOPE_TYPE"));
                 }
             }
-            if (reliable && name.equals("occurredAt")) {
-                hasOccurredAt = componentType == LocalDateTime.class;
-                if (!hasOccurredAt) {
-                    violations.add(new Violation(type.getName() + "#occurredAt -> INVALID_OCCURRED_AT_TYPE"));
+            boolean instantTimestamp = reliable && name.equals("occurredAtInstant");
+            if (reliable && (instantTimestamp || name.equals("occurredAt"))) {
+                Class<?> timestampType = instantTimestamp ? Instant.class : LocalDateTime.class;
+                if (componentType == timestampType) {
+                    hasOccurredAt = true;
+                } else {
+                    violations.add(new Violation(type.getName() + "#" + name + " -> INVALID_OCCURRED_AT_TYPE"));
                 }
             }
-            payloadViolation(type, name, componentType, component.getGenericType() != componentType, violations);
+            if (!instantTimestamp || componentType != Instant.class) {
+                payloadViolation(type, name, componentType, component.getGenericType() != componentType, violations);
+            }
             if (exception != null && !exception.allowedFields().contains(name)) {
                 violations.add(new Violation(type.getName() + "#" + name + " -> EXCEPTION_FIELD_NOT_ALLOWED"));
             }

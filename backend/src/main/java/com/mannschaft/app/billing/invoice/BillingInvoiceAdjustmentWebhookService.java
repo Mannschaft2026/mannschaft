@@ -12,6 +12,7 @@ import com.mannschaft.app.billing.invoice.StripeBillingObjectView.RefundView;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -48,6 +49,7 @@ public class BillingInvoiceAdjustmentWebhookService {
      * @param payload 署名検証済みの生 payload
      * @return billing が処理したら {@code true}（呼び出し側はフォールバックしない）
      */
+    @Transactional
     public boolean handleAdjustmentEventIfBilling(String payload) {
         Optional<EventEnvelope> envelope = parser.parseEnvelope(payload);
         if (envelope.isEmpty() || envelope.get().type() == null) {
