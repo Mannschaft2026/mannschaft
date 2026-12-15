@@ -51,7 +51,7 @@ class NotificationCreditSavedCardServiceTest {
     private final ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
     private final PlatformTransactionManager transaction = mock(PlatformTransactionManager.class);
     private final NotificationCreditSavedCardService service = new NotificationCreditSavedCardService(
-            registrations, cards, customers, stripe, access, users, gate, transaction, CLOCK, true);
+            registrations, cards, customers, stripe, access, users, gate, transaction, CLOCK, true, true);
 
     @BeforeEach
     void enableFeature() {

@@ -43,13 +43,16 @@ public class NotificationCreditSavedCardService {
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final boolean paymentElementEnabled;
+    private final boolean registrationEnabled;
 
     NotificationCreditSavedCardService(SavedCardRegistrationRepository registrations, SavedCardRepository cards,
                                        NotificationCreditCustomerService customers, StripePaymentProvider stripe,
                                        AccessControlService access, UserRowLockService users, ExtendedScopeGate gate,
                                        PlatformTransactionManager transactionManager, @Qualifier("wallClock") Clock clock,
                                        @Value("${mannschaft.notification-credit.payment-element-enabled:false}")
-                                       boolean paymentElementEnabled) {
+                                       boolean paymentElementEnabled,
+                                       @Value("${mannschaft.notification-credit.saved-card-registration-enabled:false}")
+                                       boolean registrationEnabled) {
         this.registrations = registrations;
         this.cards = cards;
         this.customers = customers;
@@ -60,13 +63,14 @@ public class NotificationCreditSavedCardService {
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.paymentElementEnabled = paymentElementEnabled;
+        this.registrationEnabled = registrationEnabled;
     }
 
     public record Setup(UUID setupId, String clientSecret) {}
     public record Card(UUID id, Ownership ownership, State state, String brand, String last4) {}
 
     public Setup start(Long orgId, Long actorId, Ownership ownership, boolean acceptedConsent) {
-        requireOpenAndAdmin(orgId, actorId);
+        requireRegistrationEnabled(orgId, actorId);
         if (ownership == null || !acceptedConsent) {
             throw invalid();
         }
@@ -86,7 +90,7 @@ public class NotificationCreditSavedCardService {
     }
 
     public Card complete(Long orgId, Long actorId, UUID setupId) {
-        requireOpenAndAdmin(orgId, actorId);
+        requireRegistrationEnabled(orgId, actorId);
         transaction.executeWithoutResult(status -> {
             lockAndRequireAdmin(orgId, actorId);
             reservePaymentMethod(lockRegistration(orgId, actorId, setupId));
@@ -193,6 +197,13 @@ public class NotificationCreditSavedCardService {
 
     private SavedCardEntity lockCard(Long orgId, UUID id) {
         return cards.lockCard(id, orgId).orElseThrow(NotificationCreditSavedCardService::notFound);
+    }
+
+    private void requireRegistrationEnabled(Long orgId, Long actorId) {
+        if (!registrationEnabled) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
+        requireOpenAndAdmin(orgId, actorId);
     }
 
     private void requireOpenAndAdmin(Long orgId, Long actorId) {
