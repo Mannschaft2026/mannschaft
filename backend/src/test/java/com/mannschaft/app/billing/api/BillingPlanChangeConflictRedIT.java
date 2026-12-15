@@ -74,6 +74,24 @@ class BillingPlanChangeConflictRedIT extends AbstractBillingPlanChangeApiIT {
         cleanupScope();
     }
 
+    @Test
+    @DisplayName("見積もり後に顧客紐付けが欠けた契約でも、予約時に同じ顧客へ戻せる")
+    void changeRestoresMissingCustomerLinkAfterPreview() throws Exception {
+        UUID previewId = createPreviewId();
+        transactionTemplate.executeWithoutResult(tx -> billingContractRepository
+                .findByIdAndDeletedAtIsNull(contractId).orElseThrow().setBillingCustomerId(null));
+        assertThat(reloadContract().getBillingCustomerId()).isNull();
+
+        change(userId, contractId, previewId, contractVersion(), newKey())
+                .andExpect(status().isAccepted());
+
+        assertThat(reloadContract().getBillingCustomerId()).isEqualTo(customerId);
+        assertThat(reloadPreview(previewId).getConsumedAt()).isNotNull();
+        assertThat(pointerRepository.findById(contractId)).isPresent();
+        assertThat(changesOf()).singleElement()
+                .extracting(BillingContractChangeEntity::getBillingCustomerId).isEqualTo(customerId);
+    }
+
     // ================================================================
     // AC-117: upgrade 待機中の解約は409
     // ================================================================
