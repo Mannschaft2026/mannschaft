@@ -60,6 +60,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
   "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
   "admin/matching.vue": { api: ["/teams/42/matching/requests"], ui: ["team-admin-matching-received"] },
+  "admin/person-reports.vue": { ui: ["person-report-admin-stub", 'scope="teams"', 'slug="a"'] },
   "advertiser/campaigns/[campaignId].vue": { api: ["/teams/a/advertiser/campaigns/1/performance","/teams/a/advertiser/campaigns/1/creatives","/teams/a/advertiser/campaigns/1/breakdown"] },
   "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/7/creatives"] },
   "advertiser/credit-limit-requests.vue": { api: ["/teams/a/advertiser/credit-limit-requests"] },
