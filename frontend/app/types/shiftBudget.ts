@@ -146,12 +146,24 @@ export type ConfirmedConsumptionReleaseResponse = components['schemas']['Confirm
 // ===== 消化サマリ（§6.2.3） =====
 
 /**
- * ユーザー別消化額。BUDGET_ADMIN 保有時のみ実データが返る。
+ * 保存済みの記録時給ごとの消化内訳。
  */
+export interface HourlyRateConsumption {
+  /** 消化記録に保存された通貨（割当の通貨ではない） */
+  currency: string
+  hourly_rate_snapshot: number
+  hours: number
+  amount: number
+}
+
+/** ユーザー別の合計と記録時給別内訳。BUDGET_ADMIN 保有時のみ返る。 */
 export interface UserConsumption {
   user_id: number
+  /** 内訳の通貨。内訳に複数の通貨が混在するときは null（異なる通貨の和に通貨を付けない） */
+  currency: string | null
   amount: number
   hours: number
+  rate_breakdown: HourlyRateConsumption[]
 }
 
 /**

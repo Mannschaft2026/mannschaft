@@ -10,6 +10,8 @@ const PAGE_SIZE = 30
 const auditLogApi = useAuditLogApi()
 const { formatDateTime } = useDatetime()
 const { t } = useI18n()
+// 免除監査（先行リリースの範囲外）へのリンクは、閉鎖中・閉鎖状態が未取得のときは出さず種別名だけを表示する（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
 
 const logs = ref<AuditLog[]>([])
 const totalRecords = ref(0)
@@ -183,7 +185,7 @@ onMounted(loadLogs)
           <Badge :value="data.eventCategory" severity="secondary" />
         </template>
       </Column>
-      <Column :header="t('auditLog.column.event')"><template #body="{ data }"><NuxtLink v-if="waiverOperationId(data.eventType, data.metadata)" :to="`/system-admin/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span></template></Column>
+      <Column :header="t('auditLog.column.event')"><template #body="{ data }"><NuxtLink v-if="waiverOperationId(data.eventType, data.metadata) && isRouteAvailable(`/system-admin/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`)" :to="`/system-admin/waiver-audit/${encodeURIComponent(waiverOperationId(data.eventType, data.metadata) ?? '')}`">{{ data.eventType }}</NuxtLink><span v-else>{{ data.eventType }}</span></template></Column>
       <Column field="ipAddress" :header="t('auditLog.column.ipAddress')" />
       <Column :header="t('auditLog.column.target')">
         <template #body="{ data }">

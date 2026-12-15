@@ -3,14 +3,19 @@ package com.mannschaft.app.school.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
+import com.mannschaft.app.school.dto.GuardianSchoolAttendanceTimelineResponse;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeFacade;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeService;
+import com.mannschaft.app.school.service.GuardianSchoolAttendanceFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -37,6 +42,21 @@ public class FamilyAttendanceNoticeController {
 
     private final FamilyAttendanceNoticeService noticeService;
     private final FamilyAttendanceNoticeFacade noticeFacade;
+    private final GuardianSchoolAttendanceFacade guardianAttendanceFacade;
+    private final PrivateSelfAccessGuard privateSelfAccessGuard;
+
+    /** 保護者本人に、指定したケア対象児童の時限出欠と現在の連絡先候補を返す。 */
+    @GetMapping("/me/attendance/children/{studentUserId}/timeline")
+    @RequireFeature("FEATURE_FAMILY_CARE_ENABLED")
+    @Operation(summary = "ケア対象児童の学校出欠タイムライン",
+            description = "保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。")
+    public ApiResponse<GuardianSchoolAttendanceTimelineResponse> getChildTimeline(
+            @PathVariable Long studentUserId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            HttpServletRequest request, HttpServletResponse response) {
+        Long guardianId = privateSelfAccessGuard.requireSelfAccess(request, response);
+        return ApiResponse.of(guardianAttendanceFacade.getChildTimeline(guardianId, studentUserId, date));
+    }
 
     /**
      * 保護者が欠席・遅刻連絡を送信する。
@@ -45,12 +65,13 @@ public class FamilyAttendanceNoticeController {
      * @return 保存された連絡レスポンス（201 Created）
      */
     @PostMapping("/me/attendance/notices")
-    @Operation(summary = "保護者連絡送信", description = "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。")
+    @Operation(summary = "保護者連絡送信", description = "保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。")
     public ResponseEntity<ApiResponse<FamilyAttendanceNoticeResponse>> submitNotice(
-            @Valid @RequestBody FamilyAttendanceNoticeRequest req) {
-        Long currentUserId = SecurityUtils.getCurrentUserId();
-        FamilyAttendanceNoticeResponse response = noticeService.submitNotice(currentUserId, req);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+            @Valid @RequestBody FamilyAttendanceNoticeRequest req,
+            HttpServletRequest request, HttpServletResponse response) {
+        Long guardianId = privateSelfAccessGuard.requireSelfAccess(request, response);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.of(guardianAttendanceFacade.submitNotice(guardianId, req)));
     }
 
     /**
