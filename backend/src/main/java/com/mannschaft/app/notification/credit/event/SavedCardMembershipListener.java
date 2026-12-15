@@ -2,7 +2,6 @@ package com.mannschaft.app.notification.credit.event;
 
 import com.mannschaft.app.auth.event.UserAnonymizedEvent;
 import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.credit.entity.SavedCardLifecycle.Ownership;
@@ -23,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @RequiredArgsConstructor
 public class SavedCardMembershipListener {
-    private final AccessControlService access;
     private final SavedCardRepository cards;
     private final SavedCardRegistrationRepository registrations;
     private final Clock clock;
@@ -38,7 +36,7 @@ public class SavedCardMembershipListener {
             return;
         }
         if (event.changeType() == MembershipChangedEvent.ChangeType.REMOVED
-                || !access.isAdmin(event.userId(), event.scopeId(), "ORGANIZATION")) {
+                || event.organizationAdminRevoked()) {
             var now = clock.instant();
             registrations.cancelUnfinished(event.scopeId(), event.userId(), now);
             cards.revokeManagedCards(event.scopeId(), event.userId(), now);

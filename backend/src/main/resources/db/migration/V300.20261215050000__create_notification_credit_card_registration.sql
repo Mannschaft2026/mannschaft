@@ -15,7 +15,6 @@ CREATE TABLE notification_credit_card_registrations (
     INDEX idx_ncs_registration_expiry (expires_at, saved_card_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_ncs_card_holder ON notification_credit_saved_cards (owner_id, ownership, state);
 CREATE INDEX idx_ncs_card_registrant ON notification_credit_saved_cards (registered_by_user_id, state);
 
 ALTER TABLE notification_credit_saved_cards
