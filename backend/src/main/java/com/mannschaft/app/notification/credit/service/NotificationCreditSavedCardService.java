@@ -15,6 +15,7 @@ import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.SavedCardRegistrationRepository;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.organization.service.OrganizationQueryService;
+import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardMethod;
 import java.time.Clock;
@@ -71,7 +72,7 @@ public class NotificationCreditSavedCardService {
     }
 
     public record Setup(UUID setupId, String clientSecret) {}
-    public record Card(UUID id, Ownership ownership, State state, String brand, String last4) {}
+    public record Card(UUID id, Ownership ownership, State state, String brand, String last4, boolean available) {}
 
     public Setup start(Long orgId, Long actorId, Ownership ownership, boolean acceptedConsent) {
         requireRegistrationEnabled(orgId, actorId);
@@ -125,19 +126,29 @@ public class NotificationCreditSavedCardService {
     public List<Card> list(Long orgId, Long actorId) {
         requireOpenAndAdmin(orgId, actorId);
         String customer = customers.findExisting(orgId);
-        if (customer == null) {
-            return List.of();
-        }
         var result = new ArrayList<Card>();
         for (var card : cards.findByOrganizationId(orgId)) {
             if (card.getState() == State.PENDING || card.getState() == State.CONFIRMED) {
-                var method = stripe.getNotificationCardMethod(card.getStripePaymentMethodId());
-                if (isCard(method) && customer.equals(method.customerId())) {
-                    result.add(view(card, method));
-                }
+                result.add(cardSummary(card, customer));
             }
         }
         return result;
+    }
+
+    private Card cardSummary(SavedCardEntity card, String customer) {
+        if (customer != null) {
+            try {
+                var method = stripe.getNotificationCardMethod(card.getStripePaymentMethodId());
+                if (isCard(method) && customer.equals(method.customerId())) {
+                    return view(card, method);
+                }
+            } catch (BusinessException e) {
+                if (e.getErrorCode() != PaymentErrorCode.STRIPE_API_ERROR) {
+                    throw e;
+                }
+            }
+        }
+        return new Card(card.getId(), card.getOwnership(), card.getState(), null, null, false);
     }
 
     public Card confirmOrganizationCard(Long orgId, Long actorId, UUID cardId, Evidence evidence,
@@ -247,7 +258,7 @@ public class NotificationCreditSavedCardService {
     }
 
     private static Card view(SavedCardEntity card, NotificationCardMethod method) {
-        return new Card(card.getId(), card.getOwnership(), card.getState(), method.brand(), method.last4());
+        return new Card(card.getId(), card.getOwnership(), card.getState(), method.brand(), method.last4(), true);
     }
 
     private static BusinessException invalid() {
