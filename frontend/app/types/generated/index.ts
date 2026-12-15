@@ -26032,6 +26032,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/receipts/manual-issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登録受領者への手動発行 */
+        post: operations["manualIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/receipts/download-zip": {
         parameters: {
             query?: never;
@@ -48803,6 +48820,23 @@ export interface paths {
         };
         /** 領収書PDFダウンロード */
         get: operations["downloadPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/recipient-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受領者の入力候補取得 */
+        get: operations["recipientDefaults"];
         put?: never;
         post?: never;
         delete?: never;
@@ -73441,6 +73475,17 @@ export interface components {
             taxRate?: number;
             warnings?: components["schemas"]["WarningResponse"][];
         };
+        ManualIssueReceiptRequest: {
+            amount: number;
+            description?: string;
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
+            /** Format: int64 */
+            recipientUserId: number;
+            /** Format: uuid */
+            requestId: string;
+        };
         DownloadZipRequest: {
             /** Format: date */
             issuedFrom?: string;
@@ -88684,6 +88729,14 @@ export interface components {
             receiptNumber?: string;
             recipientName?: string;
             sealStamped?: boolean;
+        };
+        ApiResponseReceiptRecipientDefaultsResponse: {
+            data?: components["schemas"]["ReceiptRecipientDefaultsResponse"];
+        };
+        ReceiptRecipientDefaultsResponse: {
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
         };
         ApiResponseDescriptionSuggestionResponse: {
             data?: components["schemas"]["DescriptionSuggestionResponse"];
@@ -144758,6 +144811,33 @@ export interface operations {
             };
         };
     };
+    manualIssue: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualIssueReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptResponse"];
+                };
+            };
+        };
+    };
     createZipDownload: {
         parameters: {
             query?: never;
@@ -181085,6 +181165,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    recipientDefaults: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+                recipientUserId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptRecipientDefaultsResponse"];
                 };
             };
         };

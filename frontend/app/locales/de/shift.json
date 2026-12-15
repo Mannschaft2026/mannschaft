@@ -126,6 +126,7 @@
       "rejectSuccess": "Änderungsantrag abgelehnt",
       "withdrawSuccess": "Änderungsantrag zurückgezogen",
       "closedForNew": "Dieser Schichtplan ist bereits veröffentlicht, daher werden keine neuen Änderungsanträge mehr angenommen.",
+      "closedForNewUnpublished": "Dieser Schichtplan wird noch vorbereitet und ist noch nicht geöffnet, daher werden keine Änderungsanträge angenommen. Sie werden angenommen, sobald er in die Erfassung oder Abstimmung übergeht.",
       "reviewedAt": "Geprüft am",
       "reviewConflict": "Jemand anderes hat die Anfrage zuvor aktualisiert. Die Liste wurde neu geladen; bitte prüfen Sie den aktuellen Stand"
     },
