@@ -50,6 +50,14 @@ export const EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS: Readonly<Record<string, Com
   ADMIN_ORG_BUDGET: defineAsyncComponent(() => import('~/components/dashboard/DashboardAdminBudgetWidget.vue')),
 }
 
+/**
+ * 公開・ソーシャルプロフィールの通報部品。各画面は useExtendedScopeOpen が開のときだけ描画する。
+ * ダッシュボードとは異なり、描画の可否は BE のウィジェット一覧ではなく閉鎖フラグで判定する。
+ */
+export const EXTENDED_SCOPE_PROFILE_COMPONENTS = {
+  'person-report-dialog': defineAsyncComponent(() => import('~/components/person-report/PersonReportDialog.vue')),
+}
+
 /** 範囲外の機能に属するウィジェットか（FE のウィジェットキー）。 */
 export function isExtendedScopeWidget(widgetKey: string): boolean {
   return Object.hasOwn(EXTENDED_SCOPE_WIDGET_COMPONENTS, widgetKey)

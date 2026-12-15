@@ -145,7 +145,13 @@ class CrossDomainTransactionalTransitiveArchTest {
         NOTIFICATION_PAYMENT_AUTHORIZATION,
         NOTIFICATION_PAYMENT_EXECUTION + "confirm(java.lang.Long, java.lang.Long, java.lang.String, "
                 + "java.lang.Long)",
-        NOTIFICATION_PAYMENT_AUTHORIZATION);
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        // CMP-260929-2235: ブロック保存と同一スコープの在籍終了を同時に commit/rollback する。
+        // 正規退会窓口が在籍期間と現役役職を終了し、監査・終了イベントを発行する。
+        "com.mannschaft.app.role.service.BlockService.blockUser("
+                + "java.lang.Long, java.lang.String, com.mannschaft.app.role.dto.BlockRequest, java.lang.Long)",
+        Set.of("com.mannschaft.app.membership.repository.MembershipRepository",
+               "com.mannschaft.app.membership.repository.MemberPositionRepository"));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。

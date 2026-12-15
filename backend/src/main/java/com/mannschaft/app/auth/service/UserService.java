@@ -690,7 +690,7 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
-        // 即時匿名化と同じ user 行を先にロックし、同時の決済設定の変更を待つ。
+        // 通報受付と決済設定の変更を、退会の確定まで同じ利用者行のロックで直列化する。
         userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 

@@ -97,7 +97,10 @@ ROUTE_RULES = [
     ("/activities/*", IN, "活動記録（activity）"),
     ("/public/teams/*", IN, "公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）"),
     ("/public/organizations/*", IN, "公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）"),
+    ("/public/users/*", IN, "公開プロフィール（publicview）。人への通報の入口は画面内で閉じる"),
     # --- 範囲外の機能（API を呼ばない／範囲内 API と混在するもの）---
+    ("/teams/*/admin/person-reports", OUT, "人への通報（moderation）は範囲外"),
+    ("/organizations/*/admin/person-reports", OUT, "人への通報（moderation）は範囲外"),
     ("/teams/*/webhooks", OUT, "Webhook（webhook）は範囲外"),
     ("/organizations/*/webhooks", OUT, "Webhook（webhook）は範囲外"),
     ("/teams/*/settings/shift", OUT, "シフト設定（shift）は範囲外"),

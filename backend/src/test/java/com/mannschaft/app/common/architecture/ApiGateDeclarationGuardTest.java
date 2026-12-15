@@ -44,8 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3836);   // 3836 = 3823 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
+                .isEqualTo(3844);   // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
                                     //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。
+                                    // 3831 = 3823 + CMP-260929-2235 人通報の候補・受付2本とスコープ管理6本。
                                     // 3823 = 3820 + CMP-261021-1338 パスキー管理再認証の手段取得・要素確認・メールOTP発行3本。
                                     // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
                                     // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
