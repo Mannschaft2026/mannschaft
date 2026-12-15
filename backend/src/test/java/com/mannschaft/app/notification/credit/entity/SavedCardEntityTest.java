@@ -8,7 +8,7 @@ class SavedCardEntityTest {
     @Test
     void 確認と停止をモデル経由で記録する() {
         var card = SavedCardEntity.organization(1L, 2L, "pm_example");
-        var confirmedAt = LocalDateTime.of(2026, 12, 15, 10, 0);
+        var confirmedAt = Instant.parse("2026-12-15T01:00:00Z");
         assertThat(card.isUsable()).isFalse();
         card.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 3L, confirmedAt, "v1");
         assertThat(card.isUsable()).isTrue();
