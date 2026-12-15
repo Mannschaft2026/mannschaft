@@ -25,6 +25,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
@@ -32,6 +34,12 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+// 共通の test プロファイルは Flyway が無効で、JPA Entity を持たない組織 Customer 表は作られない。
+@Sql(scripts = "classpath:db/migration/V296.20261215010000__create_notification_credit_customers.sql",
+        executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(statements = "DROP TABLE IF EXISTS notification_credit_customers",
+        executionPhase = Sql.ExecutionPhase.AFTER_TEST_CLASS)
+@SqlConfig(transactionMode = SqlConfig.TransactionMode.ISOLATED)
 class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private SavedCardRepository cards;
     @Autowired private SavedCardRegistrationRepository registrations;
