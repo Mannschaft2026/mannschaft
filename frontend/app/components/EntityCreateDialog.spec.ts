@@ -252,7 +252,7 @@ describe('チーム作成のサポーターヘルプ', () => {
     expect(wrapper.get(dialog).text()).toContain('entity_create.supporter_help_description')
     await wrapper.get(dialog).get('button').trigger('click')
     expect(wrapper.find(dialog).exists()).toBe(false)
-    expect(wrapper.get('[data-testid="entity-create-submit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="entity-create-submit"]').exists()).toBe(true)
     expect(apiMock).not.toHaveBeenCalled()
   })
 
