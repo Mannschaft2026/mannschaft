@@ -50,7 +50,7 @@ erDiagram
     notification_credit_card_registrations {
         binary id PK
         bigint organization_id "ID参照"
-        varchar stripe_setup_id UK
+        varbinary stripe_setup_id UK
     }
     notification_credit_packages {
         bigint id PK
@@ -66,7 +66,7 @@ erDiagram
         binary id PK
         bigint organization_id "ID参照"
         bigint registered_by_user_id "ID参照"
-        varchar stripe_payment_method_id UK
+        varbinary stripe_payment_method_id UK
         bigint confirmed_by_user_id "ID参照"
         bigint revoked_by_user_id "ID参照"
     }
@@ -192,7 +192,7 @@ erDiagram
 | `confirmable_notifications` | `template_id` | 参照先テーブルを特定できない |
 | `notification_credit_card_registrations` | `actor_id` | 参照先テーブルを特定できない |
 | `notification_credit_card_registrations` | `saved_card_id` | 参照先テーブルを特定できない |
-| `notification_credit_card_registrations` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
+| `notification_credit_card_registrations` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varbinary ≠ bigint） |
 | `notification_credit_card_registrations` | `stripe_setup_id` | 参照先テーブルを特定できない |
 | `notification_credit_packages` | `stripe_price_id` | 参照先テーブルを特定できない |
 | `notification_credit_purchases` | `saved_card_id` | 参照先テーブルを特定できない |
@@ -352,8 +352,8 @@ erDiagram
 | `actor_id` | `bigint unsigned` | NO | （なし） |  |
 | `ownership` | `varchar(20)` | NO | （なし） |  |
 | `consent_version` | `varchar(100)` | NO | （なし） |  |
-| `stripe_customer_id` | `varchar(200)` | NO | （なし） |  |
-| `stripe_setup_id` | `varchar(200)` | YES | NULL |  |
+| `stripe_customer_id` | `varbinary(200)` | NO | （なし） |  |
+| `stripe_setup_id` | `varbinary(200)` | YES | NULL |  |
 | `saved_card_id` | `binary(16)` | YES | NULL |  |
 | `expires_at` | `datetime(6)` | NO | （なし） |  |
 | `cancelled` | `tinyint(1)` | NO | `0` |  |
@@ -411,7 +411,7 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `organization_id` | `bigint unsigned` | NO | （なし） |  |
 | `registered_by_user_id` | `bigint unsigned` | NO | （なし） |  |
-| `stripe_payment_method_id` | `varchar(200)` | NO | （なし） |  |
+| `stripe_payment_method_id` | `varbinary(200)` | NO | （なし） |  |
 | `ownership` | `varchar(20)` | NO | （なし） |  |
 | `owner_id` | `bigint unsigned` | YES | NULL |  |
 | `state` | `varchar(20)` | NO | （なし） |  |
