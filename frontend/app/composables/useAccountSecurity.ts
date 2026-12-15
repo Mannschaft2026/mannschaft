@@ -1,7 +1,7 @@
 import type { components } from '~/types/generated'
 import type { AuthSessionResponse, WebAuthnCredentialResponse } from '~/types/auth'
 import type { LoginHistoryResponse } from '~/types/user-settings'
-import { useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
+import { PASSKEY_REGISTRATION_INTERRUPTED, useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
 import { parseApiError } from '~/utils/apiError'
 import { ERROR_REAUTH_REQUIRED, usePasskeyManageReauth } from '~/composables/usePasskeyManageReauth'
 import type { PasskeyManageOutcome } from '~/composables/usePasskeyManageReauth'
@@ -25,7 +25,14 @@ export function useAccountSecurity() {
   const renameDialog = ref(false)
   const renameTarget = ref<WebAuthnCredentialResponse | null>(null)
   const newDeviceName = ref('')
-  const { registerPasskey, isRegistering: isRegisteringPasskey, error: registerError, errorCode: registerErrorCode } = useWebAuthnRegister()
+  const {
+    prepareRegistration,
+    registerPasskey,
+    isRegistering: isRegisteringPasskey,
+    error: registerError,
+    errorCode: registerErrorCode,
+    createdOnDevice,
+  } = useWebAuthnRegister()
   // パスキー登録・削除の前の再認証（5分以内に実行。AUTH_087 なら再認証からやり直す）
   const passkeyReauth = usePasskeyManageReauth()
   const registerDialog = ref(false)
@@ -125,9 +132,19 @@ export function useAccountSecurity() {
    * 登録ボタン押下。本人確認（再認証）を先に済ませ、通ってからデバイス名ダイアログを開く。
    * 本人確認ダイアログとデバイス名ダイアログが同時に開く（モーダル on モーダル）ことはない。
    */
+  async function openPasskeyRegisterDialog() {
+    if (await prepareRegistration()) {
+      registerDialog.value = true
+    } else if (registerErrorCode.value === ERROR_REAUTH_REQUIRED) {
+      notification.warn(t('settings.security.webauthn.reauth.expired'))
+    } else if (registerError.value) {
+      notification.error(t(registerError.value))
+    }
+  }
+
   async function startPasskeyRegister() {
-    if (!(await passkeyReauth.ensureReauthenticated())) return
-    registerDialog.value = true
+    if (isRegisteringPasskey.value || !(await passkeyReauth.ensureReauthenticated())) return
+    await openPasskeyRegisterDialog()
   }
 
   async function handlePasskeyRegister() {
@@ -139,8 +156,11 @@ export function useAccountSecurity() {
     } else if (registerErrorCode.value === ERROR_REAUTH_REQUIRED) {
       // 再認証が期限切れ（5分）等。デバイス名ダイアログを閉じてから本人確認をやり直す（入力した名前は残す）
       registerDialog.value = false
-      if (await passkeyReauth.reauthenticateAfterExpiry(true)) registerDialog.value = true
+      if (await passkeyReauth.reauthenticateAfterExpiry(createdOnDevice.value)) await openPasskeyRegisterDialog()
+    } else if (registerError.value === PASSKEY_REGISTRATION_INTERRUPTED) {
+      notification.warn(t(registerError.value))
     } else if (registerError.value) {
+      registerDialog.value = false
       notification.error(t(registerError.value))
     }
   }

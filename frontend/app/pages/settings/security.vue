@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AuthSessionResponse, WebAuthnCredentialResponse } from '~/types/auth'
-import { useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
+import { PASSKEY_REGISTRATION_INTERRUPTED, useWebAuthnRegister } from '~/composables/useWebAuthnRegister'
 import { ERROR_REAUTH_REQUIRED, usePasskeyManageReauth } from '~/composables/usePasskeyManageReauth'
 import type { PasskeyManageOutcome } from '~/composables/usePasskeyManageReauth'
 import { parseApiError } from '~/utils/apiError'
@@ -34,7 +34,14 @@ const renameTarget = ref<WebAuthnCredentialResponse | null>(null)
 const newDeviceName = ref('')
 
 // WebAuthn register
-const { registerPasskey, isRegistering: isRegisteringPasskey, error: registerError, errorCode: registerErrorCode } = useWebAuthnRegister()
+const {
+  prepareRegistration,
+  registerPasskey,
+  isRegistering: isRegisteringPasskey,
+  error: registerError,
+  errorCode: registerErrorCode,
+  createdOnDevice,
+} = useWebAuthnRegister()
 // パスキー登録・削除の前の再認証（5分以内に実行。AUTH_087 なら再認証からやり直す）
 const passkeyReauth = usePasskeyManageReauth()
 const registerDialog = ref(false)
@@ -130,9 +137,19 @@ async function handleRenameCredential() {
 }
 
 // 登録ボタン押下: 本人確認を先に済ませてからデバイス名ダイアログを開く（モーダル on モーダルを避ける）
+async function openPasskeyRegisterDialog() {
+  if (await prepareRegistration()) {
+    registerDialog.value = true
+  } else if (registerErrorCode.value === ERROR_REAUTH_REQUIRED) {
+    notification.warn(t('settings.security.webauthn.reauth.expired'))
+  } else if (registerError.value) {
+    notification.error(t(registerError.value))
+  }
+}
+
 async function startPasskeyRegister() {
-  if (!(await passkeyReauth.ensureReauthenticated())) return
-  registerDialog.value = true
+  if (isRegisteringPasskey.value || !(await passkeyReauth.ensureReauthenticated())) return
+  await openPasskeyRegisterDialog()
 }
 
 async function handlePasskeyRegister() {
@@ -155,8 +172,11 @@ async function handlePasskeyRegister() {
     // 本人確認をやり直す（自動では認証ダイアログを出さない。入力した名前は残す）。
     // 認証器側だけに作られたパスキーが残りうるため、その案内も添える。
     registerDialog.value = false
-    if (await passkeyReauth.reauthenticateAfterExpiry(true)) registerDialog.value = true
+    if (await passkeyReauth.reauthenticateAfterExpiry(createdOnDevice.value)) await openPasskeyRegisterDialog()
+  } else if (registerError.value === PASSKEY_REGISTRATION_INTERRUPTED) {
+    notification.warn(t(registerError.value))
   } else if (registerError.value) {
+    registerDialog.value = false
     notification.error(t(registerError.value))
   }
 }

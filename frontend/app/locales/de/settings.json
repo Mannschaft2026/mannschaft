@@ -199,6 +199,7 @@
         "register_cancel": "Abbrechen",
         "register_success": "Passkey erfolgreich registriert",
         "register_error": "Passkey-Registrierung fehlgeschlagen",
+        "register_interrupted": "Die Passkey-Registrierung wurde unterbrochen. Wähle erneut „Registrieren“, um fortzufahren.",
         "reauth": {
           "title": "Identität bestätigen",
           "description": "Bevor ein Passkey registriert oder gelöscht wird, müssen wir Ihre Identität bestätigen.",

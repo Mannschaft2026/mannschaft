@@ -199,6 +199,7 @@
         "register_cancel": "取消",
         "register_success": "通行密钥注册成功",
         "register_error": "通行密钥注册失败",
+        "register_interrupted": "通行密钥注册已中断。请再次点击“注册”以继续。",
         "reauth": {
           "title": "身份验证",
           "description": "注册或删除通行密钥之前，需要先验证您的身份。",

@@ -3,6 +3,9 @@ import { useAuthApi } from './useAuthApi'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 import { parseApiError } from '~/utils/apiError'
 
+const REGISTRATION_CHALLENGE_TTL_MS = 5 * 60 * 1000
+export const PASSKEY_REGISTRATION_INTERRUPTED = 'settings.security.webauthn.register_interrupted'
+
 /**
  * パスキー（WebAuthn）登録フロー composable。
  *
@@ -21,25 +24,29 @@ export function useWebAuthnRegister() {
   /** 直近の失敗の BE エラーコード（AUTH_087=再認証が必要・期限切れ等）。呼び出し側が再認証へ誘導する。 */
   const errorCode = ref<string | null>(null)
 
-  /**
-   * パスキーを登録する。
-   * @returns 登録成功なら true、ユーザーキャンセルまたはエラーなら false
-   */
-  async function registerPasskey(deviceName?: string): Promise<boolean> {
+  const createdOnDevice = ref(false)
+  let prepared: { options: PublicKeyCredentialCreationOptions; expiresAt: number } | null = null
+
+  function setRegistrationError(e: unknown): void {
+    errorCode.value = parseApiError(e).code ?? null
+    error.value = 'settings.security.webauthn.register_error'
+  }
+
+  /** 本人確認後に先読みし、登録ボタンから認証器を同期的に呼べるようにする。 */
+  async function prepareRegistration(): Promise<boolean> {
+    if (isRegistering.value) return false
+    prepared = null
+    error.value = null
+    errorCode.value = null
+    createdOnDevice.value = false
     if (typeof window === 'undefined' || !window.PublicKeyCredential) {
       error.value = 'settings.security.webauthn.register_unsupported'
       return false
     }
     isRegistering.value = true
-    error.value = null
-    errorCode.value = null
+    const expiresAt = Date.now() + REGISTRATION_CHALLENGE_TTL_MS
     try {
-      // 1. begin → challenge 取得
-      const beginRes = await beginWebAuthnRegister()
-      // api<{ data: WebAuthnRegisterBeginResponse }> の戻り値は { data: ... } そのもの
-      const beginData = beginRes.data
-
-      // 2. PublicKeyCredentialCreationOptions を組み立て
+      const beginData = (await beginWebAuthnRegister()).data
       const challenge = b64urlToBuf(beginData.challenge)
       const publicKeyOptions: PublicKeyCredentialCreationOptions = {
         challenge,
@@ -63,12 +70,46 @@ export function useWebAuthnRegister() {
         attestation: 'none',
       }
 
-      // 3. 認証器に credential を作成させる
-      const credential = await navigator.credentials.create({ publicKey: publicKeyOptions })
+      prepared = { options: publicKeyOptions, expiresAt }
+      return true
+    } catch (e: unknown) {
+      setRegistrationError(e)
+      return false
+    } finally {
+      isRegistering.value = false
+    }
+  }
+
+  /** 登録ボタン押下から、通信を挟まず認証器を開く。 */
+  async function registerPasskey(deviceName?: string): Promise<boolean> {
+    if (isRegistering.value) return false
+    error.value = null
+    errorCode.value = null
+    createdOnDevice.value = false
+    if (!prepared || Date.now() >= prepared.expiresAt) {
+      prepared = null
+      errorCode.value = 'AUTH_087'
+      return false
+    }
+    isRegistering.value = true
+    try {
+      let credential: Credential | null
+      try {
+        credential = await navigator.credentials.create({ publicKey: prepared.options })
+      } catch (e: unknown) {
+        if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError')) {
+          // 完了APIを呼んでいないため、次の明示操作で同じチャレンジを使える。
+          error.value = PASSKEY_REGISTRATION_INTERRUPTED
+          return false
+        }
+        throw e
+      }
       if (!credential || !(credential instanceof PublicKeyCredential)) {
         throw new Error('Invalid authenticator response')
       }
 
+      createdOnDevice.value = true
+      prepared = null
       const response = credential.response as AuthenticatorAttestationResponse
 
       // 4. completeWebAuthnRegister
@@ -84,19 +125,15 @@ export function useWebAuthnRegister() {
 
       return true
     } catch (e: unknown) {
-      if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        // ユーザーがキャンセルした場合はエラートーストを出さない
-        return false
-      }
-      errorCode.value = parseApiError(e).code ?? null
-      error.value = 'settings.security.webauthn.register_error'
+      prepared = null
+      setRegistrationError(e)
       return false
     } finally {
       isRegistering.value = false
     }
   }
 
-  return { registerPasskey, isRegistering, error, errorCode }
+  return { prepareRegistration, registerPasskey, isRegistering, error, errorCode, createdOnDevice }
 }
 
 /**

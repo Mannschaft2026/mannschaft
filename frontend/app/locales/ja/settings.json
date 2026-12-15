@@ -199,6 +199,7 @@
         "register_cancel": "キャンセル",
         "register_success": "パスキーを登録しました",
         "register_error": "パスキーの登録に失敗しました",
+        "register_interrupted": "パスキーの登録が中断されました。続けるには「登録する」をもう一度押してください。",
         "reauth": {
           "title": "本人確認",
           "description": "パスキーの登録・削除の前に、本人確認を行います。",

@@ -199,6 +199,7 @@
         "register_cancel": "취소",
         "register_success": "패스키가 등록되었습니다",
         "register_error": "패스키 등록에 실패했습니다",
+        "register_interrupted": "패스키 등록이 중단되었습니다. 계속하려면 등록을 다시 누르세요.",
         "reauth": {
           "title": "본인 확인",
           "description": "패스키를 등록하거나 삭제하기 전에 본인 확인을 진행합니다.",

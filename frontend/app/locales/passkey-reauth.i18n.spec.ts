@@ -35,6 +35,7 @@ const KEYS: Array<{ ac: string, file: string, path: string }> = [
     ac: 'B9', file: 'settings.json', path: `settings.security.webauthn.reauth.${leaf}`,
   })),
   { ac: 'B8', file: 'settings.json', path: 'settings.security.webauthn.register_unsupported' },
+  { ac: 'B8', file: 'settings.json', path: 'settings.security.webauthn.register_interrupted' },
   { ac: 'B9', file: 'settings.json', path: 'settings.security.toast.delete_key_success' },
   { ac: 'B9', file: 'settings.json', path: 'settings.security.toast.delete_key_error' },
 ]

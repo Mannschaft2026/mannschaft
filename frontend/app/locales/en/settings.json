@@ -199,6 +199,7 @@
         "register_cancel": "Cancel",
         "register_success": "Passkey registered successfully",
         "register_error": "Failed to register passkey",
+        "register_interrupted": "Passkey registration was interrupted. Select Register again to continue.",
         "reauth": {
           "title": "Verify your identity",
           "description": "Before registering or deleting a passkey, we need to verify your identity.",
