@@ -150,7 +150,7 @@ public class NotificationCreditCheckoutService {
         // クレジット残高に加算
         creditService.addCredits(purchase.getId());
 
-        // 運営領収書の発行契機（F08.12 §5.2）。ID だけを載せてドメイン境界を越える。
+        // 運営領収書の発行契機（F08.12 §5.2）。ID と発生時刻を載せてドメイン境界を越える。
         // 配信記録も同時に確定し、領収書の発行失敗は決済完了を取り消さず再処理できる。
         eventPublisher.publishEvent(new NotificationCreditPurchasePaidEvent(
                 purchase.getId(), purchase.getOrganizationId(),

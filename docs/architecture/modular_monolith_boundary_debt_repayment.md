@@ -413,7 +413,7 @@ void on(JobContractConcludedEvent e) {
   - 対象の業務状態の取り消し（例: 契約キャンセル、応募の取り下げ、投稿の削除・非公開化）
   - 組織・チーム自体の削除・停止
 - これは `docs/security/README.md` の A01 アクセス制御の不備（:36。deny-by-default・テナント絞り込み）と A04 安全が考慮されない設計（:39。退会時匿名化・モジュラーモノリスのドメイン境界）に対応する。
-- **イベント型**: Registry に記録するイベントは `DomainEvent` と `ReliableEvent` を実装する **record** とし、`occurredAt` を record の項目として明示的に持つ。`BaseEvent` は抽象クラスなので record から継承できず、またコンストラクタで `occurredAt = now()` を入れるため、Registry から復元するとき発生時刻が復元時刻で上書きされる恐れがある。既存の `BaseEvent` 継承イベント（B で使うもの）はそのままでよい。
+- **イベント型**: Registry に記録するイベントは `DomainEvent` と `ReliableEvent` を実装する **record** とし、発生時刻を `Instant occurredAtInstant` として record に保持し、既存の `DomainEvent#occurredAt()` には明示的なゾーンで変換して返す。既存の `LocalDateTime occurredAt` 項目も受け付ける。`BaseEvent` は抽象クラスなので record から継承できず、またコンストラクタで `occurredAt = now()` を入れるため、Registry から復元するとき発生時刻が復元時刻で上書きされる恐れがある。既存の `BaseEvent` 継承イベント（B で使うもの）はそのままでよい。
 - **退会 purge との整合**: Registry の行（`serialized_event`）には ID だけが残る。退会 purge の後に再配信されたイベントは、購読側の再検証で「利用者が削除済み」と判定して作用しない。この IT を L1-M で置く。
 
 ---
