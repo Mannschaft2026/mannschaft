@@ -27,8 +27,12 @@ public class PersonReportTransaction {
         return new Created(report.getId().toString(), report.getStatus());
     }
 
+    /** 対応結果の表示に必要な値だけをトランザクション外へ渡す。 */
+    public record OutcomeResult(UUID id, String status, String reason, String description, Long targetUserId,
+                                LocalDateTime createdAt, LocalDateTime reviewedAt) { }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public PersonReportEntity outcome(Long actor, String type, Long scope, UUID id, String status) {
+    public OutcomeResult outcome(Long actor, String type, Long scope, UUID id, String status) {
         var report = reports.findVisibleForUpdate(id, type, scope, actor)
                 .orElseThrow(() -> new BusinessException(ModerationErrorCode.REPORT_NOT_FOUND));
         if (!report.getStatus().equals("OPEN") && !report.getStatus().equals(status))
@@ -38,6 +42,7 @@ public class PersonReportTransaction {
             var action = new PersonReportHistoryEntity(); action.setReportId(id); action.setActorUserId(actor);
             action.setAction(status); action.setCreatedAt(now); action.setUpdatedAt(now); history.save(action);
         }
-        return report;
+        return new OutcomeResult(report.getId(), report.getStatus(), report.getReason(), report.getDescription(),
+                report.getTargetUserId(), report.getCreatedAt(), report.getReviewedAt());
     }
 }

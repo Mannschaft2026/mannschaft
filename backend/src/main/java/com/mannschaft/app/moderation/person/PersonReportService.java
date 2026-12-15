@@ -141,8 +141,10 @@ public class PersonReportService {
             if (!scope.equals(verifiedScope)) throw missingReport();
             return transaction.outcome(actor, type, scope, id, request.status());
         });
-        Long target = report.getTargetUserId();
-        return item(report, target == null ? null : names.resolveUserDisplayName(target), null);
+        Long target = report.targetUserId();
+        return new Item(report.id().toString(), report.status(), report.reason(), report.description(),
+                target == null ? null : target.toString(), target == null ? null : names.resolveUserDisplayName(target),
+                target == null ? null : report.createdAt(), report.reviewedAt(), null, null);
     }
     private static Item item(PersonReportEntity r, String name, Boolean blocked) {
         return item(r, name, blocked, null);
