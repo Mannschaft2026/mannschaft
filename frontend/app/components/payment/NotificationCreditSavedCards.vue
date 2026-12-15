@@ -3,7 +3,12 @@ import type {
   NotificationCreditCardAttestation, NotificationCreditCardOwnership, NotificationCreditSavedCard,
 } from '~/types/notification-credit'
 
-const props = defineProps<{ orgId: string; cards: NotificationCreditSavedCard[]; returningSetupId: string | null }>()
+const props = defineProps<{
+  orgId: string
+  cards: NotificationCreditSavedCard[]
+  returningSetupId: string | null
+  registrationEnabled: boolean
+}>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const route = useRoute()
@@ -53,7 +58,7 @@ function resetFeedback() {
 }
 
 async function prepareRegistration() {
-  if (!consent.value || busy.value) return
+  if (!props.registrationEnabled || !consent.value || busy.value) return
   busy.value = true
   resetFeedback()
   try {
@@ -83,7 +88,7 @@ async function completeRegistration(id: string) {
 
 async function saveRegistration() {
   const id = setupId.value
-  if (busy.value || !id) return
+  if (!props.registrationEnabled || busy.value || !id) return
   busy.value = true
   resetFeedback()
   try {
@@ -109,7 +114,7 @@ async function saveRegistration() {
 
 onMounted(async () => {
   const id = props.returningSetupId
-  if (!id) return
+  if (!id || !props.registrationEnabled) return
   adding.value = true
   setupId.value = id
   setupAccepted.value = true
@@ -180,10 +185,11 @@ async function removeCard(cardId: string) {
     <ul v-if="cards.length" class="space-y-3">
       <li v-for="card in cards" :key="card.id" class="space-y-3 border-b pb-3">
         <div class="flex flex-wrap items-center gap-3">
-          <span>{{ t('notificationCredit.maskedCard', { brand: card.brand, last4: card.last4 }) }}</span>
+          <span v-if="card.available">{{ t('notificationCredit.maskedCard', { brand: card.brand ?? '', last4: card.last4 ?? '' }) }}</span>
+          <span v-else>{{ t('notificationCredit.cardUnavailable') }}</span>
           <span>{{ t(card.ownership === 'ORGANIZATION' ? 'notificationCredit.organizationCard' : 'notificationCredit.managerCard') }}</span>
           <span v-if="card.state === 'PENDING'">{{ t('notificationCredit.cardPending') }}</span>
-          <UButton v-if="card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" data-testid="credit-verify-organization-card" variant="outline" :disabled="busy" @click="requestConfirm(card.id)">
+          <UButton v-if="card.available && card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" data-testid="credit-verify-organization-card" variant="outline" :disabled="busy" @click="requestConfirm(card.id)">
             {{ t('notificationCredit.verifyOrganizationCard') }}
           </UButton>
           <UButton v-if="removing !== card.id" type="button" variant="outline" :disabled="busy" @click="removeCard(card.id)">
@@ -213,8 +219,8 @@ async function removeCard(cardId: string) {
         </div>
       </li>
     </ul>
-    <UButton v-if="!adding" type="button" @click="resetFeedback(); adding = true">{{ t('notificationCredit.registerCard') }}</UButton>
-    <form v-else class="space-y-3" @submit.prevent="setupId ? saveRegistration() : prepareRegistration()">
+    <UButton v-if="registrationEnabled && !adding" type="button" data-testid="credit-register-card" @click="resetFeedback(); adding = true">{{ t('notificationCredit.registerCard') }}</UButton>
+    <form v-if="registrationEnabled && adding" class="space-y-3" @submit.prevent="setupId ? saveRegistration() : prepareRegistration()">
       <fieldset v-if="!setupId" class="space-y-2" :disabled="busy">
         <legend class="font-medium">{{ t('notificationCredit.registerCard') }}</legend>
         <label class="flex items-center gap-2">
@@ -231,7 +237,7 @@ async function removeCard(cardId: string) {
         </label>
       </fieldset>
       <div v-if="setupId && !setupAccepted" :id="elementHost" />
-      <UButton type="submit" :loading="busy" :disabled="!consent && !setupId">
+      <UButton type="submit" data-testid="credit-register-submit" :loading="busy" :disabled="!consent && !setupId">
         {{ t(setupId ? 'notificationCredit.saveCard' : 'notificationCredit.enterCardDetails') }}
       </UButton>
       <UButton type="button" variant="ghost" :disabled="busy" @click="clearRegistration">{{ t('notificationCredit.closeCardForm') }}</UButton>

@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'

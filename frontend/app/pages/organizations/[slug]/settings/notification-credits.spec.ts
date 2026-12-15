@@ -26,6 +26,10 @@ const mocks = vi.hoisted(() => ({
   validateCard: vi.fn(),
   createPaymentMethod: vi.fn(),
   confirmOrganizationCard: vi.fn(),
+  setupSavedCard: vi.fn(),
+  completeSavedCard: vi.fn(),
+  mountPaymentElement: vi.fn(),
+  confirmSetup: vi.fn(),
   prepare: vi.fn(),
   emailSend: vi.fn(), emailVerify: vi.fn(), passkeyBegin: vi.fn(), passkeyComplete: vi.fn(),
   ensureLoaded: vi.fn(),
@@ -44,9 +48,15 @@ mockNuxtImport('useNotificationCreditApi', () => () => ({
   createPaymentIntent: mocks.createPaymentIntent,
   confirmPaymentIntent: mocks.confirmPaymentIntent,
   confirmOrganizationCard: mocks.confirmOrganizationCard,
+  setupSavedCard: mocks.setupSavedCard,
+  completeSavedCard: mocks.completeSavedCard,
   prepare: mocks.prepare, emailSend: mocks.emailSend, emailVerify: mocks.emailVerify, passkeyBegin: mocks.passkeyBegin, passkeyComplete: mocks.passkeyComplete,
 }))
-mockNuxtImport('useStripeSetup', () => () => ({ confirmPaymentAction: mocks.confirmPaymentAction }))
+mockNuxtImport('useStripeSetup', () => () => ({
+  confirmPaymentAction: mocks.confirmPaymentAction,
+  mountPaymentElement: mocks.mountPaymentElement,
+  confirmSetup: mocks.confirmSetup,
+}))
 mockNuxtImport('useExtendedScope', () => () => ({
   ensureLoaded: mocks.ensureLoaded,
   isOpen: ref(mocks.open.value),
@@ -91,6 +101,10 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     mocks.validateCard.mockResolvedValue(true)
     mocks.createPaymentMethod.mockResolvedValue('pm_new')
     mocks.confirmOrganizationCard.mockResolvedValue({ data: {} })
+    mocks.setupSavedCard.mockResolvedValue({ data: { setupId: 'setup_1', clientSecret: 'fake_setup_secret' } })
+    mocks.completeSavedCard.mockResolvedValue({ data: {} })
+    mocks.mountPaymentElement.mockResolvedValue({ unmount: vi.fn() })
+    mocks.confirmSetup.mockResolvedValue({ status: 'succeeded', paymentMethodId: 'pm_test' })
     mocks.prepare.mockResolvedValue({ data: { transactionId: 'tx-1', organizationId: 42, packageId: 1, amount: 500, currency: 'JPY', credits: 1000, stripePriceId: null } })
     mocks.emailSend.mockResolvedValue({ data: {} })
     mocks.emailVerify.mockResolvedValue({ data: {} })
@@ -164,8 +178,9 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     mocks.open.value = true
     mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true } })
     mocks.listSavedCards.mockResolvedValue({ data: [
-      { id: 'card-approved', ownership: 'ORGANIZATION', state: 'CONFIRMED', brand: 'Visa', last4: '4242' },
-      { id: 'card-pending', ownership: 'ORGANIZATION', state: 'PENDING', brand: 'Visa', last4: '9000' },
+      { id: 'card-approved', ownership: 'ORGANIZATION', state: 'CONFIRMED', available: true, brand: 'Visa', last4: '4242' },
+      { id: 'card-pending', ownership: 'ORGANIZATION', state: 'PENDING', available: true, brand: 'Visa', last4: '9000' },
+      { id: 'card-unavailable', ownership: 'MANAGER', state: 'CONFIRMED', available: false, brand: null, last4: null },
     ] })
     mocks.createPaymentIntent.mockResolvedValue({ data: { purchaseId: 17, status: 'requires_action', clientSecret: 'fake_secret' } })
     mocks.confirmPaymentAction.mockResolvedValue({ status: 'succeeded', paymentIntentStatus: 'requires_confirmation' })
@@ -174,6 +189,7 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     const wrapper = await mountPage()
     await wrapper.get('[data-testid="credit-purchase-button"]').trigger('click')
     expect(wrapper.find('[data-testid="credit-saved-card-card-pending"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="credit-saved-card-card-unavailable"]').exists()).toBe(false)
     await wrapper.get('[data-testid="credit-saved-card-card-approved"]').setValue(true)
     expect(mocks.prepare).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="credit-verify-purchase"]').trigger('click')
@@ -224,10 +240,11 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     mocks.open.value = true
     mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true } })
     mocks.listSavedCards.mockResolvedValue({ data: [
-      { id: 'pending', ownership: 'ORGANIZATION', state: 'PENDING', brand: 'Visa', last4: '4242' },
+      { id: 'pending', ownership: 'ORGANIZATION', state: 'PENDING', available: true, brand: 'Visa', last4: '4242' },
     ] })
     const wrapper = await mountPage()
     const panel = wrapper.getComponent({ name: 'NotificationCreditSavedCards' })
+    expect(panel.find('[data-testid="credit-register-card"]').exists()).toBe(false)
     await panel.get('[data-testid="credit-verify-organization-card"]').trigger('click')
 
     const form = panel.get('form')
@@ -264,6 +281,29 @@ describe('organizations/[slug]/settings/notification-credits', () => {
       ['42', 1, 'tx-1'],
       ['42', 1, 'tx-1'],
     ])
+  })
+
+  it('カード登録を有効にした配備で、同意後にStripeを通して法人カードを登録する', async () => {
+    mocks.open.value = true
+    mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true, savedCardRegistrationEnabled: true } })
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="credit-register-card"]').trigger('click')
+    const panel = wrapper.getComponent({ name: 'NotificationCreditSavedCards' })
+    const form = panel.get('form')
+    await form.trigger('submit')
+    expect(mocks.setupSavedCard).not.toHaveBeenCalled()
+    await form.get('input[type="radio"][value="ORGANIZATION"]').setValue(true)
+    await form.get('input[type="checkbox"]').setValue(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.setupSavedCard).toHaveBeenCalledWith('42', 'ORGANIZATION')
+    expect(mocks.mountPaymentElement).toHaveBeenCalledWith('fake_setup_secret', 'notification-credit-setup-element')
+    expect(mocks.completeSavedCard).not.toHaveBeenCalled()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.confirmSetup).toHaveBeenCalledOnce()
+    expect(mocks.completeSavedCard).toHaveBeenCalledWith('42', 'setup_1')
   })
 
 })

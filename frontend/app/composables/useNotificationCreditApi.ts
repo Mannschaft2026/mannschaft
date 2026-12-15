@@ -81,7 +81,7 @@ export function useNotificationCreditApi() {
   }
 
   function paymentConfiguration(orgId: string) {
-    return api<{ data: { enabled: boolean } }>(creditPath(orgId, 'payment-intents/configuration'))
+    return api<{ data: { enabled: boolean; savedCardRegistrationEnabled: boolean } }>(creditPath(orgId, 'payment-intents/configuration'))
   }
 
   function createPaymentIntent(orgId: string, request: Transaction & { paymentMethodId?: string }) {

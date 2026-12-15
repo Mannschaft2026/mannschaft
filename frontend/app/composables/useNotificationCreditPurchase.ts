@@ -31,12 +31,12 @@ export function useNotificationCreditPurchase(options: {
   const finishingPayment = ref(false)
   const paymentNeedsRetry = ref(false)
   let retryPaymentRequest: (NotificationCreditApprovalTransaction & { paymentMethodId?: string }) | null = null
-  const confirmedCards = computed(() => savedCards.value.filter(card => card.state === 'CONFIRMED'))
+  const confirmedCards = computed(() => savedCards.value.filter(card => card.state === 'CONFIRMED' && card.available))
   const payingPackage = computed(() => packages.value.find(pkg => pkg.id === purchasingId.value))
   const selectedPaymentMethod = computed(() => {
     if (paymentMode.value !== 'embedded') return undefined
     const card = confirmedCards.value.find(card => card.id === selectedCardId.value)
-    return card ? t('notificationCredit.maskedCard', { brand: card.brand, last4: card.last4 }) : t('notificationCredit.oneTimeCard')
+    return card ? t('notificationCredit.maskedCard', { brand: card.brand ?? '', last4: card.last4 ?? '' }) : t('notificationCredit.oneTimeCard')
   })
   watch(selectedCardId, () => { cardReady.value = false }, { flush: 'sync' })
   let generation = 0

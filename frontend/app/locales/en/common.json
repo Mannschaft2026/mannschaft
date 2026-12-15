@@ -2316,6 +2316,7 @@
     }
   },
   "notificationCredit": {
+    "cardUnavailable": "Card details from Stripe are unavailable.",
     "retrySamePurchase": "Retry the same purchase",
     "verifiedEmailRequired": "Email verification requires a verified account address. Verify your identity with a passkey.",
     "verifiedEmailOrPasskeyRequired": "Verify your account email address in settings, or use a passkey to verify your identity.",

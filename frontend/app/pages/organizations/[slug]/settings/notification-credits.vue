@@ -37,6 +37,7 @@ const purchases = ref<NotificationCreditPurchase[]>([])
 const loading = ref(false)
 const paymentMode = ref<'hosted' | 'embedded' | 'unavailable'>('unavailable')
 const savedCards = ref<NotificationCreditSavedCard[]>([])
+const savedCardRegistrationEnabled = ref(false)
 const returningSetupId = ref<string | null>(null)
 const paymentHeading = ref<HTMLElement | null>(null)
 let loadGeneration = 0
@@ -47,9 +48,11 @@ async function loadPaymentMode(id: string) {
     const { data } = await creditApi.paymentConfiguration(id)
     if (id !== orgId.value) return
     paymentMode.value = data.enabled ? 'embedded' : 'hosted'
+    savedCardRegistrationEnabled.value = data.savedCardRegistrationEnabled === true
   } catch (error) {
     if (id !== orgId.value) return
     paymentMode.value = parseApiError(error).status === 404 ? 'hosted' : 'unavailable'
+    savedCardRegistrationEnabled.value = false
   }
   if (paymentMode.value === 'embedded') await reloadSavedCards(id)
 }
@@ -182,6 +185,7 @@ watch(() => route.params.slug, () => {
   orgId.value = ''
   orgName.value = ''
   paymentMode.value = 'unavailable'
+  savedCardRegistrationEnabled.value = false
   savedCards.value = []
   balance.value = null
   purchases.value = []
@@ -334,7 +338,7 @@ function formatNumber(n: number): string {
                 v-model="selectedCardId" type="radio" name="notification-credit-payment-method" :value="card.id"
                 :data-testid="`credit-saved-card-${card.id}`"
               >
-              {{ t('notificationCredit.maskedCard', { brand: card.brand, last4: card.last4 }) }}
+              {{ t('notificationCredit.maskedCard', { brand: card.brand ?? '', last4: card.last4 ?? '' }) }}
             </label>
           </fieldset>
         </template>
@@ -363,8 +367,9 @@ function formatNumber(n: number): string {
       </section>
 
       <NotificationCreditSavedCards
-        v-if="paymentMode === 'embedded' && purchasingId === null && !paymentNeedsRetry"
+        v-if="paymentMode === 'embedded' && purchasingId === null && !paymentNeedsRetry && (savedCardRegistrationEnabled || savedCards.length)"
         :key="orgId" :org-id="orgId" :cards="savedCards" :returning-setup-id="returningSetupId"
+        :registration-enabled="savedCardRegistrationEnabled"
         @changed="returningSetupId = null; reloadSavedCards()"
       />
 

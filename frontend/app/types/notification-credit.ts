@@ -52,8 +52,9 @@ export interface NotificationCreditSavedCard {
   id: string
   ownership: NotificationCreditCardOwnership
   state: 'PENDING' | 'CONFIRMED'
-  brand: string
-  last4: string
+  available: boolean
+  brand: string | null
+  last4: string | null
 }
 
 export interface NotificationCreditCardAttestation {
