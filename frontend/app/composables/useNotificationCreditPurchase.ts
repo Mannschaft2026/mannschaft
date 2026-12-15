@@ -240,8 +240,9 @@ export function useNotificationCreditPurchase(options: {
       if (res) await showPaymentResult(res.data, id, current)
     } catch (error) {
       if (current !== generation || id !== orgId.value) return
-      // 応答が途切れた場合は、同じ取引を再送する。
-      if (needsPaymentRetry(error)) paymentNeedsRetry.value = true
+      // 応答が途切れた場合や確認が一時閉鎖中の場合は、同じ取引を再送する。
+      const temporarilyClosed = purchaseId !== null && parseApiError(error).code === 'FEATURE_GATE_001'
+      if (needsPaymentRetry(error) || temporarilyClosed) paymentNeedsRetry.value = true
       else invalidatePurchase()
       toast.add({ severity: 'error', summary: purchaseErrorMessage(error), life: 3000 })
     } finally {
@@ -255,6 +256,10 @@ export function useNotificationCreditPurchase(options: {
 
   function resumePurchase(id: number) {
     checkingPurchaseId.value = id
+    if (!orgId.value) {
+      paymentNeedsRetry.value = true
+      return
+    }
     return retryConfirmation()
   }
 

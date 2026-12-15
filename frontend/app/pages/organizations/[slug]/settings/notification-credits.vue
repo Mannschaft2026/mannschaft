@@ -39,6 +39,7 @@ const paymentMode = ref<'hosted' | 'embedded' | 'unavailable'>('unavailable')
 const savedCards = ref<NotificationCreditSavedCard[]>([])
 const savedCardRegistrationEnabled = ref(false)
 const returningSetupId = ref<string | null>(null)
+const returningPurchaseId = ref<number | null>(null)
 const paymentHeading = ref<HTMLElement | null>(null)
 let loadGeneration = 0
 let savedCardsGeneration = 0
@@ -109,20 +110,24 @@ async function fetchAll() {
 
 onMounted(async () => {
   const { payment, purchaseId, savedCardSetup } = route.query
+  if (payment === 'verify' && typeof purchaseId === 'string' && /^\d+$/.test(purchaseId)) {
+    const id = Number(purchaseId)
+    if (Number.isSafeInteger(id) && id > 0) returningPurchaseId.value = id
+  }
   if (typeof savedCardSetup === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(savedCardSetup)) {
     returningSetupId.value = savedCardSetup
   }
   if (payment === 'verify' || savedCardSetup !== undefined) {
-    await navigateTo({ path: route.path, query: {} }, { replace: true })
+    const id = returningPurchaseId.value
+    // Stripe の値を除去し、アプリの購入IDを結果確認まで残す。
+    await navigateTo({
+      path: route.path,
+      query: id === null ? {} : { payment: 'verify', purchaseId: String(id) },
+    }, { replace: true })
   }
   await fetchAll()
   if (payment === 'verify') {
-    if (paymentMode.value === 'embedded' && typeof purchaseId === 'string' && /^\d+$/.test(purchaseId)) {
-      const numericPurchaseId = Number(purchaseId)
-      if (Number.isSafeInteger(numericPurchaseId) && numericPurchaseId > 0) {
-        await resumePurchase(numericPurchaseId)
-      }
-    }
+    if (returningPurchaseId.value !== null) await resumeReturnedPurchase()
     return
   }
 
@@ -180,6 +185,22 @@ async function openPurchase(packageId: number) {
     paymentHeading.value?.focus()
   }
 }
+async function resumeReturnedPurchase() {
+  const id = returningPurchaseId.value
+  if (id === null) return
+  await resumePurchase(id)
+  if (returningPurchaseId.value === id && checkingPurchaseId.value === null) {
+    returningPurchaseId.value = null
+    await navigateTo({ path: route.path, query: {} }, { replace: true })
+  }
+}
+
+async function retryPendingPayment() {
+  if (returningPurchaseId.value === null) return retryPayment()
+  if (!orgId.value) await fetchAll()
+  await resumeReturnedPurchase()
+}
+
 watch(() => route.params.slug, () => {
   invalidatePurchase()
   orgId.value = ''
@@ -191,6 +212,7 @@ watch(() => route.params.slug, () => {
   purchases.value = []
   packages.value = []
   returningSetupId.value = null
+  returningPurchaseId.value = null
   void fetchAll()
 }, { flush: 'sync' })
 
@@ -360,8 +382,8 @@ function formatNumber(n: number): string {
         </div>
         <div v-if="paymentNeedsRetry" class="space-y-2">
           <p role="status">{{ t('notificationCredit.paymentCheckNeeded') }}</p>
-          <UButton type="button" data-testid="credit-retry-payment" :loading="finishingPayment" @click="retryPayment">
-            {{ t(paymentMode === 'hosted' || checkingPurchaseId === null ? 'notificationCredit.retrySamePurchase' : 'notificationCredit.checkPayment') }}
+          <UButton type="button" data-testid="credit-retry-payment" :loading="finishingPayment" @click="retryPendingPayment">
+            {{ t(checkingPurchaseId === null ? 'notificationCredit.retrySamePurchase' : 'notificationCredit.checkPayment') }}
           </UButton>
         </div>
       </section>

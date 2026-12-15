@@ -33,10 +33,13 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   emailSend: vi.fn(), emailVerify: vi.fn(), passkeyBegin: vi.fn(), passkeyComplete: vi.fn(),
   ensureLoaded: vi.fn(),
+  navigateTo: vi.fn(),
+  routeQuery: {} as Record<string, string>,
   open: { value: false },
 }))
 
-mockNuxtImport('useRoute', () => () => ({ params: { slug: 'acme' }, query: {}, path: '/organizations/acme/settings/notification-credits' }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'acme' }, query: mocks.routeQuery, path: '/organizations/acme/settings/notification-credits' }))
+mockNuxtImport('navigateTo', () => mocks.navigateTo)
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization: mocks.getOrganization }))
 mockNuxtImport('useNotificationCreditApi', () => () => ({
   getBalance: mocks.getBalance,
@@ -91,6 +94,7 @@ async function mountPage() {
 describe('organizations/[slug]/settings/notification-credits', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.routeQuery = {}
     mocks.getOrganization.mockResolvedValue({ data: { numericId: 42 } })
     mocks.getBalance.mockResolvedValue({ data: BALANCE })
     mocks.listPurchases.mockResolvedValue({ data: [] })
@@ -281,6 +285,35 @@ describe('organizations/[slug]/settings/notification-credits', () => {
       ['42', 1, 'tx-1'],
       ['42', 1, 'tx-1'],
     ])
+  })
+
+  it('3DSの復帰時にStripeの値だけを除き、初期ロード失敗後も同じ購入を確認する', async () => {
+    mocks.open.value = true
+    mocks.routeQuery = {
+      payment: 'verify',
+      purchaseId: '17',
+      payment_intent: 'pi_test',
+      payment_intent_client_secret: 'fake_secret',
+      redirect_status: 'succeeded',
+    }
+    mocks.getOrganization.mockRejectedValueOnce(new Error('temporary failure'))
+    mocks.confirmPaymentIntent.mockResolvedValue({ data: { purchaseId: 17, status: 'succeeded' } })
+
+    const wrapper = await mountPage()
+    expect(mocks.navigateTo).toHaveBeenCalledExactlyOnceWith({
+      path: '/organizations/acme/settings/notification-credits',
+      query: { payment: 'verify', purchaseId: '17' },
+    }, { replace: true })
+    expect(mocks.confirmPaymentIntent).not.toHaveBeenCalled()
+
+    // 配備の設定は旧Hostedでも、すでに開始した PaymentIntent の確認を続行する。
+    await wrapper.get('[data-testid="credit-retry-payment"]').trigger('click')
+    await flushPromises()
+    expect(mocks.confirmPaymentIntent).toHaveBeenCalledExactlyOnceWith('42', 17)
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+    expect(mocks.navigateTo).toHaveBeenLastCalledWith({
+      path: '/organizations/acme/settings/notification-credits', query: {},
+    }, { replace: true })
   })
 
   it('カード登録を有効にした配備で、同意後にStripeを通して法人カードを登録する', async () => {
