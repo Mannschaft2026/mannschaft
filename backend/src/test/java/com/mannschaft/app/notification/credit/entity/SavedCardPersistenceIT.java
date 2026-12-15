@@ -19,7 +19,7 @@ class SavedCardPersistenceIT extends AbstractMySqlIntegrationTest {
     @Transactional
     void 確認と停止を再取得し別組織からは取得できない() {
         var card = cards.saveAndFlush(SavedCardEntity.organization(101L, 102L, "pm_persistence_test"));
-        Long id = card.getId();
+        var id = card.getId();
         em.clear();
         card = cards.findByIdAndOrganizationId(id, 101L).orElseThrow();
         assertThat(card.isUsable()).isFalse();

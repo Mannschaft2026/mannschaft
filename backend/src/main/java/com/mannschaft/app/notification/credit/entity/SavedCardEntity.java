@@ -1,6 +1,8 @@
 package com.mannschaft.app.notification.credit.entity;
 
-import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.common.entity.UuidV7Entity;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -12,7 +14,7 @@ import java.time.LocalDateTime;
 @Table(name = "notification_credit_saved_cards")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class SavedCardEntity extends BaseEntity {
+public class SavedCardEntity extends UuidV7Entity {
     @Column(nullable = false) private Long organizationId;
     @Column(nullable = false) private Long registeredByUserId;
     @Column(nullable = false, length = 200, unique = true) private String stripePaymentMethodId;
@@ -25,6 +27,8 @@ public class SavedCardEntity extends BaseEntity {
     private LocalDateTime confirmedAt;
     @Column(length = 100) private String consentVersion;
     @Version private long version;
+    @CreationTimestamp @Column(nullable = false, updatable = false) private LocalDateTime createdAt;
+    @UpdateTimestamp @Column(nullable = false) private LocalDateTime updatedAt;
 
     public static SavedCardEntity organization(Long organizationId, Long registeredByUserId, String paymentMethodId) {
         return create(organizationId, registeredByUserId, paymentMethodId, SavedCardLifecycle.organization());

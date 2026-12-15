@@ -1,5 +1,5 @@
 CREATE TABLE notification_credit_saved_cards (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    id BINARY(16) NOT NULL PRIMARY KEY,
     organization_id BIGINT UNSIGNED NOT NULL,
     registered_by_user_id BIGINT UNSIGNED NOT NULL,
     stripe_payment_method_id VARCHAR(200) NOT NULL,
