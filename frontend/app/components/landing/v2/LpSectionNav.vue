@@ -4,7 +4,7 @@
  *
  * セクションごとの点と、スクロール量に比例して伸びる線で現在地を示す。点を押すとそのセクションへ移動する。
  * 現在地はセクションの実際の位置から計算する（画面中央での交差判定だと短いセクションを取りこぼすため）。
- * md 以上は現在地のラベルを常に出し（他はホバーで表示）、スマホは点だけの細いレールにする。
+ * 画面の左端に置く。lg 以上は現在地のラベルを常に出し（他はホバーで表示）、それより狭い幅は点だけの細いレールにする。
  */
 const { t } = useI18n()
 
@@ -108,35 +108,27 @@ function jump(idx: number) {
 <template>
   <nav
     :aria-label="t('landing.v2.sections.nav_label')"
-    class="fixed right-0.5 top-1/2 z-40 -translate-y-1/2 md:right-6"
+    class="fixed left-0.5 top-1/2 z-40 -translate-y-1/2 md:left-6"
   >
     <ol class="relative flex flex-col gap-4 md:gap-5">
       <!-- レール（背景）と進んだ分の線 -->
       <span
         aria-hidden="true"
-        class="absolute bottom-1 right-[3px] top-1 w-0.5 rounded-full bg-surface-300/70 md:right-[5px] dark:bg-surface-600"
+        class="absolute bottom-1 left-[3px] top-1 w-0.5 rounded-full bg-surface-300/70 md:left-[5px] dark:bg-surface-600"
       />
       <span
         aria-hidden="true"
-        class="absolute right-[3px] top-1 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-150 ease-out md:right-[5px] motion-reduce:transition-none"
+        class="absolute left-[3px] top-1 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-150 ease-out md:left-[5px] motion-reduce:transition-none"
         :style="{ height: `calc((100% - 0.5rem) * ${progress})` }"
       />
-      <li v-for="(item, idx) in items" :key="item.id" class="group relative flex items-center justify-end">
+      <li v-for="(item, idx) in items" :key="item.id" class="group relative flex items-center justify-start">
         <a
           :href="`#${item.id}`"
           :aria-current="idx === activeIndex ? 'location' : undefined"
           class="flex items-center gap-3 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
           @click.prevent="jump(idx)"
         >
-          <span
-            class="hidden whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition-all duration-200 md:inline-block"
-            :class="idx === activeIndex
-              ? 'bg-primary text-white shadow-sm'
-              : 'pointer-events-none translate-x-1 bg-white/90 text-surface-600 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 dark:bg-surface-800 dark:text-surface-300'"
-          >
-            {{ item.label }}
-          </span>
-          <span class="sr-only md:hidden">{{ item.label }}</span>
+          <span class="sr-only lg:hidden">{{ item.label }}</span>
           <span
             class="relative block rounded-full border-2 transition-all duration-300"
             :class="idx <= activeIndex
@@ -144,6 +136,14 @@ function jump(idx: number) {
               : 'h-2 w-2 border-surface-300 bg-[var(--bg-color,#f3efe0)] md:h-3 md:w-3 dark:border-surface-600 dark:bg-surface-900'"
             :style="idx === activeIndex ? { boxShadow: '0 0 0 4px rgb(16 185 129 / 0.2)' } : undefined"
           />
+          <span
+            class="hidden whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition-all duration-200 lg:inline-block"
+            :class="idx === activeIndex
+              ? 'bg-primary text-white shadow-sm'
+              : 'pointer-events-none -translate-x-1 bg-white/90 text-surface-600 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 dark:bg-surface-800 dark:text-surface-300'"
+          >
+            {{ item.label }}
+          </span>
         </a>
       </li>
     </ol>
