@@ -392,6 +392,30 @@ regexes = [
   '''^fc49ebf119fccc2ab1172370ab37e74e9090c63982182ed2c2359f9096de9677$''',
 ]
 
+[[rules.allowlists]]
+description = "CMP-261212-1303: CSP違反レポートのマスクを試す合成capabilityトークン。#5721から取り込んだ履歴も含め、対象テストpathと合成値の完全一致だけを除外する"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest\.java$''',
+]
+regexes = [
+  '''^nCD_cO9V0KmZ5MrMOBkwrpOHSR2BuVfEPmbOnWlDNnU$''',
+]
+
+[[rules.allowlists]]
+description = "CMP-261212-1303: CSP違反レポートのマスクを試す合成capabilityトークン。#5721から取り込んだ履歴も含め、対象テストpathと合成値の完全一致だけを除外する"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT\.java$''',
+  '''^backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest\.java$''',
+]
+regexes = [
+  '''^BKGYkrtdmfmO6QSbTG0JG6llhjoTMQwikXafvMrRhO4$''',
+  '''^nCD_cO9V0KmZ5MrMOBkwrpOHSR2BuVfEPmbOnWlDNnU$''',
+]
+
 [[allowlists]]
 description = "CMP0647の検証説明に記載したAPIヘルパー識別子（秘密値ではない）。対象証拠pathと抽出値の完全一致だけを許可"
 condition = "AND"
