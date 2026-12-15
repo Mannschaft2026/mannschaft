@@ -166,6 +166,10 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         assertThat(row.get("reason")).isNull();
         assertThat(row.get("description")).isNull();
         assertThat(row.get("status")).isEqualTo("WITHDRAWN");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM person_report_history h JOIN person_reports r ON r.id = h.report_id
+                WHERE r.scope_type = 'TEAM' AND r.scope_id = ? AND h.action = 'WITHDRAWN' AND h.actor_user_id IS NULL
+                """, Integer.class, teamId)).isEqualTo(1);
     }
 
     @Test @DisplayName("退会先行は通報HTTPがロックを待ち個人情報を残さない")
