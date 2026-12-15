@@ -46,9 +46,9 @@ function setClosure(state: ClosureState) {
   store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
 }
 
-async function mountDashboard() {
+async function mountDashboard(props: Partial<InstanceType<typeof ScopeDashboard>['$props']> = {}) {
   const wrapper = await mountSuspended(ScopeDashboard, {
-    props: { scopeType: 'team', scopeId: 'fc' },
+    props: { scopeType: 'team', scopeId: 'fc', ...props },
     global: { stubs },
   })
   await flushPromises()
@@ -77,5 +77,24 @@ describe('ScopeDashboard（閉鎖先へ向くナビ型ウィジェット）', ()
     expect(hrefs).toContain('/teams/fc/match-analytics')
     expect(hrefs).toContain('/teams/fc/tournaments')
     expect(wrapper.text()).toContain('label.team-match-summary')
+  })
+})
+
+
+describe('公開スコープの活動記録の閲覧案内', () => {
+  it.each([
+    ['team', '/teams/fc/activities'],
+    ['organization', '/organizations/fc/activities'],
+  ] as const)('公開 %s の非所属者は画面から閲覧案内を開ける', async (scopeType, href) => {
+    setClosure('closed')
+    const wrapper = await mountDashboard({ scopeType, viewerRole: 'PUBLIC', publicScope: true })
+    expect(wrapper.get('[data-testid="public-activity-access-guide"]').attributes('href')).toBe(href)
+  })
+
+  it('非公開スコープと所属者には非所属者向け導線を出さない', async () => {
+    const privateScope = await mountDashboard({ viewerRole: 'PUBLIC', publicScope: false })
+    const member = await mountDashboard({ viewerRole: 'MEMBER', publicScope: true })
+    expect(privateScope.find('[data-testid="public-activity-access-guide"]').exists()).toBe(false)
+    expect(member.find('[data-testid="public-activity-access-guide"]').exists()).toBe(false)
   })
 })

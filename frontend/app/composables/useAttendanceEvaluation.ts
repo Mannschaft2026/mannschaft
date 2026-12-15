@@ -1,28 +1,45 @@
-import { ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import type { AtRiskStudentResponse, EvaluationStatus } from '~/types/school'
 
-export function useAttendanceEvaluation() {
+type RiskListPhase = 'loading' | 'ready' | 'forbidden' | 'error'
+
+export function useAttendanceEvaluation(teamSlug: Ref<string>) {
   const evaluationApi = useAttendanceEvaluationApi()
   const { success, error: notifyError } = useNotification()
   const { t } = useI18n()
 
   const atRiskStudents = ref<AtRiskStudentResponse[]>([])
-  const loading = ref(false)
+  const listPhase = ref<RiskListPhase>('loading')
+  const loading = computed(() => listPhase.value === 'loading')
   const evaluating = ref(false)
   const resolving = ref(false)
   const statusFilter = ref<EvaluationStatus[]>([])
 
+  let listRequest = 0
+
+  watch(teamSlug, () => {
+    listRequest++
+    atRiskStudents.value = []
+    listPhase.value = 'loading'
+  }, { flush: 'sync' })
+
   async function loadAtRiskStudents(teamId: string): Promise<void> {
-    loading.value = true
+    if (teamId !== teamSlug.value) return
+    const request = ++listRequest
+    atRiskStudents.value = []
+    listPhase.value = 'loading'
     try {
-      atRiskStudents.value = await evaluationApi.getAtRiskStudents(
+      const students = await evaluationApi.getAtRiskStudents(
         teamId,
         statusFilter.value.length > 0 ? statusFilter.value : undefined,
       )
-    } catch {
-      notifyError(t('school.requirements.loadError'))
-    } finally {
-      loading.value = false
+      if (request !== listRequest) return
+      atRiskStudents.value = students
+      listPhase.value = 'ready'
+    } catch (error) {
+      if (request !== listRequest) return
+      listPhase.value = getLoadErrorHttpStatus(error) === 403 ? 'forbidden' : 'error'
     }
   }
 
@@ -55,6 +72,7 @@ export function useAttendanceEvaluation() {
   return {
     atRiskStudents,
     loading,
+    listPhase,
     evaluating,
     resolving,
     statusFilter,
