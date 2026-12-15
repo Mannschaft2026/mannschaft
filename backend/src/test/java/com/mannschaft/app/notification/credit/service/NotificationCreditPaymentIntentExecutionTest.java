@@ -3,11 +3,11 @@ package com.mannschaft.app.notification.credit.service;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
-import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentResponse.Status;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus;
@@ -17,6 +17,8 @@ import com.mannschaft.app.notification.credit.repository.NotificationCreditPurch
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents.Intent;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -52,8 +55,9 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Mock private NotificationCreditPaymentCards cards;
     @Mock private StripeNotificationCreditPaymentIntents stripe;
     @Mock private AccessControlService access;
-    @Mock private OrganizationService organizations;
     @Mock private NotificationCreditOrganizationScopeLock organizationScopeLock;
+    @Spy private Clock wallClock = Clock.fixed(Instant.parse("2026-12-15T00:00:00Z"),
+            UserZoneLocalDateTimeParser.SERVER_ZONE);
     @InjectMocks private NotificationCreditPaymentIntentExecution execution;
 
     @BeforeEach
@@ -237,7 +241,7 @@ class NotificationCreditPaymentIntentExecutionTest {
                 .paymentSessionDigest("session-digest").paymentConfirmationStep(0)
                 .idempotencyKey("purchase-key").build();
         ReflectionTestUtils.setField(purchase, "id", PURCHASE_ID);
-        ReflectionTestUtils.setField(purchase, "createdAt", LocalDateTime.now());
+        ReflectionTestUtils.setField(purchase, "createdAt", LocalDateTime.now(wallClock));
         given(purchases.findByIdForUpdate(PURCHASE_ID)).willReturn(Optional.of(purchase));
         return purchase;
     }

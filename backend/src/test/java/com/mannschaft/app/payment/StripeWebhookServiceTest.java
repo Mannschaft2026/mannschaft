@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,7 +52,7 @@ class StripeWebhookServiceTest {
 
     @BeforeEach
     void setUp() {
-        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService);
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
                 billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);

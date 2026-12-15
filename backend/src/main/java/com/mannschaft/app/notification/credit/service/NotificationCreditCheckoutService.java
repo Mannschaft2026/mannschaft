@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
@@ -152,7 +153,8 @@ public class NotificationCreditCheckoutService {
         // 運営領収書の発行契機（F08.12 §5.2）。ID だけを載せてドメイン境界を越える。
         // 配信記録も同時に確定し、領収書の発行失敗は決済完了を取り消さず再処理できる。
         eventPublisher.publishEvent(new NotificationCreditPurchasePaidEvent(
-                purchase.getId(), purchase.getOrganizationId(), purchase.getPaidAt()));
+                purchase.getId(), purchase.getOrganizationId(),
+                purchase.getPaidAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
 
         // 監査ログ記録
         auditLogService.record(

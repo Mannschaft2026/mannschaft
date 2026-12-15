@@ -14,9 +14,11 @@ import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents.Intent;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -34,6 +36,8 @@ class NotificationCreditPaymentIntentExecution {
     private final StripeNotificationCreditPaymentIntents stripe;
     private final AccessControlService access;
     private final NotificationCreditOrganizationScopeLock organizationScopeLock;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     @Value("${app.base-url}")
     private String appBaseUrl;
@@ -177,8 +181,8 @@ class NotificationCreditPaymentIntentExecution {
         }
     }
 
-    private static void requireStillValid(NotificationCreditPurchaseEntity purchase) {
-        if (!LocalDateTime.now().isBefore(purchase.getCreatedAt().plusMinutes(INTENT_VALID_MINUTES))) {
+    private void requireStillValid(NotificationCreditPurchaseEntity purchase) {
+        if (!LocalDateTime.now(wallClock).isBefore(purchase.getCreatedAt().plusMinutes(INTENT_VALID_MINUTES))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
     }

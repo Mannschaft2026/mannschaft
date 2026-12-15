@@ -7,9 +7,11 @@ import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 
 /** 所有判定を終えた、会員費の Stripe Webhook を会員費のトランザクションで反映する。 */
@@ -20,6 +22,8 @@ import java.time.LocalDate;
 public class MemberPaymentWebhookService {
     private final MemberPaymentRepository memberPaymentRepository;
     private final PaymentItemService paymentItemService;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     /**
      * checkout.session.completed を処理する。
@@ -47,7 +51,7 @@ public class MemberPaymentWebhookService {
 
         PaymentItemEntity paymentItem = paymentItemService.findByIdOrThrow(payment.getPaymentItemId());
 
-        LocalDate validFrom = LocalDate.now();
+        LocalDate validFrom = LocalDate.now(wallClock);
         LocalDate validUntil = switch (paymentItem.getType()) {
             case ANNUAL_FEE -> validFrom.plusDays(365);
             case MONTHLY_FEE -> validFrom.plusDays(31);
