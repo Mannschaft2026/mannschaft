@@ -78,6 +78,18 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
                      "/api/v1/dashboard/organization/{orgSlug}/admin-business-alert"):
             self.assertIn(("GET", path), d["api"], "範囲内画面から辿れない（抽出の盲点）: " + path)
 
+    def test_プロフィールは範囲内だが通報APIは閉鎖中に読み込まない部品に限る(self):
+        d = deps.analyze()
+        self.assertIn(("GET", "/api/v1/public/users/{userId}"), d["api"])
+        operations = {
+            ("GET", "/api/v1/person-reports/eligible-scopes"),
+            ("POST", "/api/v1/person-reports"),
+        }
+        self.assertTrue(operations.isdisjoint(d["api"]), "閉鎖中の巡回に人への通報APIが含まれる")
+        dialog = next(g for g in d["gated"] if g["key"] == "person-report-dialog")
+        self.assertFalse(dialog["static"])
+        self.assertTrue(operations.issubset(dialog["out"]))
+
     def test_パス途中の三項束縛を候補ごとに展開できる(self):
         class Fake:
             pass

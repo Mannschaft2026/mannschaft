@@ -83,6 +83,7 @@ const base = computed(() => `/teams/${teamSlug.value}`)
 // 01 §2.3 表示カードと導線（team）。リンク先は実在ルートに合わせる（P2a）。
 const { filterAvailable } = useRouteAvailability()
 const allCards = computed<AdminConsoleCard[]>(() => [
+  { key: 'personReports', titleKey: 'adminConsole.personReports.title', descKey: 'adminConsole.personReports.description', icon: 'pi pi-flag', to: `${base.value}/admin/person-reports` },
   {
     key: 'reservations',
     titleKey: 'adminConsole.cards.reservations.title',

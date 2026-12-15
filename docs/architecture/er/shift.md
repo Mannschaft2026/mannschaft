@@ -199,7 +199,7 @@ erDiagram
 | `visual_review_note` | `varchar(500)` | YES | NULL |  |
 | `started_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `completed_at` | `datetime` | YES | NULL |  |
-| `version` | `int unsigned` | NO | `0` |  |
+| `version` | `bigint` | NO | `0` |  |
 
 ### `shift_assignments`
 
@@ -215,7 +215,7 @@ erDiagram
 | `note` | `varchar(500)` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
-| `version` | `int unsigned` | NO | `0` |  |
+| `version` | `bigint` | NO | `0` |  |
 | `deleted_at` | `datetime` | YES | NULL |  |
 
 ### `shift_change_requests`
@@ -235,7 +235,7 @@ erDiagram
 | `expires_at` | `datetime` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
-| `version` | `int unsigned` | NO | `0` |  |
+| `version` | `bigint` | NO | `0` |  |
 
 ### `shift_hourly_rates`
 
@@ -390,6 +390,6 @@ erDiagram
 | `target_user_id` | `bigint unsigned` | YES | NULL | 指定交代相手（is_open_call=falseの場合） |
 | `claimed_by` | `bigint unsigned` | YES | NULL | 手挙げユーザー（先着1名） |
 | `claimed_at` | `datetime` | YES | NULL |  |
-| `version` | `int unsigned` | NO | `0` |  |
+| `version` | `bigint` | NO | `0` |  |
 | `recipient_mode` | `varchar(20)` | NO | `SPECIFIC` | 受信者モード: SPECIFIC=特定ユーザー / OPEN_CALL=全体公開 |
 | `target_user_ids` | `json` | YES | NULL | 交代対象ユーザーIDリスト (SPECIFIC モード時) |
