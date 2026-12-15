@@ -32,6 +32,18 @@ public interface SavedCardRepository extends JpaRepository<SavedCardEntity, UUID
     List<SavedCardEntity> lockManagedCards(@Param("organizationId") Long organizationId, @Param("ownerId") Long ownerId,
             @Param("ownership") SavedCardLifecycle.Ownership ownership, @Param("revoked") SavedCardLifecycle.State revoked);
 
+    /** 退会受付時にも所在組織に関係なく名義人のカードを停止する。 */
+    default void revokeAllManagedCards(Long ownerId, Instant now) {
+        lockAllManagedCards(ownerId, SavedCardLifecycle.Ownership.MANAGER, SavedCardLifecycle.State.REVOKED)
+                .forEach(card -> card.revoke(now));
+    }
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM SavedCardEntity c WHERE c.ownerId = :ownerId AND c.ownership = :ownership "
+            + "AND c.state <> :revoked ORDER BY c.id")
+    List<SavedCardEntity> lockAllManagedCards(@Param("ownerId") Long ownerId,
+            @Param("ownership") SavedCardLifecycle.Ownership ownership, @Param("revoked") SavedCardLifecycle.State revoked);
+
     @Query("SELECT c.id FROM SavedCardEntity c WHERE c.nextDetachAt <= :now ORDER BY c.nextDetachAt, c.id")
     List<UUID> findDueDetachIds(@Param("now") Instant now, Pageable pageable);
 

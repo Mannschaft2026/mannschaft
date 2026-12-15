@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.credit.event;
 
+import com.mannschaft.app.auth.event.UserAnonymizedEvent;
+import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
@@ -31,5 +33,21 @@ public class SavedCardMembershipListener {
                 || event.organizationAdminRevoked()) {
             cards.revokeManagedCards(event.scopeId(), event.userId(), clock.instant());
         }
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "退会申請と同時に全組織の名義人カードを利用停止するため")
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onWithdrawalRequested(WithdrawalRequestedEvent event) {
+        cards.revokeAllManagedCards(event.getUserId(), clock.instant());
+    }
+
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "即時退会と同時に全組織の名義人カードを利用停止するため")
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onUserAnonymized(UserAnonymizedEvent event) {
+        cards.revokeAllManagedCards(event.getUserId(), clock.instant());
     }
 }
