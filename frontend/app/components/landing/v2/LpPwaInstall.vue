@@ -56,7 +56,7 @@ const points = computed(() => {
            想いセクションと同じ「緑の丸を線でつなぐ」表現にそろえ、絵を枠で囲まない -->
       <div
         aria-hidden="true"
-        class="flex flex-col items-center justify-center gap-3 md:flex-row md:gap-0"
+        class="flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-0"
       >
         <!-- ブラウザで開いたページ -->
         <div class="w-44 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-surface-200 dark:bg-surface-800 dark:ring-surface-700">
@@ -79,9 +79,9 @@ const points = computed(() => {
         </div>
 
         <!-- ＋ ホーム画面に追加（線でつなぐ） -->
-        <div class="flex flex-col items-center md:flex-row">
-          <span class="h-5 w-0.5 bg-gradient-to-b from-primary/20 to-primary md:h-0.5 md:w-10 md:bg-gradient-to-r" />
-          <span class="flex flex-col items-center gap-1.5 md:mt-6">
+        <div class="flex flex-col items-center sm:flex-row">
+          <span class="h-5 w-0.5 bg-gradient-to-b from-primary/20 to-primary sm:h-0.5 sm:w-10 sm:bg-gradient-to-r" />
+          <span class="flex flex-col items-center gap-1.5 sm:mt-6">
             <span
               class="flex h-10 w-10 items-center justify-center rounded-full border-2 border-primary bg-white text-primary shadow-sm dark:bg-surface-800"
             >
@@ -91,7 +91,7 @@ const points = computed(() => {
               {{ t('landing.v2.pwa.button') }}
             </span>
           </span>
-          <span class="h-5 w-0.5 bg-gradient-to-b from-primary to-primary/20 md:h-0.5 md:w-10 md:bg-gradient-to-r" />
+          <span class="h-5 w-0.5 bg-gradient-to-b from-primary to-primary/20 sm:h-0.5 sm:w-10 sm:bg-gradient-to-r" />
         </div>
 
         <!-- ホーム画面に並んだアプリ -->
@@ -121,13 +121,14 @@ const points = computed(() => {
 
       <!-- 要点と導線 -->
       <div class="mt-8 text-center">
-        <ul class="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center md:gap-x-6">
+        <!-- 狭い画面では、リスト全体を中央に置きつつ各行は左そろえ（中央そろえのまま折り返すと行頭がずれるため） -->
+        <ul class="mx-auto flex w-fit max-w-full flex-col items-start gap-2 text-left md:w-auto md:flex-row md:flex-wrap md:justify-center md:gap-x-6">
           <li
             v-for="(point, i) in points"
             :key="i"
-            class="flex items-center gap-1.5 text-sm text-surface-600 dark:text-surface-300"
+            class="flex items-start gap-1.5 text-sm text-surface-600 dark:text-surface-300"
           >
-            <i class="pi pi-check-circle shrink-0 text-primary" />
+            <i class="pi pi-check-circle mt-0.5 shrink-0 text-primary" />
             <span>{{ point }}</span>
           </li>
         </ul>
