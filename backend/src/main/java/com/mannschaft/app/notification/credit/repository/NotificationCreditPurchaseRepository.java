@@ -31,10 +31,12 @@ public interface NotificationCreditPurchaseRepository extends JpaRepository<Noti
     @Query(value = """
             INSERT INTO notification_credit_purchases (
                 organization_id, package_id, purchased_by_user_id, credits_granted, remaining_credits,
-                price_jpy, stripe_customer_ref, customer_scope, hosted_checkout_return_url, idempotency_key)
+                price_jpy, stripe_customer_ref, customer_scope, hosted_checkout_return_url, idempotency_key,
+                payment_status, alert_sent_30d, alert_sent_7d, created_at, updated_at)
             VALUES (:#{#purchase.organizationId}, :#{#purchase.packageId}, :#{#purchase.purchasedByUserId},
                 :#{#purchase.creditsGranted}, 0, :#{#purchase.priceJpy}, :#{#purchase.stripeCustomerRef},
-                :#{#purchase.customerScope}, :#{#purchase.hostedCheckoutReturnUrl}, :#{#purchase.idempotencyKey})
+                :#{#purchase.customerScope}, :#{#purchase.hostedCheckoutReturnUrl}, :#{#purchase.idempotencyKey},
+                'PENDING', FALSE, FALSE, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
             ON DUPLICATE KEY UPDATE idempotency_key = idempotency_key
             """, nativeQuery = true)
     void reserveHostedIfAbsent(@Param("purchase") NotificationCreditPurchaseEntity purchase);
