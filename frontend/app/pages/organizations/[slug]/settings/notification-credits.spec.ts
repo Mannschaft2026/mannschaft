@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { defineComponent, onMounted, ref } from 'vue'
 import NotificationCreditsPage from './notification-credits.vue'
 
 /**
@@ -18,6 +18,14 @@ const mocks = vi.hoisted(() => ({
   listPackages: vi.fn(),
   listPurchases: vi.fn(),
   createCheckout: vi.fn(),
+  paymentConfiguration: vi.fn(),
+  listSavedCards: vi.fn(),
+  createPaymentIntent: vi.fn(),
+  confirmPaymentIntent: vi.fn(),
+  confirmPaymentAction: vi.fn(),
+  validateCard: vi.fn(),
+  createPaymentMethod: vi.fn(),
+  confirmOrganizationCard: vi.fn(),
   prepare: vi.fn(),
   emailSend: vi.fn(), emailVerify: vi.fn(), passkeyBegin: vi.fn(), passkeyComplete: vi.fn(),
   ensureLoaded: vi.fn(),
@@ -31,8 +39,14 @@ mockNuxtImport('useNotificationCreditApi', () => () => ({
   listPackages: mocks.listPackages,
   listPurchases: mocks.listPurchases,
   createCheckout: mocks.createCheckout,
+  paymentConfiguration: mocks.paymentConfiguration,
+  listSavedCards: mocks.listSavedCards,
+  createPaymentIntent: mocks.createPaymentIntent,
+  confirmPaymentIntent: mocks.confirmPaymentIntent,
+  confirmOrganizationCard: mocks.confirmOrganizationCard,
   prepare: mocks.prepare, emailSend: mocks.emailSend, emailVerify: mocks.emailVerify, passkeyBegin: mocks.passkeyBegin, passkeyComplete: mocks.passkeyComplete,
 }))
+mockNuxtImport('useStripeSetup', () => () => ({ confirmPaymentAction: mocks.confirmPaymentAction }))
 mockNuxtImport('useExtendedScope', () => () => ({
   ensureLoaded: mocks.ensureLoaded,
   isOpen: ref(mocks.open.value),
@@ -47,8 +61,19 @@ const BALANCE = {
   gracePeriodDebt: 0,
 }
 
+const CardElementStub = defineComponent({
+  emits: ['ready'],
+  setup(_props, { expose, emit }) {
+    expose({ validate: mocks.validateCard, createPaymentMethod: mocks.createPaymentMethod })
+    onMounted(() => emit('ready', true))
+    return () => null
+  },
+})
+
 async function mountPage() {
-  const wrapper = await mountSuspended(NotificationCreditsPage, { global: { stubs: { PageHeader: true } } })
+  const wrapper = await mountSuspended(NotificationCreditsPage, {
+    global: { stubs: { PageHeader: true, NotificationCreditCardElement: CardElementStub } },
+  })
   await flushPromises()
   return wrapper
 }
@@ -61,6 +86,11 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     mocks.listPurchases.mockResolvedValue({ data: [] })
     mocks.listPackages.mockResolvedValue({ data: [{ id: 1, name: 'S', credits: 1000, priceJpy: 500 }] })
     mocks.ensureLoaded.mockResolvedValue(undefined)
+    mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: false } })
+    mocks.listSavedCards.mockResolvedValue({ data: [] })
+    mocks.validateCard.mockResolvedValue(true)
+    mocks.createPaymentMethod.mockResolvedValue('pm_new')
+    mocks.confirmOrganizationCard.mockResolvedValue({ data: {} })
     mocks.prepare.mockResolvedValue({ data: { transactionId: 'tx-1', organizationId: 42, packageId: 1, amount: 500, currency: 'JPY', credits: 1000, stripePriceId: null } })
     mocks.emailSend.mockResolvedValue({ data: {} })
     mocks.emailVerify.mockResolvedValue({ data: {} })
@@ -128,6 +158,94 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     resolve({ data: {} })
     expect(await pending).toBe(false)
     expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+
+  it('確認済みカードで本人確認し、3DS後に同じ購入をサーバーで再確認する', async () => {
+    mocks.open.value = true
+    mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true } })
+    mocks.listSavedCards.mockResolvedValue({ data: [
+      { id: 'card-approved', ownership: 'ORGANIZATION', state: 'CONFIRMED', brand: 'Visa', last4: '4242' },
+      { id: 'card-pending', ownership: 'ORGANIZATION', state: 'PENDING', brand: 'Visa', last4: '9000' },
+    ] })
+    mocks.createPaymentIntent.mockResolvedValue({ data: { purchaseId: 17, status: 'requires_action', clientSecret: 'fake_secret' } })
+    mocks.confirmPaymentAction.mockResolvedValue({ status: 'succeeded', paymentIntentStatus: 'requires_confirmation' })
+    mocks.confirmPaymentIntent.mockResolvedValue({ data: { purchaseId: 17, status: 'succeeded' } })
+
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="credit-purchase-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="credit-saved-card-card-pending"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="credit-saved-card-card-approved"]').setValue(true)
+    expect(mocks.prepare).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="credit-verify-purchase"]').trigger('click')
+    await flushPromises()
+    expect(mocks.prepare).toHaveBeenCalledWith('42', 1, 'card-approved')
+    expect(mocks.createPaymentIntent).not.toHaveBeenCalled()
+    const dialog = wrapper.findComponent({ name: 'PurchaseReauthDialog' })
+    expect(await dialog.vm.$props.authenticateEmail('123456')).toBe(true)
+    expect(mocks.emailVerify).toHaveBeenCalledWith('42', {
+      packageId: 1, transactionId: 'tx-1', savedCardId: 'card-approved',
+    }, '123456')
+    dialog.vm.$emit('authenticated')
+    dialog.vm.$emit('authenticated')
+    await flushPromises()
+
+    expect(mocks.createPaymentIntent).toHaveBeenCalledTimes(1)
+    expect(mocks.createPaymentIntent).toHaveBeenCalledWith('42', {
+      packageId: 1, transactionId: 'tx-1', savedCardId: 'card-approved',
+    })
+    expect(mocks.confirmPaymentAction).toHaveBeenCalledOnce()
+    expect(mocks.confirmPaymentIntent).toHaveBeenCalledWith('42', 17)
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+
+  it('都度払いは本人確認の後に Stripe でカードを参照化する', async () => {
+    mocks.open.value = true
+    mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true } })
+    mocks.createPaymentIntent.mockResolvedValue({ data: { purchaseId: 17, status: 'succeeded' } })
+
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="credit-purchase-button"]').trigger('click')
+    await wrapper.get('[data-testid="credit-verify-purchase"]').trigger('click')
+    await flushPromises()
+    expect(mocks.validateCard).toHaveBeenCalledOnce()
+    expect(mocks.createPaymentMethod).not.toHaveBeenCalled()
+    expect(mocks.createPaymentIntent).not.toHaveBeenCalled()
+
+    wrapper.findComponent({ name: 'PurchaseReauthDialog' }).vm.$emit('authenticated')
+    await flushPromises()
+    expect(mocks.createPaymentIntent).toHaveBeenCalledWith('42', {
+      packageId: 1, transactionId: 'tx-1', paymentMethodId: 'pm_new',
+    })
+    expect(mocks.createPaymentMethod).toHaveBeenCalledOnce()
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+
+  it('法人確認は発行会社の資料を選び、5条件すべてを申告して実行する', async () => {
+    mocks.open.value = true
+    mocks.paymentConfiguration.mockResolvedValue({ data: { enabled: true } })
+    mocks.listSavedCards.mockResolvedValue({ data: [
+      { id: 'pending', ownership: 'ORGANIZATION', state: 'PENDING', brand: 'Visa', last4: '4242' },
+    ] })
+    const wrapper = await mountPage()
+    const panel = wrapper.getComponent({ name: 'NotificationCreditSavedCards' })
+    await panel.get('li button').trigger('click')
+
+    const form = panel.get('form')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.get('select').setValue('PORTAL')
+    for (const checkbox of form.findAll('input[type="checkbox"]')) await checkbox.setValue(true)
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(mocks.confirmOrganizationCard).toHaveBeenCalledWith('42', 'pending', {
+      evidence: 'PORTAL',
+      delegated: true,
+      uniquelyMatched: true,
+      organizationContractHolder: true,
+      noIndividualRestriction: true,
+      successorUseApproved: true,
+    })
+    expect(mocks.listSavedCards).toHaveBeenCalledTimes(2)
   })
 
 })

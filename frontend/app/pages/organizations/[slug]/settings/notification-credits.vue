@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { NotificationCreditBalance, NotificationCreditPurchase } from '~/types/notification-credit'
-import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+import type {
+  NotificationCreditBalance,
+  NotificationCreditPurchase, NotificationCreditSavedCard,
+} from '~/types/notification-credit'
 import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
@@ -32,13 +34,45 @@ const orgId = ref('')
 const balance = ref<NotificationCreditBalance | null>(null)
 const packages = ref<Awaited<ReturnType<typeof creditApi.listPackages>> extends { data: infer T } ? T : never[]>([])
 const purchases = ref<NotificationCreditPurchase[]>([])
-const purchasingId = ref<number | null>(null)
 const loading = ref(false)
+const paymentMode = ref<'hosted' | 'embedded' | 'unavailable'>('unavailable')
+const savedCards = ref<NotificationCreditSavedCard[]>([])
+const returningSetupId = ref<string | null>(null)
+const paymentHeading = ref<HTMLElement | null>(null)
+let loadGeneration = 0
+let savedCardsGeneration = 0
+
+async function loadPaymentMode(id: string) {
+  try {
+    const { data } = await creditApi.paymentConfiguration(id)
+    if (id !== orgId.value) return
+    paymentMode.value = data.enabled ? 'embedded' : 'hosted'
+  } catch (error) {
+    if (id !== orgId.value) return
+    paymentMode.value = parseApiError(error).status === 404 ? 'hosted' : 'unavailable'
+  }
+  if (paymentMode.value === 'embedded') await reloadSavedCards(id)
+}
+
+async function reloadSavedCards(id = orgId.value) {
+  const current = ++savedCardsGeneration
+  try {
+    const { data } = await creditApi.listSavedCards(id)
+    if (id === orgId.value && current === savedCardsGeneration) savedCards.value = data
+  } catch {
+    if (id === orgId.value && current === savedCardsGeneration) {
+      savedCards.value = []
+      toast.add({ severity: 'error', summary: t('notificationCredit.savedCardOperationFailed'), life: 3000 })
+    }
+  }
+}
 
 // ─── 初期ロード ─────────────────────────────────────────────
 async function resolveOrgId(): Promise<string> {
   if (orgId.value) return orgId.value
-  const response = await orgApi.getOrganization(orgSlug.value)
+  const slug = orgSlug.value
+  const response = await orgApi.getOrganization(slug)
+  if (slug !== orgSlug.value) return ''
   const numericId = Number(response.data.numericId)
   if (!Number.isSafeInteger(numericId) || numericId <= 0) throw new Error('organization_numeric_id_missing')
   orgName.value = response.data.basicInfo?.name ?? orgSlug.value
@@ -47,26 +81,47 @@ async function resolveOrgId(): Promise<string> {
 }
 
 async function fetchAll() {
+  const current = ++loadGeneration
   loading.value = true
   try {
     const [id] = await Promise.all([resolveOrgId(), ensureLoaded()])
+    if (!id || current !== loadGeneration) return
     const [balanceRes, purchasesRes] = await Promise.all([
       creditApi.getBalance(id),
       creditApi.listPurchases(id),
     ])
+    // 閉鎖中は購入のパッケージ一覧も呼ばない。
+    const availablePackages = purchasable.value ? (await creditApi.listPackages()).data : []
+    if (current !== loadGeneration) return
     balance.value = balanceRes.data
     purchases.value = purchasesRes.data
-    // 閉鎖中（決済無効）は購入導線を出さないため、パッケージ一覧を呼ばない（BE も 403 FEATURE_GATE_001 で閉じている）。
-    packages.value = purchasable.value ? (await creditApi.listPackages()).data : []
+    packages.value = availablePackages
+    if (purchasable.value) await loadPaymentMode(id)
   } catch (e) {
-    console.error('通知クレジット情報の取得失敗', e)
+    if (current === loadGeneration) console.error('通知クレジット情報の取得失敗', e)
   } finally {
-    loading.value = false
+    if (current === loadGeneration) loading.value = false
   }
 }
 
 onMounted(async () => {
+  const { payment, purchaseId, savedCardSetup } = route.query
+  if (typeof savedCardSetup === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(savedCardSetup)) {
+    returningSetupId.value = savedCardSetup
+  }
+  if (payment === 'verify' || savedCardSetup !== undefined) {
+    await navigateTo({ path: route.path, query: {} }, { replace: true })
+  }
   await fetchAll()
+  if (payment === 'verify') {
+    if (paymentMode.value === 'embedded' && typeof purchaseId === 'string' && /^\d+$/.test(purchaseId)) {
+      const numericPurchaseId = Number(purchaseId)
+      if (Number.isSafeInteger(numericPurchaseId) && numericPurchaseId > 0) {
+        await resumePurchase(numericPurchaseId)
+      }
+    }
+    return
+  }
 
   // ?payment=success のクエリパラメータを検知して決済完了トースト表示
   if (route.query.payment === 'success') {
@@ -107,92 +162,33 @@ const progressColor = computed(() => {
   return 'green'
 })
 
-// ─── 購入処理 ────────────────────────────────────────────────
-type Prepared = Awaited<ReturnType<typeof creditApi.prepare>>['data']
-const prepared = ref<Prepared | null>(null)
-let generation = 0
-let checkoutStarted = false
-const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
-const selectedPackage = computed(() => packages.value.find(pkg => pkg.id === prepared.value?.packageId))
-function invalidatePurchase() {
-  generation++
-  prepared.value = null
-  purchasingId.value = null
-  checkoutStarted = false
-}
-watch(() => route.params.slug, () => { invalidatePurchase(); orgId.value = ''; orgName.value = '' }, { flush: 'sync' })
-onBeforeUnmount(invalidatePurchase)
-function transaction() {
-  const p = prepared.value
-  if (!p) throw new Error('purchase_not_prepared')
-  return { packageId: p.packageId, transactionId: p.transactionId }
-}
-function purchaseErrorMessage(error: unknown): string {
-  const apiError = parseApiError(error)
-  return apiError.code === 'PAYMENT_APPROVAL_001' && apiError.message
-    ? apiError.message
-    : t('notificationCredit.checkoutFailed')
-}
-async function handlePurchase(packageId: number) {
-  if (purchasingId.value !== null || !orgId.value) return
-  purchasingId.value = packageId
-  const current = ++generation
-  const id = orgId.value
-  try {
-    const res = await creditApi.prepare(id, packageId)
-    if (current !== generation || id !== orgId.value) return
-    const p = res.data
-    if (String(p.organizationId) !== id || p.packageId !== packageId || p.currency !== 'JPY' || !Number.isSafeInteger(p.amount) || p.amount < 0 || !p.transactionId) throw new Error('invalid_purchase_snapshot')
-    prepared.value = p
-  } catch (e) {
-    if (current !== generation) return
-    console.error('購入準備失敗', e)
-    toast.add({ severity: 'error', summary: purchaseErrorMessage(e), life: 3000 })
-    invalidatePurchase()
+const {
+  prepared, purchasingId, cardElement, cardReady, selectedCardId, checkingPurchaseId,
+  finishingPayment, paymentNeedsRetry, preparingPurchase, confirmedCards,
+  payingPackage, selectedPaymentMethod, passkeyAvailable, selectedPackage,
+  invalidatePurchase, handlePurchase, preparePurchase, authenticatePasskey,
+  sendEmailCode, authenticateEmail, finishPurchase, retryConfirmation, resumePurchase,
+} = useNotificationCreditPurchase({ orgId, paymentMode, savedCards, packages, reload: fetchAll })
+
+async function openPurchase(packageId: number) {
+  handlePurchase(packageId)
+  if (paymentMode.value === 'embedded') {
+    await nextTick()
+    paymentHeading.value?.focus()
   }
 }
-async function authenticatePasskey(): Promise<boolean> {
-  const current = generation
-  const id = orgId.value
-  const tx = transaction()
-  const begin = (await creditApi.passkeyBegin(id, tx)).data
-  if (current !== generation) return false
-  const credential = await navigator.credentials.get({ publicKey: {
-    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
-    userVerification: 'required',
-    allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
-  } }) as PublicKeyCredential | null
-  if (!credential || current !== generation) return false
-  const assertion = credential.response as AuthenticatorAssertionResponse
-  await creditApi.passkeyComplete(id, tx, {
-    credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
-    clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
-    signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
-  })
-  return current === generation
-}
-async function sendEmailCode() { await creditApi.emailSend(orgId.value, transaction()) }
-async function authenticateEmail(code: string) {
-  const current = generation
-  await creditApi.emailVerify(orgId.value, transaction(), code)
-  return current === generation
-}
-async function finishPurchase() {
-  if (!prepared.value || checkoutStarted) return
-  checkoutStarted = true
-  const current = generation
-  const id = orgId.value
-  const tx = transaction()
-  try {
-    const res = await creditApi.createCheckout(id, tx.packageId, tx.transactionId)
-    if (current === generation && id === orgId.value) window.location.href = res.data.checkoutUrl
-  } catch (e) {
-    if (current !== generation) return
-    console.error('Checkout 作成失敗', e)
-    toast.add({ severity: 'error', summary: purchaseErrorMessage(e), life: 3000 })
-    invalidatePurchase()
-  }
-}
+watch(() => route.params.slug, () => {
+  invalidatePurchase()
+  orgId.value = ''
+  orgName.value = ''
+  paymentMode.value = 'unavailable'
+  savedCards.value = []
+  balance.value = null
+  purchases.value = []
+  packages.value = []
+  returningSetupId.value = null
+  void fetchAll()
+}, { flush: 'sync' })
 
 // ─── 購入ステータス表示用ヘルパー ────────────────────────────
 function statusLabel(status: NotificationCreditPurchase['paymentStatus']): string {
@@ -229,7 +225,8 @@ function formatNumber(n: number): string {
   <div class="space-y-8 p-6">
     <PageHeader :title="$t('notificationCredit.title')" />
     <PurchaseReauthDialog
-      :open="!!prepared" :organization="orgName" :item="selectedPackage?.name ?? ''"
+      :open="!!prepared && (!checkoutStarted || paymentMode === 'hosted')" :organization="orgName" :item="selectedPackage?.name ?? ''"
+      :payment-method="selectedPaymentMethod"
       :amount="`¥${formatNumber(prepared?.amount ?? 0)}`" :passkey-available="passkeyAvailable" :email-available="true"
       :authenticate-passkey="authenticatePasskey" :send-email-code="sendEmailCode" :authenticate-email="authenticateEmail"
       @cancel="invalidatePurchase" @authenticated="finishPurchase"
@@ -286,6 +283,7 @@ function formatNumber(n: number): string {
         <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">
           {{ $t('notificationCredit.packageTitle') }}
         </h2>
+        <p v-if="paymentMode === 'unavailable'" role="alert">{{ t('notificationCredit.cardFormFailed') }}</p>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div
@@ -312,8 +310,8 @@ function formatNumber(n: number): string {
                 data-testid="credit-purchase-button"
                 color="primary"
                 :loading="purchasingId === pkg.id"
-                :disabled="purchasingId !== null"
-                @click="handlePurchase(pkg.id)"
+                :disabled="purchasingId !== null || checkingPurchaseId !== null || paymentMode === 'unavailable'"
+                @click="openPurchase(pkg.id)"
               >
                 {{ $t('notificationCredit.purchaseButton') }}
               </UButton>
@@ -321,6 +319,54 @@ function formatNumber(n: number): string {
           </div>
         </div>
       </section>
+
+      <section v-if="paymentMode === 'embedded' && (payingPackage || paymentNeedsRetry)" class="bg-white dark:bg-gray-900 rounded-xl shadow p-6 space-y-4">
+        <h2 ref="paymentHeading" tabindex="-1" class="text-lg font-semibold">{{ t('notificationCredit.paymentMethod') }}</h2>
+        <template v-if="payingPackage && !prepared && !paymentNeedsRetry">
+          <fieldset :disabled="preparingPurchase || finishingPayment" class="space-y-3">
+            <legend class="sr-only">{{ t('notificationCredit.paymentMethod') }}</legend>
+            <label class="flex items-center gap-2">
+              <input v-model="selectedCardId" type="radio" name="notification-credit-payment-method" :value="undefined">
+              {{ t('notificationCredit.oneTimeCard') }}
+            </label>
+            <label v-for="card in confirmedCards" :key="card.id" class="flex items-center gap-2">
+              <input
+                v-model="selectedCardId" type="radio" name="notification-credit-payment-method" :value="card.id"
+                :data-testid="`credit-saved-card-${card.id}`"
+              >
+              {{ t('notificationCredit.maskedCard', { brand: card.brand, last4: card.last4 }) }}
+            </label>
+          </fieldset>
+        </template>
+        <NotificationCreditCardElement
+          v-if="payingPackage && !selectedCardId" v-show="!prepared && !paymentNeedsRetry"
+          ref="cardElement" :amount="payingPackage.priceJpy" @ready="cardReady = $event"
+        />
+        <div v-if="payingPackage && !prepared && !paymentNeedsRetry" class="flex flex-wrap gap-2">
+          <UButton
+            type="button" data-testid="credit-verify-purchase" :loading="preparingPurchase"
+            :disabled="(!selectedCardId && !cardReady) || finishingPayment"
+            @click="preparePurchase(payingPackage.id)"
+          >
+            {{ t('notificationCredit.verifyPurchase') }}
+          </UButton>
+          <UButton type="button" variant="outline" :disabled="finishingPayment" @click="invalidatePurchase">
+            {{ t('payment.purchaseReauth.cancel') }}
+          </UButton>
+        </div>
+        <div v-if="paymentNeedsRetry" class="space-y-2">
+          <p role="status">{{ t('notificationCredit.paymentCheckNeeded') }}</p>
+          <UButton type="button" :loading="finishingPayment" @click="retryConfirmation">
+            {{ t('notificationCredit.checkPayment') }}
+          </UButton>
+        </div>
+      </section>
+
+      <NotificationCreditSavedCards
+        v-if="paymentMode === 'embedded' && purchasingId === null && !paymentNeedsRetry"
+        :key="orgId" :org-id="orgId" :cards="savedCards" :returning-setup-id="returningSetupId"
+        @changed="returningSetupId = null; reloadSavedCards()"
+      />
 
       <!-- ─── セクション3: 購入履歴テーブル ───────────────────────── -->
       <section class="bg-white dark:bg-gray-900 rounded-xl shadow p-6 space-y-4">

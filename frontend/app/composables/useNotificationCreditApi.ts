@@ -3,6 +3,11 @@ import type {
   NotificationCreditPackage,
   NotificationCreditPurchase,
   NotificationCreditCheckoutResponse,
+  NotificationCreditApprovalTransaction,
+  NotificationCreditCardAttestation,
+  NotificationCreditCardOwnership,
+  NotificationCreditPaymentIntent,
+  NotificationCreditSavedCard,
 } from '~/types/notification-credit'
 import type { WebAuthnReauthenticateBeginResponse, WebAuthnReauthenticateCompleteRequest } from '~/types/auth'
 
@@ -51,12 +56,12 @@ export function useNotificationCreditApi() {
     )
   }
 
-  type Transaction = { packageId: number, transactionId: string }
+  type Transaction = NotificationCreditApprovalTransaction
   function approval<T>(orgId: string, path: string, body: object) {
     return api<{ data: T }>(`/api/v1/organizations/${orgId}/notification-credits/approvals/${path}`, { method: 'POST', body })
   }
-  function prepare(orgId: string, packageId: number) {
-    return approval<{ transactionId: string, organizationId: number | string, packageId: number, amount: number, currency: 'JPY', credits: number, stripePriceId: string | null }>(orgId, 'prepare', { packageId })
+  function prepare(orgId: string, packageId: number, savedCardId?: string) {
+    return approval<{ transactionId: string, organizationId: number | string, packageId: number, amount: number, currency: 'JPY', credits: number, stripePriceId: string | null }>(orgId, 'prepare', savedCardId ? { packageId, savedCardId } : { packageId })
   }
   function passkeyBegin(orgId: string, transaction: Transaction) {
     return approval<WebAuthnReauthenticateBeginResponse>(orgId, 'passkey/begin', transaction)
@@ -71,11 +76,59 @@ export function useNotificationCreditApi() {
     return approval<unknown>(orgId, 'email/verify', { ...transaction, code })
   }
 
+  function creditPath(orgId: string, path: string) {
+    return `/api/v1/organizations/${orgId}/notification-credits/${path}`
+  }
+
+  function paymentConfiguration(orgId: string) {
+    return api<{ data: { enabled: boolean } }>(creditPath(orgId, 'payment-intents/configuration'))
+  }
+
+  function createPaymentIntent(orgId: string, request: Transaction & { paymentMethodId?: string }) {
+    return api<{ data: NotificationCreditPaymentIntent }>(
+      creditPath(orgId, 'payment-intents'), { method: 'POST', body: request },
+    )
+  }
+
+  function confirmPaymentIntent(orgId: string, purchaseId: number) {
+    return api<{ data: NotificationCreditPaymentIntent }>(
+      creditPath(orgId, `payment-intents/${purchaseId}/confirm`), { method: 'POST' },
+    )
+  }
+
+  function listSavedCards(orgId: string) {
+    return api<{ data: NotificationCreditSavedCard[] }>(creditPath(orgId, 'saved-cards'))
+  }
+
+  function setupSavedCard(orgId: string, ownership: NotificationCreditCardOwnership) {
+    return api<{ data: { setupId: string; clientSecret: string } }>(
+      creditPath(orgId, 'saved-cards/setups'), { method: 'POST', body: { ownership, acceptedConsent: true } },
+    )
+  }
+
+  function completeSavedCard(orgId: string, setupId: string) {
+    return api<{ data: NotificationCreditSavedCard }>(
+      creditPath(orgId, `saved-cards/setups/${encodeURIComponent(setupId)}/complete`), { method: 'POST' },
+    )
+  }
+
+  function confirmOrganizationCard(orgId: string, cardId: string, body: NotificationCreditCardAttestation) {
+    return api<{ data: NotificationCreditSavedCard }>(
+      creditPath(orgId, `saved-cards/${encodeURIComponent(cardId)}/confirm`), { method: 'POST', body },
+    )
+  }
+
+  function removeSavedCard(orgId: string, cardId: string) {
+    return api<undefined>(creditPath(orgId, `saved-cards/${encodeURIComponent(cardId)}`), { method: 'DELETE' })
+  }
+
   return {
     getBalance,
     listPurchases,
     listPackages,
     createCheckout,
     prepare, passkeyBegin, passkeyComplete, emailSend, emailVerify,
+    paymentConfiguration, createPaymentIntent, confirmPaymentIntent,
+    listSavedCards, setupSavedCard, completeSavedCard, confirmOrganizationCard, removeSavedCard,
   }
 }

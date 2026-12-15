@@ -5,6 +5,7 @@ interface Props {
   organization: string
   item: string
   amount: string
+  paymentMethod?: string
   passkeyAvailable: boolean
   emailAvailable: boolean
   authenticatePasskey: () => Promise<boolean>
@@ -16,14 +17,16 @@ const emit = defineEmits<{ cancel: []; authenticated: [] }>()
 const { t } = useI18n()
 const busy = ref(false)
 const emailSent = ref(false)
+const emailUnavailable = ref(false)
 const code = ref('')
 const error = ref(false)
 const errorDetail = ref('')
 const completed = ref(false)
 let generation = 0
-watch(() => [props.open, props.organization, props.item, props.amount], () => {
+watch(() => [props.open, props.organization, props.item, props.amount, props.paymentMethod], () => {
   generation++
   emailSent.value = false
+  emailUnavailable.value = false
   code.value = ''
   error.value = false
   errorDetail.value = ''
@@ -45,6 +48,14 @@ async function run(action: () => Promise<boolean>, success: () => void) {
       error.value = true
       const apiError = parseApiError(cause)
       if (apiError.code === 'PAYMENT_APPROVAL_001') errorDetail.value = apiError.message ?? ''
+      if (apiError.code === 'AUTH_081') {
+        emailUnavailable.value = true
+        emailSent.value = false
+        code.value = ''
+        errorDetail.value = props.passkeyAvailable
+          ? t('notificationCredit.verifiedEmailRequired')
+          : t('notificationCredit.verifiedEmailOrPasskeyRequired')
+      }
     }
   } finally {
     busy.value = false
@@ -72,10 +83,13 @@ function cancel() {
       <dt>{{ t('payment.purchaseReauth.organization') }}</dt><dd>{{ organization }}</dd>
       <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
       <dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd>
+      <template v-if="paymentMethod">
+        <dt>{{ t('notificationCredit.paymentMethod') }}</dt><dd>{{ paymentMethod }}</dd>
+      </template>
     </dl>
     <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>
     <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="run(authenticatePasskey, authenticated)">{{ t('payment.purchaseReauth.passkey') }}</button>
-    <button v-if="emailAvailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
+    <button v-if="emailAvailable && !emailUnavailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
     <form v-if="emailSent" @submit.prevent="run(() => authenticateEmail(code), authenticated)">
       <label for="purchase-reauth-code">{{ t('payment.purchaseReauth.code') }}</label>
       <input id="purchase-reauth-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" :disabled="busy || completed">

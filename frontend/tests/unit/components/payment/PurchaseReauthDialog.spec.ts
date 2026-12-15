@@ -50,4 +50,15 @@ describe('購入再認証', () => {
     expect(w.emitted('authenticated')).toBeUndefined()
   })
 
+  it('確認済みのメールを使えない場合は再送を止め、パスキーを案内する', async () => {
+    const p = props()
+    p.sendEmailCode.mockRejectedValue({ data: { error: { code: 'AUTH_081' } } })
+    const w = await mountSuspended(PurchaseReauthDialog, { props: p, global: { stubs: { teleport: true } } })
+    await w.get('[data-testid="email"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="email"]').exists()).toBe(false)
+    expect(w.find('[data-testid="passkey"]').exists()).toBe(true)
+    expect(w.get('[role="alert"]').text()).toContain('パスキー')
+  })
+
 })
