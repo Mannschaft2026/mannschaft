@@ -210,9 +210,13 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
             assertThat(changeRequestRepository.count()).isEqualTo(before);
         }
 
+        /**
+         * CMP-260905-1630 で DRAFT を受付対象から外した（意図した変更）。未公開の DRAFT は閲覧権限の無い一般メンバーに
+         * 不在と同じ 404 SHIFT_001（{@link #AC_J3a_未公開のDRAFTは不在と同じ404で行が増えない}）。
+         */
         @ParameterizedTest(name = "{0}")
-        @EnumSource(value = ShiftScheduleStatus.class, names = {"DRAFT", "COLLECTING", "ADJUSTING"})
-        @DisplayName("AC-J3a: 境界（公開前の DRAFT / COLLECTING / ADJUSTING）では従来どおり201")
+        @EnumSource(value = ShiftScheduleStatus.class, names = {"COLLECTING", "ADJUSTING"})
+        @DisplayName("AC-J3a: 境界（公開前の COLLECTING / ADJUSTING）では従来どおり201")
         void AC_J3a_公開前は201(ShiftScheduleStatus status) throws Exception {
             Long openScheduleId = insertSchedule(status);
             em.flush();
@@ -223,6 +227,26 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createBody(openScheduleId))))
                     .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("AC-J3a（CMP-260905-1630 で 201 から反転）: 未公開の DRAFT への作成は、一般メンバーには不在と同じ 404 SHIFT_001 で、行は増えない")
+        void AC_J3a_未公開のDRAFTは不在と同じ404で行が増えない() throws Exception {
+            Long draftScheduleId = insertSchedule(ShiftScheduleStatus.DRAFT);
+            em.flush();
+            em.clear();
+            long before = changeRequestRepository.count();
+
+            setAuth(memberId);
+            mockMvc.perform(post(BASE)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(createBody(draftScheduleId))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
+
+            em.flush();
+            em.clear();
+            assertThat(changeRequestRepository.count()).isEqualTo(before);
         }
     }
 
@@ -419,7 +443,10 @@ class ShiftChangeRequestReviewAndRequesterContractIT extends AbstractMySqlIntegr
                 .startDate(LocalDate.of(2026, 11, 1))
                 .endDate(LocalDate.of(2026, 11, 7))
                 .status(status)
-                .publishedAt(status == ShiftScheduleStatus.PUBLISHED ? LocalDateTime.of(2026, 10, 20, 10, 0) : null)
+                // ARCHIVED は公開を経たもの（publishedAt あり）にする。公開を経ない ARCHIVED は未公開で、閲覧権限の無い
+                // 一般メンバーには不在と同じ 404 になる（CMP-260905-1630。ShiftUnpublishedReadConcealmentContractIT が固定）。
+                .publishedAt(status == ShiftScheduleStatus.PUBLISHED || status == ShiftScheduleStatus.ARCHIVED
+                        ? LocalDateTime.of(2026, 10, 20, 10, 0) : null)
                 .createdBy(adminId)
                 .build()).getId();
     }

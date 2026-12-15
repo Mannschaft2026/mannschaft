@@ -66,11 +66,12 @@ export function isAcceptingShiftRequests(schedule: ShiftScheduleResponse): boole
 /**
  * 変更依頼を新規に受け付けられるシフト表の状態かを判定する（CMP-261010-1432 AC-J3b）。
  *
- * 仕様（F03.5 01_db_design）は PUBLISHED から新規受付不可。閲覧・取り下げは受付外でもできる。
- * 作成フォームの出し分けは、一覧・/shift/{id}・直 URL のどこから来てもこの関数に揃える。
+ * 受付は COLLECTING・ADJUSTING だけ（BE の ShiftChangeRequestService#create と同じ）。PUBLISHED 以降は交代申請の管轄、
+ * DRAFT は未公開のシフト表で、一般メンバーには存在ごと隠すため依頼の対象にしない（CMP-260905-1630。BE は 409 SHIFT_012）。
+ * 閲覧・取り下げは受付外でもできる。作成フォームの出し分けは、一覧・/shift/{id}・直 URL のどこから来てもこの関数に揃える。
  */
 export function isAcceptingChangeRequests(status: ShiftScheduleStatus): boolean {
-  return status !== 'PUBLISHED' && status !== 'ARCHIVED'
+  return status === 'COLLECTING' || status === 'ADJUSTING'
 }
 
 /**

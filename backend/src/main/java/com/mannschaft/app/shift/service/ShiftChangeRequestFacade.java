@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
  * Controller は本クラスだけを呼ぶ。名前を {@code *AccessService} / {@code *AccessGate} にしないのは、
  * 呼んだだけで認可シグナル扱いになり本クラス内の認可漏れを AuthzControllerGuard が見逃すのを避けるため。</p>
  *
- * <h3>認可表（是正前＝#3528 の契約から変えていない）</h3>
+ * <h3>認可表（#3528 の契約。未公開の扱いは CMP-260905-1630 で下の段落のとおり追加）</h3>
  * <pre>
  * 主体＼EP                    作成(schedule)    一覧(schedule)   詳細(id)          審査(id)         取下げ(id)
  * 部外者(非メンバー)          404 SHIFT_001     404 SHIFT_001    404 SHIFT_030     404 SHIFT_030    404 SHIFT_030
@@ -32,11 +32,23 @@ import java.util.stream.Collectors;
  * 依頼者本人                  201               200(自分の分)    200              (一般なら 403)   204(OPEN のみ)
  *                                                                                (管理者でも 403 SHIFT_045。CMP-261010-1432)
  * SYSTEM_ADMIN(チームロール無し) 部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない。取下げは 404 SHIFT_030）
- * user_roles のみの ADMIN     403 COMMON_002    200(全件)        200              200(状態次第)    403 SHIFT_019
+ * user_roles のみの ADMIN     403 COMMON_002    403 COMMON_002   404 SHIFT_030     403 COMMON_002   403 SHIFT_019（在籍を要求。CMP-261125-2114）
  * 対象不在(依頼/スケジュール) 404 SHIFT_001     404 SHIFT_001    404 SHIFT_030     404 SHIFT_030    404 SHIFT_030
  * 親だけ不在(スケジュール)    404 SHIFT_001     404 SHIFT_001    404 SHIFT_001(本人以外) 404 SHIFT_001 404 SHIFT_001(本人以外)
  * DB 変更: 拒否・不在はすべて変更なし。成功のみ変更依頼行の insert/update。
  * </pre>
+ *
+ * <h3>未公開のシフト表（CMP-260905-1630）</h3>
+ * <p>親シフト表が未公開（DRAFT・公開を経ない ARCHIVED）のとき、閲覧権限（{@code canView}）の無い人には次のとおり
+ * 不在と同じ応答で隠す（共通の入口は {@link ShiftManageAccessGate#concealHiddenFromNonViewer}）。</p>
+ * <ul>
+ *   <li>作成: 一般メンバーは 404 SHIFT_001（DB 不変）。SUPPORTER・user_roles のみの管理者は従来の 403。閲覧権限のある
+ *       管理者の形は tx 本体の受付判定で 409 SHIFT_012（受付は COLLECTING・ADJUSTING だけ。DRAFT を外した）。</li>
+ *   <li>一覧: 一般メンバー・SUPPORTER とも、自分の依頼が残っていても 404 SHIFT_001（件数で実在を読ませない）。</li>
+ *   <li>詳細: 本人は従来どおり 200（本人の経路は親の状態に依存しない）。本人以外で閲覧権限が無ければ従来どおり 404 SHIFT_030。</li>
+ *   <li>審査・取下げ: 本人以外の一般メンバーは 404 SHIFT_030（公開側は 403 COMMON_002 / 403 SHIFT_019 のまま）。
+ *       SUPPORTER・user_roles のみの管理者は状態に依らず従来の 403。本人の取下げは従来どおり 204（OPEN のみ）。</li>
+ * </ul>
  */
 @Service
 @RequiredArgsConstructor
@@ -64,8 +76,11 @@ public class ShiftChangeRequestFacade {
      * @return 作成された変更依頼
      */
     public ChangeRequestResponse create(CreateChangeRequestRequest request, Long userId) {
-        Long teamId = changeRequestService.resolveScheduleTeamId(request.scheduleId());
-        manageGate.requireMemberOrConceal(userId, teamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, true);
+        ShiftScheduleScope scope = changeRequestService.resolveScheduleScope(request.scheduleId());
+        // CMP-260905-1630: 未公開のシフト表は、閲覧権限の無い人には不在と同じ 404（作成の 409 との差で実在を読ませない）。
+        // SUPPORTER は直後のゲートで状態に依らず 403。閲覧権限のある管理者の形は tx 本体の状態判定で 409。
+        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireMemberOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, true);
         return withRequesterName(changeRequestService.create(request, userId));
     }
 
@@ -79,9 +94,15 @@ public class ShiftChangeRequestFacade {
      * @return 変更依頼一覧
      */
     public List<ChangeRequestResponse> list(Long scheduleId, Long userId) {
-        Long teamId = changeRequestService.resolveScheduleTeamId(scheduleId);
+        ShiftScheduleScope scope = changeRequestService.resolveScheduleScope(scheduleId);
+        // CMP-260905-1630: 未公開のシフト表は、閲覧権限の無い人には自分の依頼が残っていても不在と同じ 404。
+        // 公開側の SUPPORTER は 200（自分の依頼）なので、未公開では SUPPORTER も 404 に揃える（false）。
+        ShiftManageAccessGate.ViewAccess access = manageGate.concealHiddenFromNonViewer(
+                userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, false);
+        Long teamId = scope.teamId();
         // 管理者の形（閲覧扱い）か、そうでなければ同一チームの在籍者。拒否経路でのみ越境判定を行う。
-        boolean privileged = manageGate.canView(userId, teamId);
+        // 未公開では秘匿ゲートが評価済みなので、その結果を使い canView を 2 回評価しない。
+        boolean privileged = manageGate.canView(userId, teamId, access);
         if (!privileged) {
             manageGate.requireMemberOrConceal(userId, teamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         }
@@ -99,7 +120,7 @@ public class ShiftChangeRequestFacade {
     public ChangeRequestResponse get(Long id, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
         if (!isOwnerWithinCap(head, userId)
-                && !manageGate.canView(userId, resolveTeamIdOrConceal(head))) {
+                && !manageGate.canView(userId, resolveScopeOrConceal(head).teamId())) {
             // 越境は存在秘匿（未存在と同一応答）。上限を越える依頼者本人も同じ応答（AC-0159-94）。
             throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
         }
@@ -117,10 +138,17 @@ public class ShiftChangeRequestFacade {
      */
     public ChangeRequestResponse review(Long id, ReviewChangeRequestRequest request, Long userId) {
         ShiftChangeRequestService.ChangeRequestHead head = changeRequestService.resolveHead(id);
-        Long teamId = userId.equals(head.requestedBy())
-                ? changeRequestService.resolveScheduleTeamId(head.scheduleId())
-                : resolveTeamIdOrConceal(head);
-        manageGate.requireManageOrConceal(userId, teamId, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+        boolean owner = userId.equals(head.requestedBy());
+        ShiftScheduleScope scope = owner
+                ? changeRequestService.resolveScheduleScope(head.scheduleId())
+                : resolveScopeOrConceal(head);
+        ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
+        if (!owner) {
+            // CMP-260905-1630: 親シフト表が未公開なら、閲覧権限の無い同チームの他メンバーには依頼の実在を
+            // 不在の依頼と同じ 404 で隠す（審査の 403 との差で読ませない）。SUPPORTER は直後のゲートで状態に依らず 403。
+            access = manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+        }
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND, access);
         // CMP-261010-1432 B（マスター決裁 2026-10-12）: 依頼者本人による審査は禁止。SYSTEM_ADMIN も例外にしない。
         // 認可（越境の存在秘匿）の後に置き、部外者には依頼者が誰かを観測させない。
         // tx 本体の status・version 照合より先に判定する（version が古い自己審査も 403 SHIFT_045＝AC-B3）。
@@ -151,25 +179,30 @@ public class ShiftChangeRequestFacade {
         }
         if (!head.requestedBy().equals(userId)) {
             // 本人でなければ取下げ不可。所属者（SYSTEM_ADMIN は特別扱いしない）には ACCESS_DENIED、越境は不在と同一応答。
-            Long teamId = resolveTeamIdOrConceal(head);
-            if (manageGate.belongsToTeam(userId, teamId)) {
-                throw new BusinessException(ShiftErrorCode.ACCESS_DENIED);
+            ShiftScheduleScope scope = resolveScopeOrConceal(head);
+            if (!manageGate.belongsToTeam(userId, scope.teamId())) {
+                throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
             }
-            throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+            if (manageGate.canAccessContent(userId, scope.teamId())) {
+                // CMP-260905-1630: 親シフト表が未公開なら、閲覧権限の無い在籍者（一般メンバー）には不在と同じ 404。
+                // SUPPORTER は状態に依らず SHIFT_019。在籍の無い所属者（user_roles のみの管理者）は従来どおり SHIFT_019。
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+            }
+            throw new BusinessException(ShiftErrorCode.ACCESS_DENIED);
         }
         changeRequestService.withdraw(id, userId);
     }
 
     /**
-     * 依頼の親スケジュールのチーム ID を解決する。親が削除済み・不在なら、依頼者本人以外には
+     * 依頼の親スケジュールの scope を解決する。親が削除済み・不在なら、依頼者本人以外には
      * 存在しない依頼と同じ {@code CHANGE_REQUEST_NOT_FOUND}（404 SHIFT_030）へ畳む。
      * 親スケジュール不在の {@code SHIFT_SCHEDULE_NOT_FOUND}（SHIFT_001）をそのまま返すと、
      * 「依頼は実在するが親が消えている」ことが不在依頼との差で読めるため（CMP-260826-2127）。
      * 依頼者本人にはこれを使わず、従来の診断を残す。
      */
-    private Long resolveTeamIdOrConceal(ShiftChangeRequestService.ChangeRequestHead head) {
+    private ShiftScheduleScope resolveScopeOrConceal(ShiftChangeRequestService.ChangeRequestHead head) {
         try {
-            return changeRequestService.resolveScheduleTeamId(head.scheduleId());
+            return changeRequestService.resolveScheduleScope(head.scheduleId());
         } catch (BusinessException e) {
             if (e.getErrorCode() == ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND) {
                 throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
