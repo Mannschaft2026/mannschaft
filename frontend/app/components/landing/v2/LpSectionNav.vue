@@ -2,7 +2,8 @@
 /**
  * LP v2: 画面の横に出す「いまどこにいるか」ナビ（スクロールスパイ）。
  *
- * セクションごとの点と、進んだ分だけ伸びる線で現在地を示す。点を押すとそのセクションへ移動する。
+ * セクションごとの点と、スクロール量に比例して伸びる線で現在地を示す。点を押すとそのセクションへ移動する。
+ * 現在地はセクションの実際の位置から計算する（画面中央での交差判定だと短いセクションを取りこぼすため）。
  * md 以上は現在地のラベルを常に出し（他はホバーで表示）、スマホは点だけの細いレールにする。
  */
 const { t } = useI18n()
@@ -19,38 +20,87 @@ const items = computed(() => [
 ])
 
 const activeIndex = ref(0)
-const progress = computed(() => (items.value.length > 1 ? activeIndex.value / (items.value.length - 1) : 0))
+const progress = ref(0)
 
-let observer: IntersectionObserver | null = null
+// 固定ヘッダー（h-16）の高さ
+const HEADER_OFFSET = 64
+// セクションの先頭がヘッダー下からこの割合（画面高さ比）まで上がってきたら、そのセクションを現在地にする
+const ACTIVATE_RATIO = 0.3
+// ページ末尾で後半の短いセクションどうしが重ならないよう、切り替え位置の最小間隔（px）
+const MIN_GAP = 48
+
+/**
+ * 各セクションの「切り替え位置」（そのセクションが現在地になる scrollY）を求める。
+ * ページ末尾は最後までスクロールしきれないため、最大スクロール量に収まるよう後ろから詰め、
+ * 必ず単調増加にする（短いセクションが末尾付近にあっても全セクションに到達できる）。
+ */
+function anchors(): number[] {
+  const vh = window.innerHeight
+  const maxScroll = document.documentElement.scrollHeight - vh
+  const list = items.value.map((item) => {
+    const el = document.getElementById(item.id)
+    if (!el) return 0
+    const top = el.getBoundingClientRect().top + window.scrollY
+    return Math.max(0, top - HEADER_OFFSET - vh * ACTIVATE_RATIO)
+  })
+  list[0] = 0
+  let limit = maxScroll
+  for (let i = list.length - 1; i > 0; i--) {
+    list[i] = Math.min(list[i]!, limit)
+    limit = list[i]! - MIN_GAP
+  }
+  return list
+}
+
+function update() {
+  const a = anchors()
+  const y = window.scrollY
+  let idx = 0
+  for (let i = 0; i < a.length; i++) if (y >= a[i]! - 1) idx = i
+  activeIndex.value = idx
+  // 線は点と点の間をスクロール量に比例して伸ばす
+  const last = a.length - 1
+  if (idx >= last) {
+    progress.value = 1
+  } else {
+    const span = a[idx + 1]! - a[idx]!
+    const frac = span > 0 ? Math.min(1, Math.max(0, (y - a[idx]!) / span)) : 0
+    progress.value = (idx + frac) / last
+  }
+}
+
+let ticking = false
+function onScroll() {
+  if (ticking) return
+  ticking = true
+  requestAnimationFrame(() => {
+    ticking = false
+    update()
+  })
+}
 
 onMounted(() => {
-  // 画面の縦中央の帯に入ったセクションを現在地とする
-  observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue
-        const idx = items.value.findIndex((i) => i.id === entry.target.id)
-        if (idx >= 0) activeIndex.value = idx
-      }
-    },
-    { rootMargin: '-45% 0px -50% 0px' },
-  )
-  for (const item of items.value) {
-    const el = document.getElementById(item.id)
-    if (el) observer.observe(el)
-  }
+  update()
+  window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('resize', onScroll)
 })
 
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('resize', onScroll)
+})
 
-// 固定ヘッダー（h-16）の下に見出しが来るようにずらしてスクロールする
-const HEADER_OFFSET = 64
-
-function jump(id: string) {
-  const el = document.getElementById(id)
+// 押したセクションの見出しがヘッダーの直下に来るように移動する。
+// ただし末尾付近で詰めた切り替え位置より手前にならないよう、そのセクションが現在地になる範囲へ収める
+function jump(idx: number) {
+  const item = items.value[idx]
+  const el = item ? document.getElementById(item.id) : null
   if (!el) return
+  const a = anchors()
+  const natural = el.getBoundingClientRect().top + window.scrollY - HEADER_OFFSET
+  const upper = idx < a.length - 1 ? a[idx + 1]! - 1 : Number.POSITIVE_INFINITY
+  const top = Math.min(Math.max(natural, a[idx]!), upper)
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const top = el.getBoundingClientRect().top + window.scrollY - HEADER_OFFSET
   window.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
 }
 </script>
@@ -58,7 +108,7 @@ function jump(id: string) {
 <template>
   <nav
     :aria-label="t('landing.v2.sections.nav_label')"
-    class="fixed right-1.5 top-1/2 z-40 -translate-y-1/2 md:right-6"
+    class="fixed right-0.5 top-1/2 z-40 -translate-y-1/2 md:right-6"
   >
     <ol class="relative flex flex-col gap-4 md:gap-5">
       <!-- レール（背景）と進んだ分の線 -->
@@ -68,7 +118,7 @@ function jump(id: string) {
       />
       <span
         aria-hidden="true"
-        class="absolute right-[3px] top-1 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-500 ease-out md:right-[5px] motion-reduce:transition-none"
+        class="absolute right-[3px] top-1 w-0.5 origin-top rounded-full bg-primary transition-[height] duration-150 ease-out md:right-[5px] motion-reduce:transition-none"
         :style="{ height: `calc((100% - 0.5rem) * ${progress})` }"
       />
       <li v-for="(item, idx) in items" :key="item.id" class="group relative flex items-center justify-end">
@@ -76,7 +126,7 @@ function jump(id: string) {
           :href="`#${item.id}`"
           :aria-current="idx === activeIndex ? 'location' : undefined"
           class="flex items-center gap-3 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-          @click.prevent="jump(item.id)"
+          @click.prevent="jump(idx)"
         >
           <span
             class="hidden whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition-all duration-200 md:inline-block"

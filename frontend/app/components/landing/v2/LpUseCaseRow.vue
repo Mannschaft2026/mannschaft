@@ -4,7 +4,7 @@ import type { LpUseCase } from './LpUseCaseDialog.vue'
 const { t } = useI18n()
 
 // key=カードラベル(landing.v2.usecases.{key})かつ usecase_pages のキーと共通（アンダースコア区切り）。
-// 詳細ページ /use-cases/{slug} は直リンク/SEO用に残すが、行からはモーダルで開く（ページ遷移させない）。
+// 詳細ページ /use-cases/{slug} は直リンク/SEO用に残すが、カードからはモーダルで開く（ページ遷移させない）。
 const presets: LpUseCase[] = [
   { key: 'sports_team', icon: 'pi pi-flag', pageKey: 'sports_team' },
   { key: 'clinic', icon: 'pi pi-heart', pageKey: 'clinic' },
@@ -18,6 +18,15 @@ const presets: LpUseCase[] = [
   { key: 'circle', icon: 'pi pi-sparkles', pageKey: 'circle' },
 ]
 
+// 業種名は単語の切れ目でだけ折り返す（狭いタイルで「マンション管理組／合」のように語中で切れるのを防ぐ）。
+// Intl.Segmenter で語に分け、語ごとに inline-block で描画する
+const { locale } = useI18n()
+function words(text: string): string[] {
+  if (typeof Intl === 'undefined' || !('Segmenter' in Intl)) return [text]
+  const seg = new Intl.Segmenter(locale.value, { granularity: 'word' })
+  return Array.from(seg.segment(text), (s) => s.segment)
+}
+
 const dialogVisible = ref(false)
 const selected = ref<LpUseCase | null>(null)
 
@@ -28,8 +37,9 @@ function openUseCase(p: LpUseCase) {
 </script>
 
 <template>
-  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="border-y border-surface-200 bg-surface-50 py-16 dark:border-surface-700 dark:bg-surface-800">
-    <div class="mx-auto max-w-5xl px-4">
+  <!-- 他セクションと同じ地色にそろえ、横スクロールをやめて全業種を一度に見せるグリッドにする -->
+  <section id="lp-usecases" aria-labelledby="lp-usecases-heading" class="py-14 dark:bg-surface-900">
+    <div class="mx-auto max-w-4xl px-4">
       <div class="mb-6 text-center">
         <LpSectionEyebrow :label="t('landing.v2.sections.usecases')" />
         <h2 id="lp-usecases-heading" class="text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">
@@ -39,26 +49,24 @@ function openUseCase(p: LpUseCase) {
           <LpWrapText path="landing.v2.usecases.subheading_segments" />
         </p>
       </div>
-    </div>
 
-    <!-- 横スクロール1行（縦→横変換ハンドラは付けない。ネイティブ横スワイプ＋overscroll-x-contain） -->
-    <div class="overflow-x-auto overscroll-x-contain pb-3">
-      <div class="mx-auto flex w-max gap-3 px-4 md:px-8">
-        <button
-          v-for="p in presets"
-          :key="p.key"
-          type="button"
-          class="flex w-36 shrink-0 flex-col items-center gap-3 rounded-2xl border border-surface-200 bg-white p-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md dark:border-surface-700 dark:bg-surface-900"
-          @click="openUseCase(p)"
-        >
-          <div class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-            <i :class="[p.icon, 'text-xl text-primary']" />
-          </div>
-          <span class="text-sm font-medium text-surface-800 dark:text-surface-100">
-            {{ t(`landing.v2.usecases.${p.key}`) }}
-          </span>
-        </button>
-      </div>
+      <!-- スマホ: 2列の横長タイル（アイコン左・名前右）／ md 以上: 5列×2段の縦長カード -->
+      <ul class="grid grid-cols-2 gap-2.5 md:grid-cols-5 md:gap-3">
+        <li v-for="p in presets" :key="p.key">
+          <button
+            type="button"
+            class="flex h-full w-full items-center gap-2.5 rounded-2xl border border-surface-200 bg-white px-2.5 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md md:flex-col md:justify-center md:gap-3 md:px-4 md:py-5 md:text-center dark:border-surface-700 dark:bg-surface-800"
+            @click="openUseCase(p)"
+          >
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 md:h-12 md:w-12">
+              <i :class="[p.icon, 'text-lg text-primary md:text-xl']" />
+            </span>
+            <span class="text-[13px] font-medium leading-snug text-surface-800 md:text-sm dark:text-surface-100">
+              <span v-for="(w, i) in words(t(`landing.v2.usecases.${p.key}`))" :key="i" class="inline-block">{{ w }}</span>
+            </span>
+          </button>
+        </li>
+      </ul>
     </div>
 
     <LpUseCaseDialog v-model:visible="dialogVisible" :use-case="selected" />
