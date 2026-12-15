@@ -18,7 +18,6 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardM
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.NotificationCardSetup;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
@@ -168,7 +167,7 @@ class NotificationCreditSavedCardServiceTest {
 
     private SavedCardRegistrationEntity setup(Ownership ownership) {
         var registration = SavedCardRegistrationEntity.start(ORG, ACTOR, ownership, "test", CUSTOMER,
-                LocalDateTime.now(CLOCK).plusMinutes(15));
+                CLOCK.instant().plusSeconds(900));
         registration.setId(UUID.randomUUID());
         registration.recordSetup(SETUP);
         when(registrations.lockRegistration(registration.getId(), ORG, ACTOR)).thenReturn(Optional.of(registration));

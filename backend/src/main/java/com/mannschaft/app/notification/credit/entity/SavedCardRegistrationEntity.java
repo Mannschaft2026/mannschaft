@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 /** カード登録の同意・操作者と Stripe SetupIntent の対応。カード情報と秘密値は保存しない。 */
@@ -25,11 +25,11 @@ public class SavedCardRegistrationEntity extends UuidV7Entity {
     @Column(nullable = false, length = 200) private String stripeCustomerId;
     @Column(length = 200) private String stripeSetupId;
     private UUID savedCardId;
-    @Column(nullable = false) private LocalDateTime expiresAt;
+    @Column(nullable = false) private Instant expiresAt;
     @Column(nullable = false) private boolean cancelled;
 
     public static SavedCardRegistrationEntity start(Long organizationId, Long actorId, SavedCardLifecycle.Ownership ownership,
-                                                    String consentVersion, String stripeCustomerId, LocalDateTime expiresAt) {
+                                                    String consentVersion, String stripeCustomerId, Instant expiresAt) {
         var registration = new SavedCardRegistrationEntity();
         registration.organizationId = organizationId;
         registration.actorId = actorId;

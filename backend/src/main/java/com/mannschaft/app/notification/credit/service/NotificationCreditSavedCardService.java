@@ -76,7 +76,7 @@ public class NotificationCreditSavedCardService {
             String customer = customers.resolve(orgId);
             String version = ownership == Ownership.MANAGER ? MANAGER_CONSENT_VERSION : ORGANIZATION_CONSENT_VERSION;
             var registration = registrations.save(SavedCardRegistrationEntity.start(
-                    orgId, actorId, ownership, version, customer, LocalDateTime.now(clock).plusMinutes(15)));
+                    orgId, actorId, ownership, version, customer, clock.instant().plusSeconds(900)));
             var setup = stripe.createNotificationCardSetup(registration.getId().toString());
             if (setup.setupIntentId() == null || setup.clientSecret() == null) {
                 throw invalid();
@@ -177,7 +177,7 @@ public class NotificationCreditSavedCardService {
         return registrations.lockRegistration(id, orgId, actorId)
                 .filter(registration -> !registration.isCancelled())
                 .filter(registration -> registration.getStripeSetupId() != null)
-                .filter(registration -> LocalDateTime.now(clock).isBefore(registration.getExpiresAt()))
+                .filter(registration -> clock.instant().isBefore(registration.getExpiresAt()))
                 .orElseThrow(NotificationCreditSavedCardService::notFound);
     }
 

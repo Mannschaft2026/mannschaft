@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,5 +26,5 @@ public interface SavedCardRegistrationRepository extends JpaRepository<SavedCard
             where r.organizationId = :org and r.actorId = :actor and r.savedCardId is null
                 and r.expiresAt > :now and r.cancelled = false
             """)
-    void cancelUnfinished(@Param("org") Long org, @Param("actor") Long actor, @Param("now") LocalDateTime now);
+    void cancelUnfinished(@Param("org") Long org, @Param("actor") Long actor, @Param("now") Instant now);
 }
