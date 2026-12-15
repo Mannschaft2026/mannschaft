@@ -77,9 +77,6 @@ public interface AccessControlService {
     /** 当該スコープのADMINか判定する。 */
     boolean isAdmin(Long userId, Long scopeId, String scopeType);
 
-    /** 決済確定のトランザクション内で、組織ADMINの割当をロックして最新権限を判定する。 */
-    boolean lockOrganizationAdmin(Long userId, Long organizationId);
-
     /** 指定ロール以上の有効ロールを持つか判定する。 */
     boolean hasRoleOrAbove(Long userId, Long scopeId, String scopeType, String requiredRoleName);
 

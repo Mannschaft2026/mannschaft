@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.organization.service.OrganizationService;
@@ -56,6 +57,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Mock private NotificationCreditPaymentCards cards;
     @Mock private StripeNotificationCreditPaymentIntents stripe;
     @Mock private AccessControlService access;
+    @Mock private OrganizationAdminLock adminLock;
     @Mock private OrganizationService organizations;
     @Mock private NotificationCreditOrganizationScopeLock organizationScopeLock;
     @Spy private Clock wallClock = Clock.fixed(Instant.parse("2026-12-15T00:00:00Z"),
@@ -75,9 +77,9 @@ class NotificationCreditPaymentIntentExecutionTest {
 
         execution.ensureIntent(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
 
-        var order = inOrder(organizationScopeLock, access, purchases, stripe);
+        var order = inOrder(organizationScopeLock, adminLock, purchases, stripe);
         order.verify(organizationScopeLock).lockActiveSlugById(ORG_ID);
-        order.verify(access).lockOrganizationAdmin(USER_ID, ORG_ID);
+        order.verify(adminLock).lockOrganizationAdmin(USER_ID, ORG_ID);
         order.verify(purchases).findByIdForUpdate(PURCHASE_ID);
         order.verify(stripe).requireCardOwnership("pm_selected", null);
         order.verify(stripe).create(PURCHASE_ID, "cus_org", "pm_selected", 1200, "purchase-key");
@@ -167,7 +169,7 @@ class NotificationCreditPaymentIntentExecutionTest {
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                 .isInstanceOf(BusinessException.class);
-        verifyNoInteractions(access, purchases, customers, cards, stripe);
+        verifyNoInteractions(adminLock, purchases, customers, cards, stripe);
     }
 
     @Test
@@ -236,7 +238,7 @@ class NotificationCreditPaymentIntentExecutionTest {
 
     private NotificationCreditPurchaseEntity allowPurchase(UUID cardId) {
         given(organizationScopeLock.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
-        given(access.lockOrganizationAdmin(USER_ID, ORG_ID)).willReturn(true);
+        given(adminLock.lockOrganizationAdmin(USER_ID, ORG_ID)).willReturn(true);
         var purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(ORG_ID).purchasedByUserId(USER_ID).priceJpy(BigDecimal.valueOf(1200))
                 .savedCardId(cardId).stripeCustomerRef("cus_org").paymentMethodRef("pm_selected")

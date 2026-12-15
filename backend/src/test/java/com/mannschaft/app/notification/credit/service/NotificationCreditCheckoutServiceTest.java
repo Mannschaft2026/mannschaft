@@ -1,7 +1,7 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
@@ -36,7 +36,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class NotificationCreditCheckoutServiceTest {
 
     @Mock private NotificationCreditOrganizationScopeLock organizations;
-    @Mock private AccessControlService access;
+    @Mock private OrganizationAdminLock adminLock;
     @Mock private NotificationCreditPurchaseRepository purchases;
     @Mock private NotificationCreditCustomerService customers;
     @Mock private NotificationCreditPurchaseReservationService reservations;
@@ -62,7 +62,7 @@ class NotificationCreditCheckoutServiceTest {
     void 応答喪失後も同じ購入予約と承認額を使いSlug変更はStripeのリクエストを変えない() {
         given(organizations.lockActiveSlugById(1L))
                 .willReturn(Optional.of("original-org"), Optional.of("renamed-org"));
-        given(access.lockOrganizationAdmin(100L, 1L)).willReturn(true);
+        given(adminLock.lockOrganizationAdmin(100L, 1L)).willReturn(true);
         given(customers.resolve(1L)).willReturn("cus_123");
         var persisted = NotificationCreditPurchaseEntity.builder()
                 .organizationId(1L).packageId(10L).purchasedByUserId(100L)
@@ -107,13 +107,13 @@ class NotificationCreditCheckoutServiceTest {
         assertThatThrownBy(() -> checkout.createApprovedCheckout(1L, pkg, 100L, approvalId))
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
-        verifyNoInteractions(access, customers, reservations, stripe);
+        verifyNoInteractions(adminLock, customers, reservations, stripe);
     }
 
     @Test
     void Checkout直前の権限喪失はCustomer解決も購入予約も行わない() {
         given(organizations.lockActiveSlugById(1L)).willReturn(Optional.of("original-org"));
-        given(access.lockOrganizationAdmin(100L, 1L)).willReturn(false);
+        given(adminLock.lockOrganizationAdmin(100L, 1L)).willReturn(false);
 
         assertThatThrownBy(() -> checkout.createApprovedCheckout(1L, pkg, 100L, approvalId))
                 .isInstanceOfSatisfying(BusinessException.class,

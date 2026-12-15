@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembershipScopeQueryService;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
@@ -34,7 +35,7 @@ import java.util.Set;
  */
 @Service("accessControlService")
 @Transactional(readOnly = true)
-public class DefaultAccessControlService implements AccessControlService {
+public class DefaultAccessControlService implements AccessControlService, OrganizationAdminLock {
 
     /**
      * 候補ページのTEAM在籍資格を2照会で返す。本人activeはUserServiceの公開状態とANDする。

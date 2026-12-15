@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
@@ -50,13 +51,14 @@ class NotificationCreditSavedCardServiceTest {
     private final NotificationCreditCustomerService customers = mock(NotificationCreditCustomerService.class);
     private final StripePaymentProvider stripe = mock(StripePaymentProvider.class);
     private final AccessControlService access = mock(AccessControlService.class);
+    private final OrganizationAdminLock adminLock = mock(OrganizationAdminLock.class);
     private final OrganizationQueryService organizations = mock(OrganizationQueryService.class);
     private final NotificationCreditOrganizationScopeLock organizationScopeLock =
             mock(NotificationCreditOrganizationScopeLock.class);
     private final ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
     private final PlatformTransactionManager transaction = mock(PlatformTransactionManager.class);
     private final NotificationCreditSavedCardService service = new NotificationCreditSavedCardService(
-            registrations, cards, customers, stripe, access, organizations, organizationScopeLock, gate, transaction, CLOCK,
+            registrations, cards, customers, stripe, access, adminLock, organizations, organizationScopeLock, gate, transaction, CLOCK,
             true, true);
 
     @BeforeEach
@@ -72,7 +74,7 @@ class NotificationCreditSavedCardServiceTest {
         when(organizations.findActiveIds(List.of(otherOrg))).thenReturn(Set.of(otherOrg));
         when(organizationScopeLock.lockActiveSlugById(otherOrg)).thenReturn(Optional.of("other-org"));
         when(access.isAdmin(ACTOR, otherOrg, "ORGANIZATION")).thenReturn(true);
-        when(access.lockOrganizationAdmin(ACTOR, otherOrg)).thenReturn(true);
+        when(adminLock.lockOrganizationAdmin(ACTOR, otherOrg)).thenReturn(true);
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         var id = UUID.randomUUID();
         when(registrations.lockRegistration(id, otherOrg, ACTOR)).thenReturn(Optional.empty());
@@ -86,7 +88,7 @@ class NotificationCreditSavedCardServiceTest {
     @Test
     void checksActiveAdminAgainBeforeRecordingRegistration() {
         when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
-        when(access.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(false);
+        when(adminLock.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(false);
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
         assertThatThrownBy(() -> service.start(ORG, ACTOR, Ownership.MANAGER, true))
@@ -104,7 +106,7 @@ class NotificationCreditSavedCardServiceTest {
         assertThatThrownBy(() -> service.start(ORG, ACTOR, Ownership.MANAGER, true))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
                         .isEqualTo(CommonErrorCode.COMMON_002));
-        verify(access, never()).lockOrganizationAdmin(ACTOR, ORG);
+        verify(adminLock, never()).lockOrganizationAdmin(ACTOR, ORG);
         verifyNoInteractions(stripe, cards, registrations, customers);
     }
 
@@ -214,7 +216,7 @@ class NotificationCreditSavedCardServiceTest {
 
     private void allowMutation() {
         when(access.isAdmin(ACTOR, ORG, "ORGANIZATION")).thenReturn(true);
-        when(access.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(true);
+        when(adminLock.lockOrganizationAdmin(ACTOR, ORG)).thenReturn(true);
         when(transaction.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 

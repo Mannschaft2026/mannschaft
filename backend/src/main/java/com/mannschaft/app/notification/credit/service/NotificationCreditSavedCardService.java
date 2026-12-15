@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.credit.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.notification.credit.entity.SavedCardEntity;
@@ -39,6 +40,7 @@ public class NotificationCreditSavedCardService {
     private final NotificationCreditCustomerService customers;
     private final StripePaymentProvider stripe;
     private final AccessControlService access;
+    private final OrganizationAdminLock adminLock;
     private final OrganizationQueryService organizations;
     private final NotificationCreditOrganizationScopeLock organizationScopeLock;
     private final ExtendedScopeGate gate;
@@ -49,7 +51,8 @@ public class NotificationCreditSavedCardService {
 
     NotificationCreditSavedCardService(SavedCardRegistrationRepository registrations, SavedCardRepository cards,
                                        NotificationCreditCustomerService customers, StripePaymentProvider stripe,
-                                       AccessControlService access, OrganizationQueryService organizations,
+                                       AccessControlService access, OrganizationAdminLock adminLock,
+                                       OrganizationQueryService organizations,
                                        NotificationCreditOrganizationScopeLock organizationScopeLock,
                                        ExtendedScopeGate gate,
                                        PlatformTransactionManager transactionManager, @Qualifier("wallClock") Clock clock,
@@ -62,6 +65,7 @@ public class NotificationCreditSavedCardService {
         this.customers = customers;
         this.stripe = stripe;
         this.access = access;
+        this.adminLock = adminLock;
         this.organizations = organizations;
         this.organizationScopeLock = organizationScopeLock;
         this.gate = gate;
@@ -240,7 +244,7 @@ public class NotificationCreditSavedCardService {
 
     private void lockAndRequireAdmin(Long orgId, Long actorId) {
         if (organizationScopeLock.lockActiveSlugById(orgId).isEmpty()
-                || !access.lockOrganizationAdmin(actorId, orgId)) {
+                || !adminLock.lockOrganizationAdmin(actorId, orgId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

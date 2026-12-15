@@ -1,9 +1,9 @@
 package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentResponse;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentResponse.Status;
@@ -34,7 +34,7 @@ class NotificationCreditPaymentIntentExecution {
     private final NotificationCreditCustomerService customers;
     private final NotificationCreditPaymentCards cards;
     private final StripeNotificationCreditPaymentIntents stripe;
-    private final AccessControlService access;
+    private final OrganizationAdminLock adminLock;
     private final NotificationCreditOrganizationScopeLock organizationScopeLock;
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -121,7 +121,7 @@ class NotificationCreditPaymentIntentExecution {
     private String lockPaymentScope(Long organizationId, Long userId) {
         String slug = organizationScopeLock.lockActiveSlugById(organizationId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
-        if (!access.lockOrganizationAdmin(userId, organizationId)) {
+        if (!adminLock.lockOrganizationAdmin(userId, organizationId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         return slug;

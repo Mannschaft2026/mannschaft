@@ -2,9 +2,9 @@ package com.mannschaft.app.notification.credit.service;
 
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
@@ -42,7 +42,7 @@ public class NotificationCreditCheckoutService {
     private static final String ORGANIZATION_CUSTOMER = "ORGANIZATION";
 
     private final NotificationCreditOrganizationScopeLock organizations;
-    private final AccessControlService access;
+    private final OrganizationAdminLock adminLock;
     private final NotificationCreditPurchaseRepository purchaseRepository;
     private final NotificationCreditPurchaseReservationService reservationService;
     private final NotificationCreditCustomerService customerService;
@@ -65,7 +65,7 @@ public class NotificationCreditCheckoutService {
         // 手動決済と同じ順序で、組織閉鎖・退会・降格と Stripe の採番を直列化する。
         String slug = organizations.lockActiveSlugById(orgId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
-        if (!access.lockOrganizationAdmin(userId, orgId)) {
+        if (!adminLock.lockOrganizationAdmin(userId, orgId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         String returnUrl = UriComponentsBuilder.fromUriString(appBaseUrl)
