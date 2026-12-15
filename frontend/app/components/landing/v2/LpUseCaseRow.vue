@@ -19,12 +19,18 @@ const presets: LpUseCase[] = [
 ]
 
 // 業種名は単語の切れ目でだけ折り返す（狭いタイルで「マンション管理組／合」のように語中で切れるのを防ぐ）。
-// Intl.Segmenter で語に分け、語ごとに inline-block で描画する
+// Intl.Segmenter で語に分け、語ごとに inline-block で描画する。
+// 空白だけのセグメントは inline-block にすると幅 0 に潰れて語が連結するため、通常のテキストとして出す
+// （語間の空白が残り、空白位置で折り返せる）。
+interface WordPart {
+  text: string
+  isSpace: boolean
+}
 const { locale } = useI18n()
-function words(text: string): string[] {
-  if (typeof Intl === 'undefined' || !('Segmenter' in Intl)) return [text]
+function words(text: string): WordPart[] {
+  if (typeof Intl === 'undefined' || !('Segmenter' in Intl)) return [{ text, isSpace: false }]
   const seg = new Intl.Segmenter(locale.value, { granularity: 'word' })
-  return Array.from(seg.segment(text), (s) => s.segment)
+  return Array.from(seg.segment(text), (s) => ({ text: s.segment, isSpace: /^\s+$/.test(s.segment) }))
 }
 
 const dialogVisible = ref(false)
@@ -62,7 +68,10 @@ function openUseCase(p: LpUseCase) {
               <i :class="[p.icon, 'text-lg text-primary md:text-xl']" />
             </span>
             <span class="text-[13px] font-medium leading-snug text-surface-800 md:text-sm dark:text-surface-100">
-              <span v-for="(w, i) in words(t(`landing.v2.usecases.${p.key}`))" :key="i" class="inline-block">{{ w }}</span>
+              <template v-for="(w, i) in words(t(`landing.v2.usecases.${p.key}`))" :key="i">
+                <template v-if="w.isSpace">{{ ' ' }}</template>
+                <span v-else class="inline-block">{{ w.text }}</span>
+              </template>
             </span>
           </button>
         </li>
