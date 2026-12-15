@@ -1108,6 +1108,9 @@
         }
       },
       "sections": {
+        "top": "처음",
+        "scope": "시작점",
+        "nav_label": "페이지 내 위치",
         "features": "할 수 있는 일",
         "usecases": "활용 사례",
         "pwa": "언제나 손안에",

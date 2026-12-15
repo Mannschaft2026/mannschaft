@@ -17,7 +17,7 @@ function featureList(scope: ScopeKey): string[] {
 </script>
 
 <template>
-  <div class="mx-auto mt-12 max-w-4xl">
+  <div class="mx-auto mt-8 max-w-4xl">
     <!-- タブ -->
     <div
       role="tablist"

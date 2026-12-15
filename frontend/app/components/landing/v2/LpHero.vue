@@ -12,7 +12,7 @@ const titleSegments = computed(() => {
 </script>
 
 <template>
-  <section id="lp-hero" aria-labelledby="lp-hero-heading" class="pt-20 pb-10 dark:bg-surface-900">
+  <section id="lp-hero" aria-labelledby="lp-hero-heading" class="pt-20 pb-14 dark:bg-surface-900">
     <div class="mx-auto max-w-5xl px-4 text-center">
       <div
         class="mb-5 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-white px-4 py-1.5 text-sm font-medium text-primary shadow-sm dark:bg-surface-800"
@@ -76,8 +76,6 @@ const titleSegments = computed(() => {
         </div>
       </div>
 
-      <!-- スコープ切替（個人／チーム／組織）＋登録数カウンタ -->
-      <LpScopeTabs />
     </div>
   </section>
 </template>

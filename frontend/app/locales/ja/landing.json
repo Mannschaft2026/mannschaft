@@ -917,6 +917,9 @@
         }
       },
       "sections": {
+        "top": "トップ",
+        "scope": "入り口",
+        "nav_label": "ページ内の現在地",
         "features": "できること",
         "usecases": "使い方",
         "pwa": "いつでも手元に",

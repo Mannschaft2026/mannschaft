@@ -21,7 +21,7 @@ const badges = [
 </script>
 
 <template>
-  <section id="lp-trust" aria-labelledby="lp-trust-heading" class="py-10 dark:bg-surface-900">
+  <section id="lp-trust" aria-labelledby="lp-trust-heading" class="py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-3xl px-4 text-center">
       <LpSectionEyebrow :label="t('landing.v2.sections.trust')" />
       <h2 id="lp-trust-heading" class="mb-6 text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">

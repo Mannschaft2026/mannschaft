@@ -1107,6 +1107,9 @@
         }
       },
       "sections": {
+        "top": "Inicio",
+        "scope": "Por dónde empezar",
+        "nav_label": "Secciones de la página",
         "features": "Qué puedes hacer",
         "usecases": "Casos de uso",
         "pwa": "Siempre a mano",

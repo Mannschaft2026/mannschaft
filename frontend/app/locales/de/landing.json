@@ -1107,6 +1107,9 @@
         }
       },
       "sections": {
+        "top": "Start",
+        "scope": "Einstieg",
+        "nav_label": "Seitenabschnitte",
         "features": "Was du tun kannst",
         "usecases": "Anwendungsfälle",
         "pwa": "Immer zur Hand",

@@ -5,7 +5,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 </script>
 
 <template>
-  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="pt-10 pb-20 dark:bg-surface-900">
+  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="pt-14 pb-20 dark:bg-surface-900">
     <div class="mx-auto max-w-2xl px-4 text-center">
       <LpSectionEyebrow :label="t('landing.v2.sections.cta')" />
       <h2 id="lp-cta-heading" class="text-3xl font-black text-surface-900 dark:text-white md:text-4xl">

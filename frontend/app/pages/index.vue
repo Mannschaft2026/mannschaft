@@ -44,18 +44,14 @@ useHead({
 <template>
   <div>
     <!-- pageTransition out-in の制約により template 直下はこの <div> 1ノードのみ（コメントも置くと非要素根で遷移先が空白になる） -->
+    <LpSectionNav />
     <LpHero />
-    <LpSectionConnector icon="pi pi-heart" />
+    <LpScopeSection />
     <LpVision />
-    <LpSectionConnector icon="pi pi-th-large" />
     <LpFeatureChips />
-    <LpSectionConnector icon="pi pi-compass" />
     <LpUseCaseRow />
-    <LpSectionConnector icon="pi pi-mobile" />
     <LpPwaInstall />
-    <LpSectionConnector icon="pi pi-shield" />
     <LpTrustBadges />
-    <LpSectionConnector icon="pi pi-flag" />
     <LpFinalCta />
   </div>
 </template>
