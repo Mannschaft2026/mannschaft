@@ -1,0 +1,12 @@
+{
+  "source": "/var/tmp/cmp1855-src",
+  "sourceHead": "9fff2c39aafa7c70ca55d89a2eba2589b8382a1f",
+  "evidence": "/home/kenta/verification-evidence/CMP-261119-1855-run6",
+  "scratch": "/var/tmp/mannschaft-verification-1000/run-iExd3x",
+  "exitCode": 0,
+  "signal": null,
+  "cleanup": "removed",
+  "cleanupReason": null,
+  "error": null,
+  "baselineInaccessibleCount": 2
+}
