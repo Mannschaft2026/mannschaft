@@ -83521,6 +83521,67 @@
         }
       }
     },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+      "post": {
+        "tags": [
+          "billing-plan-change-cancel-controller"
+        ],
+        "summary": "未確定の上位プラン変更を取り消す",
+        "operationId": "cancelPendingBillingPlanChange",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPlanChangeCancellationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
       "post": {
         "tags": [
@@ -91318,6 +91379,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       }
@@ -91339,6 +91403,83 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-factor": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証（パスワード／2FA／メールOTP）",
+        "operationId": "reauthenticateByFactor",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyManageReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "再認証成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateCompleteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-email-otp": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証用メールOTP送信",
+        "operationId": "sendReauthenticateEmailOtp",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "送信成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -91348,7 +91489,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証完了（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証完了",
         "operationId": "completeReauthenticate",
         "requestBody": {
           "content": {
@@ -91379,7 +91520,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証開始（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE）",
         "operationId": "beginReauthenticate",
         "requestBody": {
           "content": {
@@ -91446,7 +91587,7 @@
           {
             "name": "email",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -115080,6 +115221,9 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       },
@@ -154341,6 +154485,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingEntitlementCheckResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-method": {
+      "get": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証手段取得",
+        "operationId": "getReauthenticateMethod",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePasskeyManageReauthMethodResponse"
                 }
               }
             }
@@ -215157,6 +215333,52 @@
           }
         }
       },
+      "BillingCancelRequest": {
+        "type": "object",
+        "description": "解約・解約撤回リクエスト",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "契約の version（楽観ロックの期待値）",
+            "example": 0
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "ApiResponseBillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse"
+          }
+        }
+      },
+      "BillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROCESSING",
+              "CANCELLED",
+              "PAID",
+              "EXPIRED",
+              "RETRY_REQUIRED"
+            ]
+          }
+        }
+      },
       "BillingChangePreviewRequest": {
         "type": "object",
         "properties": {
@@ -215215,21 +215437,6 @@
             "format": "uuid"
           }
         }
-      },
-      "BillingCancelRequest": {
-        "type": "object",
-        "description": "解約・解約撤回リクエスト",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "契約の version（楽観ロックの期待値）",
-            "example": 0
-          }
-        },
-        "required": [
-          "version"
-        ]
       },
       "ApiResponseBillingContractCancelResponse": {
         "type": "object",
@@ -220441,6 +220648,66 @@
           }
         }
       },
+      "PasskeyManageReauthRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "currentPassword": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TOTP",
+              "BACKUP_CODE",
+              "EMAIL"
+            ]
+          }
+        }
+      },
+      "ApiResponseWebAuthnReauthenticateCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteResponse"
+          }
+        }
+      },
+      "WebAuthnReauthenticateCompleteResponse": {
+        "type": "object",
+        "properties": {
+          "verifiedUntil": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApiResponseMfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MfaEmailSendResponse"
+          }
+        }
+      },
+      "MfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maskedEmail": {
+            "type": "string"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "WebAuthnReauthenticateCompleteRequest": {
         "type": "object",
         "properties": {
@@ -220466,30 +220733,16 @@
           }
         }
       },
-      "ApiResponseWebAuthnReauthenticateCompleteResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteResponse"
-          }
-        }
-      },
-      "WebAuthnReauthenticateCompleteResponse": {
-        "type": "object",
-        "properties": {
-          "verifiedUntil": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "WebAuthnReauthenticateBeginRequest": {
         "type": "object",
         "properties": {
           "purpose": {
             "type": "string",
+            "description": "再認証の用途（POINTCARD_PRESENT\u003dポイントカード提示モード / PASSKEY_MANAGE\u003dパスキーの登録・削除）",
             "enum": [
-              "POINTCARD_PRESENT"
+              "POINTCARD_PRESENT",
+              "PASSKEY_MANAGE",
+              "PASSKEY_REGISTER"
             ]
           }
         },
@@ -220545,6 +220798,10 @@
             "type": "string",
             "minLength": 1
           },
+          "loginChallenge": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{43}"
+          },
           "signCount": {
             "type": "integer",
             "format": "int64"
@@ -220552,6 +220809,10 @@
           "signature": {
             "type": "string",
             "minLength": 1
+          },
+          "userHandle": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{11}"
           }
         }
       },
@@ -220858,30 +221119,6 @@
         "properties": {
           "token": {
             "type": "string"
-          }
-        }
-      },
-      "ApiResponseMfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/MfaEmailSendResponse"
-          }
-        }
-      },
-      "MfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "expiresInSeconds": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "maskedEmail": {
-            "type": "string"
-          },
-          "resendAfterSeconds": {
-            "type": "integer",
-            "format": "int64"
           }
         }
       },
@@ -238519,6 +238756,10 @@
             "$ref": "#/components/schemas/BillingPendingChange",
             "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
           },
+          "pendingChangeCancellation": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
+            "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+          },
           "planKey": {
             "type": "string",
             "description": "プランキー（PLAN 契約時）。ADDON 時は null",
@@ -238602,6 +238843,10 @@
         "type": "object",
         "description": "F20.1 進行中のプラン変更（upgrade）の内容",
         "properties": {
+          "canCancelPendingChange": {
+            "type": "boolean",
+            "description": "呼び出し元がこの変更を取り消せるか"
+          },
           "changeId": {
             "type": "string",
             "description": "変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う",
@@ -238625,6 +238870,10 @@
             "type": "string",
             "description": "変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）",
             "example": "REQUIRES_ACTION"
+          },
+          "toPlanKey": {
+            "type": "string",
+            "description": "変更先のプランキー"
           }
         }
       },
@@ -261430,6 +261679,31 @@
             "type": "boolean",
             "description": "購入手段があるか（アドオン/有料プラン掲載）",
             "example": true
+          }
+        }
+      },
+      "ApiResponsePasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PasskeyManageReauthMethodResponse"
+          }
+        }
+      },
+      "PasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）",
+            "enum": [
+              "PASSKEY",
+              "PASSWORD",
+              "PASSWORD_AND_EMAIL_OTP",
+              "PASSWORD_AND_SECOND_FACTOR",
+              "SECOND_FACTOR",
+              "EMAIL_OTP"
+            ]
           }
         }
       },
