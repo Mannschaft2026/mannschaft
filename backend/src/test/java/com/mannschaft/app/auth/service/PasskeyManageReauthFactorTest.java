@@ -261,6 +261,29 @@ class PasskeyManageReauthFactorTest {
         }
 
         @Test
+        void パスキー保有者のパスワード確認は登録の用途だけを許可する() {
+            as(Holder.PASSKEY);
+            assertThat(auth2faService.resolvePasskeyManageReauthMethod(USER_ID, true))
+                    .isEqualTo(PasskeyManageReauthMethod.PASSWORD);
+            auth2faService.reauthenticateForPasskeyManage(USER_ID, SESSION, req(PASSWORD, null, null), true);
+            verify(authWebAuthnService).markReauthenticated(USER_ID, SESSION, ReauthPurpose.PASSKEY_REGISTER);
+            verify(authWebAuthnService, never()).markReauthenticated(USER_ID, SESSION, ReauthPurpose.PASSKEY_MANAGE);
+        }
+
+        @Test
+        void パスキーと2FAを設定した利用者の登録はパスワードだけでは進めない() {
+            as(Holder.PASSWORD_AND_2FA);
+            given(webAuthnCredentialRepository.findByUserId(USER_ID)).willReturn(List.of(
+                    WebAuthnCredentialEntity.builder().id(10L).userId(USER_ID).credentialId("cred")
+                            .publicKey("pk").signCount(0L).build()));
+            assertThat(auth2faService.resolvePasskeyManageReauthMethod(USER_ID, true))
+                    .isEqualTo(PasskeyManageReauthMethod.PASSWORD_AND_SECOND_FACTOR);
+            assertAuth080(() -> auth2faService.reauthenticateForPasskeyManage(
+                    USER_ID, SESSION, req(PASSWORD, null, null), true));
+            assertFlagNotMarked();
+        }
+
+        @Test
         void B5_パスワードのみの利用者は正しいパスワードで再認証できる() {
             as(Holder.PASSWORD_ONLY);
             reauth(req(PASSWORD, null, null));

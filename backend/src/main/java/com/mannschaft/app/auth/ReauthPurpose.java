@@ -8,5 +8,7 @@ public enum ReauthPurpose {
     /** F18 ポイントカード提示モードの開始。 */
     POINTCARD_PRESENT,
     /** パスキーの登録・削除（CMP-261021-1338）。 */
-    PASSKEY_MANAGE
+    PASSKEY_MANAGE,
+    /** パスキーの登録専用。 */
+    PASSKEY_REGISTER
 }

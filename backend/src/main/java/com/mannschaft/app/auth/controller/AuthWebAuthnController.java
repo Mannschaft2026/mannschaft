@@ -268,16 +268,19 @@ public class AuthWebAuthnController {
     @GetMapping("/reauthenticate-method")
     @Operation(summary = "パスキー登録・削除前の再認証手段取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<PasskeyManageReauthMethodResponse>> getReauthenticateMethod() {
+    public ResponseEntity<ApiResponse<PasskeyManageReauthMethodResponse>> getReauthenticateMethod(
+            @RequestParam(defaultValue = "false") boolean forRegistration) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.of(
-                new PasskeyManageReauthMethodResponse(auth2faService.resolvePasskeyManageReauthMethod(userId))));
+                new PasskeyManageReauthMethodResponse(forRegistration
+                        ? auth2faService.resolvePasskeyManageReauthMethod(userId, true)
+                        : auth2faService.resolvePasskeyManageReauthMethod(userId))));
     }
 
     /**
      * パスキー登録・削除前の再認証（パスワード／パスワード＋2FA 要素／メールOTP 経路）。
      * 成功すると用途 PASSKEY_MANAGE の再認証済みフラグを、このセッションに限り 5 分 TTL で立てる。
-     * 5 回/15 分のレート制限（超過は 429 AUTH_044）、失敗は 400 AUTH_080。パスキー保有者はこの経路を使えない。
+     * 登録専用の場合は PASSKEY_REGISTER を使用する。5 回/15 分のレート制限、失敗は 400 AUTH_080。
      *
      * <p><b>認可方式（{@link com.mannschaft.app.common.security.SelfScopedEndpoint} メソッド付与）</b>:
      * {@code SecurityUtils.getCurrentUserId()} のみで対象ユーザーを解決する。</p>
@@ -289,10 +292,13 @@ public class AuthWebAuthnController {
     @Operation(summary = "パスキー登録・削除前の再認証（パスワード／2FA／メールOTP）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "再認証成功")
     public ResponseEntity<ApiResponse<WebAuthnReauthenticateCompleteResponse>> reauthenticateByFactor(
-            @Valid @RequestBody PasskeyManageReauthRequest req) {
+            @Valid @RequestBody PasskeyManageReauthRequest req,
+            @RequestParam(defaultValue = "false") boolean forRegistration) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(auth2faService.reauthenticateForPasskeyManage(
-                userId, SecurityUtils.getCurrentSessionHash(), req));
+        String sessionHash = SecurityUtils.getCurrentSessionHash();
+        return ResponseEntity.ok(forRegistration
+                ? auth2faService.reauthenticateForPasskeyManage(userId, sessionHash, req, true)
+                : auth2faService.reauthenticateForPasskeyManage(userId, sessionHash, req));
     }
 
     /**

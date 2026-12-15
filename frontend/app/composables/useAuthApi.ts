@@ -166,15 +166,18 @@ export function useAuthApi() {
   }
 
   /** パスキー登録・削除前の再認証手段を取得する（パスキー保有→PASSKEY / パスワード→PASSWORD 系 / いずれも無し→EMAIL_OTP）。 */
-  async function getPasskeyManageReauthMethod() {
-    return api<{ data: { method?: PasskeyManageReauthMethod } }>('/api/v1/auth/webauthn/reauthenticate-method')
+  async function getPasskeyManageReauthMethod(forRegistration = false) {
+    return api<{ data: { method?: PasskeyManageReauthMethod } }>(
+      '/api/v1/auth/webauthn/reauthenticate-method',
+      forRegistration ? { query: { forRegistration: true } } : undefined,
+    )
   }
 
   /** パスキー登録・削除前の再認証（パスワード／パスワード＋2FA 要素／メールOTP）。成功で PASSKEY_MANAGE のフラグが5分立つ。 */
-  async function reauthenticateForPasskeyManage(body: PasskeyManageReauthRequest) {
+  async function reauthenticateForPasskeyManage(body: PasskeyManageReauthRequest, forRegistration = false) {
     return api<{ data: WebAuthnReauthenticateCompleteResponse }>(
       '/api/v1/auth/webauthn/reauthenticate-factor',
-      { method: 'POST', body },
+      { method: 'POST', body, ...(forRegistration ? { query: { forRegistration: true } } : {}) },
     )
   }
 

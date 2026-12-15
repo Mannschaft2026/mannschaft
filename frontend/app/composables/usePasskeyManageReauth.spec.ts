@@ -54,6 +54,30 @@ describe('usePasskeyManageReauth', () => {
     expect(reauth.dialogVisible.value).toBe(false)
   })
 
+  it('登録では既存のパスキー保持者にもパスワード確認を使い、削除の手段と分ける', async () => {
+    apiMock.mockImplementation(async (url: string, options?: { query?: { forRegistration: boolean } }) => {
+      if (url === METHOD_URL) return { data: { method: options?.query?.forRegistration ? 'PASSWORD' : 'PASSKEY' } }
+      return { data: { verifiedUntil: '2026-11-25T03:05:00Z' } }
+    })
+    passkeyReauthMock.mockResolvedValue('ok')
+    const reauth = usePasskeyManageReauth()
+    await reauth.prefetchMethod()
+
+    const registration = reauth.ensureReauthenticated(true)
+    await flushPromises()
+    expect(reauth.dialogMethod.value).toBe('PASSWORD')
+    expect(reauth.dialogVisible.value).toBe(true)
+    expect(passkeyReauthMock).not.toHaveBeenCalled()
+
+    await reauth.submit({ currentPassword: 'pw' })
+    expect(await registration).toBe(true)
+    expect(apiMock).toHaveBeenCalledWith(FACTOR_URL, {
+      method: 'POST', query: { forRegistration: true }, body: { currentPassword: 'pw' },
+    })
+    expect(await reauth.ensureReauthenticated()).toBe(true)
+    expect(passkeyReauthMock).toHaveBeenCalledOnce()
+  })
+
   it('PASSKEY: UV 不可の端末では専用の文言を出し、続行しない', async () => {
     respondWithMethod('PASSKEY')
     passkeyReauthMock.mockResolvedValue('uv_unavailable')

@@ -634,10 +634,18 @@ public class Auth2faService {
      * @return 再認証手段
      */
     public PasskeyManageReauthMethod resolvePasskeyManageReauthMethod(Long userId) {
-        if (!webAuthnCredentialRepository.findByUserId(userId).isEmpty()) {
+        return resolvePasskeyManageReauthMethod(userId, false);
+    }
+
+    public PasskeyManageReauthMethod resolvePasskeyManageReauthMethod(Long userId, boolean forRegistration) {
+        boolean hasPasskey = !webAuthnCredentialRepository.findByUserId(userId).isEmpty();
+        if (hasPasskey && !forRegistration) {
             return PasskeyManageReauthMethod.PASSKEY;
         }
         UserEntity user = findUserOrThrow(userId);
+        if (hasPasskey && !hasPassword(user)) {
+            return PasskeyManageReauthMethod.PASSKEY;
+        }
         boolean twoFactorEnabled = twoFactorAuthRepository.findByUserId(userId)
                 .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
                 .isPresent();
@@ -672,7 +680,7 @@ public class Auth2faService {
      *
      * <p>5 回/15 分のレート制限を照合より先に掛け（成功・失敗を問わず計上。Valkey のため失敗 TX のロールバックでも戻らない）、
      * 失敗は AUTH_080。成功時は {@code AuthWebAuthnService#markReauthenticated(userId, sessionHash, PASSKEY_MANAGE)}
-     * でフラグを立てる。パスキー保有者はこの経路を使えない（パスキー再認証が必須）。何も提示しなければ必ず拒否する。
+     * でフラグを立てる。登録専用の確認は PASSKEY_REGISTER に束ねる。何も提示しなければ必ず拒否する。
      * 成功・失敗は監査イベントで記録する（失敗は AFTER_COMPLETION のリスナーが受けるため、ロールバックでも残る）。</p>
      *
      * @param userId      認証済みユーザー ID
@@ -683,8 +691,15 @@ public class Auth2faService {
     @Transactional
     public ApiResponse<WebAuthnReauthenticateCompleteResponse> reauthenticateForPasskeyManage(
             Long userId, String sessionHash, PasskeyManageReauthRequest req) {
+        return reauthenticateForPasskeyManage(userId, sessionHash, req, false);
+    }
+
+    @Transactional
+    public ApiResponse<WebAuthnReauthenticateCompleteResponse> reauthenticateForPasskeyManage(
+            Long userId, String sessionHash, PasskeyManageReauthRequest req, boolean forRegistration) {
+        ReauthPurpose purpose = forRegistration ? ReauthPurpose.PASSKEY_REGISTER : ReauthPurpose.PASSKEY_MANAGE;
         if (sessionHash == null || sessionHash.isBlank()) {
-            eventPublisher.publish(new ReauthenticationFailedEvent(userId, ReauthPurpose.PASSKEY_MANAGE, null));
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, null));
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
         try {
@@ -692,18 +707,18 @@ public class Auth2faService {
                     REAUTH_RATE_LIMIT, REAUTH_RATE_WINDOW);
         } catch (BusinessException e) {
             // レート制限超過（AUTH_044）も失敗として監査に残す（総当たりの検知）
-            eventPublisher.publish(new ReauthenticationFailedEvent(userId, ReauthPurpose.PASSKEY_MANAGE, null));
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, null));
             throw e;
         }
 
-        PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId);
+        PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId, forRegistration);
         if (!verifyPasskeyManageReauth(userId, method, req)) {
-            eventPublisher.publish(new ReauthenticationFailedEvent(userId, ReauthPurpose.PASSKEY_MANAGE, method));
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, method));
             throw new BusinessException(AuthErrorCode.AUTH_080);
         }
 
-        authWebAuthnService.markReauthenticated(userId, sessionHash, ReauthPurpose.PASSKEY_MANAGE);
-        eventPublisher.publish(new ReauthenticationSucceededEvent(userId, ReauthPurpose.PASSKEY_MANAGE, method));
+        authWebAuthnService.markReauthenticated(userId, sessionHash, purpose);
+        eventPublisher.publish(new ReauthenticationSucceededEvent(userId, purpose, method));
         OffsetDateTime verifiedUntil = OffsetDateTime.ofInstant(wallClock.instant(), wallClock.getZone())
                 .plusMinutes(AuthWebAuthnService.REAUTH_VERIFIED_TTL_MINUTES);
         return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
@@ -716,7 +731,7 @@ public class Auth2faService {
             return false;
         }
         return switch (method) {
-            // パスキー保有者はパスキー再認証（UV 必須）しか使えない。パスワード等では通さない
+            // パスキーが必須の操作は WebAuthn 再認証で検証する。
             case PASSKEY -> false;
             case PASSWORD -> passwordMatches(findUserOrThrow(userId), req.getCurrentPassword());
             case PASSWORD_AND_SECOND_FACTOR -> {

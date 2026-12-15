@@ -49,7 +49,16 @@ export function usePasskeyManageReauth() {
   let pending: ((ok: boolean) => void) | null = null
   let retryPending: ((go: boolean) => void) | null = null
   /** 先読みした再認証手段。ボタン押下から get までの通信を減らす（古くなりうるので操作後に取り直す）。 */
-  let cachedMethod: PasskeyManageReauthMethod | undefined
+  const cachedMethods = new Map<boolean, PasskeyManageReauthMethod | undefined>()
+  let dialogForRegistration = false
+
+  async function loadMethod(forRegistration: boolean) {
+    const { data } = forRegistration
+      ? await authApi.getPasskeyManageReauthMethod(true)
+      : await authApi.getPasskeyManageReauthMethod()
+    cachedMethods.set(forRegistration, data.method)
+    return data.method
+  }
 
   function settle(ok: boolean) {
     const resolve = pending
@@ -70,12 +79,12 @@ export function usePasskeyManageReauth() {
    * 再認証手段を先読みする（画面表示時・操作後に呼ぶ）。失敗してもここでは通知しない:
    * 押下時に {@link ensureReauthenticated} が取り直し、そこで失敗を利用者へ見せる（先読みは最適化であり必須ではない）。
    */
-  async function prefetchMethod(): Promise<void> {
+  async function prefetchMethod(forRegistration = false): Promise<void> {
     try {
-      cachedMethod = (await authApi.getPasskeyManageReauthMethod()).data.method
+      await loadMethod(forRegistration)
     }
     catch (e) {
-      cachedMethod = undefined
+      cachedMethods.delete(forRegistration)
       if (import.meta.dev) console.warn('[passkey-manage-reauth] prefetch failed', e)
     }
   }
@@ -84,12 +93,10 @@ export function usePasskeyManageReauth() {
    * フォームを開いた後に別セッションで手段が変わった場合だけ、次の明示操作へ最新値を渡す。
    * 取得不能・同じ手段は、誤パスワード等の通常の再入力を邪魔しない。
    */
-  async function refreshMethodIfChanged(method: PasskeyManageReauthMethod): Promise<boolean> {
+  async function refreshMethodIfChanged(method: PasskeyManageReauthMethod, forRegistration: boolean): Promise<boolean> {
     try {
-      const fresh = (await authApi.getPasskeyManageReauthMethod()).data.method
-      if (!fresh) return false
-      cachedMethod = fresh
-      return fresh !== method
+      const fresh = await loadMethod(forRegistration)
+      return Boolean(fresh && fresh !== method)
     }
     catch {
       return false
@@ -97,7 +104,7 @@ export function usePasskeyManageReauth() {
   }
 
   /** パスキーで再認証する。成功でなければ理由を利用者へ見せる（キャンセルは黙って中断）。 */
-  async function reauthenticateByPasskey(): Promise<boolean> {
+  async function reauthenticateByPasskey(forRegistration: boolean): Promise<boolean> {
     const result = await reauthenticateWithPasskey('PASSKEY_MANAGE')
     if (result === 'ok') return true
     if (result === 'uv_unavailable') notification.error(t('settings.security.webauthn.reauth.uv_unavailable'))
@@ -105,8 +112,8 @@ export function usePasskeyManageReauth() {
       notification.error(t('settings.security.webauthn.reauth.passkey_failed'))
       // 他セッションで最後のパスキーが削除されると、画面表示時の PASSKEY 先読みは古くなる。
       // ここでは get を再実行せず、次の通常の利用者操作だけを最新手段へ導く。
-      cachedMethod = undefined
-      await prefetchMethod()
+      cachedMethods.delete(forRegistration)
+      await prefetchMethod(forRegistration)
     }
     return false
   }
@@ -115,13 +122,12 @@ export function usePasskeyManageReauth() {
    * 再認証を完了させる。成功で true、キャンセル・失敗で false（失敗は利用者へ通知済み）。
    * 同時に 2 回呼ばれたら、先のダイアログは取り消す。
    */
-  async function ensureReauthenticated(): Promise<boolean> {
+  async function ensureReauthenticated(forRegistration = false): Promise<boolean> {
     settle(false)
-    let method: PasskeyManageReauthMethod | undefined = cachedMethod
+    let method = cachedMethods.get(forRegistration)
     if (!method) {
       try {
-        method = (await authApi.getPasskeyManageReauthMethod()).data.method
-        cachedMethod = method
+        method = await loadMethod(forRegistration)
       }
       catch (e) {
         notification.error(describeFailure(e))
@@ -132,8 +138,9 @@ export function usePasskeyManageReauth() {
       notification.error(t('settings.security.two_fa.error.generic'))
       return false
     }
-    if (method === 'PASSKEY') return reauthenticateByPasskey()
+    if (method === 'PASSKEY') return reauthenticateByPasskey(forRegistration)
 
+    dialogForRegistration = forRegistration
     dialogMethod.value = method
     errorMessage.value = ''
     reauthEmail.value = null
@@ -156,14 +163,19 @@ export function usePasskeyManageReauth() {
   async function submit(body: PasskeyManageReauthRequest): Promise<void> {
     busy.value = true
     errorMessage.value = ''
+    const forRegistration = dialogForRegistration
     try {
-      await authApi.reauthenticateForPasskeyManage(body)
+      if (forRegistration) {
+        await authApi.reauthenticateForPasskeyManage(body, true)
+      } else {
+        await authApi.reauthenticateForPasskeyManage(body)
+      }
       dialogVisible.value = false
       settle(true)
     }
     catch (e) {
       if (parseApiError(e).code === ERROR_REAUTH_FAILED
-          && await refreshMethodIfChanged(dialogMethod.value)) {
+          && await refreshMethodIfChanged(dialogMethod.value, forRegistration)) {
         // 現在のフォームはサーバー側の要求と不整合。WebAuthn をここで自動起動せず、次の押下を待つ。
         dialogVisible.value = false
         errorMessage.value = ''
@@ -224,9 +236,9 @@ export function usePasskeyManageReauth() {
    *
    * @param leftoverPasskey 登録の再試行のとき true。端末側に残ったパスキーの案内を添える（BE には登録されていない）。
    */
-  async function reauthenticateAfterExpiry(leftoverPasskey = false): Promise<boolean> {
-    if (!cachedMethod) await prefetchMethod()
-    if (cachedMethod === 'PASSKEY') {
+  async function reauthenticateAfterExpiry(leftoverPasskey = false, forRegistration = false): Promise<boolean> {
+    if (!cachedMethods.has(forRegistration)) await prefetchMethod(forRegistration)
+    if (cachedMethods.get(forRegistration) === 'PASSKEY') {
       settleRetry(false)
       retryLeftoverNote.value = leftoverPasskey
       retryVisible.value = true
@@ -234,12 +246,12 @@ export function usePasskeyManageReauth() {
         retryPending = resolve
       })
       if (!go) return false
-      return ensureReauthenticated()
+      return ensureReauthenticated(forRegistration)
     }
     notification.warn(leftoverPasskey
       ? `${t('settings.security.webauthn.reauth.expired')} ${t('settings.security.webauthn.reauth.leftover_passkey')}`
       : t('settings.security.webauthn.reauth.expired'))
-    return ensureReauthenticated()
+    return ensureReauthenticated(forRegistration)
   }
 
   /**

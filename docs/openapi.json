@@ -91356,6 +91356,17 @@
         ],
         "summary": "パスキー登録・削除前の再認証（パスワード／2FA／メールOTP）",
         "operationId": "reauthenticateByFactor",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -154366,6 +154377,17 @@
         ],
         "summary": "パスキー登録・削除前の再認証手段取得",
         "operationId": "getReauthenticateMethod",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "取得成功",
@@ -220517,7 +220539,8 @@
             "description": "再認証の用途（POINTCARD_PRESENT\u003dポイントカード提示モード / PASSKEY_MANAGE\u003dパスキーの登録・削除）",
             "enum": [
               "POINTCARD_PRESENT",
-              "PASSKEY_MANAGE"
+              "PASSKEY_MANAGE",
+              "PASSKEY_REGISTER"
             ]
           }
         },

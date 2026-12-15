@@ -55,6 +55,7 @@ const { t } = useI18n()
 onMounted(async () => {
   // 再認証手段を先読みする（ボタン押下から認証ダイアログまでの通信を減らす。iOS/Safari のユーザー操作期限対策）
   void passkeyReauth.prefetchMethod()
+  void passkeyReauth.prefetchMethod(true)
   await loadData()
 })
 
@@ -109,6 +110,7 @@ async function handleDeleteCredential(id: number) {
   })
   if (outcome === 'done') {
     credentials.value = credentials.value.filter((c) => c.id !== id)
+    void passkeyReauth.prefetchMethod(true)
     notification.success(t('settings.security.toast.delete_key_success'))
   } else if (outcome === 'failed') {
     notification.error(t('settings.security.toast.delete_key_error'))
@@ -148,7 +150,7 @@ async function openPasskeyRegisterDialog() {
 }
 
 async function startPasskeyRegister() {
-  if (isRegisteringPasskey.value || !(await passkeyReauth.ensureReauthenticated())) return
+  if (isRegisteringPasskey.value || !(await passkeyReauth.ensureReauthenticated(true))) return
   await openPasskeyRegisterDialog()
 }
 
@@ -160,6 +162,7 @@ async function handlePasskeyRegister() {
     notification.success(t('settings.security.webauthn.register_success'))
     // 登録でパスキーの有無が変わると再認証手段も変わる。次の操作に備えて取り直す
     void passkeyReauth.prefetchMethod()
+    void passkeyReauth.prefetchMethod(true)
     // 資格情報一覧を再取得
     try {
       const credRes = await getWebAuthnCredentials()
@@ -172,7 +175,7 @@ async function handlePasskeyRegister() {
     // 本人確認をやり直す（自動では認証ダイアログを出さない。入力した名前は残す）。
     // 認証器側だけに作られたパスキーが残りうるため、その案内も添える。
     registerDialog.value = false
-    if (await passkeyReauth.reauthenticateAfterExpiry(createdOnDevice.value)) await openPasskeyRegisterDialog()
+    if (await passkeyReauth.reauthenticateAfterExpiry(createdOnDevice.value, true)) await openPasskeyRegisterDialog()
   } else if (registerError.value === PASSKEY_REGISTRATION_INTERRUPTED) {
     notification.warn(t(registerError.value))
   } else if (registerError.value) {

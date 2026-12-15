@@ -73047,7 +73047,7 @@ export interface components {
              * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
              * @enum {string}
              */
-            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE";
+            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER";
         };
         ApiResponseWebAuthnReauthenticateBeginResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
@@ -143332,7 +143332,9 @@ export interface operations {
     };
     reauthenticateByFactor: {
         parameters: {
-            query?: never;
+            query?: {
+                forRegistration?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -180296,7 +180298,9 @@ export interface operations {
     };
     getReauthenticateMethod: {
         parameters: {
-            query?: never;
+            query?: {
+                forRegistration?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -124,7 +124,8 @@ public class AuthWebAuthnService {
      */
     @Transactional
     public ApiResponse<WebAuthnRegisterBeginResponse> beginRegister(Long userId, String sessionHash) {
-        if (!hasReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_MANAGE)) {
+        if (!hasReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_MANAGE)
+                && !hasReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_REGISTER)) {
             publishReauthFailedMethodUnknown(userId, ReauthPurpose.PASSKEY_MANAGE);
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
@@ -164,7 +165,8 @@ public class AuthWebAuthnService {
     public ApiResponse<MessageResponse> completeRegister(
             Long userId, String sessionHash, WebAuthnRegisterCompleteRequest req) {
         // 0. 再認証済みフラグを 1 回限りで消費する（同時 2 リクエストのうち成功は 1 つだけ）
-        if (!consumeReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_MANAGE)) {
+        if (!consumeReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_REGISTER)
+                && !consumeReauthentication(userId, sessionHash, ReauthPurpose.PASSKEY_MANAGE)) {
             publishReauthFailedMethodUnknown(userId, ReauthPurpose.PASSKEY_MANAGE);
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
