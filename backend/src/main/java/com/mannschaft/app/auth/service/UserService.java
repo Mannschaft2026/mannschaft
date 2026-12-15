@@ -46,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -123,6 +124,7 @@ public class UserService {
     private final MediaUrlResolver mediaUrlResolver;
     private final UserTimezoneCache userTimezoneCache;
     private final UserLocaleCache userLocaleCache;
+    private final Clock clock;
 
     /**
      * ISO 3166-1 alpha-2 国コード: アルファベット大文字2文字
@@ -641,6 +643,7 @@ public class UserService {
 
         // 直接ミューテート（toBuilder().build() は id 欠落で INSERT 化→email 一意制約500。PR #1643 と同型の根治）
         user.updateEmail(emailChangeToken.getNewEmail());
+        user.markEmailVerified(clock.instant());
         userRepository.save(user);
 
         // トークンを使用済みにする

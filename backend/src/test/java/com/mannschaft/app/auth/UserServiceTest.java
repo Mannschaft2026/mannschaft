@@ -44,7 +44,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -130,6 +133,11 @@ class UserServiceTest {
 
     // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
     @Mock private UserRowLockService userRowLockService;
+
+    private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
+
+    @Spy
+    private Clock clock = Clock.fixed(EMAIL_CONFIRMED_AT, ZoneOffset.UTC);
 
     @InjectMocks
     private UserService userService;
@@ -618,6 +626,8 @@ class UserServiceTest {
 
             // Then
             assertThat(response.getData().getMessage()).contains("メールアドレスを変更しました");
+            assertThat(user.getEmail()).isEqualTo("new@example.com");
+            assertThat(user.getEmailVerifiedAt()).isEqualTo(EMAIL_CONFIRMED_AT);
             verify(userRepository).save(any(UserEntity.class));
             verify(authTokenService).setUserInvalidationTimestamp(any());
             verify(eventPublisher).publish(any());

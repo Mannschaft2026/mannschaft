@@ -286,11 +286,13 @@ public class AuthRegistrationService {
         // 4. ユーザーを有効化（F01.9: メール認証完了時に18歳未満か判定）
         UserEntity user = userRepository.findById(verificationToken.getUserId())
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_005));
+        Instant verifiedAt = clock.instant();
+        user.markEmailVerified(verifiedAt);
         if (user.getBirthDate() != null) {
             LocalDate parsedBirthDate = LocalDate.parse(user.getBirthDate());
             // メール認証は未認証リクエストで、TimezoneContextHolder は UTC になる。年齢の「今日」は
             // 本人の users.timezone の暦日で決める（未設定・不正値は Asia/Tokyo。CMP-261122-2356）
-            if (AgeGroupCalculator.isMinorInUserZone(parsedBirthDate, Instant.now(clock), user.getTimezone())) {
+            if (AgeGroupCalculator.isMinorInUserZone(parsedBirthDate, verifiedAt, user.getTimezone())) {
                 // 18歳未満: 保護者同意待ちステータスに遷移
                 user.pendingParentalConsent();
             } else {

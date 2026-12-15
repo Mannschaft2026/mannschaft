@@ -84,12 +84,12 @@ public class PaymentApprovalService {
     private String emailSubject(UUID id, PaymentApprovalStore.Binding binding) {
         UserEntity user = users.findByIdForUpdate(Long.valueOf(binding.user()))
                 .filter(u -> u.getStatus() == UserEntity.UserStatus.ACTIVE)
-                .filter(u -> MfaMethodPolicy.isEmailDeliverable(u.getEmail()))
+                .filter(u -> u.getEmailVerifiedAt() != null && MfaMethodPolicy.isEmailDeliverable(u.getEmail()))
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_081));
-        // updateEmail は確認済みの変更確定時だけ呼ばれる。更新時刻も束縛し、変更後に
-        // アドレスを元へ戻した場合も旧コードが復活しない。生の宛先は Valkey キーへ出さない。
+        // 宛先の確認時刻も束縛し、変更後に元の宛先を確認しても旧コードを復活させない。
+        // 生の宛先は Valkey キーへ出さない。
         return id + ":" + vault.hash(binding.user() + ":" + binding.session() + ":"
-                + user.getEmail() + ":" + user.getUpdatedAt());
+                + user.getEmail() + ":" + user.getEmailVerifiedAt());
     }
 
     private void afterCommitVerify(UUID id, PaymentApprovalStore.Binding binding) {

@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +26,8 @@ import static org.mockito.Mockito.*;
 /** 支払承認はDB確定後にだけ発行し、メール変更・消費済み状態を通さない。 */
 @ExtendWith(MockitoExtension.class)
 class PaymentApprovalServiceTest {
+    private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
+
     @Mock private PaymentApprovalStore store;
     @Mock private AuthWebAuthnService passkey;
     @Mock private MfaEmailOtpService emailOtp;
@@ -81,9 +84,21 @@ class PaymentApprovalServiceTest {
     }
 
     @Test
+    void 確認済みの記録があっても内部メールにはコードを送らない() {
+        given(store.isPending(id.toString(), binding)).willReturn(true);
+        given(users.findByIdForUpdate(1L)).willReturn(Optional.of(UserEntity.builder()
+                .email("buyer@proxy.mannschaft.internal").emailVerifiedAt(EMAIL_CONFIRMED_AT)
+                .status(UserEntity.UserStatus.ACTIVE).build()));
+
+        assertThatThrownBy(() -> service.sendEmail(id, binding)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(emailOtp);
+    }
+
+    @Test
     void 登録メール変更後に古い送信のコードを利用できない() {
         given(store.isPending(id.toString(), binding)).willReturn(true);
-        var user = UserEntity.builder().email("old@example.com").status(UserEntity.UserStatus.ACTIVE).build();
+        var user = UserEntity.builder().email("old@example.com").emailVerifiedAt(EMAIL_CONFIRMED_AT)
+                .status(UserEntity.UserStatus.ACTIVE).build();
         given(users.findByIdForUpdate(1L)).willReturn(Optional.of(user));
         service.sendEmail(id, binding);
         var subject = org.mockito.ArgumentCaptor.forClass(String.class);
@@ -91,6 +106,10 @@ class PaymentApprovalServiceTest {
         given(emailOtp.verifyAndConsume(eq(MfaEmailOtpPurpose.PAYMENT_APPROVAL), anyString(), eq("123456")))
                 .willAnswer(inv -> subject.getValue().equals(inv.getArgument(1)));
         user.updateEmail("new@example.com");
+        assertThat(user.getEmailVerifiedAt()).isNull();
+        user.markEmailVerified(EMAIL_CONFIRMED_AT.plusSeconds(1));
+        user.updateEmail("old@example.com");
+        user.markEmailVerified(EMAIL_CONFIRMED_AT.plusSeconds(2));
         assertThatThrownBy(() -> service.verifyEmail(id, binding, "123456")).isInstanceOf(BusinessException.class);
         verify(store, never()).verify(anyString(), any());
         assertThat(subject.getValue()).contains(id.toString()).doesNotContain("old@example.com");
@@ -100,7 +119,7 @@ class PaymentApprovalServiceTest {
     void メール照合成功でも並行消費や期限切れなら承認を発行しない() {
         given(store.isPending(id.toString(), binding)).willReturn(true);
         given(users.findByIdForUpdate(1L)).willReturn(Optional.of(UserEntity.builder().email("buyer@example.com")
-                .status(UserEntity.UserStatus.ACTIVE).build()));
+                .emailVerifiedAt(EMAIL_CONFIRMED_AT).status(UserEntity.UserStatus.ACTIVE).build()));
         given(emailOtp.verifyAndConsume(eq(MfaEmailOtpPurpose.PAYMENT_APPROVAL), anyString(), eq("123456")))
                 .willReturn(true);
         given(store.verify(id.toString(), binding)).willReturn(false);
