@@ -300,7 +300,7 @@ class RoleChangeSupporterGateIT extends AbstractGlobalSearchIT {
         Long deputy = fixtureUser("deputy");
         Long member = fixtureUser("member");
         Long supporter = fixtureUser("supporter");
-        roleId("MEMBER"); // ロールの種が無ければ作る（下の SQL が MEMBER を引くため）
+        Long memberRoleId = roleId("MEMBER");
         inTx(() -> {
             MembershipTestHelper.insertMembership(em, admin, scopeType, id, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, orgId);
@@ -308,11 +308,12 @@ class RoleChangeSupporterGateIT extends AbstractGlobalSearchIT {
             MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamId, orgId);
             // MEMBER は招待参加と同じ形（在籍 MEMBER＋暫定の user_roles MEMBER 行。InviteRolePolicy）
             MembershipTestHelper.insertMembership(em, member, scopeType, id, RoleKind.MEMBER);
-            // 暫定の MEMBER 行はテスト補助が拒否する（所属ロールは memberships で表す）ので、招待参加と同じ形を SQL で作る
+            // 招待参加・ロール変更が今も作る暫定の MEMBER 行（InviteRolePolicy・F01.2 03 手順 7）。テスト補助は所属ロールの行を
+            // 拒否するので、RoleChangeMembershipKindIT と同じく role_id をバインドして作る
             em.createNativeQuery("INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, "
-                            + "updated_at) SELECT :u, r.id, :t, :o, UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM roles r "
-                            + "WHERE r.name = 'MEMBER'")
-                    .setParameter("u", member).setParameter("t", teamId).setParameter("o", orgId).executeUpdate();
+                            + "updated_at) VALUES (:u, :r, :t, :o, UTC_TIMESTAMP(), UTC_TIMESTAMP())")
+                    .setParameter("u", member).setParameter("r", memberRoleId).setParameter("t", teamId)
+                    .setParameter("o", orgId).executeUpdate();
             MembershipTestHelper.insertMembership(em, supporter, scopeType, id, RoleKind.SUPPORTER);
             return null;
         });
