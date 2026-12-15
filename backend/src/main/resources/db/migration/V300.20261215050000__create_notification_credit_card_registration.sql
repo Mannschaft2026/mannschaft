@@ -13,7 +13,7 @@ CREATE TABLE notification_credit_card_registrations (
     INDEX idx_ncs_registration_org (organization_id, actor_id, expires_at),
     INDEX idx_ncs_registration_actor (actor_id, expires_at),
     INDEX idx_ncs_registration_expiry (expires_at, saved_card_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX idx_ncs_card_registrant ON notification_credit_saved_cards (registered_by_user_id, state);
 

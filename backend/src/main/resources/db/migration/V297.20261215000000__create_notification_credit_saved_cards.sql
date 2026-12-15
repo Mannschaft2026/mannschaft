@@ -21,4 +21,4 @@ CREATE TABLE notification_credit_saved_cards (
     INDEX idx_ncs_card_detach (next_detach_at, id),
     INDEX idx_ncs_card_owner (organization_id, owner_id, ownership, state),
     INDEX idx_ncs_card_withdrawal (owner_id, ownership, state)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
