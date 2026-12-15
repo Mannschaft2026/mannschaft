@@ -2,6 +2,8 @@ package com.mannschaft.app.moderation.listener;
 
 import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import java.nio.ByteBuffer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PersonReportWithdrawalListener {
     private final JdbcTemplate jdbc;
 
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS, reason = "退会受付時の人通報の個人情報消去を停止中も必ず実行する")
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onWithdrawal(WithdrawalRequestedEvent event) {
