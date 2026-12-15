@@ -130,6 +130,14 @@ async function sendRegistrationMail(send: () => Promise<APIResponse | Response>)
   return sentAt
 }
 
+export async function fillPasskeyOtpFields(dialog: Locator, code: string): Promise<void> {
+  const inputs = dialog.getByTestId('passkey-reauth-otp').locator('input')
+  await expect(inputs).toHaveCount(6)
+  for (const [index, digit] of [...code].entries()) {
+    await inputs.nth(index).fill(digit)
+  }
+}
+
 export async function fillPasskeyRegistrationCode(page: Page, dialog: Locator, email: string): Promise<void> {
   const sentAt = await sendRegistrationMail(async () => {
     const [response] = await Promise.all([
@@ -139,7 +147,7 @@ export async function fillPasskeyRegistrationCode(page: Page, dialog: Locator, e
     return response
   })
   const code = await waitForPasskeyRegistrationCode(page, email, sentAt)
-  await dialog.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially(code)
+  await fillPasskeyOtpFields(dialog, code)
 }
 
 export async function reauthenticateForPasskeyRegistration(page: Page, opts: ReauthOptions & { email: string }): Promise<void> {

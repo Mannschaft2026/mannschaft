@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { fillPasskeyOtpFields } from '../helpers/passkey-reauth'
 import { waitForHydration } from '../helpers/wait'
 
 // 本物の UA 文字列を使う（parseUserAgent が正しくブラウザ・OS を検出できるように）
@@ -270,7 +271,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
     await expect(page.getByTestId('passkey-reauth-submit')).toBeDisabled()
     await page.getByTestId('passkey-reauth-send-email').click()
     await expect(page.getByTestId('passkey-reauth-email-sent')).toBeVisible()
-    await page.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially('123456')
+    await fillPasskeyOtpFields(reauthDialog, '123456')
     await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
 
     // 本人確認が済んでからデバイス名ダイアログが開く
@@ -300,7 +301,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
 
     const reauthDialog = page.getByRole('dialog', { name: '本人確認', exact: true })
     await reauthDialog.locator('#passkeyReauthPassword').fill('wrong-password')
-    await page.getByTestId('passkey-reauth-otp').locator('input').first().pressSequentially('123456')
+    await fillPasskeyOtpFields(reauthDialog, '123456')
     await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
 
     await expect(reauthDialog.getByText('本人確認に失敗しました。入力内容を確認してください。')).toBeVisible({ timeout: 5_000 })
@@ -341,8 +342,7 @@ test.describe('WEBAUTHN-UI-001〜005: パスキー登録・削除UI（登録・�
     const deleted = page.waitForRequest(
       (req) => req.method() === 'DELETE' && req.url().includes('/api/v1/auth/webauthn/credentials/7'),
     )
-    await reauthDialog.locator('[data-testid="passkey-reauth-otp"]').click()
-    await page.keyboard.type('123456')
+    await fillPasskeyOtpFields(reauthDialog, '123456')
     await reauthDialog.getByRole('button', { name: '本人確認する' }).click()
 
     await deleted
