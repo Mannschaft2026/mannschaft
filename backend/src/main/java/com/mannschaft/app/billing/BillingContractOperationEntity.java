@@ -56,6 +56,15 @@ public class BillingContractOperationEntity extends UuidV7Entity {
     @Column(name = "contract_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID contractId;
 
+    /** PLAN_CHANGE_VOID の取消対象。元の変更 operation との結線は change.operationId が正本。 */
+    @Column(name = "target_change_id", columnDefinition = "BINARY(16)")
+    private UUID targetChangeId;
+
+    /** 取消の進行・決着。通常 operation は NULL。 */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_status", length = 24)
+    private BillingPlanChangeCancellationStatus cancellationStatus;
+
     /** 操作対象契約が属する Stripe Customer（{@code billing_customers.id}・同一ドメイン内 FK）。 */
     @Column(name = "billing_customer_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID billingCustomerId;
