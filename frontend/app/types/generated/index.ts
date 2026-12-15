@@ -88418,7 +88418,7 @@ export interface components {
              * @description 再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）
              * @enum {string}
              */
-            method?: "PASSKEY" | "PASSWORD" | "PASSWORD_AND_SECOND_FACTOR" | "SECOND_FACTOR" | "EMAIL_OTP";
+            method?: "PASSKEY" | "PASSWORD" | "PASSWORD_AND_EMAIL_OTP" | "PASSWORD_AND_SECOND_FACTOR" | "SECOND_FACTOR" | "EMAIL_OTP";
         };
         ApiResponseListWebAuthnCredentialResponse: {
             data?: components["schemas"]["WebAuthnCredentialResponse"][];
@@ -143358,7 +143358,9 @@ export interface operations {
     };
     sendReauthenticateEmailOtp: {
         parameters: {
-            query?: never;
+            query?: {
+                forRegistration?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

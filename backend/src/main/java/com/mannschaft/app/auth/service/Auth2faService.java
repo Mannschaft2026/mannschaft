@@ -643,21 +643,20 @@ public class Auth2faService {
             return PasskeyManageReauthMethod.PASSKEY;
         }
         UserEntity user = findUserOrThrow(userId);
-        if (hasPasskey && !hasPassword(user)) {
-            return PasskeyManageReauthMethod.PASSKEY;
-        }
         boolean twoFactorEnabled = twoFactorAuthRepository.findByUserId(userId)
                 .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
                 .isPresent();
         if (!hasPassword(user)) {
             // SNS ログインのみ: 2FA 有効なら 2FA 要素のみ必須（メールOTP だけで 2FA を飛ばさせない）
-            return twoFactorEnabled
-                    ? PasskeyManageReauthMethod.SECOND_FACTOR
-                    : PasskeyManageReauthMethod.EMAIL_OTP;
+            if (twoFactorEnabled) {
+                return PasskeyManageReauthMethod.SECOND_FACTOR;
+            }
+            return hasPasskey ? PasskeyManageReauthMethod.PASSKEY : PasskeyManageReauthMethod.EMAIL_OTP;
         }
         return twoFactorEnabled
                 ? PasskeyManageReauthMethod.PASSWORD_AND_SECOND_FACTOR
-                : PasskeyManageReauthMethod.PASSWORD;
+                : forRegistration ? PasskeyManageReauthMethod.PASSWORD_AND_EMAIL_OTP
+                        : PasskeyManageReauthMethod.PASSWORD;
     }
 
     /**
@@ -673,6 +672,18 @@ public class Auth2faService {
             throw new BusinessException(AuthErrorCode.AUTH_080);
         }
         return ApiResponse.of(mfaEmailTwoFactorService.sendReauthWithoutTwoFactor(userId));
+    }
+
+    /** パスキー追加専用の確認コードを本人の登録アドレスに送る。 */
+    @Transactional
+    public ApiResponse<MfaEmailSendResponse> sendPasskeyRegistrationEmailOtp(Long userId) {
+        PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId, true);
+        if (method != PasskeyManageReauthMethod.PASSWORD_AND_EMAIL_OTP
+                && method != PasskeyManageReauthMethod.EMAIL_OTP) {
+            throw new BusinessException(AuthErrorCode.AUTH_080);
+        }
+        return ApiResponse.of(mfaEmailOtpService.send(
+                MfaEmailOtpPurpose.PASSKEY_REGISTER, MfaEmailOtpKeys.subjectOf(userId), userId, null));
     }
 
     /**
@@ -712,7 +723,7 @@ public class Auth2faService {
         }
 
         PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId, forRegistration);
-        if (!verifyPasskeyManageReauth(userId, method, req)) {
+        if (!verifyPasskeyManageReauth(userId, method, req, forRegistration)) {
             eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, method));
             throw new BusinessException(AuthErrorCode.AUTH_080);
         }
@@ -726,7 +737,7 @@ public class Auth2faService {
 
     /** 手段ごとの本人確認。提示されたものはすべて正しくなければならず、未提示は不一致。 */
     private boolean verifyPasskeyManageReauth(Long userId, PasskeyManageReauthMethod method,
-                                              PasskeyManageReauthRequest req) {
+                                              PasskeyManageReauthRequest req, boolean forRegistration) {
         if (req == null) {
             return false;
         }
@@ -734,6 +745,8 @@ public class Auth2faService {
             // パスキーが必須の操作は WebAuthn 再認証で検証する。
             case PASSKEY -> false;
             case PASSWORD -> passwordMatches(findUserOrThrow(userId), req.getCurrentPassword());
+            case PASSWORD_AND_EMAIL_OTP -> passwordMatches(findUserOrThrow(userId), req.getCurrentPassword())
+                    && verifyPasskeyEmailOtp(userId, req, MfaEmailOtpPurpose.PASSKEY_REGISTER);
             case PASSWORD_AND_SECOND_FACTOR -> {
                 if (!passwordMatches(findUserOrThrow(userId), req.getCurrentPassword())) {
                     yield false;
@@ -747,6 +760,8 @@ public class Auth2faService {
                         .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
                         .orElse(null);
                 yield twoFactorAuth != null
+                        && !(forRegistration && req.getMethod() == MfaVerificationMethod.EMAIL
+                                && twoFactorAuth.getMethod() != TwoFactorMethod.EMAIL)
                         && verifyReauthFactor(twoFactorAuth, userId, req.getMethod(), req.getCode());
             }
             case SECOND_FACTOR -> {
@@ -759,11 +774,15 @@ public class Auth2faService {
                                 && twoFactorAuth.getMethod() != TwoFactorMethod.EMAIL)
                         && verifyReauthFactor(twoFactorAuth, userId, req.getMethod(), req.getCode());
             }
-            case EMAIL_OTP -> req.getMethod() == MfaVerificationMethod.EMAIL
-                    && req.getCode() != null && !req.getCode().isBlank()
-                    && mfaEmailOtpService.verifyAndConsume(
-                            MfaEmailOtpPurpose.REAUTH, MfaEmailOtpKeys.subjectOf(userId), req.getCode());
+            case EMAIL_OTP -> verifyPasskeyEmailOtp(userId, req,
+                    forRegistration ? MfaEmailOtpPurpose.PASSKEY_REGISTER : MfaEmailOtpPurpose.REAUTH);
         };
+    }
+
+    private boolean verifyPasskeyEmailOtp(Long userId, PasskeyManageReauthRequest req, MfaEmailOtpPurpose purpose) {
+        return req.getMethod() == MfaVerificationMethod.EMAIL
+                && req.getCode() != null && !req.getCode().isBlank()
+                && mfaEmailOtpService.verifyAndConsume(purpose, MfaEmailOtpKeys.subjectOf(userId), req.getCode());
     }
 
     /**

@@ -306,11 +306,19 @@ class PasskeyReauthServiceTest {
         }
 
         @Test
-        void B1_再認証なしの登録完了は拒否される() throws Exception {
+        void 管理用の再認証を登録に流用できない() {
             service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+
+            assertRejected(() -> service.beginRegister(USER_ID, SESSION_A), REAUTH_REQUIRED);
+            assertThat(service.consumeReauthentication(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE)).isTrue();
+        }
+
+        @Test
+        void B1_再認証なしの登録完了は拒否される() throws Exception {
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
             // 登録開始後にフラグが失われた（別操作で消費済み）状態で完了だけ送る
-            assertThat(service.consumeReauthentication(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE)).isTrue();
+            assertThat(service.consumeReauthentication(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER)).isTrue();
             PasskeyAssertionFixture newAuthenticator = new PasskeyAssertionFixture();
 
             assertRejected(() -> service.completeRegister(USER_ID, SESSION_A,
@@ -347,7 +355,7 @@ class PasskeyReauthServiceTest {
 
         @Test
         void B2_再認証後は登録を開始し完了できる() throws Exception {
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
             PasskeyAssertionFixture newAuthenticator = new PasskeyAssertionFixture();
 
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
@@ -359,7 +367,7 @@ class PasskeyReauthServiceTest {
 
         @Test
         void B3_フラグは登録完了で消費され2個目の登録には再認証が要る() throws Exception {
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
             service.completeRegister(USER_ID, SESSION_A,
                     new PasskeyAssertionFixture().attestation(challenge, ORIGIN, RP_ID, UP | UV));
@@ -430,7 +438,7 @@ class PasskeyReauthServiceTest {
 
         @Test
         void B8_UVなしのattestationは登録を拒否する() throws Exception {
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
             PasskeyAssertionFixture newAuthenticator = new PasskeyAssertionFixture();
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
 
@@ -441,13 +449,13 @@ class PasskeyReauthServiceTest {
 
         @Test
         void B8_登録チャレンジは1回限りで再送は拒否される() throws Exception {
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
             WebAuthnRegisterCompleteRequest request =
                     new PasskeyAssertionFixture().attestation(challenge, ORIGIN, RP_ID, UP | UV);
             service.completeRegister(USER_ID, SESSION_A, request);
             byCredentialId.remove(request.getCredentialId());
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
 
             assertRejected(() -> service.completeRegister(USER_ID, SESSION_A, request), "AUTH_027");
             assertThat(byCredentialId).doesNotContainKey(request.getCredentialId());
@@ -455,8 +463,8 @@ class PasskeyReauthServiceTest {
 
         @Test
         void B8_登録チャレンジを並行完了しても成功は1回だけ() throws Exception {
-            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_MANAGE);
-            service.markReauthenticated(USER_ID, SESSION_B, ReauthPurpose.PASSKEY_MANAGE);
+            service.markReauthenticated(USER_ID, SESSION_A, ReauthPurpose.PASSKEY_REGISTER);
+            service.markReauthenticated(USER_ID, SESSION_B, ReauthPurpose.PASSKEY_REGISTER);
             String challenge = service.beginRegister(USER_ID, SESSION_A).getData().getChallenge();
             WebAuthnRegisterCompleteRequest request =
                     new PasskeyAssertionFixture().attestation(challenge, ORIGIN, RP_ID, UP | UV);

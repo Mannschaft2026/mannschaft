@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MfaEmailSendResponse, PasskeyManageReauthMethod, PasskeyManageReauthRequest } from '~/composables/useAuthApi'
-import { passkeyReauthNeedsFactor, passkeyReauthNeedsPassword } from '~/utils/passkeyReauthMethod'
+import { passkeyReauthNeedsFactor, passkeyReauthNeedsPassword, passkeyReauthUsesEmailOtp } from '~/utils/passkeyReauthMethod'
 
 /**
  * パスキーの登録・削除の前に挟む本人確認ダイアログ（CMP-261021-1338 B5/B9）。
@@ -19,6 +19,7 @@ const props = defineProps<{
   visible: boolean
   method: DialogMethod
   busy: boolean
+  forRegistration?: boolean
   errorMessage: string
   /** 本人確認メールOTP の送信結果（未送信なら null）。 */
   reauthEmail: MfaEmailSendResponse | null
@@ -43,7 +44,8 @@ let timer: ReturnType<typeof setInterval> | null = null
 const needsPassword = computed(() => passkeyReauthNeedsPassword(props.method))
 const needsFactor = computed(() => passkeyReauthNeedsFactor(props.method))
 /** EMAIL_OTP 手段のコードは常にメールOTP。2FA 要素と併用するときは選択された要素。 */
-const activeFactor = computed<Factor>(() => (props.method === 'EMAIL_OTP' ? 'EMAIL' : factor.value))
+const usesEmailOtp = computed(() => passkeyReauthUsesEmailOtp(props.method))
+const activeFactor = computed<Factor>(() => (usesEmailOtp.value ? 'EMAIL' : factor.value))
 const isOtpFactor = computed(() => activeFactor.value !== 'BACKUP_CODE')
 const showFactorSelect = computed(() => props.method === 'PASSWORD_AND_SECOND_FACTOR' || props.method === 'SECOND_FACTOR')
 const showEmailSend = computed(() => needsFactor.value && activeFactor.value === 'EMAIL')
@@ -58,7 +60,7 @@ const factorOptions = computed(() => {
   if (props.twoFaMethod !== 'EMAIL') {
     options.push({ label: t('settings.security.two_fa.reauth.method_totp'), value: 'TOTP' })
   }
-  if (!(props.method === 'SECOND_FACTOR' && props.twoFaMethod === 'TOTP')) {
+  if (!((props.forRegistration || props.method === 'SECOND_FACTOR') && props.twoFaMethod === 'TOTP')) {
     options.push({ label: t('settings.security.two_fa.reauth.method_email'), value: 'EMAIL' })
   }
   options.push({ label: t('settings.security.two_fa.reauth.method_backup'), value: 'BACKUP_CODE' })

@@ -261,13 +261,41 @@ class PasskeyManageReauthFactorTest {
         }
 
         @Test
-        void パスキー保有者のパスワード確認は登録の用途だけを許可する() {
+        void パスキー保有者のパスワードと登録コードは登録の用途だけを許可する() {
             as(Holder.PASSKEY);
             assertThat(auth2faService.resolvePasskeyManageReauthMethod(USER_ID, true))
-                    .isEqualTo(PasskeyManageReauthMethod.PASSWORD);
-            auth2faService.reauthenticateForPasskeyManage(USER_ID, SESSION, req(PASSWORD, null, null), true);
+                    .isEqualTo(PasskeyManageReauthMethod.PASSWORD_AND_EMAIL_OTP);
+            given(mfaEmailOtpService.verifyAndConsume(eq(MfaEmailOtpPurpose.PASSKEY_REGISTER), anyString(), eq(OTP)))
+                    .willReturn(true);
+            auth2faService.reauthenticateForPasskeyManage(
+                    USER_ID, SESSION, req(PASSWORD, MfaVerificationMethod.EMAIL, OTP), true);
             verify(authWebAuthnService).markReauthenticated(USER_ID, SESSION, ReauthPurpose.PASSKEY_REGISTER);
             verify(authWebAuthnService, never()).markReauthenticated(USER_ID, SESSION, ReauthPurpose.PASSKEY_MANAGE);
+        }
+
+        @Test
+        void パスワードだけと別用途のメールコードでは追加を許可しない() {
+            as(Holder.PASSKEY);
+            assertAuth080(() -> auth2faService.reauthenticateForPasskeyManage(
+                    USER_ID, SESSION, req(PASSWORD, null, null), true));
+            assertAuth080(() -> auth2faService.reauthenticateForPasskeyManage(
+                    USER_ID, SESSION, req(PASSWORD, MfaVerificationMethod.EMAIL, OTP), true));
+            verify(mfaEmailOtpService, never()).verifyAndConsume(eq(MfaEmailOtpPurpose.REAUTH), anyString(), eq(OTP));
+            assertFlagNotMarked();
+        }
+
+        @Test
+        void 認証アプリを設定済みの追加ではメールを代用できない() {
+            as(Holder.PASSWORD_AND_2FA);
+            var totp = TwoFactorAuthEntity.builder()
+                    .userId(USER_ID).method(TwoFactorMethod.TOTP).isEnabled(true).build();
+            given(twoFactorAuthRepository.findByUserId(USER_ID)).willReturn(Optional.of(totp));
+            given(twoFactorAuthRepository.findByUserIdForUpdate(USER_ID)).willReturn(Optional.of(totp));
+
+            assertAuth080(() -> auth2faService.reauthenticateForPasskeyManage(
+                    USER_ID, SESSION, req(PASSWORD, MfaVerificationMethod.EMAIL, OTP), true));
+            assertAuth080(() -> auth2faService.sendPasskeyRegistrationEmailOtp(USER_ID));
+            assertFlagNotMarked();
         }
 
         @Test

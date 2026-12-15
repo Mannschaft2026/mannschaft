@@ -4,7 +4,7 @@ import type { MfaEmailSendResponse, PasskeyManageReauthMethod, PasskeyManageReau
 import { usePasskeyReauth } from './usePasskeyReauth'
 import { describeTwoFactorError } from '~/utils/twoFactorError'
 import { parseApiError } from '~/utils/apiError'
-import { passkeyReauthNeedsFactor } from '~/utils/passkeyReauthMethod'
+import { passkeyReauthNeedsFactor, passkeyReauthUsesEmailOtp } from '~/utils/passkeyReauthMethod'
 
 /** BE: 再認証が無い・期限切れ・別セッション・別用途（403）。再認証からやり直す。 */
 export const ERROR_REAUTH_REQUIRED = 'AUTH_087'
@@ -34,6 +34,7 @@ export function usePasskeyManageReauth() {
   const { reauthenticateWithPasskey } = usePasskeyReauth()
 
   const dialogVisible = ref(false)
+  const dialogForRegistration = ref(false)
   const dialogMethod = ref<Exclude<PasskeyManageReauthMethod, 'PASSKEY'>>('PASSWORD')
   const busy = ref(false)
   const errorMessage = ref('')
@@ -50,7 +51,6 @@ export function usePasskeyManageReauth() {
   let retryPending: ((go: boolean) => void) | null = null
   /** 先読みした再認証手段。ボタン押下から get までの通信を減らす（古くなりうるので操作後に取り直す）。 */
   const cachedMethods = new Map<boolean, PasskeyManageReauthMethod | undefined>()
-  let dialogForRegistration = false
 
   async function loadMethod(forRegistration: boolean) {
     const { data } = forRegistration
@@ -105,7 +105,7 @@ export function usePasskeyManageReauth() {
 
   /** パスキーで再認証する。成功でなければ理由を利用者へ見せる（キャンセルは黙って中断）。 */
   async function reauthenticateByPasskey(forRegistration: boolean): Promise<boolean> {
-    const result = await reauthenticateWithPasskey('PASSKEY_MANAGE')
+    const result = await reauthenticateWithPasskey(forRegistration ? 'PASSKEY_REGISTER' : 'PASSKEY_MANAGE')
     if (result === 'ok') return true
     if (result === 'uv_unavailable') notification.error(t('settings.security.webauthn.reauth.uv_unavailable'))
     else if (result === 'failed') {
@@ -140,12 +140,12 @@ export function usePasskeyManageReauth() {
     }
     if (method === 'PASSKEY') return reauthenticateByPasskey(forRegistration)
 
-    dialogForRegistration = forRegistration
+    dialogForRegistration.value = forRegistration
     dialogMethod.value = method
     errorMessage.value = ''
     reauthEmail.value = null
     twoFaMethod.value = undefined
-    if (passkeyReauthNeedsFactor(method) && method !== 'EMAIL_OTP') {
+    if (passkeyReauthNeedsFactor(method) && !passkeyReauthUsesEmailOtp(method)) {
       try {
         twoFaMethod.value = (await api<{ data: { method?: 'TOTP' | 'EMAIL' } }>('/api/v1/auth/2fa/status')).data?.method
       }
@@ -163,7 +163,7 @@ export function usePasskeyManageReauth() {
   async function submit(body: PasskeyManageReauthRequest): Promise<void> {
     busy.value = true
     errorMessage.value = ''
-    const forRegistration = dialogForRegistration
+    const forRegistration = dialogForRegistration.value
     try {
       if (forRegistration) {
         await authApi.reauthenticateForPasskeyManage(body, true)
@@ -195,8 +195,8 @@ export function usePasskeyManageReauth() {
     busy.value = true
     errorMessage.value = ''
     try {
-      reauthEmail.value = dialogMethod.value === 'EMAIL_OTP'
-        ? (await authApi.sendPasskeyManageReauthEmailOtp()).data
+      reauthEmail.value = passkeyReauthUsesEmailOtp(dialogMethod.value)
+        ? (await authApi.sendPasskeyManageReauthEmailOtp(dialogForRegistration.value)).data
         : (await api<{ data: MfaEmailSendResponse }>('/api/v1/auth/2fa/reauth/email/send', { method: 'POST' })).data
     }
     catch (e) {
@@ -275,6 +275,7 @@ export function usePasskeyManageReauth() {
 
   return {
     dialogVisible,
+    dialogForRegistration,
     dialogMethod,
     busy,
     errorMessage,

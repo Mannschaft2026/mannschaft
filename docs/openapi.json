@@ -91398,6 +91398,17 @@
         ],
         "summary": "パスキー登録・削除前の再認証用メールOTP送信",
         "operationId": "sendReauthenticateEmailOtp",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "送信成功",
@@ -261444,6 +261455,7 @@
             "enum": [
               "PASSKEY",
               "PASSWORD",
+              "PASSWORD_AND_EMAIL_OTP",
               "PASSWORD_AND_SECOND_FACTOR",
               "SECOND_FACTOR",
               "EMAIL_OTP"

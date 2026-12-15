@@ -54,9 +54,9 @@ describe('usePasskeyManageReauth', () => {
     expect(reauth.dialogVisible.value).toBe(false)
   })
 
-  it('登録では既存のパスキー保持者にもパスワード確認を使い、削除の手段と分ける', async () => {
+  it('登録ではパスワードと登録メールの確認コードを使い、削除の手段と分ける', async () => {
     apiMock.mockImplementation(async (url: string, options?: { query?: { forRegistration: boolean } }) => {
-      if (url === METHOD_URL) return { data: { method: options?.query?.forRegistration ? 'PASSWORD' : 'PASSKEY' } }
+      if (url === METHOD_URL) return { data: { method: options?.query?.forRegistration ? 'PASSWORD_AND_EMAIL_OTP' : 'PASSKEY' } }
       return { data: { verifiedUntil: '2026-11-25T03:05:00Z' } }
     })
     passkeyReauthMock.mockResolvedValue('ok')
@@ -65,14 +65,18 @@ describe('usePasskeyManageReauth', () => {
 
     const registration = reauth.ensureReauthenticated(true)
     await flushPromises()
-    expect(reauth.dialogMethod.value).toBe('PASSWORD')
+    expect(reauth.dialogMethod.value).toBe('PASSWORD_AND_EMAIL_OTP')
     expect(reauth.dialogVisible.value).toBe(true)
     expect(passkeyReauthMock).not.toHaveBeenCalled()
 
-    await reauth.submit({ currentPassword: 'pw' })
+    await reauth.sendEmail()
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/auth/webauthn/reauthenticate-email-otp', {
+      method: 'POST', query: { forRegistration: true },
+    })
+    await reauth.submit({ currentPassword: 'pw', method: 'EMAIL', code: '123456' })
     expect(await registration).toBe(true)
     expect(apiMock).toHaveBeenCalledWith(FACTOR_URL, {
-      method: 'POST', query: { forRegistration: true }, body: { currentPassword: 'pw' },
+      method: 'POST', query: { forRegistration: true }, body: { currentPassword: 'pw', method: 'EMAIL', code: '123456' },
     })
     expect(await reauth.ensureReauthenticated()).toBe(true)
     expect(passkeyReauthMock).toHaveBeenCalledOnce()

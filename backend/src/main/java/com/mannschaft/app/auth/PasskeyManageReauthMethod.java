@@ -8,6 +8,8 @@ public enum PasskeyManageReauthMethod {
     PASSKEY,
     /** パスキー未保有・パスワードあり・2FA 未設定: パスワードのみ。 */
     PASSWORD,
+    /** 登録専用: パスワードと登録メールへの確認コード。 */
+    PASSWORD_AND_EMAIL_OTP,
     /** パスキー未保有・パスワードあり・2FA 有効: パスワード＋2FA 要素。 */
     PASSWORD_AND_SECOND_FACTOR,
     /** パスキー未保有・パスワード無し（SNS ログイン）・2FA 有効: 2FA 要素のみ（TOTP／バックアップコード／2FA としてのメールOTP）。 */

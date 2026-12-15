@@ -201,7 +201,7 @@ class AuthWebAuthnServiceTest {
             org.mockito.ArgumentCaptor<com.mannschaft.app.auth.event.ReauthenticationFailedEvent> cap =
                     org.mockito.ArgumentCaptor.forClass(com.mannschaft.app.auth.event.ReauthenticationFailedEvent.class);
             verify(eventPublisher).publish(cap.capture());
-            assertThat(cap.getValue().getPurpose()).isEqualTo(ReauthPurpose.PASSKEY_MANAGE);
+            assertThat(cap.getValue().getPurpose()).isEqualTo(ReauthPurpose.PASSKEY_REGISTER);
             assertThat(cap.getValue().getMethod()).isNull();
         }
     }

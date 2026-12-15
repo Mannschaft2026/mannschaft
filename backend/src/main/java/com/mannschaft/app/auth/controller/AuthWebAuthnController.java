@@ -1,5 +1,7 @@
 package com.mannschaft.app.auth.controller;
 
+import com.mannschaft.app.auth.AuthErrorCode;
+import com.mannschaft.app.auth.PasskeyManageReauthMethod;
 import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.service.Auth2faService;
 import com.mannschaft.app.auth.service.AuthWebAuthnService;
@@ -20,6 +22,7 @@ import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse;
 import com.mannschaft.app.auth.dto.WebAuthnRegisterBeginResponse;
 import com.mannschaft.app.auth.dto.WebAuthnRegisterCompleteRequest;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -220,9 +223,13 @@ public class AuthWebAuthnController {
     public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginReauthenticate(
             @Valid @RequestBody(required = false) WebAuthnReauthenticateBeginRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
+        ReauthPurpose purpose = req == null ? ReauthPurpose.POINTCARD_PRESENT : req.getPurpose();
+        if (purpose == ReauthPurpose.PASSKEY_REGISTER
+                && auth2faService.resolvePasskeyManageReauthMethod(userId, true) != PasskeyManageReauthMethod.PASSKEY) {
+            throw new BusinessException(AuthErrorCode.AUTH_080);
+        }
         return ResponseEntity.ok(authWebAuthnService.beginReauthenticate(
-                userId, SecurityUtils.getCurrentSessionHash(),
-                req == null ? ReauthPurpose.POINTCARD_PRESENT : req.getPurpose()));
+                userId, SecurityUtils.getCurrentSessionHash(), purpose));
     }
 
     /** 既存 F18 クライアントの本文なし開始は POINTCARD_PRESENT として互換受理する。 */
@@ -313,9 +320,11 @@ public class AuthWebAuthnController {
     @PostMapping("/reauthenticate-email-otp")
     @Operation(summary = "パスキー登録・削除前の再認証用メールOTP送信")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "送信成功")
-    public ResponseEntity<ApiResponse<MfaEmailSendResponse>> sendReauthenticateEmailOtp() {
+    public ResponseEntity<ApiResponse<MfaEmailSendResponse>> sendReauthenticateEmailOtp(
+            @RequestParam(defaultValue = "false") boolean forRegistration) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(auth2faService.sendPasskeyManageReauthEmailOtp(userId));
+        return ResponseEntity.ok(forRegistration ? auth2faService.sendPasskeyRegistrationEmailOtp(userId)
+                : auth2faService.sendPasskeyManageReauthEmailOtp(userId));
     }
 
     /**

@@ -182,8 +182,10 @@ export function useAuthApi() {
   }
 
   /** パスキー登録・削除前の再認証用メールOTP（REAUTH）を本人の登録アドレスへ送る（手段が EMAIL_OTP の利用者のみ）。 */
-  async function sendPasskeyManageReauthEmailOtp() {
-    return api<{ data: MfaEmailSendResponse }>('/api/v1/auth/webauthn/reauthenticate-email-otp', { method: 'POST' })
+  async function sendPasskeyManageReauthEmailOtp(forRegistration = false) {
+    return api<{ data: MfaEmailSendResponse }>('/api/v1/auth/webauthn/reauthenticate-email-otp', {
+      method: 'POST', ...(forRegistration ? { query: { forRegistration: true } } : {}),
+    })
   }
 
   /**

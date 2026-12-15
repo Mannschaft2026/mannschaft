@@ -201,6 +201,7 @@ async function handlePasskeyRegister() {
     <SettingsPasskeyReauthDialog
       :visible="passkeyReauth.dialogVisible.value"
       :method="passkeyReauth.dialogMethod.value"
+      :for-registration="passkeyReauth.dialogForRegistration.value"
       :busy="passkeyReauth.busy.value"
       :error-message="passkeyReauth.errorMessage.value"
       :reauth-email="passkeyReauth.reauthEmail.value"
