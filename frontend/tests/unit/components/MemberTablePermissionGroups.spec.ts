@@ -179,7 +179,21 @@ describe('MemberTable — 権限グループ', () => {
     expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(false)
   })
 
-  it('MTP-06: 除名・ロール変更が 403 で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
+  it('MTP-06: 除名・ロール変更が 403 ROLE_020（割当起因）で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    apiMock.mockReset()
+    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_020' } } })
+    apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await w.get('[data-testid="member-remove-12"]').trigger('click')
+    await flushPromises()
+    const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(reason).not.toBe('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(notificationMocks.error).toHaveBeenCalledWith(reason)
+    vi.unstubAllGlobals()
+  })
+
+  it('MTP-07: 割当と無関係の 403（ROLE_020 以外。例: COMMON_002）では割当の理由を出さず汎用の失敗文言を出す', async () => {
     const w = await mountTable({ canManageAssignedMembers: true })
     apiMock.mockReset()
     apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } })
@@ -188,8 +202,8 @@ describe('MemberTable — 権限グループ', () => {
     await w.get('[data-testid="member-remove-12"]').trigger('click')
     await flushPromises()
     const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
-    expect(reason).not.toBe('teamAffiliations.member_menu.assigned_admin_only_forbidden')
-    expect(notificationMocks.error).toHaveBeenCalledWith(reason)
+    expect(notificationMocks.error).toHaveBeenCalledTimes(1)
+    expect(notificationMocks.error).not.toHaveBeenCalledWith(reason)
     vi.unstubAllGlobals()
   })
 })

@@ -30,6 +30,26 @@ describe('person report administration', () => {
       body: expect.objectContaining({ userId: item.targetUserId }),
     }))
   })
+  it('CMP-261211-1354: explains a block refused because the target holds permission-group assignments (ROLE_020)', async () => {
+    api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: item })
+      .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_020' } } }).mockResolvedValueOnce({ data: item })
+    const wrapper = wrapperFor(); await flushPromises()
+    await wrapper.get('[data-testid="person-report-list"] button').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="person-report-block"]').trigger('click')
+    await wrapper.get('[data-testid="person-report-block-confirm"] button').trigger('click'); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('adminConsole.personReports.blockAssignedAdminOnly')
+    expect(api.mock.calls.some(call => call[1]?.method === 'PATCH')).toBe(false)
+  })
+  it('CMP-261211-1354: keeps the generic block failure for other 403 responses', async () => {
+    api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: item })
+      .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } }).mockResolvedValueOnce({ data: item })
+    const wrapper = wrapperFor(); await flushPromises()
+    await wrapper.get('[data-testid="person-report-list"] button').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="person-report-block"]').trigger('click')
+    await wrapper.get('[data-testid="person-report-block-confirm"] button').trigger('click'); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('adminConsole.personReports.blockFailed')
+    expect(wrapper.get('[role="alert"]').text()).not.toContain('blockAssignedAdminOnly')
+  })
   it('disables outcome controls for a closed report', async () => {
     const closed = { ...item, status: 'RESOLVED' }
     api.mockResolvedValueOnce({ data: { content: [closed], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: closed })

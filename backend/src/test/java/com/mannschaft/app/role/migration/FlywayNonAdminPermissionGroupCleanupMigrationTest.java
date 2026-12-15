@@ -35,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>割当者がグループのスコープの ADMIN でない割当（DEPUTY_ADMIN・他スコープの ADMIN・NULL）は消す</li>
  *   <li>アーカイブ退避の割当（{@code archived_membership_grants} の PERMISSION_GROUP）も、消したグループを指すもの・
  *       付与者が ADMIN でないものは消す（復元で穴が戻らないように）。ROLE の退避は触らない</li>
+ *   <li>削除で権限が変わるスコープ（消したグループ・消した割当のグループのスコープ）の認可キャッシュ世代
+ *       （{@code role_permission_cache_generations}）を進める。行が無ければ世代 1 で作る。影響の無いスコープは触らない</li>
  *   <li>再実行しても何も実行されない（冪等）</li>
  * </ul>
  */
@@ -42,8 +44,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("CMP-261211-1354 AC7: ADMIN 以外が作成・割当した権限グループの削除 migration")
 class FlywayNonAdminPermissionGroupCleanupMigrationTest {
 
-    /** 本 CMP の削除 migration の直前の最新 migration（V293）。 */
-    private static final String BEFORE_CLEANUP = "293.20261211045613";
+    /**
+     * 本 CMP の削除 migration（V297）の直前の最新 migration（main の V296）。削除 migration は main の最大 major + 1 で採番する
+     * （backend/.claudecode.md §18）。この版まで当ててからデータを入れ、最新まで当てて削除を確かめる。
+     */
+    private static final String BEFORE_CLEANUP = "296.20261215124000";
 
     private static final long TEAM = 990_001L;
     private static final long OTHER_TEAM = 990_002L;
@@ -137,6 +142,10 @@ class FlywayNonAdminPermissionGroupCleanupMigrationTest {
                     + ", NOW(3), NULL, NOW(3), NOW(3)),"   // 消す（グループが消える）
                     + "(UNHEX('01000000000000000000000000000004'), 1, 1, 'ROLE', 3, " + DEPUTY
                     + ", NOW(3), NULL, NOW(3), NOW(3))");  // 残す（ROLE は対象外）
+            // 認可キャッシュ世代: TEAM は既存行（5）、OTHER_TEAM は影響なしの既存行（7）、ORG は行なし
+            s.executeUpdate("INSERT INTO role_permission_cache_generations (id, scope_type, scope_id, generation, updated_at) "
+                    + "VALUES (UNHEX('02000000000000000000000000000001'), 'TEAM', " + TEAM + ", 5, NOW(3)),"
+                    + "(UNHEX('02000000000000000000000000000002'), 'TEAM', " + OTHER_TEAM + ", 7, NOW(3))");
             s.execute("SET FOREIGN_KEY_CHECKS = 1");
         }
 
@@ -157,6 +166,13 @@ class FlywayNonAdminPermissionGroupCleanupMigrationTest {
             assertThat(ids(s, "SELECT CONV(HEX(SUBSTRING(id, 16, 1)), 16, 10) FROM archived_membership_grants "
                     + "WHERE membership_id = 1 ORDER BY id"))
                     .containsExactly(1L, 4L);
+            // 権限が変わったスコープの世代だけを進める（TEAM 5→6、ORG は行を作って 1、OTHER_TEAM は 7 のまま）
+            assertThat(scalar(s, "SELECT generation FROM role_permission_cache_generations "
+                    + "WHERE scope_type = 'TEAM' AND scope_id = " + TEAM)).isEqualTo(6L);
+            assertThat(scalar(s, "SELECT generation FROM role_permission_cache_generations "
+                    + "WHERE scope_type = 'ORGANIZATION' AND scope_id = " + ORG)).isEqualTo(1L);
+            assertThat(scalar(s, "SELECT generation FROM role_permission_cache_generations "
+                    + "WHERE scope_type = 'TEAM' AND scope_id = " + OTHER_TEAM)).isEqualTo(7L);
         }
 
         // 冪等: 再実行しても実行される migration は無い

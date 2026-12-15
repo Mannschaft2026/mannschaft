@@ -387,6 +387,15 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
         assertThat(errorCode(result)).as(label + " code").isEqualTo("COMMON_002");
     }
 
+    /**
+     * 割当を持つ対象の除名・ロール変更・ブロックを ADMIN 以外が試みたときの応答（403 ROLE_020）。
+     * FE は ROLE_020 のときだけ「割当を持つメンバーは管理者だけが操作できる」と理由を出し、他の 403 と区別する。
+     */
+    private void assertAssignedAdminOnly(MvcResult result, String label) throws Exception {
+        assertThat(status(result)).as(label + " status").isEqualTo(403);
+        assertThat(errorCode(result)).as(label + " code").isEqualTo("ROLE_020");
+    }
+
     /** 操作に使う権限の組（委譲権限 1 件ずつ・委譲権限を含まない DEPUTY_ADMIN 既定権限）。 */
     private List<List<Long>> permissionSets() {
         List<List<Long>> sets = new ArrayList<>();
@@ -697,7 +706,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             Fx f = fx.get(scope);
             List<String> before = assignmentsSnapshot(f);
             for (long target : new long[] {f.delegatedDeputy(), f.plainDeputy()}) {
-                assertForbidden(removeMember(f, f.deputy(), target), "remove " + target);
+                assertAssignedAdminOnly(removeMember(f, f.deputy(), target), "remove " + target);
                 assertThat(hasUserRole(f, target)).isTrue();
                 assertThat(hasActiveMembership(f, target)).isTrue();
             }
@@ -736,9 +745,9 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
         void DEPUTYによる割当持ちメンバーのロール変更は403(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             List<String> before = assignmentsSnapshot(f);
-            assertForbidden(changeRole(f, f.deputy(), f.plainDeputy(), "MEMBER"), "demote plainDeputy");
-            assertForbidden(changeRole(f, f.deputy(), f.delegatedDeputy(), "MEMBER"), "demote delegatedDeputy");
-            assertForbidden(changeRole(f, f.deputy(), f.groupedMember(), "DEPUTY_ADMIN"), "promote groupedMember");
+            assertAssignedAdminOnly(changeRole(f, f.deputy(), f.plainDeputy(), "MEMBER"), "demote plainDeputy");
+            assertAssignedAdminOnly(changeRole(f, f.deputy(), f.delegatedDeputy(), "MEMBER"), "demote delegatedDeputy");
+            assertAssignedAdminOnly(changeRole(f, f.deputy(), f.groupedMember(), "DEPUTY_ADMIN"), "promote groupedMember");
             assertThat(userRoleName(f, f.plainDeputy())).isEqualTo("DEPUTY_ADMIN");
             assertThat(userRoleName(f, f.delegatedDeputy())).isEqualTo("DEPUTY_ADMIN");
             assertThat(userRoleName(f, f.groupedMember())).isNull();
@@ -768,6 +777,17 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             assertThat(status(changeRole(f, f.deputy(), f.member2(), "DEPUTY_ADMIN"))).isEqualTo(200);
             assertThat(userRoleName(f, f.member2())).isEqualTo("DEPUTY_ADMIN");
         }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("割当と無関係の 403（DEPUTY_ADMIN による割当なしメンバーの ADMIN 昇格）は ROLE_020 にしない")
+        void 割当と無関係の403はROLE_020にしない(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            MvcResult r = changeRole(f, f.deputy(), f.member2(), "ADMIN");
+            assertThat(status(r)).isEqualTo(403);
+            assertThat(errorCode(r)).isNotEqualTo("ROLE_020");
+            assertThat(userRoleName(f, f.member2())).isNull();
+        }
     }
 
     @Nested
@@ -780,7 +800,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
         void DEPUTYによる割当持ちメンバーのブロックは403(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             List<String> before = assignmentsSnapshot(f);
-            assertForbidden(block(f, f.deputy(), f.groupedMember()), "block groupedMember");
+            assertAssignedAdminOnly(block(f, f.deputy(), f.groupedMember()), "block groupedMember");
             assertThat(blocked(f, f.groupedMember())).isFalse();
             assertThat(hasActiveMembership(f, f.groupedMember())).isTrue();
             assertThat(assignmentsSnapshot(f)).isEqualTo(before);
@@ -813,6 +833,33 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             }
             assertThat(assignmentsOf(f, f.groupedMember())).as("再加入で古い割当は戻らない").isEmpty();
             assertThat(myPermissions(f, f.groupedMember())).doesNotContain(plainPerm);
+        }
+
+        /**
+         * 有効な在籍が無く user_roles だけがある対象。在籍の終了（MembershipService#leave）は在籍が無いと走らず、
+         * そこからの割当の掃除も起きないため、BlockService 自身の割当削除が効くことをこのケースで固定する。
+         */
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("在籍が無く user_roles だけを持つ対象でも、ADMIN のブロックで当該スコープの割当が消える（DEPUTY_ADMIN は 403 ROLE_020）")
+        void 在籍の無いロール保持者もブロックで割当が消える(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            long roleOnly = newUser();
+            MembershipTestHelper.insertUserRole(em, roleOnly, "DEPUTY_ADMIN",
+                    scope == Scope.TEAM ? f.scopeId() : null, scope == Scope.ORGANIZATION ? f.scopeId() : null);
+            insertAssignment(roleOnly, f.plainGroup(), f.admin());
+            em.flush();
+            em.clear();
+            assertThat(hasActiveMembership(f, roleOnly)).as("前提: 有効な在籍が無い").isFalse();
+            assertThat(assignmentsOf(f, roleOnly)).as("前提: 割当を持つ").isNotEmpty();
+
+            assertAssignedAdminOnly(block(f, f.deputy(), roleOnly), "block roleOnly by deputy");
+            assertThat(assignmentsOf(f, roleOnly)).isNotEmpty();
+
+            assertThat(status(block(f, f.admin(), roleOnly))).isEqualTo(201);
+            assertThat(blocked(f, roleOnly)).isTrue();
+            assertThat(hasUserRole(f, roleOnly)).isFalse();
+            assertThat(assignmentsOf(f, roleOnly)).as("在籍の終了を経ない経路でもブロックで割当を消す").isEmpty();
         }
     }
 

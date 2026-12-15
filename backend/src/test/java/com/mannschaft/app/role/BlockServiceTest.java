@@ -230,22 +230,21 @@ class BlockServiceTest {
             verify(rolePermissionCleanupService).removeMismatched(TARGET_USER_ID, TEAM_ID, "TEAM", null);
             verify(cacheGenerationService).incrementGeneration("TEAM", TEAM_ID);
             // 割当が無い対象は ADMIN 専用の追加判定をしない（DEPUTY_ADMIN でもブロックできる）
-            verify(accessControlService, never()).checkScopeAdminOnly(any(), any(), any());
+            verify(accessControlService, never()).canActAsScopeAdminOnly(any(), any(), any());
         }
 
         @Test
-        @DisplayName("異常系: 権限グループの割当を持つ対象のブロックはスコープの ADMIN 本人だけ（checkScopeAdminOnly が 403 ならブロック行も削除も無い）")
+        @DisplayName("異常系: 権限グループの割当を持つ対象のブロックはスコープの ADMIN 本人だけ（ADMIN 本人でなければ 403 ROLE_020 で、ブロック行も削除も在籍終了も無い）")
         void blockUser_割当持ちはADMIN専用() {
             BlockRequest req = createBlockRequest();
             stubRoleHierarchy_blockerIsHigher("TEAM");
             given(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkScopeAdminOnly(ADMIN_USER_ID, TEAM_ID, "TEAM");
+            given(accessControlService.canActAsScopeAdminOnly(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("COMMON_002"));
+                            .isEqualTo("ROLE_020"));
             verify(teamBlockRepository, never()).save(any());
             verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
             verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());

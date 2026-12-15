@@ -1227,7 +1227,7 @@ class RoleServiceTest {
         }
 
         @Test
-        @DisplayName("changeRole: 権限グループの割当を持つメンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に COMMON_002")
+        @DisplayName("changeRole: 権限グループの割当を持つメンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に ROLE_020（割当起因の 403）")
         void changeRoleは管理者専用の剥奪権限が先() {
             stubDeputyActor();
             given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
@@ -1240,7 +1240,7 @@ class RoleServiceTest {
                     new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
-                    .isEqualTo("COMMON_002");
+                    .isEqualTo("ROLE_020");
             verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         }
 
