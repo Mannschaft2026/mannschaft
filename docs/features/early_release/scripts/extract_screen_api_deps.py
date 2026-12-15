@@ -153,7 +153,7 @@ GATED_WIDGET_RE = re.compile(r"""['"]?([\w-]+)['"]?\s*:\s*defineAsyncComponent\(
 
 
 def gated_widgets():
-    """部品表の (FE ウィジェットキー, FE の絶対パス) の一覧。"""
+    """閉鎖中に遅延読み込みしない部品の (キー, FE の絶対パス) の一覧。"""
     path = os.path.join(FE, GATED_WIDGET_REGISTRY)
     if not os.path.isfile(path):
         return []
@@ -1130,7 +1130,7 @@ def emit_section(d):
     o.append("")
     gated = d.get("gated", [])
     if gated:
-        o.append("### BE のウィジェット一覧で閉鎖中は描画しない部品（陣 A3-3）\n")
+        o.append("### 閉鎖中は描画しない遅延読み込み部品\n")
         o.append(f"部品表 [`frontend/app/{GATED_WIDGET_REGISTRY}`](../../../frontend/app/{GATED_WIDGET_REGISTRY}) の範囲外ウィジェット。"
                  "BE は閉鎖中これらをウィジェット一覧（`GET /api/v1/dashboard/widgets`）から外し（`WidgetKey#isExtendedScope`）、"
                  "FE は一覧に載ったときだけ `DashboardExtendedScopeWidget` で遅延読み込みして描画する。範囲内画面からは静的に到達しないので"
@@ -1138,8 +1138,8 @@ def emit_section(d):
                  "管理者レンズの範囲外カード（キーは BE の `WidgetKey`）も同じ部品表に載り、`useAdminLensWidgetAvailability` で一覧に従う。"
                  "「部品からだけ届く範囲内 API」は範囲内パッケージ（`dashboard` 等）にあるが範囲内画面から静的に届かない API"
                  "（管理者レンズの単品 API は閉鎖中 403 `FEATURE_GATE_001`）。"
-                 "範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
-        o.append("| ウィジェット（FE キー／管理者レンズは BE キー） | 部品 | 範囲外 API 数 | パッケージ | 部品からだけ届く範囲内 API | 範囲内画面から静的に到達 |")
+                 "プロフィールの人通報部品は閉鎖フラグが開のときだけ FE が描画する。範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
+        o.append("| 部品キー（管理者レンズは BE キー） | 部品 | 範囲外 API 数 | パッケージ | 部品からだけ届く範囲内 API | 範囲内画面から静的に到達 |")
         o.append("|---|---|---:|---|---|---|")
         for g in gated:
             pk = sorted(set(g["out"].values()))
