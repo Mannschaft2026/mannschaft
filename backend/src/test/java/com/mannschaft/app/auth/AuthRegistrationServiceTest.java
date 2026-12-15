@@ -628,6 +628,8 @@ class AuthRegistrationServiceTest {
 
             UserEntity pendingUser = createPendingUser();
             given(userRepository.findById(1L)).willReturn(Optional.of(pendingUser));
+            var verifiedAt = java.time.Instant.parse("2026-12-15T01:00:00Z");
+            given(clock.instant()).willReturn(verifiedAt);
 
             // When
             ApiResponse<MessageResponse> response = authRegistrationService.verifyEmail(rawToken);
@@ -635,6 +637,7 @@ class AuthRegistrationServiceTest {
             // Then
             assertThat(response.getData().getMessage()).contains("メール認証が完了");
             assertThat(pendingUser.getStatus()).isEqualTo(UserEntity.UserStatus.ACTIVE);
+            assertThat(pendingUser.getEmailVerifiedAt()).isEqualTo(verifiedAt);
             verify(eventPublisher).publish(any());
         }
 

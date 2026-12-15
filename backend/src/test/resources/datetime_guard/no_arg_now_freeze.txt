@@ -458,7 +458,6 @@ NO_ARG_NOW|com.mannschaft.app.payment.service.MemberPaymentService|2
 NO_ARG_NOW|com.mannschaft.app.payment.service.MembershipSubscriptionService|3
 NO_ARG_NOW|com.mannschaft.app.payment.service.MembershipSubscriptionWebhookService|4
 NO_ARG_NOW|com.mannschaft.app.payment.service.PaymentSummaryService|1
-NO_ARG_NOW|com.mannschaft.app.payment.service.StripeWebhookService|1
 NO_ARG_NOW|com.mannschaft.app.performance.controller.PerformanceRecordController|1
 NO_ARG_NOW|com.mannschaft.app.performance.service.PerformanceBatchService|1
 NO_ARG_NOW|com.mannschaft.app.performance.service.PerformanceRecordService|1

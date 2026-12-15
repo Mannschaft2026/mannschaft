@@ -256,7 +256,8 @@ public class RoleService {
         // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の上書き（降格）権限を先に確認してから関所を通す。
         // 既存ロールの読み取りはロックを取らず、チーム行のロックはロール行（管理者行）のロックより前に取る。
         Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
-        if (existingRole.isPresent() && isAdminRole(existingRole.get())) {
+        boolean existingAdmin = existingRole.map(this::isAdminRole).orElse(false);
+        if (existingAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
         }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
@@ -264,10 +265,9 @@ public class RoleService {
         // 既存ロール存在チェック → 上書き
         // 上書き時は changeRole と同様に flush して DELETE を先に確定させる
         // （uq_user_roles_user_scope ユニーク制約の衝突回避。詳細は changeRole 参照）。
+        boolean assignedAdmin = "ADMIN".equals(assignedRole.getName());
         if (existingRole.isPresent()) {
             UserRoleEntity existing = existingRole.get();
-            boolean existingAdmin = isAdminRole(existing);
-            boolean assignedAdmin = "ADMIN".equals(assignedRole.getName());
             if (existingAdmin || assignedAdmin) {
                 requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
                 List<Long> lockedAdminUserIds =
@@ -278,7 +278,7 @@ public class RoleService {
             }
             userRoleRepository.delete(existing);
             userRoleRepository.flush();
-        } else if ("ADMIN".equals(assignedRole.getName())) {
+        } else if (assignedAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
             adminRoleMutationLockService.lockScopeAdminRowsAfterUsersLocked(scopeId, scopeType);
         }
@@ -305,9 +305,11 @@ public class RoleService {
         boolean alreadyMember = membershipService.isActiveMember(
                 targetUserId, ScopeType.valueOf(scopeType), scopeId);
         joinMembershipForRoleGrant(targetUserId, scopeId, scopeType, grantedBy, "ROLE_ASSIGN");
-        if (alreadyMember) {
+        boolean organizationAdminRevoked = "ORGANIZATION".equals(scopeType) && existingAdmin && !assignedAdmin;
+        if (alreadyMember || organizationAdminRevoked) {
             eventPublisher.publishEvent(new MembershipChangedEvent(
-                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED,
+                    false, organizationAdminRevoked));
         }
         rolePermissionCleanupService.removeMismatched(targetUserId, scopeId, scopeType, assignedRole.getName());
     }
@@ -490,9 +492,10 @@ public class RoleService {
         log.info("ロール変更完了: scopeType={}, scopeId={}, userId={}, newRoleId={}, changedBy={}",
                 scopeType, scopeId, targetUserId, req.getRoleId(), changedBy);
 
-        // F02.2.1: メンバーシップ変更イベントを発火（ダッシュボードキャッシュ無効化用）
+        // F02.2.1: メンバーシップ変更と組織管理者資格の喪失を通知する。
         eventPublisher.publishEvent(new MembershipChangedEvent(
-                targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION && currentAdmin && !requestedAdmin));
 
         // 監査ログ用イベント発行
         if ("TEAM".equals(scopeType)) {
@@ -1069,7 +1072,8 @@ public class RoleService {
         eventPublisher.publishEvent(new MembershipChangedEvent(
                 targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
         eventPublisher.publishEvent(new MembershipChangedEvent(
-                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION));
     }
 
     // ========================================

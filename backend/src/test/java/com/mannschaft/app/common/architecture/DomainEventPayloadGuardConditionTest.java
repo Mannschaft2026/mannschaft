@@ -107,6 +107,15 @@ class DomainEventPayloadGuardConditionTest {
         }
 
         @Test
+        @DisplayName("ReliableEvent の Instant は occurredAtInstant のみ許可する")
+        void Instantを発生時刻に限定する() {
+            assertThat(keysOf(PayloadFixtureEvents.InstantTimestampEvent.class)).isEmpty();
+            assertThat(keysOf(PayloadFixtureEvents.UnrelatedInstantEvent.class))
+                    .containsExactly(key(PayloadFixtureEvents.UnrelatedInstantEvent.class,
+                            "#expiresAt -> UNKNOWN_PAYLOAD_TYPE"));
+        }
+
+        @Test
         @DisplayName("API tenant event も scope を省略できない")
         void APItenantEventのscopeを必須にする() {
             assertThat(keysOf(PayloadFixtureEvents.ApiTenantScopeMissingEvent.class))

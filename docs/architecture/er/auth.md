@@ -375,6 +375,9 @@ erDiagram
 | [moderation](moderation.md) | `moderation_appeals` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings` | `updated_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings_history` | `changed_by` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_report_history` | `actor_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `reporter_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `target_user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `report_actions` | `action_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `user_violations` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `warning_re_reviews` | `admin_reviewed_by` | ID参照 | `users` |
@@ -393,6 +396,9 @@ erDiagram
 | [notification](notification.md) | `confirmable_notifications` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_recipient_groups` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `notification_credit_purchases` | `purchased_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `confirmed_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `registered_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `revoked_by_user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_preferences` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_settings` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_type_preferences` | `user_id` | ID参照 | `users` |
@@ -1105,6 +1111,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `birth_year` | `smallint unsigned` | YES | NULL | F09.17 Phase B: AGE_RANGE セグメント用。birth_date の年のみ平文保存 |
 | `public_profile_enabled` | `tinyint(1)` | NO | `0` |  |
 | `birth_profile_version` | `bigint` | NO | `0` |  |
+| `email_verified_at` | `datetime(6)` | YES | NULL |  |
 
 ### `webauthn_credentials`
 
