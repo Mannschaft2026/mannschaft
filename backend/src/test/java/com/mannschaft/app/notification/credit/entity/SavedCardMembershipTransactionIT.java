@@ -1,5 +1,8 @@
 package com.mannschaft.app.notification.credit.entity;
 
+import com.mannschaft.app.auth.event.UserAnonymizedEvent;
+import com.mannschaft.app.auth.event.WithdrawalCancelledEvent;
+import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.notification.credit.batch.SavedCardDetachBatch;
 import com.mannschaft.app.notification.credit.repository.SavedCardRepository;
 import com.mannschaft.app.notification.credit.service.SavedCardDetachGateway;
@@ -13,6 +16,8 @@ import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -51,6 +56,45 @@ class SavedCardMembershipTransactionIT extends AbstractMySqlIntegrationTest {
             assertThat(revoked.getNextDetachAt()).isNotNull();
             assertThat(cards.findById(ids.get(1)).orElseThrow().getNextDetachAt()).isNull();
             assertThat(cards.findById(ids.get(1)).orElseThrow().isUsable()).isTrue();
+        } finally {
+            tx.executeWithoutResult(status -> cards.deleteAllById(ids));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 退会受付と即時退会では他組織の名義人カードも停止し取消で復活しない(boolean immediate) {
+        var now = Instant.parse("2026-12-15T01:00:00Z");
+        var ids = tx.execute(status -> {
+            var first = cards.save(SavedCardEntity.managedBy(3001L, 3003L, "pm_withdraw_first", 3003L));
+            var other = cards.save(SavedCardEntity.managedBy(3011L, 3012L, "pm_withdraw_other", 3003L));
+            var corporate = SavedCardEntity.organization(3001L, 3003L, "pm_withdraw_corporate");
+            corporate.confirm(SavedCardLifecycle.Evidence.CONTRACT, true, 3002L, now, "v1");
+            cards.saveAndFlush(corporate);
+            return java.util.List.of(first.getId(), other.getId(), corporate.getId());
+        });
+
+        try {
+            var withdrawal = immediate ? new UserAnonymizedEvent(3003L, "withdrawal@example.invalid")
+                    : new WithdrawalRequestedEvent(3003L, "withdrawal@example.invalid");
+            tx.executeWithoutResult(status -> {
+                events.publishEvent(withdrawal);
+                status.setRollbackOnly();
+            });
+            assertThat(cards.findById(ids.getFirst()).orElseThrow().isUsable()).isTrue();
+
+            tx.executeWithoutResult(status -> events.publishEvent(withdrawal));
+            if (!immediate) {
+                tx.executeWithoutResult(status -> events.publishEvent(new WithdrawalCancelledEvent(3003L)));
+            }
+            for (var id : ids.subList(0, 2)) {
+                var revoked = cards.findById(id).orElseThrow();
+                assertThat(revoked.isUsable()).isFalse();
+                assertThat(revoked.getNextDetachAt()).isNotNull();
+            }
+            var corporate = cards.findById(ids.getLast()).orElseThrow();
+            assertThat(corporate.isUsable()).isTrue();
+            assertThat(corporate.getNextDetachAt()).isNull();
         } finally {
             tx.executeWithoutResult(status -> cards.deleteAllById(ids));
         }
