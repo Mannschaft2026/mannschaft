@@ -44,9 +44,9 @@ async function submit() {
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="!busy && options.length === 0">{{ $t('adminConsole.personReports.emptyScopes') }}</p>
       <label>{{ $t('adminConsole.personReports.scope') }}
-        <select v-model="selected" data-testid="person-report-scope"><option value="">—</option><option v-for="o in options" :key="`${o.scopeType}:${o.scopeId}`" :value="`${o.scopeType}:${o.scopeId}`">{{ o.name }}</option></select>
+        <select v-model="selected" data-testid="person-report-scope"><option value="">—</option><option v-for="o in options" :key="`${o.scopeType}:${o.scopeId}`" :value="`${o.scopeType}:${o.scopeId}`">{{ o.name }} ({{ $t(`adminConsole.personReports.scopeTypes.${o.scopeType}`) }})</option></select>
       </label>
-      <div><button :disabled="page <= 0 || busy" @click="selected = ''; load(page - 1)">‹</button> {{ page + 1 }} / {{ Math.max(totalPages, 1) }} <button :disabled="page + 1 >= totalPages || busy" @click="selected = ''; load(page + 1)">›</button></div>
+      <div><button :aria-label="$t('adminConsole.personReports.previous')" :disabled="page <= 0 || busy" @click="selected = ''; load(page - 1)">‹</button> {{ page + 1 }} / {{ Math.max(totalPages, 1) }} <button :aria-label="$t('adminConsole.personReports.next')" :disabled="page + 1 >= totalPages || busy" @click="selected = ''; load(page + 1)">›</button></div>
       <label>{{ $t('adminConsole.personReports.reason') }} <select v-model="reason" data-testid="person-report-reason"><option value="">—</option><option v-for="r in reasons" :key="r" :value="r">{{ $t(`adminConsole.personReports.reasons.${r}`) }}</option></select></label>
       <label>{{ $t('adminConsole.personReports.details') }} <textarea v-model="description" data-testid="person-report-description" maxlength="1000" /></label>
       <Button data-testid="person-report-submit" :label="$t('adminConsole.personReports.submit')" :disabled="!selected || !reason || description.length > 1000 || busy" @click="submit" />

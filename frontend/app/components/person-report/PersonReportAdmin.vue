@@ -13,7 +13,7 @@ const blocked = ref(false)
 const confirmBlock = ref(false)
 const base = computed(() => `/api/v1/${props.scope}/${encodeURIComponent(props.slug)}`)
 async function load(next = page.value) {
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; items.value = []; current.value = null
   try {
     const result = await api<{ data: { content: Item[]; number: number; totalPages: number } }>(`${base.value}/person-reports`, { query: { page: next, size: 20 } })
     items.value = result.data.content; page.value = result.data.number; totalPages.value = result.data.totalPages
@@ -58,14 +58,14 @@ onMounted(() => load())
     <h1>{{ $t('adminConsole.personReports.title') }}</h1>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!busy && !items.length">{{ $t('adminConsole.personReports.empty') }}</p>
-    <ul data-testid="person-report-list"><li v-for="item in items" :key="item.id"><button @click="open(item)">{{ item.targetDisplayName || '—' }} · {{ item.status }} · {{ item.createdAt }}</button></li></ul>
-    <div><button :disabled="busy || page <= 0" @click="load(page - 1)">‹</button> {{ page + 1 }} / {{ Math.max(totalPages, 1) }} <button :disabled="busy || page + 1 >= totalPages" @click="load(page + 1)">›</button></div>
+    <ul data-testid="person-report-list"><li v-for="item in items" :key="item.id"><button @click="open(item)">{{ item.targetDisplayName || '—' }} · {{ $t(`adminConsole.personReports.statuses.${item.status}`) }} · {{ item.createdAt }}</button></li></ul>
+    <div><button :aria-label="$t('adminConsole.personReports.previous')" :disabled="busy || page <= 0" @click="load(page - 1)">‹</button> {{ page + 1 }} / {{ Math.max(totalPages, 1) }} <button :aria-label="$t('adminConsole.personReports.next')" :disabled="busy || page + 1 >= totalPages" @click="load(page + 1)">›</button></div>
     <section v-if="current" data-testid="person-report-detail" class="space-y-3">
-      <h2>{{ current.targetDisplayName || '—' }}</h2><p>{{ current.status }} · {{ current.createdAt }}</p><p>{{ current.reason }} {{ current.description }}</p>
+      <h2>{{ current.targetDisplayName || '—' }}</h2><p>{{ $t(`adminConsole.personReports.statuses.${current.status}`) }} · {{ current.createdAt }}</p><p>{{ current.reason ? $t(`adminConsole.personReports.reasons.${current.reason}`) : '' }} {{ current.description }}</p>
       <p v-if="blocked">{{ $t('adminConsole.personReports.blocked') }}</p>
       <Button v-if="current.targetUserId && !blocked" data-testid="person-report-block" :label="$t('adminConsole.personReports.block')" :disabled="busy" @click="confirmBlock = true" />
-      <Button data-testid="person-report-resolve" :label="$t('adminConsole.personReports.resolve')" :disabled="busy" @click="outcome('RESOLVED')" />
-      <Button data-testid="person-report-dismiss" :label="$t('adminConsole.personReports.dismiss')" :disabled="busy" @click="outcome('DISMISSED')" />
+      <Button data-testid="person-report-resolve" :label="$t('adminConsole.personReports.resolve')" :disabled="busy || current.status !== 'OPEN'" @click="outcome('RESOLVED')" />
+      <Button data-testid="person-report-dismiss" :label="$t('adminConsole.personReports.dismiss')" :disabled="busy || current.status !== 'OPEN'" @click="outcome('DISMISSED')" />
       <Dialog v-model:visible="confirmBlock" data-testid="person-report-block-confirm" modal :header="$t('adminConsole.personReports.block')"><p>{{ $t('adminConsole.personReports.blockWarning') }}</p><Button :label="$t('adminConsole.personReports.block')" :disabled="busy" @click="block" /></Dialog>
     </section>
   </main>

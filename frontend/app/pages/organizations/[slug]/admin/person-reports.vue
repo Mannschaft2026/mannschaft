@@ -3,4 +3,4 @@ import PersonReportAdmin from '~/components/person-report/PersonReportAdmin.vue'
 definePageMeta({ layout: 'organization', middleware: ['auth', 'admin-console'] })
 const route = useRoute()
 </script>
-<template><PersonReportAdmin scope="organizations" :slug="String(route.params.slug)" /></template>
+<template><PersonReportAdmin :key="String(route.params.slug)" scope="organizations" :slug="String(route.params.slug)" /></template>

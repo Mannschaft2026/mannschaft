@@ -160,7 +160,19 @@
         "COPYRIGHT": "저작권 침해",
         "OTHER": "기타"
       },
-      "recordFailedAfterBlock": "차단은 완료됐지만 신고 처리 결과는 저장되지 않았습니다. 처리 결과만 다시 시도하세요."
+      "recordFailedAfterBlock": "차단은 완료됐지만 신고 처리 결과는 저장되지 않았습니다. 처리 결과만 다시 시도하세요.",
+      "previous": "이전 페이지",
+      "next": "다음 페이지",
+      "scopeTypes": {
+        "TEAM": "팀",
+        "ORGANIZATION": "조직"
+      },
+      "statuses": {
+        "OPEN": "미처리",
+        "RESOLVED": "처리 완료",
+        "DISMISSED": "기각",
+        "WITHDRAWN": "탈퇴로 종료"
+      }
     }
   },
   "deletedTeams": {

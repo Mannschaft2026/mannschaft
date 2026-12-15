@@ -160,7 +160,19 @@
         "COPYRIGHT": "Derechos de autor",
         "OTHER": "Otro"
       },
-      "recordFailedAfterBlock": "La persona está bloqueada, pero el resultado no se guardó. Vuelve a intentar solo el resultado."
+      "recordFailedAfterBlock": "La persona está bloqueada, pero el resultado no se guardó. Vuelve a intentar solo el resultado.",
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "scopeTypes": {
+        "TEAM": "Equipo",
+        "ORGANIZATION": "Organización"
+      },
+      "statuses": {
+        "OPEN": "Pendiente",
+        "RESOLVED": "Resuelta",
+        "DISMISSED": "Desestimada",
+        "WITHDRAWN": "Cerrada por baja"
+      }
     }
   },
   "deletedTeams": {

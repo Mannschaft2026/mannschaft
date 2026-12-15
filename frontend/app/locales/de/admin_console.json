@@ -160,7 +160,19 @@
         "COPYRIGHT": "Urheberrecht",
         "OTHER": "Sonstiges"
       },
-      "recordFailedAfterBlock": "Die Person ist gesperrt, aber das Ergebnis wurde nicht gespeichert. Wiederhole nur die Ergebniserfassung."
+      "recordFailedAfterBlock": "Die Person ist gesperrt, aber das Ergebnis wurde nicht gespeichert. Wiederhole nur die Ergebniserfassung.",
+      "previous": "Vorherige Seite",
+      "next": "Nächste Seite",
+      "scopeTypes": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organisation"
+      },
+      "statuses": {
+        "OPEN": "Offen",
+        "RESOLVED": "Erledigt",
+        "DISMISSED": "Abgelehnt",
+        "WITHDRAWN": "Nach Austritt geschlossen"
+      }
     }
   },
   "deletedTeams": {

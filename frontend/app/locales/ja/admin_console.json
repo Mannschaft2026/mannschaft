@@ -160,7 +160,19 @@
         "COPYRIGHT": "著作権侵害",
         "OTHER": "その他"
       },
-      "recordFailedAfterBlock": "ブロックは完了しましたが、通報の対応記録は更新されていません。対応記録だけ再試行してください。"
+      "recordFailedAfterBlock": "ブロックは完了しましたが、通報の対応記録は更新されていません。対応記録だけ再試行してください。",
+      "previous": "前のページ",
+      "next": "次のページ",
+      "scopeTypes": {
+        "TEAM": "チーム",
+        "ORGANIZATION": "組織"
+      },
+      "statuses": {
+        "OPEN": "未対応",
+        "RESOLVED": "対応済み",
+        "DISMISSED": "却下",
+        "WITHDRAWN": "退会により終了"
+      }
     }
   },
   "deletedTeams": {

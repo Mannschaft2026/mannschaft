@@ -160,7 +160,19 @@
         "COPYRIGHT": "Copyright",
         "OTHER": "Other"
       },
-      "recordFailedAfterBlock": "The person is blocked, but the report outcome was not saved. Retry only the outcome."
+      "recordFailedAfterBlock": "The person is blocked, but the report outcome was not saved. Retry only the outcome.",
+      "previous": "Previous page",
+      "next": "Next page",
+      "scopeTypes": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organization"
+      },
+      "statuses": {
+        "OPEN": "Open",
+        "RESOLVED": "Resolved",
+        "DISMISSED": "Dismissed",
+        "WITHDRAWN": "Closed after withdrawal"
+      }
     }
   },
   "deletedTeams": {

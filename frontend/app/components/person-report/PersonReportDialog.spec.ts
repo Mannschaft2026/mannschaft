@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { defineComponent, ref, nextTick } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import PersonReportDialog from './PersonReportDialog.vue'
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
@@ -38,6 +39,33 @@ describe('person reports', () => {
     await wrapper.get('[data-testid="person-report-description"]').setValue('x'.repeat(1001))
     expect(wrapper.get('[data-testid="person-report-submit"]').attributes('disabled')).toBeDefined()
     expect(api).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads and permits selecting later candidate pages', async () => {
+    api.mockResolvedValueOnce({ data: { content: [{ scopeType: 'TEAM', scopeId: '1', name: 'First' }], number: 0, totalPages: 2 } })
+      .mockResolvedValueOnce({ data: { content: [{ scopeType: 'ORGANIZATION', scopeId: '2', name: 'Second' }], number: 1, totalPages: 2 } })
+      .mockResolvedValueOnce({ data: { id: 'r', status: 'PENDING' } })
+    const wrapper = mountDialog()
+    await wrapper.get('[data-testid="person-report-open"]').trigger('click'); await flushPromises()
+    const next = wrapper.findAll('button').find(button => button.text() === '›')!
+    await next.trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="person-report-scope"]').setValue('ORGANIZATION:2')
+    await wrapper.get('[data-testid="person-report-reason"]').setValue('OTHER')
+    await wrapper.get('[data-testid="person-report-submit"]').trigger('click'); await flushPromises()
+    expect(api.mock.calls[2][1].body.scopeId).toBe('2')
+    expect(api.mock.calls[2][1].body.scopeType).toBe('ORGANIZATION')
+  })
+
+  it('discards candidate responses from an earlier target on keyed navigation', async () => {
+    let finish!: (value: unknown) => void
+    api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const target = ref('first')
+    const host = defineComponent({ components: { PersonReportDialog }, setup: () => ({ target }), template: '<PersonReportDialog :key="target" target-type="USER" :target-key="target" />' })
+    const wrapper = mount(host, { global: { stubs, mocks: { $t: (key: string) => key } } })
+    await wrapper.get('[data-testid="person-report-open"]').trigger('click')
+    target.value = 'second'; await nextTick()
+    finish(page([{ scopeType: 'TEAM', scopeId: '1', name: 'Old Scope' }])); await flushPromises()
+    expect(wrapper.text()).not.toContain('Old Scope')
   })
 
 })
