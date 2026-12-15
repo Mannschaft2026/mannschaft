@@ -2343,7 +2343,7 @@
     "cardPortal": "Portal del emisor",
     "cardDelegated": "La organización me ha autorizado a verificar esta tarjeta.",
     "cardUniquelyMatched": "He cotejado de forma inequívoca la tarjeta registrada con el documento del emisor.",
-    "cardOrganizationHolder": "La organización es la titular del contrato.",
+    "cardOrganizationHolder": "La organización es la titular del contrato de la tarjeta y no figura ninguna persona como titular de la tarjeta.",
     "cardNoIndividualRestriction": "El uso no está limitado a una persona en particular.",
     "cardSuccessorApproved": "La organización autoriza su uso a futuros administradores.",
     "cardEvidenceHelp": "Coteja los cuatro últimos dígitos u otros datos del emisor. No introduzcas números de tarjeta ni subas documentos.",

@@ -2343,7 +2343,7 @@
     "cardPortal": "Issuer dashboard",
     "cardDelegated": "The organization authorized me to verify this card.",
     "cardUniquelyMatched": "I uniquely matched the registered card to the issuer’s record.",
-    "cardOrganizationHolder": "The organization is the cardholder under the agreement.",
+    "cardOrganizationHolder": "The organization holds the card agreement, and no individual is named as the cardholder.",
     "cardNoIndividualRestriction": "The card is not restricted to a particular person.",
     "cardSuccessorApproved": "The organization authorizes use by successor administrators.",
     "cardEvidenceHelp": "Match the card using the last four digits or other issuer details. Do not enter card numbers or upload documents.",

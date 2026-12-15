@@ -2343,7 +2343,7 @@
     "cardPortal": "発行会社の管理画面",
     "cardDelegated": "組織から確認を任されています。",
     "cardUniquelyMatched": "登録したカードと資料の対象を一意に照合しました。",
-    "cardOrganizationHolder": "法人がカード契約の主体です。",
+    "cardOrganizationHolder": "法人がカード契約の主体で、カードには個人名義人が指定されていません。",
     "cardNoIndividualRestriction": "特定の個人に使用が限定されていません。",
     "cardSuccessorApproved": "組織が後任管理者による使用を許可しています。",
     "cardEvidenceHelp": "該当するカードを登録済みカードの下4桁などで照合してください。書類の画像やカード番号は入力不要です。",

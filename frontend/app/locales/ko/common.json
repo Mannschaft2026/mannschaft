@@ -2343,7 +2343,7 @@
     "cardPortal": "발급사 관리 화면",
     "cardDelegated": "조직으로부터 카드 확인을 위임받았습니다.",
     "cardUniquelyMatched": "등록한 카드와 발급사 자료의 카드를 일대일로 대조했습니다.",
-    "cardOrganizationHolder": "법인이 카드 계약의 주체입니다.",
+    "cardOrganizationHolder": "법인이 카드 계약의 주체이며 카드 명의에 개인이 지정되어 있지 않습니다.",
     "cardNoIndividualRestriction": "사용이 특정 개인으로 제한되지 않습니다.",
     "cardSuccessorApproved": "조직은 후임 관리자의 사용을 허가했습니다.",
     "cardEvidenceHelp": "카드 번호 끝의 네 자리 등 발급사 정보로 해당 카드를 확인하세요. 카드 번호 입력과 서류 업로드는 필요하지 않습니다.",

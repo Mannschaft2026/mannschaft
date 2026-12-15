@@ -2343,7 +2343,7 @@
     "cardPortal": "发卡机构管理页面",
     "cardDelegated": "组织已授权我核验此卡。",
     "cardUniquelyMatched": "我已将登记的卡与发卡机构记录唯一对应。",
-    "cardOrganizationHolder": "组织是银行卡合同的签约方。",
+    "cardOrganizationHolder": "组织是银行卡合同的签约方，卡片未指定任何个人为持卡人。",
     "cardNoIndividualRestriction": "此卡的使用不局限于特定个人。",
     "cardSuccessorApproved": "组织允许后续管理员使用此卡。",
     "cardEvidenceHelp": "请根据卡号后四位或发卡机构提供的信息核对此卡。请勿输入卡号或上传文件。",

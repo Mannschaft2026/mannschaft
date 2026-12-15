@@ -2343,7 +2343,7 @@
     "cardPortal": "Portal des Kartenausstellers",
     "cardDelegated": "Die Organisation hat mich mit der Prüfung beauftragt.",
     "cardUniquelyMatched": "Ich habe die registrierte Karte eindeutig der Unterlage zugeordnet.",
-    "cardOrganizationHolder": "Die Organisation ist Vertragspartnerin des Kartenausstellers.",
+    "cardOrganizationHolder": "Die Organisation ist Vertragspartnerin des Kartenausstellers. Auf der Karte ist keine Einzelperson als Inhaber angegeben.",
     "cardNoIndividualRestriction": "Die Nutzung ist nicht auf eine bestimmte Person beschränkt.",
     "cardSuccessorApproved": "Die Organisation gestattet nachfolgenden Administratoren die Nutzung.",
     "cardEvidenceHelp": "Vergleichen Sie die letzten vier Stellen oder andere Angaben des Kartenausstellers. Geben Sie keine Kartennummern ein und laden Sie keine Unterlagen hoch.",

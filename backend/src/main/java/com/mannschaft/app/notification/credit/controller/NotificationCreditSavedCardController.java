@@ -34,6 +34,9 @@ public class NotificationCreditSavedCardController {
     private final NotificationCreditSavedCardService cards;
 
     public record SetupRequest(@NotNull Ownership ownership, @AssertTrue boolean acceptedConsent) {}
+    /**
+     * @param organizationContractHolder 法人が契約主体で、カードに個人名義人が指定されていないという確認
+     */
     public record ConfirmationRequest(@NotNull Evidence evidence, @AssertTrue boolean delegated,
                                       @AssertTrue boolean uniquelyMatched, @AssertTrue boolean organizationContractHolder,
                                       @AssertTrue boolean noIndividualRestriction,
