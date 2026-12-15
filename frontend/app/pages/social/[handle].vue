@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import type { SocialProfile } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
 
+const extendedScopeOpen = useExtendedScopeOpen()
+const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
 const route = useRoute()
 const handle = computed(() => route.params.handle as string)
 const socialApi = useSocialProfileApi()
@@ -12,14 +15,18 @@ const profile = ref<SocialProfile | null>(null)
 const loading = ref(true)
 const activeTab = ref('0')
 
+let profileRequest = 0
 async function loadProfile() {
+  const request = ++profileRequest
+  profile.value = null
   loading.value = true
   try {
-    profile.value = await socialApi.getByHandle(handle.value)
+    const result = await socialApi.getByHandle(handle.value)
+    if (request === profileRequest) profile.value = result
   } catch {
-    notification.error('プロフィールが見つかりませんでした')
+    if (request === profileRequest) notification.error('プロフィールが見つかりませんでした')
   } finally {
-    loading.value = false
+    if (request === profileRequest) loading.value = false
   }
 }
 
@@ -39,6 +46,7 @@ watch(handle, loadProfile)
 
 <template>
   <div class="mx-auto max-w-2xl">
+    <ExtendedPersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
 
     <template v-else-if="profile">

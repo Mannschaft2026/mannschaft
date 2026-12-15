@@ -691,6 +691,8 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
+        // 通報受付などユーザー行を基準に直列化する処理と、退会commitまで排他する。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 2. パスワード検証（OAuth専用ユーザーはスキップ）

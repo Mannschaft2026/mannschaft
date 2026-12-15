@@ -128,7 +128,7 @@
 /public/organizations/*/posts/*                                  # api: 機械判定
 /public/teams/*                                                  # rule: 公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）
 /public/teams/*/posts/*                                          # api: 機械判定
-/public/users/*                                                  # api: 機械判定
+/public/users/*                                                  # rule: 公開プロフィール（publicview）。人への通報の入口は画面内で閉じる
 /quick-memos                                                     # api: 機械判定
 /quick-memos/settings                                            # api: 機械判定
 /quick-memos/trash                                               # api: 機械判定

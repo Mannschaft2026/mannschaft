@@ -153,6 +153,7 @@
 - 集約（要対応・管理者レンズ・予定・管理者ダッシュボードの通報件数）は閉鎖中に範囲外の QueryService を呼ばず、項目を 0 で埋めずに外す。
 - FE は範囲外ウィジェットを部品表 `frontend/app/utils/extendedScopeWidgets.ts` から遅延読み込みし、BE の一覧に載ったときだけ描画する。範囲内画面から静的に到達しないため (f) 節の表から A3-3 の 50 件が消え、部品表は (f) 節に別掲する。巡回台帳の A3-3 行（20 行）は削除し、巡回 IT は green。
 - 管理者レンズの範囲外カード（支払・通報・予約サマリ・予算）も部品表（`EXTENDED_SCOPE_ADMIN_WIDGET_COMPONENTS`、キーは BE の `WidgetKey`）に載せ、BE のウィジェット一覧に載ったときだけ描画する。支払・通報は一覧に対応キーが無かったため `ADMIN_ORG_PAYMENTS`・`ADMIN_TEAM_REPORTS`・`ADMIN_ORG_REPORTS` を足した。
+- 人への通報ダイアログも同じ部品表に載せる。公開・ソーシャルプロフィールは閉鎖キーが開のときだけ通報部品を遅延読み込みする。閉鎖中も公開プロフィールは表示し、通報部品から呼ぶ受付・宛先候補APIは閉鎖中の巡回対象に入らない。
 - **抽出の盲点（解消済み）**: 抽出スクリプトは (1) `<Lazy*>` タグを辿らず（スコープダッシュボードのパネル `LazyDashboardTeamPanel`／`LazyDashboardOrgPanel` 配下が丸ごと見えなかった）、(2) パスの途中の `${base}`（`const base = c ? `team/${slug}` : `organization/${slug}``）を 1 セグメントの変数と見て BE の 2 セグメントと照合できなかった。このため管理者レンズの単品 API（`/api/v1/dashboard/{team|organization}/{slug}/admin-*`）が `useScopeTabApi` 経由で辿れず、閉鎖中 403 の範囲外カードの API が範囲内画面から届くことを見落としていた。両方を辿るように直し、範囲内の 29 行が TSV に加わった（範囲外カードの単品 API は部品表経由でだけ届く「部品からだけ届く範囲内 API」として (f) 節に別掲）。副次的に、`${base}` の誤照合による偽陽性 3 行（`events/{eventId}/invite-tokens` の GET・POST、`committees/{committeeId}/members/{userId}` の DELETE）が消え、巡回台帳の該当行も削除した。
 
 ## A3-5（範囲外 ScopeType の裏口閉鎖）

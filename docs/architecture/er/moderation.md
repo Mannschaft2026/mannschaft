@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 10
+- テーブル数: 12
 - ビュー数: 0
 
 ## ER 図
@@ -37,6 +37,17 @@ erDiagram
     moderation_settings_history {
         bigint id PK
         bigint changed_by "ID参照"
+    }
+    person_report_history {
+        binary id PK
+        binary report_id FK
+        bigint actor_user_id "ID参照"
+    }
+    person_reports {
+        binary id PK
+        bigint reporter_user_id "ID参照"
+        bigint target_user_id "ID参照"
+        varchar active_key UK
     }
     report_actions {
         bigint id PK
@@ -77,6 +88,10 @@ erDiagram
     users ||..o{ moderation_appeals : "ID参照(FKなし) user_id"
     users |o..o{ moderation_settings : "ID参照(FKなし) updated_by"
     users ||..o{ moderation_settings_history : "ID参照(FKなし) changed_by"
+    person_reports ||--o{ person_report_history : "report_id"
+    users |o..o{ person_report_history : "ID参照(FKなし) actor_user_id"
+    users |o..o{ person_reports : "ID参照(FKなし) reporter_user_id"
+    users |o..o{ person_reports : "ID参照(FKなし) target_user_id"
     content_reports ||--o{ report_actions : "report_id"
     users ||..o{ report_actions : "ID参照(FKなし) action_by"
     content_reports ||--o{ report_internal_notes : "report_id"
@@ -104,6 +119,7 @@ erDiagram
 | --- | --- | --- |
 | `content_reports` | `scope_type` | `scope_id` |
 | `content_reports` | `target_type` | `target_id` |
+| `person_reports` | `scope_type` | `scope_id` |
 
 ## 推定不能参照
 
@@ -192,6 +208,34 @@ erDiagram
 | `changed_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `person_report_history`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `report_id` | `binary(16)` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | YES | NULL |  |
+| `action` | `varchar(24)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+
+### `person_reports`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `scope_type` | `varchar(20)` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `reporter_user_id` | `bigint unsigned` | YES | NULL |  |
+| `target_user_id` | `bigint unsigned` | YES | NULL |  |
+| `reason` | `varchar(32)` | YES | NULL |  |
+| `description` | `varchar(1000)` | YES | NULL |  |
+| `status` | `varchar(24)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+| `reviewed_at` | `datetime(6)` | YES | NULL |  |
+| `active_key` | `varchar(200)` | YES | NULL |  |
 
 ### `report_actions`
 

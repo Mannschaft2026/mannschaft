@@ -52,9 +52,10 @@ describe('pages/organizations/[slug]/admin/index.vue — カードが実リン�
     const wrapper = await mountSuspended(OrgAdminConsolePage)
     await flushMicrotasks()
 
-    // to を持つカードは budget/payments/paymentRequests/members/memberCards/settings/teamAffiliation/pointCards の8件（approvals は to: null）。
+    // to を持つカードは budget/payments/paymentRequests/members/memberCards/settings/teamAffiliation/pointCards/personReports の9件（approvals は to: null）。
     const anchors = wrapper.findAll('a[href]')
-    expect(anchors.length).toBe(8)
+    expect(anchors.length).toBe(9)
+    expect(anchors.map(anchor => anchor.attributes('href'))).toContain('/organizations/org-000004/admin/person-reports')
   })
 
   it('OAC-002: 設定ハブ・メンバー管理・QR会員証管理がそれぞれの画面を指す', async () => {
@@ -90,7 +91,7 @@ describe('pages/organizations/[slug]/admin/index.vue — チーム加盟の設�
 })
 
 describe('pages/organizations/[slug]/admin/index.vue — 閉鎖中の範囲外カード', () => {
-  it.each(['closed', 'unknown'] as const)('OAC-003: 閉鎖状態 %s では予算・支払い・支払い依頼・ポイントカードのカードを出さない', async (state) => {
+  it.each(['closed', 'unknown'] as const)('OAC-003: 閉鎖状態 %s では予算・支払い・支払い依頼・ポイントカード・通報のカードを出さない', async (state) => {
     useFeatureFlagStore().closureState = state
     try {
       const wrapper = await mountSuspended(OrgAdminConsolePage)
@@ -100,6 +101,7 @@ describe('pages/organizations/[slug]/admin/index.vue — 閉鎖中の範囲外�
       expect(hrefs).not.toContain('/organizations/org-000004/payments')
       expect(hrefs).not.toContain('/organizations/org-000004/payment-requests')
       expect(hrefs).not.toContain('/organizations/org-000004/admin/point-cards')
+      expect(hrefs).not.toContain('/organizations/org-000004/admin/person-reports')
       expect(hrefs).toContain('/organizations/org-000004/members')
     } finally {
       useFeatureFlagStore().closureState = 'open'

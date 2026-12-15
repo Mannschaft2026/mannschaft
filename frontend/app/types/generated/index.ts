@@ -16863,6 +16863,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPersonReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pdf-signatures/verify": {
         parameters: {
             query?: never;
@@ -29217,6 +29233,22 @@ export interface paths {
         patch: operations["archiveTeam"];
         trace?: never;
     };
+    "/api/v1/teams/{scope}/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordTeamPersonReportOutcome"];
+        trace?: never;
+    };
     "/api/v1/teams/{id}/payment-items/{itemId}": {
         parameters: {
             query?: never;
@@ -30830,6 +30862,22 @@ export interface paths {
         head?: never;
         /** 組織アーカイブ（ADMIN/DEPUTY のみ） */
         patch: operations["archiveOrganization"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordOrganizationPersonReportOutcome"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/visitor-reservations/{id}/reject": {
@@ -38473,6 +38521,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{scope}/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTeamPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{scope}/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTeamPersonReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{scopeId}/announcements/{feedId}/preview": {
         parameters: {
             query?: never;
@@ -42147,6 +42227,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/person-reports/eligible-scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEligiblePersonReportScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permissions": {
         parameters: {
             query?: never;
@@ -42653,6 +42749,38 @@ export interface paths {
          * @description 組織の PV 集計を返す。メンバーのみ閲覧可。
          */
         get: operations["getAnalytics_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOrganizationPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -69000,6 +69128,22 @@ export interface components {
             providerLogoUrl?: string;
             providerMatched?: boolean;
         };
+        Create: {
+            description?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
+            scopeId?: string;
+            scopeType?: string;
+            targetKey?: string;
+            targetType?: string;
+        };
+        ApiResponseCreated: {
+            data?: components["schemas"]["Created"];
+        };
+        Created: {
+            id?: string;
+            status?: string;
+        };
         PdfSignatureVerifyRequest: {
             expectedHash?: string;
             expectedToken?: string;
@@ -75432,6 +75576,31 @@ export interface components {
             label?: string;
             value?: string;
         };
+        Outcome: {
+            status?: string;
+        };
+        ApiResponseItem: {
+            data?: components["schemas"]["Item"];
+        };
+        HistoryEntry: {
+            action?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        Item: {
+            /** Format: date-time */
+            createdAt?: string;
+            description?: string;
+            history?: components["schemas"]["HistoryEntry"][];
+            id?: string;
+            reason?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            status?: string;
+            targetAlreadyBlocked?: boolean;
+            targetDisplayName?: string;
+            targetUserId?: string;
+        };
         UpdatePaymentItemRequest: {
             amount?: number;
             currency?: string;
@@ -75746,7 +75915,7 @@ export interface components {
             /** @enum {string} */
             decision: "OPEN" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | "EXPIRED";
             reviewComment?: string;
-            /** Format: int32 */
+            /** Format: int64 */
             version: number;
         };
         ResolveDisputeRequest: {
@@ -81291,6 +81460,27 @@ export interface components {
             /** Format: int64 */
             uniqueVisitors?: number;
         };
+        ApiResponsePageItem: {
+            data?: components["schemas"]["PageItem"];
+        };
+        PageItem: {
+            content?: components["schemas"]["Item"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
         AnnouncementPreviewResponse: {
             /** @enum {string} */
             accessState: "FULL" | "LOCKED";
@@ -84672,6 +84862,32 @@ export interface components {
             name?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        ApiResponsePageScopeOption: {
+            data?: components["schemas"]["PageScopeOption"];
+        };
+        PageScopeOption: {
+            content?: components["schemas"]["ScopeOption"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ScopeOption: {
+            name?: string;
+            scopeId?: string;
+            scopeType?: string;
         };
         ApiResponseListPermissionCatalogItemResponse: {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
@@ -128094,6 +128310,30 @@ export interface operations {
             };
         };
     };
+    createPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+        };
+    };
     verify: {
         parameters: {
             query?: never;
@@ -151618,6 +151858,33 @@ export interface operations {
             };
         };
     };
+    recordTeamPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
+                };
+            };
+        };
+    };
     deletePaymentItem: {
         parameters: {
             query?: never;
@@ -154627,6 +154894,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    recordOrganizationPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
+                };
             };
         };
     };
@@ -167264,6 +167558,54 @@ export interface operations {
             };
         };
     };
+    listTeamPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getTeamPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
+                };
+            };
+        };
+    };
     teamPreview: {
         parameters: {
             query?: never;
@@ -172198,6 +172540,31 @@ export interface operations {
             };
         };
     };
+    listEligiblePersonReportScopes: {
+        parameters: {
+            query: {
+                targetType: string;
+                targetKey: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageScopeOption"];
+                };
+            };
+        };
+    };
     list_98: {
         parameters: {
             query: {
@@ -173040,6 +173407,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageViewAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    listOrganizationPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getOrganizationPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };
