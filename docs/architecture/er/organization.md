@@ -62,6 +62,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | [_unmapped](_unmapped.md) | `billing_customer_migrations` | `organization_id` | ID参照 | `organizations` |
 | [_unmapped](_unmapped.md) | `billing_membership_price_adjustments` | `organization_id` | ID参照 | `organizations` |
+| [_unmapped](_unmapped.md) | `notification_credit_customers` | `organization_id` | ID参照 | `organizations` |
 | [_unmapped](_unmapped.md) | `notifications_archive` | `organization_id` | ID参照 | `organizations` |
 | [actionmemo](actionmemo.md) | `action_memos` | `organization_id` | ID参照 | `organizations` |
 | [auth](auth.md) | `audit_logs` | `organization_id` | ID参照 | `organizations` |
@@ -99,6 +100,7 @@ erDiagram
 | [moduleevent](moduleevent.md) | `event_publication_attempts` | `organization_id` | ID参照 | `organizations` |
 | [moduleevent](moduleevent.md) | `module_event_notice_outbox` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_credit_purchases` | `organization_id` | ID参照 | `organizations` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_fanout_audiences` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_fanout_jobs` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_monthly_usage` | `organization_id` | ID参照 | `organizations` |

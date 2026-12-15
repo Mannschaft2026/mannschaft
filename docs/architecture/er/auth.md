@@ -393,6 +393,8 @@ erDiagram
 | [notification](notification.md) | `confirmable_notifications` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_recipient_groups` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `notification_credit_purchases` | `purchased_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `confirmed_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `registered_by_user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_preferences` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_settings` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_type_preferences` | `user_id` | ID参照 | `users` |
