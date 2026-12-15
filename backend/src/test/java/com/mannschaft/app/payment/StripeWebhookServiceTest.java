@@ -6,12 +6,13 @@ import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.service.StripeWebhookService;
+import com.mannschaft.app.payment.service.MemberPaymentWebhookService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -46,8 +47,15 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
-    @InjectMocks
     private StripeWebhookService service;
+
+    @BeforeEach
+    void setUp() {
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService);
+        service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
+                escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+    }
 
     @Nested
     @DisplayName("handleWebhook")
