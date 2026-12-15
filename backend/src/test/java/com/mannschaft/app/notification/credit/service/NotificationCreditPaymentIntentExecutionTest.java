@@ -10,6 +10,7 @@ import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEn
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentResponse.Status;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
+import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus;
 import com.mannschaft.app.notification.credit.entity.SavedCardEntity;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
@@ -104,6 +105,33 @@ class NotificationCreditPaymentIntentExecutionTest {
         assertThat(purchase.getPaymentConfirmationStep()).isEqualTo(1);
         verify(stripe).confirm("pi_purchase", RETURN_URL, "purchase-key-0");
         verify(stripe).confirm("pi_purchase", RETURN_URL, "purchase-key-1");
+    }
+
+    @Test
+    void カードの拒否は購入を終了させ再送でStripeに確定を依頼しない() {
+        var purchase = allowPurchase(null);
+        purchase.assignPaymentIntent("pi_purchase");
+        given(stripe.retrieve("pi_purchase")).willReturn(intent("requires_payment_method", null));
+
+        assertThat(execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID).status())
+                .isEqualTo(Status.REQUIRES_PAYMENT_METHOD);
+        assertThat(purchase.getPaymentStatus()).isEqualTo(NotificationCreditPurchaseStatus.CANCELLED);
+        assertThat(execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID).status())
+                .isEqualTo(Status.CANCELED);
+        verify(stripe).retrieve("pi_purchase");
+        verify(stripe, never()).confirm(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void 処理中は購入を未決済のまま保ちWebhookで確定する() {
+        var purchase = allowPurchase(null);
+        purchase.assignPaymentIntent("pi_purchase");
+        given(stripe.retrieve("pi_purchase")).willReturn(intent("processing", null));
+
+        assertThat(execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID).status())
+                .isEqualTo(Status.PROCESSING);
+        assertThat(purchase.getPaymentStatus()).isEqualTo(NotificationCreditPurchaseStatus.PENDING);
+        verify(stripe, never()).confirm(anyString(), anyString(), anyString());
     }
 
     @Test

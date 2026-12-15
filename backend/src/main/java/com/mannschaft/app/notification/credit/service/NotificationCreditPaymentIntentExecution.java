@@ -84,6 +84,9 @@ class NotificationCreditPaymentIntentExecution {
         if (purchase.getPaymentStatus() == NotificationCreditPurchaseStatus.PAID) {
             return response(purchaseId, Status.SUCCEEDED);
         }
+        if (purchase.getPaymentStatus() == NotificationCreditPurchaseStatus.CANCELLED) {
+            return response(purchaseId, Status.CANCELED);
+        }
         if (purchase.getStripePaymentIntentId() == null) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
@@ -148,8 +151,14 @@ class NotificationCreditPaymentIntentExecution {
             }
             case "succeeded" -> response(purchaseId, Status.SUCCEEDED);
             case "processing" -> response(purchaseId, Status.PROCESSING);
-            case "requires_payment_method" -> response(purchaseId, Status.REQUIRES_PAYMENT_METHOD);
-            case "canceled" -> response(purchaseId, Status.CANCELED);
+            case "requires_payment_method" -> {
+                purchase.cancelPendingPayment();
+                yield response(purchaseId, Status.REQUIRES_PAYMENT_METHOD);
+            }
+            case "canceled" -> {
+                purchase.cancelPendingPayment();
+                yield response(purchaseId, Status.CANCELED);
+            }
             default -> throw new BusinessException(NotificationCreditErrorCode.CHECKOUT_FAILED);
         };
     }

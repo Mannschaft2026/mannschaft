@@ -155,6 +155,13 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
         this.stripeCheckoutSessionId = checkoutSessionId;
     }
 
+    /** この購入では支払手段を差し替えず、未決済の終了を記録する。 */
+    public void cancelPendingPayment() {
+        if (paymentStatus == NotificationCreditPurchaseStatus.PENDING) {
+            paymentStatus = NotificationCreditPurchaseStatus.CANCELLED;
+        }
+    }
+
     public void assignPaymentIntent(String paymentIntentId) {
         this.stripePaymentIntentId = paymentIntentId;
     }
