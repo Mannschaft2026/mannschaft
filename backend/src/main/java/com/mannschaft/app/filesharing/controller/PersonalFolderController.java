@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
@@ -23,6 +24,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 個人フォルダコントローラー。個人スコープのフォルダCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/folders")
 @Tag(name = "ファイル共有 - 個人フォルダ", description = "F05.5 個人フォルダ管理")

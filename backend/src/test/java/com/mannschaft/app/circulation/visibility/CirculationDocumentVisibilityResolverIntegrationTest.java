@@ -246,15 +246,16 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
     }
 
     @Test
-    @DisplayName("CANCELLED 文書: SystemAdmin のみ閲覧可（ARCHIVED 扱い、作成者ですら不可）")
-    void cancelled_visible_only_to_system_admin() {
+    @DisplayName("CANCELLED 文書: 公開済みと同じ受信者 ACL（作成者・あて先・SystemAdmin は可、非あて先は不可）— CMP-261206-0222")
+    void cancelled_uses_recipient_acl() {
         Long docId = saveDocument("中止", authorUserId, CirculationStatus.CANCELLED);
         saveRecipient(docId, recipientUserId, 0);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, nonRecipientUserId)).isFalse();
     }
 
     @Test

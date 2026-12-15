@@ -1,11 +1,13 @@
 package com.mannschaft.app.budget.service;
 
 import com.mannschaft.app.budget.BudgetApprovalStatus;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.BudgetFiscalYearStatus;
 import com.mannschaft.app.budget.BudgetMapper;
 import com.mannschaft.app.budget.BudgetPaymentMethod;
 import com.mannschaft.app.budget.BudgetTransactionType;
+import com.mannschaft.app.budget.ShiftBudgetJournalSources;
 import com.mannschaft.app.budget.dto.AttachmentResponse;
 import com.mannschaft.app.budget.dto.CreateTransactionRequest;
 import com.mannschaft.app.budget.dto.RegisterAttachmentRequest;
@@ -66,6 +68,8 @@ public class BudgetTransactionService {
     private final BudgetCategoryService categoryService;
     private final BudgetMapper budgetMapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認は親チーム上限（非公開チームの中身は ADMIN/DEPUTY_ADMIN/MEMBER だけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final DomainEventPublisher domainEventPublisher;
     private final StorageService storageService;
     private final StorageAclService storageAclService;
@@ -79,7 +83,8 @@ public class BudgetTransactionService {
     public TransactionResponse create(CreateTransactionRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         BudgetFiscalYearEntity fy = fiscalYearService.findById(request.fiscalYearId());
-        accessControlService.checkMembership(currentUserId, fy.getScopeId(), fy.getScopeType());
+        // 応答に取引の内容（費目名ほか）を含む書き込みのため、読み取り用の門（親チーム上限つき）を通す
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, fy.getScopeId(), fy.getScopeType());
 
         if (fy.getStatus() != BudgetFiscalYearStatus.OPEN) {
             throw new BusinessException(BudgetErrorCode.BUDGET_004);
@@ -130,13 +135,13 @@ public class BudgetTransactionService {
      * （BOLA: 別スコープの transactionId を自スコープの scopeId/scopeType と一緒に送れば
      * 素通りしていた）。entity を先に fetch し、クライアント指定値が entity 由来の
      * 真の scope と一致することを確認してから（不一致は存在秘匿のため 404）、
-     * その真の scope で checkMembership する。</p>
+     * その真の scope で共通の門（親チーム上限つきの在籍確認）を通す。</p>
      */
     public TransactionDetailResponse getById(Long id, Long scopeId, String scopeType) {
         BudgetTransactionEntity entity = findById(id);
         requireScopeMatchOrConceal(entity, scopeId, scopeType);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, entity.getScopeId(), entity.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, entity.getScopeId(), entity.getScopeType());
 
         var category = categoryService.findHistoricalById(entity.getFiscalYearId(), entity.getCategoryId());
         List<AttachmentResponse> attachments = attachmentRepository.findByTransactionId(id)
@@ -172,7 +177,7 @@ public class BudgetTransactionService {
     public PagedResponse<TransactionResponse> listByScope(Long fiscalYearId, Pageable pageable) {
         BudgetFiscalYearEntity fy = fiscalYearService.findById(fiscalYearId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, fy.getScopeId(), fy.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, fy.getScopeId(), fy.getScopeType());
 
         Page<BudgetTransactionEntity> page = transactionRepository.findByFiscalYearId(fiscalYearId, pageable);
         var categories = categoryService.historicalByFiscalYear(fiscalYearId);
@@ -197,6 +202,14 @@ public class BudgetTransactionService {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         BudgetTransactionEntity original = findById(id);
         BudgetFiscalYearEntity fy = fiscalYearService.findById(original.getFiscalYearId());
+        if (ShiftBudgetJournalSources.isProtected(original.getSourceType())) {
+            // 自動計上仕訳は取消できない。年度のスコープ または 仕訳自身のスコープ（削除と同じ）の管理者にだけ理由を示し、
+            // どちらの権限も無い呼出元へは仕訳の種別を漏らさず 403 にする。
+            if (!accessControlService.isAdminOrAbove(currentUserId, fy.getScopeId(), fy.getScopeType())) {
+                accessControlService.checkAdminOrAbove(currentUserId, original.getScopeId(), original.getScopeType());
+            }
+            throw new BusinessException(BudgetErrorCode.BUDGET_023);
+        }
         accessControlService.checkAdminOrAbove(currentUserId, fy.getScopeId(), fy.getScopeType());
 
         if (fy.getStatus() != BudgetFiscalYearStatus.OPEN) {
@@ -250,9 +263,20 @@ public class BudgetTransactionService {
         requireScopeMatchOrConceal(entity, scopeId, scopeType);
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
+        requireNotShiftBudgetJournal(entity);
 
         transactionRepository.delete(entity);
         log.info("取引を削除しました: id={}", id);
+    }
+
+    /**
+     * CMP-260909-2152: シフト予算の自動計上仕訳（月次の原仕訳・締め後訂正の差額仕訳）は汎用の削除・取消の対象外。
+     * 訂正は月次締め後訂正 API から追記する。認可の後に判定するので、権限のない呼出元へ仕訳の種別を漏らさない。
+     */
+    private void requireNotShiftBudgetJournal(BudgetTransactionEntity entity) {
+        if (ShiftBudgetJournalSources.isProtected(entity.getSourceType())) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_023);
+        }
     }
 
     /**
@@ -461,7 +485,7 @@ public class BudgetTransactionService {
      * 投げる（incident ドメイン {@code requireMemberOrConceal} と同じ設計判断）。
      */
     private void requireMemberOrConceal(BudgetTransactionEntity entity, Long currentUserId) {
-        if (!accessControlService.isMember(currentUserId, entity.getScopeId(), entity.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, entity.getScopeId(), entity.getScopeType())) {
             throw new BusinessException(BudgetErrorCode.BUDGET_009);
         }
     }

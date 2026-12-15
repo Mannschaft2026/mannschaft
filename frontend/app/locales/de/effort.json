@@ -1,0 +1,228 @@
+{
+  "effort": {
+    "title": "Aufwandsprotokoll",
+    "subtitle": "Halte Lernen, Sport, Gewicht und mehr als persönliche Einträge fest und blicke zurück.",
+    "record": "Eintrag",
+    "review": "Rückblick",
+    "template": "Art",
+    "recordedOn": "Datum",
+    "privateNote": "Private Notiz",
+    "privateNoteHint": "Die private Notiz sieht nur du.",
+    "privateSave": "Nur für mich speichern",
+    "newTitle": "Neuer Eintrag",
+    "editTitle": "Eintrag bearbeiten",
+    "newRecord": "Zu neuem Eintrag wechseln",
+    "edit": "Bearbeiten",
+    "saved": "Gespeichert",
+    "savedReconciled": "Bereits gespeichert (die erneute Anfrage wurde geprüft)",
+    "deleted": "Gelöscht",
+    "status": {
+      "private": "Als persönlicher Eintrag gespeichert",
+      "pending": "Teilen wird vorbereitet",
+      "visible": "Geteilt",
+      "failed": "Teilen fehlgeschlagen",
+      "revoked": "Zurückgezogen",
+      "moderated": "Von einem Administrator ausgeblendet",
+      "revokedMembership": "Das Teilen wurde beendet, weil Sie das Team verlassen haben"
+    },
+    "error": {
+      "required": "{field} ist erforderlich",
+      "recordedOnRequired": "Bitte das Datum des Eintrags angeben",
+      "conflict": "Eine andere Änderung wurde zuerst gespeichert. Der neueste gespeicherte Stand wird angezeigt.",
+      "recordedOnInvalid": "Bitte ein gültiges Datum von heute oder früher als Eintragsdatum angeben",
+      "noContent": "Bitte mindestens ein Feld ausfüllen",
+      "templateRetired": "Diese Vorlage wurde eingestellt und kann nicht neu geteilt werden",
+      "shareUnavailable": "Dieser geteilte Eintrag kann gerade nicht bearbeitet werden. Bitte den aktuellen Stand prüfen",
+      "interactionDisabled": "Dieser Beitrag kann nicht bearbeitet werden. Um das Teilen zu beenden, verwenden Sie beim Eintrag „Teilen zurückziehen“.",
+      "teamUnavailable": "Der Teilstatus konnte nicht geprüft werden. Bitte später erneut versuchen.",
+      "shareFailed": "Teilen fehlgeschlagen. Ihr persönlicher Eintrag ist gespeichert. Bitte erneut versuchen."
+    },
+    "delete": {
+      "header": "Eintrag löschen",
+      "message": "Dieser Eintrag wird gelöscht. Fortfahren?",
+      "reject": "Abbrechen",
+      "accept": "Löschen"
+    },
+    "list": {
+      "title": "Einträge",
+      "empty": "Noch keine Einträge",
+      "more": "Mehr anzeigen"
+    },
+    "period": {
+      "week": "Woche",
+      "month": "Monat",
+      "year": "Jahr",
+      "custom": "Benutzerdefiniert",
+      "prev": "Vorheriger Zeitraum",
+      "next": "Nächster Zeitraum",
+      "from": "Startdatum",
+      "to": "Enddatum",
+      "invalid": "Wähle einen Zeitraum von Start bis Ende mit höchstens 366 Tagen.",
+      "invalidMissing": "Bitte Start- und Enddatum angeben.",
+      "invalidOrder": "Das Enddatum muss am oder nach dem Startdatum liegen."
+    },
+    "chart": {
+      "kind": "Diagramm",
+      "bar": "Balkendiagramm",
+      "line": "Liniendiagramm",
+      "pie": "Kreisdiagramm",
+      "noData": "Keine Einträge in diesem Zeitraum",
+      "zeroTotal": "Die Summe ist 0, daher wird kein Kreisdiagramm angezeigt",
+      "unspecifiedSubject": "Kein Fach",
+      "notRecorded": "Nicht erfasst",
+      "category": "Kategorie",
+      "value": "Wert",
+      "share": "Anteil",
+      "total": "Summe",
+      "period": "Zeitraum"
+    },
+    "preset": {
+      "study": "Lernen",
+      "exercise": "Sport",
+      "weight": "Gewicht"
+    },
+    "field": {
+      "subject": "Fach",
+      "duration": "Dauer",
+      "weight": "Gewicht",
+      "intensity": "Intensität",
+      "menu": "Menü"
+    },
+    "unit": {
+      "MINUTE": "Min.",
+      "KILOGRAM": "kg",
+      "RPE": "RPE"
+    },
+    "templateSettings": {
+      "title": "Kennzahlen der Anstrengungsaufzeichnung",
+      "description": "Legen Sie Bedeutung, Einheit und Aggregation jedes Feldes fest, damit Mitglieder sie als persönliche Aufzeichnungen teilen können. Wird getrennt von der Vorlage gespeichert.",
+      "semanticLabel": "Bedeutung",
+      "unitLabel": "Einheit",
+      "aggregationLabel": "Aggregation",
+      "durationField": "Feld für die Dauer",
+      "subjectField": "Feld für das Fach",
+      "none": "Keine",
+      "noFields": "Diese Vorlage hat keine Felder.",
+      "loadError": "Die Kennzahleneinstellungen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "conflict": "Jemand anderes war schneller. Die neueste Version wird geladen.",
+      "reload": "Neueste laden",
+      "saveError": "Die Kennzahleneinstellungen konnten nicht gespeichert werden.",
+      "saved": "Kennzahleneinstellungen gespeichert.",
+      "save": "Kennzahlen speichern",
+      "semantic": {
+        "DURATION": "Dauer",
+        "WEIGHT": "Gewicht",
+        "INTENSITY": "Intensität",
+        "SUBJECT": "Fach",
+        "MENU": "Menü",
+        "NUMBER": "Zahl",
+        "TEXT": "Text",
+        "DATE": "Datum",
+        "DATETIME": "Datum und Uhrzeit",
+        "CHECKBOX": "Kontrollkästchen"
+      },
+      "aggregation": {
+        "NONE": "Nicht aggregiert",
+        "SUM": "Summe",
+        "LATEST": "Letzter Wert"
+      },
+      "seriesNote": "Wenn Sie Einheit oder Bedeutung ändern, werden die Einträge als eigene Reihe getrennt von früheren ausgewertet.",
+      "seriesConfirm": {
+        "header": "Es entsteht eine eigene Reihe",
+        "message": "Wenn Sie geänderte Einheit oder Bedeutung speichern, werden die Einträge als eigene Reihe getrennt von früheren ausgewertet. Trotzdem speichern?",
+        "accept": "Änderungen speichern",
+        "reject": "Abbrechen"
+      },
+      "discard": {
+        "header": "Änderungen verwerfen",
+        "message": "Es gibt nicht gespeicherte Änderungen an den Kennzahlen. Verwerfen?",
+        "accept": "Verwerfen",
+        "reject": "Zurück"
+      }
+    },
+    "shareSave": "Mit einem Team teilen",
+    "sharePreviewSave": "Speichern und Inhalt prüfen",
+    "team": "Team zum Teilen",
+    "sharedFields": "Zu teilende Felder",
+    "preview": "Prüfung vor dem Teilen",
+    "shareConfirm": "Das teilen",
+    "shareTarget": "Das mit {team} teilen",
+    "backToInput": "Zurück zur Eingabe",
+    "shareAgain": "Erneut teilen",
+    "share": {
+      "retry": "Erneut versuchen",
+      "revoke": "Teilen zurückziehen",
+      "change": "Geteilte Inhalte ändern",
+      "changeHint": "Das Team kann nicht geändert werden. Um mit einem anderen Team zu teilen, widerrufe zuerst diese Freigabe.",
+      "changeCancel": "Änderung abbrechen",
+      "checking": "Status prüfen",
+      "pendingHint": "Das Teilen wird übernommen. Ändert sich nach einer Weile nichts, tippen Sie auf „Status prüfen“.",
+      "noTeam": "Es gibt kein Team, mit dem Sie teilen können",
+      "deleteGuide": "Um das Teilen zu beenden, verwenden Sie beim Eintrag „Teilen zurückziehen“.",
+      "saveFirst": "Ihr persönlicher Eintrag wird vor der Prüfung gespeichert. Er bleibt auch erhalten, wenn Sie nicht teilen.",
+      "template": "Vorlage zum Teilen",
+      "noTemplate": "Dieses Team hat keine Vorlage zum Teilen",
+      "source": "Zu verwendender Wert",
+      "sourceNone": "Nicht übernehmen (unten eingeben)",
+      "override": "Wert zum Teilen",
+      "overrideNone": "Keine Auswahl",
+      "selectTeamFirst": "Wählen Sie zuerst ein Team",
+      "loadError": "Das Teilen konnte nicht vorbereitet werden. Bitte später erneut versuchen.",
+      "templatesLoadError": "Die Vorlagen konnten nicht geladen werden",
+      "definitionChanged": "Die Vorlage wurde geändert. Bitte wähle die zu teilenden Felder erneut aus.",
+      "previewInvalidated": "Du hast den Eintrag geändert. Speichere ihn und prüfe die geteilten Inhalte erneut.",
+      "needFields": "Wählen Sie mindestens ein Feld zum Teilen aus",
+      "done": "Die Anfrage zum Teilen wurde angenommen",
+      "revoked": "Das Teilen wurde zurückgezogen",
+      "noSnapshot": "Speichern Sie den Eintrag, um den Inhalt zu prüfen",
+      "previewNote": "Die private Notiz wird nicht geteilt.",
+      "revokeConfirm": {
+        "header": "Teilen zurückziehen",
+        "message": "Der Eintrag wird beim Team zurückgezogen. Ihr persönlicher Eintrag bleibt erhalten. Fortfahren?",
+        "accept": "Zurückziehen",
+        "reject": "Abbrechen"
+      },
+      "snapshotLoadError": "Die Felder des Teamprotokolls konnten nicht geladen werden"
+    },
+    "filter": {
+      "person": "Person",
+      "from": "Von",
+      "to": "Bis",
+      "template": "Vorlage",
+      "allPeople": "Alle",
+      "allTemplates": "Alle",
+      "retired": "(eingestellt)"
+    },
+    "teamHistory": {
+      "title": "Geteilter Einsatzverlauf",
+      "subtitle": "Von Teammitgliedern geteilte Einsatzeinträge.",
+      "empty": "Es wurde noch nichts geteilt",
+      "emptyFiltered": "Keine geteilten Einträge entsprechen den Filtern",
+      "error": "Laden fehlgeschlagen. Bitte später erneut versuchen.",
+      "more": "Mehr anzeigen",
+      "detail": "Details",
+      "link": "Geteilter Einsatzverlauf",
+      "fromTimeline": "Im Aktivitätsverlauf ansehen",
+      "notFound": "Dieser geteilte Eintrag wurde nicht gefunden",
+      "sharedBy": "{name} hat einen Einsatzeintrag geteilt",
+      "continueHint": "Noch keine Einträge gefunden. Beim Weiterladen können welche erscheinen."
+    },
+    "moderate": {
+      "action": "Ausblenden",
+      "done": "Der geteilte Eintrag wurde ausgeblendet",
+      "confirm": {
+        "header": "Geteilten Eintrag ausblenden",
+        "message": "Der Eintrag wird im Team ausgeblendet. Er kehrt auch nicht zurück, wenn die Person ihn erneut teilt. Fortfahren?",
+        "accept": "Ausblenden",
+        "reject": "Abbrechen"
+      }
+    },
+    "discard": {
+      "header": "Änderungen verwerfen",
+      "message": "Es gibt nicht gespeicherte Änderungen. Verwerfen?",
+      "accept": "Verwerfen",
+      "reject": "Zurück"
+    }
+  }
+}

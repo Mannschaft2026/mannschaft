@@ -93,7 +93,7 @@ class AdminLensSummaryControllerTest {
     void teamBusinessAlert200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         given(adminLensSummaryFacade.getTeamBusinessAlert(USER_ID, TEAM_ID))
-                .willReturn(AdminBusinessAlertScopeResponse.builder().newReservations(4).unreadInquiries(7).build());
+                .willReturn(AdminBusinessAlertScopeResponse.builder().newReservations(4L).unreadInquiries(7).build());
 
         ResponseEntity<ApiResponse<AdminBusinessAlertScopeResponse>> res =
                 controller.getTeamBusinessAlert(TEAM_SLUG);
@@ -108,7 +108,7 @@ class AdminLensSummaryControllerTest {
     void orgBusinessAlert200() {
         given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
         given(adminLensSummaryFacade.getOrgBusinessAlert(USER_ID, ORG_ID))
-                .willReturn(AdminBusinessAlertScopeResponse.builder().newReservations(0).unreadInquiries(2).build());
+                .willReturn(AdminBusinessAlertScopeResponse.builder().newReservations(0L).unreadInquiries(2).build());
 
         ResponseEntity<ApiResponse<AdminBusinessAlertScopeResponse>> res =
                 controller.getOrgBusinessAlert(ORG_SLUG);

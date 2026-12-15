@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 import { z } from 'zod'
 import type { FormFieldResponse, FormTemplateResponse, SubmissionValueRequest } from '~/types/form'
 
@@ -19,7 +19,16 @@ const emit = defineEmits<{
 const formApi = useFormApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
-const { userTimezone } = useDatetime()
+const { t } = useI18n()
+const dateValidations = new Map<string, ReturnType<typeof useDatePickerManualValidation>>()
+function dateValidation(key: string) {
+  let validation = dateValidations.get(key)
+  if (!validation) {
+    validation = useDatePickerManualValidation('yy-mm-dd')
+    dateValidations.set(key, validation)
+  }
+  return validation
+}
 
 const template = ref<FormTemplateResponse | null>(null)
 const submitting = ref(false)
@@ -58,6 +67,12 @@ function buildValidationSchema(fields: FormFieldResponse[]) {
 function validateFields(): boolean {
   if (!template.value) return false
   fieldErrors.value = {}
+  for (const field of template.value.fields ?? []) {
+    if (field.fieldType === 'DATE' && dateValidation(field.fieldKey).invalid.value) {
+      fieldErrors.value[field.fieldKey] = t('common.dateInputInvalid')
+    }
+  }
+  if (Object.keys(fieldErrors.value).length) return false
 
   const schema = buildValidationSchema(template.value.fields ?? [])
   const data: Record<string, string | number | Date | null> = {}
@@ -105,7 +120,7 @@ watch(
             fieldValues.value[val.fieldKey] = {
               textValue: val.textValue ?? '',
               numberValue: val.numberValue ?? null,
-              dateValue: val.dateValue ? new Date(val.dateValue) : null,
+              dateValue: parseDatePickerDate(val.dateValue),
             }
           }
         }
@@ -119,6 +134,7 @@ watch(
 )
 
 function initFieldValues(fields: FormFieldResponse[]) {
+  dateValidations.clear()
   fieldValues.value = {}
   fieldErrors.value = {}
   for (const field of fields) {
@@ -146,7 +162,7 @@ async function submit() {
       fieldType: field.fieldType ?? 'TEXT',
       textValue: val.textValue,
       numberValue: val.numberValue ?? undefined,
-      dateValue: val.dateValue ? dayjs(val.dateValue).tz(userTimezone.value).format('YYYY-MM-DD') : undefined,
+      dateValue: val.dateValue ? toLocalDateString(val.dateValue) : undefined,
     }
   })
 
@@ -175,6 +191,7 @@ async function submit() {
 }
 
 function close() {
+  dateValidations.clear()
   emit('update:visible', false)
   fieldValues.value = {}
   fieldErrors.value = {}
@@ -244,7 +261,10 @@ function close() {
           class="w-full"
           :class="{ 'p-invalid': fieldErrors[field.fieldKey] }"
           show-icon
+          :invalid="dateValidation(field.fieldKey).invalid.value"
+          v-on="dateValidation(field.fieldKey).listeners"
         />
+        <small v-if="field.fieldType === 'DATE' && dateValidation(field.fieldKey).invalid.value && !fieldErrors[field.fieldKey]" class="text-sm text-red-600" role="alert">{{ t('common.dateInputInvalid') }}</small>
 
         <!-- 選択 -->
         <Select
@@ -275,7 +295,7 @@ function close() {
           :placeholder="field.placeholder || ''"
         />
 
-        <small v-if="fieldErrors[field.fieldKey]" class="text-red-500">{{ fieldErrors[field.fieldKey] }}</small>
+        <small v-if="fieldErrors[field.fieldKey]" class="text-red-500" role="alert">{{ fieldErrors[field.fieldKey] }}</small>
       </div>
 
       <div class="flex items-center gap-2">

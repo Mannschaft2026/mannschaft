@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.ProfileVisibilityResponse;
 import com.mannschaft.app.village.dto.ProfileVisibilityUpdateRequest;
@@ -31,6 +32,7 @@ import java.util.UUID;
  *
  * <p>認可は Service 層で厳密に行う。未ログインは {@link SecurityUtils#getCurrentUserId()} が 401 を投げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "村人 所属村一覧 (F17.2)",
      description = "村人ミニプロフィールの所属村一覧と公開トグル（同居者限定・ニックネーム非返却）")

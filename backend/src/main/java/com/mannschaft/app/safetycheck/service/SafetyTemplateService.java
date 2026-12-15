@@ -3,6 +3,7 @@ package com.mannschaft.app.safetycheck.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.SafetyCheckErrorCode;
 import com.mannschaft.app.safetycheck.SafetyCheckMapper;
 import com.mannschaft.app.safetycheck.SafetyCheckScopeType;
@@ -49,6 +50,8 @@ public class SafetyTemplateService {
     private final SafetyCheckTemplateRepository templateRepository;
     private final SafetyCheckMapper mapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認の入口（非公開チームの上限を含む共通の門。F00 §20）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 利用可能なテンプレート一覧を取得する（スコープ別 + システムデフォルト）。
@@ -182,8 +185,8 @@ public class SafetyTemplateService {
         if (entity.getScopeId() != null
                 && (entity.getScopeType() == null
                     || entity.getScopeType() == SafetyCheckScopeType.GROUP
-                    || userId == null
-                    || !accessControlService.isMember(userId, entity.getScopeId(), entity.getScopeType().name()))) {
+                    || !scopeContentAccessGate.canAccessScopeContent(
+                            userId, entity.getScopeId(), entity.getScopeType().name()))) {
             throw new BusinessException(SafetyCheckErrorCode.TEMPLATE_NOT_FOUND);
         }
         return mapper.toTemplateResponse(entity);
@@ -237,8 +240,7 @@ public class SafetyTemplateService {
         // 番人テストの 2 ホップ制約のため accessControlService は本メソッドから直接呼ぶこと。
         if (entity.getScopeId() == null || entity.getScopeType() == null
                 || entity.getScopeType() == SafetyCheckScopeType.GROUP
-                || userId == null
-                || !accessControlService.isMember(
+                || !scopeContentAccessGate.canAccessScopeContent(
                         userId, entity.getScopeId(), entity.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.TEMPLATE_NOT_FOUND);
         }
@@ -258,8 +260,8 @@ public class SafetyTemplateService {
      * （{@code SafetyCheckRepository#searchByKeyword} の既存方針と同じ）。</p>
      */
     private void requireScopeMember(Long userId, SafetyCheckScopeType scope, Long scopeId) {
-        if (scope == SafetyCheckScopeType.GROUP || userId == null
-                || !accessControlService.isMember(userId, scopeId, scope.name())) {
+        if (scope == SafetyCheckScopeType.GROUP
+                || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scope.name())) {
             throw new BusinessException(SafetyCheckErrorCode.ACCESS_DENIED);
         }
     }

@@ -72,6 +72,8 @@ public class ChatMessageFacade {
     public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        // 先行リリース（A3-5）: 閉鎖中の範囲外チャンネルは、見える人・送信者本人に 403（所有者判定より先）
+        channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         channelAccessGuard.requireMessageOwner(channel, message, userId);
         MessageResponse response = messageService.editMessage(messageId, request, userId);
         inviteCardPreviewRefresher.refresh(channel.getId());
@@ -85,6 +87,7 @@ public class ChatMessageFacade {
     public void deleteMessage(Long messageId, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
         messageService.deleteMessage(messageId, userId);
         inviteCardPreviewRefresher.refresh(channel.getId());

@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.security;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -18,8 +19,13 @@ import org.springframework.stereotype.Component;
  *
  * <p><strong>設計上の取り決め（設計書 §3.3.1）:</strong></p>
  * <ol>
- *   <li><strong>SYSTEM_ADMIN は常に通す</strong> — 各メソッドは先に
- *       {@link AccessControlService#isSystemAdmin(Long)} を確認し、true なら無条件許可する。</li>
+ *   <li><strong>SYSTEM_ADMIN を特別扱いしない</strong> — 当該スコープのロールだけで判定する
+ *       （運営権限はスコープの権限に載せない。戦役 Z-A PR3 で短絡を撤去）。</li>
+ *   <li><strong>非公開チームの読み取りでは管理者判定に在籍を要する</strong>（CMP-261124-0159 PR-SA・F00 §20.2 規則 9）—
+ *       {@link #isScopeAdmin} / {@link #isScopeStrictAdmin} / {@link #hasScopePermission} は、読み取りの要求
+ *       （{@link com.mannschaft.app.common.ReadRequestContext#isReadRequest}）で TEAM の非公開チーム（{@code MEMBERS_AND_ABOVE}）なら
+ *       {@link ScopeContentAccessGate#isBeyondTeamContentCap} を AND し、在籍（memberships）を失って {@code user_roles} のロール
+ *       だけが残った元管理者を通さない。書き込み・公開側のチーム・組織では従来と同一。</li>
  *   <li><strong>null / 非認証 / パース失敗は false</strong> — DB を参照せず早期に false を返す。</li>
  *   <li><strong>scopeType は文字列リテラル</strong> — SpEL から {@code 'TEAM'} / {@code 'ORGANIZATION'} を渡す。</li>
  *   <li><strong>委譲先の再利用</strong> — 新規 SQL は追加しない。</li>
@@ -34,9 +40,11 @@ import org.springframework.stereotype.Component;
 public class AccessGuard {
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: スコープの中身を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
-     * SYSTEM_ADMIN もしくは当該スコープの ADMIN/DEPUTY_ADMIN なら true。
+     * 当該スコープの ADMIN/DEPUTY_ADMIN なら true。
      *
      * @param authentication 現在の認証情報
      * @param scopeId        スコープ ID（チーム ID または組織 ID）
@@ -48,14 +56,12 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
-        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && withinContentCapForRead(userId, scopeId, scopeType);
     }
 
     /**
-     * SYSTEM_ADMIN もしくは当該スコープの ADMIN（DEPUTY_ADMIN を除く）なら true。
+     * 当該スコープの ADMIN（DEPUTY_ADMIN を除く）なら true。
      *
      * @param authentication 現在の認証情報
      * @param scopeId        スコープ ID
@@ -67,14 +73,12 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
-        return accessControlService.isAdmin(userId, scopeId, scopeType);
+        return accessControlService.isAdmin(userId, scopeId, scopeType)
+                && withinContentCapForRead(userId, scopeId, scopeType);
     }
 
     /**
-     * SYSTEM_ADMIN もしくは当該スコープのメンバー（MEMBER 以上）なら true。
+     * 当該スコープのメンバー（MEMBER 以上）なら true。
      *
      * @param authentication 現在の認証情報
      * @param scopeId        スコープ ID
@@ -86,14 +90,60 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
         return accessControlService.isMember(userId, scopeId, scopeType);
     }
 
     /**
-     * SYSTEM_ADMIN もしくは当該スコープで指定 permission を保有するなら true
+     * 当該スコープの中身を読める（共通の門 {@link ScopeContentAccessGate#canAccessScopeContent}）なら true（CMP-261124-0159）。
+     *
+     * <p>{@link #isScopeMember} の読み取り版。非公開チーム（{@code MEMBERS_AND_ABOVE}）では正式メンバー以上だけが真
+     * （在籍サポーター等は部外者と同じく {@code @PreAuthorize} で拒否され、応答も部外者と同一の 403 COMMON_002 になる）。
+     * 組織・公開側のチームでは所属判定と同じ。</p>
+     *
+     * <p>本クラスの取り決め 1 のとおり SYSTEM_ADMIN を特別扱いしない。共通の門も SYSTEM_ADMIN を特別扱いしない
+     * （F00 §20.3）。本メソッドへ置き換えた経路（試合一覧・入口の解決・チーム統計）は、従来も下流の所属確認で非所属の
+     * SYSTEM_ADMIN を拒否していたため、ここで通すと新たなバイパスになる（docs/security/03_role_authority_model.md の
+     * テナント業務情報の分離）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean canAccessScopeContent(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
+    }
+
+    /**
+     * {@link #isScopeAdmin} に親チーム上限を AND した判定（CMP-261124-0159 PR-W9。管理者専用の読み取り経路用）。
+     *
+     * <p>{@link #isScopeAdmin} はロール（user_roles）だけで判定するため、在籍を失って ADMIN / DEPUTY_ADMIN のロールだけが
+     * 残った者でも非公開チームの中身が読めてしまう。ここでは非公開チーム（{@code MEMBERS_AND_ABOVE}）で正式メンバー以上でない者を
+     * 拒否する。公開側のチーム・組織では {@link #isScopeAdmin} と同一。</p>
+     *
+     * <p>本クラスの取り決め 1 のとおり SYSTEM_ADMIN を特別扱いしない（main #5590 で入った SYSTEM_ADMIN の先行短絡は
+     * 戦役 Z-A PR3 で撤去。SYSTEM_ADMIN はチーム・組織に入らない運用管理専用のため、非所属の SYSTEM_ADMIN は部外者と同一の応答）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param scopeId        スコープ ID
+     * @param scopeType      スコープ種別
+     * @return 許可なら true
+     */
+    public boolean isScopeAdminWithinContentCap(Authentication authentication, Long scopeId, String scopeType) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 当該スコープで指定 permission を保有するなら true
      *（DEPUTY_ADMIN の細粒度権限用）。
      *
      * @param authentication 現在の認証情報
@@ -108,10 +158,17 @@ public class AccessGuard {
         if (userId == null) {
             return false;
         }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
-        return accessControlService.hasPermission(userId, scopeId, scopeType, permission);
+        return accessControlService.hasPermission(userId, scopeId, scopeType, permission)
+                && withinContentCapForRead(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 読み取りの要求なら親チーム上限の内側か（CMP-261124-0159 PR-SA）。書き込みの要求では常に true（従来と同一）。
+     * 上限の照会はロール判定が真のときだけ撃つ（拒否経路・書き込みの照会本数を増やさない）。
+     */
+    private boolean withinContentCapForRead(Long userId, Long scopeId, String scopeType) {
+        return !com.mannschaft.app.common.ReadRequestContext.isReadRequest()
+                || !scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.RoleAliasRequest;
 import com.mannschaft.app.family.dto.RoleAliasResponse;
 import com.mannschaft.app.family.service.RoleAliasService;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ロール呼称コントローラー。チームごとのロール表示名カスタマイズAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/role-aliases")
 @Tag(name = "ロール呼称", description = "F01.4 ロール呼称カスタマイズ")

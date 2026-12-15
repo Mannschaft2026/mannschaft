@@ -22,8 +22,10 @@ export function useAnnouncementBroadcast(scopeType: AnnouncementScopeType, scope
   const broadcastError = ref<string | null>(null)
 
   function broadcastPath() {
-    const scope = scopeType === 'TEAM' ? 'teams' : 'organizations'
-    return `/api/v1/${scope}/${scopeId}/broadcast`
+    // BE は /teams/{teamId}/broadcast・/organizations/{orgId}/broadcast（直前がリテラル）なので slug のまま渡せる
+    return scopeType === 'TEAM'
+      ? `/api/v1/teams/${scopeId}/broadcast`
+      : `/api/v1/organizations/${scopeId}/broadcast`
   }
 
   /**

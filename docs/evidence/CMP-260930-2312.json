@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-2312",
+  "scope": "app",
+  "implementation": {
+    "pr": 5227,
+    "sha": "5a9b2020d8631070f2bab05b9a3bb2998c5e5a5d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "テンプレートとメンバーの件数を増やしても、各取得の SQL 発行数が一定である",
+      "tests": [
+        {
+          "name": "一覧のテンプレート1件と5件のSQL比較",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/entry/TournamentEntryScopeContractIT.java"
+        },
+        {
+          "name": "詳細のメンバー1名と3名のSQL比較",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/entry/TournamentEntryScopeContractIT.java"
+        },
+        {
+          "name": "エントリー取得の候補あり・なし双方のSQL比較",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/entry/TournamentEntryScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47122260427
+    },
+    {
+      "runId": 47122260426
+    },
+    {
+      "runId": 47122260586
+    },
+    {
+      "runId": 47122260688
+    },
+    {
+      "runId": 47139584083
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5227"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2312-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2312-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "テンプレート数だけメンバー件数取得クエリが増える",
+      "test": "一覧のテンプレート1件と5件のSQL比較",
+      "redEvidence": "docs/evidence/CMP-260930-2312-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260930-2312-verification.md"
+    },
+    {
+      "description": "メンバー数だけ表示名クエリが増える",
+      "test": "詳細とエントリーのメンバー1名と3名のSQL比較",
+      "redEvidence": "docs/evidence/CMP-260930-2312-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260930-2312-verification.md"
+    },
+    {
+      "description": "チーム候補を含めると候補人数分の表示名クエリも増える",
+      "test": "候補ありのエントリー取得SQL比較",
+      "redEvidence": "docs/evidence/CMP-260930-2312-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260930-2312-verification.md"
+    }
+  ]
+}

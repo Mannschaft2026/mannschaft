@@ -271,6 +271,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `title` | `varchar(300)` | NO | （なし） |  |
 | `description` | `text` | YES | NULL |  |
 | `status` | `varchar(20)` | NO | `OPEN` | OPEN / IN_PROGRESS / COMPLETED |
+| `cancel_reason` | `varchar(32)` | YES | NULL | システムによる取消の由来（SHIFT_ARCHIVED / SHIFT_UNASSIGNED）。NULL=本人操作・不明・未取消 |
 | `status_label_id` | `bigint unsigned` | YES | NULL |  |
 | `priority` | `varchar(10)` | NO | `MEDIUM` | LOW / MEDIUM / HIGH / URGENT |
 | `due_date` | `date` | YES | NULL |  |

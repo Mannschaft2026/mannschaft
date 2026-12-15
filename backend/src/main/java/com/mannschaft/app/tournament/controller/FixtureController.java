@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.FixtureStatus;
 import com.mannschaft.app.tournament.dto.BatchScoreRequest;
 import com.mannschaft.app.tournament.dto.CreateMatchdayRequest;
@@ -77,6 +78,7 @@ import java.util.List;
  * のように orgA の大会 ID を指定）。{@link FixtureService} 側で {@code tId→orgId}・{@code divId→tId}・
  * {@code matchId→tId}・{@code rosterId→matchId} の実体束縛を必ず検証し、不一致は 404（存在秘匿）で遮断する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}")
 @Tag(name = "対戦カード・結果管理", description = "F08.7 対戦カード・結果・出場メンバーCRUD")

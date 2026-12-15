@@ -153,7 +153,8 @@
       "org-tournament-summary": "Resumen de torneos",
       "team-match-summary": "Resumen de partidos",
       "projects": "Proyectos",
-      "my-timeline": "Cronología agregada"
+      "my-timeline": "Cronología agregada",
+      "personal-effort": "Registros de esfuerzo"
     },
     "widget_descriptions": {
       "event-dismissal-reminder": "Recordatorio para eventos cuya notificación de disolución aún no se ha enviado",
@@ -167,7 +168,7 @@
       "quick-memo": "Las últimas 5 notas sin clasificar",
       "reflection-today": "Escribe la reflexión de hoy",
       "unread-threads": "Hilos de chat sin leer",
-      "team-announcements": "Tablón y avisos de tus equipos",
+      "team-announcements": "Avisos de tus equipos",
       "org-announcements": "Tablón y avisos de tus organizaciones",
       "my-blog": "Tus entradas de blog",
       "my-teams": "Equipos a los que perteneces",
@@ -197,7 +198,8 @@
       "org-tournament-summary": "Resumen de los torneos que organizas",
       "team-match-summary": "Resultados y registros de partidos recientes",
       "projects": "Progreso y lista de proyectos",
-      "my-timeline": "Publicaciones de tus equipos y organizaciones en conjunto"
+      "my-timeline": "Publicaciones de tus equipos y organizaciones en conjunto",
+      "personal-effort": "Número de registros de hoy y registros recientes"
     },
     "notices": {
       "actionRequiredTab": "Acción requerida",
@@ -211,6 +213,7 @@
       "chipCirculation": "Circulación",
       "chipSurvey": "Encuesta",
       "chipAttendance": "Asistencia",
+      "chipConfirmable": "Confirmaciones",
       "chipOverdueTodo": "Tareas vencidas",
       "deadlineOverdue": "Vencido",
       "deadlineToday": "Hoy",
@@ -329,7 +332,8 @@
         "status": {
           "draft": "Borrador",
           "published": "Publicado",
-          "scheduled": "Programado"
+          "scheduled": "Programado",
+          "unpublished": "No publicado"
         }
       },
       "myCalendar": {
@@ -404,6 +408,16 @@
         "chatTitle": "Chat",
         "chatDesc": "Mensajes no leídos",
         "empty": "Nada sin leer"
+      },
+      "personalEffort": {
+        "title": "Registros de esfuerzo",
+        "todayCount": "Hoy: {count} registro(s)",
+        "todayCountAtLeast": "Hoy: {count} registros o más",
+        "recent": "Registros recientes",
+        "empty": "Aún no hay registros",
+        "error": "No se pudieron cargar los registros de esfuerzo",
+        "record": "Registrar",
+        "review": "Repasar"
       }
     }
   },
@@ -444,6 +458,8 @@
       "circulation": "Circulación",
       "survey": "Encuesta",
       "attendance": "Asistencia",
+      "confirmable": "Avisos de confirmación",
+      "confirmableViewAll": "Ver todos los avisos de confirmación",
       "unconfirmed": "{count} sin confirmar",
       "unanswered": "{count} sin responder",
       "empty": "No hay elementos que requieran acción",

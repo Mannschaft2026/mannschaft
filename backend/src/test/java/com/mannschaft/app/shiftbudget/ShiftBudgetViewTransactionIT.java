@@ -1,0 +1,138 @@
+package com.mannschaft.app.shiftbudget;
+
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
+import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
+import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryFacade;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** VIEW のみの会員が実認可プロキシを経由して外側の読み取り TX を正常にコミットできる。 */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetSummaryService summary;
+    /** 消化サマリの公開入口（認可は Facade、計算は Service。CMP-260910-1559）。 */
+    @Autowired private ShiftBudgetSummaryFacade summaryFacade;
+    @Autowired private ShiftBudgetProperties properties;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private UserRepository users;
+    @Autowired private ShiftBudgetAllocationRepository allocations;
+    @Autowired private ShiftBudgetConsumptionRepository consumptions;
+    @Autowired private ShiftScheduleRepository schedules;
+    @Autowired private JdbcTemplate jdbc;
+    @PersistenceContext private EntityManager em;
+    private Long org, user, group, allocation, schedule;
+    private boolean enabled;
+    private Long createdViewPermissionId;
+    private static final long PROJECT = 987654321L;
+
+    @BeforeEach
+    void prepare() {
+        enabled = properties.isEnabled();
+        properties.setEnabled(true);
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            String nonce = UUID.randomUUID().toString().substring(0, 16);
+            org = TeamOrgFixtureHelper.insertOrganization(em, "予算検証", "budget-" + nonce);
+            user = users.saveAndFlush(UserEntity.builder().email(nonce + "@example.com").lastName("検証")
+                    .firstName("会員").displayName("会員").status(UserEntity.UserStatus.ACTIVE)
+                    .locale("ja").timezone("Asia/Tokyo").isSearchable(false).build()).getId();
+            MembershipTestHelper.insertMembership(em, user, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
+            int createdPermission = em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                    + "SELECT 'BUDGET_VIEW', 'BUDGET_VIEW', 'ORGANIZATION', NOW(), NOW() FROM DUAL "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'BUDGET_VIEW')").executeUpdate();
+            if (createdPermission == 1) {
+                createdViewPermissionId = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = 'BUDGET_VIEW'")
+                        .getSingleResult()).longValue();
+            }
+            String groupName = "budget-" + nonce;
+            em.createNativeQuery("INSERT INTO permission_groups (organization_id, target_role, name, created_at, updated_at) "
+                    + "VALUES (:org, 'MEMBER', :name, NOW(), NOW())").setParameter("org", org).setParameter("name", groupName).executeUpdate();
+            group = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
+                    .setParameter("name", groupName).getSingleResult()).longValue();
+            em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                    + "SELECT :group, id, NOW() FROM permissions WHERE name = 'BUDGET_VIEW'").setParameter("group", group).executeUpdate();
+            em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) VALUES (:user, :group, NOW())")
+                    .setParameter("user", user).setParameter("group", group).executeUpdate();
+            allocation = allocations.saveAndFlush(ShiftBudgetAllocationEntity.builder().organizationId(org)
+                    .fiscalYearId(1L).budgetCategoryId(1L).periodStart(LocalDate.of(2026, 6, 1))
+                    .periodEnd(LocalDate.of(2026, 6, 30)).allocatedAmount(new BigDecimal("10000"))
+                    .consumedAmount(new BigDecimal("1200")).confirmedAmount(BigDecimal.ZERO).currency("JPY")
+                    .createdBy(user).build()).getId();
+            schedule = schedules.saveAndFlush(ShiftScheduleEntity.builder().teamId(1L).title("予算検証")
+                    .startDate(LocalDate.of(2026, 6, 1)).endDate(LocalDate.of(2026, 6, 7))
+                    .linkedProjectId(PROJECT).build()).getId();
+            consumptions.saveAndFlush(ShiftBudgetConsumptionEntity.builder().allocationId(allocation).shiftId(schedule)
+                    .slotId(1L).userId(user).workDate(LocalDate.of(2026, 6, 1)).hourlyRateSnapshot(new BigDecimal("1200"))
+                    .hours(BigDecimal.ONE).amount(new BigDecimal("1200")).currency("JPY")
+                    .status(ShiftBudgetConsumptionStatus.PLANNED).recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0)).build());
+        });
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user.toString(), null, List.of()));
+    }
+
+    @AfterEach
+    void cleanup() {
+        SecurityContextHolder.clearContext();
+        properties.setEnabled(enabled);
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            if (allocation != null) jdbc.update("DELETE FROM shift_budget_consumptions WHERE allocation_id = ?", allocation);
+            if (allocation != null) jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocation);
+            if (schedule != null) jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
+            if (group != null) jdbc.update("DELETE FROM user_permission_groups WHERE group_id = ?", group);
+            if (group != null) jdbc.update("DELETE FROM permission_group_permissions WHERE group_id = ?", group);
+            if (group != null) jdbc.update("DELETE FROM permission_groups WHERE id = ?", group);
+            if (createdViewPermissionId != null) jdbc.update("DELETE FROM permissions WHERE id = ?", createdViewPermissionId);
+            if (user != null && org != null) jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = 'ORGANIZATION' AND scope_id = ?", user, org);
+            if (user != null) jdbc.update("DELETE FROM users WHERE id = ?", user);
+            if (org != null) jdbc.update("DELETE FROM organizations WHERE id = ?", org);
+        });
+    }
+
+    private TransactionTemplate readOnly() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setReadOnly(true);
+        return tx;
+    }
+
+    @Test
+    void 閲覧専用会員の消化サマリが個人別を隠し正常コミットする() {
+        var result = readOnly().execute(tx -> summaryFacade.getConsumptionSummary(org, allocation));
+        assertThat(result.byUser()).isEmpty();
+        assertThat(result.flags()).containsExactly("BY_USER_HIDDEN");
+        assertThat(result.consumedAmount()).isEqualByComparingTo("1200");
+    }
+
+    @Test
+    void 閲覧専用会員の案件別合計が正常コミットする() {
+        BigDecimal result = readOnly().execute(tx -> summary.getProjectConsumedAmount(org, PROJECT));
+        assertThat(result).isEqualByComparingTo("1200");
+    }
+}

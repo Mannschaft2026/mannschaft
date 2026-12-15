@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1047",
+  "scope": "app",
+  "implementation": {
+    "pr": 5345,
+    "sha": "ffa37146d30bdc1d47359b0d05ec2bc2e358b65a",
+    "note": "sha は実装 PR #5345 の head。main 上の squash commit は 898936c5bf336adb48f0d5bb3c51b7bd656da3df"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作者が公開記事を非公開にすると UNPUBLISHED になり、published_at・first_published_at は保持し、プレビュートークンを消す",
+      "tests": [
+        { "name": "AC-1: 作者が自分の PUBLISHED を UNPUBLISHED にすると 200。公開日時・初回公開日時は不変、version +1、応答の audit.version も加算後", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-1: PUBLISHED → UNPUBLISHED は published_at・first_published_at を保持し、プレビュートークンを消す", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostUnpublishedTransitionTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "スコープの ADMIN/DEPUTY_ADMIN は他人の公開記事（チーム・組織）を非公開にできる",
+      "tests": [
+        { "name": "AC-2: スコープの ADMIN/DEPUTY_ADMIN は他人の PUBLISHED（チーム記事・組織記事）を UNPUBLISHED にできる", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "実機: チーム ADMIN・組織 ADMIN の非公開化", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "UNPUBLISHED へ入るのは PUBLISHED からだけ、出るのは PUBLISHED・DRAFT へだけで、それ以外は 409 CMS_008（記事は変えない）",
+      "tests": [
+        { "name": "AC-3: PUBLISHED 以外から UNPUBLISHED へは 409 CMS_008。行は変わらない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-3: UNPUBLISHED から UNPUBLISHED・PENDING_REVIEW・ARCHIVED・REJECTED へは 409 CMS_008。行は変わらない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-3: UNPUBLISHED から PUBLISHED・DRAFT 以外へは 409 CMS_008（却下理由付きでも）。記事は変わらない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostUnpublishedTransitionTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "published_at が過去の UNPUBLISHED は予約公開バッチで PUBLISHED に戻らない",
+      "tests": [
+        { "name": "AC-4: published_at が過去の UNPUBLISHED は予約公開バッチの対象にならず、バッチ後も UNPUBLISHED のまま", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedPublicSurfaceIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "再公開は即時で published_at を保ち、予約再公開は 400 COMMON_001。牧場報酬は初公開でだけ作られ、再公開で二重に作られない",
+      "tests": [
+        { "name": "AC-5: 再公開は 200。PUBLISHED・published_at は元の値・version +1", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-5: 再公開で publishedAt を指定する（予約再公開）と 400 COMMON_001。行は変わらない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-5: 初公開で牧場の報酬（outbox）は1件作られ、その後の非公開化・再公開では増えない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedPublicSurfaceIT.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "UNPUBLISHED → DRAFT（下書きへ戻す）ができ、published_at は NULL になる",
+      "tests": [
+        { "name": "AC-6: UNPUBLISHED → DRAFT は可能で、到来済みの published_at は NULL になる", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostUnpublishedTransitionTest.java" },
+        { "name": "実機: チーム ADMIN・組織 ADMIN の下書きへ戻す（API）", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "既存の PUBLISHED → DRAFT は互換のまま",
+      "tests": [
+        { "name": "AC-7: 既存の PUBLISHED → DRAFT は互換のまま（到来済み published_at を NULL にする）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostUnpublishedTransitionTest.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "UNPUBLISHED への publish・PUT・auto-save・edit-source は作者・スコープ ADMIN/DEPUTY だけ。閲覧不可は 404 CMS_001、閲覧できるが書けない者は 403、未ログインは 401",
+      "tests": [
+        { "name": "AC-8: UNPUBLISHED への publish・PUT・auto-save・edit-source は作者・ADMIN・DEPUTY だけ。閲覧不可は 404 CMS_001、SYSTEM_ADMIN 単独は 403、未ログインは 401", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "実機: ロール別の非公開化・edit-source", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "UNPUBLISHED への PUT・auto-save は楽観ロック（version）が効く",
+      "tests": [
+        { "name": "UNPUBLISHED への PUT は version 不一致で 409 CMS_009、version 無しで 400", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "UNPUBLISHED への auto-save は version 不一致で 409 CMS_009、version 無しで 400。一致すれば非公開のまま保存される", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "チーム一覧に UNPUBLISHED が含まれるのは作者・チームの ADMIN/DEPUTY・SYSTEM_ADMIN で、件数も一致する",
+      "tests": [
+        { "name": "AC-10: チーム一覧に UNPUBLISHED が含まれるのは作者・チームの ADMIN/DEPUTY・SYSTEM_ADMIN。meta.total も一致", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "実機: チーム ADMIN の一覧に非公開の記事が残る（API・画面）", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "同チームの一般メンバー・サポーター・他チーム ADMIN の一覧には含まれず件数にも入らない",
+      "tests": [
+        { "name": "AC-11: 同チームの一般メンバー・サポーター・他チーム ADMIN の一覧には含まれず件数にも入らない。未ログインは 401", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "実機: 一般 MEMBER・部外者・他テナント ADMIN の一覧（API・画面）", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "組織一覧で組織の ADMIN/DEPUTY には team_id なしの UNPUBLISHED が含まれ、team_id ありは含まれない",
+      "tests": [
+        { "name": "AC-12: 組織一覧で組織の ADMIN/DEPUTY には team_id なしの UNPUBLISHED が含まれ、team_id ありは含まれない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "実機: 組織スコープの非公開化・一覧・再公開・下書き戻し", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "個人ブログの UNPUBLISHED は作者の /users/me/blog/posts に含まれ、他人の /users/{id}/blog/posts には含まれない",
+      "tests": [
+        { "name": "AC-13: 個人ブログの UNPUBLISHED は作者の /users/me/blog/posts に含まれ、他人の /users/{id}/blog/posts には含まれない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "課金ゲート付きの UNPUBLISHED もスコープ管理者の一覧から落ちず、本文なしで返る",
+      "tests": [
+        { "name": "AC-14: 課金ゲート（タイトル非表示）付きの UNPUBLISHED もチーム管理者の一覧から落ちず、FULL で返る", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "UNPUBLISHED は詳細（slug）・公開 API・公開コメント・サイトマップ・RSS・公開プロフィール・ダッシュボード・お知らせから消える",
+      "tests": [
+        { "name": "AC-15: UNPUBLISHED の詳細（slug）は作者・SYSTEM_ADMIN 以外 404 CMS_001", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-15・AC-16: チーム記事は公開 API（一覧・詳細）・公開コメント・サイトマップ・RSS・公開プロフィール・ダッシュボード・お知らせから非公開化で消え、再公開で戻る", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedPublicSurfaceIT.java" }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "再公開で各公開面に戻る（お知らせも復帰）",
+      "tests": [
+        { "name": "AC-15・AC-16: 組織記事は公開 API（一覧・詳細）・サイトマップ・RSS・ダッシュボード・お知らせから非公開化で消え、再公開で戻る", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedPublicSurfaceIT.java" },
+        { "name": "実機: RSS・公開 API・横断検索・お知らせの消失と復帰", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "発行済みのプレビュートークンは非公開化で消える",
+      "tests": [
+        { "name": "AC-17: 発行済みのプレビュートークンは非公開化で消える", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "UNPUBLISHED の個人記事の共有は 409 CMS_008、一括操作は skip",
+      "tests": [
+        { "name": "AC-18: UNPUBLISHED の個人記事の共有は 409 CMS_008。共有は作られない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "一括操作: UNPUBLISHED は PUBLISH・ARCHIVE ともに skip され、行は変わらない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "UNPUBLISHED でリビジョン復元しても UNPUBLISHED のまま（公開日時も保持）で、PUBLISHED からの復元は従来どおり DRAFT",
+      "tests": [
+        { "name": "AC-19: UNPUBLISHED でリビジョン復元しても UNPUBLISHED のまま（公開日時も保持）で、管理者一覧に残る", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" },
+        { "name": "AC-19: PUBLISHED からの復元は従来どおり DRAFT（到来済み published_at は NULL）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java" }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "ブログ一覧（BlogPostList）の「非公開」は DRAFT ではなく UNPUBLISHED を送り、非公開の記事は「再公開」で戻す",
+      "tests": [
+        { "name": "公開中の記事のトグルは「非公開」で、押すと UNPUBLISHED を送る（DRAFT は送らない）", "evidence": "frontend/app/components/blog/BlogPostList.spec.ts" },
+        { "name": "非公開の記事のトグルは「再公開」で、押すと PUBLISHED を送る", "evidence": "frontend/app/components/blog/BlogPostList.spec.ts" },
+        { "name": "管理者（canManage）には他人の非公開記事にも編集・再公開・削除が出る", "evidence": "frontend/app/components/blog/BlogPostList.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "マイブログ（/blog）も、公開中は「非公開」で UNPUBLISHED を送り、非公開は「再公開」で戻す",
+      "tests": [
+        { "name": "公開中の自分の投稿は「非公開」で UNPUBLISHED を送り、非公開になったトーストを出す", "evidence": "frontend/tests/unit/pages/blogIndex.unpublished.spec.ts" },
+        { "name": "非公開の自分の投稿は「再公開」で PUBLISHED を送り、再公開のトーストを出す", "evidence": "frontend/tests/unit/pages/blogIndex.unpublished.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "編集画面は非公開の記事に「再公開」を出し、状態ラベルを i18n キーで出す",
+      "tests": [
+        { "name": "非公開の記事は状態ラベルが i18n キー（非公開）で、「今すぐ公開」ではなく「再公開」を出す", "evidence": "frontend/tests/unit/pages/blogEdit.unpublished.spec.ts" },
+        { "name": "「再公開」は保存してから PUBLISHED を送り（予約日時は送らない）、再公開のトーストを出す", "evidence": "frontend/tests/unit/pages/blogEdit.unpublished.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "非公開・再公開と状態ラベルの i18n キーが 6 言語にそろう",
+      "tests": [
+        { "name": "ja の非公開ラベルは「非公開」、再公開ボタンは「再公開」", "evidence": "frontend/tests/unit/i18n/blog-unpublished-locale-parity.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-24",
+      "description": "実機: 作者が公開 → スコープ管理者が非公開化 → 管理者の一覧に残り公開面から消える → 再公開で元の公開日時のまま戻る → 下書きへ戻せる、を画面とロール横断で確かめる",
+      "tests": [
+        { "name": "実機E2E（API・DB・Playwright、ロール横断、チーム・組織・個人）", "evidence": "docs/evidence/CMP-261202-1047-real.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47595887001, "note": "実装PR head ffa3714 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47595887066, "note": "Frontend — CI (PR Check) success" },
+    { "runId": 47595887013, "note": "Frontend — E2E (PR Check) success" },
+    { "runId": 47595887016, "note": "OpenAPI Drift Check success" },
+    { "runId": 47595887038, "note": "ER Diagram Drift Check success" },
+    { "runId": 47595887056, "note": "API Drift — Check (PR) success" },
+    { "runId": 47595887061, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5345"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1047-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1047-real.md"
+    }
+  },
+  "regressions": []
+}

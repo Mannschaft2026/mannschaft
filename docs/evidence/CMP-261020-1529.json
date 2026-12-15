@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261020-1529",
+  "scope": "app",
+  "implementation": {
+    "pr": 5514,
+    "sha": "297d33e79178c80ce693b15b2bdfd58273ae4a3d",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48021743385,
+        "baseEvidenceRunIds": [
+          48021739883,
+          48021736544
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "403 で「ログがありません」を出さず権限不足を表示し、汎用失敗トーストを出さない",
+      "tests": [
+        {
+          "name": "audit-logs.forbidden.spec.ts AC1・AC2",
+          "evidence": "frontend/app/pages/admin/audit-logs.forbidden.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "5xx は空表示にせず再試行付きの失敗表示、200・0件だけ「ログがありません」",
+      "tests": [
+        {
+          "name": "audit-logs.forbidden.spec.ts AC3〜AC5",
+          "evidence": "frontend/app/pages/admin/audit-logs.forbidden.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "日付絞り込みの送信形式・開始＞終了・400 を欄の近くで伝える",
+      "tests": [
+        {
+          "name": "audit-logs.forbidden.spec.ts AC6〜AC8",
+          "evidence": "frontend/app/pages/admin/audit-logs.forbidden.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機: 権限あり・なしのロール横断（直打ち含む）",
+      "tests": [
+        {
+          "name": "実機E2E #5514・アリシゼーション R4",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48021743182,
+      "note": "PR #5514: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48021743283,
+      "note": "PR #5514: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48021743243,
+      "note": "PR #5514: Lighthouse CI success"
+    },
+    {
+      "runId": 48021743307,
+      "note": "PR #5514: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48021743287,
+      "note": "PR #5514: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48021743255,
+      "note": "PR #5514: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48021743294,
+      "note": "PR #5514: Frontend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5514"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

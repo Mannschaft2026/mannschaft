@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261116-1045",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "AC1 正規START保存とSCHEDULED→IN_PROGRESSを同一transactionで実施。AC2 recordTimeline認可・入力失敗rollbackを維持し他status巻戻し無し。AC3 重複・並行開始でstatus遷移監査とSTATUS_CHANGEDを不要重複させない。AC4 HTTP・進行中一覧・観戦status・再開導線を整合。AC5 R3の期間・保存分数復元と復元POST0を維持",
+      "tests": [
+        {
+          "name": "acceptedStartChangesStatusOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "committedStartIsVisibleAndAuditedOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "AC1 正規START保存とSCHEDULED→IN_PROGRESSを同一transactionで実施。AC2 recordTimeline認可・入力失敗rollbackを維持し他status巻戻し無し。AC3 重複・並行開始でstatus遷移監査とSTATUS_CHANGEDを不要重複させない。AC4 HTTP・進行中一覧・観戦status・再開導線を整合。AC5 R3の期間・保存分数復元と復元POST0を維持",
+      "tests": [
+        {
+          "name": "startPreservesOtherStatuses",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "rejectedActorDoesNotStart",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "invalidStartDoesNotStart",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "editingHistoryDoesNotStart",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "rolledBackStartLeavesNoStatusAuditOrDelivery",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartTransactionIT.java"
+        },
+        {
+          "name": "forbiddenOrForeignStartDoesNotPersist",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartTransactionIT.java"
+        },
+        {
+          "name": "timelineOnlyActorCanStart",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/MatchScopeContractIT.java"
+        },
+        {
+          "name": "unauthorizedStartsLeaveStatusUnchanged",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/MatchScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "AC1 正規START保存とSCHEDULED→IN_PROGRESSを同一transactionで実施。AC2 recordTimeline認可・入力失敗rollbackを維持し他status巻戻し無し。AC3 重複・並行開始でstatus遷移監査とSTATUS_CHANGEDを不要重複させない。AC4 HTTP・進行中一覧・観戦status・再開導線を整合。AC5 R3の期間・保存分数復元と復元POST0を維持",
+      "tests": [
+        {
+          "name": "acceptedStartChangesStatusOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartLifecycleTest.java"
+        },
+        {
+          "name": "concurrentStartsCommitOneTransition",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "AC1 正規START保存とSCHEDULED→IN_PROGRESSを同一transactionで実施。AC2 recordTimeline認可・入力失敗rollbackを維持し他status巻戻し無し。AC3 重複・並行開始でstatus遷移監査とSTATUS_CHANGEDを不要重複させない。AC4 HTTP・進行中一覧・観戦status・再開導線を整合。AC5 R3の期間・保存分数復元と復元POST0を維持",
+      "tests": [
+        {
+          "name": "timelineOnlyActorCanStart",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/MatchScopeContractIT.java"
+        },
+        {
+          "name": "committedStartIsVisibleAndAuditedOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/match/service/MatchStartTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "AC1 正規START保存とSCHEDULED→IN_PROGRESSを同一transactionで実施。AC2 recordTimeline認可・入力失敗rollbackを維持し他status巻戻し無し。AC3 重複・並行開始でstatus遷移監査とSTATUS_CHANGEDを不要重複させない。AC4 HTTP・進行中一覧・観戦status・再開導線を整合。AC5 R3の期間・保存分数復元と復元POST0を維持",
+      "tests": [
+        {
+          "name": "再訪では保存済み後半58分を表示し、復元だけでは境界POSTを送らない",
+          "evidence": "frontend/app/pages/teams/[slug]/matches/[matchId]/live.spec.ts"
+        },
+        {
+          "name": "再訪そのものは境界をPOSTせず、次の操作も前半開始を重複しない",
+          "evidence": "frontend/app/composables/match/sport/useMatchTimerCore.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "開始イベントが保存されても開始前と表示された旧検体",
+      "test": "acceptedStartChangesStatusOnce",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

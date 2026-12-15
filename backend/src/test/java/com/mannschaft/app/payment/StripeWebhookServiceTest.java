@@ -225,4 +225,70 @@ class StripeWebhookServiceTest {
             verify(memberPaymentRepository, never()).save(any());
         }
     }
+
+    @Nested
+    @DisplayName("customer.subscription.updated の振り分け（CMP-261203-2043）")
+    class SubscriptionUpdatedRouting {
+
+        private void givenEvent(String type) {
+            given(stripePaymentProvider.constructEvent(any(), any())).willReturn(new StripePaymentProvider.WebhookEventInfo(
+                    type, null, null, null, "sub_x", null, null, null, null, null, null));
+        }
+
+        @Test
+        @DisplayName("AC11: billing が所有する updated は billing が処理し、会費側にも保留記録にも回さない")
+        void billing所有はbillingが処理() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(true);
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService, never()).handleSubscriptionUpdatedIfMembership(any(), any());
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+            verify(billingPayloadParser, never()).parseEnvelope(any());
+        }
+
+        @Test
+        @DisplayName("billing が所有せず会費側が所有する updated は会費側の handler が処理し、保留記録しない")
+        void 会費所有は会費側が処理() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(membershipSubscriptionWebhookService.handleSubscriptionUpdatedIfMembership("payload", "sig"))
+                    .willReturn(true);
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService).handleSubscriptionUpdatedIfMembership("payload", "sig");
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+            verify(billingPayloadParser, never()).parseEnvelope(any());
+        }
+
+        @Test
+        @DisplayName("AC9: 誰も所有しない updated は従来どおり RECEIVED のまま保留記録する（会費側の汎用 handler へ渡さない）")
+        void 誰も所有しなければ保留() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(membershipSubscriptionWebhookService.handleSubscriptionUpdatedIfMembership("payload", "sig"))
+                    .willReturn(false);
+            given(billingPayloadParser.parseEnvelope("payload")).willReturn(Optional.empty());
+
+            service.handleWebhook("payload", "sig");
+
+            verify(billingPayloadParser).parseEnvelope("payload");
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
+        @DisplayName("pending_update_expired は会費側の所有判定に回さず、billing が所有しなければ保留する（従来どおり）")
+        void pendingUpdateExpiredは会費側へ回さない() {
+            givenEvent("customer.subscription.pending_update_expired");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(billingPayloadParser.parseEnvelope("payload")).willReturn(Optional.empty());
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService, never()).handleSubscriptionUpdatedIfMembership(any(), any());
+            verify(billingPayloadParser).parseEnvelope("payload");
+        }
+    }
 }

@@ -153,7 +153,8 @@
       "org-tournament-summary": "Tournament Summary",
       "team-match-summary": "Match Summary",
       "projects": "Projects",
-      "my-timeline": "Aggregated Timeline"
+      "my-timeline": "Aggregated Timeline",
+      "personal-effort": "Effort records"
     },
     "widget_descriptions": {
       "event-dismissal-reminder": "Reminder for events with unsent disbanding notifications",
@@ -167,7 +168,7 @@
       "quick-memo": "Latest 5 unsorted memos",
       "reflection-today": "Enter today's reflection",
       "unread-threads": "Unread chat threads",
-      "team-announcements": "Bulletin board and announcements from your teams",
+      "team-announcements": "Announcements from your teams",
       "org-announcements": "Bulletin board and announcements from your organizations",
       "my-blog": "Your blog posts",
       "my-teams": "Teams you belong to",
@@ -197,7 +198,8 @@
       "org-tournament-summary": "Summary of tournaments you organize",
       "team-match-summary": "Recent match results and records",
       "projects": "Project progress and list",
-      "my-timeline": "Cross-scope posts from your teams and organizations"
+      "my-timeline": "Cross-scope posts from your teams and organizations",
+      "personal-effort": "Today's record count and recent records"
     },
     "notices": {
       "actionRequiredTab": "Action Required",
@@ -211,6 +213,7 @@
       "chipCirculation": "Circulation",
       "chipSurvey": "Survey",
       "chipAttendance": "Attendance",
+      "chipConfirmable": "Confirmations",
       "chipOverdueTodo": "Overdue TODO",
       "deadlineOverdue": "Overdue",
       "deadlineToday": "Today",
@@ -329,7 +332,8 @@
         "status": {
           "draft": "Draft",
           "published": "Published",
-          "scheduled": "Scheduled"
+          "scheduled": "Scheduled",
+          "unpublished": "Unpublished"
         }
       },
       "myCalendar": {
@@ -404,6 +408,16 @@
         "chatTitle": "Chat",
         "chatDesc": "Unread messages",
         "empty": "Nothing unread"
+      },
+      "personalEffort": {
+        "title": "Effort records",
+        "todayCount": "Today: {count} record(s)",
+        "todayCountAtLeast": "{count}+ records today",
+        "recent": "Recent records",
+        "empty": "No records yet",
+        "error": "Could not load your effort records",
+        "record": "Add a record",
+        "review": "Review"
       }
     }
   },
@@ -444,6 +458,8 @@
       "circulation": "Circulation",
       "survey": "Survey",
       "attendance": "Attendance",
+      "confirmable": "Confirmation notices",
+      "confirmableViewAll": "View all confirmation notices",
       "unconfirmed": "{count} unconfirmed",
       "unanswered": "{count} unanswered",
       "empty": "No action items",

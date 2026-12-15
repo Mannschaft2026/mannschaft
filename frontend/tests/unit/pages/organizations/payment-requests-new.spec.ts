@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { ref, computed } from 'vue'
+import DatePicker from 'primevue/datepicker'
 import NewPaymentRequestPage from '~/pages/organizations/[slug]/payment-requests/new.vue'
 
 /**
@@ -61,10 +62,6 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<input data-testid="amount" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
   },
-  DatePicker: {
-    emits: ['update:modelValue'],
-    template: '<button type="button" data-testid="due" @click="$emit(\'update:modelValue\', new Date(2026, 11, 31))" />',
-  },
   Button: {
     props: ['label', 'type', 'disabled', 'loading'],
     emits: ['click'],
@@ -73,7 +70,7 @@ const stubs = {
 }
 
 async function mountPage() {
-  const wrapper = await mountSuspended(NewPaymentRequestPage, { global: { stubs } })
+  const wrapper = await mountSuspended(NewPaymentRequestPage, { attachTo: document.body, global: { stubs } })
   await flushPromises()
   return wrapper
 }
@@ -129,5 +126,38 @@ describe('payment-requests/new.vue', () => {
     expect(wrapper.find('[data-testid="payer-teams-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="payer-select"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it.each([false, true])('不正な請求期限から旧日付を送らない（送信開始後の編集=%s）', async (duringSubmit) => {
+    const wrapper = await mountPage()
+    const form = wrapper.get('form')
+    const input = wrapper.getComponent(DatePicker).get('input')
+    await wrapper.get('[data-testid="payer-select"]').setValue('11')
+    await wrapper.get('#request-title').setValue('合成請求')
+    await wrapper.get('[data-testid="amount"]').setValue('1000')
+    input.element.focus()
+    await input.setValue('2026/12/01')
+    await flushPromises()
+
+    const pending = duringSubmit ? form.trigger('submit') : undefined
+    await input.setValue('2026/12/32')
+    expect(input.element.value).toBe('2026/12/32')
+    input.element.blur()
+    await (pending ?? form.trigger('submit'))
+    await flushPromises()
+    expect(createPaymentRequest).not.toHaveBeenCalled()
+    expect(input.element.value).toBe('2026/12/32')
+
+    input.element.focus()
+    await input.setValue('2026/12/31')
+    await form.trigger('submit')
+    await vi.waitFor(() => expect(createPaymentRequest).toHaveBeenCalledExactlyOnceWith(1, {
+      payerTeamId: 11,
+      title: '合成請求',
+      description: undefined,
+      faceAmount: 1000,
+      currency: 'JPY',
+      dueDate: '2026-12-31',
+    }))
   })
 })

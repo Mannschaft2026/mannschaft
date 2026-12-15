@@ -62,9 +62,12 @@ public interface BudgetTransactionRepository extends JpaRepository<BudgetTransac
      */
     long countByFiscalYearId(Long fiscalYearId);
 
-    /** 年度削除の監査履歴保護用。SQLRestrictionを迂回し論理削除済み取引も数える。 */
-    @Query(value = "SELECT COUNT(*) FROM budget_transactions WHERE fiscal_year_id = :fiscalYearId", nativeQuery = true)
-    long countAllHistoryByFiscalYearId(@Param("fiscalYearId") Long fiscalYearId);
+    /**
+     * 年度削除の監査履歴保護用。SQLRestrictionを迂回し論理削除済み取引も数える（CMP-260909-2152 r21 P1: ロック読み（{@code FOR SHARE}）で最新の確定値を読む。REPEATABLE READ では通常の読みは TX 最初の読みのスナップショットを
+     * 返すため、年度行ロックを待つ間に締めの Post がコミットした仕訳を見落とす。共有ロックは判定後の仕訳の追加も TX 終了まで待たせる）。
+     */
+    @Query(value = "SELECT COUNT(*) FROM budget_transactions WHERE fiscal_year_id = :fiscalYearId FOR SHARE", nativeQuery = true)
+    long countAllHistoryByFiscalYearIdForShare(@Param("fiscalYearId") Long fiscalYearId);
 
     /**
      * 年度IDと費目IDで承認済み取引を検索する。
@@ -81,4 +84,19 @@ public interface BudgetTransactionRepository extends JpaRepository<BudgetTransac
      */
     boolean existsBySourceTypeAndSourceIdAndTransactionDate(
             String sourceType, Long sourceId, LocalDate transactionDate);
+
+    /**
+     * CMP-260909-2152: 月次仕訳を行ロックなしで探す（生存のみ。V209 の論理削除は SQLRestriction で除外）。
+     * 年度行を先にロックするため、年度IDを知る目的で使う。
+     */
+    List<BudgetTransactionEntity> findBySourceTypeAndSourceIdAndTransactionDate(
+            String sourceType, Long sourceId, LocalDate transactionDate);
+
+    /** CMP-260909-2152: 月次仕訳を {@code FOR UPDATE} で読む。訂正 TX は年度行のロックの後にここへ来る。 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM BudgetTransactionEntity t WHERE t.sourceType = :sourceType AND t.sourceId = :sourceId "
+            + "AND t.transactionDate = :transactionDate ORDER BY t.id")
+    List<BudgetTransactionEntity> findBySourceForUpdate(@Param("sourceType") String sourceType,
+                                                        @Param("sourceId") Long sourceId,
+                                                        @Param("transactionDate") LocalDate transactionDate);
 }

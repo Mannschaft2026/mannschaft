@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.entity.DisclosureFormTemplateEntity;
@@ -37,13 +38,16 @@ class DisclosureFormTemplateServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private DisclosureFormTemplateService service;
 
     @BeforeEach
     void setUp() {
-        service = new DisclosureFormTemplateService(repository, objectMapper, accessControlService);
+        service = new DisclosureFormTemplateService(repository, objectMapper, accessControlService, scopeContentAccessGate);
     }
 
     @Test

@@ -248,7 +248,7 @@ public class DisclosureExportService {
      * スコープ別の出力履歴一覧を取得する。
      */
     public Page<DisclosureExportResponse> listExports(Long scopeId, Long userId, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+        draftService.checkScopeContentAccess(userId, scopeId);
         Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
         return exportRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
@@ -262,7 +262,7 @@ public class DisclosureExportService {
     public DisclosureExportResponse getExport(Long scopeId, Long userId, Long exportId) {
         DisclosureExportEntity entity = findExportOrThrow(exportId);
         validationService.ensureScope(entity.getScopeType(), entity.getScopeId(), scopeId);
-        accessControlService.checkMembership(userId, scopeId, SCOPE_ORGANIZATION);
+        draftService.checkScopeContentAccess(userId, scopeId);
         return DisclosureExportResponse.fromHistory(entity, deserializeIds(entity.getReferencedPackageIds()));
     }
 

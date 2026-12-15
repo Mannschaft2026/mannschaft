@@ -140,6 +140,52 @@ public interface ShiftBudgetRateQueryRepository
             nativeQuery = true)
     Optional<String> findTeamSlugByTeamId(@Param("teamId") Long teamId);
 
+    // ====================================================================
+    // CMP-260909-2152 月次締め後訂正: 勤務枠・時給の読取（他ドメインの表を read-only で参照する。上の teams と同じ前例）
+    // ====================================================================
+
+    /** 勤務枠の勤務月（yyyy-MM）。論理削除済みの枠は空。再公開時に「締め済みの月か」を判定する。 */
+    @Query(value = "SELECT DATE_FORMAT(sl.slot_date, '%Y-%m') FROM shift_slots sl "
+            + "WHERE sl.id = :slotId AND sl.deleted_at IS NULL", nativeQuery = true)
+    Optional<String> findSlotMonth(@Param("slotId") Long slotId);
+
+    /** 勤務枠の持ち主（[チームID, シフトID, 勤務日(yyyy-MM-dd)]）。論理削除済みの枠・シフトは空。 */
+    @Query(value = "SELECT sch.team_id, sl.schedule_id, DATE_FORMAT(sl.slot_date, '%Y-%m-%d') FROM shift_slots sl "
+            + "INNER JOIN shift_schedules sch ON sch.id = sl.schedule_id "
+            + "WHERE sl.id = :slotId AND sl.deleted_at IS NULL AND sch.deleted_at IS NULL", nativeQuery = true)
+    List<Object[]> findSlotOwner(@Param("slotId") Long slotId);
+
+    /**
+     * チームの公開済みシフトの勤務枠のうち、期間内で担当者が割り当たっているもの。
+     * 戻り値は [枠ID, シフトID, 勤務日(yyyy-MM-dd), 開始(HH:mm:ss), 終了(HH:mm:ss), 担当者ID の JSON 配列]。
+     */
+    @Query(value = "SELECT sl.id, sl.schedule_id, DATE_FORMAT(sl.slot_date, '%Y-%m-%d'), "
+            + "TIME_FORMAT(sl.start_time, '%H:%i:%s'), TIME_FORMAT(sl.end_time, '%H:%i:%s'), "
+            + "CAST(sl.assigned_user_ids AS CHAR) "
+            + "FROM shift_slots sl INNER JOIN shift_schedules sch ON sch.id = sl.schedule_id "
+            + "WHERE sch.team_id = :teamId AND sch.status = 'PUBLISHED' "
+            + "  AND sl.deleted_at IS NULL AND sch.deleted_at IS NULL "
+            + "  AND sl.slot_date BETWEEN :fromDate AND :toDate AND sl.assigned_user_ids IS NOT NULL "
+            + "ORDER BY sl.slot_date, sl.start_time, sl.id", nativeQuery = true)
+    List<Object[]> findPublishedSlotsOfTeam(@Param("teamId") Long teamId, @Param("fromDate") LocalDate fromDate,
+                                            @Param("toDate") LocalDate toDate);
+
+    /** 組織全体の割当が対象にするチーム（組織に ACTIVE 加盟し、期間内にチーム個別の割当を持たないチーム）。 */
+    @Query(value = "SELECT tom.team_id FROM team_org_memberships tom "
+            + "WHERE tom.organization_id = :organizationId AND tom.status = 'ACTIVE' "
+            + "  AND NOT EXISTS (SELECT 1 FROM shift_budget_allocations a WHERE a.team_id = tom.team_id "
+            + "      AND a.deleted_at IS NULL AND a.period_start <= :toDate AND a.period_end >= :fromDate) "
+            + "ORDER BY tom.team_id", nativeQuery = true)
+    List<Long> findOrgWideTeamIds(@Param("organizationId") Long organizationId, @Param("fromDate") LocalDate fromDate,
+                                  @Param("toDate") LocalDate toDate);
+
+    /** チーム内の指定ユーザーの時給履歴。戻り値は [ユーザーID, 時給, 適用開始日(yyyy-MM-dd)]。 */
+    @Query(value = "SELECT r.user_id, r.hourly_rate, DATE_FORMAT(r.effective_from, '%Y-%m-%d') "
+            + "FROM shift_hourly_rates r WHERE r.team_id = :teamId AND r.user_id IN (:userIds) "
+            + "ORDER BY r.user_id, r.effective_from", nativeQuery = true)
+    List<Object[]> findRatesOfUsers(@Param("teamId") Long teamId,
+                                    @Param("userIds") java.util.Collection<Long> userIds);
+
     /**
      * 指定チームの平均時給（POSITION_AVG フォールバック用）。
      *
@@ -155,4 +201,112 @@ public interface ShiftBudgetRateQueryRepository
         }
         return new BigDecimal(rows.get(0)[0].toString());
     }
+
+    // ───────────────────────── CMP-260909-2152 公開状態の正本・勤務枠の現在値（read-only ネイティブ） ─────────────────────────
+
+    // 公開状態の正本（スケジュール行）は、記録・取消の TX の最初に ShiftBudgetPublicationPort#lockPublication で
+    // FOR UPDATE して読む（CMP-261021-0718 とのロック順統一。旧 lockScheduleStatusForShare は廃止）。
+
+    /**
+     * 勤務枠の現在日付（Prepare の勤務枠日付追従。列は {@code id, slot_date}）。
+     *
+     * <p>論理削除済み（{@code shift_slots.deleted_at IS NOT NULL}）の勤務枠は返さない。ネイティブ SQL には
+     * {@code @SQLRestriction} が効かないため明示する。削除済みの勤務枠は「枠なし」と同じに扱われ、Prepare の締め対象から
+     * 外れて整合バッチの取消に回り、記録のやり直しは計上先を解決せずに終わる。</p>
+     */
+    @Query(value = "SELECT sl.id, sl.slot_date FROM shift_slots sl WHERE sl.id IN (:slotIds) AND sl.deleted_at IS NULL",
+            nativeQuery = true)
+    List<Object[]> findSlotDates(@Param("slotIds") java.util.Collection<Long> slotIds);
+
+/**
+     * 勤務枠の現在の勤務日・開始・終了時刻（列は {@code slot_date, start_time, end_time}）。論理削除済みの枠は返さない。
+     *
+     * <p>CMP-260909-2152 Codex 検分 P2: 記録のやり直しでは勤務日だけでなく時刻も読み直し、勤務時間を再計算する
+     * （勤務日と時刻が同時に変わったとき、最初に読んだ枠の時間を新しい勤務日の時給に掛けない）。</p>
+     */
+    @Query(value = "SELECT sl.slot_date, sl.start_time, sl.end_time FROM shift_slots sl "
+            + "WHERE sl.id = :slotId AND sl.deleted_at IS NULL", nativeQuery = true)
+    List<Object[]> findSlotScheduleRows(@Param("slotId") Long slotId);
+
+    /** 勤務枠の現在の勤務日・時刻を1件読む（記録時の照合と計上先の解決のやり直し用）。枠が無い・論理削除済みなら空。 */
+    default Optional<SlotSchedule> findSlotSchedule(Long slotId) {
+        List<Object[]> rows = findSlotScheduleRows(slotId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        Object[] r = rows.get(0);
+        return Optional.of(new SlotSchedule(toLocalDate(r[0]), toLocalTime(r[1]), toLocalTime(r[2])));
+    }
+
+    /** 勤務枠の現在の勤務日と開始・終了時刻。 */
+    record SlotSchedule(LocalDate slotDate, java.time.LocalTime startTime, java.time.LocalTime endTime) {
+    }
+
+    private static LocalDate toLocalDate(Object v) {
+        if (v instanceof LocalDate d) {
+            return d;
+        }
+        if (v instanceof java.sql.Date d) {
+            return d.toLocalDate();
+        }
+        return LocalDate.parse(String.valueOf(v));
+    }
+
+    private static java.time.LocalTime toLocalTime(Object v) {
+        if (v instanceof java.time.LocalTime t) {
+            return t;
+        }
+        if (v instanceof java.sql.Time t) {
+            return t.toLocalTime();
+        }
+        return java.time.LocalTime.parse(String.valueOf(v));
+    }
+
+    /**
+     * シフトの現在の勤務枠と担当（整合取消の「現在の有効な (slot, user) 集合」。列は {@code id, assigned_user_ids}）。
+     *
+     * <p>論理削除済みの勤務枠は除く。{@code ShiftSlotService.deleteSlot} は担当者 JSON を残したまま
+     * {@code deleted_at} を設定するため、除かないと削除済みの担当を有効と判定し PLANNED を取り消さない。</p>
+     */
+    @Query(value = "SELECT sl.id, sl.assigned_user_ids FROM shift_slots sl WHERE sl.schedule_id = :scheduleId "
+            + "AND sl.deleted_at IS NULL", nativeQuery = true)
+    List<Object[]> findSlotAssignments(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * シフトの属するチームと公開状態（再実行がイベントを組み立てるため。列は {@code team_id, status, deleted, publication_generation}）。
+     * 公開世代は再実行の記録・取消を現在の公開に対応付けるために読む（CMP-261021-0718）。
+     */
+    @Query(value = "SELECT s.team_id, s.status, (s.deleted_at IS NOT NULL), s.publication_generation FROM shift_schedules s "
+            + "WHERE s.id = :scheduleId",
+            nativeQuery = true)
+    List<Object[]> findScheduleBasics(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 未計上候補の元になる勤務枠（チーム個別の割当用。公開済み・未削除のスケジュールの、未削除の枠。列は
+     * {@code slot_id, slot_date, assigned_user_ids, schedule_id}）。
+     *
+     * <p>チームが割当の組織に<b>現在 ACTIVE で加盟</b>していることを必須にする（CMP-260909-2152 r13 P1）。離脱・除名の後も
+     * 過去の割当が残るが、それをチームの現在の勤務枠・担当ユーザー ID へのアクセス権にしない（割当と締めの履歴は残る）。</p>
+     */
+    @Query(value = "SELECT sl.id, sl.slot_date, sl.assigned_user_ids, sl.schedule_id FROM shift_slots sl "
+            + "JOIN shift_schedules s ON s.id = sl.schedule_id "
+            + "WHERE s.status = 'PUBLISHED' AND s.deleted_at IS NULL AND sl.deleted_at IS NULL AND s.team_id = :teamId "
+            + "AND EXISTS (SELECT 1 FROM team_org_memberships tom WHERE tom.team_id = :teamId "
+            + "     AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE') "
+            + "AND sl.slot_date BETWEEN :from AND :to ORDER BY sl.slot_date, sl.id", nativeQuery = true)
+    List<Object[]> findPublishedSlotsForTeam(@Param("organizationId") Long organizationId, @Param("teamId") Long teamId,
+                                             @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
+     * 未計上候補の元になる勤務枠（組織全体の割当用。組織に ACTIVE 加盟するチームの公開済み・未削除のスケジュールの、未削除の枠）。
+     * 列は {@code slot_id, slot_date, assigned_user_ids, schedule_id}。
+     */
+    @Query(value = "SELECT sl.id, sl.slot_date, sl.assigned_user_ids, sl.schedule_id FROM shift_slots sl "
+            + "JOIN shift_schedules s ON s.id = sl.schedule_id "
+            + "WHERE s.status = 'PUBLISHED' AND s.deleted_at IS NULL AND sl.deleted_at IS NULL AND s.team_id IN ("
+            + "     SELECT tom.team_id FROM team_org_memberships tom WHERE tom.organization_id = :organizationId "
+            + "     AND tom.status = 'ACTIVE') "
+            + "AND sl.slot_date BETWEEN :from AND :to ORDER BY sl.slot_date, sl.id", nativeQuery = true)
+    List<Object[]> findPublishedSlotsForOrganization(@Param("organizationId") Long organizationId,
+                                                     @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

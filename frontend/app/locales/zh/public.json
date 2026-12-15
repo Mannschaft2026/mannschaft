@@ -8,7 +8,8 @@
         "toggleAriaLabel": "切换投稿的公开/非公开",
         "enableConfirm": "公开此投稿。确定吗？",
         "disableConfirm": "将此投稿设为非公开。确定吗？",
-        "saveFailed": "切换失败。请重试。"
+        "saveFailed": "切换失败。请重试。",
+        "authorOnlyNotice": "个人文章仅作者本人、团队・组织文章仅范围管理者（管理员及拥有内容管理权限的副管理员）可以更改公开显示"
       },
       "nameDisclosure": {
         "title": "投稿者识别模式",

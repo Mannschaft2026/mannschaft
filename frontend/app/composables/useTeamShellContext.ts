@@ -39,6 +39,8 @@ export interface TeamShellMutators {
   updateTeamRegionCodes: (prefectureCode: string | null, cityCode: string | null) => void
   /** 予約枠の基準タイムゾーンを更新（updated:timezone 由来）。 */
   updateTeamTimezone: (timezone: string) => void
+  /** 公開範囲の変更（PATCH /teams/{slug}）の応答でチーム全体を差し替える（再取得しない。CMP-261124-0159）。 */
+  replaceTeam: (next: TeamResponse) => void
 }
 
 /**
@@ -62,6 +64,11 @@ export interface TeamShellContext {
   isAdmin: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
+  /**
+   * 当該チームの ADMIN/DEPUTY_ADMIN か（BE の PATCH /teams/{slug} の認可 isAdminOrAbove と同じ結果。
+   * SYSTEM_ADMIN 兼任者も含み、チームのロール割当の無い SYSTEM_ADMIN は false）。公開範囲の変更 UI の表示条件。
+   */
+  canManageScope: ComputedRef<boolean>
   /**
    * チームの加盟操作者か（F01.2.1 8-D。ADMIN、または MANAGE_ORG_AFFILIATION を付与された者。管理者レンズ ON のときだけ）。
    * 「所属組織」タブの表示・子ページの描画・管理 API の呼び出し可否に使う。

@@ -373,7 +373,6 @@ public class UserService {
                 req.getNickname() != null ? req.getNickname() : user.getDisplayName(),
                 req.getNickname2() != null ? req.getNickname2() : user.getNickname2(),
                 req.getIsSearchable() != null ? req.getIsSearchable() : user.getIsSearchable(),
-                req.getAvatarUrl() != null ? req.getAvatarUrl() : user.getAvatarUrl(),
                 newPhoneNumber,
                 req.getPostalCode() != null ? req.getPostalCode() : user.getPostalCode(),
                 encryptionService.hmac(newLastName),
@@ -692,6 +691,8 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
+        // 通報受付などユーザー行を基準に直列化する処理と、退会commitまで排他する。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 2. パスワード検証（OAuth専用ユーザーはスキップ）
@@ -776,6 +777,7 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 匿名化前にメールアドレスを保持（イベント発行用）

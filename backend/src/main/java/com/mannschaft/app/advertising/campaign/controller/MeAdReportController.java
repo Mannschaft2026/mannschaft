@@ -5,6 +5,7 @@ import com.mannschaft.app.advertising.campaign.dto.CreateAdReportRequest;
 import com.mannschaft.app.advertising.campaign.service.AdReportService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * これまで FE（{@code useAdDeliveriesApi.createReport} / {@code AdReportModal} /
  * {@code SpotlightSlot}）が呼んで 404 になっていた幻 API の実体を提供する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ad-reports")
 @RequiredArgsConstructor

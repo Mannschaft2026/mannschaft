@@ -39,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicConfirmationController {
 
     private final ConfirmableNotificationService notificationService;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 範囲外スコープ（委員会）の確認通知を閉鎖中にトークンで確認させない。 */
+    private final com.mannschaft.app.notification.service.NotificationExtendedScopeGate notificationExtendedScopeGate;
 
     /**
      * 確認トークンを使って確認通知を確認済みにする（認証不要）。
@@ -54,6 +56,9 @@ public class PublicConfirmationController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "トークンが無効または確認済み")
     public ResponseEntity<ApiResponse<PublicConfirmationResponse>> confirmByToken(
             @PathVariable String token) {
+        // 有効なトークンの持ち主（見える人）にだけ、閉鎖中の範囲外スコープ（委員会）は 403 FEATURE_GATE_001（陣 A3-5b）。
+        // 無効トークンは従来どおり確認処理の 400。
+        notificationExtendedScopeGate.requireConfirmTokenInScope(token);
         // BusinessException は GlobalExceptionHandler が 400 に変換する
         notificationService.confirmByToken(token);
 

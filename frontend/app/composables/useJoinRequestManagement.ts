@@ -2,6 +2,16 @@ import type { JoinRequestResponse, JoinRequestScopeType } from '~/composables/us
 
 const PAGE_SIZE = 20
 
+/** BE が「PENDING でない（取消・承認・却下済み）」申請への審査に返すエラーコード（409）。 */
+const ALREADY_REVIEWED_CODE = 'JOIN_REQUEST_004'
+
+/** 審査の失敗が「審査画面を開いた後に状態が変わっていた」競合（409）かを判定する。 */
+function conflictCodeOf(error: unknown): { conflict: boolean; code: string | undefined } {
+  const e = error as { statusCode?: number; status?: number; data?: { error?: { code?: string } } } | null
+  const code = e?.data?.error?.code
+  return { conflict: (e?.statusCode ?? e?.status) === 409 || code === ALREADY_REVIEWED_CODE, code }
+}
+
 /**
  * 参加申請の ADMIN 向け審査一覧・承認/却下を扱うページレベル composable。
  * `useSupporterManagement` と同型（金型: `frontend/app/composables/useSupporterManagement.ts`）。
@@ -93,6 +103,20 @@ export function useJoinRequestManagement(scopeType: Ref<JoinRequestScopeType>, s
     }
   }
 
+  /**
+   * 承認・却下の失敗を扱う。409（状態が変わっていた）なら一覧を取り直して最新状態を反映する。
+   */
+  async function handleReviewError(error: unknown, context: string) {
+    const { conflict, code } = conflictCodeOf(error)
+    if (conflict && code === ALREADY_REVIEWED_CODE) {
+      notification.warn(t('joinRequest.admin.staleConflict'))
+    }
+    else {
+      handleApiError(error, context)
+    }
+    if (conflict) await fetchRequests()
+  }
+
   async function approve(id: string) {
     processingIds.value.push(id)
     try {
@@ -101,7 +125,7 @@ export function useJoinRequestManagement(scopeType: Ref<JoinRequestScopeType>, s
       await fetchRequests()
     }
     catch (error) {
-      handleApiError(error, '参加申請承認')
+      await handleReviewError(error, '参加申請承認')
     }
     finally {
       processingIds.value = processingIds.value.filter(pid => pid !== id)
@@ -116,7 +140,7 @@ export function useJoinRequestManagement(scopeType: Ref<JoinRequestScopeType>, s
       await fetchRequests()
     }
     catch (error) {
-      handleApiError(error, '参加申請却下')
+      await handleReviewError(error, '参加申請却下')
     }
     finally {
       processingIds.value = processingIds.value.filter(pid => pid !== id)

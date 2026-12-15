@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
+import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
+import { parseApiError } from '~/utils/apiError'
 import type {
   AllocationCreateRequest,
   AllocationResponse,
   AllocationUpdateRequest,
+  UncountedShift,
 } from '~/types/shiftBudget'
 
 /**
@@ -22,91 +25,206 @@ import type {
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
+const route = useRoute()
 const scopeStore = useScopeStore()
 const notification = useNotification()
 const api = useShiftBudgetApi()
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
+// 入口ガード（CMP-261121-2127）。BE の閲覧系 API と同じく「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す
+// （組織の ADMIN / DEPUTY_ADMIN というロールでは判定しない）。判定が通るまで API を呼ばず本文も出さない。
+// 組織スコープ以外は対象外で、ページ自身の「組織を選択」案内に任せる。
+const budgetAccess = useShiftBudgetAdminAccess()
 /**
  * 予算の管理操作（BUDGET_ADMIN）を出してよいかの判定。
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget, ensureLoaded: ensureBudgetAdminAccess } = useShiftBudgetAdminAccess()
+const { canManageBudget } = budgetAccess
+const { ready } = useShiftBudgetViewGuard(budgetAccess)
+
 
 const allocations = ref<AllocationResponse[]>([])
 const total = ref(0)
 const page = ref(0)
 const pageSize = ref(20)
 const loading = ref(false)
+/** 一覧取得の失敗。空配列のまま「割当が登録されていません」に化けさせないために保持する。 */
+const loadError = ref<unknown>(null)
+const loadFailed = ref(false)
+let loadRequest = 0
 
 const formVisible = ref(false)
 const editingAllocation = ref<AllocationResponse | null>(null)
+const saving = ref(false)
+let saveRequest = 0
+
+/** 保存 API が返した理由。ダイアログ内に出す（握りつぶさない）。 */
+const formFieldErrors = ref<Record<string, string>>({})
+const formError = ref('')
+
+function clearFormErrors() {
+  formFieldErrors.value = {}
+  formError.value = ''
+}
+
+/** 保存失敗時、BE の理由を画面へ出す。理由が無いときだけ汎用文言に落とす。 */
+function reportSaveError(error: unknown, fallbackKey: string) {
+  const parsed = parseApiError(error)
+  formFieldErrors.value = parsed.fieldErrors
+  formError.value = parsed.message ?? ''
+  notification.error(parsed.message || Object.values(parsed.fieldErrors)[0] || t(fallbackKey))
+}
+
+/**
+ * 通知（閾値超過警告）の遷移先 `?allocationId={id}` で指された割当。一覧のその行を強調する。
+ * クエリが無い・数値でない・一覧に無いときは何も強調せず、一覧は普通に表示する。
+ */
+const highlightedAllocationId = computed<number | null>(() => {
+  const raw = route.query.allocationId
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+  return Number(value)
+})
+
+function allocationRowClass(row: AllocationResponse): string {
+  if (highlightedAllocationId.value === null || row.id !== highlightedAllocationId.value) return ''
+  return `allocation-row-highlight allocation-row-${row.id} bg-yellow-50 dark:bg-yellow-900/20`
+}
+
+/** 強調対象の行が描画されたら、画面内へスクロールする（無ければ何もしない）。 */
+async function scrollToHighlighted() {
+  if (highlightedAllocationId.value === null || typeof document === 'undefined') return
+  await nextTick()
+  document.querySelector(`.allocation-row-${highlightedAllocationId.value}`)
+    ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+}
 
 const deleteConfirmVisible = ref(false)
 const deleteTarget = ref<AllocationResponse | null>(null)
+/** 削除 API が返した理由（確定済み消化の残存など）。汎用文言に丸めずダイアログ内へ出す。 */
+const deleteError = ref('')
+
+/** CMP-260910-1558: 確定済み消化の一覧・解除ダイアログ。 */
+const confirmedVisible = ref(false)
+const confirmedTarget = ref<AllocationResponse | null>(null)
+
+/** 確定済み消化の件数（削除判定と同じ定義で BE が返す）。 */
+function confirmedCount(allocation: AllocationResponse | null): number {
+  return allocation?.confirmed_consumption_count ?? 0
+}
+
+function openConfirmed(allocation: AllocationResponse) {
+  deleteConfirmVisible.value = false
+  confirmedTarget.value = allocation
+  confirmedVisible.value = true
+}
+
+/** 削除確認から、残っている確定済み消化の一覧へ移る。 */
+function openConfirmedFromDelete() {
+  if (deleteTarget.value) openConfirmed(deleteTarget.value)
+}
+
+async function onConfirmedReleased() {
+  confirmedTarget.value = null
+  await load()
+}
 
 async function load() {
-  if (!organizationId.value) {
+  // 入口ガードの判定が通るまで API を呼ばない。
+  if (!ready.value) return
+  const request = ++loadRequest
+  const loadOrganizationId = organizationId.value
+  if (!loadOrganizationId) {
     allocations.value = []
     total.value = 0
     return
   }
   loading.value = true
+  loadFailed.value = false
+  loadError.value = null
   try {
-    const res = await api.listAllocations(organizationId.value, page.value, pageSize.value)
+    const res = await api.listAllocations(loadOrganizationId, page.value, pageSize.value)
+    if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
     allocations.value = res.items
     total.value = res.total
+    await scrollToHighlighted()
   }
-  catch {
+  catch (error) {
+    if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
+    allocations.value = []
+    total.value = 0
+    loadError.value = error
+    loadFailed.value = true
     notification.error(t('shiftBudget.allocation.loadError'))
   }
   finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
 function openCreate() {
+  clearFormErrors()
   editingAllocation.value = null
   formVisible.value = true
 }
 
 function openEdit(allocation: AllocationResponse) {
+  clearFormErrors()
   editingAllocation.value = allocation
   formVisible.value = true
 }
 
 async function handleCreate(payload: AllocationCreateRequest) {
+  if (saving.value) return
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
+  clearFormErrors()
   try {
-    await api.createAllocation(organizationId.value, payload)
+    await api.createAllocation(saveOrganizationId, payload)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.createSuccess'))
     formVisible.value = false
     await load()
   }
-  catch {
-    notification.error(t('shiftBudget.allocation.createError'))
+  catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
+    reportSaveError(error, 'shiftBudget.allocation.createError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 async function handleUpdate(args: { id: number; request: AllocationUpdateRequest }) {
+  if (saving.value) return
   if (!organizationId.value) return
+  const request = ++saveRequest
+  const saveOrganizationId = organizationId.value
+  saving.value = true
+  clearFormErrors()
   try {
-    await api.updateAllocation(organizationId.value, args.id, args.request)
+    await api.updateAllocation(saveOrganizationId, args.id, args.request)
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
     notification.success(t('shiftBudget.allocation.updateSuccess'))
     formVisible.value = false
     await load()
   }
-  catch {
-    notification.error(t('shiftBudget.allocation.updateError'))
+  catch (error) {
+    if (request !== saveRequest || organizationId.value !== saveOrganizationId) return
+    reportSaveError(error, 'shiftBudget.allocation.updateError')
   }
+  finally { if (request === saveRequest) saving.value = false }
 }
 
 function openDelete(allocation: AllocationResponse) {
+  deleteError.value = ''
   deleteTarget.value = allocation
   deleteConfirmVisible.value = true
 }
@@ -120,8 +238,136 @@ async function confirmDelete() {
     deleteTarget.value = null
     await load()
   }
+  catch (error) {
+    // 拒否の理由（確定済み消化・予定消化の残存など）を握りつぶさず示す。
+    deleteError.value = parseApiError(error).message || t('shiftBudget.allocation.deleteError')
+    notification.error(deleteError.value)
+  }
+}
+
+// ===== 締め後に未計上の勤務（CMP-260909-2152 / ワンクリック追加） =====
+
+/**
+ * 月次締め済みの月で、割当の勤務なのに確定明細にも追加明細にも入っていない勤務（再公開でスキップされた分を含む）。
+ * 行ごとの「締め後追加」から、slot・人・勤務日・時間・その日に有効な時給を初期値にした確認ダイアログを開き、
+ * 理由を入れて1操作で追加できる。時給はリクエストに明示して送る（サーバは再計算しない）。
+ */
+const uncountedVisible = ref(false)
+const uncountedTarget = ref<AllocationResponse | null>(null)
+const uncountedItems = ref<UncountedShift[]>([])
+const uncountedRevision = ref(0)
+const uncountedLoading = ref(false)
+
+const addVisible = ref(false)
+const addTarget = ref<UncountedShift | null>(null)
+const addRate = ref('')
+const addReason = ref('')
+const addSubmitting = ref(false)
+
+/** 割当期間に含まれる月（YYYY-MM）の一覧。複数月の割当は月ごとに締められるため、対象月を選べるようにする。 */
+function monthsOf(allocation: AllocationResponse): string[] {
+  const months: string[] = []
+  let year = Number(allocation.period_start.slice(0, 4))
+  let month = Number(allocation.period_start.slice(5, 7))
+  const endKey = allocation.period_end.slice(0, 7)
+  for (let i = 0; i < 600; i++) {
+    const key = `${year}-${String(month).padStart(2, '0')}`
+    if (key > endKey) break
+    months.push(key)
+    month += 1
+    if (month > 12) {
+      month = 1
+      year += 1
+    }
+  }
+  return months
+}
+
+/** 選択中の締め対象月（既定は割当の開始月）。 */
+const uncountedMonth = ref('')
+const uncountedMonthOptions = computed(() =>
+  uncountedTarget.value ? monthsOf(uncountedTarget.value).map(m => ({ label: m, value: m })) : [])
+
+function closeMonthOf(allocation: AllocationResponse): string {
+  return uncountedMonth.value || allocation.period_start.slice(0, 7)
+}
+
+async function onUncountedMonthChange(month: string) {
+  uncountedMonth.value = month
+  await loadUncounted()
+}
+
+async function loadUncounted() {
+  if (!organizationId.value || !uncountedTarget.value) return
+  uncountedLoading.value = true
+  try {
+    const res = await api.listUncountedShifts(
+      organizationId.value, uncountedTarget.value.id, closeMonthOf(uncountedTarget.value))
+    uncountedItems.value = res.items
+    uncountedRevision.value = res.revision ?? 0
+  }
   catch {
-    notification.error(t('shiftBudget.allocation.deleteError'))
+    uncountedItems.value = []
+    notification.error(t('shiftBudget.uncounted.loadError'))
+  }
+  finally {
+    uncountedLoading.value = false
+  }
+}
+
+async function openUncounted(allocation: AllocationResponse) {
+  uncountedTarget.value = allocation
+  uncountedMonth.value = allocation.period_start.slice(0, 7)
+  uncountedVisible.value = true
+  await loadUncounted()
+}
+
+function openAdd(item: UncountedShift) {
+  addTarget.value = item
+  addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
+  addReason.value = ''
+  addVisible.value = true
+}
+
+const addRateValue = computed(() => Number(addRate.value))
+const addReady = computed(() =>
+  addReason.value.trim().length > 0
+  && Number.isFinite(addRateValue.value)
+  && addRateValue.value > 0)
+
+async function confirmAdd() {
+  if (!organizationId.value || !uncountedTarget.value || !addTarget.value || !addReady.value) return
+  addSubmitting.value = true
+  try {
+    await api.createMonthlyCloseCorrection(
+      organizationId.value,
+      uncountedTarget.value.id,
+      closeMonthOf(uncountedTarget.value),
+      {
+        command_id: crypto.randomUUID(),
+        expected_revision: uncountedRevision.value,
+        kind: 'ADD',
+        user_id: addTarget.value.user_id,
+        work_date: addTarget.value.work_date,
+        slot_id: addTarget.value.slot_id,
+        shift_id: addTarget.value.shift_id,
+        hours: addTarget.value.hours,
+        hourly_rate: addRateValue.value,
+        content: t('shiftBudget.uncounted.content'),
+        reason: addReason.value.trim(),
+      },
+    )
+    notification.success(t('shiftBudget.uncounted.addSuccess'))
+    addVisible.value = false
+    addTarget.value = null
+    // 追加した勤務は一覧から消え、割当の金額（訂正後）も更新される
+    await Promise.all([loadUncounted(), load()])
+  }
+  catch {
+    notification.error(t('shiftBudget.uncounted.addError'))
+  }
+  finally {
+    addSubmitting.value = false
   }
 }
 
@@ -139,17 +385,19 @@ function onPage(event: { page: number; rows: number }) {
 }
 
 watch(organizationId, () => {
+  ++loadRequest
+  ++saveRequest
+  saving.value = false
+  formVisible.value = false
+  editingAllocation.value = null
+  clearFormErrors()
   load()
-  ensureBudgetAdminAccess()
 })
-onMounted(() => {
-  load()
-  ensureBudgetAdminAccess()
-})
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl">
+  <div v-if="ready" class="mx-auto max-w-7xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('shiftBudget.allocation.list')" />
       <Button
@@ -166,6 +414,13 @@ onMounted(() => {
 
     <PageLoading v-else-if="loading" />
 
+    <DashboardErrorState
+      v-else-if="loadFailed"
+      :error="loadError"
+      testid="shift-budget-allocations-error-state"
+      @retry="load"
+    />
+
     <DataTable
       v-else
       :value="allocations"
@@ -176,6 +431,7 @@ onMounted(() => {
       :total-records="total"
       :first="page * pageSize"
       lazy
+      :row-class="allocationRowClass"
       @page="onPage"
     >
       <template #empty>
@@ -206,7 +462,17 @@ onMounted(() => {
       </Column>
       <Column :header="t('shiftBudget.allocation.consumed')" style="width: 140px">
         <template #body="{ data }: { data: AllocationResponse }">
-          <span>{{ data.consumed_amount?.toLocaleString() ?? '0' }}</span>
+          <span>{{ data.consumed_amount?.toLocaleString() ?? '0' }} {{ data.currency }}</span>
+        </template>
+      </Column>
+      <Column :header="t('shiftBudget.confirmedConsumption.column')" style="width: 180px">
+        <template #body="{ data }: { data: AllocationResponse }">
+          <span :data-testid="`allocation-confirmed-${data.id}`">
+            {{ t('shiftBudget.confirmedConsumption.countAmount', {
+              count: confirmedCount(data),
+              amount: (data.confirmed_amount ?? 0).toLocaleString(),
+            }) }}
+          </span>
         </template>
       </Column>
       <Column :header="t('shiftBudget.allocation.rate')" style="width: 180px">
@@ -214,17 +480,42 @@ onMounted(() => {
           <ConsumptionRateBadge :rate="consumptionRate(data)" />
         </template>
       </Column>
-      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 180px">
+      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
         <template #body="{ data }: { data: AllocationResponse }">
           <div class="flex gap-1">
             <Button
+              :data-testid="`uncounted-shifts-open-${data.id}`"
+              icon="pi pi-clock"
+              size="small"
+              severity="secondary"
+              outlined
+              :aria-label="t('shiftBudget.uncounted.open')"
+              :title="t('shiftBudget.uncounted.open')"
+              @click="openUncounted(data)"
+            />
+            <Button
               icon="pi pi-pencil"
+              :aria-label="t('shiftBudget.allocation.edit')"
+              :title="t('shiftBudget.allocation.edit')"
               size="small"
               severity="secondary"
               @click="openEdit(data)"
             />
             <Button
+              v-if="confirmedCount(data) > 0"
+              icon="pi pi-list-check"
+              :aria-label="t('shiftBudget.confirmedConsumption.open')"
+              :title="t('shiftBudget.confirmedConsumption.open')"
+              size="small"
+              severity="warn"
+              outlined
+              :data-testid="`allocation-open-confirmed-${data.id}`"
+              @click="openConfirmed(data)"
+            />
+            <Button
               icon="pi pi-trash"
+              :aria-label="t('shiftBudget.allocation.delete')"
+              :title="t('shiftBudget.allocation.delete')"
               size="small"
               severity="danger"
               outlined
@@ -238,9 +529,140 @@ onMounted(() => {
     <AllocationFormModal
       v-model:visible="formVisible"
       :allocation="editingAllocation"
+      :organization-id="organizationId"
+      :saving="saving"
+      :field-errors="formFieldErrors"
+      :form-error="formError"
       @submit-create="handleCreate"
       @submit-update="handleUpdate"
     />
+
+    <ConfirmedConsumptionsDialog
+      v-model:visible="confirmedVisible"
+      :organization-id="organizationId"
+      :allocation="confirmedTarget"
+      @released="onConfirmedReleased"
+    />
+
+    <!-- 締め後に未計上の勤務の一覧（CMP-260909-2152） -->
+    <Dialog
+      v-model:visible="uncountedVisible"
+      :header="t('shiftBudget.uncounted.title')"
+      :style="{ width: '760px' }"
+      modal
+    >
+      <p class="mb-3 text-sm text-surface-600">{{ t('shiftBudget.uncounted.description') }}</p>
+      <label v-if="uncountedMonthOptions.length > 1" class="mb-3 flex flex-col gap-1 text-sm">
+        <span>{{ t('shiftBudget.uncounted.monthLabel') }}</span>
+        <Select
+          :model-value="uncountedMonth"
+          data-testid="uncounted-month"
+          :options="uncountedMonthOptions"
+          option-label="label"
+          option-value="value"
+          class="w-48"
+          @update:model-value="onUncountedMonthChange"
+        />
+        <span class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.monthHint') }}</span>
+      </label>
+      <PageLoading v-if="uncountedLoading" />
+      <p v-else-if="uncountedItems.length === 0" class="py-6 text-center text-surface-500">
+        {{ t('shiftBudget.uncounted.empty') }}
+      </p>
+      <table v-else class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-surface-500">
+            <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.user') }}</th>
+            <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.workDate') }}</th>
+            <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.hours') }}</th>
+            <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.rate') }}</th>
+            <th class="py-1" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="item in uncountedItems"
+            :key="`${item.slot_id}-${item.user_id}`"
+            :data-testid="`uncounted-shift-row-${item.slot_id}-${item.user_id}`"
+            class="border-t border-surface-200"
+          >
+            <td class="py-2 pr-2">{{ t('shiftBudget.uncounted.userLabel', { id: item.user_id }) }}</td>
+            <td class="py-2 pr-2">{{ item.work_date }}</td>
+            <td class="py-2 pr-2 text-right">{{ item.hours }}</td>
+            <td class="py-2 pr-2 text-right">{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}</td>
+            <td class="py-2 text-right">
+              <Button
+                :data-testid="`uncounted-shift-add-${item.slot_id}-${item.user_id}`"
+                :label="t('shiftBudget.uncounted.add')"
+                size="small"
+                :disabled="!item.add_available"
+                @click="openAdd(item)"
+              />
+              <p
+                v-if="!item.add_available"
+                :data-testid="`uncounted-shift-unavailable-${item.slot_id}-${item.user_id}`"
+                class="mt-1 text-xs text-orange-600"
+              >
+                {{ t(`shiftBudget.uncounted.reason.${item.unavailable_reason ?? 'UNKNOWN'}`) }}
+              </p>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <template #footer>
+        <Button
+          :label="t('shiftBudget.uncounted.close')"
+          severity="secondary"
+          @click="uncountedVisible = false"
+        />
+      </template>
+    </Dialog>
+
+    <!-- 追加の確認（初期値を埋めて、理由を入れて1操作） -->
+    <Dialog
+      v-model:visible="addVisible"
+      :header="t('shiftBudget.uncounted.addTitle')"
+      :style="{ width: '440px' }"
+      modal
+    >
+      <div v-if="addTarget" class="flex flex-col gap-3">
+        <p class="text-sm text-surface-600">
+          {{ t('shiftBudget.uncounted.addSummary', {
+            id: addTarget.user_id, date: addTarget.work_date, hours: addTarget.hours,
+          }) }}
+        </p>
+        <label class="flex flex-col gap-1 text-sm">
+          <span>{{ t('shiftBudget.uncounted.rateLabel') }}</span>
+          <InputText v-model="addRate" data-testid="uncounted-shift-add-rate" type="number" min="1" step="1" />
+        </label>
+        <label class="flex flex-col gap-1 text-sm">
+          <span>{{ t('shiftBudget.uncounted.reasonLabel') }}</span>
+          <InputText
+            v-model="addReason"
+            data-testid="uncounted-shift-add-reason"
+            maxlength="500"
+            :placeholder="t('shiftBudget.uncounted.reasonPlaceholder')"
+          />
+        </label>
+        <p class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.addNote') }}</p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button
+            :label="t('shiftBudget.allocation.form.cancel')"
+            severity="secondary"
+            @click="addVisible = false"
+          />
+          <Button
+            data-testid="uncounted-shift-add-confirm"
+            :label="t('shiftBudget.uncounted.addConfirm')"
+            :loading="addSubmitting"
+            :disabled="!addReady"
+            @click="confirmAdd"
+          />
+        </div>
+      </template>
+    </Dialog>
 
     <Dialog
       v-model:visible="deleteConfirmVisible"
@@ -251,12 +673,30 @@ onMounted(() => {
       <p v-if="deleteTarget" class="py-2">
         {{ t('shiftBudget.allocation.deleteConfirm', { id: deleteTarget.id }) }}
       </p>
+      <Message
+        v-if="confirmedCount(deleteTarget) > 0"
+        severity="warn"
+        :closable="false"
+        data-testid="allocation-delete-blocked"
+      >
+        {{ t('shiftBudget.confirmedConsumption.deleteBlocked', { count: confirmedCount(deleteTarget) }) }}
+      </Message>
+      <Message v-if="deleteError" severity="error" :closable="false" data-testid="allocation-delete-error">
+        {{ deleteError }}
+      </Message>
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
             @click="deleteConfirmVisible = false"
+          />
+          <Button
+            v-if="deleteTarget && confirmedCount(deleteTarget) > 0"
+            :label="t('shiftBudget.confirmedConsumption.open')"
+            severity="warn"
+            data-testid="allocation-delete-open-confirmed"
+            @click="openConfirmedFromDelete"
           />
           <Button
             :label="t('shiftBudget.allocation.delete')"

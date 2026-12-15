@@ -6,11 +6,12 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 
 const loading = ref(true)
 
-onMounted(async () => {
+onGateOk(async () => {
   try {
     await loadPermissions()
   } finally {
@@ -20,12 +21,21 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageLoading v-if="loading" />
-  <div v-else>
-    <div class="mb-4">
-      <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <PageLoading v-if="loading" />
+      <div v-else>
+        <div class="mb-4">
+          <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+        </div>
 
-    <WorkflowTemplateList scope-type="team" :scope-id="teamSlug" :can-edit="isAdminOrDeputy" />
+        <WorkflowTemplateList scope-type="team" :scope-id="teamSlug" :can-edit="isAdminOrDeputy" />
+      </div>
+    </template>
   </div>
 </template>

@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261001-1032",
+  "scope": "app",
+  "completionStatus": "PRE_MERGE_EVIDENCE",
+  "recordedOnJst": "2026-12-08",
+  "sourceOfAcceptance": "docs/task-list/2026-10.md",
+  "implementation": {
+    "pr": 5487,
+    "sha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+    "mergeStatus": "MERGED",
+    "draft": false,
+    "mergedAt": "2026-12-08T09:08:27Z",
+    "mergeCommit": "6b025acb73a50d3fad6f087288c9061b3b71a47e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC01",
+      "description": "390×844で「使い方」が1行",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "隔離FE/BEとChromiumの ja/de、各1行、横はみ出しなし",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261001-1032-completion.md"
+        }
+      ]
+    },
+    {
+      "id": "AC02",
+      "description": "Billing Center の確認対象操作が幅・高さとも44px以上、または例外を明記",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Chromiumの実API実機 ja/de とガイド静止矩形",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261001-1032-completion.md"
+        },
+        {
+          "name": "リンクの390px旧新比較、Vitestのスコープ・hrefと領域回帰",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261001-1032-completion.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47850486277,
+      "name": "Frontend CI",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486370,
+      "name": "Frontend E2E smoke",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486464,
+      "name": "Backend PR Check",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486556,
+      "name": "PR 軽量検査",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486409,
+      "name": "OpenAPI Drift Check",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486482,
+      "name": "ER Diagram Drift Check",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47850486254,
+      "name": "Lighthouse CI",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47953543409,
+      "name": "Task-List PR Gate trigger",
+      "attempt": 1,
+      "headSha": "2bd0201797ff2f71d13a2402b756d729771f4c3d",
+      "conclusion": "success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261001-1032-completion.md",
+      "summary": "台帳のACとPRの2ファイルを照合。リンクのCSSと回帰のみ。共通UI・決済・API実装差分なし。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261001-1032-completion.md",
+      "summary": "隔離した実FE/BE/MySQL/ValkeyとChromiumで ja/de 390×844、44px、実カタログ、別テナント403を確認。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261001-1032-completion.md",
+      "summary": "対象管理者、一般会員、別組織管理者が独立閲覧。第三役の通常導線と既知公開入口による補足を分けた。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧リンク高さ16pxから新リンク44px、組織スコープのhref維持",
+      "test": "旧新Chromium計測、BillingManagePanel.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261001-1032-completion.md",
+      "greenEvidence": "docs/evidence/CMP-261001-1032-completion.md",
+      "greenFiles": 1,
+      "greenPassed": 6
+    }
+  ],
+  "mobile": {
+    "matrix": [
+      {
+        "locale": "ja",
+        "viewportPx": [
+          390,
+          844
+        ],
+        "helpLines": 1,
+        "documentClientWidth": 390,
+        "documentScrollWidth": 390,
+        "planLinkPx": [
+          130.41,
+          44
+        ],
+        "visibleTargetsBelow44": 0,
+        "summaryHttp": 200,
+        "catalogHttp": 200
+      },
+      {
+        "locale": "de",
+        "viewportPx": [
+          390,
+          844
+        ],
+        "helpLines": 1,
+        "documentClientWidth": 390,
+        "documentScrollWidth": 390,
+        "planLinkPx": [
+          134.03,
+          44
+        ],
+        "visibleTargetsBelow44": 0,
+        "summaryHttp": 200,
+        "catalogHttp": 200
+      }
+    ],
+    "stableDialogContexts": 2,
+    "emptyProjectionHttp": 200,
+    "billingMutationsAttempted": 0,
+    "syntheticSubscriptionStateUnchanged": true
+  },
+  "exploratoryRoles": [
+    {
+      "role": "owner-admin",
+      "natural": "当該組織の課金閲覧・ガイド開閉・正規プラン一覧遷移",
+      "supplement": "実サマリ200、契約表示と管理操作あり、管理操作未実行"
+    },
+    {
+      "role": "member",
+      "natural": "当該組織の課金閲覧とガイド",
+      "supplement": "実サマリ200。変更・解約3操作はDOMなし"
+    },
+    {
+      "role": "foreign-admin",
+      "natural": "本人管理組織の設定から課金・プラン管理へ進みリンク確認。自分の組織一覧から対象組織へは辿れず",
+      "supplement": "既知公開入口200、請求メニューなし。保護請求403、契約投影と管理操作なし。別に自動実ブラウザ1件合格"
+    }
+  ],
+  "cleanup": {
+    "firstEnvironment": "removed",
+    "secondEnvironment": "removed"
+  },
+  "localEvidenceDigests": {
+    "firstVerification": {
+      "file": "VERIFICATION.md",
+      "sha256": "a8348b0710f5952d26b2d7658ebf0a71f3a942645a6d6f86ace931fbcf2816e4"
+    },
+    "firstMetrics": {
+      "file": "metrics.json",
+      "sha256": "95b256ac7e24dc8a4b7a78a9dda37594e87fcdf875291d2fcd785161f9d766cc"
+    },
+    "stableDialog": {
+      "file": "guide-stable.json",
+      "sha256": "41fad97ba181afb9bb338bb5207ffc4a16b525ec0b25c7792f148419285fa489"
+    },
+    "firstCleanup": {
+      "file": "cleanup-verified.log",
+      "sha256": "2c0756f6108559131cda36eedc137e61f38a085918d18f4233793f0f937ef932"
+    },
+    "outsiderVerification": {
+      "file": "VERIFICATION.md",
+      "sha256": "d89eab82cb8047d78983fa140a93243d3e658758bc72b06e2c2aa0a701fb8071"
+    },
+    "outsiderAutomatedMetrics": {
+      "file": "outsider-metrics.json",
+      "sha256": "2419f24a8c76b3ef4a20c7bec5b7da5c89bfce23073977314bbf39ab95d5f090"
+    },
+    "outsiderNaturalList": {
+      "file": "third-org-list.png",
+      "sha256": "50282e1bb7e1db2dfe13f4ca57ef71544e0ccc060ca1197319d50b359f73d659"
+    },
+    "outsiderCleanup": {
+      "file": "cleanup-verified.log",
+      "sha256": "65b7f493384b0fbcb7aa7e1e6c174ac8a4f018bc918734a6eb5fd3373e288aa5"
+    },
+    "unitGreen": {
+      "file": "cmp1032-vitest.log",
+      "sha256": "5389f29e155c048685c4051ad8c4924ed9138800b558a2dd9689c8b15135f4a5"
+    },
+    "linkBeforeAfter": {
+      "file": "cmp1032-link-geometry.log",
+      "sha256": "5d4e6c242ccbf6dd6860f67276588652c6d5016b943a760f0dbc46102e20914f"
+    }
+  }
+}

@@ -101,7 +101,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.entity.UserInterestTagEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.entity.WebAuthnCredentialEntity|3
 NO_ARG_NOW|com.mannschaft.app.auth.guardianship.GuardianshipTransitionNotificationEntity|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuditLogArchiveDbService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.Auth2faService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthCleanupBatchService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthOAuthService|3
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthPasswordResetService|2
@@ -111,7 +111,7 @@ NO_ARG_NOW|com.mannschaft.app.auth.service.AuthSessionService|4
 NO_ARG_NOW|com.mannschaft.app.auth.service.AuthTokenRotationService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.NewDeviceDetectionService|1
 NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentCleanupBatchService|1
-NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|3
+NO_ARG_NOW|com.mannschaft.app.auth.service.ParentalConsentService|2
 NO_ARG_NOW|com.mannschaft.app.auth.service.UserService|2
 NO_ARG_NOW|com.mannschaft.app.billing.ActiveContractPointerEntity|2
 NO_ARG_NOW|com.mannschaft.app.billing.BillingContractEntity|2
@@ -133,8 +133,6 @@ NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReactionEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReadStatusEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinReplyEntity|1
 NO_ARG_NOW|com.mannschaft.app.bulletin.entity.BulletinThreadEntity|2
-NO_ARG_NOW|com.mannschaft.app.chart.PlaceholderChartPhotoUrlProvider|1
-NO_ARG_NOW|com.mannschaft.app.chart.R2ChartPhotoUrlProvider|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartIntakeFormEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.entity.ChartRecordEntity|1
 NO_ARG_NOW|com.mannschaft.app.chart.event.ChartPurgeEventListener|1
@@ -163,7 +161,6 @@ NO_ARG_NOW|com.mannschaft.app.cms.service.BlogFeedService|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaOrphanCleanupRunner|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaService|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogPostService|3
-NO_ARG_NOW|com.mannschaft.app.cms.service.BlogPostShareService|1
 NO_ARG_NOW|com.mannschaft.app.committee.dto.CommitteeInvitationResponse|1
 NO_ARG_NOW|com.mannschaft.app.committee.entity.CommitteeEntity|1
 NO_ARG_NOW|com.mannschaft.app.committee.entity.CommitteeInvitationEntity|4
@@ -356,7 +353,7 @@ NO_ARG_NOW|com.mannschaft.app.line.entity.SnsFeedConfigEntity|1
 NO_ARG_NOW|com.mannschaft.app.line.service.UserLineConnectionService|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAdminServiceImpl|2
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxAlertChecker|3
-NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|6
+NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxEntity|3
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxMicrometerMetrics|1
 NO_ARG_NOW|com.mannschaft.app.mail.outbox.EmailOutboxStuckRecoveryBatch|1
 NO_ARG_NOW|com.mannschaft.app.match.entity.MatchAttachmentEntity|2
@@ -406,8 +403,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.confirmable.service.ConfirmableNotifi
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditExpiryBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.batch.NotificationCreditMonthlyResetBatch|1
 NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity|2
-NO_ARG_NOW|com.mannschaft.app.notification.credit.entity.OrganizationNotificationBalanceEntity|1
-NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|3
+NO_ARG_NOW|com.mannschaft.app.notification.credit.service.NotificationCreditService|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.NotificationSettingsEntity|2
 NO_ARG_NOW|com.mannschaft.app.notification.entity.PushSubscriptionEntity|2
@@ -416,7 +412,7 @@ NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutStuckRecover
 NO_ARG_NOW|com.mannschaft.app.notification.fanout.NotificationFanoutWorker|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationBulkFanoutService|1
 NO_ARG_NOW|com.mannschaft.app.notification.service.NotificationService|1
-NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|4
+NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingProgressEntity|3
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingStepCompletionEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.OnboardingTemplateEntity|1
 NO_ARG_NOW|com.mannschaft.app.onboarding.entity.SystemOnboardingPresetEntity|1
@@ -539,12 +535,10 @@ NO_ARG_NOW|com.mannschaft.app.recruitment.entity.RecruitmentUserPenaltyEntity|2
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentAutoCancelBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentCancellationPolicyService|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentListingService|1
-NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowConfirmBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowDetectBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentNoShowService|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentParticipantService|3
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentPenaltyLiftBatch|1
-NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentPenaltyRecomputeBatch|1
 NO_ARG_NOW|com.mannschaft.app.recruitment.service.RecruitmentReminderBatch|1
 NO_ARG_NOW|com.mannschaft.app.reflection.controller.ReflectionLinkableSlotController|1
 NO_ARG_NOW|com.mannschaft.app.reflection.entity.RecallAttemptEntity|1
@@ -672,7 +666,7 @@ NO_ARG_NOW|com.mannschaft.app.scopefolder.entity.MyScopeFolderEntity|7
 NO_ARG_NOW|com.mannschaft.app.scopefolder.entity.MyScopeFolderItemEntity|1
 NO_ARG_NOW|com.mannschaft.app.seal.entity.ElectronicSealEntity|1
 NO_ARG_NOW|com.mannschaft.app.seal.entity.SealStampLogEntity|3
-NO_ARG_NOW|com.mannschaft.app.search.entity.SearchHistoryEntity|2
+NO_ARG_NOW|com.mannschaft.app.search.entity.SearchHistoryEntity|1
 NO_ARG_NOW|com.mannschaft.app.search.entity.SearchSavedQueryEntity|1
 NO_ARG_NOW|com.mannschaft.app.securityincident.dto.SecurityIncidentResponse|1
 NO_ARG_NOW|com.mannschaft.app.securityincident.entity.SecurityIncidentEntity|2
@@ -696,7 +690,7 @@ NO_ARG_NOW|com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity|1
 NO_ARG_NOW|com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity|2
 NO_ARG_NOW|com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity|1
 NO_ARG_NOW|com.mannschaft.app.shiftbudget.service.HourlyRateAggregationService|2
-NO_ARG_NOW|com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService|3
+NO_ARG_NOW|com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService|2
 NO_ARG_NOW|com.mannschaft.app.shiftbudget.service.ThresholdAlertEvaluationService|1
 NO_ARG_NOW|com.mannschaft.app.signage.entity.SignageAccessTokenEntity|1
 NO_ARG_NOW|com.mannschaft.app.signage.entity.SignageEmergencyMessageEntity|2
@@ -738,7 +732,6 @@ NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyQuestionEntity|1
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyResponseEntity|2
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyResultViewerEntity|1
 NO_ARG_NOW|com.mannschaft.app.survey.entity.SurveyTargetEntity|1
-NO_ARG_NOW|com.mannschaft.app.survey.service.SurveyRemindService|1
 NO_ARG_NOW|com.mannschaft.app.survey.service.SurveyResponseService|1
 NO_ARG_NOW|com.mannschaft.app.survey.visibility.SurveyVisibilityResolver|1
 NO_ARG_NOW|com.mannschaft.app.sync.entity.OfflineSyncConflictEntity|1

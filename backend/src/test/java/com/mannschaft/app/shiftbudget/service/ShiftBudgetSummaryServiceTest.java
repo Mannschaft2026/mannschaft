@@ -1,7 +1,10 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
@@ -19,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -72,15 +74,20 @@ class ShiftBudgetSummaryServiceTest {
     private ShiftBudgetFeatureService featureService;
     @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
-    @InjectMocks
     private ShiftBudgetSummaryService service;
 
     private ShiftBudgetSummaryFacade facade;
 
     @BeforeEach
     void setUpSecurity() {
-        facade = new ShiftBudgetSummaryFacade(featureService, new ShiftBudgetSummaryAccessPolicy(accessControlService), service);
+        service = new ShiftBudgetSummaryService(allocationRepository, consumptionRepository, todoBudgetLinkRepository,
+                alertRepository, featureService, accessControlService, scopeContentAccessGate);
+        facade = new ShiftBudgetSummaryFacade(featureService,
+                new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), service,
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> ShiftBudgetCorrectionOverlay.EMPTY));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }
@@ -92,7 +99,7 @@ class ShiftBudgetSummaryServiceTest {
 
     /** BUDGET_VIEW のみ保有（BUDGET_ADMIN 不保持）。FacadeのPolicyが判定する。 */
     private void givenBudgetViewerOnly() {
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
         // alerts 実集計の戻り（デフォルトで空）
@@ -102,7 +109,7 @@ class ShiftBudgetSummaryServiceTest {
 
     /** BUDGET_ADMIN 保有（BUDGET_VIEW も自動保有）。 */
     private void givenBudgetAdmin() {
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(true);
         lenient().when(alertRepository.findByAllocationIdOrderByTriggeredAtDesc(ALLOCATION_ID))
@@ -130,7 +137,7 @@ class ShiftBudgetSummaryServiceTest {
     private ShiftBudgetConsumptionEntity consumptionWith(Long userId, BigDecimal amount,
                                                           BigDecimal hours,
                                                           ShiftBudgetConsumptionStatus status) {
-        return ShiftBudgetConsumptionEntity.builder()
+        return ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15))
                 .allocationId(ALLOCATION_ID)
                 .shiftId(700L)
                 .slotId(800L)
@@ -389,7 +396,7 @@ class ShiftBudgetSummaryServiceTest {
         @Test
         @DisplayName("BUDGET_VIEW 権限なし → BUDGET_VIEW_REQUIRED (403)")
         void view権限なし_403() {
-            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
             assertThatThrownBy(() -> facade.getConsumptionSummary(ORG_ID, ALLOCATION_ID))
                     .isInstanceOf(BusinessException.class)

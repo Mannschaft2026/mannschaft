@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import type { RecruitmentListingSummaryResponse } from '~/types/recruitment'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
@@ -11,6 +11,8 @@ const api = useRecruitmentApi()
 const { error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
 const status = ref<string | undefined>(undefined)
@@ -35,15 +37,34 @@ function goToDetail(id: number) {
   router.push(`/recruitment-listings/${id}`)
 }
 
-onMounted(() => load())
+onGateOk(() => {
+  void load()
+  void loadPermissions()
+})
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="container mx-auto max-w-4xl p-4">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('recruitment.page.teamRecruitmentListings')" />
       <Button :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
     </div>
+
+    <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
+      <NuxtLink :to="`/teams/${teamSlug}/recruitment-templates`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+        {{ t('recruitment.management.templates') }}
+      </NuxtLink>
+      <NuxtLink :to="`/teams/${teamSlug}/cancellation-policies`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+        {{ t('recruitment.management.policies') }}
+      </NuxtLink>
+    </nav>
 
     <div v-if="loading" class="flex justify-center p-8">
       <LoadingBounce />
@@ -65,5 +86,7 @@ onMounted(() => load())
         <RecruitmentListingCard :listing="listing" />
       </div>
     </div>
+  </div>
+    </template>
   </div>
 </template>
