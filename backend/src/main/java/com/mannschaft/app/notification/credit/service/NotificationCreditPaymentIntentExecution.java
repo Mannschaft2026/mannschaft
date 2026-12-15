@@ -12,6 +12,7 @@ import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseE
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseStatus;
 import com.mannschaft.app.notification.credit.error.NotificationCreditErrorCode;
 import com.mannschaft.app.notification.credit.repository.NotificationCreditPurchaseRepository;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents;
 import com.mannschaft.app.payment.stripe.StripeNotificationCreditPaymentIntents.Intent;
 import java.time.LocalDateTime;
@@ -33,6 +34,7 @@ class NotificationCreditPaymentIntentExecution {
     private final NotificationCreditPaymentCards cards;
     private final StripeNotificationCreditPaymentIntents stripe;
     private final AccessControlService access;
+    private final OrganizationService organizations;
 
     @Value("${app.base-url}")
     private String appBaseUrl;
@@ -40,7 +42,7 @@ class NotificationCreditPaymentIntentExecution {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     Long reserve(Long organizationId, Long userId, String sessionDigest, NotificationCreditPackageEntity pkg,
                  NotificationCreditPaymentIntentRequest request) {
-        requireCurrentAdmin(organizationId, userId);
+        lockPaymentScope(organizationId, userId);
         String paymentMethod = request.savedCardId() == null ? request.paymentMethodId()
                 : cards.requireAvailable(organizationId, request.savedCardId(), true).getStripePaymentMethodId();
         String customer = customers.resolve(organizationId);
@@ -63,6 +65,7 @@ class NotificationCreditPaymentIntentExecution {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     void ensureIntent(Long organizationId, Long userId, String sessionDigest, Long purchaseId) {
+        lockPaymentScope(organizationId, userId);
         var purchase = lockPurchase(organizationId, userId, sessionDigest, purchaseId);
         if (purchase.getStripePaymentIntentId() != null) return;
         requireStillValid(purchase);
@@ -75,7 +78,8 @@ class NotificationCreditPaymentIntentExecution {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     NotificationCreditPaymentIntentResponse confirm(Long organizationId, Long userId, String sessionDigest,
-                                                      Long purchaseId, String slug) {
+                                                      Long purchaseId) {
+        String slug = lockPaymentScope(organizationId, userId);
         var purchase = lockPurchase(organizationId, userId, sessionDigest, purchaseId);
         if (purchase.getPaymentStatus() == NotificationCreditPurchaseStatus.PAID) {
             return response(purchaseId, Status.SUCCEEDED);
@@ -102,17 +106,19 @@ class NotificationCreditPaymentIntentExecution {
 
     private NotificationCreditPurchaseEntity lockPurchase(Long organizationId, Long userId, String sessionDigest,
                                                            Long purchaseId) {
-        requireCurrentAdmin(organizationId, userId);
         var purchase = purchases.findByIdForUpdate(purchaseId)
                 .orElseThrow(() -> new BusinessException(NotificationCreditErrorCode.PURCHASE_NOT_FOUND));
         NotificationCreditPaymentIntents.requireSameInitiator(purchase, organizationId, userId, sessionDigest);
         return purchase;
     }
 
-    private void requireCurrentAdmin(Long organizationId, Long userId) {
+    private String lockPaymentScope(Long organizationId, Long userId) {
+        String slug = organizations.lockActiveSlugById(organizationId)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
         if (!access.lockOrganizationAdmin(userId, organizationId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        return slug;
     }
 
     private void requirePaymentMethod(NotificationCreditPurchaseEntity purchase) {

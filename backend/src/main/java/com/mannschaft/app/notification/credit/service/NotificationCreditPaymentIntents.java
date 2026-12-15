@@ -45,6 +45,7 @@ public class NotificationCreditPaymentIntents {
         if ((request.savedCardId() == null) == (request.paymentMethodId() == null)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        requireActiveOrganization(organizationId);
         String sessionDigest = SessionHashUtil.hash(session);
         String key = purchaseKey(request.transactionId());
         Long purchaseId = purchases.findByIdempotencyKey(key)
@@ -52,15 +53,15 @@ public class NotificationCreditPaymentIntents {
                 .orElseGet(() -> reserve(organizationId, userId, session, sessionDigest, key, request));
         // Stripe の ID が初回 confirm の前に永続化され、確定Webhookが参照できる。
         execution.ensureIntent(organizationId, userId, sessionDigest, purchaseId);
-        return execution.confirm(organizationId, userId, sessionDigest, purchaseId, requireOrganizationSlug(organizationId));
+        return execution.confirm(organizationId, userId, sessionDigest, purchaseId);
     }
 
     public NotificationCreditPaymentIntentResponse confirm(Long organizationId, Long userId, String session,
                                                            Long purchaseId) {
         requireAdmin(organizationId, userId);
         if (session == null || session.isBlank()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        return execution.confirm(organizationId, userId, SessionHashUtil.hash(session), purchaseId,
-                requireOrganizationSlug(organizationId));
+        requireActiveOrganization(organizationId);
+        return execution.confirm(organizationId, userId, SessionHashUtil.hash(session), purchaseId);
     }
 
     private Long reserve(Long organizationId, Long userId, String session, String sessionDigest,
@@ -90,10 +91,9 @@ public class NotificationCreditPaymentIntents {
         return purchase.getId();
     }
 
-    private String requireOrganizationSlug(Long organizationId) {
-        String slug = organizations.getSlugById(organizationId);
-        if (slug == null) throw new BusinessException(CommonErrorCode.COMMON_002);
-        return slug;
+    private void requireActiveOrganization(Long organizationId) {
+        organizations.findActiveSlugById(organizationId)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.COMMON_002));
     }
 
     private void requireAdmin(Long organizationId, Long userId) {

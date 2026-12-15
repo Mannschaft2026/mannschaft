@@ -90,6 +90,7 @@ class CrossDomainTransactionalTransitiveArchTest {
     private static final String NOTIFICATION_PAYMENT_EXECUTION =
             "com.mannschaft.app.notification.credit.service.NotificationCreditPaymentIntentExecution.";
     private static final Set<String> NOTIFICATION_PAYMENT_AUTHORIZATION = Set.of(
+            "com.mannschaft.app.organization.repository.OrganizationRepository",
             "com.mannschaft.app.role.repository.UserRoleRepository",
             "com.mannschaft.app.role.repository.RoleRepository");
 
@@ -128,8 +129,8 @@ class CrossDomainTransactionalTransitiveArchTest {
             "com.mannschaft.app.social.repository.TeamFriendRepository",
             // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
             "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"),
-        // CMP-260902-1454 / F09.13。退会、降格、カード失効と Stripe 手動確定を直列化する。
-        // 認可先のロールを更新する経路は追加しない。
+        // CMP-260902-1454 / F09.13。組織閉鎖、退会、降格、カード失効と Stripe 手動確定を直列化する。
+        // 組織と認可先の状態はロックして読み取る。更新は既存の各ドメインが担当する。
         NOTIFICATION_PAYMENT_EXECUTION + "reserve(java.lang.Long, java.lang.Long, java.lang.String, "
                 + "com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
                 + "com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest)",
@@ -138,7 +139,7 @@ class CrossDomainTransactionalTransitiveArchTest {
                 + "java.lang.Long)",
         NOTIFICATION_PAYMENT_AUTHORIZATION,
         NOTIFICATION_PAYMENT_EXECUTION + "confirm(java.lang.Long, java.lang.Long, java.lang.String, "
-                + "java.lang.Long, java.lang.String)",
+                + "java.lang.Long)",
         NOTIFICATION_PAYMENT_AUTHORIZATION);
 
     /**

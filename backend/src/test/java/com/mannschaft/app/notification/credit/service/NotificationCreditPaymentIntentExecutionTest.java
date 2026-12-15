@@ -4,6 +4,10 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest;
+import com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentResponse.Status;
 import com.mannschaft.app.notification.credit.entity.NotificationCreditPurchaseEntity;
 import com.mannschaft.app.notification.credit.entity.SavedCardEntity;
@@ -28,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -46,6 +51,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Mock private NotificationCreditPaymentCards cards;
     @Mock private StripeNotificationCreditPaymentIntents stripe;
     @Mock private AccessControlService access;
+    @Mock private OrganizationService organizations;
     @InjectMocks private NotificationCreditPaymentIntentExecution execution;
 
     @BeforeEach
@@ -61,7 +67,8 @@ class NotificationCreditPaymentIntentExecutionTest {
 
         execution.ensureIntent(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
 
-        var order = inOrder(access, purchases, stripe);
+        var order = inOrder(organizations, access, purchases, stripe);
+        order.verify(organizations).lockActiveSlugById(ORG_ID);
         order.verify(access).lockOrganizationAdmin(USER_ID, ORG_ID);
         order.verify(purchases).findByIdForUpdate(PURCHASE_ID);
         order.verify(stripe).requireCardOwnership("pm_selected", null);
@@ -83,10 +90,10 @@ class NotificationCreditPaymentIntentExecutionTest {
         given(stripe.confirm("pi_purchase", RETURN_URL, "purchase-key-1"))
                 .willReturn(intent("succeeded", null));
 
-        var first = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug");
-        var retry = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug");
-        var confirmed = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug");
-        var repeated = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug");
+        var first = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
+        var retry = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
+        var confirmed = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
+        var repeated = execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID);
 
         assertThat(first.status()).isEqualTo(Status.REQUIRES_ACTION);
         assertThat(first.clientSecret()).isEqualTo("pi_secret");
@@ -107,15 +114,49 @@ class NotificationCreditPaymentIntentExecutionTest {
         given(cards.requireAvailable(ORG_ID, CARD_ID, true))
                 .willThrow(new BusinessException(CommonErrorCode.COMMON_002));
 
-        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug"))
+        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
         verify(stripe, never()).confirm(anyString(), anyString(), anyString());
     }
 
     @Test
+    void 組織が閉鎖されたら予約とIntent発行と確定はいずれも副作用を起こさない() {
+        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.empty());
+        var request = new NotificationCreditPaymentIntentRequest(1L, UUID.randomUUID(), CARD_ID, null);
+        var pkg = NotificationCreditPackageEntity.builder().build();
+
+        assertThatThrownBy(() -> execution.reserve(ORG_ID, USER_ID, "session-digest", pkg, request))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> execution.ensureIntent(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(access, purchases, customers, cards, stripe);
+    }
+
+    @Test
+    void 閉鎖した組織は本人確認を消費する前に購入開始を拒否する() {
+        var approvals = mock(NotificationCreditApprovalService.class);
+        var mode = mock(NotificationCreditPaymentMode.class);
+        var gate = mock(ExtendedScopeGate.class);
+        var payments = new NotificationCreditPaymentIntents(approvals, purchases, execution, mode, gate, access,
+                organizations);
+        var request = new NotificationCreditPaymentIntentRequest(1L, UUID.randomUUID(), CARD_ID, null);
+        given(gate.isOpen()).willReturn(true);
+        given(mode.usesPaymentElement()).willReturn(true);
+        given(access.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        given(organizations.findActiveSlugById(ORG_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> payments.start(ORG_ID, USER_ID, "session", request))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(approvals, purchases, customers, cards, stripe);
+    }
+
+    @Test
     void ロールを失うとStripeに照会しない() {
-        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug"))
+        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
+        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(purchases, stripe);
     }
@@ -123,7 +164,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Test
     void 別セッションではStripeに照会しない() {
         allowPurchase(null).assignPaymentIntent("pi_purchase");
-        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "new-session", PURCHASE_ID, "team-slug"))
+        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "new-session", PURCHASE_ID))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(stripe);
     }
@@ -135,7 +176,7 @@ class NotificationCreditPaymentIntentExecutionTest {
         ReflectionTestUtils.setField(purchase, "createdAt", LocalDateTime.now().minusMinutes(31));
         given(stripe.retrieve("pi_purchase")).willReturn(intent("requires_confirmation", null));
 
-        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug"))
+        assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
         verify(stripe, never()).confirm(anyString(), anyString(), anyString());
@@ -151,7 +192,7 @@ class NotificationCreditPaymentIntentExecutionTest {
                         "requires_confirmation", null, "automatic", "12", null));
 
         for (int attempt = 0; attempt < 2; attempt++) {
-            assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID, "team-slug"))
+            assertThatThrownBy(() -> execution.confirm(ORG_ID, USER_ID, "session-digest", PURCHASE_ID))
                     .isInstanceOfSatisfying(BusinessException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(NotificationCreditErrorCode.CHECKOUT_FAILED));
         }
@@ -159,6 +200,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     }
 
     private NotificationCreditPurchaseEntity allowPurchase(UUID cardId) {
+        given(organizations.lockActiveSlugById(ORG_ID)).willReturn(Optional.of("team-slug"));
         given(access.lockOrganizationAdmin(USER_ID, ORG_ID)).willReturn(true);
         var purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(ORG_ID).purchasedByUserId(USER_ID).priceJpy(BigDecimal.valueOf(1200))

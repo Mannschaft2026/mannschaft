@@ -51,6 +51,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -1021,6 +1022,23 @@ public class OrganizationService {
             return null;
         }
         return organizationRepository.findById(id).map(o -> o.getSlug()).orElse(null);
+    }
+
+    /** 新しい購入を受け付ける組織を副作用の前に確認する。 */
+    public Optional<String> findActiveSlugById(Long id) {
+        return activeSlug(organizationRepository.findById(id));
+    }
+
+    /** 決済トランザクションが終わるまで組織の閉鎖と直列化する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<String> lockActiveSlugById(Long id) {
+        return activeSlug(organizationRepository.findByIdForShare(id));
+    }
+
+    private static Optional<String> activeSlug(Optional<OrganizationEntity> organization) {
+        return organization.filter(org -> org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.ACTIVE
+                        && org.getArchivedAt() == null && org.getDeletedAt() == null)
+                .map(OrganizationEntity::getSlug);
     }
 
     // ========================================
