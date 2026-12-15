@@ -1,9 +1,11 @@
 package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.auth.ReauthPurpose;
+import com.mannschaft.app.auth.PasskeyManageReauthMethod;
 import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.entity.WebAuthnCredentialEntity;
+import com.mannschaft.app.auth.event.ReauthenticationSucceededEvent;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.repository.WebAuthnCredentialRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -12,15 +14,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,7 +51,7 @@ class PaymentApprovalPasskeyTest {
     @Mock private UserRepository users;
     @Mock private AuthService authService;
     @Mock private RoleClaimResolver roleClaimResolver;
-    @Mock private Clock clock;
+    @Spy private Clock clock = Clock.fixed(Instant.parse("2026-12-15T05:00:00Z"), ZoneOffset.UTC);
     @Mock private StringRedisTemplate redis;
     @Mock private DomainEventPublisher events;
     @Mock private ValueOperations<String, String> values;
@@ -68,10 +74,10 @@ class PaymentApprovalPasskeyTest {
     }
 
     private String begin() {
-        return begin(true);
+        return begin(ReauthPurpose.PAYMENT_APPROVAL);
     }
 
-    private String begin(boolean payment) {
+    private String begin(ReauthPurpose purpose) {
         var user = UserEntity.builder().email("buyer@example.com").status(UserEntity.UserStatus.ACTIVE).build();
         ReflectionTestUtils.setField(user, "id", USER_ID);
         given(users.findById(USER_ID)).willReturn(Optional.of(user));
@@ -81,8 +87,9 @@ class PaymentApprovalPasskeyTest {
             stored.put(inv.getArgument(0), inv.getArgument(1));
             return null;
         }).when(values).set(anyString(), anyString(), anyLong(), any());
-        return payment ? service.beginPaymentApproval(USER_ID, SESSION, transactionId).getData().getChallenge()
-                : service.beginReauthenticate(USER_ID, SESSION, ReauthPurpose.POINTCARD_PRESENT).getData().getChallenge();
+        return purpose == ReauthPurpose.PAYMENT_APPROVAL
+                ? service.beginPaymentApproval(USER_ID, SESSION, transactionId).getData().getChallenge()
+                : service.beginReauthenticate(USER_ID, SESSION, purpose).getData().getChallenge();
     }
 
     private void prepareComplete() {
@@ -105,12 +112,14 @@ class PaymentApprovalPasskeyTest {
         var request = assertion(challenge, ORIGIN, RP_ID, 5, 1);
         service.completePaymentApproval(USER_ID, SESSION, transactionId, request);
 
-        var updated = org.mockito.ArgumentCaptor.forClass(WebAuthnCredentialEntity.class);
-        verify(credentials).save(updated.capture());
-        assertThat(updated.getValue().getSignCount()).isEqualTo(1L);
-        assertThat(updated.getValue().getLastUsedAt()).isNotNull();
+        assertThat(credential.getSignCount()).isEqualTo(1L);
+        assertThat(credential.getLastUsedAt()).isNotNull();
         assertThat(stored).isEmpty();
-        verifyNoInteractions(authService, events);
+        verifyNoInteractions(authService);
+        var audit = org.mockito.ArgumentCaptor.forClass(ReauthenticationSucceededEvent.class);
+        verify(events).publish(audit.capture());
+        assertThat(audit.getValue().getPurpose()).isEqualTo(ReauthPurpose.PAYMENT_APPROVAL);
+        assertThat(audit.getValue().getMethod()).isEqualTo(PasskeyManageReauthMethod.PASSKEY);
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
     }
@@ -125,7 +134,7 @@ class PaymentApprovalPasskeyTest {
             else service.completePaymentApproval(USER_ID, scope.equals("session") ? "other-session" : SESSION,
                     scope.equals("transaction") ? UUID.randomUUID() : transactionId, request);
         }).isInstanceOf(BusinessException.class);
-        verify(credentials, never()).save(any());
+        assertUnverified(0L);
         service.completePaymentApproval(USER_ID, SESSION, transactionId, request);
         assertThat(stored).isEmpty();
     }
@@ -137,7 +146,7 @@ class PaymentApprovalPasskeyTest {
         assertThatThrownBy(() -> service.completePaymentApproval(2L, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
         verify(values, never()).getAndDelete(anyString());
-        verify(credentials, never()).save(any());
+        assertUnverified(0L);
     }
 
     @ParameterizedTest
@@ -152,19 +161,20 @@ class PaymentApprovalPasskeyTest {
                 invalid.equals("rp") ? "other.example" : RP_ID, invalid.equals("uv") ? 1 : invalid.equals("up") ? 4 : 5, 1);
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
-        verify(credentials, never()).save(any());
+        assertUnverified(invalid.equals("counter") ? 5L : 0L);
         assertThat(stored).isEmpty();
     }
 
-    @Test
-    void F18は従来どおり本人確認フラグを発行し支払取引には使えない() throws Exception {
-        var request = assertion(begin(false), ORIGIN, RP_ID, 5, 1);
+    @ParameterizedTest
+    @EnumSource(value = ReauthPurpose.class, names = "PAYMENT_APPROVAL", mode = EnumSource.Mode.EXCLUDE)
+    void 用途別の本人確認フラグは支払取引には使えない(ReauthPurpose purpose) throws Exception {
+        var request = assertion(begin(purpose), ORIGIN, RP_ID, 5, 1);
         prepareComplete();
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
         assertThat(service.completeReauthenticate(USER_ID, SESSION, request).getData().getVerifiedUntil()).isNotNull();
         assertThat(stored).containsOnlyKeys(
-                "mannschaft:auth:webauthn_reauth_verified:POINTCARD_PRESENT:" + USER_ID + ":" + SESSION);
+                "mannschaft:auth:webauthn_reauth_verified:" + purpose.name() + ":" + USER_ID + ":" + SESSION);
     }
 
     @Test
@@ -175,7 +185,13 @@ class PaymentApprovalPasskeyTest {
         var request = assertion(challenge, ORIGIN, RP_ID, 5, 1);
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
-        verify(credentials, never()).save(any());
+        assertUnverified(0L);
+    }
+
+    private void assertUnverified(long expectedSignCount) {
+        assertThat(credential.getSignCount()).isEqualTo(expectedSignCount);
+        assertThat(credential.getLastUsedAt()).isNull();
+        verify(events, never()).publish(any(ReauthenticationSucceededEvent.class));
     }
 
     @Test
