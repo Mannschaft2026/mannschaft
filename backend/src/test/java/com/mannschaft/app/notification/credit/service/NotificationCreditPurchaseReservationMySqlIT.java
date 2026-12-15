@@ -74,6 +74,36 @@ class NotificationCreditPurchaseReservationMySqlIT extends AbstractMySqlIntegrat
     }
 
     @Test
+    void 手動確定用のカード参照と確認段階を保持し未確定のIntentだけを取得する() {
+        var cardId = UUID.randomUUID();
+        var purchase = reservations.reserve(NotificationCreditPurchaseEntity.builder()
+                .organizationId(1L).packageId(2L).purchasedByUserId(3L)
+                .creditsGranted(100L).remainingCredits(0L).priceJpy(BigDecimal.valueOf(1000))
+                .stripeCustomerRef("cus_org_1").customerScope("ORGANIZATION")
+                .savedCardId(cardId).paymentMethodRef("pm_saved").paymentSessionDigest("payment-session")
+                .paymentConfirmationStep(0).idempotencyKey(key).build());
+        var transaction = new TransactionTemplate(transactionManager);
+
+        assertThat(purchases.findPendingPaymentIntentIdsForSavedCard(cardId)).isEmpty();
+        transaction.executeWithoutResult(status -> {
+            var locked = purchases.findByIdForUpdate(purchase.getId()).orElseThrow();
+            locked.assignPaymentIntent("pi_manual_saved");
+            locked.recordPaymentActionRequested("first-action");
+            locked.recordPaymentActionRequested("first-action");
+        });
+
+        var updated = purchases.findByIdempotencyKey(key).orElseThrow();
+        assertThat(updated.getSavedCardId()).isEqualTo(cardId);
+        assertThat(updated.getPaymentMethodRef()).isEqualTo("pm_saved");
+        assertThat(updated.getPaymentConfirmationStep()).isEqualTo(1);
+        assertThat(purchases.findPendingPaymentIntentIdsForSavedCard(cardId)).containsExactly("pi_manual_saved");
+        assertThat(purchases.findPendingPaymentIntentIdsForSavedCard(UUID.randomUUID())).isEmpty();
+
+        jdbc.update("UPDATE notification_credit_purchases SET payment_status = 'PAID' WHERE id = ?", purchase.getId());
+        assertThat(purchases.findPendingPaymentIntentIdsForSavedCard(cardId)).isEmpty();
+    }
+
+    @Test
     void 外側の失敗後も購入とCustomerとキーが残る() {
         var purchase = NotificationCreditPurchaseEntity.builder()
                 .organizationId(1L).packageId(2L).purchasedByUserId(3L)
