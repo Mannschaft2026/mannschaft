@@ -11,7 +11,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.ByteBuffer;
-import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,15 +42,16 @@ public class NotificationCreditCustomerService {
         });
         return transaction.execute(status -> {
             CustomerRow row = jdbc.queryForObject("""
-                    SELECT stripe_customer_id, idempotency_key, created_at
+                    SELECT stripe_customer_id, idempotency_key,
+                           created_at < CURRENT_TIMESTAMP(6) - INTERVAL 23 HOUR AS retry_window_expired
                     FROM notification_credit_customers WHERE organization_id = ? FOR UPDATE
                     """, (rs, n) -> new CustomerRow(rs.getString(1), rs.getString(2),
-                    rs.getTimestamp(3).toLocalDateTime()), organizationId);
+                    rs.getBoolean(3)), organizationId);
             if (row.customerId() != null) {
                 return row.customerId();
             }
             // Stripe の冪等キー保持期間を超えた不明な結果は自動再作成しない。
-            if (row.createdAt().isBefore(LocalDateTime.now().minusHours(23))) {
+            if (row.retryWindowExpired()) {
                 throw new BusinessException(NotificationCreditErrorCode.CHECKOUT_FAILED);
             }
             String customerId = stripe.createNotificationCreditCustomer(organizationId, row.key());
@@ -69,5 +69,5 @@ public class NotificationCreditCustomerService {
                 """, (rs, row) -> rs.getString(1), organizationId).stream().findFirst();
     }
 
-    private record CustomerRow(String customerId, String key, LocalDateTime createdAt) { }
+    private record CustomerRow(String customerId, String key, boolean retryWindowExpired) { }
 }
