@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.springframework.modulith.NamedInterface;
 
 /**
  * URL パスに埋め込まれた capability（招待・共有・プレビューのトークン）を伏せる部品（CMP-261212-1303）。
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
  * <p>セグメントの分割は生の {@code /} で行い、{@code %2F} では分けない。照合は入れ子の量指定子を使わない
  * 線形の走査なので、病的な入力でも時間は入力長に比例する（ReDoS 対策）。</p>
  */
+@NamedInterface("capability-path-redaction")
 public final class CapabilityUrlPaths {
 
     /** トークンのセグメントを置き換える固定値。 */

@@ -775,6 +775,7 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 匿名化前にメールアドレスを保持（イベント発行用）
