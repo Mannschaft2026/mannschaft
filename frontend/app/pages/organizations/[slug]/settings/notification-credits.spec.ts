@@ -267,7 +267,7 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     await panel.get('[data-testid="credit-verify-organization-card"]').trigger('click')
 
     const form = panel.get('form')
-    expect(form.get('[type="submit"]').attributes('disabled')).toBe('true')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     await form.get('select').setValue('PORTAL')
     for (const checkbox of form.findAll('input[type="checkbox"]')) await checkbox.setValue(true)
     await form.trigger('submit')
