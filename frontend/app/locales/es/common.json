@@ -2316,6 +2316,7 @@
     }
   },
   "notificationCredit": {
+    "retrySamePurchase": "Volver a intentar la misma compra",
     "verifiedEmailRequired": "Para verificar por correo necesitas una dirección confirmada. Verifica tu identidad con una clave de acceso.",
     "verifiedEmailOrPasskeyRequired": "Confirma el correo de tu cuenta en los ajustes o usa una clave de acceso para identificarte.",
     "paymentMethod": "Método de pago",

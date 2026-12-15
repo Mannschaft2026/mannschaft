@@ -167,7 +167,7 @@ const {
   finishingPayment, paymentNeedsRetry, preparingPurchase, confirmedCards,
   payingPackage, selectedPaymentMethod, passkeyAvailable, selectedPackage,
   invalidatePurchase, handlePurchase, preparePurchase, authenticatePasskey,
-  sendEmailCode, authenticateEmail, finishPurchase, retryConfirmation, resumePurchase,
+  sendEmailCode, authenticateEmail, finishPurchase, retryPayment, resumePurchase, checkoutStarted,
 } = useNotificationCreditPurchase({ orgId, paymentMode, savedCards, packages, reload: fetchAll })
 
 async function openPurchase(packageId: number) {
@@ -225,7 +225,7 @@ function formatNumber(n: number): string {
   <div class="space-y-8 p-6">
     <PageHeader :title="$t('notificationCredit.title')" />
     <PurchaseReauthDialog
-      :open="!!prepared && (!checkoutStarted || paymentMode === 'hosted')" :organization="orgName" :item="selectedPackage?.name ?? ''"
+      :open="!!prepared && !checkoutStarted" :organization="orgName" :item="selectedPackage?.name ?? ''"
       :payment-method="selectedPaymentMethod"
       :amount="`¥${formatNumber(prepared?.amount ?? 0)}`" :passkey-available="passkeyAvailable" :email-available="true"
       :authenticate-passkey="authenticatePasskey" :send-email-code="sendEmailCode" :authenticate-email="authenticateEmail"
@@ -320,9 +320,9 @@ function formatNumber(n: number): string {
         </div>
       </section>
 
-      <section v-if="paymentMode === 'embedded' && (payingPackage || paymentNeedsRetry)" class="bg-white dark:bg-gray-900 rounded-xl shadow p-6 space-y-4">
+      <section v-if="(paymentMode === 'embedded' && payingPackage) || paymentNeedsRetry || finishingPayment" class="bg-white dark:bg-gray-900 rounded-xl shadow p-6 space-y-4">
         <h2 ref="paymentHeading" tabindex="-1" class="text-lg font-semibold">{{ t('notificationCredit.paymentMethod') }}</h2>
-        <template v-if="payingPackage && !prepared && !paymentNeedsRetry">
+        <template v-if="paymentMode === 'embedded' && payingPackage && !prepared && !paymentNeedsRetry">
           <fieldset :disabled="preparingPurchase || finishingPayment" class="space-y-3">
             <legend class="sr-only">{{ t('notificationCredit.paymentMethod') }}</legend>
             <label class="flex items-center gap-2">
@@ -339,10 +339,10 @@ function formatNumber(n: number): string {
           </fieldset>
         </template>
         <NotificationCreditCardElement
-          v-if="payingPackage && !selectedCardId" v-show="!prepared && !paymentNeedsRetry"
+          v-if="paymentMode === 'embedded' && payingPackage && !selectedCardId" v-show="!prepared && !paymentNeedsRetry"
           ref="cardElement" :amount="payingPackage.priceJpy" @ready="cardReady = $event"
         />
-        <div v-if="payingPackage && !prepared && !paymentNeedsRetry" class="flex flex-wrap gap-2">
+        <div v-if="paymentMode === 'embedded' && payingPackage && !prepared && !paymentNeedsRetry" class="flex flex-wrap gap-2">
           <UButton
             type="button" data-testid="credit-verify-purchase" :loading="preparingPurchase"
             :disabled="(!selectedCardId && !cardReady) || finishingPayment"
@@ -356,8 +356,8 @@ function formatNumber(n: number): string {
         </div>
         <div v-if="paymentNeedsRetry" class="space-y-2">
           <p role="status">{{ t('notificationCredit.paymentCheckNeeded') }}</p>
-          <UButton type="button" :loading="finishingPayment" @click="retryConfirmation">
-            {{ t('notificationCredit.checkPayment') }}
+          <UButton type="button" data-testid="credit-retry-payment" :loading="finishingPayment" @click="retryPayment">
+            {{ t(paymentMode === 'hosted' || checkingPurchaseId === null ? 'notificationCredit.retrySamePurchase' : 'notificationCredit.checkPayment') }}
           </UButton>
         </div>
       </section>

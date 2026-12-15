@@ -183,7 +183,7 @@ async function removeCard(cardId: string) {
           <span>{{ t('notificationCredit.maskedCard', { brand: card.brand, last4: card.last4 }) }}</span>
           <span>{{ t(card.ownership === 'ORGANIZATION' ? 'notificationCredit.organizationCard' : 'notificationCredit.managerCard') }}</span>
           <span v-if="card.state === 'PENDING'">{{ t('notificationCredit.cardPending') }}</span>
-          <UButton v-if="card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" variant="outline" :disabled="busy" @click="requestConfirm(card.id)">
+          <UButton v-if="card.ownership === 'ORGANIZATION' && card.state === 'PENDING'" type="button" data-testid="credit-verify-organization-card" variant="outline" :disabled="busy" @click="requestConfirm(card.id)">
             {{ t('notificationCredit.verifyOrganizationCard') }}
           </UButton>
           <UButton v-if="removing !== card.id" type="button" variant="outline" :disabled="busy" @click="removeCard(card.id)">

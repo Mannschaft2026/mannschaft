@@ -40,14 +40,14 @@ export function useNotificationCreditPurchase(options: {
   })
   watch(selectedCardId, () => { cardReady.value = false }, { flush: 'sync' })
   let generation = 0
-  let checkoutStarted = false
+  const checkoutStarted = ref(false)
   const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
   const selectedPackage = computed(() => packages.value.find(pkg => pkg.id === prepared.value?.packageId))
   function invalidatePurchase() {
     generation++
     prepared.value = null
     purchasingId.value = null
-    checkoutStarted = false
+    checkoutStarted.value = false
     selectedCardId.value = undefined
     cardReady.value = false
     checkingPurchaseId.value = null
@@ -129,23 +129,39 @@ export function useNotificationCreditPurchase(options: {
     return current === generation
   }
   async function finishPurchase() {
-    if (!prepared.value || checkoutStarted) return
-    checkoutStarted = true
+    if (!prepared.value || checkoutStarted.value) return
+    checkoutStarted.value = true
     if (paymentMode.value === 'embedded') {
       await finishEmbeddedPurchase()
       return
     }
+    await retryHostedPurchase()
+  }
+
+  function needsPaymentRetry(error: unknown): boolean {
+    const { code, status } = parseApiError(error)
+    if (code === 'PAYMENT_006' || code === 'NC_004') return true
+    if (code === 'PAYMENT_APPROVAL_001') return false
+    return status === undefined || status >= 500 || status === 408 || status === 429
+  }
+
+  async function retryHostedPurchase() {
+    if (finishingPayment.value || !prepared.value) return
     const current = generation
     const id = orgId.value
     const tx = transaction()
+    finishingPayment.value = true
+    paymentNeedsRetry.value = false
     try {
       const res = await creditApi.createCheckout(id, tx.packageId, tx.transactionId)
       if (current === generation && id === orgId.value) window.location.href = res.data.checkoutUrl
-    } catch (e) {
-      if (current !== generation) return
-      console.error('Checkout 作成失敗', e)
-      toast.add({ severity: 'error', summary: purchaseErrorMessage(e), life: 3000 })
-      invalidatePurchase()
+    } catch (error) {
+      if (current !== generation || id !== orgId.value) return
+      if (needsPaymentRetry(error)) paymentNeedsRetry.value = true
+      else invalidatePurchase()
+      toast.add({ severity: 'error', summary: purchaseErrorMessage(error), life: 3000 })
+    } finally {
+      finishingPayment.value = false
     }
   }
 
@@ -163,7 +179,7 @@ export function useNotificationCreditPurchase(options: {
         if (current !== generation || id !== orgId.value) return
         if (!paymentMethodId) {
           prepared.value = null
-          checkoutStarted = false
+          checkoutStarted.value = false
           return
         }
         retryPaymentRequest = { ...tx, paymentMethodId }
@@ -172,7 +188,7 @@ export function useNotificationCreditPurchase(options: {
       if (current !== generation) return
       toast.add({ severity: 'error', summary: t('notificationCredit.cardFormFailed'), life: 3000 })
       prepared.value = null
-      checkoutStarted = false
+      checkoutStarted.value = false
       return
     } finally {
       finishingPayment.value = false
@@ -224,16 +240,17 @@ export function useNotificationCreditPurchase(options: {
       if (res) await showPaymentResult(res.data, id, current)
     } catch (error) {
       if (current !== generation || id !== orgId.value) return
-      if (parseApiError(error).code === 'PAYMENT_APPROVAL_001') {
-        invalidatePurchase()
-      } else {
-        // 応答が途切れた場合は、同じ取引を再送する。新規購入で再試行しない。
-        paymentNeedsRetry.value = true
-      }
+      // 応答が途切れた場合は、同じ取引を再送する。
+      if (needsPaymentRetry(error)) paymentNeedsRetry.value = true
+      else invalidatePurchase()
       toast.add({ severity: 'error', summary: purchaseErrorMessage(error), life: 3000 })
     } finally {
       finishingPayment.value = false
     }
+  }
+
+  function retryPayment() {
+    return paymentMode.value === 'hosted' ? retryHostedPurchase() : retryConfirmation()
   }
 
   function resumePurchase(id: number) {
@@ -246,6 +263,6 @@ export function useNotificationCreditPurchase(options: {
     finishingPayment, paymentNeedsRetry, preparingPurchase, confirmedCards,
     payingPackage, selectedPaymentMethod, passkeyAvailable, selectedPackage,
     invalidatePurchase, handlePurchase, preparePurchase, authenticatePasskey,
-    sendEmailCode, authenticateEmail, finishPurchase, retryConfirmation, resumePurchase,
+    sendEmailCode, authenticateEmail, finishPurchase, retryPayment, resumePurchase, checkoutStarted,
   }
 }

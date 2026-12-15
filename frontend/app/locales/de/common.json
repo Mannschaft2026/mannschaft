@@ -2316,6 +2316,7 @@
     }
   },
   "notificationCredit": {
+    "retrySamePurchase": "Denselben Kauf erneut versuchen",
     "verifiedEmailRequired": "Für die Bestätigung per E-Mail ist eine verifizierte Kontoadresse erforderlich. Bestätigen Sie Ihre Identität mit einem Passkey.",
     "verifiedEmailOrPasskeyRequired": "Bestätigen Sie Ihre E-Mail-Adresse in den Einstellungen oder verwenden Sie einen Passkey.",
     "paymentMethod": "Zahlungsmethode",

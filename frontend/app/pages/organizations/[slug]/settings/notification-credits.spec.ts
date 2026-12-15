@@ -228,10 +228,10 @@ describe('organizations/[slug]/settings/notification-credits', () => {
     ] })
     const wrapper = await mountPage()
     const panel = wrapper.getComponent({ name: 'NotificationCreditSavedCards' })
-    await panel.get('li button').trigger('click')
+    await panel.get('[data-testid="credit-verify-organization-card"]').trigger('click')
 
     const form = panel.get('form')
-    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(form.get('[type="submit"]').attributes('disabled')).toBe('true')
     await form.get('select').setValue('PORTAL')
     for (const checkbox of form.findAll('input[type="checkbox"]')) await checkbox.setValue(true)
     await form.trigger('submit')
@@ -246,6 +246,24 @@ describe('organizations/[slug]/settings/notification-credits', () => {
       successorUseApproved: true,
     })
     expect(mocks.listSavedCards).toHaveBeenCalledTimes(2)
+  })
+
+  it('旧Checkoutの通信中断からは本人確認済みの同じ購入を再試行する', async () => {
+    mocks.open.value = true
+    mocks.createCheckout.mockRejectedValueOnce(new Error('network')).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="credit-purchase-button"]').trigger('click')
+    await flushPromises()
+    wrapper.findComponent({ name: 'PurchaseReauthDialog' }).vm.$emit('authenticated')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="credit-retry-payment"]').trigger('click')
+    await flushPromises()
+    expect(mocks.prepare).toHaveBeenCalledOnce()
+    expect(mocks.createCheckout.mock.calls).toEqual([
+      ['42', 1, 'tx-1'],
+      ['42', 1, 'tx-1'],
+    ])
   })
 
 })

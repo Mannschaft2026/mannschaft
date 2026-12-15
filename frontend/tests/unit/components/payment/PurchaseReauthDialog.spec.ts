@@ -58,7 +58,7 @@ describe('購入再認証', () => {
     await flushPromises()
     expect(w.find('[data-testid="email"]').exists()).toBe(false)
     expect(w.find('[data-testid="passkey"]').exists()).toBe(true)
-    expect(w.get('[role="alert"]').text()).toContain('パスキー')
+    expect(w.get('[role="alert"]').text()).toContain('passkey')
   })
 
 })
