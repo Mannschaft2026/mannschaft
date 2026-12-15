@@ -227,10 +227,11 @@ class ShiftSlotVersionContractIT extends AbstractMySqlIntegrationTest {
     void 非所属と他チーム管理者は実在と不在とも同じ404で変更しない() throws Exception {
         String before = databaseSnapshot();
         for (Long actor : List.of(outsider, foreignAdmin)) {
-            String existing = http(actor, "PATCH", assignmentPath(), Map.of("slotVersion", 0))
+            // 差分の入力検証（CMP-260910-1607）より後の認可で落ちることを見るため、妥当な差分を送る
+            String existing = http(actor, "PATCH", assignmentPath(), Map.of("addUserIds", List.of(member), "slotVersion", 0))
                     .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
             String missing = http(actor, "PATCH", "/api/v1/shifts/slots/" + MISSING_SLOT_ID + "/assignments",
-                    Map.of("slotVersion", 0)).andExpect(status().isNotFound())
+                    Map.of("addUserIds", List.of(member), "slotVersion", 0)).andExpect(status().isNotFound())
                     .andReturn().getResponse().getContentAsString();
             assertThat(mapper.readTree(existing)).isEqualTo(mapper.readTree(missing));
         }
