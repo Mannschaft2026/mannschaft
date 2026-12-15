@@ -76,30 +76,33 @@ const points = computed(() => {
           </p>
 
           <!-- ネイティブプロンプト可能: 追加ボタン＋追加方法リンク -->
-          <div v-else-if="canInstall" class="mt-5 flex flex-wrap items-center gap-3">
+          <!-- ボタンの見た目は「想いを読む」と同じ（副ボタン: secondary・outlined・rounded）にそろえる -->
+          <div v-else-if="canInstall" class="mt-6 flex flex-wrap items-center gap-3">
             <Button
               :label="t('landing.v2.pwa.button')"
               icon="pi pi-plus"
-              size="small"
+              rounded
               :loading="installing"
               @click="handleInstall"
             />
-            <button
-              type="button"
-              class="text-xs font-medium text-primary hover:underline"
-              @click="openGuide"
-            >
-              {{ t('landing.v2.pwa.guide.guide_button') }}
-            </button>
-          </div>
-
-          <!-- 未発火（PC Chrome/Edge・iOS 等）: 必ず「追加方法」モーダル導線を出す -->
-          <div v-else class="mt-5">
             <Button
               :label="t('landing.v2.pwa.guide.guide_button')"
               icon="pi pi-mobile"
-              size="small"
+              severity="secondary"
               outlined
+              rounded
+              @click="openGuide"
+            />
+          </div>
+
+          <!-- 未発火（PC Chrome/Edge・iOS 等）: 必ず「追加方法」モーダル導線を出す -->
+          <div v-else class="mt-6">
+            <Button
+              :label="t('landing.v2.pwa.guide.guide_button')"
+              icon="pi pi-mobile"
+              severity="secondary"
+              outlined
+              rounded
               @click="openGuide"
             />
           </div>
