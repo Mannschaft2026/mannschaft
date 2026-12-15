@@ -221,11 +221,7 @@ public class BillingContractOperationSagaService {
         try {
             return reserve(command, null, mayPrepare);
         } catch (CustomerPreparationRequired needed) {
-            PreparedCustomerLink snapshot = needed.snapshot;
-            UUID customerId = billingCustomerLinkPort.resolveOrProvision(snapshot.scopeKind, snapshot.scopeId,
-                    snapshot.organizationId, snapshot.pspCustomerRef);
-            return reserve(command, new PreparedCustomerLink(snapshot.contractId, snapshot.scopeKind,
-                    snapshot.scopeId, snapshot.organizationId, snapshot.pspCustomerRef, customerId), false);
+            return reserve(command, prepareCustomerLink(needed.snapshot), false);
         }
     }
 
@@ -242,6 +238,13 @@ public class BillingContractOperationSagaService {
 
         return reserveTransactionTemplate.execute(tx -> {
             BillingContractEntity contract = lockContractForUpdate(command.contractId());
+            if (prepared != null) {
+                // 呼び出し元が先に読み込んだ managed entity でも、ロック下の最新値で照合する。
+                entityManager.refresh(contract, LockModeType.PESSIMISTIC_WRITE);
+                if (contract.getDeletedAt() != null) {
+                    throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
+                }
+            }
 
             // 進行中 operation の lease がある（検疫を含む）契約は 409（AC-3 / AC-8 / AC-14）。
             //
