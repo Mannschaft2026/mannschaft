@@ -1,6 +1,11 @@
 package com.mannschaft.app.role;
 
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.membership.service.MembershipService;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -63,6 +68,15 @@ class BlockServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private MembershipService membershipService;
+
+    @Mock
+    private UserRowLockService userRowLockService;
+
+    @Mock
+    private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     @Mock
     private com.mannschaft.app.role.service.RolePermissionCleanupService rolePermissionCleanupService;
@@ -167,6 +181,24 @@ class BlockServiceTest {
     class BlockUser {
 
         @Test
+        @DisplayName("ロール行のない組織メンバーも同じ組織の在籍を終了する")
+        void blockOrganizationMemberWithoutRoleEndsMembership() {
+            org.mockito.Mockito.doReturn(Optional.empty()).when(userRoleRepository)
+                    .findByUserIdAndOrganizationId(TARGET_USER_ID, ORG_ID);
+            given(userRoleRepository.findByUserIdAndOrganizationId(ADMIN_USER_ID, ORG_ID))
+                    .willReturn(Optional.of(createUserRole(ADMIN_USER_ID, ADMIN_ROLE_ID, null, ORG_ID)));
+            given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
+            given(organizationBlockRepository.save(any(OrganizationBlockEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            blockService.blockUser(ORG_ID, "ORGANIZATION", createBlockRequest(), ADMIN_USER_ID);
+
+            verify(membershipService).leaveByUserAndScope(TARGET_USER_ID, ScopeType.ORGANIZATION,
+                    ORG_ID, LeaveReason.REMOVED, ADMIN_USER_ID);
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+        }
+
+        @Test
         @DisplayName("正常系: チームスコープでブロック成功しUserRoleが自動削除される")
         void blockUser_チームスコープ_正常ブロック() {
             // Given
@@ -186,6 +218,7 @@ class BlockServiceTest {
 
             // When
             ApiResponse<BlockResponse> response = blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID);
+            verify(membershipService).leaveByUserAndScope(TARGET_USER_ID, ScopeType.TEAM, TEAM_ID, LeaveReason.REMOVED, ADMIN_USER_ID);
 
             // Then
             assertThat(response.getData()).isNotNull();
@@ -216,6 +249,7 @@ class BlockServiceTest {
             verify(teamBlockRepository, never()).save(any());
             verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
             verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
         }
 
         @Test
