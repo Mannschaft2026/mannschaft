@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest;
@@ -55,6 +56,7 @@ class NotificationCreditPaymentIntentExecutionTest {
     @Mock private NotificationCreditPaymentCards cards;
     @Mock private StripeNotificationCreditPaymentIntents stripe;
     @Mock private AccessControlService access;
+    @Mock private OrganizationService organizations;
     @Mock private NotificationCreditOrganizationScopeLock organizationScopeLock;
     @Spy private Clock wallClock = Clock.fixed(Instant.parse("2026-12-15T00:00:00Z"),
             UserZoneLocalDateTimeParser.SERVER_ZONE);
