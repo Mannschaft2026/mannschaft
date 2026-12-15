@@ -504,14 +504,17 @@ class ActivityAutomaticScheduleIntegrationTest extends AbstractMySqlIntegrationT
             em.createNativeQuery("UPDATE activity_results SET is_planned=FALSE WHERE id=:id")
                     .setParameter("id", id).executeUpdate();
         });
+        // 実行時刻に依存して期限切れにならないよう、現在から30日後(JST・秒精度)を未来の終了日時にする。
+        java.time.OffsetDateTime futureEnd = java.time.OffsetDateTime.now(java.time.ZoneId.of("Asia/Tokyo"))
+                .plusDays(30).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         var response = mvc.perform(patch("/api/v1/teams/{team}/schedules/{id}", teamId, scheduleId)
                         .with(user(Long.toString(AUTHOR))).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("endAt", "2026-12-16T01:00:34+09:00"))))
+                        .content(json.writeValueAsString(Map.of("endAt", futureEnd.toString()))))
                 .andExpect(status().isOk()).andReturn();
         assertThat(json.readTree(response.getResponse().getContentAsString()).path("data").path("content")
                 .path("status").asText()).isEqualTo("SCHEDULED");
-        String end = tx.execute(t -> schedules.findById(scheduleId).orElseThrow().getEndAt().toString());
-        assertThat(end).isEqualTo("2026-12-16T01:00:34");
+        java.time.LocalDateTime end = tx.execute(t -> schedules.findById(scheduleId).orElseThrow().getEndAt());
+        assertThat(end).isEqualTo(futureEnd.toLocalDateTime());
         assertThat(detail(id, AUTHOR).path("isPlanned").asBoolean()).isTrue();
     }
 
