@@ -42,3 +42,6 @@ com.mannschaft.app.common.ReadRequestContext	kernel
 com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
 # CMP-260902-1454: 決済確定時に、組織管理者の権限を取引内で読み直してロックするための認可ポート。
 com.mannschaft.app.common.OrganizationAdminLock	認可 interface
+# CMP-261207-0834: 掲載申請の画像複製で、複製先の CLAIMED ACL を一括登録する入力と、容量の契約行をロックして一括加算する入力（親クラスと同じ分類）。
+com.mannschaft.app.common.storage.acl.StorageAclService$ClaimedRegistration	業務返却
+com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務返却

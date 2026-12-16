@@ -151,7 +151,15 @@ class CrossDomainTransactionalTransitiveArchTest {
         "com.mannschaft.app.role.service.BlockService.blockUser("
                 + "java.lang.Long, java.lang.String, com.mannschaft.app.role.dto.BlockRequest, java.lang.Long)",
         Set.of("com.mannschaft.app.membership.repository.MembershipRepository",
-               "com.mannschaft.app.membership.repository.MemberPositionRepository"));
+               "com.mannschaft.app.membership.repository.MemberPositionRepository"),
+        // CMP-261207-0834 / F06.1「掲載申請フロー」の退会との連動。申請の取引は申請者の利用者行を最初にロックし、
+        // 退会を申請していないことをロックの後で確かめる（退会申請は同じ利用者行 → 掲載元の記事行の順にロックして作者の
+        // 申請を取り消すので、取引の外の確認の後に退会がコミットされても退会後の PENDING・写しを作らない）。
+        // 利用者行のロックは auth の公開 Service（UserRowLockService）経由のみで、書き込みはしない。
+        "com.mannschaft.app.cms.service.BlogPublicationRequestTxService.apply("
+                + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.Long, "
+                + "com.mannschaft.app.cms.Visibility, java.lang.String)",
+        Set.of("com.mannschaft.app.auth.repository.UserRepository"));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。

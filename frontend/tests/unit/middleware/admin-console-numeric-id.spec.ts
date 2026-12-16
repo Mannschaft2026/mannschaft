@@ -86,7 +86,7 @@ describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
     mocks.scopeSlug = null
     await run(route('/teams/999/admin/settings', '999'))
     expect(mocks.loadPermissions).not.toHaveBeenCalled()
-    expect(mocks.toastAdd).toHaveBeenCalledTimes(1)
+    expect(mocks.toastAdd).not.toHaveBeenCalled()
     expect(mocks.navigateTo).toHaveBeenCalledWith('/teams/999')
   })
 

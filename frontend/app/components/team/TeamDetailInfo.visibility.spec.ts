@@ -125,6 +125,18 @@ describe('公開範囲の変更 UI（AC-0159-60）', () => {
     expect(wrapper.find('[data-testid="team-visibility-confirm-dialog"]').exists()).toBe(false)
   })
 
+  it('確認ダイアログで「やめる」を押すと、選択欄も確定済みの値に戻る（ALIC-5）', async () => {
+    mocks.preview.mockResolvedValue(previewOf())
+    const wrapper = await mountInfo()
+    await choose(wrapper, 'MEMBERS_AND_ABOVE')
+    await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="team-visibility-confirm-cancel"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-testid="team-visibility-select"]').element as HTMLSelectElement).value).toBe('PUBLIC')
+    expect(wrapper.find('[data-testid="team-visibility-save"]').attributes('disabled')).toBeDefined()
+  })
+
   it('了承すると confirmSupporterRemoval と事前問い合わせの version で PATCH し、応答を親へ渡し実数のトーストを出す', async () => {
     mocks.preview.mockResolvedValue(previewOf())
     const saved = { id: 'team-a', visibility: { visibility: 'MEMBERS_AND_ABOVE' }, visibilityTransition: { removedSupporters: 5, removedGuests: 2, rejectedApplications: 1, revokedSupporterInviteTokens: 4 } }

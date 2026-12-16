@@ -87,6 +87,20 @@ describe('admin-console: 権限情報の 403/404 は権限なしと同じ見え�
     expect(forbidden).toEqual(noRole)
   })
 
+  it('AC-NOTOAST（ALIC-10）: 拒否の理由を示すトーストは、404・403・権限なしのどれでも出さない', async () => {
+    for (const result of [
+      { ok: false, error: { statusCode: 404, response: { status: 404 } } },
+      { ok: false, error: { statusCode: 403, response: { status: 403 } } },
+      { ok: true },
+    ] as const) {
+      vi.clearAllMocks()
+      mocks.loadResult = result
+      await run()
+      expect(mocks.navigateTo).toHaveBeenCalledWith('/teams/ghost')
+      expect(mocks.toastAdd).not.toHaveBeenCalled()
+    }
+  })
+
   it('AC-404（組織）: 組織の管理コンソールでも同じく組織トップへ戻す', async () => {
     mocks.loadResult = { ok: false, error: { statusCode: 404, response: { status: 404 } } }
     await run('/organizations/ghost/admin', 'ghost')

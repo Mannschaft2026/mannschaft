@@ -11,7 +11,7 @@ import { navigationSupersededChecker } from '~/utils/navigationGeneration'
  * - スコープのロールを `useRoleAccess(scopeType, slug)` で解決し `isAdminOrDeputy` を判定する。
  * - **「権限不足（正常に false）」と「取得失敗（例外・タイムアウト・5xx）」を区別する**:
  *   - 取得失敗（`ok: false` の 5xx・通信断・閉鎖）→ エラー画面（503 相当・再試行）。権限なしに倒さない（症状を隠さない）。
- *   - 権限不足（`ok: true` かつ非管理者）→ スコープトップへリダイレクト＋エラートースト。
+ *   - 権限不足（`ok: true` かつ非管理者）→ スコープトップへリダイレクト（拒否の理由のトーストは出さない）。
  *   - 権限情報の 403/404（不在 slug・閲覧できないスコープ）→ 権限不足と同じ（CMP-261124-0159 PR-E2EFIX）。
  *     実在するが権限が無いスコープと見え方（遷移先・トースト）を同じにし、存在オラクルを作らない。スコープトップでは
  *     シェルが詳細の 403/404 を共通の「見つかりません」で出す。
@@ -92,19 +92,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  // 権限不足: プロジェクト慣習に従いスコープトップへ戻す（404 にしない）＋エラートースト。
+  // 権限不足: プロジェクト慣習に従いスコープトップへ戻す（404 にしない）。
+  // 拒否の理由を示すトーストは出さない（AC-0159-88。実在する非公開チームと不在 slug の見え方を同じにする。
+  // CMP-261124-0159 PR-ALIC-FE ALIC-10）。
   if (denied || numericNotMember || !access.isAdminOrDeputy.value) {
-    const toast = nuxtApp.$toast as
-      | { add: (opts: Record<string, unknown>) => void }
-      | undefined
-    if (toast) {
-      toast.add({
-        severity: 'error',
-        summary: t('adminConsole.middleware.accessDeniedTitle'),
-        detail: t('adminConsole.middleware.accessDeniedBody'),
-        life: 5000,
-      })
-    }
     return navigateTo(scopeTop)
   }
 })

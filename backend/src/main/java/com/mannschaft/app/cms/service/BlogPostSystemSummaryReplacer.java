@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * システムが生成する個人ブログ記事（行動メモの週次まとめなど）を、同じ slug の既存記事と
@@ -64,11 +65,15 @@ public class BlogPostSystemSummaryReplacer {
 
     private final BlogPostRepository blogPostRepository;
     private final TransactionTemplate transactionTemplate;
+    /** 差し替えで論理削除した個人記事の掲載の連動（CMP-261207-0834。AC-56f。差し替えと同じ取引）。 */
+    private final BlogPublicationCascadeService publicationCascadeService;
 
     public BlogPostSystemSummaryReplacer(BlogPostRepository blogPostRepository,
-                                         PlatformTransactionManager transactionManager) {
+                                         PlatformTransactionManager transactionManager,
+                                         BlogPublicationCascadeService publicationCascadeService) {
         this.blogPostRepository = blogPostRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.publicationCascadeService = publicationCascadeService;
     }
 
     @PersistenceContext
@@ -132,6 +137,8 @@ public class BlogPostSystemSummaryReplacer {
             existing.softDelete();
             blogPostRepository.save(existing);
             entityManager.flush();
+            // 差し替えで消した記事が掲載申請の掲載元なら、写しを取り下げ・申請を取り消す（AC-56f）
+            publicationCascadeService.onSourcePostsDeleted(List.of(existing.getId()));
             log.info("[BlogPostSystemSummaryReplacer] 既存記事を論理削除して差し替え: userId={}, blogPostId={}",
                     userId, existing.getId());
         });
