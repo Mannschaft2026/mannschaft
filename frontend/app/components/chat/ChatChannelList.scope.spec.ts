@@ -1,32 +1,42 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import ChatChannelList from './ChatChannelList.vue'
 
 /**
- * CMP-261124-0159 PR-ALIC-FE ALIC-7: チームのチャット画面が team_id=NaN を送り、他チームのチャンネルが混ざった。
- * 画面は URL 識別子（slug）しか持たないので、一覧が数値 ID へ解決してから取得する（解決前・解決失敗では取得しない）。
+ * CMP-261124-0159 PR-ALIC-FE ALIC-7: チームのチャット画面に他チームのチャンネルが混ざった。
+ * BE の一覧は絞り込みを受け取らず本人が参加する全スコープを返すため、応答の identity を解決済みのスコープと照合する。
+ * 数値 ID は親シェルが取得済みのもの（props）を使い、揃うまで取得しない。
  */
 const mocks = vi.hoisted(() => ({
   getChannels: vi.fn(),
-  resolveScopeIds: vi.fn(),
   showError: vi.fn(),
 }))
-vi.mock('~/composables/useChatScopeIds', () => ({ useChatScopeIds: () => ({ resolveScopeIds: mocks.resolveScopeIds }) }))
 vi.mock('~/composables/chat/useChatReadSync', () => ({ useChatReadSync: () => ({ onChannelRead: () => () => {} }) }))
 vi.mock('~/composables/chat/useChatListSync', () => ({ useChatListSync: () => ({ onChannelContentChanged: () => () => {} }) }))
 vi.mock('~/composables/useChatApi', () => ({ useChatApi: () => ({ getChannels: mocks.getChannels }) }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError }) }))
-vi.stubGlobal('useChatScopeIds', () => ({ resolveScopeIds: mocks.resolveScopeIds }))
 vi.stubGlobal('useChatApi', () => ({ getChannels: mocks.getChannels }))
 vi.stubGlobal('useNotification', () => ({ showError: mocks.showError }))
 vi.stubGlobal('useI18n', useI18n)
 vi.stubGlobal('ref', ref)
+vi.stubGlobal('watch', watch)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onUnmounted', onUnmounted)
+
+const ch = (id: number, teamId: number | null, organizationId: number | null = null) => ({
+  id,
+  identity: { channelType: 'TEAM_PUBLIC', teamId, organizationId },
+  meta: { name: `c${id}` },
+  settings: { isPrivate: false },
+  dmPartner: null,
+  derivedName: null,
+  viewer: null,
+})
+const mixed = [ch(1, 42), ch(2, 99), ch(3, null, 7), ch(4, 42), ch(5, null, 8)]
 
 function mountList(props: Record<string, unknown>) {
   return mount(ChatChannelList, {
@@ -35,47 +45,53 @@ function mountList(props: Record<string, unknown>) {
   })
 }
 
-describe('ChatChannelList: スコープの数値 ID 解決（ALIC-7）', () => {
+describe('ChatChannelList: スコープの照合（ALIC-7）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.getChannels.mockResolvedValue({ data: [] })
+    mocks.getChannels.mockResolvedValue({ data: mixed })
   })
 
-  it('チームの slug を数値 ID に解決してから取得し、NaN を送らない', async () => {
-    mocks.resolveScopeIds.mockResolvedValue({ teamId: 42 })
-    mountList({ teamId: 'fc-u-18' })
+  it('チームのチャットには、そのチームのチャンネルだけを出す（件数も同じ）', async () => {
+    const w = mountList({ teamId: 'fc-u-18', teamNumericId: 42 })
     await flushPromises()
-    expect(mocks.resolveScopeIds).toHaveBeenCalledWith({ teamId: 'fc-u-18', organizationId: undefined })
+    expect(w.emitted('loaded')?.[0]).toEqual([2])
+    expect(w.text()).toContain('c1')
+    expect(w.text()).toContain('c4')
+    expect(w.text()).not.toContain('c2')
+    expect(w.text()).not.toContain('c3')
+  })
+
+  it('他チームのチャンネルは ?channel= の初期選択にも使わない', async () => {
+    const w = mountList({ teamId: 'fc-u-18', teamNumericId: 42, initialChannelId: 2 })
+    await flushPromises()
+    expect(w.emitted('select')).toBeUndefined()
+  })
+
+  it('組織のチャットには、その組織のチャンネルだけを出す', async () => {
+    const w = mountList({ organizationId: 'org-x', organizationNumericId: 7 })
+    await flushPromises()
+    expect(w.emitted('loaded')?.[0]).toEqual([1])
+  })
+
+  it('NaN を送らない（数値 ID を渡す）', async () => {
+    mountList({ teamId: 'fc-u-18', teamNumericId: 42 })
+    await flushPromises()
+    expect(mocks.getChannels).toHaveBeenCalledWith({ teamId: 42, organizationId: undefined })
+  })
+
+  it('数値 ID が揃うまで取得せず、揃ったら取得する', async () => {
+    const w = mountList({ teamId: 'fc-u-18' })
+    await flushPromises()
+    expect(mocks.getChannels).not.toHaveBeenCalled()
+    await w.setProps({ teamNumericId: 42 })
+    await flushPromises()
     expect(mocks.getChannels).toHaveBeenCalledTimes(1)
-    expect(mocks.getChannels).toHaveBeenCalledWith({ teamId: 42 })
+    expect(w.emitted('loaded')?.[0]).toEqual([2])
   })
 
-  it('組織の slug も数値 ID に解決して送る', async () => {
-    mocks.resolveScopeIds.mockResolvedValue({ organizationId: 7 })
-    mountList({ organizationId: 'org-x' })
+  it('スコープ指定なし（全体のチャット）は絞り込まず全件を出す', async () => {
+    const w = mountList({})
     await flushPromises()
-    expect(mocks.getChannels).toHaveBeenCalledWith({ organizationId: 7 })
-  })
-
-  it('解決が終わる前は取得しない', async () => {
-    mocks.resolveScopeIds.mockReturnValue(new Promise(() => {}))
-    mountList({ teamId: 'fc-u-18' })
-    await flushPromises()
-    expect(mocks.getChannels).not.toHaveBeenCalled()
-  })
-
-  it('解決に失敗したら取得せず、失敗を通知する（絞り込み無しで全件を取らない）', async () => {
-    mocks.resolveScopeIds.mockRejectedValue(new Error('team numericId missing'))
-    mountList({ teamId: 'ghost' })
-    await flushPromises()
-    expect(mocks.getChannels).not.toHaveBeenCalled()
-    expect(mocks.showError).toHaveBeenCalled()
-  })
-
-  it('スコープ指定なし（全体のチャット）は従来どおり絞り込み無しで取得する', async () => {
-    mocks.resolveScopeIds.mockResolvedValue({})
-    mountList({})
-    await flushPromises()
-    expect(mocks.getChannels).toHaveBeenCalledWith({})
+    expect(w.emitted('loaded')?.[0]).toEqual([5])
   })
 })

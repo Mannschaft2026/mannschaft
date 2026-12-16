@@ -12,6 +12,9 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+// 親シェル（pages/teams/[slug].vue）が取得済みのチーム。数値 ID はここから使う（詳細 API を取り直さない）。
+const { team: shellTeam } = useTeamShellContext()
+const teamNumericId = computed(() => shellTeam.value?.numericId)
 
 // レスポンシブ: デスクトップ(>=768px)=2ペイン / モバイル=単一ペイン（一覧 ⇄ 会話）
 const { isDesktop } = useIsDesktop()
@@ -136,6 +139,7 @@ onMounted(() => loadPermissions())
           <ChatChannelList
             ref="chatListRef"
             :team-id="teamSlug"
+            :team-numeric-id="teamNumericId"
             :initial-channel-id="pendingChannelId"
             @select="onChannelSelect"
             @create="showCreateDialog = true"
@@ -199,6 +203,7 @@ onMounted(() => loadPermissions())
             <ChatChannelList
               ref="chatListRef"
               :team-id="teamSlug"
+              :team-numeric-id="teamNumericId"
               :initial-channel-id="pendingChannelId"
               @select="onChannelSelect"
               @create="showCreateDialog = true"
