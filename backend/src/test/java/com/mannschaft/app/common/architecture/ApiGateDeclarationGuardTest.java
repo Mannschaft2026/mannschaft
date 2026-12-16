@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,793 件（総数の内訳は下記の定数コメント）、
+ * HTTP の総数は下記の実測値と対応する、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -44,8 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3834);   // 3834 = 3831 + CMP-260909-2152 β 月次締め後訂正 3本（MonthlyShiftBudgetCorrectionController の訂正 POST・取消 POST・履歴 GET。クラスに @RequireFeature を宣言済みで未宣言増加0。0|3。未計上勤務の GET は α の ShiftBudgetClosePeriodController と同じ URL のため β 側は持たない）。
-                                    // 3831 = 3823 + CMP-260929-2235 人通報の候補・受付とスコープ管理6本。
+                .isEqualTo(3847);   // 3847 = 3844 + CMP-260909-2152 β 月次締め後訂正 3本（MonthlyShiftBudgetCorrectionController の訂正 POST・取消 POST・履歴 GET。クラスに @RequireFeature を宣言済みで未宣言増加0。0|3。未計上勤務の GET は α の ShiftBudgetClosePeriodController と同じ URL のため β 側は持たない）。
+                                    // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
+                                    //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。
+                                    // 3831 = 3823 + CMP-260929-2235 人通報の候補・受付2本とスコープ管理6本。
                                     // 3823 = 3820 + CMP-261021-1338 パスキー管理再認証の手段取得・要素確認・メールOTP発行3本。
                                     // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
                                     // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。

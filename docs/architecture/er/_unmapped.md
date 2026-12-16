@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 11
+- テーブル数: 12
 - ビュー数: 8
 
 ## ER 図
@@ -50,6 +50,12 @@ erDiagram
     event_publication {
         binary id PK
     }
+    notification_credit_customers {
+        binary id PK
+        bigint organization_id UK "ID参照"
+        varchar stripe_customer_id UK
+        varchar idempotency_key UK
+    }
     notifications_archive {
         bigint id PK
         bigint user_id "ID参照"
@@ -88,6 +94,7 @@ erDiagram
     users |o..o{ content_reports_archive : "ID参照(FKなし) reviewed_by"
     users |o..o{ content_reports_archive : "ID参照(FKなし) target_user_id"
     users ||..o{ direct_mail_recipients_archive : "ID参照(FKなし) user_id"
+    organizations ||..o| notification_credit_customers : "ID参照(FKなし) organization_id"
     organizations |o..o{ notifications_archive : "ID参照(FKなし) organization_id"
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
@@ -129,6 +136,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `direct_mail_recipients_archive` | `mail_log_id` | 参照先テーブルを特定できない |
 | `direct_mail_recipients_archive` | `ses_message_id` | 参照先テーブルを特定できない |
 | `event_publication` | `listener_id` | 参照先テーブルを特定できない |
+| `notification_credit_customers` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
 | `notifications_archive` | `actor_id` | 参照先テーブルを特定できない |
 | `report_actions_archive` | `report_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_audit_receipts` | `execution_id` | 参照先テーブルを特定できない |
@@ -277,6 +285,17 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `event_type` | `varchar(255)` | NO | （なし） |  |
 | `listener_id` | `varchar(255)` | NO | （なし） |  |
 | `serialized_event` | `varchar(255)` | NO | （なし） |  |
+
+### `notification_credit_customers`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `organization_id` | `bigint unsigned` | NO | （なし） |  |
+| `stripe_customer_id` | `varchar(255)` | YES | NULL |  |
+| `idempotency_key` | `varchar(255)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `notifications_archive`
 

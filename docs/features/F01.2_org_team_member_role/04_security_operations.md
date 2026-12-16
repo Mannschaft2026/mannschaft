@@ -331,6 +331,20 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
   - **AC-0159-67**: 前後の件数（6 種。サイネージのアクセストークン 期限あり 1・期限なし 1 を含む）が期待値と一致。
   - **AC-0159-68**: 適用後、`MembersOnlyTeamSupporterInvariantIT`（F00 §20.6）の不変条件が成り立つ。
 
+### CMP-261212-1852 是正 migration（ロール変更が残した SUPPORTER 行・GUEST＋在籍の是正）
+
+> **ステータス**: 🟢 実装済み（`V298.20261215154449__fix_role_change_supporter_guest_memberships.sql`）。業務仕様は [03_business_logic.md](03_business_logic.md)「ロール変更フロー」7a〜7c。
+
+- **原因**: CMP-261124-0159 PR-RC より前の `RoleService#changeRole` は `user_roles` だけを変更先へ書き換え、在籍（`memberships.role_kind`）を MEMBER のまま残した。V267 は招待由来（確保記録の裏付けあり）だけを是正したので、changeRole 由来の行が残りうる。
+- **対象と是正後の形**（PR-RC 後の changeRole が作る形にそろえる）:
+  - A. `user_roles` の SUPPORTER 行（V60.010 で廃止済み）: 在籍中の MEMBER 在籍があれば、公開側のスコープでは旧在籍を `TRANSFER` で終えて SUPPORTER の在籍を新しい行で作り、非公開チーム（`MEMBERS_AND_ABOVE`）では SUPPORTER にせず `REMOVED` で終える（V294 と同じ）。在籍中の SUPPORTER 在籍があれば在籍はそのまま、在籍が無ければ在籍を作らない。いずれも SUPPORTER 行は消す。
+  - B. `user_roles` の GUEST 行と在籍中の在籍の組: 在籍を `TRANSFER` で終え、GUEST 行は残す（GUEST は在籍を持たない）。
+  - 正常な行（MEMBER 行＋MEMBER 在籍・在籍だけのサポーター・GUEST 行だけ・権限ロール・退会済みの在籍）は変えない。
+- **後始末**: 役職の離任・ロールに合わない権限グループ割当（`RolePermissionCleanupService#removeMismatched` と同じ条件）・スコープのチャット参加行・個人時間割のチームリンク・認可キャッシュの世代・`teams.member_count`。通知・マイスコープフォルダ・予定の委任などイベント駆動の残りは行わない（本番に実データが無い）。
+- **制約**: 終了時刻は `joined_at` 以上（`chk_memberships_period`）。新しい在籍の `joined_at` は同じ利用者・スコープの既存在籍の最大 `joined_at` より 1 秒後以降（`uq_memberships_history`）。旧在籍の `left_at` は新しい在籍の `joined_at` と同じ。チームの在籍の終了は `effort_share_disposition = 'REVOKED'`（組織は NULL）。
+- **冪等**: 対象（SUPPORTER 行・GUEST 行と在籍中の在籍の組）が 1 回目で無くなるので、2 回目以降は何もしない（世代も進まない）。
+- **番人テスト** `FlywayExistingDataRoleChangeMembershipRepairMigrationTest`（Testcontainers MySQL・実 Flyway。V294 の時点から最新へ移行）: 検出 SQL A・B が 0 件、各形の是正結果、正常な行の不変、2 回目の適用で全行が不変。
+
 ## 8. 未解決事項
 
 - [x] 組織レベルの DEPUTY_ADMIN 権限グループの必要性を Phase 2 開始前に確認する（現設計はチームスコープのみ）→ **対応済み（2026-03-08）**: `team_permission_groups` / `team_permission_group_permissions` を `permission_groups` / `permission_group_permissions` に統合リネームし、`organization_id` カラム（XOR 制約）を追加。チーム・組織共通で同一テーブルを使用する設計に変更。API も `GET/POST/PATCH/DELETE /organizations/{id}/permission-groups` および `PUT /organizations/{id}/members/{userId}/permission-groups` を追加

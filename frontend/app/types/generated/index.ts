@@ -19774,6 +19774,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 法人カードの組織での継続利用を確認 */
+        post: operations["confirmNotificationCreditOrganizationCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット用カードの保存登録開始 */
+        post: operations["startNotificationCreditSavedCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups/{setupId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット用カードの保存登録完了 */
+        post: operations["completeNotificationCreditSavedCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人確認済みの通知クレジット購入を開始 */
+        post: operations["startNotificationCreditPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/{purchaseId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** カードの追加認証後に通知クレジット購入を再確認 */
+        post: operations["confirmNotificationCreditPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/notification-credits/checkout": {
         parameters: {
             query?: never;
@@ -19785,6 +19870,91 @@ export interface paths {
         put?: never;
         /** 通知クレジット購入Checkout作成 */
         post: operations["createCheckout_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の本人確認を準備する */
+        post: operations["prepareNotificationCreditApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認完了 */
+        post: operations["completeNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認開始 */
+        post: operations["beginNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード照合 */
+        post: operations["verifyNotificationCreditApprovalEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード送信 */
+        post: operations["sendNotificationCreditApprovalEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -43963,6 +44133,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 通知クレジットの保存カード一覧 */
+        get: operations["listNotificationCreditSavedCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/notification-credits/purchases": {
         parameters: {
             query?: never;
@@ -43972,6 +44159,23 @@ export interface paths {
         };
         /** 通知クレジット購入履歴 */
         get: operations["listPurchases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 通知クレジットの決済画面を確認 */
+        get: operations["getNotificationCreditPaymentConfiguration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -50842,6 +51046,23 @@ export interface paths {
         post?: never;
         /** 書類削除 */
         delete: operations["delete_64"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 通知クレジット用保存カードの削除または法人継続確認の取消 */
+        delete: operations["revokeNotificationCreditSavedCard"];
         options?: never;
         head?: never;
         patch?: never;
@@ -70190,9 +70411,68 @@ export interface components {
             /** Format: date-time */
             viewedAt?: string;
         };
+        ConfirmationRequest: {
+            delegated?: boolean;
+            /** @enum {string} */
+            evidence: "CONTRACT" | "PORTAL";
+            noIndividualRestriction?: boolean;
+            organizationContractHolder?: boolean;
+            successorUseApproved?: boolean;
+            uniquelyMatched?: boolean;
+        };
+        ApiResponseCard: {
+            data?: components["schemas"]["Card"];
+        };
+        Card: {
+            available?: boolean;
+            brand?: string;
+            /** Format: uuid */
+            id?: string;
+            last4?: string;
+            /** @enum {string} */
+            ownership?: "MANAGER" | "ORGANIZATION";
+            /** @enum {string} */
+            state?: "REGISTERING" | "PENDING" | "CONFIRMED" | "REVOKED";
+        };
+        SetupRequest: {
+            acceptedConsent?: boolean;
+            /** @enum {string} */
+            ownership: "MANAGER" | "ORGANIZATION";
+        };
+        ApiResponseSetup: {
+            data?: components["schemas"]["Setup"];
+        };
+        Setup: {
+            clientSecret?: string;
+            /** Format: uuid */
+            setupId?: string;
+        };
+        NotificationCreditPaymentIntentRequest: {
+            /** Format: int64 */
+            packageId: number;
+            paymentMethodId?: string;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseNotificationCreditPaymentIntentResponse: {
+            data?: components["schemas"]["NotificationCreditPaymentIntentResponse"];
+        };
+        NotificationCreditPaymentIntentResponse: {
+            clientSecret?: string;
+            /** Format: int64 */
+            purchaseId?: number;
+            /** @enum {string} */
+            status?: "requires_action" | "processing" | "succeeded" | "requires_payment_method" | "canceled";
+        };
         NotificationCreditCheckoutRequest: {
             /** Format: int64 */
             packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId?: string;
         };
         ApiResponseNotificationCreditCheckoutResponse: {
             data?: components["schemas"]["NotificationCreditCheckoutResponse"];
@@ -70200,6 +70480,81 @@ export interface components {
         NotificationCreditCheckoutResponse: {
             checkoutUrl?: string;
             sessionId?: string;
+        };
+        ApiResponsePrepared: {
+            data?: components["schemas"]["Prepared"];
+        };
+        Prepared: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: int64 */
+            credits?: number;
+            currency?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** Format: int64 */
+            packageId?: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            stripePriceId?: string;
+            /** Format: uuid */
+            transactionId?: string;
+        };
+        NotificationCreditApprovalPasskeyRequest: {
+            assertion: components["schemas"]["WebAuthnReauthenticateCompleteRequest"];
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        WebAuthnReauthenticateCompleteRequest: {
+            authenticatorData?: string;
+            clientDataJson?: string;
+            credentialId?: string;
+            /** Format: int64 */
+            signCount?: number;
+            signature?: string;
+        };
+        NotificationCreditApprovalRequest: {
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseWebAuthnReauthenticateBeginResponse: {
+            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
+        };
+        WebAuthnReauthenticateBeginResponse: {
+            allowCredentials?: string[];
+            challenge?: string;
+            rpId?: string;
+            /** Format: int64 */
+            timeout?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        NotificationCreditApprovalEmailRequest: {
+            code?: string;
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseMfaEmailSendResponse: {
+            data?: components["schemas"]["MfaEmailSendResponse"];
+        };
+        MfaEmailSendResponse: {
+            /** Format: int64 */
+            expiresInSeconds?: number;
+            maskedEmail?: string;
+            /** Format: int64 */
+            resendAfterSeconds?: number;
         };
         MatchEventRequest: {
             cardReasonCode?: string;
@@ -73334,42 +73689,12 @@ export interface components {
             /** Format: date-time */
             verifiedUntil?: string;
         };
-        ApiResponseMfaEmailSendResponse: {
-            data?: components["schemas"]["MfaEmailSendResponse"];
-        };
-        MfaEmailSendResponse: {
-            /** Format: int64 */
-            expiresInSeconds?: number;
-            maskedEmail?: string;
-            /** Format: int64 */
-            resendAfterSeconds?: number;
-        };
-        WebAuthnReauthenticateCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
-            /** Format: int64 */
-            signCount?: number;
-            signature?: string;
-        };
         WebAuthnReauthenticateBeginRequest: {
             /**
              * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
              * @enum {string}
              */
-            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER";
-        };
-        ApiResponseWebAuthnReauthenticateBeginResponse: {
-            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
-        };
-        WebAuthnReauthenticateBeginResponse: {
-            allowCredentials?: string[];
-            challenge?: string;
-            rpId?: string;
-            /** Format: int64 */
-            timeout?: number;
-            /** Format: int64 */
-            userId?: number;
+            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
             authenticatorData?: string;
@@ -85529,6 +85854,9 @@ export interface components {
             data?: components["schemas"]["PaymentRequestResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseListCard: {
+            data?: components["schemas"]["Card"][];
+        };
         ApiResponseListNotificationCreditPurchaseResponse: {
             data?: components["schemas"]["NotificationCreditPurchaseResponse"][];
         };
@@ -85545,6 +85873,13 @@ export interface components {
             /** @enum {string} */
             paymentStatus?: "PENDING" | "PAID" | "CANCELLED" | "REFUNDED";
             priceJpy?: number;
+        };
+        ApiResponseConfiguration: {
+            data?: components["schemas"]["Configuration"];
+        };
+        Configuration: {
+            enabled?: boolean;
+            savedCardRegistrationEnabled?: boolean;
         };
         ApiResponseNotificationCreditBalanceResponse: {
             data?: components["schemas"]["NotificationCreditBalanceResponse"];
@@ -134125,6 +134460,131 @@ export interface operations {
             };
         };
     };
+    confirmNotificationCreditOrganizationCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    startNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSetup"];
+                };
+            };
+        };
+    };
+    completeNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                setupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    startNotificationCreditPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditPaymentIntentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseNotificationCreditPaymentIntentResponse"];
+                };
+            };
+        };
+    };
+    confirmNotificationCreditPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                purchaseId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseNotificationCreditPaymentIntentResponse"];
+                };
+            };
+        };
+    };
     createCheckout_1: {
         parameters: {
             query?: never;
@@ -134147,6 +134607,136 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseNotificationCreditCheckoutResponse"];
+                };
+            };
+        };
+    };
+    prepareNotificationCreditApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    completeNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
@@ -174928,6 +175518,28 @@ export interface operations {
             };
         };
     };
+    listNotificationCreditSavedCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListCard"];
+                };
+            };
+        };
+    };
     listPurchases: {
         parameters: {
             query?: never;
@@ -174946,6 +175558,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListNotificationCreditPurchaseResponse"];
+                };
+            };
+        };
+    };
+    getNotificationCreditPaymentConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfiguration"];
                 };
             };
         };
@@ -184332,6 +184966,27 @@ export interface operations {
                 orgId: number;
                 residentId: number;
                 docId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revokeNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                cardId: string;
             };
             cookie?: never;
         };
