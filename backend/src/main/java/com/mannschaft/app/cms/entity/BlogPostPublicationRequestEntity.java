@@ -31,7 +31,8 @@ import java.time.Instant;
  * <p>一意キー・CHECK は migration（V301）と同じ名前でエンティティにも宣言する。テストのスキーマはエンティティから
  * 作る（{@code ddl-auto: create}）ため、宣言しないと並行申請で PENDING が 2 行できる。</p>
  *
- * <p>状態遷移（承認・却下・取消・取り下げ・強匿名化）の操作は出陣（Service 部隊）で実装する。</p>
+ * <p>状態遷移の操作（承認・却下・取消・取り下げ）は遷移の可否を確かめない。呼び出し側（Service）が
+ * {@code PublicationRequestTransitions#next} で遷移表を引いてから呼ぶ。強匿名化は Repository の一括 UPDATE で行う。</p>
  */
 @Entity
 @Table(name = "blog_post_publication_requests", uniqueConstraints = {
@@ -139,5 +140,62 @@ public class BlogPostPublicationRequestEntity extends UuidV7Entity {
     /** 掲載先がチームか。 */
     public boolean targetsTeam() {
         return teamId != null;
+    }
+
+    /** 掲載先のスコープ ID（チームまたは組織）。 */
+    public Long targetScopeId() {
+        return teamId != null ? teamId : organizationId;
+    }
+
+    /**
+     * スコープ管理者の承認（PENDING → APPROVED）。
+     *
+     * @param reviewer    承認した者
+     * @param at          承認時刻
+     * @param visibility  承認者が決めた閲覧範囲（写しの visibility）
+     * @param scheduledAt 掲載の予約日時（NULL = 承認と同時に掲載）
+     */
+    public void approve(Long reviewer, Instant at, Visibility visibility, Instant scheduledAt) {
+        this.status = PublicationRequestStatus.APPROVED;
+        this.reviewerId = reviewer;
+        this.reviewedAt = at;
+        this.approvedVisibility = visibility;
+        this.scheduledAt = scheduledAt;
+    }
+
+    /**
+     * スコープ管理者の却下（PENDING → REJECTED）。
+     *
+     * @param reviewer 却下した者
+     * @param at       却下時刻
+     * @param reason   却下理由
+     */
+    public void reject(Long reviewer, Instant at, String reason) {
+        this.status = PublicationRequestStatus.REJECTED;
+        this.reviewerId = reviewer;
+        this.reviewedAt = at;
+        this.rejectionReason = reason;
+    }
+
+    /** 申請者の取消、または連動の取消（PENDING → CANCELLED）。審査者・審査時刻は変えない。 */
+    public void cancel() {
+        this.status = PublicationRequestStatus.CANCELLED;
+    }
+
+    /**
+     * 手動の取り下げ（APPROVED → WITHDRAWN）。取り下げた者と時刻を記録する。
+     *
+     * @param actor 取り下げた者（スコープ管理者または作者）
+     * @param at    取り下げ時刻
+     */
+    public void withdraw(Long actor, Instant at) {
+        this.status = PublicationRequestStatus.WITHDRAWN;
+        this.reviewerId = actor;
+        this.reviewedAt = at;
+    }
+
+    /** 連動の取り下げ（APPROVED → WITHDRAWN）。システムの操作なので審査者・審査時刻は変えない。 */
+    public void withdrawByCascade() {
+        this.status = PublicationRequestStatus.WITHDRAWN;
     }
 }

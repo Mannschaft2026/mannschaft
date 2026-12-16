@@ -30,6 +30,22 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
     @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")
     Optional<BlogPostEntity> findForPublicationUpdate(@Param("id") Long id);
 
+    /**
+     * 掲載元の個人記事の、掲載先チームにある生存中の写しを行ロック付きで取る（CMP-261207-0834。再申請の承認・即掲載）。
+     * 一意キー {@code uq_bp_source_team_active} により高々 1 行。掲載元の記事行をロックした後に呼ぶ。
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.sourcePostId = :sourcePostId AND bp.teamId = :teamId")
+    Optional<BlogPostEntity> findLiveTeamCopyForUpdate(@Param("sourcePostId") Long sourcePostId,
+                                                       @Param("teamId") Long teamId);
+
+    /** {@link #findLiveTeamCopyForUpdate} の組織版（一意キー {@code uq_bp_source_org_active}）。 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.sourcePostId = :sourcePostId "
+            + "AND bp.organizationId = :organizationId")
+    Optional<BlogPostEntity> findLiveOrganizationCopyForUpdate(@Param("sourcePostId") Long sourcePostId,
+                                                               @Param("organizationId") Long organizationId);
+
 
     /**
      * プレビュートークンのハッシュ（{@code SecretTokenVault#hash}）で記事を引く。

@@ -228,6 +228,83 @@ public class BlogPostEntity extends BaseEntity {
     }
 
     /**
+     * 承認した掲載申請のスナップショットから写し（掲載版の行）を作る（CMP-261207-0834。仕様 F06.1「写しの不変条件」）。
+     *
+     * <p>{@code post_type = BLOG}・{@code author_id} は申請者・個人・ソーシャル名義の列は NULL・牧場の報酬対象外
+     * （{@code ranchPublicationHistorical = true}）・タイムライン投稿なし。{@code allow_comments}・{@code public_visible} は
+     * 列の既定値。状態と公開日時は呼び出し側が {@link #publish} で決める（未来なら予約の DRAFT）。</p>
+     *
+     * @param teamId                 掲載先チーム（組織なら NULL）
+     * @param organizationId         掲載先組織（チームなら NULL）
+     * @param applicantId            申請者（写しの作者）
+     * @param sourcePostId           掲載元の個人記事
+     * @param publicationRequestId   写しの中身を出した申請
+     * @param slug                   掲載先で一意の slug
+     * @param title                  スナップショットの題名
+     * @param body                   スナップショットの本文
+     * @param excerpt                スナップショットの要約
+     * @param coverImageUrl          スナップショットのカバー画像
+     * @param visibility             承認者が決めた閲覧範囲
+     * @param authorRealNameSnapshot 掲載先の名義の設定で決めた申請者の本名（不要なら NULL）
+     * @return 未保存の写し
+     */
+    public static BlogPostEntity newPublicationCopy(Long teamId, Long organizationId, Long applicantId,
+                                                    Long sourcePostId, UUID publicationRequestId, String slug,
+                                                    String title, String body, String excerpt, String coverImageUrl,
+                                                    Visibility visibility, String authorRealNameSnapshot) {
+        return BlogPostEntity.builder()
+                .teamId(teamId)
+                .organizationId(organizationId)
+                .authorId(applicantId)
+                .sourcePostId(sourcePostId)
+                .publicationRequestId(publicationRequestId)
+                .slug(slug)
+                .title(title)
+                .body(body)
+                .excerpt(excerpt)
+                .coverImageUrl(coverImageUrl)
+                .postType(PostType.BLOG)
+                .visibility(visibility)
+                .status(PostStatus.DRAFT)
+                .ranchPublicationHistorical(true)
+                .crossPostToTimeline(false)
+                .readingTimeMinutes(readingTimeOf(body))
+                .authorRealNameSnapshot(authorRealNameSnapshot)
+                .build();
+    }
+
+    /**
+     * 再申請の承認で、写しの中身を新しい申請のスナップショットに差し替える（CMP-261207-0834）。
+     * 行 ID・slug・状態・公開日時（予約を含む）・リアクション等の紐付けは変えず、version は必ず進める。
+     *
+     * @param publicationRequestId   新しい申請
+     * @param title                  スナップショットの題名
+     * @param body                   スナップショットの本文
+     * @param excerpt                スナップショットの要約
+     * @param coverImageUrl          スナップショットのカバー画像
+     * @param visibility             承認者が決めた閲覧範囲
+     * @param authorRealNameSnapshot 承認時点の掲載先の設定で取り直した申請者の本名
+     */
+    public void replacePublicationContent(UUID publicationRequestId, String title, String body, String excerpt,
+                                          String coverImageUrl, Visibility visibility, String authorRealNameSnapshot) {
+        this.publicationRequestId = publicationRequestId;
+        this.title = title;
+        this.body = body;
+        this.excerpt = excerpt;
+        this.coverImageUrl = coverImageUrl;
+        this.visibility = visibility;
+        this.authorRealNameSnapshot = authorRealNameSnapshot;
+        this.readingTimeMinutes = readingTimeOf(body);
+        forceVersionIncrement();
+    }
+
+    /** 読了目安（500 文字で 1 分、最低 1 分。{@code BlogPostService} の算出と同じ）。 */
+    private static Short readingTimeOf(String body) {
+        int chars = body == null ? 0 : body.length();
+        return (short) Math.max(1, (int) Math.ceil((double) chars / 500));
+    }
+
+    /**
      * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。
      * 記事を書き換える PUT は、結果が同じ内容でも version を進めて並行する更新を検知できるようにする。
      */

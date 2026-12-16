@@ -27,6 +27,12 @@ public interface BlogPostPublicationRequestRepository extends JpaRepository<Blog
     @Query("SELECT r FROM BlogPostPublicationRequestEntity r WHERE r.id = :id")
     Optional<BlogPostPublicationRequestEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /** 申請の見出し（ロックを取らず、エンティティも読み込まない）。 */
+    @Query("SELECT new com.mannschaft.app.cms.repository.PublicationRequestHeader("
+            + "r.id, r.sourcePostId, r.teamId, r.organizationId, r.applicantId) "
+            + "FROM BlogPostPublicationRequestEntity r WHERE r.id = :id")
+    Optional<PublicationRequestHeader> findHeaderById(@Param("id") UUID id);
+
     /** 掲載元の記事の申請を状態で絞って取る（連動の取消・PENDING の重複確認）。 */
     List<BlogPostPublicationRequestEntity> findBySourcePostIdAndStatusIn(
             Long sourcePostId, Collection<PublicationRequestStatus> statuses);
