@@ -3,6 +3,7 @@ package com.mannschaft.app.role;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.TeamRecipientAccessQuery;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.entity.PermissionEntity;
@@ -88,6 +89,13 @@ class DeadPermissionCatalogFlywayIT {
     /** CMP-261208-1107: 領収書の管理（ADMIN 自動付与・DEPUTY_ADMIN は権限グループ経由の手動付与。TEAM・ORGANIZATION の両方で効く）。 */
     private static final String PERMISSION_RECEIPT_MANAGE = "RECEIPT_MANAGE";
 
+    /** CMP-261216-1048: 担当スタッフになれる（ADMIN 自動付与。DEPUTY_ADMIN・MEMBER には行を作らず、権限グループ経由で付与）。 */
+    private static final String PERMISSION_SERVE_AS_STAFF = "SERVE_AS_STAFF";
+
+    private static final long STAFF_TEAM_ID = 987_654_340L;
+    private static final long STAFF_MEMBER_USER_ID = 930_001L;
+    private static final long STAFF_PLAIN_MEMBER_USER_ID = 930_002L;
+
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private static final String SCOPE_TYPE_ORGANIZATION = "ORGANIZATION";
 
@@ -139,6 +147,9 @@ class DeadPermissionCatalogFlywayIT {
 
     @Autowired
     private com.mannschaft.app.role.service.RoleService roleService;
+
+    @Autowired
+    private TeamRecipientAccessQuery teamRecipientAccessQuery;
 
     @PersistenceContext
     private EntityManager em;
@@ -330,6 +341,37 @@ class DeadPermissionCatalogFlywayIT {
         assertPermissionEffectiveForAdminOnly(ORGANIZATION_ID, SCOPE_TYPE_ORGANIZATION, PERMISSION_RECEIPT_MANAGE);
         assertThat(accessControlService.hasAdminOrPermissionInScope(
                 DEPUTY_USER_ID, ORGANIZATION_ID, SCOPE_TYPE_ORGANIZATION, PERMISSION_RECEIPT_MANAGE)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 AC1-1: permissions カタログに SERVE_AS_STAFF が scope=TEAM で 1 行あり、ADMIN のみ is_default=1 で保持する（DEPUTY_ADMIN・MEMBER の行は無い）")
+    void serveAsStaffIsRegisteredInCatalogAndGrantedToAdminOnly() {
+        assertRegisteredAndGrantedToAdminOnly(PERMISSION_SERVE_AS_STAFF);
+        assertThat((String) em.createNativeQuery("SELECT scope FROM permissions WHERE name = :name")
+                .setParameter("name", PERMISSION_SERVE_AS_STAFF).getSingleResult()).isEqualTo("TEAM");
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 AC1-1: 担当者の判定と宛先用の在籍判定の native query が Flyway 実スキーマで動き、MEMBER 向けグループの SERVE_AS_STAFF を数える")
+    void serveAsStaffNativeQueriesRunOnFlywaySchema() {
+        disableForeignKeyChecks();
+        try {
+            MembershipTestHelper.insertActiveUser(em, STAFF_MEMBER_USER_ID);
+            MembershipTestHelper.insertActiveUser(em, STAFF_PLAIN_MEMBER_USER_ID);
+            MembershipTestHelper.insertMembership(em, STAFF_MEMBER_USER_ID, ScopeType.TEAM, STAFF_TEAM_ID, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, STAFF_PLAIN_MEMBER_USER_ID, ScopeType.TEAM, STAFF_TEAM_ID,
+                    RoleKind.MEMBER);
+            MembershipTestHelper.assignPermissionGroup(em, STAFF_MEMBER_USER_ID, STAFF_TEAM_ID, null, "MEMBER",
+                    PERMISSION_SERVE_AS_STAFF);
+            flushClear();
+        } finally {
+            enableForeignKeyChecks();
+        }
+        List<Long> ids = List.of(STAFF_MEMBER_USER_ID, STAFF_PLAIN_MEMBER_USER_ID);
+        assertThat(teamRecipientAccessQuery.findActiveTeamStaff(STAFF_TEAM_ID, ids))
+                .containsExactly(STAFF_MEMBER_USER_ID);
+        assertThat(teamRecipientAccessQuery.findActiveMemberKindMembers(STAFF_TEAM_ID, ids))
+                .containsExactlyInAnyOrder(STAFF_MEMBER_USER_ID, STAFF_PLAIN_MEMBER_USER_ID);
     }
 
     /**

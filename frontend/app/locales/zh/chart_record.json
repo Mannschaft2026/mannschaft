@@ -51,7 +51,7 @@
       "staffPlaceholder": "选择负责员工",
       "staffIneligibleOption": "{name}（无法指定的负责人，需要更改）",
       "staffIneligibleWarning": "当前负责人已无法指定（需要更改）。请选择其他负责人或清除负责人后再保存。",
-      "noStaffCandidates": "没有可指定为负责人的员工（在职的管理员或副管理员）",
+      "noStaffCandidates": "没有可指定为负责人的员工（在职的管理员或副管理员，或拥有负责人员权限的成员）",
       "visitDate": "到店日期",
       "visitDateFixed": "无法更改到店日期",
       "chiefComplaint": "主诉/需求",
