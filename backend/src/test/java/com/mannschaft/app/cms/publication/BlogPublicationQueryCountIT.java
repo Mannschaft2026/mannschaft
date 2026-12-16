@@ -115,14 +115,23 @@ class BlogPublicationQueryCountIT extends BlogPublicationMediaSupport {
     }
 
     private long cascadeSqlCount(int posts) {
+        List<Long> sources = new ArrayList<>();
         for (int i = 0; i < posts; i++) {
             long postId = personalPost(c.yamada);
             publishedTeamCopy(postId, Visibility.MEMBERS_ONLY);
+            sources.add(postId);
         }
+        long counted;
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
             inTx(() -> userService.requestWithdrawal(c.yamada, new RequestWithdrawalRequest(null)));
-            return count(capture.capturedSqls(), sql -> sql.toLowerCase().contains("blog_post_publication_request")
+            counted = count(capture.capturedSqls(), sql -> sql.toLowerCase().contains("blog_post_publication_request")
                     || sql.toLowerCase().contains("source_post_id"));
         }
+        // 連動が実際に走ったことを前提にする（走らずに 0 本どうしで一致しても意味がない）
+        for (long source : sources) {
+            assertThat(liveCopies(source)).as("連動で写しが取り下げられている").isEmpty();
+        }
+        assertThat(counted).isPositive();
+        return counted;
     }
 }

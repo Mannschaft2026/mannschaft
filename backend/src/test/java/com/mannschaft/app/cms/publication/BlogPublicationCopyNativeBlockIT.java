@@ -38,7 +38,7 @@ class BlogPublicationCopyNativeBlockIT extends BlogPublicationItSupport {
     }
 
     @Test
-    @DisplayName("AC-45: native の selfReview（個人経路の self-review）は写しに CMS_008 相当で写しは不変（作者の山田さんが送っても）")
+    @DisplayName("AC-45: native の selfReview（個人経路の self-review）は写しを変えない（作者の山田さんが送っても成功しない。応答は既存の門か CMS_008）")
     void ac45_selfReview() throws Exception {
         Copy copy = copyOf(personalPost(c.yamada), c.yamada, c.soccer, null, Visibility.MEMBERS_ONLY,
                 PostStatus.PENDING_SELF_REVIEW, LocalDateTime.now().minusHours(1));
@@ -46,7 +46,7 @@ class BlogPublicationCopyNativeBlockIT extends BlogPublicationItSupport {
         for (String action : List.of("PUBLISH", "DRAFT", "DELETE")) {
             String got = outcome(send(patch(MY_POSTS + "/{id}/self-review", copy.copyId()), c.yamada,
                     Map.of("action", action)));
-            assertThat(got).as(action).isIn("409 CMS_008", "404 CMS_001");
+            assertThat(got).as(action).isIn("409 CMS_008", "403 COMMON_002", "404 CMS_001");
         }
         assertThat(postRow(copy.copyId())).isEqualTo(before);
     }

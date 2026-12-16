@@ -147,20 +147,23 @@ class BlogPublicationCopyWriteBlockIT extends BlogPublicationItSupport {
     }
 
     @Test
-    @DisplayName("AC-46b: 書込できない者は単体経路でも、閲覧できれば 403 COMMON_002・できなければ 404 CMS_001 で CMS_008 を返さない。個人経路（PUT・DELETE・publish・self-review）でも同じ")
+    @DisplayName("AC-46b: 書込できない者（副部長B・部外者）は単体経路でも、同じ visibility のサッカー部の直接記事と同じ応答（既存の書込の門）になり CMS_008 を返さない。個人経路（PUT・DELETE・publish・self-review）でも同じ")
     void ac46b_書込できない者は既存の門() throws Exception {
-        Copy members = publishedTeamCopy(personalPost(c.yamada), Visibility.MEMBERS_ONLY);
-        long revision = revisionOf(members.copyId());
-        for (var route : writeRoutes(revision).entrySet()) {
-            if ("upload-url".equals(route.getKey())) {
-                continue; // upload-url は既存の門が STORAGE_005 を返す（BlogPostDirectWriteScopeManagerIT が正）
+        Copy copy = publishedTeamCopy(personalPost(c.yamada), Visibility.MEMBERS_ONLY);
+        long direct = scopePost(c.soccer, null, c.bucho, PostStatus.PUBLISHED, Visibility.MEMBERS_ONLY,
+                LocalDateTime.now().minusDays(1));
+        long copyRevision = revisionOf(copy.copyId());
+        long directRevision = revisionOf(direct);
+        Map<String, Function<Long, MockHttpServletRequestBuilder>> copyRoutes = writeRoutes(copyRevision);
+        Map<String, Function<Long, MockHttpServletRequestBuilder>> directRoutes = writeRoutes(directRevision);
+        for (String route : copyRoutes.keySet()) {
+            for (Long viewer : List.of(c.deputyB, c.outsider)) {
+                String onCopy = outcome(send(copyRoutes.get(route).apply(copy.copyId()), viewer,
+                        bodyFor(route, copy.copyId(), 1)));
+                String onDirect = outcome(send(directRoutes.get(route).apply(direct), viewer,
+                        bodyFor(route, direct, 1)));
+                assertThat(onCopy).as("%s viewer=%d", route, viewer).isEqualTo(onDirect).doesNotContain("CMS_008");
             }
-            MvcResult visible = send(route.getValue().apply(members.copyId()), c.deputyB,
-                    bodyFor(route.getKey(), members.copyId(), 1));
-            assertThat(outcome(visible)).as("副部長B %s", route.getKey()).isEqualTo("403 COMMON_002");
-            MvcResult hidden = send(route.getValue().apply(members.copyId()), c.outsider,
-                    bodyFor(route.getKey(), members.copyId(), 1));
-            assertThat(outcome(hidden)).as("部外者 %s", route.getKey()).isEqualTo("404 CMS_001");
         }
         Map<String, Function<Long, MockHttpServletRequestBuilder>> personal = new LinkedHashMap<>();
         personal.put("PUT", id -> put(MY_POSTS + "/{id}", id));
@@ -174,12 +177,14 @@ class BlogPublicationCopyWriteBlockIT extends BlogPublicationItSupport {
                 case "self-review" -> Map.of("action", "DELETE");
                 default -> null;
             };
-            for (Long viewer : List.of(c.yamada, c.bucho)) {
-                String got = outcome(send(route.getValue().apply(members.copyId()), viewer, body));
-                assertThat(got).as("個人経路 %s viewer=%d", route.getKey(), viewer).doesNotContain("CMS_008");
+            for (Long viewer : List.of(c.yamada, c.deputyB, c.outsider)) {
+                String onCopy = outcome(send(route.getValue().apply(copy.copyId()), viewer, body));
+                String onDirect = outcome(send(route.getValue().apply(direct), viewer, body));
+                assertThat(onCopy).as("個人経路 %s viewer=%d", route.getKey(), viewer).isEqualTo(onDirect)
+                        .doesNotContain("CMS_008");
             }
         }
-        assertThat(postRow(members.copyId()).get("deleted_at")).isNull();
+        assertThat(postRow(copy.copyId()).get("deleted_at")).isNull();
     }
 
     @Test

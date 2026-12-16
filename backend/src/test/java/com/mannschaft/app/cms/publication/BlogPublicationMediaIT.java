@@ -168,8 +168,10 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
             String missing = "blog/PERSONAL/" + c.yamada + "/" + UUID.randomUUID() + ".png";
             String otherPostKey = uploadPersonal(c.yamada);
             createPersonal(c.yamada, img(otherPostKey), null);
-            long postId = createPersonal(c.yamada, String.join("\n", img(others), img(teamKey), img(missing),
-                    img(otherPostKey)), null);
+            // 作成 API は本文の不適格なキーを拒むので、手書きされた状態は作成後に本文を直接書き換えて作る
+            long postId = createPersonal(c.yamada, "本文", null);
+            jdbc.update("UPDATE blog_posts SET body = ? WHERE id = ?", String.join("\n", img(others), img(teamKey),
+                    img(missing), img(otherPostKey)), postId);
             UUID id = applyToSoccer(postId);
             assertThat(pinnedKeys(id)).isEmpty();
             assertThat(outcome(approveSoccer(id))).isEqualTo("200");
@@ -187,8 +189,10 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
             String expired = uploadPersonal(c.yamada);
             String parentMismatch = uploadPersonal(c.yamada);
             String bindingMismatch = uploadPersonal(c.yamada);
-            long postId = createPersonal(c.yamada, String.join("\n", img(uploading), img(expired),
-                    img(parentMismatch), img(bindingMismatch)), null);
+            long postId = createPersonal(c.yamada, String.join("\n", img(expired), img(parentMismatch),
+                    img(bindingMismatch)), null);
+            // UPLOADING のキーは作成 API が拒むので、作成後に本文へ足す
+            jdbc.update("UPDATE blog_posts SET body = CONCAT(body, '\n', ?) WHERE id = ?", img(uploading), postId);
             jdbc.update("UPDATE storage_acls SET status = 'EXPIRED' WHERE file_key = ?", expired);
             jdbc.update("UPDATE storage_acls SET parent_content_reference_key = 'other' WHERE file_key = ?",
                     parentMismatch);

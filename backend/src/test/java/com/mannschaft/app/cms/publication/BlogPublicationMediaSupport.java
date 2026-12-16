@@ -171,18 +171,36 @@ abstract class BlogPublicationMediaSupport extends BlogPublicationItSupport {
 
     // ── 容量 ────────────────────────────────────────────────────────────────
 
+    /**
+     * 既定プランの無い試験 DB で容量の判定が通るよう、登場人物の個人・掲載先の契約を十分な容量で置く
+     * （容量の境界を見るテストは {@link #teamPlan} で置き直す）。
+     */
+    @BeforeEach
+    void provisionStorage() {
+        for (Long user : new Long[]{c.yamada, c.sato, c.bucho}) {
+            scopePlan("PERSONAL", user, 1_000_000_000L, null, null, 0);
+        }
+        scopePlan("TEAM", c.soccer, 1_000_000_000L, null, null, 0);
+        scopePlan("ORGANIZATION", c.association, 1_000_000_000L, null, null, 0);
+    }
+
     /** 掲載先チームの契約を、指定のプランと使用量で置き直す。 */
     protected void teamPlan(long teamId, long includedBytes, Long maxBytes, BigDecimal pricePerExtraGb, long used) {
+        scopePlan("TEAM", teamId, includedBytes, maxBytes, pricePerExtraGb, used);
+    }
+
+    protected void scopePlan(String scopeType, long scopeId, long includedBytes, Long maxBytes,
+                             BigDecimal pricePerExtraGb, long used) {
         inTx(() -> {
-            em.createNativeQuery("DELETE FROM storage_subscriptions WHERE scope_type = 'TEAM' AND scope_id = :id")
-                    .setParameter("id", teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM storage_subscriptions WHERE scope_type = :t AND scope_id = :id")
+                    .setParameter("t", scopeType).setParameter("id", scopeId).executeUpdate();
             StoragePlanEntity plan = StoragePlanEntity.builder().name("試練 " + UUID.randomUUID())
-                    .scopeLevel("TEAM").includedBytes(includedBytes).maxBytes(maxBytes)
+                    .scopeLevel(scopeType).includedBytes(includedBytes).maxBytes(maxBytes)
                     .priceMonthly(BigDecimal.ZERO).pricePerExtraGb(pricePerExtraGb).isDefault(false)
                     .sortOrder((short) 99).build();
             em.persist(plan);
             em.flush();
-            em.persist(StorageSubscriptionEntity.builder().scopeType("TEAM").scopeId(teamId).planId(plan.getId())
+            em.persist(StorageSubscriptionEntity.builder().scopeType(scopeType).scopeId(scopeId).planId(plan.getId())
                     .usedBytes(used).fileCount(0).build());
             em.flush();
         });
