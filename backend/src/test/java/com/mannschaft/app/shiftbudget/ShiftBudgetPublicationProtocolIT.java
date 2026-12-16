@@ -90,7 +90,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         }
         ownJournalSchema = !tableExists("shift_budget_publication_operations");
         if (ownJournalSchema) {
-            apply("db/migration/V301.20261208044533__create_shift_budget_publication_operations.sql");
+            apply("db/migration/V302.20261208044533__create_shift_budget_publication_operations.sql");
         }
         String nonce = UUID.randomUUID().toString().substring(0, 15);
         tx.executeWithoutResult(status -> {
@@ -125,7 +125,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
         }
         if (ownJournalSchema) {
-            apply("db/rollback/V301.20261208044533_rollback.sql");
+            apply("db/rollback/V302.20261208044533_rollback.sql");
         }
     }
 
