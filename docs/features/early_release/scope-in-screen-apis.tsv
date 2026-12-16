@@ -373,10 +373,10 @@ GET	/api/v1/organizations/{orgId}/notification-credits/balance	in	notification	N
 GET	/api/v1/organizations/{orgId}/notification-credits/purchases	in	notification	NotificationCreditController		1
 GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibilityController		2
 POST	/api/v1/organizations	in	organization	OrganizationController		7
-GET	/api/v1/organizations/search	in	organization	OrganizationController		34
-GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		40
+GET	/api/v1/organizations/search	in	organization	OrganizationController		36
+GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		42
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		33
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		35
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		2
@@ -388,7 +388,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		69
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		71
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -412,6 +412,7 @@ GET	/api/v1/organizations/{orgId}/proxy-input-consents	in	proxy	ProxyInputConsen
 GET	/api/v1/proxy-input-consents/active	in	proxy	ProxyInputConsentController		1
 PATCH	/api/v1/proxy-input-consents/{id}/approve	in	proxy	ProxyInputConsentController		2
 PATCH	/api/v1/proxy-input-consents/{id}/revoke	in	proxy	ProxyInputConsentController		2
+GET	/api/v1/proxy-votes	in	proxyvote	ProxyVoteSessionController		2
 POST	/api/v1/proxy-votes	in	proxyvote	ProxyVoteSessionController		2
 GET	/api/v1/admin/organizations/{organizationId}/public-settings	in	publicview	AdminPublicSettingsController		1
 PATCH	/api/v1/admin/organizations/{organizationId}/public-settings	in	publicview	AdminPublicSettingsController		1
@@ -552,10 +553,10 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	Survey
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		7
-GET	/api/v1/teams/search	in	team	TeamController		60
-GET	/api/v1/teams/slug-available	in	team	TeamController		62
+GET	/api/v1/teams/search	in	team	TeamController		61
+GET	/api/v1/teams/slug-available	in	team	TeamController		63
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		16
-GET	/api/v1/teams/{slug}	in	team	TeamController		56
+GET	/api/v1/teams/{slug}	in	team	TeamController		57
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		17
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -566,7 +567,7 @@ GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		67
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		69
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		24
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
