@@ -356,7 +356,9 @@ describe.each([
       expect(vm.changedStudentIds.size).toBe(0)
       expect(viewList).toHaveBeenCalledTimes(1)
       expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
-      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+      // 書込できない状態では、提出ボタンは出さない（日次）か、無効のまま（時限）。
+      const submitButton = w.find(`[data-testid="${submitId}"]`)
+      expect(!submitButton.exists() || submitButton.attributes('disabled') !== undefined).toBe(true)
     } finally {
       visibility.mockRestore()
       w.unmount()
@@ -405,7 +407,9 @@ describe.each([
       expect(mockGetPermissions).toHaveBeenCalledTimes(3)
       expect(viewList).toHaveBeenCalledTimes(1)
       expect(vm.changedStudentIds.size).toBe(0)
-      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+      // 書込できない状態では、提出ボタンは出さない（日次）か、無効のまま（時限）。
+      const submitButton = w.find(`[data-testid="${submitId}"]`)
+      expect(!submitButton.exists() || submitButton.attributes('disabled') !== undefined).toBe(true)
     } finally {
       visibility.mockRestore()
       w.unmount()
