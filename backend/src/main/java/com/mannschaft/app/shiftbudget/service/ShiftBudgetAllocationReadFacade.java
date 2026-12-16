@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
@@ -33,10 +34,10 @@ public class ShiftBudgetAllocationReadFacade {
         allocationService.requireBudgetView(organizationId);
         AllocationListResponse base = allocationService.listAllocations(organizationId, page, size);
         List<Long> ids = base.items().stream().map(AllocationResponse::id).toList();
-        Map<Long, BigDecimal> deltas = correctionQueryService.correctionDeltaTotals(ids);
+        Map<Long, ShiftBudgetCorrectionDelta> deltas = correctionQueryService.correctionDeltas(ids);
         return AllocationListResponse.builder()
                 .items(base.items().stream()
-                        .map(a -> corrected(a, deltas.getOrDefault(a.id(), BigDecimal.ZERO)))
+                        .map(a -> corrected(a, deltas.getOrDefault(a.id(), ShiftBudgetCorrectionDelta.ZERO)))
                         .toList())
                 .page(base.page())
                 .size(base.size())
@@ -64,15 +65,25 @@ public class ShiftBudgetAllocationReadFacade {
     }
 
     private AllocationResponse withCorrection(AllocationResponse base) {
-        return corrected(base, correctionQueryService.overlay(base.id()).correctionDeltaTotal());
+        return corrected(base, correctionQueryService.correctionDeltas(List.of(base.id()))
+                .getOrDefault(base.id(), ShiftBudgetCorrectionDelta.ZERO));
     }
 
-    /** 金額欄を訂正後の値にし、差額合計を添える（訂正が無くても確定額が消化額を超えない式を適用する）。 */
-    static AllocationResponse corrected(AllocationResponse base, BigDecimal delta) {
+    /**
+     * 金額欄を訂正後の値にし、差額合計を添える（訂正が無くても確定額が消化額を超えない式を適用する）。
+     *
+     * <p>確定額の基準は生存 CONFIRMED 明細の生合計（端数込み）なので、重ねるのは丸め前の差額。
+     * 予定額部分は消化額キャッシュと確定額キャッシュ（ともに丸め済み）の差で出す。
+     * 応答の {@code correction_delta_total} は仕訳ベース（丸め済み）の差額。</p>
+     */
+    static AllocationResponse corrected(AllocationResponse base, ShiftBudgetCorrectionDelta delta) {
+        BigDecimal confirmed = CorrectedAmounts.confirmed(base.confirmedAmount(), delta.exact());
+        BigDecimal confirmedCache = base.confirmedAmountCache() != null ? base.confirmedAmountCache()
+                : base.confirmedAmount();
         return base.toBuilder()
-                .confirmedAmount(CorrectedAmounts.confirmed(base.confirmedAmount(), delta))
-                .consumedAmount(CorrectedAmounts.consumed(base.consumedAmount(), base.confirmedAmount(), delta))
-                .correctionDeltaTotal(delta)
+                .confirmedAmount(confirmed)
+                .consumedAmount(CorrectedAmounts.consumedOver(base.consumedAmount(), confirmedCache, confirmed))
+                .correctionDeltaTotal(delta.posted())
                 .build();
     }
 }

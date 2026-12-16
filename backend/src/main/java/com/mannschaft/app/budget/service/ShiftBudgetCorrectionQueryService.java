@@ -3,7 +3,9 @@ package com.mannschaft.app.budget.service;
 import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.ShiftBudgetJournalSources;
 import com.mannschaft.app.budget.dto.ShiftBudgetCloseView;
+import com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionCommand.Snapshot;
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionHistoryView;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionView;
@@ -47,16 +49,47 @@ public class ShiftBudgetCorrectionQueryService {
     private final BudgetMonthlyCloseRecordRepository recordRepository;
     private final BudgetMonthlyCloseCorrectionRepository correctionRepository;
 
-    /** 割当ごとの訂正差額合計。訂正の無い割当は含めない（呼出側は 0 と扱う）。割当数に依らず1クエリ。 */
+    /** 割当ごとの訂正差額合計（仕訳ベース＝丸め済み）。訂正の無い割当は含めない（呼出側は 0 と扱う）。割当数に依らず1クエリ。 */
     public Map<Long, BigDecimal> correctionDeltaTotals(Collection<Long> allocationIds) {
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        correctionDeltas(allocationIds).forEach((id, d) -> totals.put(id, d.posted()));
+        return totals;
+    }
+
+    /**
+     * 割当ごとの訂正差額（仕訳ベースと丸め前の両方）。訂正の無い割当は含めない（呼出側は
+     * {@link ShiftBudgetCorrectionDelta#ZERO} と扱う）。割当数に依らず1クエリ。
+     */
+    public Map<Long, ShiftBudgetCorrectionDelta> correctionDeltas(Collection<Long> allocationIds) {
         if (allocationIds == null || allocationIds.isEmpty()) {
             return Map.of();
         }
-        Map<Long, BigDecimal> totals = new HashMap<>();
+        Map<Long, ShiftBudgetCorrectionDelta> totals = new HashMap<>();
         for (Object[] row : recordRepository.sumCorrectionDeltaByAllocationIds(allocationIds)) {
-            totals.put((Long) row[0], (BigDecimal) row[1]);
+            totals.put((Long) row[0], new ShiftBudgetCorrectionDelta((BigDecimal) row[1], (BigDecimal) row[2]));
         }
         return totals;
+    }
+
+    /**
+     * 締め期間ひとつぶんの、生存する締め後追加（ADD）の勤務枠×人と現在の訂正番号（未計上の勤務の候補から除くため）。
+     * 締め記録がまだ無い（訂正前の）期間は空・番号 0。明細数に依らず2クエリ。
+     */
+    public ShiftBudgetAddedSlotUsers addedSlotUsers(Long allocationId, String targetMonth) {
+        Optional<BudgetMonthlyCloseRecordEntity> found =
+                recordRepository.findByAllocationIdAndTargetMonth(allocationId, targetMonth);
+        if (found.isEmpty()) {
+            return ShiftBudgetAddedSlotUsers.EMPTY;
+        }
+        BudgetMonthlyCloseRecordEntity record = found.get();
+        List<ShiftBudgetAddedSlotUsers.SlotUser> slotUsers = new ArrayList<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestPerLine(List.of(record.getId()))) {
+            if (BudgetMonthlyCloseCorrectionEntity.LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
+                    && c.getSlotId() != null) {
+                slotUsers.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
+            }
+        }
+        return new ShiftBudgetAddedSlotUsers(record.getRevision(), slotUsers);
     }
 
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */
@@ -66,6 +99,8 @@ public class ShiftBudgetCorrectionQueryService {
             return ShiftBudgetCorrectionOverlay.EMPTY;
         }
         BigDecimal delta = records.stream().map(r -> r.getPostedTotal().subtract(r.getOriginalAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal exactDelta = records.stream().map(r -> r.getExactTotal().subtract(r.getOriginalExactTotal()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         Map<Long, ShiftBudgetCorrectionOverlay.Line> corrected = new HashMap<>();
         List<ShiftBudgetCorrectionOverlay.AddedLine> added = new ArrayList<>();
@@ -79,7 +114,7 @@ public class ShiftBudgetCorrectionQueryService {
                         c.isAfterLive(), c.getAfterHours(), c.getAfterHourlyRate(), c.getAfterAmount()));
             }
         }
-        return new ShiftBudgetCorrectionOverlay(delta, corrected, added);
+        return new ShiftBudgetCorrectionOverlay(delta, corrected, added, exactDelta);
     }
 
     /** 割当が締めた月（旧締めの締めイベント補完用）。 */

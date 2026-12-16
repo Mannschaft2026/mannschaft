@@ -1,16 +1,21 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
+import com.mannschaft.app.shiftbudget.dto.UncountedShiftListResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 締め期間一覧・未計上勤務の参照の入口（認可・機能フラグを TX の外で行う Facade。CMP-260909-2152 確定設計 r12 §2・§9）。
@@ -28,6 +33,7 @@ public class ShiftBudgetClosePeriodFacade {
     private final ShiftBudgetFeatureService featureService;
     private final ShiftBudgetClosePeriodResolver periodResolver;
     private final ShiftBudgetUncountedShiftService uncountedShiftService;
+    private final ShiftBudgetCorrectionQueryService correctionQueryService;
 
     /** 組織の締め期間一覧（期間キー [from, to]）。from&gt;to または範囲が36か月超は 400。 */
     public List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> listByOrganization(Long organizationId, YearMonth from,
@@ -51,13 +57,27 @@ public class ShiftBudgetClosePeriodFacade {
         return uncountedShiftService.periodsOfAllocation(organizationId, allocationId);
     }
 
-    /** 締め済み期間の未計上勤務（枠×人で計上済みでない勤務）。未締めの期間キーは 409。 */
-    public List<ShiftBudgetUncountedShiftService.UncountedShift> uncountedShifts(Long organizationId, Long allocationId,
-                                                                                  YearMonth periodKey) {
+    /**
+     * 締め済み期間の未計上勤務（枠×人で計上済みでない勤務）。未締めの期間キーは 409。
+     *
+     * <p>CMP-260909-2152 β（AC21）: shiftbudget の読取 TX の候補から、budget の読取 TX で読んだ
+     * 「生存する締め後追加（ADD）の勤務枠×人」を除き、ADD の expected_revision（締め記録の訂正番号）を添える。
+     * 両ドメインの値はこの TX の外で合成する（新しい表は作らない）。追加の初期値（時間・時給）は組織 BUDGET_ADMIN の
+     * 閲覧者にだけ返す（BUDGET_VIEW のみには伏せる。2026-12-16 マスター御裁可）。</p>
+     */
+    public UncountedShiftListResponse uncountedShifts(Long organizationId, Long allocationId, YearMonth periodKey) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         Long userId = SecurityUtils.getCurrentUserId();
         featureService.requireEnabled(organizationId);
         policy.requireBudgetView(userId, organizationId);
-        return uncountedShiftService.list(organizationId, allocationId, periodKey);
+        boolean budgetAdmin = policy.isBudgetAdmin(userId, organizationId);
+        List<ShiftBudgetUncountedShiftService.UncountedShift> shifts =
+                uncountedShiftService.list(organizationId, allocationId, periodKey);
+        ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString());
+        Set<ShiftBudgetAddedSlotUsers.SlotUser> addedSet = new HashSet<>(added.slotUsers());
+        List<ShiftBudgetUncountedShiftService.UncountedShift> remaining = shifts.stream()
+                .filter(s -> !addedSet.contains(new ShiftBudgetAddedSlotUsers.SlotUser(s.slotId(), s.userId())))
+                .toList();
+        return UncountedShiftListResponse.from(remaining, added.revision(), budgetAdmin);
     }
 }

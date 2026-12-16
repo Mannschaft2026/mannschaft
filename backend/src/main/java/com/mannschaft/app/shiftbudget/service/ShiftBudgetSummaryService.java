@@ -107,9 +107,13 @@ public class ShiftBudgetSummaryService {
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
         // CMP-260909-2152 β: 月次締め後の訂正の差額を重ねる（元の消化行は書き換えない）
+        // 確定額の基準は生存 CONFIRMED 明細の生合計（端数込み）なので丸め前の差額を重ね、予定額部分は丸め済みの
+        // キャッシュどうしの差で出す（割当一覧・詳細と同じ式。応答の差額欄は仕訳ベース）
         BigDecimal correctionDelta = overlay.correctionDeltaTotal();
-        BigDecimal consumed = CorrectedAmounts.consumed(allocation.getConsumedAmount(), baseConfirmed, correctionDelta);
-        BigDecimal confirmed = CorrectedAmounts.confirmed(baseConfirmed, correctionDelta);
+        BigDecimal confirmed = CorrectedAmounts.confirmed(baseConfirmed, overlay.exactDeltaTotal());
+        BigDecimal confirmedCache = allocation.getConfirmedAmount() != null ? allocation.getConfirmedAmount()
+                : baseConfirmed;
+        BigDecimal consumed = CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), confirmedCache, confirmed);
         // planned = consumed - confirmed（CHECK で負数禁止）。負値防止のため max(0)
         BigDecimal planned = consumed.subtract(confirmed).max(BigDecimal.ZERO);
         BigDecimal remaining = allocated.subtract(consumed);

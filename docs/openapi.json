@@ -249425,6 +249425,19 @@
       "UncountedShiftItem": {
         "type": "object",
         "properties": {
+          "add_available": {
+            "type": "boolean"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
           "shift_schedule_id": {
             "type": "integer",
             "format": "int64"
@@ -249432,6 +249445,9 @@
           "slot_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "unavailable_reason": {
+            "type": "string"
           },
           "user_id": {
             "type": "integer",
@@ -249451,6 +249467,10 @@
             "items": {
               "$ref": "#/components/schemas/UncountedShiftItem"
             }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

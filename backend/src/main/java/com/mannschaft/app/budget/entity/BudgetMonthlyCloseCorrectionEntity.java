@@ -13,6 +13,7 @@ import lombok.experimental.SuperBuilder;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -126,11 +127,13 @@ public class BudgetMonthlyCloseCorrectionEntity extends UuidV7Entity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * 作成日時は列の精度（DATETIME＝秒）に切り詰めて持つ。切り詰めないと、1回目の応答は保存前のナノ秒を返し、
+     * 同じ command の再送（保存済みの行を読み直す）は秒で返して、冪等な再送の応答が1回目と一致しない。
+     */
     @PrePersist
     void stampCreatedAt() {
-        if (createdAt == null) {
-            createdAt = Instant.now();
-        }
+        createdAt = (createdAt == null ? Instant.now() : createdAt).truncatedTo(ChronoUnit.SECONDS);
     }
 
     /** 訂正後の明細が集計に入る状態か。 */

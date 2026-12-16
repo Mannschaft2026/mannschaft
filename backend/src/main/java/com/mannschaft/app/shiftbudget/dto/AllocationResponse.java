@@ -1,9 +1,11 @@
 package com.mannschaft.app.shiftbudget.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.view.BudgetView;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -110,7 +112,15 @@ public record AllocationResponse(
 
         @JsonView(BudgetView.Public.class)
         @JsonProperty("updated_at")
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+
+        /**
+         * 確定額キャッシュ（割当の集計列 {@code confirmed_amount}。月合計を丸めた値の累計）。CMP-260909-2152 の
+         * 訂正後消化額で、予定額部分（消化額キャッシュ − 確定額キャッシュ）を出すためだけに使う。応答には出さない。
+         */
+        @JsonIgnore
+        @Schema(hidden = true)
+        BigDecimal confirmedAmountCache
 ) {
 
     /**
@@ -146,6 +156,7 @@ public record AllocationResponse(
                 .version(entity.getVersion())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
+                .confirmedAmountCache(entity.getConfirmedAmount())
                 .build();
     }
 }

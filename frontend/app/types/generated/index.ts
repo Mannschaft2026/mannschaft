@@ -83641,10 +83641,16 @@ export interface components {
             data?: components["schemas"]["UncountedShiftListResponse"];
         };
         UncountedShiftItem: {
+            add_available?: boolean;
+            hourly_rate?: number;
+            hours?: number;
+            /** Format: int64 */
+            shift_id?: number;
             /** Format: int64 */
             shift_schedule_id?: number;
             /** Format: int64 */
             slot_id?: number;
+            unavailable_reason?: string;
             /** Format: int64 */
             user_id?: number;
             /** Format: date */
@@ -83652,6 +83658,8 @@ export interface components {
         };
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
+            /** Format: int64 */
+            revision?: number;
         };
         ConsumptionSummaryResponse: {
             alerts?: components["schemas"]["AlertResponse"][];

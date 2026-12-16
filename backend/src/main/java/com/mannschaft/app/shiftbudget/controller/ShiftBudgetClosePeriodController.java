@@ -65,8 +65,7 @@ public class ShiftBudgetClosePeriodController {
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable("id") Long allocationId,
             @PathVariable("period") String period) {
-        return ApiResponse.of(UncountedShiftListResponse.from(
-                facade.uncountedShifts(organizationId, allocationId, parseKey(period))));
+        return ApiResponse.of(facade.uncountedShifts(organizationId, allocationId, parseKey(period)));
     }
 
     private static YearMonth parseKey(String key) {

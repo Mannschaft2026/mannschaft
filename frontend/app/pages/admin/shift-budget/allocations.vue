@@ -46,7 +46,7 @@ const budgetAccess = useShiftBudgetAdminAccess()
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget } = budgetAccess
+const { canManageBudget, canViewBudget } = budgetAccess
 const { ready } = useShiftBudgetViewGuard(budgetAccess)
 
 
@@ -331,7 +331,8 @@ function openAdd(item: UncountedShift) {
 
 const addRateValue = computed(() => Number(addRate.value))
 const addReady = computed(() =>
-  addReason.value.trim().length > 0
+  addTarget.value?.hours != null
+  && addReason.value.trim().length > 0
   && Number.isFinite(addRateValue.value)
   && addRateValue.value > 0)
 
@@ -351,7 +352,7 @@ async function confirmAdd() {
         work_date: addTarget.value.work_date,
         slot_id: addTarget.value.slot_id,
         shift_id: addTarget.value.shift_id,
-        hours: addTarget.value.hours,
+        hours: addTarget.value.hours ?? null,
         hourly_rate: addRateValue.value,
         content: t('shiftBudget.uncounted.content'),
         reason: addReason.value.trim(),
@@ -480,9 +481,10 @@ whenAdminGuardReady(ready, load)
           <ConsumptionRateBadge :rate="consumptionRate(data)" />
         </template>
       </Column>
-      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
+      <Column v-if="canManageBudget || canViewBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
         <template #body="{ data }: { data: AllocationResponse }">
           <div class="flex gap-1">
+            <!-- 未計上の勤務の一覧は BUDGET_VIEW で読める（時給・時間の初期値と追加は BUDGET_ADMIN のみ） -->
             <Button
               :data-testid="`uncounted-shifts-open-${data.id}`"
               icon="pi pi-clock"
@@ -494,6 +496,7 @@ whenAdminGuardReady(ready, load)
               @click="openUncounted(data)"
             />
             <Button
+              v-if="canManageBudget"
               icon="pi pi-pencil"
               :aria-label="t('shiftBudget.allocation.edit')"
               :title="t('shiftBudget.allocation.edit')"
@@ -502,7 +505,7 @@ whenAdminGuardReady(ready, load)
               @click="openEdit(data)"
             />
             <Button
-              v-if="confirmedCount(data) > 0"
+              v-if="canManageBudget && confirmedCount(data) > 0"
               icon="pi pi-list-check"
               :aria-label="t('shiftBudget.confirmedConsumption.open')"
               :title="t('shiftBudget.confirmedConsumption.open')"
@@ -513,6 +516,7 @@ whenAdminGuardReady(ready, load)
               @click="openConfirmed(data)"
             />
             <Button
+              v-if="canManageBudget"
               icon="pi pi-trash"
               :aria-label="t('shiftBudget.allocation.delete')"
               :title="t('shiftBudget.allocation.delete')"
@@ -574,9 +578,11 @@ whenAdminGuardReady(ready, load)
           <tr class="text-left text-surface-500">
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.user') }}</th>
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.workDate') }}</th>
-            <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.hours') }}</th>
-            <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.rate') }}</th>
-            <th class="py-1" />
+            <template v-if="canManageBudget">
+              <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.hours') }}</th>
+              <th class="py-1 pr-2 text-right">{{ t('shiftBudget.uncounted.rate') }}</th>
+              <th class="py-1" />
+            </template>
           </tr>
         </thead>
         <tbody>
@@ -588,24 +594,26 @@ whenAdminGuardReady(ready, load)
           >
             <td class="py-2 pr-2">{{ t('shiftBudget.uncounted.userLabel', { id: item.user_id }) }}</td>
             <td class="py-2 pr-2">{{ item.work_date }}</td>
-            <td class="py-2 pr-2 text-right">{{ item.hours }}</td>
-            <td class="py-2 pr-2 text-right">{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}</td>
-            <td class="py-2 text-right">
-              <Button
-                :data-testid="`uncounted-shift-add-${item.slot_id}-${item.user_id}`"
-                :label="t('shiftBudget.uncounted.add')"
-                size="small"
-                :disabled="!item.add_available"
-                @click="openAdd(item)"
-              />
-              <p
-                v-if="!item.add_available"
-                :data-testid="`uncounted-shift-unavailable-${item.slot_id}-${item.user_id}`"
-                class="mt-1 text-xs text-orange-600"
-              >
-                {{ t(`shiftBudget.uncounted.reason.${item.unavailable_reason ?? 'UNKNOWN'}`) }}
-              </p>
-            </td>
+            <template v-if="canManageBudget">
+              <td class="py-2 pr-2 text-right">{{ item.hours ?? '-' }}</td>
+              <td class="py-2 pr-2 text-right">{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}</td>
+              <td class="py-2 text-right">
+                <Button
+                  :data-testid="`uncounted-shift-add-${item.slot_id}-${item.user_id}`"
+                  :label="t('shiftBudget.uncounted.add')"
+                  size="small"
+                  :disabled="!item.add_available"
+                  @click="openAdd(item)"
+                />
+                <p
+                  v-if="!item.add_available"
+                  :data-testid="`uncounted-shift-unavailable-${item.slot_id}-${item.user_id}`"
+                  class="mt-1 text-xs text-orange-600"
+                >
+                  {{ t(`shiftBudget.uncounted.reason.${item.unavailable_reason ?? 'UNKNOWN'}`) }}
+                </p>
+              </td>
+            </template>
           </tr>
         </tbody>
       </table>
