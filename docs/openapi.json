@@ -129154,6 +129154,38 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+      "get": {
+        "tags": [
+          "カルテ"
+        ],
+        "summary": "カルテの担当者候補取得",
+        "operationId": "listStaffCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListChartStaffCandidateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
       "get": {
         "tags": [
@@ -228894,7 +228926,7 @@
           },
           "slotVersion": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           }
         },
         "required": [
@@ -241610,6 +241642,29 @@
           }
         }
       },
+      "ApiResponseListChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartStaffCandidateResponse"
+            }
+          }
+        }
+      },
+      "ChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiResponseListRecordTemplateResponse": {
         "type": "object",
         "properties": {
@@ -249425,6 +249480,19 @@
       "UncountedShiftItem": {
         "type": "object",
         "properties": {
+          "add_available": {
+            "type": "boolean"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
           "shift_schedule_id": {
             "type": "integer",
             "format": "int64"
@@ -249432,6 +249500,9 @@
           "slot_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "unavailable_reason": {
+            "type": "string"
           },
           "user_id": {
             "type": "integer",
@@ -249451,6 +249522,10 @@
             "items": {
               "$ref": "#/components/schemas/UncountedShiftItem"
             }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

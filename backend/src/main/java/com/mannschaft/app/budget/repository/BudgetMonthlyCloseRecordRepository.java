@@ -27,11 +27,14 @@ public interface BudgetMonthlyCloseRecordRepository extends JpaRepository<Budget
 
     List<BudgetMonthlyCloseRecordEntity> findByAllocationId(Long allocationId);
 
+    Optional<BudgetMonthlyCloseRecordEntity> findByAllocationIdAndTargetMonth(Long allocationId, String targetMonth);
+
     /**
-     * 割当ごとの訂正差額合計（訂正後の月合計 − 締めた時点の月合計）。割当数に依らず1クエリ。
-     * 戻り値は [allocationId, 差額合計] の組。
+     * 割当ごとの訂正差額合計。割当数に依らず1クエリ。
+     * 戻り値は [allocationId, 仕訳ベースの差額合計（丸め済みの月合計の増減）, 丸め前の差額合計] の組。
      */
-    @Query("SELECT r.allocationId, SUM(r.postedTotal - r.originalAmount) FROM BudgetMonthlyCloseRecordEntity r "
+    @Query("SELECT r.allocationId, SUM(r.postedTotal - r.originalAmount), SUM(r.exactTotal - r.originalExactTotal) "
+            + "FROM BudgetMonthlyCloseRecordEntity r "
             + "WHERE r.allocationId IN :allocationIds GROUP BY r.allocationId")
     List<Object[]> sumCorrectionDeltaByAllocationIds(@Param("allocationIds") Collection<Long> allocationIds);
 }

@@ -1,0 +1,19 @@
+実機E2E 差分確認 PR #3605 (2026-12-08) 後始末・環境記録
+BE: WSL で verification-run.mjs により 01518d0721 の bootJar を作成し 8081 で起動（receipt.json sourceHead=01518d072171633359d494e0a2a2c104faac1148）。FE: worktree agent-ab8a2ae5175d7f535 の nuxt dev を 3011 で起動。
+
+[環境事象] 初回起動で Flyway が V287.20261119175101 (create shift budget closing settings) を適用しようとして失敗（Table already exists）。
+  原因: 共有開発 DB には同内容が V264.20261119175100〜115 として適用済みで、main では V287.* に改番済み。共有 DB の版ずれで PR 非関与。
+  対処: 自分の起動が残した失敗行（flyway_schema_history installed_rank=1313, success=0）だけを削除し失敗行 0 を確認（CREATE は1文目で失敗しスキーマ変更なし）。
+  未適用の V287.* 15本は V264.* として同内容適用済み、V287.20261201125626 の列 next_attempt_at も既存を確認したうえで、--spring.flyway.enabled=false で再起動。
+
+[閉鎖キー] FEATURE_EXTENDED_SCOPE_ENABLED を e2e-admin の PUT /api/v1/system-admin/feature-flags で一時 ON → 終了後 OFF に戻し、GET で enabled=false、DB is_enabled=0 を確認。
+
+[作成データ] 試行1/2（前提作成の途中失敗）: teams 2056, 2057 → 作成者 API で削除 204。
+本番: teams 2058(owner), 2059(foreign) / organizations 1119(owner), 1120(foreign) → 作成者 API で削除 204、deleted_at 設定確認。
+領収書 80〜87 → ID+scope_id+scope_type+receipt_number で限定 DELETE（各1行）、残存 0。recipient_name は暗号化列のため名前一致では消えず、番号で限定し直した。
+receipt_issuer_settings 23〜26（上記スコープ分）→ 削除 4行。receipt_line_items / pdf_archives / queue は該当 0。
+
+[プロセス・コピー] BE(systemd unit be-3605-1208) 停止・8081 解放、FE 3011 停止・解放。WSL の /home/kenta/src-3605-1208（native clone の worktree）、verify-3605-1208、ev-3605-1208、ビルドスクリプト/ログを削除。
+991783/991784 は未接触。
+
+[参考] 既存の receipts 78,79（organization 1116, A3605-*）は前回アリシゼーション由来とみられ残存。本回の所有ではないため未接触。

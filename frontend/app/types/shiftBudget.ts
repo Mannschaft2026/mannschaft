@@ -314,12 +314,14 @@ export interface UncountedShift {
   shift_id: number
   user_id: number
   work_date: string
-  hours: number
-  /** 勤務日に有効な時給。未設定は null（追加ボタンを無効にする）。 */
-  hourly_rate: number | null
-  add_available: boolean
+  /** 時間の初期値。BUDGET_ADMIN の閲覧者にだけ返る（BUDGET_VIEW のみは null／項目なし）。 */
+  hours?: number | null
+  /** 勤務日に有効な時給。未設定は null（追加ボタンを無効にする）。BUDGET_ADMIN の閲覧者にだけ返る。 */
+  hourly_rate?: number | null
+  /** 締め後追加（ADD）できるか。BUDGET_VIEW のみの閲覧者には常に偽。 */
+  add_available?: boolean
   /** 追加できない理由コード（HOURLY_RATE_MISSING / PLANNED_EXISTS）。 */
-  unavailable_reason: string | null
+  unavailable_reason?: string | null
 }
 
 export interface UncountedShiftsResponse {

@@ -68,6 +68,11 @@ describe('チーム配下画面の台帳（AC-0159-108）', () => {
     }
   })
 
+  it('CMP-261124-0159 PR-Z（AC-0159-25）: 未移行（pending）の行が 0 件（1 行でもあれば赤）', () => {
+    const pending = TEAM_ACCESS_LEDGER.filter(x => x.handling.startsWith('pending')).map(x => x.id)
+    expect(pending, '未移行の画面（useTeamAccessGate を適用して gate にする）').toEqual([])
+  })
+
   it('pending は担当 PR を名指しする', () => {
     for (const e of TEAM_ACCESS_LEDGER.filter(x => x.handling.startsWith('pending'))) {
       expect(e.handling, e.id).toMatch(/^pending:PR-[A-Za-z0-9]+$/)

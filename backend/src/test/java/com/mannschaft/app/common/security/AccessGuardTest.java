@@ -162,6 +162,42 @@ class AccessGuardTest {
     // ========================================
 
     @Nested
+    @DisplayName("withinTeamContentCapForRead（CMP-261124-0159 PR-Z4）")
+    class WithinTeamContentCapForRead {
+
+        @Test
+        @DisplayName("親チーム上限の内側なら true、越えれば false（免除なしの isBeyondTeamContentCap。§3.6 に従い運用管理者も免除しない）")
+        void 上限の内側だけ真() {
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+            assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isTrue();
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+            assertThat(accessGuard.withinTeamContentCapForRead(authedAs(USER_ID), SCOPE_ID)).isFalse();
+            org.mockito.Mockito.verify(accessControlService, org.mockito.Mockito.never()).isSystemAdmin(USER_ID);
+        }
+
+        @Test
+        @DisplayName("未認証は false")
+        void 未認証は偽() {
+            assertThat(accessGuard.withinTeamContentCapForRead(null, SCOPE_ID)).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("isActiveAccount（CMP-261124-0159 PR-Z4）")
+    class IsActiveAccount {
+
+        @Test
+        @DisplayName("未削除かつ ACTIVE なら true、利用停止・論理削除（isActiveUser=false）・未認証は false")
+        void 有効なアカウントだけ真() {
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(true);
+            assertThat(accessGuard.isActiveAccount(authedAs(USER_ID))).isTrue();
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(false);
+            assertThat(accessGuard.isActiveAccount(authedAs(USER_ID))).isFalse();
+            assertThat(accessGuard.isActiveAccount(null)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("isScopeMember")
     class IsScopeMember {
 

@@ -1838,7 +1838,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 - `add_user_ids`: 追加する user_id の配列（0件可）
 - `remove_user_ids`: 削除する user_id の配列（0件可）
-- `slot_version`: 必須。スロットの楽観的ロック
+- `slot_version`: 必須。スロットの楽観的ロック。**【CMP-261008-1253】** 64 bit 整数（`Long`・OpenAPI `int64`）。`shift_slots.version`（BIGINT）と同じ幅で、2^31 以上の版もそのまま送れる。欠落は 400、現行値と不一致は 409 `SHIFT_018`（どちらも書き込まない）
 - 両配列が空の場合は 400 エラー
 
 **レスポンス（200 OK）**

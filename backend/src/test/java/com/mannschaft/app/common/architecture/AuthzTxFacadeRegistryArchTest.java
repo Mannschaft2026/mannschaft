@@ -298,9 +298,11 @@ class AuthzTxFacadeRegistryArchTest {
                 cls(SBUDGET + "service.ShiftBudgetClosingSettingService"),
                 cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
                 cls(SBUDGET + "ShiftBudgetFeatureService")));
+        // CMP-260909-2152 β: 未計上勤務から締め後追加済みの勤務を除くため、budget の読取 TX（訂正の照会）も TX の外から呼ぶ
         map.put(SBUDGET + "service.ShiftBudgetClosePeriodFacade", List.of(
                 cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
                 cls(SBUDGET + "service.ShiftBudgetUncountedShiftService"),
+                cls("com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService"),
                 cls(SBUDGET + "ShiftBudgetFeatureService")));
         // project集計の旧認可は対象外。summary計算だけをMETHODで検査する。
         // FeatureServiceは認可を持たない他ドメイン設定の参照（TX外）。既存SkillCategoryServiceと同じ登録。

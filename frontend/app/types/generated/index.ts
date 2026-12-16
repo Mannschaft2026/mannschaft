@@ -37735,6 +37735,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** カルテの担当者候補取得 */
+        get: operations["listStaffCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
         parameters: {
             query?: never;
@@ -76011,7 +76028,7 @@ export interface components {
         SlotAssignmentPatchRequest: {
             addUserIds?: number[];
             removeUserIds?: number[];
-            /** Format: int32 */
+            /** Format: int64 */
             slotVersion: number;
         };
         UpdateShiftScheduleRequest: {
@@ -80722,6 +80739,14 @@ export interface components {
         ApiResponseListChartFormulaResponse: {
             data?: components["schemas"]["ChartFormulaResponse"][];
         };
+        ApiResponseListChartStaffCandidateResponse: {
+            data?: components["schemas"]["ChartStaffCandidateResponse"][];
+        };
+        ChartStaffCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         ApiResponseListRecordTemplateResponse: {
             data?: components["schemas"]["RecordTemplateResponse"][];
         };
@@ -83641,10 +83666,16 @@ export interface components {
             data?: components["schemas"]["UncountedShiftListResponse"];
         };
         UncountedShiftItem: {
+            add_available?: boolean;
+            hourly_rate?: number;
+            hours?: number;
+            /** Format: int64 */
+            shift_id?: number;
             /** Format: int64 */
             shift_schedule_id?: number;
             /** Format: int64 */
             slot_id?: number;
+            unavailable_reason?: string;
             /** Format: int64 */
             user_id?: number;
             /** Format: date */
@@ -83652,6 +83683,8 @@ export interface components {
         };
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
+            /** Format: int64 */
+            revision?: number;
         };
         ConsumptionSummaryResponse: {
             alerts?: components["schemas"]["AlertResponse"][];
@@ -166550,6 +166583,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    listStaffCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListChartStaffCandidateResponse"];
                 };
             };
         };
