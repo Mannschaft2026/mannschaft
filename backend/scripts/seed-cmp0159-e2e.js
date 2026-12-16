@@ -20,8 +20,6 @@
  * 冪等: 同じ実行 ID で再実行しても行を重複させない（既存の行は記録済みの ID をそのまま使う）。
  */
 
-const mysql = require("mysql2/promise");
-const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
@@ -71,6 +69,15 @@ function saveRecord(file, record) {
   fs.writeFileSync(file, JSON.stringify(record, null, 2) + "\n", "utf8");
 }
 
+/** 記録を書き、読み戻して同じ内容であることを確かめる（保存できなければ例外。DB のコミットより前に呼ぶ）。 */
+function saveRecordVerified(file, record) {
+  saveRecord(file, record);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (JSON.stringify(saved) !== JSON.stringify(record)) {
+    throw new Error("記録ファイルを確かに保存できなかった（読み戻した内容が違う）: " + file);
+  }
+}
+
 function emailOf(role, runId) {
   return "e2e-0159-" + role + "-" + runId + "@test.mannschaft.local";
 }
@@ -83,6 +90,7 @@ function encryptForTest(plain) {
 }
 
 async function connect() {
+  const mysql = require("mysql2/promise");
   return mysql.createConnection({
     host: process.env.E2E_DB_HOST ?? "127.0.0.1",
     port: Number(process.env.E2E_DB_PORT ?? 3306),
@@ -94,6 +102,7 @@ async function connect() {
 }
 
 async function seedUsers(conn, runId, record) {
+  const bcrypt = require("bcryptjs");
   const password = bcrypt.hashSync(process.env.E2E_PASSWORD ?? "TestPass2026!", 8).replace("$2b$", "$2a$");
   for (const role of ROLES) {
     const email = emailOf(role, runId);
@@ -173,6 +182,31 @@ async function seedFixture(conn, runId, slug, record) {
   }
 }
 
+/**
+ * サブコマンドを 1 トランザクションで実行する。作った行の ID を記録ファイルへ書いて確かに保存できたことを確かめてから
+ * コミットする（記録に無い行を DB に残さない）。保存に失敗したら DB をロールバックし、記録も元の内容へ戻す（CMP-261124-0159 PR-Z）。
+ */
+async function run(command, opts, conn, file, record) {
+  const before = JSON.stringify(record);
+  try {
+    await conn.beginTransaction();
+    if (command === "users") await seedUsers(conn, opts["run-id"], record);
+    if (command === "register-team") await registerTeam(conn, opts["run-id"], opts.slug, record);
+    if (command === "fixture") await seedFixture(conn, opts["run-id"], opts.slug, record);
+    saveRecordVerified(file, record);
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    // 記録は書けていても DB は巻き戻したので、書く前の内容へ戻す（戻せなければそのまま失敗を伝える）
+    try {
+      if (fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(JSON.parse(before), null, 2) + "\n", "utf8");
+    } catch (restoreError) {
+      e.message += "（記録ファイルの復元にも失敗: " + restoreError.message + "）";
+    }
+    throw e;
+  }
+}
+
 async function main() {
   const { command, opts } = parseArgs(process.argv.slice(2));
   if (!["users", "register-team", "fixture"].includes(command)) {
@@ -183,24 +217,19 @@ async function main() {
   const record = loadRecord(file, runId);
   const conn = await connect();
   try {
-    await conn.beginTransaction();
-    if (command === "users") await seedUsers(conn, runId, record);
-    if (command === "register-team") await registerTeam(conn, runId, opts.slug, record);
-    if (command === "fixture") await seedFixture(conn, runId, opts.slug, record);
-    await conn.commit();
-  } catch (e) {
-    await conn.rollback();
-    throw e;
+    await run(command, opts, conn, file, record);
   } finally {
     await conn.end();
   }
-  // コミットできたものだけを記録する（失敗時は記録を書き換えない）
-  saveRecord(file, record);
   console.log("記録ファイル: " + file);
   console.log(JSON.stringify(record, null, 2));
 }
 
-main().catch((e) => {
-  console.error("失敗: " + e.message);
-  process.exit(1);
-});
+module.exports = { run, saveRecordVerified };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("失敗: " + e.message);
+    process.exit(1);
+  });
+}

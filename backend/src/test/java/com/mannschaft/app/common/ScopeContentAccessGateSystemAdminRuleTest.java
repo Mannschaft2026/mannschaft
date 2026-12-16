@@ -115,7 +115,8 @@ class ScopeContentAccessGateSystemAdminRuleTest {
         // checkAdminOrAbove（user_roles の ADMIN）は通過する前提。SYSTEM_ADMIN は本戦役前どおり読める
         org.assertj.core.api.Assertions.assertThatCode(
                 () -> gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM")).doesNotThrowAnyException();
-        verify(accessControlService).checkAdminOrAbove(USER, TEAM, "TEAM");
+        verify(accessControlService).isAdminOrAbove(USER, TEAM, "TEAM");
+        verify(accessControlService, never()).checkAdminOrAbove(anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
@@ -132,6 +133,20 @@ class ScopeContentAccessGateSystemAdminRuleTest {
                 .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
                 .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
                 .isEqualTo(CommonErrorCode.COMMON_002);
+    }
+
+    @Test
+    @DisplayName("PR-Z: 管理者専用の読み取りで、管理者でない利用者は checkAdminOrAbove と同じ 403 COMMON_002（管理者の照会は 1 回だけ）")
+    void 管理者専用の読み取りは非管理者を拒否する() {
+        membersOnly(false);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM"))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+        verify(accessControlService, times(1)).isAdminOrAbove(USER, TEAM, "TEAM");
+        verify(accessControlService, never()).checkAdminOrAbove(anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test

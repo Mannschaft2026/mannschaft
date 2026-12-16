@@ -14,7 +14,6 @@
  *   4. 記録したチームを論理削除する（deleted_at）。
  */
 
-const mysql = require("mysql2/promise");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -72,23 +71,17 @@ async function run(conn, sql, params, dryRun, label, report) {
   report[label] = res.affectedRows;
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  const runId = opts["run-id"];
-  if (!runId || !/^[a-z0-9]{4,32}$/.test(runId)) throw new Error("--run-id を指定する");
-  const file = opts.record ?? path.join(os.homedir(), ".mannschaft-e2e", "cmp0159-" + runId + ".json");
-  const record = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (record.runId !== runId) throw new Error("記録ファイルの実行 ID が違う: " + record.runId);
-  const dryRun = opts["dry-run"];
-
-  const conn = await mysql.createConnection({
-    host: process.env.E2E_DB_HOST ?? "127.0.0.1",
-    port: Number(process.env.E2E_DB_PORT ?? 3306),
-    user: process.env.E2E_DB_USER ?? "mannschaft",
-    password: process.env.E2E_DB_PASSWORD ?? "mannschaft",
-    database: process.env.E2E_DB_NAME ?? "mannschaft",
-    charset: "utf8mb4",
-  });
+/**
+ * 記録ファイルにある、作成元を確かめられた行だけを消す（1 トランザクション。途中で失敗したら全て巻き戻す）。
+ * 削除の条件には、照合を通った（メール・slug が記録どおりの）ユーザー ID・チーム ID と、フィクスチャの種類（サポーターの在籍・
+ * GUEST のロール）を必ず含める。別の DB に古い記録を使っても、照合に通らなかったものは何も消さない（CMP-261124-0159 PR-Z）。
+ *
+ * @param conn   mysql2/promise の接続（試験では同じ形の偽物）
+ * @param record seed-cmp0159-e2e.js が書いた記録
+ * @param opts   { dryRun }
+ * @returns 表ごとの件数
+ */
+async function cleanup(conn, record, { dryRun = false } = {}) {
   const report = {};
   try {
     await conn.beginTransaction();
@@ -108,13 +101,18 @@ async function main() {
     }
     const fixtureMemberships = record.membershipIds ?? [];
     const fixtureRoles = record.userRoleIds ?? [];
-    if (fixtureMemberships.length > 0) {
-      await run(conn, "DELETE FROM memberships WHERE id IN (" + placeholders(fixtureMemberships) + ")",
-        fixtureMemberships, dryRun, "fixture_memberships", report);
+    // フィクスチャの行は、記録の ID に加えて「照合済みのユーザー・照合済みのチーム・フィクスチャの種類」と一致するものだけ
+    if (fixtureMemberships.length > 0 && userIds.length > 0 && teamIds.length > 0) {
+      await run(conn, "DELETE FROM memberships WHERE id IN (" + placeholders(fixtureMemberships) + ")"
+          + " AND user_id IN (" + placeholders(userIds) + ") AND scope_type = 'TEAM' AND scope_id IN (" + placeholders(teamIds) + ")"
+          + " AND role_kind = 'SUPPORTER'",
+        [...fixtureMemberships, ...userIds, ...teamIds], dryRun, "fixture_memberships", report);
     }
-    if (fixtureRoles.length > 0) {
-      await run(conn, "DELETE FROM user_roles WHERE id IN (" + placeholders(fixtureRoles) + ")",
-        fixtureRoles, dryRun, "fixture_user_roles", report);
+    if (fixtureRoles.length > 0 && userIds.length > 0 && teamIds.length > 0) {
+      await run(conn, "DELETE FROM user_roles WHERE id IN (" + placeholders(fixtureRoles) + ")"
+          + " AND user_id IN (" + placeholders(userIds) + ") AND team_id IN (" + placeholders(teamIds) + ")"
+          + " AND role_id IN (SELECT r.id FROM roles r WHERE r.name = 'GUEST')",
+        [...fixtureRoles, ...userIds, ...teamIds], dryRun, "fixture_user_roles", report);
     }
     if (userIds.length > 0) {
       const u = placeholders(userIds);
@@ -138,13 +136,41 @@ async function main() {
   } catch (e) {
     await conn.rollback();
     throw e;
+  }
+  return report;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const runId = opts["run-id"];
+  if (!runId || !/^[a-z0-9]{4,32}$/.test(runId)) throw new Error("--run-id を指定する");
+  const file = opts.record ?? path.join(os.homedir(), ".mannschaft-e2e", "cmp0159-" + runId + ".json");
+  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (record.runId !== runId) throw new Error("記録ファイルの実行 ID が違う: " + record.runId);
+  const dryRun = opts["dry-run"];
+
+  const mysql = require("mysql2/promise");
+  const conn = await mysql.createConnection({
+    host: process.env.E2E_DB_HOST ?? "127.0.0.1",
+    port: Number(process.env.E2E_DB_PORT ?? 3306),
+    user: process.env.E2E_DB_USER ?? "mannschaft",
+    password: process.env.E2E_DB_PASSWORD ?? "mannschaft",
+    database: process.env.E2E_DB_NAME ?? "mannschaft",
+    charset: "utf8mb4",
+  });
+  try {
+    const report = await cleanup(conn, record, { dryRun });
+    console.log((dryRun ? "[dry-run] " : "") + "後始末の件数: " + JSON.stringify(report));
   } finally {
     await conn.end();
   }
-  console.log((dryRun ? "[dry-run] " : "") + "後始末の件数: " + JSON.stringify(report));
 }
 
-main().catch((e) => {
-  console.error("失敗（全て巻き戻した）: " + e.message);
-  process.exit(1);
-});
+module.exports = { cleanup, verifyRecord };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("失敗（全て巻き戻した）: " + e.message);
+    process.exit(1);
+  });
+}
