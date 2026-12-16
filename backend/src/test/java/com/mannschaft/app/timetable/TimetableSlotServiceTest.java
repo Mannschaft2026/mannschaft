@@ -10,6 +10,7 @@ import com.mannschaft.app.timetable.service.TimetableSlotService;
 import com.mannschaft.app.timetable.service.TimetableSlotService.ResolvedSlot;
 import com.mannschaft.app.timetable.service.TimetableSlotService.SlotData;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -35,6 +36,7 @@ class TimetableSlotServiceTest {
     @Mock private TimetableChangeRepository changeRepository;
     @Mock private TimetableRepository timetableRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @InjectMocks private TimetableSlotService service;
 

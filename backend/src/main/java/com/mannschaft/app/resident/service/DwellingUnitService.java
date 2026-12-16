@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.ResidentErrorCode;
 import com.mannschaft.app.resident.dto.BatchCreateDwellingUnitRequest;
@@ -32,12 +33,14 @@ public class DwellingUnitService {
     private final ResidentMapper residentMapper;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * チームの居室一覧を取得する。
      * 認可: 指定チームのメンバーのみ閲覧可能。
      */
     public Page<DwellingUnitResponse> listByTeam(Long actorUserId, Long teamId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         return dwellingUnitRepository
                 .findByScopeTypeAndTeamIdOrderByUnitNumberAsc("TEAM", teamId, pageable)
                 .map(residentMapper::toDwellingUnitResponse);
@@ -48,7 +51,7 @@ public class DwellingUnitService {
      * 認可: 指定組織のメンバーのみ閲覧可能。
      */
     public Page<DwellingUnitResponse> listByOrganization(Long actorUserId, Long orgId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         return dwellingUnitRepository
                 .findByScopeTypeAndOrganizationIdOrderByUnitNumberAsc("ORGANIZATION", orgId, pageable)
                 .map(residentMapper::toDwellingUnitResponse);
@@ -109,7 +112,7 @@ public class DwellingUnitService {
      * 認可: 指定チームのメンバーのみ閲覧可能。
      */
     public DwellingUnitResponse getByTeam(Long actorUserId, Long teamId, Long id) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         DwellingUnitEntity entity = dwellingUnitRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
         return residentMapper.toDwellingUnitResponse(entity);
@@ -120,7 +123,7 @@ public class DwellingUnitService {
      * 認可: 指定組織のメンバーのみ閲覧可能。
      */
     public DwellingUnitResponse getByOrganization(Long actorUserId, Long orgId, Long id) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         DwellingUnitEntity entity = dwellingUnitRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
         return residentMapper.toDwellingUnitResponse(entity);

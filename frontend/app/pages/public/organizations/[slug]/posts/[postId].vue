@@ -20,7 +20,8 @@ const rawPostId = Array.isArray(route.params.postId) ? route.params.postId[0] : 
 const orgSlug = String(rawOrgId)
 const postId = Number(rawPostId)
 
-if (!orgSlug || !Number.isFinite(postId) || postId <= 0) {
+// 予約語 slug の組織は存在しないため 404（CMP-261010-1813）
+if (!orgSlug || isReservedSlug(orgSlug) || !Number.isFinite(postId) || postId <= 0) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),

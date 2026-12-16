@@ -45,7 +45,7 @@ export function useShiftHourlyRateApi() {
   const api = useApi()
 
   async function getHourlyRate(
-    teamId: string,
+    teamId: number,
     userId: number,
     date?: string,
   ): Promise<ShiftHourlyRateResponse[]> {
@@ -60,7 +60,7 @@ export function useShiftHourlyRateApi() {
   }
 
   async function setHourlyRate(
-    teamId: string,
+    teamId: number,
     payload: CreateHourlyRateRequest,
   ): Promise<ShiftHourlyRateResponse> {
     const query = new URLSearchParams()
@@ -80,7 +80,7 @@ export function useShiftHourlyRateApi() {
    * それ以外は 403 を返す。時給が未設定のメンバーは結果に含まれない。
    */
   async function getTeamEffectiveRates(
-    teamId: string,
+    teamId: number,
     date: string,
   ): Promise<ShiftHourlyRateResponse[]> {
     const query = new URLSearchParams()

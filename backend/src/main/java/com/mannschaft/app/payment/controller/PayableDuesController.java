@@ -2,12 +2,14 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
 import com.mannschaft.app.payment.dto.PayableDuesResponse;
 import com.mannschaft.app.payment.service.PayableDuesService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>エンドポイント数: 2（GET payable-dues / POST payable-dues/bulk-checkout）</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me")
 @Tag(name = "後見まとめ払い", description = "F08.9 P2 払い手分離・複数受益者の一括決済")
@@ -38,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PayableDuesController {
 
     private final PayableDuesService payableDuesService;
+    private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
      * 払える未払い会費一覧（本人＋後見下の子）を取得する。
@@ -62,7 +66,10 @@ public class PayableDuesController {
      * {@code PaymentAuthorizationService.authorizePayment}
      * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する
      * （{@code PayableDuesService.processOneItem}・{@code payment/service/PayableDuesService.java:242} 経由）。
-     * 権原が成立しない明細は {@code skipReason="NOT_AUTHORIZED"} として結果に記録するだけで、
+     * 権原が成立しない場合は項目の存否を問わず全明細を {@code skipReason="NOT_AUTHORIZED"}、権原が成立した上で
+     * <b>項目が不在、または受益者が項目のスコープに所属していない明細</b>
+     * （CMP-261202-0850・{@code PaymentItemAccessFacade.bulkCheckout}）は不在と同一の
+     * {@code skipReason="ITEM_NOT_FOUND"} として結果に記録するだけで、
      * <b>Connect への課金起票も member_payments の INSERT も一切行わない</b>
      * （権原検証は起票・外部課金より前に位置する）。</p>
      */
@@ -72,7 +79,7 @@ public class PayableDuesController {
     public ResponseEntity<ApiResponse<BulkCheckoutResponse>> bulkCheckout(
             @Valid @RequestBody BulkCheckoutRequest req) {
         BulkCheckoutResponse response =
-                payableDuesService.bulkCheckout(SecurityUtils.getCurrentUserId(), req);
+                paymentItemAccessFacade.bulkCheckout(SecurityUtils.getCurrentUserId(), req);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

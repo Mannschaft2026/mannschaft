@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260903-0659",
+  "scope": "app",
+  "implementation": {
+    "pr": 5265,
+    "sha": "fcfdc56a05dc1ad72f4be2042f4f7356ac8502c6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "shift_schedules で status=PUBLISHED と published_at IS NOT NULL の整合が DB 制約（V280.20261204045934 の CHECK）とエンティティ検証で保証され、既存の違反行は補完してから制約が入ること",
+      "tests": [
+        {
+          "name": "ShiftScheduleEntityPublicationConsistencyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/entity/ShiftScheduleEntityPublicationConsistencyTest.java"
+        },
+        {
+          "name": "FlywayExistingDataShiftSchedulePublishedAtCheckMigrationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/migration/FlywayExistingDataShiftSchedulePublishedAtCheckMigrationTest.java"
+        },
+        {
+          "name": "ShiftMapperTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftMapperTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47277748092
+    },
+    {
+      "runId": 47277748141
+    },
+    {
+      "runId": 47277748184
+    },
+    {
+      "runId": 47277748252
+    },
+    {
+      "runId": 47277748257
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5265"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

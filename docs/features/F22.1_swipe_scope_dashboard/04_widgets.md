@@ -26,6 +26,12 @@
 
 ダッシュボードと個人TODO等が同時に所属組織を要求する場合、同一Pinia storeの進行中要求を共有する。成功・失敗後は次回取得でき、`clear()`で無効になった旧要求は一覧・loading状態へ反映しない。異なるstoreインスタンス間で取得結果を共有しない。
 
+初期パネルが `PERSONAL` の場合、`dashboard.vue` のsetupで本人確定後に個人ウィジェット設定GETを開始し、ページをawaitで止めない。個人パネルはprovide/injectで同じAsyncData handleを使い、mount時の重複GETを行わない。初期TEAM/ORGANIZATIONでは個人設定を先行取得せず、後から個人パネルを開く場合と単独mountは従来の取得経路を使う。本人未復元時は初回復元を待つ。取得開始時・応答後に認証セッションの本人と世代を照合し、別ユーザー・ログアウト・同じIDの再ログイン後の旧応答を成功にしない。既存のデータキー、クライアント専用取得、空配列の既定値、取得成功/失敗でreadyとなる契約、保存順・非表示設定と保存処理は維持する。
+
+個人パネルのお知らせと固定司令塔による `GET /dashboard/action-required` は、初回取得が同じ本人・セッションで重なった場合だけ実行中のPromiseを共有する。パネル破棄時に共有を終了し、成功・空・失敗のいずれも完了後の結果は保持しない。返却項目は各callerで変換し、表示用itemsの参照を共有しない。お知らせの全タブ先読み・タブ切替・選択タブ単位のloadingと更新世代、両ウィジェットの個別状態・失敗時の縮退表示は維持する。
+
+通常の更新取得または設定ダイアログの操作開始後は、新たな初回callerも旧実行中Promiseへ参加させない。既に参加したcallerの応答は、本人・セッションが有効な間はそのまま返す。非重複取得、更新・モーダル操作後に呼ぶ通常取得、providerなしの単独利用は新たに通信する。SSR・本人未確定・代理入力・後見切替・管理者変身では共有せず、取得中のログアウト・同じIDの再ログイン・別ユーザーへの切替・代理モード開始後の旧成功も採用しない。通常のtoken refreshは既存認証セッションの同じ世代として扱う。共有通信の失敗は各callerへ伝え、追加の自動retryは行わない。
+
 要件 4 に基づき、チーム/組織パネルは以下の 8 枚に厳選する。課金サマリー・アクセス解析など**管理者限定ウィジェットは（メンバーレンズの）厳選 8 枚に含めない**（F02.2 の詳細ダッシュボードページで閲覧）。
 
 > **管理者レンズ（F10.1.1）**: ADMIN / DEPUTY_ADMIN 向けの管理者ウィジェット群（`ADMIN_*` プレフィックス。team=予約/予算/承認待ち/メンバー統計/アラート/通報/モジュール/コンソール、org=承認待ち/予算/支払/メンバー統計/アラート/通報/ポイントカード/コンソール）は、本書の `SWIPE_*` メンバー向け 8 枚とは別の名前空間で定義され、チーム/組織パネルの**レンズトグル**で切り替えて表示する。可視性は `min_role`（3値）ではなく `StandardVisibility.ADMINS_AND_ABOVE` コード固定（F02.2.1 の min_role 管理対象外）。一覧と可視性は [F10.1.1/02_admin_lens_widgets.md](../F10.1.1_team_org_admin_console/02_admin_lens_widgets.md) を参照。横スワイプの軸（スコープ）は不変で、第4タブは追加しない。
@@ -100,7 +106,7 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 
 ## 5. 統合「要対応」ウィジェット（⑧）詳細集計仕様
 
-3 ドメイン（回覧板・アンケート・出席確認）を 1 枚に集約する本機能の中核ウィジェット。
+4 ドメイン（回覧板・アンケート・出席確認・確認通知）を 1 枚に集約する本機能の中核ウィジェット（確認通知は CMP-261002-1602 で追加。対象はチームと組織だけ）。
 
 ### 5.1 集計定義
 
@@ -109,8 +115,15 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 | 回覧板 | 当該スコープで当該ユーザーが**未確認（未スタンプ）**の回覧件数 | 直近 3 件（title / circulatedAt / deadline）| circulation（`circulation_documents` / `circulation_recipients`）|
 | アンケート | 当該スコープで当該ユーザーが**未回答**のアンケート件数 | 直近 3 件（title / deadline）| survey（surveys / survey_responses）|
 | 出席確認 | 当該スコープの直近イベントで当該ユーザーが**未回答（PENDING）**の出欠件数 | 直近 3 件（eventTitle / startsAt）| schedule（`schedules` / `schedule_attendances`）|
+| 確認通知 | 当該スコープで当該ユーザー宛ての**未確認**の確認通知件数（親 `status = ACTIVE`・`is_confirmed = false`・`excluded_at IS NULL`。COUNT で数える。CMP-261002-1602） | 締切の近い順に 3 件（締切なしは最後。id / title / priority / deadlineAt / createdAt）| notification.confirmable（`confirmable_notifications` / `confirmable_notification_recipients`）|
 
-`total_action_count = 回覧板未確認 + アンケート未回答 + 出欠未回答`。タグバッジ（§02 §3.1 `unread_count`）にも反映。
+`total_action_count = 回覧板未確認 + アンケート未回答 + 出欠未回答 + 確認通知未確認`。タグバッジ（§02 §3.1 `unread_count`）にも反映。
+
+確認通知の各アイテムを押すと、受信者のページ `/confirmations/{id}`（F04.9）へ移る。確認すると次の集計から消え、件数も減る。個人横断「要対応」（`GET /api/v1/dashboard/action-required`）には `item_type = CONFIRMABLE`（`item_id` = 確認通知 ID）で載る。
+
+FE（CMP-261002-1602 PR2）:
+- チーム／組織パネル（`ScopeActionRequiredWidget.vue`）: 確認通知の区分は `ScopeActionRequiredConfirmableSection.vue` が描く。未確認が 1 件以上のときだけ区分を出す（受信者向けの一覧画面は無いので、区分の見出しは遷移しない）。確認通知はモジュールの表示設定に依らないので、`DashboardSwipeWidgetGrid.vue` は `sections.confirmable = true` を常に渡し、回覧板・アンケート・出席確認の表示が全部 OFF でも要対応ウィジェットを残す。表示中の件数（空状態の判定に使う `visibleActionCount`）にも確認通知を含める。応答に `confirmable` が無い（古い BE・縮退）ときは 0 件として受け取る（`useScopeTabApi.getActionRequired`）。
+- 個人ダッシュボードの司令塔「今やること」（`WidgetCommandCenter.vue`）とお知らせの「要対応」タブ（`WidgetNotices.vue`）: `item_type = CONFIRMABLE` を区分「確認通知」（アイコン `pi pi-verified`、司令塔は内訳チップ `chipConfirmable` も出す）として扱い、押すと `/confirmations/{id}` へ移る（既存 3 区分はモーダルのまま）。締切は `deadline`（基準ゾーンの壁時計）で「期限切れ / 今日 / 今後」に分ける。区分アイコンは `frontend/app/utils/confirmableReceiver.ts` の `ACTION_REQUIRED_KIND_ICON` を 3 か所で共有する。
 
 ### 5.2 表示仕様（UI）
 
@@ -122,18 +135,21 @@ F02.2 の既存 widget_key（`TEAM_NOTICES` / `TEAM_LATEST_POSTS` 等）は**チ
 │   ・懇親会の出欠（〜6/1）               │
 │ ✅ 出席確認      3件未回答            > │
 │   ・定例ミーティング（6/3 10:00）       │
+│ ✔ 確認通知      2件未確認              │
+│   ・避難訓練のお知らせ                  │
 └────────────────────────────────────────┘
   各区分の「>」タップ → 各機能の一覧ページへ遷移（回覧板/アンケート/カレンダー）
   ウィジェット「もっと見る」→ GET .../action-required（遅延取得・ページング）
 ```
 
-- 3 区分すべて 0 件の場合: 「対応が必要な項目はありません」の空状態（チェックマーク）。
+- 表示中の区分がすべて 0 件の場合: 「対応が必要な項目はありません」の空状態（チェックマーク）。確認通知の区分は未確認があるときだけ出し、項目を押すと `/confirmations/{id}` へ移る。
 - 各区分の見出し・件数ラベルは i18n（03 §4）。
 
 ### 5.3 認可・集約の原則（再掲・厳守）
 
 - 集約は `ScopeActionRequiredFacade`（dashboard ドメイン）が各ドメイン Service を呼ぶ。**各ドメインの per-scope 認可を必ず通す**（02 §3.4）。回覧板の閲覧権がないユーザーには当該区分を 0 件 / 非表示にする（集計バイパス禁止）。
-- 3 区分を `CompletableFuture` で並行集計。N+1 回避のため各ドメイン Service は IN 句バッチ取得。
+- 4 区分を `CompletableFuture` で並行集計し、1 区分の失敗は当該区分だけ 0 件に縮退する。N+1 回避のため各ドメイン Service は IN 句バッチ取得。
+- 確認通知区分は受信者行（本人宛て・未除外）そのものが ACL のため、確認通知の側（`ConfirmableNotificationQueryService`）は認可クラスに依存せず、所属の検証はファサードの入口が担う。並行実行の中で遅延読み込みをしないよう、確認通知の側は COUNT とスカラー投影だけを返す。個人横断の候補絞り込み（`findCandidateScopes`）にも確認通知の候補（`findUnconfirmedScopeIds`）を足し、確認通知しかないスコープも落とさない（候補取得の失敗時は全所属を候補にする縮退）。
 - `@Transactional` をドメイン跨ぎにしない（原則 5）。読み取り集計のためトランザクション境界は各ドメイン Service 内に閉じる。
 
 ### 5.4 F02.2 との関係

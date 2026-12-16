@@ -98,7 +98,12 @@ public enum TournamentErrorCode implements ErrorCode {
     /** 連絡スペースが見つからない（F08.7.1・IDOR 対策で 404 に統一） */
     CONTACT_SPACE_NOT_FOUND("TOUR_029", "連絡スペースが見つかりません", Severity.WARN),
 
-    /** 連絡スペースの閲覧権限がない（F08.7.1 §4.1） */
+    /**
+     * 連絡スペースの閲覧権限がない（F08.7.1 §4.1）。
+     *
+     * <p>欠番（CMP-261116-0726 で不送出。番号は再利用しない）。閲覧権なしは存在オラクルを塞ぐため
+     * 不在と同一の {@link #CONTACT_SPACE_NOT_FOUND}（TOUR_029）等へ畳んだ。FE ロケールの文言は残置。</p>
+     */
     CONTACT_SPACE_VIEW_FORBIDDEN("TOUR_030", "この連絡スペースを閲覧する権限がありません", Severity.WARN),
 
     /** 連絡スペースへの投稿権限がない（F08.7.1 §4.2） */
@@ -223,7 +228,17 @@ public enum TournamentErrorCode implements ErrorCode {
     MATCHDAY_NOT_FOUND("TOUR_061", "節が見つかりません", Severity.WARN),
 
     /** 出場メンバー（fixture roster）が指定大会配下に見つからない（IDOR 対策で 404 に統一） */
-    FIXTURE_ROSTER_NOT_FOUND("TOUR_062", "出場メンバーが見つかりません", Severity.WARN);
+    FIXTURE_ROSTER_NOT_FOUND("TOUR_062", "出場メンバーが見つかりません", Severity.WARN),
+
+    // ========================================================================
+    // 試合メンバー表 選手・役員の検証（CMP-261201-2239）
+    // ========================================================================
+
+    /** 試合メンバー表の提出内で同じ選手（userId）が重複している（400） */
+    ROSTER_DUPLICATE_PLAYER("TOUR_063", "同じ選手が重複して登録されています", Severity.WARN),
+
+    /** 相手チームが同じ試合に提出済みの選手が含まれている（409。相手チーム名・内容は含めない） */
+    ROSTER_PLAYER_ALREADY_REGISTERED("TOUR_064", "この試合に既に登録されている選手が含まれています", Severity.WARN);
 
     private final String code;
     private final String message;

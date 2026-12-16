@@ -7,6 +7,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.dashboard.WidgetKey;
@@ -71,10 +73,14 @@ public class DashboardWidgetVisibilityService {
 
     private final DashboardWidgetRoleVisibilityRepository repository;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: チームの設定を読む共通の門（親チーム上限）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final NameResolverService nameResolverService;
     private final CacheManager cacheManager;
     private final ObjectMapper objectMapper;
+    /** 範囲外の開閉（閉鎖中は範囲外ウィジェットの可視性設定を出さない・触らない。先行リリース 陣 A3-3）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     // ─────────────────────────────────────────────
     // GET: 設定一覧取得
@@ -92,7 +98,9 @@ public class DashboardWidgetVisibilityService {
 
         // 非メンバー・サポーターは 403 ではなくデフォルト設定で 200 を返す
         // （ウィジェット可視性設定は機密データではなく、コンソールエラーを抑制するため）
-        if (!accessControlService.isMember(currentUserId, scopeId, scopeType.name())) {
+        // CMP-261124-0159（AC-0159-23）: 非公開チームの保存値（更新者名を含む）は正式メンバー以上にだけ返し、
+        // 上限を越える在籍者には部外者と同一の既定値を返す（共通の門）。
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, scopeId, scopeType.name())) {
             return buildDefaultResponse(scopeType, scopeId);
         }
 
@@ -126,7 +134,7 @@ public class DashboardWidgetVisibilityService {
         }
 
         // 認可: スコープ所属＋更新権限
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, scopeId, scopeType.name());
         checkUpdatePermission(currentUserId, scopeId, scopeType.name());
 
         if (scopeType == ScopeType.PERSONAL) {
@@ -167,7 +175,7 @@ public class DashboardWidgetVisibilityService {
                     .widgets(List.of())
                     .build();
         }
-        Map<WidgetKey, MinRole> defaults = WidgetDefaultMinRoleMap.getDefaultsForScope(scopeType);
+        Map<WidgetKey, MinRole> defaults = availableDefaults(scopeType);
         List<WidgetVisibilityItemDto> widgets = new ArrayList<>(defaults.size());
         for (Map.Entry<WidgetKey, MinRole> entry : defaults.entrySet()) {
             widgets.add(WidgetVisibilityItemDto.builder()
@@ -181,6 +189,25 @@ public class DashboardWidgetVisibilityService {
                 .scopeId(scopeId)
                 .widgets(widgets)
                 .build();
+    }
+
+    /**
+     * 管理対象ウィジェットのデフォルト min_role のうち、いま出してよいもの。範囲外が閉じている間は
+     * 範囲外の機能のウィジェットを外す（先行リリース 陣 A3-3）。
+     */
+    private Map<WidgetKey, MinRole> availableDefaults(ScopeType scopeType) {
+        Map<WidgetKey, MinRole> defaults = WidgetDefaultMinRoleMap.getDefaultsForScope(scopeType);
+        boolean extendedScopeOpen = extendedScopeGate.isOpen();
+        if (extendedScopeOpen) {
+            return defaults;
+        }
+        Map<WidgetKey, MinRole> available = new java.util.EnumMap<>(WidgetKey.class);
+        defaults.forEach((key, minRole) -> {
+            if (key.isAvailable(false)) {
+                available.put(key, minRole);
+            }
+        });
+        return available;
     }
 
     private WidgetVisibilityResponse buildResponse(ScopeType scopeType, Long scopeId) {
@@ -202,7 +229,7 @@ public class DashboardWidgetVisibilityService {
                 : nameResolverService.resolveUserDisplayNames(updaterIds);
 
         // 3. 管理対象ウィジェット全てについて Item を生成（DB 設定 or デフォルト）
-        Map<WidgetKey, MinRole> defaults = WidgetDefaultMinRoleMap.getDefaultsForScope(scopeType);
+        Map<WidgetKey, MinRole> defaults = availableDefaults(scopeType);
         List<WidgetVisibilityItemDto> widgets = new ArrayList<>(defaults.size());
         for (Map.Entry<WidgetKey, MinRole> entry : defaults.entrySet()) {
             WidgetKey key = entry.getKey();
@@ -251,6 +278,12 @@ public class DashboardWidgetVisibilityService {
 
         // widget_key の妥当性検証
         WidgetKey key = parseWidgetKey(update.getWidgetKey());
+
+        // 範囲外が閉じている間、範囲外の機能のウィジェットは設定を変えない（一覧に出していないキー。
+        // 保存値を残し、開けたときにそのまま復活させる。先行リリース 陣 A3-3）
+        if (!key.isAvailable(extendedScopeGate.isOpen())) {
+            return;
+        }
 
         // 管理対象外（ADMIN 限定など）は 400
         if (!WidgetDefaultMinRoleMap.isConfigurable(key)) {

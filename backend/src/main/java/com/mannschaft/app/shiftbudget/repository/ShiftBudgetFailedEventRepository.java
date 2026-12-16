@@ -2,21 +2,24 @@ package com.mannschaft.app.shiftbudget.repository;
 
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * F08.7 Phase 10-β: 失敗イベントリポジトリ。
  *
  * <p>用途:</p>
  * <ul>
- *   <li>{@link #findByStatusInAndLastRetriedAtBeforeOrLastRetriedAtIsNull} —
+ *   <li>{@link #findRetryablePending} —
  *       リトライバッチ用。PENDING/RETRYING かつ最終リトライから {@code threshold} 経過、
  *       または未着手 (last_retried_at IS NULL) の行を抽出</li>
  *   <li>{@link #findByOrganizationId} — 管理 API（一覧）用</li>
@@ -25,6 +28,12 @@ import java.util.List;
  */
 @Repository
 public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBudgetFailedEventEntity, Long> {
+
+    /** 再試行・手動補正に使う最新行を同じトランザクション内で排他取得する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id AND e.organizationId = :organizationId")
+    Optional<ShiftBudgetFailedEventEntity> findForUpdate(
+            @Param("id") Long id, @Param("organizationId") Long organizationId);
 
     /**
      * リトライバッチ用クエリ: {@code statuses} に含まれる行のうち、
@@ -65,4 +74,18 @@ public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBud
             @Param("orgId") Long organizationId,
             @Param("status") ShiftBudgetFailedEventStatus status,
             Pageable pageable);
+
+    /**
+     * CMP-260909-2152: 締めの試行の失敗（年度 CLOSED／削除済み・仕訳衝突・件数不一致・例外）が記録された割当×期間キーと種別。列は {@code source_id（割当ID）, period_key, operation, 最後の失敗イベントID}。
+     * 日次バッチは仕訳衝突（JOURNAL_CONFLICT。決定4）の割当×期間を自動で締め直さず（手動の再締めで回収する）、それ以外の失敗の
+     * 履歴がある割当×期間は再試行の別枠で数える（r20 P2。失敗し続ける古いキーが新規の枠を使い切らないようにする）。
+     */
+    @Query(value = "SELECT f.source_id, JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.period_key')), "
+            + "JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.operation')), MAX(f.id) FROM shift_budget_failed_events f "
+            + "WHERE f.event_type = 'MONTHLY_CLOSE' AND f.source_id IN (:allocationIds) "
+            + "AND JSON_EXTRACT(f.payload, '$.period_key') IS NOT NULL "
+            + "AND JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.operation')) IN "
+            + "('POST_FY_CLOSED', 'POST_FY_DELETED', 'JOURNAL_CONFLICT', 'COMMIT_MISMATCH', 'CLOSE_FAILED') "
+            + "GROUP BY 1, 2, 3", nativeQuery = true)
+    List<Object[]> findMonthlyCloseFailureKeys(@Param("allocationIds") java.util.Collection<Long> allocationIds);
 }

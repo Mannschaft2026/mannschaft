@@ -21,4 +21,7 @@ public class UpdateSettingsRequest {
     private final Integer visitorReservationMaxDaysAhead;
 
     private final Boolean visitorReservationRequiresApproval;
+
+    /** 来場者予約のチェックイン・完了を予約者本人にも許可するか（CMP-261209-0440）。省略（null）なら現在値を保つ。 */
+    private final Boolean visitorSelfCheckInAllowed;
 }

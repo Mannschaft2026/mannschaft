@@ -1,6 +1,7 @@
 package com.mannschaft.app.todo.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -65,6 +66,7 @@ public class MilestoneGateController {
     private final MilestoneGateService milestoneGateService;
     private final ProjectRepository projectRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ProjectAccessGuard projectAccessGuard;
 
     // ============================================================
@@ -247,7 +249,7 @@ public class MilestoneGateController {
         }
 
         // メンバーシップ検証
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         if (adminOnly) {
             if (!accessControlService.isAdmin(userId, teamId, "TEAM")) {

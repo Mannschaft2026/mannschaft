@@ -625,12 +625,12 @@ class QueueTicketServiceTest {
             QueueTicketEntity ticket = createWaitingTicket();
             TicketResponse response = createTicketResponse();
 
-            given(ticketRepository.findByUserIdAndIssuedDateOrderByCreatedAtDesc(eq(USER_ID), any(LocalDate.class)))
+            given(ticketRepository.findMyTicketsInScope(eq(USER_ID), any(LocalDate.class), eq(SCOPE_TYPE), eq(SCOPE_ID)))
                     .willReturn(List.of(ticket));
             given(queueMapper.toTicketResponseList(List.of(ticket))).willReturn(List.of(response));
 
             // When
-            List<TicketResponse> result = queueTicketService.listMyTickets(USER_ID);
+            List<TicketResponse> result = queueTicketService.listMyTickets(USER_ID, SCOPE_TYPE, SCOPE_ID);
 
             // Then
             assertThat(result).hasSize(1);

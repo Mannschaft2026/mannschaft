@@ -1,8 +1,6 @@
 package com.mannschaft.app.timetable.personal;
 
 import com.mannschaft.app.role.event.MembershipChangedEvent;
-import com.mannschaft.app.timetable.WeekPattern;
-import com.mannschaft.app.timetable.personal.entity.PersonalTimetableSlotEntity;
 import com.mannschaft.app.timetable.personal.listener.PersonalTimetableSlotMembershipRevokeListener;
 import com.mannschaft.app.timetable.personal.repository.PersonalTimetableSlotRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,35 +38,18 @@ class PersonalTimetableSlotMembershipRevokeListenerTest {
         listener = new PersonalTimetableSlotMembershipRevokeListener(personalSlotRepository);
     }
 
-    private static PersonalTimetableSlotEntity buildLinkedSlot() {
-        PersonalTimetableSlotEntity s = PersonalTimetableSlotEntity.builder()
-                .personalTimetableId(1L)
-                .dayOfWeek("MON")
-                .periodNumber(2)
-                .weekPattern(WeekPattern.EVERY)
-                .subjectName("test")
-                .autoSyncChanges(true)
-                .linkedTeamId(TEAM_ID)
-                .linkedTimetableId(200L)
-                .linkedSlotId(11L)
-                .build();
-        return s;
-    }
-
     @Test
-    @DisplayName("REMOVED + TEAM スコープで該当コマのリンクを NULL クリア")
+    @DisplayName("REMOVED + TEAM スコープで、所有者とリンク先チームが一致するコマのリンクを条件付きの UPDATE で解除する")
     void TEAM_REMOVED_リンク解除() {
-        PersonalTimetableSlotEntity slot = buildLinkedSlot();
-        given(personalSlotRepository.findByLinkedTeamIdAndOwnerUserId(USER_ID, TEAM_ID))
-                .willReturn(List.of(slot));
+        given(personalSlotRepository.unlinkTeamForOwner(USER_ID, TEAM_ID)).willReturn(2);
 
         listener.onMembershipChanged(new MembershipChangedEvent(
                 USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED));
 
-        assertThat(slot.getLinkedTeamId()).isNull();
-        assertThat(slot.getLinkedTimetableId()).isNull();
-        assertThat(slot.getLinkedSlotId()).isNull();
-        verify(personalSlotRepository).saveAll(anyList());
+        verify(personalSlotRepository).unlinkTeamForOwner(USER_ID, TEAM_ID);
+        // 古いスナップショットで検索して保存する形に戻さない（PR-RC）
+        verify(personalSlotRepository, never()).findByLinkedTeamIdAndOwnerUserId(any(), any());
+        verify(personalSlotRepository, never()).saveAll(anyList());
     }
 
     @Test
@@ -76,7 +57,7 @@ class PersonalTimetableSlotMembershipRevokeListenerTest {
     void ASSIGNED_スキップ() {
         listener.onMembershipChanged(new MembershipChangedEvent(
                 USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
-        verify(personalSlotRepository, never()).findByLinkedTeamIdAndOwnerUserId(any(), any());
+        verify(personalSlotRepository, never()).unlinkTeamForOwner(any(), any());
     }
 
     @Test
@@ -84,7 +65,26 @@ class PersonalTimetableSlotMembershipRevokeListenerTest {
     void ORG_スコープスキップ() {
         listener.onMembershipChanged(new MembershipChangedEvent(
                 USER_ID, "ORGANIZATION", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED));
-        verify(personalSlotRepository, never()).findByLinkedTeamIdAndOwnerUserId(any(), any());
+        verify(personalSlotRepository, never()).unlinkTeamForOwner(any(), any());
     }
 
+    @Test
+    @DisplayName("PR-RC: 解除の失敗は握りつぶさず発行元へ伝える（同じトランザクションで巻き戻す）")
+    void 解除の失敗は伝播する() {
+        given(personalSlotRepository.unlinkTeamForOwner(USER_ID, TEAM_ID))
+                .willThrow(new IllegalStateException("db down"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.onMembershipChanged(new MembershipChangedEvent(
+                USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("PR-RC: 発行元と同じトランザクションで動く（MANDATORY）")
+    void 発行元と同じトランザクション() throws Exception {
+        org.springframework.transaction.annotation.Transactional tx = PersonalTimetableSlotMembershipRevokeListener.class
+                .getMethod("onMembershipChanged", MembershipChangedEvent.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(tx.propagation()).isEqualTo(org.springframework.transaction.annotation.Propagation.MANDATORY);
+    }
 }

@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class LoyaltyAccessPolicy {
     private final TeamService teamService;
     private final AccessControlService accessControlService;
     private final LoyaltyEligibilityPolicy eligibilityPolicy;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 認証主体が現在も有効な個人であることを確認する。 */
     public void requireActiveActor(Long actor) {
@@ -48,6 +50,29 @@ public class LoyaltyAccessPolicy {
     public void requireOperator(Long actor, Long team) {
         if (actor == null || actor <= 0 || team == null || team <= 0
                 || !accessControlService.hasAdminOrPermissionInScope(actor, team, "TEAM", "TEAM_LOYALTY_OPERATE")) {
+            throw new BusinessException(LoyaltyErrorCode.LOYALTY_002);
+        }
+    }
+
+    /**
+     * スタッフ向けの読み取り（受付操作の一覧・承認申請の一覧と詳細）の受付権限（CMP-261124-0159 PR-Z4）。
+     * 判定は {@link #requireOperator} と同じ管理者・委任権限に、共通の門の管理権限照会（{@link ScopeContentAccessGate#hasScopeAdminOrPermission}。
+     * 非公開チームでは在籍の無いロールを管理者扱いしない）を使う。拒否は権限の無い人と同一の LOYALTY_002。書き込みは {@link #requireOperator} のまま。
+     */
+    public void requireOperatorForRead(Long actor, Long team) {
+        if (actor == null || actor <= 0 || team == null || team <= 0
+                || !scopeContentAccessGate.hasScopeAdminOrPermission(actor, team, "TEAM", "TEAM_LOYALTY_OPERATE")) {
+            throw new BusinessException(LoyaltyErrorCode.LOYALTY_002);
+        }
+    }
+
+    /**
+     * 設定の読み取りの管理者判定（CMP-261124-0159 PR-Z4）。{@link #requireSettingsAdmin} と同じ管理者判定に、共通の門の
+     * {@link ScopeContentAccessGate#isScopeAdmin}（非公開チームでは在籍の無いロールを管理者扱いしない）を使う。書き込みは従来どおり。
+     */
+    public void requireSettingsAdminForRead(Long actor, Long team) {
+        if (actor == null || actor <= 0 || team == null || team <= 0
+                || !scopeContentAccessGate.isScopeAdmin(actor, team, "TEAM")) {
             throw new BusinessException(LoyaltyErrorCode.LOYALTY_002);
         }
     }

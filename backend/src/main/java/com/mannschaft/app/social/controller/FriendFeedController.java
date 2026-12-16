@@ -1,6 +1,9 @@
 package com.mannschaft.app.social.controller;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.FriendFeedResponse;
 import com.mannschaft.app.social.service.FriendFeedService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class FriendFeedController {
 
     private final FriendFeedService friendFeedService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ═════════════════════════════════════════════════════════════
     // GET /api/v1/teams/{teamId}/friend-feed — フィード取得
@@ -76,6 +80,12 @@ public class FriendFeedController {
             @RequestParam(defaultValue = "20") int limit) {
 
         Long userId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159: 管理者フィードは自チームの中身（フレンドから届いた投稿）を返す読み取り。権限（ロールだけで通る経路を含む）に
+        // 親チーム上限を AND し、非公開チームの正式メンバー以上でない者は権限なしと同一の 403（SOCIAL_105）にする。
+        // FriendFeedService はコンストラクタ署名が凍結ストア（D-5）の照合キーのため、門はトランザクションの外のここで通す。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, "TEAM")) {
+            throw new BusinessException(SocialErrorCode.FRIEND_INSUFFICIENT_PERMISSION);
+        }
         FriendFeedResponse response = friendFeedService.getFeed(
                 teamId, userId, folderId, sourceTeamId, forwardedOnly, cursor, limit);
         return ResponseEntity.ok(response);

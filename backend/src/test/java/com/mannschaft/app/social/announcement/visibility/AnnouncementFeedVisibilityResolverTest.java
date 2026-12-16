@@ -60,6 +60,8 @@ class AnnouncementFeedVisibilityResolverTest {
     private AuditLogService auditLogService;
 
     private VisibilityMetrics visibilityMetrics;
+    /** 元コンテンツの公開状態（N9）。本テストの関心外なので「全件公開済み」とする（判定は IT で検証する）。 */
+    private com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard sourcePublication;
     private AnnouncementFeedVisibilityResolver resolver;
 
     private static final Long TEAM_ID = 100L;
@@ -71,9 +73,18 @@ class AnnouncementFeedVisibilityResolverTest {
     @BeforeEach
     void setUp() {
         visibilityMetrics = new VisibilityMetrics(new SimpleMeterRegistry());
+        sourcePublication = org.mockito.Mockito.mock(
+                com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard.class);
+        org.mockito.Mockito.lenient().when(sourcePublication.retainPublished(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> new java.util.ArrayList<>(
+                        (java.util.Collection<?>) invocation.getArgument(0)));
         resolver = new AnnouncementFeedVisibilityResolver(
                 announcementFeedRepository,
                 paymentGateService,
+                sourcePublication,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class),
                 membershipBatchQueryService,
                 templateEvaluator,
                 visibilityMetrics,
@@ -273,16 +284,20 @@ class AnnouncementFeedVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("SystemAdmin 高速パス: CUSTOM でも SystemAdmin は visibility ガードをスキップして閲覧可")
-        void paywall_systemAdmin_alwaysAllowed() {
+        @DisplayName("SystemAdmin 単独も CUSTOM は課金結果に従う（未払いは閲覧不可）")
+        void paywall_systemAdmin_followsGateResult() {
             AnnouncementFeedVisibilityProjection p = projection(
                     FEED_ID, AnnouncementFeedVisibility.CUSTOM, null, null);
             when(membershipBatchQueryService.snapshotForUser(any(), any(), any()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
+
+            when(paymentGateService.checkAccess(
+                    eq(ContentGateType.ANNOUNCEMENT), eq(FEED_ID), eq(ADMIN_ID), any(ContentGateTarget.class)))
+                    .thenReturn(new GateCheckResponse(false, false, List.of()));
 
             AnnouncementFeedVisibilityResolver directResolver = resolverWithProjection(p);
 
-            assertThat(directResolver.canView(FEED_ID, ADMIN_ID)).isTrue();
+            assertThat(directResolver.canView(FEED_ID, ADMIN_ID)).isFalse();
         }
     }
 
@@ -300,6 +315,8 @@ class AnnouncementFeedVisibilityResolverTest {
         return new AnnouncementFeedVisibilityResolver(
                 announcementFeedRepository,
                 paymentGateService,
+                sourcePublication,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class),
                 membershipBatchQueryService,
                 templateEvaluator,
                 visibilityMetrics,
