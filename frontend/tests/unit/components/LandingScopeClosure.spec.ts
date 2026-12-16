@@ -146,13 +146,20 @@ describe('LP の範囲外導線（先行リリース A4-2 T7）', () => {
   })
 
   describe('英語で閉鎖中の料金注記', () => {
-    it('2 文が空白で区切られて連結表示にならない', async () => {
+    // LpWrapText は分節を inline-block で描くので、分節末尾の通常の空白(U+0020)は描画で潰れて
+    // 「free.Paid」と連結する。文間は潰れない NBSP(U+00A0) で書く（番人 landing-segments-no-edge-space と同じ規約）。
+    // text() は空白の潰れを再現しないため、描画された分節そのものの末尾を検査する。
+    it('2 文が NBSP で区切られて連結表示にならない', async () => {
       const i18n = useNuxtApp().$i18n
       await i18n.setLocale('en')
       try {
         setClosure('closed')
-        const text = (await mountSuspended(LpFeatureChips)).text()
-        expect(text).toContain('currently free. Paid plans are in preparation.')
+        const wrapper = await mountSuspended(LpFeatureChips)
+        const segs = wrapper.findAll('span.inline-block').map((s) => s.element.textContent ?? '')
+        const first = segs.findIndex((s) => s.startsWith('Core features are currently free.'))
+        expect(first).toBeGreaterThanOrEqual(0)
+        expect(segs[first]).toBe('Core features are currently free.\u00a0')
+        expect(segs[first + 1]).toBe('Paid plans are in preparation.')
       } finally {
         await i18n.setLocale('ja')
       }
