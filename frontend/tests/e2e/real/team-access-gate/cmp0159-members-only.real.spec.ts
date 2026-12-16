@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, test, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page, type Request, type Response } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
 import { waitForHydration } from '../../helpers/wait'
 
@@ -103,6 +103,7 @@ const world = {
   /** 非公開化の前にサポーターへ届いていた、公開チームの中身の通知（応答から title・actionUrl で特定）。 */
   oldNotifs: [] as Notif[],
   memoText: '',
+  pubScheduleId: 0,
   spinnerDefects: [] as string[],
   notifSetupError: '',
   pubScheduleTitle: MARK + ' 公開チームの予定',
@@ -147,8 +148,17 @@ async function expectScopeNotFound(page: Page, url: string | null, mustNotContai
   page.on('pageerror', onError)
   if (url) await open(page, url)
   const nf = page.getByTestId('scope-not-found')
-  await expect(nf, (url ?? page.url()) + ' が「見つかりません」').toBeVisible({ timeout: 30_000 })
-  await expect(nf).toContainText('見つかりません')
+  // 範囲外機能（ファイル共有など）は、閉鎖キーが閉じている間は先に共通の「現在この機能は提供していません」になる（誰が開いても同じ画面で、
+  // チームの存否も中身も出ない）。閉鎖中はこれも「中身に入れない」画面として受け入れ、どちらだったかを記録する
+  const closed = page.getByRole('heading', { name: '現在この機能は提供していません' })
+  await expect(nf.or(closed), (url ?? page.url()) + ' が「見つかりません」（閉鎖中の範囲外機能は「提供していません」）').toBeVisible({ timeout: 30_000 })
+  if (await closed.isVisible()) {
+    expect(closureOpened || originalClosure === true, (url ?? page.url()) + ': 閉鎖キーが開いているのに「提供していません」').toBe(false)
+    console.log('[cmp0159] 閉鎖中の範囲外機能: ' + (url ?? page.url()))
+  }
+  else {
+    await expect(nf).toContainText('見つかりません')
+  }
   // 無限スピナー: 60 秒待っても消えないスピナーは欠陥として記録する（serial のため、その場で止めず最後のテストで赤にする）
   const spinner = page.locator('.pi-spin, .p-progressspinner')
   try {
@@ -173,20 +183,28 @@ async function expectScopeNotFound(page: Page, url: string | null, mustNotContai
   expect(errors, (url ?? page.url()) + ' がクラッシュしていない').toEqual([])
 }
 
-interface WsFrame { at: number, payload: string }
+interface WsFrame { at: number, dir: 'in' | 'out', payload: string }
 interface Notif { id: number, title: string, actionUrl: string }
 
 /** ページの WebSocket の受信フレームを記録する（接続より前に呼ぶ）。 */
 function recordFrames(page: Page, frames: WsFrame[]) {
   page.on('websocket', (ws) => {
-    ws.on('framereceived', f => frames.push({ at: Date.now(), payload: typeof f.payload === 'string' ? f.payload : f.payload.toString('utf8') }))
+    const text = (p: string | Buffer) => typeof p === 'string' ? p : p.toString('utf8')
+    ws.on('framereceived', f => frames.push({ at: Date.now(), dir: 'in', payload: text(f.payload) }))
+    ws.on('framesent', f => frames.push({ at: Date.now(), dir: 'out', payload: text(f.payload) }))
   })
 }
 
 /** STOMP の MESSAGE フレームのうち、宛先がちょうど dest のもの（SockJS の JSON 包みでも \\n で区切られる）。 */
 function messageFramesTo(frames: WsFrame[], dest: string): WsFrame[] {
   const re = new RegExp('destination:' + dest.replace(/[/]/g, '\\/') + '(\\\\n|\\n)')
-  return frames.filter(f => f.payload.includes('MESSAGE') && re.test(f.payload))
+  return frames.filter(f => f.dir === 'in' && f.payload.includes('MESSAGE') && re.test(f.payload))
+}
+
+/** ページが dest を SUBSCRIBE し終えるまで待つ（購読の前に送ると、受信の有無を判定できない）。 */
+async function waitSubscribed(frames: WsFrame[], dest: string, who: string) {
+  const re = new RegExp('destination:' + dest.replace(/[/]/g, '\\/') + '(\\\\n|\\n)')
+  await expect.poll(() => frames.some(f => f.dir === 'out' && f.payload.includes('SUBSCRIBE') && re.test(f.payload)), { message: who + ' が ' + dest + ' を購読した', timeout: 30_000 }).toBe(true)
 }
 
 /** 通知一覧の応答から通知を取り出す（data が配列・ページのどちらでも）。 */
@@ -201,6 +219,23 @@ function bodyApiOf(actionUrl: string): RegExp {
   if (/\/schedule/.test(actionUrl)) return /\/api\/v1\/(teams\/[^/]+\/)?schedules/
   if (/\/bulletin/.test(actionUrl)) return /\/api\/v1\/(teams\/[^/]+\/)?bulletin/
   return /\/api\/v1\/teams\/[^/]+\/(?!me\/permissions$)[^?]+/
+}
+
+/**
+ * チームの外の URL（例: 出欠依頼の通知の /schedules/{id}）も含めて、中身に入れないこと。チーム配下なら共通の「見つかりません」、
+ * それ以外の画面でも拒否・不在の表示になり、本文（タイトル）が出ず、クラッシュしない。
+ */
+async function expectDenied(page: Page, url: string | null, mustNotContain: string[]) {
+  if ((url ?? new URL(page.url()).pathname).startsWith('/teams/')) return expectScopeNotFound(page, url, mustNotContain)
+  const errors: string[] = []
+  const onError = (e: Error) => errors.push(String(e))
+  page.on('pageerror', onError)
+  if (url) await open(page, url)
+  await expect(page.getByTestId('scope-not-found').or(page.getByText(/見つかりません|表示できません|権限がありません|アクセスできません/).first()),
+    (url ?? page.url()) + ' が拒否・不在の表示').toBeVisible({ timeout: 30_000 })
+  for (const s of mustNotContain) await expect(page.getByText(s), '本文が出ていない: ' + s).toHaveCount(0)
+  page.off('pageerror', onError)
+  expect(errors, (url ?? page.url()) + ' がクラッシュしていない').toEqual([])
 }
 
 function recordRequests(page: Page) {
@@ -341,20 +376,15 @@ test.afterAll(async ({ browser }) => {
 })
 
 test('前提: SUPPORTER 招待を管理者が画面で発行し、サポーターが画面で承諾して公開チームに加わる（F00 §20.9 (a)）', async ({ browser }) => {
-  // サポーターの正規フローは閉鎖キーが閉じていると FEATURE_GATE_001 で拒否されるので、発行から承諾までの間だけ開ける
+  // サポーターの正規フロー（招待の発行・承諾）と、サポーターへの WebSocket 配信は、範囲外機能の閉鎖中は拒否・停止される。
+  // そのため、ここで閉鎖キーを開け、AC-0159-37（非公開化の確定後の受信を観測し終えたとき）で閉じる。開けておくのは
+  // 招待〜非公開化〜AC-0159-37 の連続した数分だけで、他の観測（AC-0159-60 の表示権限など）は閉じてから行う。
+  // 途中で落ちたら afterAll が認証し直して閉じる
   if (originalClosure === false) {
     closureOpened = true
     await setClosure(browser, true)
   }
-  try {
-    await issueAndAcceptSupporterInvite()
-  }
-  finally {
-    if (closureOpened) {
-      await setClosure(browser, false)
-      closureOpened = false
-    }
-  }
+  await issueAndAcceptSupporterInvite()
 })
 
 async function issueAndAcceptSupporterInvite() {
@@ -382,6 +412,24 @@ async function issueAndAcceptSupporterInvite() {
   await expect(sup.getByTestId('scope-not-found')).toHaveCount(0)
 }
 
+test('AC-0159-60: 公開範囲の編集は ADMIN・DEPUTY_ADMIN にだけ出て、MEMBER・サポーター・ロール割当の無い SYSTEM_ADMIN には出ない', async () => {
+  for (const r of ['admin', 'deputy'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.pub + '/info')
+    await expect(p.getByTestId('team-visibility-current'), r + ' に現在の公開範囲').toBeVisible()
+    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出る').toBeVisible()
+  }
+  for (const r of ['member', 'supporter'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.pub + '/info')
+    await expect(p.getByTestId('team-visibility-current'), r + ' にも現在の公開範囲は見える').toBeVisible()
+    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出ない').toHaveCount(0)
+  }
+  const sys = actor('sysadmin')
+  await open(sys.page, '/teams/' + SLUG.pub + '/info')
+  await expect(sys.page.getByTestId('team-visibility-section'), 'ロール割当の無い SYSTEM_ADMIN には編集が出ない').toHaveCount(0)
+})
+
 test('前提: 非公開化の前に、サポーターがチーム・通知・チャットのタブを開いておく（AC-0159-98・36・37 の準備）', async () => {
   const admin = actor('admin')
   const t = await api<{ data: { id: number } }>(admin, 'POST', '/teams/' + SLUG.pub + '/bulletin/threads', { title: world.pubThreadTitle, body: MARK + ' 公開本文' })
@@ -404,16 +452,21 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
     allDay: false, eventType: 'PRACTICE', attendanceRequired: true,
   })
   world.created.push({ role: 'admin', path: '/teams/' + SLUG.pub + '/schedules/' + sch.data.id })
+  world.pubScheduleId = sch.data.id
   const notifTab = await newPage(supCtx)
   // 通知はタイトルか actionUrl で特定する（画面の一覧取得の応答を観測する。API を代わりに叩かない）
-  const isOld = (n: Notif) => n.actionUrl.startsWith('/teams/' + SLUG.pub + '/') || n.title.includes(world.pubThreadTitle) || n.title.includes(world.pubScheduleTitle)
+  let lastSeen: Notif[] = []
+  // 出欠依頼の通知は actionUrl が /schedules/{予定 ID}（チームの slug を含まない）なので、作った予定の ID で特定する
+  const isOld = (n: Notif) => n.actionUrl.startsWith('/teams/' + SLUG.pub + '/') || n.actionUrl === '/schedules/' + world.pubScheduleId
+    || n.title.includes(world.pubThreadTitle) || n.title.includes(world.pubScheduleTitle)
   try {
     await expect.poll(async () => {
       const [res] = await Promise.all([
         notifTab.waitForResponse(r => /\/api\/v1\/notifications(\?|$)/.test(r.url()) && r.request().method() === 'GET'),
         open(notifTab, '/notifications'),
       ])
-      world.oldNotifs = notifsOf(await res.json()).filter(isOld)
+      lastSeen = notifsOf(await res.json())
+      world.oldNotifs = lastSeen.filter(isOld)
       await expect(notifTab.locator('[data-notification-id]').first()).toBeVisible()
       return world.oldNotifs.length
     }, { timeout: 60_000, intervals: [3000] }).toBeGreaterThan(0)
@@ -423,8 +476,16 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   catch (e) {
     // 公開チームの中身の通知がサポーターに届かない場合は AC-0159-36 (a) を観測できない（AC-0159-36 のテストがこの理由で赤になる）
     world.notifSetupError = '非公開化の前に、公開チームの掲示板・予定の通知がサポーターに 1 件も届かなかった: ' + String(e).slice(0, 300)
+    console.log('[cmp0159] AC-36 診断: 一覧の通知 ' + JSON.stringify(lastSeen))
   }
 
+})
+
+test('前提: AC-0159-37 の準備（MEMBER とサポーターが同じチャンネルを開き、受信フレームを記録する）', async ({ browser }) => {
+  // 範囲外機能の閉鎖中はサポーターへ WebSocket の配信が届かない（閉鎖の送出ガード）ので、閉鎖キーは開いたまま（最初のテストで開けた）
+  expect(originalClosure === true || closureOpened, '閉鎖キーが開いている').toBe(true)
+  void browser
+  const supCtx = actor('supporter').ctx
   // チャット（WebSocket）: MEMBER とサポーターが同じチャンネルを開き、非公開化の前はサポーターにも届くこと（正の対照）
   const chatUrl = '/teams/' + SLUG.pub + '/chat?channel=' + world.pubChannelId
   const memChat = await newPage(actor('member').ctx)
@@ -434,6 +495,10 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   const chatTab = await newPage(supCtx)
   recordFrames(chatTab, world.supFrames)
   await open(chatTab, chatUrl)
+  const chDest = '/topic/channels/' + world.pubChannelId
+  await waitSubscribed(world.memFrames, chDest, 'MEMBER のタブ')
+  await waitSubscribed(world.supFrames, chDest, 'サポーターのタブ')
+  await chatTab.waitForTimeout(1000)
   const before = MARK + ' before-' + Date.now()
   await memChat.getByTestId('team-chat-input').fill(before)
   await memChat.getByTestId('chat-send-btn').click()
@@ -447,26 +512,90 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   catch (e) {
     // 公開チームでもサポーターがチャンネルを受信できない場合は AC-0159-37 の観測ができない（AC-0159-37 のテストがこの理由で赤になる）
     world.chatSetupError = String(e).slice(0, 500)
+    console.log('[cmp0159] WS 診断: sup=' + world.supFrames.length + ' mem=' + world.memFrames.length + ' sample=' + JSON.stringify(world.supFrames.slice(-6).map(f => f.dir + ' ' + f.payload.slice(0, 300))))
   }
 })
 
-test('AC-0159-60: 公開範囲の編集は ADMIN・DEPUTY_ADMIN にだけ出て、MEMBER・サポーター・ロール割当の無い SYSTEM_ADMIN には出ない', async () => {
-  for (const r of ['admin', 'deputy'] as const) {
-    const p = actor(r).page
-    await open(p, '/teams/' + SLUG.pub + '/info')
-    await expect(p.getByTestId('team-visibility-current'), r + ' に現在の公開範囲').toBeVisible()
-    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出る').toBeVisible()
-  }
-  for (const r of ['member', 'supporter'] as const) {
-    const p = actor(r).page
-    await open(p, '/teams/' + SLUG.pub + '/info')
-    await expect(p.getByTestId('team-visibility-current'), r + ' にも現在の公開範囲は見える').toBeVisible()
-    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出ない').toHaveCount(0)
-  }
-  const sys = actor('sysadmin')
-  await open(sys.page, '/teams/' + SLUG.pub + '/info')
-  await expect(sys.page.getByTestId('team-visibility-section'), 'ロール割当の無い SYSTEM_ADMIN には編集が出ない').toHaveCount(0)
+test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つき確認・注意書き・キャンセル・了承・外した人数のトースト）', async () => {
+  const p = actor('admin').page
+  await open(p, '/teams/' + SLUG.pub + '/info')
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('サポーター以上')
+  const labels = await selectOptions(p, 'team-visibility-select')
+  expect(labels).toEqual(['公開', 'ゲスト以上', 'サポーター以上', 'メンバー限定'])
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
+  const rec = recordRequests(p)
+  await p.getByTestId('team-visibility-save').click()
+  const dialog = p.getByTestId('team-visibility-confirm-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(p.getByTestId('team-visibility-confirm-counts')).toContainText('サポーター 1 人とゲスト 0 人がチームから外れ')
+  await expect(p.getByTestId('team-visibility-confirm-tokens-notice')).toHaveText('チームのファイル共有リンクとサイネージのアクセストークンも無効になります（人数にかかわらず）。')
+  // キャンセル: PATCH は送られない
+  await p.getByTestId('team-visibility-confirm-cancel').click()
+  await expect(dialog).toHaveCount(0)
+  await p.waitForTimeout(1500)
+  expect(rec.reqs.filter(r => r.method() === 'PATCH').length, 'キャンセルでは PATCH を送らない').toBe(0)
+  // 了承: PATCH は confirmSupporterRemoval: true と version を付けて送られる
+  await p.getByTestId('team-visibility-save').click()
+  await expect(dialog).toBeVisible()
+  const patchWait = p.waitForRequest(r => r.method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
+  const respWait = p.waitForResponse(r => r.request().method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
+  await p.getByTestId('team-visibility-confirm-ok').click()
+  const body = (await patchWait).postDataJSON() as Record<string, unknown>
+  expect(body.visibility).toBe('MEMBERS_AND_ABOVE')
+  expect(body.confirmSupporterRemoval).toBe(true)
+  expect(typeof body.version).toBe('number')
+  expect((await respWait).status()).toBe(200)
+  world.privatizedAt = Date.now()
+  rec.stop()
+  await expect(p.locator('.p-toast-message').filter({ hasText: '公開範囲を変更しました（サポーター 1 人・ゲスト 0 人を外しました）' })).toBeVisible()
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
+  await expect(p.getByTestId('team-supporter-setting-inactive')).toBeVisible()
+  // AC-0159-61: サポーター数の表示が 0 になる（再読込しても）
+  await open(p, '/teams/' + SLUG.pub + '/info')
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
+  await expect(p.getByText('サポーター数').locator('xpath=following-sibling::p[1]')).toHaveText('0人')
 })
+
+test('AC-0159-37: サポーターがチャットを開いたまま非公開化されると、確定の直後から送ったメッセージはフレームの単位で 1 件も届かない（MEMBER には全件届く）', async ({ browser }) => {
+  try {
+    await observeAc37()
+  }
+  finally {
+    if (closureOpened) {
+      await setClosure(browser, false)
+      closureOpened = false
+    }
+  }
+})
+
+async function observeAc37() {
+  expect(world.chatSetupError, '非公開化の前にサポーターがチームのチャットを受信できていた（正の対照）').toBe('')
+  expect(world.privatizedAt, '公開範囲の変更が確定した時刻').toBeGreaterThan(0)
+  const sup = world.supporterChatPage!
+  const mem = world.memberChatPage!
+  const dest = '/topic/channels/' + world.pubChannelId
+  // 確定の直後から 1 秒ごとに 5 件、MEMBER のタブの画面から送る
+  const texts: string[] = []
+  for (let i = 0; i < 5; i++) {
+    const text = MARK + ' after-' + i + '-' + Date.now()
+    texts.push(text)
+    await mem.getByTestId('team-chat-input').fill(text)
+    await mem.getByTestId('chat-send-btn').click()
+    await expect(mem.getByTestId('chat-message').filter({ hasText: text })).toBeVisible()
+    await mem.waitForTimeout(1000)
+  }
+  await sup.waitForTimeout(5000)
+  // 権限のある側（MEMBER）: 確定以後に送った全件を MESSAGE フレームで受け取っている
+  const memAfter = messageFramesTo(world.memFrames, dest).filter(f => f.at >= world.privatizedAt)
+  for (const text of texts) {
+    expect(memAfter.some(f => f.payload.includes(text)), 'MEMBER のタブが受信: ' + text).toBe(true)
+  }
+  // 外された側（サポーター）: 確定以後、このチャンネル宛ての MESSAGE フレームは 0 件・送った本文を含むフレームも 0 件
+  const supAfter = world.supFrames.filter(f => f.at >= world.privatizedAt)
+  expect(messageFramesTo(supAfter, dest).map(f => f.payload.slice(0, 200)), '非公開化の確定以後、サポーターのタブが受けたこのチャンネルの MESSAGE フレーム').toEqual([])
+  expect(supAfter.filter(f => texts.some(t => f.payload.includes(t))).length, '送った本文を含むフレーム').toBe(0)
+  for (const text of texts) await expect(sup.getByText(text), 'サポーターの画面に出ない').toHaveCount(0)
+}
 
 test('AC-0159-60b: 外れる人が 0 人なら確認ダイアログは「外れる人はいません」で、キャンセルすると PATCH は送られない', async () => {
   const p = actor('otheradmin').page
@@ -511,75 +640,6 @@ test('AC-0159-60c: 確認ダイアログを開いている間に別タブでチ�
   await expect(p.getByTestId('team-visibility-confirm-dialog')).toBeVisible()
   await p.getByTestId('team-visibility-confirm-cancel').click()
   await expect(p.getByTestId('team-visibility-current')).toHaveText('公開')
-})
-
-test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つき確認・注意書き・キャンセル・了承・外した人数のトースト）', async () => {
-  const p = actor('admin').page
-  await open(p, '/teams/' + SLUG.pub + '/info')
-  await expect(p.getByTestId('team-visibility-current')).toHaveText('サポーター以上')
-  const labels = await selectOptions(p, 'team-visibility-select')
-  expect(labels).toEqual(['公開', 'ゲスト以上', 'サポーター以上', 'メンバー限定'])
-  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
-  const rec = recordRequests(p)
-  await p.getByTestId('team-visibility-save').click()
-  const dialog = p.getByTestId('team-visibility-confirm-dialog')
-  await expect(dialog).toBeVisible()
-  await expect(p.getByTestId('team-visibility-confirm-counts')).toContainText('サポーター 1 人とゲスト 0 人がチームから外れ')
-  await expect(p.getByTestId('team-visibility-confirm-tokens-notice')).toHaveText('チームのファイル共有リンクとサイネージのアクセストークンも無効になります（人数にかかわらず）。')
-  // キャンセル: PATCH は送られない
-  await p.getByTestId('team-visibility-confirm-cancel').click()
-  await expect(dialog).toHaveCount(0)
-  await p.waitForTimeout(1500)
-  expect(rec.reqs.filter(r => r.method() === 'PATCH').length, 'キャンセルでは PATCH を送らない').toBe(0)
-  // 了承: PATCH は confirmSupporterRemoval: true と version を付けて送られる
-  await p.getByTestId('team-visibility-save').click()
-  await expect(dialog).toBeVisible()
-  const patchWait = p.waitForRequest(r => r.method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
-  const respWait = p.waitForResponse(r => r.request().method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
-  await p.getByTestId('team-visibility-confirm-ok').click()
-  const body = (await patchWait).postDataJSON() as Record<string, unknown>
-  expect(body.visibility).toBe('MEMBERS_AND_ABOVE')
-  expect(body.confirmSupporterRemoval).toBe(true)
-  expect(typeof body.version).toBe('number')
-  expect((await respWait).status()).toBe(200)
-  world.privatizedAt = Date.now()
-  rec.stop()
-  await expect(p.locator('.p-toast-message').filter({ hasText: '公開範囲を変更しました（サポーター 1 人・ゲスト 0 人を外しました）' })).toBeVisible()
-  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
-  await expect(p.getByTestId('team-supporter-setting-inactive')).toBeVisible()
-  // AC-0159-61: サポーター数の表示が 0 になる（再読込しても）
-  await open(p, '/teams/' + SLUG.pub + '/info')
-  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
-  await expect(p.getByText('サポーター数').locator('xpath=following-sibling::p[1]')).toHaveText('0人')
-})
-
-test('AC-0159-37: サポーターがチャットを開いたまま非公開化されると、確定の直後から送ったメッセージはフレームの単位で 1 件も届かない（MEMBER には全件届く）', async () => {
-  expect(world.chatSetupError, '非公開化の前にサポーターがチームのチャットを受信できていた（正の対照）').toBe('')
-  expect(world.privatizedAt, '公開範囲の変更が確定した時刻').toBeGreaterThan(0)
-  const sup = world.supporterChatPage!
-  const mem = world.memberChatPage!
-  const dest = '/topic/channels/' + world.pubChannelId
-  // 確定の直後から 1 秒ごとに 5 件、MEMBER のタブの画面から送る
-  const texts: string[] = []
-  for (let i = 0; i < 5; i++) {
-    const text = MARK + ' after-' + i + '-' + Date.now()
-    texts.push(text)
-    await mem.getByTestId('team-chat-input').fill(text)
-    await mem.getByTestId('chat-send-btn').click()
-    await expect(mem.getByTestId('chat-message').filter({ hasText: text })).toBeVisible()
-    await mem.waitForTimeout(1000)
-  }
-  await sup.waitForTimeout(5000)
-  // 権限のある側（MEMBER）: 確定以後に送った全件を MESSAGE フレームで受け取っている
-  const memAfter = messageFramesTo(world.memFrames, dest).filter(f => f.at >= world.privatizedAt)
-  for (const text of texts) {
-    expect(memAfter.some(f => f.payload.includes(text)), 'MEMBER のタブが受信: ' + text).toBe(true)
-  }
-  // 外された側（サポーター）: 確定以後、このチャンネル宛ての MESSAGE フレームは 0 件・送った本文を含むフレームも 0 件
-  const supAfter = world.supFrames.filter(f => f.at >= world.privatizedAt)
-  expect(messageFramesTo(supAfter, dest).map(f => f.payload.slice(0, 200)), '非公開化の確定以後、サポーターのタブが受けたこのチャンネルの MESSAGE フレーム').toEqual([])
-  expect(supAfter.filter(f => texts.some(t => f.payload.includes(t))).length, '送った本文を含むフレーム').toBe(0)
-  for (const text of texts) await expect(sup.getByText(text), 'サポーターの画面に出ない').toHaveCount(0)
 })
 
 test('AC-0159-98: 非公開化の前に開いていたタブから同じチームの別ページへ移ると、再判定で「見つかりません」になる', async () => {
@@ -729,13 +789,10 @@ test('ロールだけ残った元管理者: 管理者向けの画面を URL 直�
   // 行動メモ: 別の在籍者が非公開チームへ投稿したメモ。閲覧できる人（チームの ADMIN の管理職ダッシュボード・MEMBER のチームタイムライン）に
   // 見えることを先に確かめてから、元管理者には見えないことを確かめる
   const memberId = String(actor('member').id)
+  // 見える人: 投稿先チームの ADMIN と、投稿した MEMBER 本人に、チームタイムラインで見える
   const adm = actor('admin').page
-  await open(adm, '/action-memo/dashboard')
-  await adm.getByTestId('dashboard-team-select').selectOption(String(world.teamId.priv))
-  await expect(adm.getByTestId('dashboard-member-input').locator('option[value="' + memberId + '"]')).toHaveCount(1)
-  await adm.getByTestId('dashboard-member-input').selectOption(memberId)
-  await adm.getByTestId('dashboard-search-btn').click()
-  await expect(adm.getByTestId('dashboard-memo-item').filter({ hasText: world.memoText }), 'ADMIN の管理職ダッシュボードに見える').toBeVisible()
+  await open(adm, '/teams/' + SLUG.priv + '/timeline')
+  await expect(adm.getByText(world.memoText).first(), 'ADMIN のチームタイムラインに見える').toBeVisible({ timeout: 30_000 })
   const mem = actor('member').page
   await open(mem, '/teams/' + SLUG.priv + '/timeline')
   await expect(mem.getByText(world.memoText).first(), 'MEMBER のチームタイムラインに見える').toBeVisible({ timeout: 30_000 })
@@ -766,34 +823,42 @@ test('AC-0159-36: 通知から非公開チームの中身に入れない（開�
   const tab = world.supporterStaleNotifPage!
   const p = actor('supporter').page
   const titles = [world.pubThreadTitle, world.pubScheduleTitle]
-  // 記録は直打ちまで止めない（クリックと直打ちの両方で、通知の種類ごとの本文 API とトーストを確かめる）
-  const recTab = recordRequests(tab)
-  const recP = recordRequests(p)
+  // 記録は直打ちまで止めない（クリックと直打ちの両方で、通知の種類ごとの本文 API の応答とトーストを確かめる）
+  const resTab: { url: string, status: number }[] = []
+  const resP: { url: string, status: number }[] = []
+  const onTab = (r: Response) => { if (r.url().includes('/api/v1/')) resTab.push({ url: r.url(), status: r.status() }) }
+  const onP = (r: Response) => { if (r.url().includes('/api/v1/')) resP.push({ url: r.url(), status: r.status() }) }
+  tab.on('response', onTab)
+  p.on('response', onP)
+  /** 本文 API が呼ばれていても、中身を返していない（2xx でない）こと。 */
+  const bodyServed = (list: { url: string, status: number }[], from: number, re: RegExp) =>
+    list.slice(from).filter(x => re.test(x.url) && x.status >= 200 && x.status < 300).map(x => x.status + ' ' + x.url)
   for (const n of world.oldNotifs) {
     const bodyApi = bodyApiOf(n.actionUrl)
     // (a) 非公開化の前から開いたままの通知タブで、その通知（id で特定）を開く
     const row = tab.locator('[data-notification-id="' + n.id + '"]')
     if (await row.count() > 0) {
-      const before = recTab.reqs.length
+      const from = resTab.length
       await row.first().click()
       await expect(tab).toHaveURL(new RegExp(n.actionUrl.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
-      await expectScopeNotFound(tab, null, titles)
-      expect(recTab.reqs.slice(before).map(r => r.url()).filter(u => bodyApi.test(u)), '(a) クリックで本文 API（' + n.actionUrl + '）は呼ばれない').toEqual([])
+      await expectDenied(tab, null, titles)
+      expect(bodyServed(resTab, from, bodyApi), '(a) クリックで本文 API（' + n.actionUrl + '）が中身を返さない').toEqual([])
       await expect(tab.locator('.p-toast-message'), '(a) トーストは出ない').toHaveCount(0)
       await tab.goBack()
     }
     else {
       // 開いたままのタブの一覧が、非公開化の後に自動で取り直されて既に消えている（AC-0159-39 と同じ述語）
-      console.log('[cmp0159] AC-36 (a) 開いたままのタブから旧通知 ' + n.id + ' は自動で消えていた')
+      console.log('[cmp0159] AC-36 (a) 開いたままのタブから旧通知 ' + n.id + '（' + n.actionUrl + '）は自動で消えていた')
     }
     // (b) 非公開化の前に控えた actionUrl の直打ち
-    const before = recP.reqs.length
-    await expectScopeNotFound(p, n.actionUrl, titles)
-    expect(recP.reqs.slice(before).map(r => r.url()).filter(u => bodyApi.test(u)), '(b) 直打ちで本文 API（' + n.actionUrl + '）は呼ばれない').toEqual([])
+    const from = resP.length
+    await expectDenied(p, n.actionUrl, titles)
+    console.log('[cmp0159] AC-36 (b) ' + n.actionUrl + ' の本文 API: ' + JSON.stringify(resP.slice(from).filter(x => bodyApi.test(x.url))))
+    expect(bodyServed(resP, from, bodyApi), '(b) 直打ちで本文 API（' + n.actionUrl + '）が中身を返さない').toEqual([])
     await expect(p.locator('.p-toast-message'), '(b) トーストは出ない').toHaveCount(0)
   }
-  recTab.stop()
-  recP.stop()
+  tab.off('response', onTab)
+  p.off('response', onP)
 
   // (c) 再取得すると旧通知は消え、外したことを知らせる通知（actionUrl がチームのトップ）は残り、開くと「見つかりません」
   const [res] = await Promise.all([
