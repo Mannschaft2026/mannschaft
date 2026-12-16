@@ -282,7 +282,14 @@
   - 文言の差し替え（閉鎖中だけ。6 言語）: LP の料金注記（`landing.v2.features.pricing_note_closed_segments`）、v2 FAQ 0（`landing.v2.cta.faq.0.a_closed`）、旧テーマ FAQ の有料プラン 2 問（`landing.faq.items.{0,1}.a_closed`）を「現在は基本機能を無料で提供しており、有料プランは準備中」の趣旨にする。
   - 実機 E2E `frontend/tests/e2e/real/pricing-public-page.spec.ts` は閉鎖キー ON の環境が前提（開始時に公開フラグ API で確認し、閉のときは理由つきで失敗）。閉鎖中の 404 は A4-1 の `cmp-261201-2347-route-closure.real.spec.ts` が検証する。
   - 台帳 `scope-in-closed-links.tsv` から `LpFinalCta.vue`・`product.vue` の `/pricing` 2 行を消した（最新 main 基点で 86 → 84 行・90 → 88 件。他の T の分とはマージ時に `--write` で再生成する）。
-- **未着手（A4-2 の後続）**: Playwright 巡回（T8）。
+- **動的番人: Playwright 巡回（T8）**: [`frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`](../../../frontend/tests/e2e/early-release-closed-links-patrol.spec.ts)。静的番人が取りこぼす遷移先（名前付きルート・別ファイルの定数・props の基底パス・テキスト補間）を、実際に描画した DOM の `a[href]` で補う。モック E2E（BE 不要）で、`frontend-e2e-ci.yml` の smoke に載せている。
+  - **代表画面（12）**: `/my`・`/settings`・`/calendar`・`/help/qa`・`/social/{handle}`・`/teams/{slug}`・`/teams/{slug}/info`・`/organizations/{slug}`・`/organizations/{slug}/info`・`/system-admin`（SYSTEM_ADMIN）・`/admin/dashboard`（SYSTEM_ADMIN）・`/dashboard`。機能別キー（`GATE_ROUTE_MAP`）は全て ON にし、隠れる原因を閉鎖キーだけにする。
+  - **検証（画面ごと）**: リンクは共通ナビ（サイドバー・ヘッダー）を除き、`<main>`（画面本体）の中の `a[href]` だけを数える。共通ナビは全画面共通で、画面本体が描かれなくても残るため。(1) 閉鎖中（公開フラグ API が閉鎖キー OFF）と (3) 取得失敗（500。fail-closed）では、閉鎖先（生成定数 `EXTENDED_SCOPE_CLOSED_ROUTES` を `matchesExtendedScopeClosure` で照合。パターンは spec に写さない）を指す `a[href]` が 0 件。(2) 開放中（`mockExtendedScopeOpen`）では、従来出していた閉鎖先リンクが `<main>` に出る（`/my` の `/my/charts`・`/my/reservations`・`/my/onboarding`、設定ハブの `/my/ranch`、ヘルプ Q&A の `/my/onboarding`、ソーシャルの followers・following、チーム・組織のサポーター・予約・課金タブ、運営コンソールの通報・広告・モデレーションなど）。常に隠すだけの壊れ方を検出する。
+  - **描画完了の確認（3 状態すべて）**: リンクを数える前に、画面固有の要素が見えることを待つ（`/my`・`/settings`・ヘルプ・ソーシャル・運営コンソール・管理ダッシュボードは `<main>` 内の見出し、`/calendar` は `calendar-body`、`/dashboard` は `scope-carousel`、チーム・組織は `<main>` 内のメンバータブのリンク）。あわせて範囲内の画面本体リンク（`inScope`）が出ていることも確かめる（空描画の偽の緑の防止）。
+  - **開放中の閉鎖先リンクを持たない画面**: `/calendar`（振り返りへの遷移はクリックハンドラで `a[href]` が無い）、`/admin/dashboard`（通報はタブのボタン）、`/dashboard`（閉鎖先リンクを出すウィジェットが API データ依存でモックでは出せない）は AC-1・AC-4（0 件）と描画完了のみを見る。開放中の出し分けはほかの画面と単体テストが担う。
+  - **対象外**: 公開チーム・公開組織ページは SSR が BE を直接叩く（`page.route` で傍受できない）うえ、閉鎖先の出し分けがリンクでなくタブ・節なので、`public-pages-closure.spec.ts`（単体）に任せる。LP は T7 の後で加える。
+  - **確認**: 判定（`isLinkTargetOpen`）を一時的に常に true にすると、開放中の閉鎖先リンクを持つ 9 画面で 0 件の検査が赤になる。残る 3 画面（上記の開放中の閉鎖先リンクを持たない画面）は描画完了と閉鎖中・取得失敗時の 0 件だけを見るので赤にならない（確認後に戻した）。
+- **未着手（A4-2 の後続）**: LP（`/`）を巡回の代表画面に加えること（T7 は main に反映済み）。
 
 ## 機械抽出について
 
