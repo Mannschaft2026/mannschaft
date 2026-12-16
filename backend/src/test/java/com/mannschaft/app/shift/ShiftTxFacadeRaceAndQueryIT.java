@@ -63,7 +63,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -73,6 +75,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -347,31 +350,75 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
         // フックが実際に走った（親が消えた）ことの確認。走っていなければ 404 の根拠が崩れるので先に見る。
         assertThat(scheduleIsSoftDeleted()).as("フックが走り親スケジュールが論理削除されていること").isTrue();
+        assertMutatedOnlyAfterDecision();
         assertNotFound(result, testCase.expected());
         assertThat(snapshot()).as("拒否後も swap / change / run / 割当 / 枠の行は version・更新時刻まで不変").isEqualTo(before);
     }
 
-    private void installHookAfterAuthorization(Hook hook) {
-        Answer<Object> afterReal = inv -> {
+    /**
+     * フックの記録（CMP-260905-1630）。認可の判定点が呼ばれた順に名前を積み、判定を終えて削除したときは直後に
+     * {@link #MUTATED} を積む。秘匿ゲートが判定せず素通りした（公開済みで UNCHECKED を返した）呼び出しは
+     * {@code 名前(未判定)} として積み、削除しない。
+     */
+    private final List<String> hookTrail = Collections.synchronizedList(new ArrayList<>());
+    private static final String MUTATED = "削除";
+    private static final String UNDECIDED = "(未判定)";
+
+    /**
+     * 認可の判定点の直後に削除するフック。{@code decided} が偽（判定していない）なら記録だけして削除しない。
+     */
+    private Answer<Object> afterDecision(String name, Predicate<Object> decided, Runnable mutate) {
+        return inv -> {
             Object result = inv.callRealMethod();
-            softDeleteSchedule();
+            if (decided.test(result)) {
+                hookTrail.add(name);
+                mutate.run();
+                hookTrail.add(MUTATED);
+            } else {
+                hookTrail.add(name + UNDECIDED);
+            }
             return result;
         };
-        switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireMemberOrConceal(any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> {
-                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
-                // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が管理権限まで評価し、後段は
-                // その結果を使うだけで 3 引数版を経由しない（結果を受け取る版は package-private）。そこで秘匿ゲートの
-                // 直後にもフックを掛ける。公開済み（UNCHECKED）では秘匿ゲートと 3 引数版の両方でフックが走り
-                // softDeleteSchedule が 2 回呼ばれるが、deleted_at を入れ直すだけの冪等な UPDATE なので結果は変わらない。
-                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+    }
+
+    /** 削除が「判定を終えた認可の直後」にだけ起きたこと（未判定の素通りの直後ではないこと）を確認する。 */
+    private void assertMutatedOnlyAfterDecision() {
+        List<String> trail = List.copyOf(hookTrail);
+        int first = trail.indexOf(MUTATED);
+        assertThat(first).as("認可の判定の直後に削除フックが走ったこと（記録 %s）", trail).isPositive();
+        for (int i = 0; i < trail.size(); i++) {
+            if (MUTATED.equals(trail.get(i))) {
+                assertThat(trail.get(i - 1)).as("削除の直前は判定を終えた認可であること（記録 %s）", trail)
+                        .doesNotEndWith(UNDECIDED).isNotEqualTo(MUTATED);
             }
-            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireOwnerOrManageOrConceal(any(), any(), any(), any());
-            case GATE_PERMITTED -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireMemberOrConceal(any(), any(), any());
+        }
+    }
+
+    /** 秘匿ゲートは未公開のときだけ権限を判定する（公開済みは UNCHECKED を返して後段に任せる）。 */
+    private static boolean concealDecided(Object result) {
+        return result != ShiftManageAccessGate.ViewAccess.UNCHECKED;
+    }
+
+    private void installHookAfterAuthorization(Hook hook) {
+        Runnable mutate = this::softDeleteSchedule;
+        switch (hook) {
+            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_ADMIN -> {
+            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
+            // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
+            // 公開済みでは秘匿ゲートは判定せず UNCHECKED を返すので削除せず、実際の判定点の直後に削除する。
+                // 管理の判定点: 公開済みでは prior 付き版が 3 引数版へ委ねるので、3 引数版の直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConceal", r -> true, mutate))
+                        .when(manageGate).requireManageOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftTxFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+            }
+            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
+                    .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
+            case GATE_PERMITTED -> Mockito.doAnswer(afterDecision("requireMemberOrConceal", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any());
             case ACL_ADMIN_CHECK -> {
                 Answer<Object> afterRealInFacade = inv -> {
                     Object result = inv.callRealMethod();
@@ -379,7 +426,9 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                     // Facade の直下で呼ばれたときだけ親を消す。
                     if (Arrays.stream(Thread.currentThread().getStackTrace())
                             .anyMatch(e -> e.getClassName().endsWith("Facade"))) {
+                        hookTrail.add(inv.getMethod().getName());
                         softDeleteSchedule();
+                        hookTrail.add(MUTATED);
                     }
                     return result;
                 };

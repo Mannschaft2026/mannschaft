@@ -55,7 +55,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -65,6 +67,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -323,6 +326,7 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         } else {
             assertThat(positionExists(victimPositionId.get())).as("フックが走りポジションが消えていること").isFalse();
         }
+        assertMutatedOnlyAfterDecision();
         assertNotFound(result, testCase.expected());
         assertThat(snapshot()).as("拒否後も希望・傍観ポジションの行は全列（updated_at まで）不変").isEqualTo(before);
         if (testCase.victim() == Victim.POSITION) {
@@ -333,34 +337,81 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         }
     }
 
+    /**
+     * フックの記録（CMP-260905-1630）。認可の判定点が呼ばれた順に名前を積み、判定を終えて削除したときは直後に
+     * {@link #MUTATED} を積む。秘匿ゲートが判定せず素通りした（公開済みで UNCHECKED を返した）呼び出しは
+     * {@code 名前(未判定)} として積み、削除しない。
+     */
+    private final List<String> hookTrail = Collections.synchronizedList(new ArrayList<>());
+    private static final String MUTATED = "削除";
+    private static final String UNDECIDED = "(未判定)";
+
+    /**
+     * 認可の判定点の直後に削除するフック。{@code decided} が偽（判定していない）なら記録だけして削除しない。
+     */
+    private Answer<Object> afterDecision(String name, Predicate<Object> decided, Runnable mutate) {
+        return inv -> {
+            Object result = inv.callRealMethod();
+            if (decided.test(result)) {
+                hookTrail.add(name);
+                mutate.run();
+                hookTrail.add(MUTATED);
+            } else {
+                hookTrail.add(name + UNDECIDED);
+            }
+            return result;
+        };
+    }
+
+    /** 削除が「判定を終えた認可の直後」にだけ起きたこと（未判定の素通りの直後ではないこと）を確認する。 */
+    private void assertMutatedOnlyAfterDecision() {
+        List<String> trail = List.copyOf(hookTrail);
+        int first = trail.indexOf(MUTATED);
+        assertThat(first).as("認可の判定の直後に削除フックが走ったこと（記録 %s）", trail).isPositive();
+        for (int i = 0; i < trail.size(); i++) {
+            if (MUTATED.equals(trail.get(i))) {
+                assertThat(trail.get(i - 1)).as("削除の直前は判定を終えた認可であること（記録 %s）", trail)
+                        .doesNotEndWith(UNDECIDED).isNotEqualTo(MUTATED);
+            }
+        }
+    }
+
+    /** 秘匿ゲートは未公開のときだけ権限を判定する（公開済みは UNCHECKED を返して後段に任せる）。 */
+    private static boolean concealDecided(Object result) {
+        return result != ShiftManageAccessGate.ViewAccess.UNCHECKED;
+    }
+
     private void installHookAfterAuthorization(Hook hook, Victim victim) {
         Runnable mutate = switch (victim) {
             case SCHEDULE -> this::softDeleteSchedule;
             case POSITION -> () -> hardDeletePosition(victimPositionId.get());
             case REQUEST -> () -> hardDeleteRequest(victimRequestId.get());
         };
-        Answer<Object> afterReal = inv -> {
-            Object result = inv.callRealMethod();
-            mutate.run();
-            return result;
-        };
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireMemberOrConceal(any(), any(), any(), anyBoolean());
-            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が閲覧・管理の権限を評価し、後段は
-            // その結果を使うだけで 3 引数版を経由しない（結果を受け取る版は package-private）。そこで秘匿ゲートの直後にも
-            // フックを掛ける。公開済み（UNCHECKED）では秘匿ゲートと 3 引数版の両方でフックが走り mutate が 2 回呼ばれうるが、
-            // 対象の削除は冪等（2 回目は消す行が無い）なので結果は変わらない。
+            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
+            // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
+            // 公開済みでは秘匿ゲートは判定せず UNCHECKED を返すので削除せず、実際の判定点の直後に削除する。
             case GATE_ADMIN -> {
-                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
-                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+                // 管理の判定点: 公開済みでは prior 付き版が 3 引数版へ委ねるので、3 引数版の直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConceal", r -> true, mutate))
+                        .when(manageGate).requireManageOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftRequestPositionFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
             }
             case GATE_VIEW -> {
-                Mockito.doAnswer(afterReal).when(manageGate).requireViewOrConceal(any(), any(), any());
-                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+                // 閲覧の判定点: 公開済みでは prior 付き版が 3 引数版を経由せず canView(userId, teamId) を直接評価するので、
+                // canView の直後（3 引数版の requireViewOrConceal を経由する経路も canView を通る）。
+                Mockito.doAnswer(afterDecision("canView", r -> true, mutate))
+                        .when(manageGate).canView(any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftRequestPositionFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
             }
-            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
-                    .requireOwnerOrManageOrConceal(any(), any(), any(), any());
+            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
+                    .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
         }
     }
 
