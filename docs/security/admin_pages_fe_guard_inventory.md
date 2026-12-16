@@ -56,11 +56,11 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 | 項目 | 内容 |
 |---|---|
 | 対象 8 画面 | line-settings / sns-settings / schedule-settings / bulletin-categories / receipts / receipt-settings / member-permissions / vendors（番人 `tests/unit/middleware/admin-scope-query.spec.ts` が共通定義の全 `/admin/*` 項目に対し欠落を検出） |
-| 判定 | クエリのスコープについて所属一覧（`/api/v1/me/teams`・`/me/organizations`）のスコープ内ロールが共通定義の `requiredRole`（member-permissions は ADMIN、他は DEPUTY_ADMIN 以上）を満たすか。必要ロールはルートの一致レコードのパス、無ければ to.path をルーターと同じ規則（末尾スラッシュ・英字の大小）で正規化して引く。共通定義に無いページでクエリが使われたら必要ロール不明として拒否する（低い権限へフォールバックしない）。SYSTEM_ADMIN の素通しは無い |
-| 通過時 | current（`useScopeStore`。localStorage にも保存）をクエリのスコープへ揃える。書き換えはその遷移が失敗なしに確定した afterEach でだけ行う（キャンセル・中断・別遷移の確定では捨てる） |
+| 判定 | クエリのスコープについて所属一覧（`/api/v1/me/teams`・`/me/organizations`）のスコープ内ロールが共通定義の `requiredRole`（member-permissions は ADMIN、他は DEPUTY_ADMIN 以上）を満たすか。必要ロールはルートの一致レコードのパス、無ければ to.path をルーターと同じ規則（末尾スラッシュ・英字の大小）で正規化して引く。共通定義に無いページでクエリが使われたら必要ロール不明として拒否する（低い権限へフォールバックしない）。SYSTEM_ADMIN の素通しは無い: 所属一覧（BE `MeController`）は運営兼任者の role を対象団体での割当にかかわらず `SYSTEM_ADMIN`（表示ロール）で返すため、スコープ内ロール（ADMIN / DEPUTY_ADMIN / MEMBER / GUEST / SUPPORTER）でない role は対象団体の `/api/v1/{teams\|organizations}/{slug}/me/permissions` の `scopeAdmin`（ADMIN 必須）/ `scopeAdminOrDeputy`（DEPUTY_ADMIN 以上）で実ロールを確かめ、true でなければ拒否する（`useAdminScopeAccessCheck`。ページ内ガード `useAdminScopeGuard` も同じ判定。CMP-260902-1016 Codex4 P1-b）。権限 API の取得失敗は所属一覧と同じく 503（ページ内ガードは loadError） |
+| 通過時 | current（`useScopeStore`。localStorage にも保存）をクエリのスコープへ揃える。書き換えはその遷移が失敗なしに確定した afterEach でだけ行う（キャンセル・中断・別遷移の確定では捨てる）。afterEach の登録は自分の遷移の終わり（確定・キャンセル）か他の遷移の正常確定でだけ解除し、他の遷移のキャンセルでは解除しない（古い遷移のキャンセルが後発の正常遷移の反映を止めない。Codex4 P1-a） |
 | 拒否（部外者と同一） | クエリ不正（slug・0・負数・小数・片方だけ・値なしの `?scope`・空文字）・所属なし（他テナントの ID への差し替えを含む）・ロール不足・未知のページ → エラートースト（`adminConsole.middleware.accessDenied*`）＋`/dashboard`。current は書き換えない。所属一覧の取得失敗は 503（権限なしに倒さない）で、current は書き換えない |
 | 遷移の競合 | 所属確認の応答待ちに別の画面へ移ったら（Nuxt が各遷移の先頭で呼ぶ `page:loading:start` で世代を進める）、遅れて返った応答では反映・トースト・誘導・エラー画面のいずれもせず中断する |
-| ページの作り直し | ページキー `adminScopePageKey`（`composables/useAdminScopePageKey.ts`）が current の種別＋ID とクエリの `scope`・`scopeId` を含むため、同じパスのまま `teams/7` → `organizations/7` のように種別か ID が変わるとページを作り直す（旧団体の表示・入力のまま新団体へ保存させない）。番人 `tests/unit/pages/admin/admin-scope-page-key.spec.ts` |
+| ページの作り直し | ページキー `adminScopePageKey`（`composables/useAdminScopePageKey.ts`）が current の種別＋ID とクエリの `scope`・`scopeId` を含むため、同じパスのまま `teams/7` → `organizations/7` のように種別か ID が変わるとページを作り直す（旧団体の表示・入力のまま新団体へ保存させない）。番人 `tests/unit/pages/admin/admin-scope-page-key.spec.ts`。未保存の確認を持つ画面（8 画面のうち receipt-settings のみ）は、同じパスのクエリ遷移では `onBeforeRouteLeave` が走らないため、スコープ（`scope`・`scopeId`）が変わる `onBeforeRouteUpdate` でも確認し（`changesAdminScopeQuery`）、拒否すれば遷移を中断する（current も変わらない。Codex4 P2。番人 `tests/unit/pages/admin/receipt-settings-unsaved-scope-change.spec.ts`） |
 | クエリなし | 直打ち・ブックマークは従来どおり current で動き、ページ内ガードが判定する |
 
 FE の判定は UX のための早期遮断で、認可の最終判断は BE が各 API で行う。

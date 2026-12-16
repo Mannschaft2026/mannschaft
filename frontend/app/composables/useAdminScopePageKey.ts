@@ -22,3 +22,21 @@ export function adminScopePageKey(route: RouteLocationNormalizedLoaded): string 
   const queryPart = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value ?? null))
   return [route.path, queryPart(route.query.scope), queryPart(route.query.scopeId), `${current.type}:${current.id ?? ''}`].join('|')
 }
+
+/**
+ * 同じ画面のままのクエリ遷移で、リンクが運ぶスコープ（`scope`・`scopeId`）が変わるか（＝ページキーが変わり、
+ * ページが作り直されて入力中のフォームが破棄されるか）。CMP-260902-1016 AC-7 Codex4 P2。
+ *
+ * 同じルートレコードのクエリ変更では `onBeforeRouteLeave` が走らないため、未保存の確認を持つ画面は
+ * `onBeforeRouteUpdate` でこれが true のときにも確認する。拒否すれば遷移は中断し、ミドルウェア admin-scope-query の
+ * current の反映（遷移の確定時だけ）も行われない。
+ */
+export function changesAdminScopeQuery(
+  to: Pick<RouteLocationNormalizedLoaded, 'path' | 'query'>,
+  from: Pick<RouteLocationNormalizedLoaded, 'path' | 'query'>,
+): boolean {
+  const part = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value ?? null))
+  return to.path !== from.path
+    || part(to.query.scope) !== part(from.query.scope)
+    || part(to.query.scopeId) !== part(from.query.scopeId)
+}

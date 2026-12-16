@@ -29,20 +29,30 @@
  * 波及するため今回は採らない。
  */
 
+/**
+ * スコープ内ロール（対象団体での割当）の順位。運営の表示ロールはここに置かない（Codex4 P1-b）。
+ * 所属一覧は運営兼任者の role を、対象団体での実際の割当にかかわらず運営の表示ロールで返すため、それを ADMIN と
+ * 同順位にすると、対象団体では MEMBER の運営兼任者が管理画面へ入れてしまう（運営ロールの素通し。§3.6）。
+ * ここに無いロールは `checkAdminScopeAccess` が権限 API の実ロールで確かめる。
+ */
 const ROLE_RANK: Record<string, number> = {
   GUEST: -1,
   SUPPORTER: -1,
   MEMBER: 0,
   DEPUTY_ADMIN: 1,
   ADMIN: 2,
-  SYSTEM_ADMIN: 2,
 }
 
 export type AdminScopeMinRole = 'ADMIN' | 'DEPUTY_ADMIN'
 
+/** 所属一覧の role がスコープ内ロール（対象団体での実際の割当）か。 */
+function isScopeRole(role: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ROLE_RANK, role)
+}
+
 /**
- * 所属一覧に role が存在し、かつ要求ロール以上か。未所属（found なし）は常に false。
- * middleware/admin-scope-query.ts（リンクのスコープの確認）も同じ判定を使う。
+ * スコープ内ロールの role が要求ロール以上か。未所属（role なし）・スコープ内ロールでない role は常に false。
+ * 所属一覧の role だけで判定するときは `checkAdminScopeAccess` を使うこと（運営兼任者を実ロールで判定する）。
  */
 export function meetsAdminScopeMinRole(role: string | undefined, minRole: AdminScopeMinRole): boolean {
   if (!role) return false
@@ -52,6 +62,57 @@ export function meetsAdminScopeMinRole(role: string | undefined, minRole: AdminS
   // 拒否側に倒す（MAX_SAFE_INTEGER 以上の所持ロールは存在しないため必ず false になる）。
   const requiredRank = ROLE_RANK[minRole] ?? Number.MAX_SAFE_INTEGER
   return (ROLE_RANK[role] ?? -1) >= requiredRank
+}
+
+/** 対象スコープの自分の権限（/api/v1/{teams|organizations}/{slug}/me/permissions）のうち、実ロールの判定に使う部分。 */
+interface ScopeRoleFlags {
+  /** 対象スコープの ADMIN 割当があるか（運営ロールの有無とは独立）。 */
+  scopeAdmin?: unknown
+  /** 対象スコープの ADMIN または DEPUTY_ADMIN 割当があるか（運営ロール単独は false）。 */
+  scopeAdminOrDeputy?: unknown
+}
+
+export interface AdminScopeAccess {
+  /** 要求ロールを満たすか。 */
+  allowed: boolean
+  /** 所属していればその slug（未所属は null）。 */
+  slug: string | null
+}
+
+/**
+ * 横断ルート（/admin/*）の入口判定。所属一覧で所属を確かめ、対象スコープでの実ロールが要求ロール以上かを返す。
+ * middleware/admin-scope-query.ts（リンクのスコープの確認）と `useAdminScopeGuard`（ページ内ガード）が共有する。
+ *
+ * - 未所属は拒否。
+ * - 所属一覧の role がスコープ内ロールなら、その順位で判定する。
+ * - スコープ内ロールでない role（BE `MeController` は運営兼任者について、対象団体での割当にかかわらず運営の表示ロールを返す）
+ *   は、対象スコープの権限 API の `scopeAdmin`（ADMIN 必須）/ `scopeAdminOrDeputy`（DEPUTY_ADMIN 以上）で実ロールを確かめる。
+ *   フィールドが真偽値 true でなければ拒否側に倒す（運営ロールを理由に通さない。docs/security/03_role_authority_model.md §3.6）。
+ * - 所属一覧・権限 API の取得失敗は例外（呼び出し元で「確認できなかった」として扱い、権限なしとは断定しない）。
+ */
+export function useAdminScopeAccessCheck() {
+  const { findMyAffiliation } = useMyAffiliationLookup()
+  const api = useApi()
+
+  async function checkAdminScopeAccess(
+    type: 'team' | 'organization',
+    id: string,
+    minRole: AdminScopeMinRole,
+  ): Promise<AdminScopeAccess> {
+    const affiliation = await findMyAffiliation(type, id)
+    if (!affiliation) return { allowed: false, slug: null }
+    if (isScopeRole(affiliation.role)) {
+      return { allowed: meetsAdminScopeMinRole(affiliation.role, minRole), slug: affiliation.slug }
+    }
+    const base = type === 'team' ? 'teams' : 'organizations'
+    const response = await api<{ data?: ScopeRoleFlags }>(
+      `/api/v1/${base}/${encodeURIComponent(affiliation.slug)}/me/permissions`,
+    )
+    const flag = minRole === 'ADMIN' ? response?.data?.scopeAdmin : response?.data?.scopeAdminOrDeputy
+    return { allowed: flag === true, slug: affiliation.slug }
+  }
+
+  return { checkAdminScopeAccess }
 }
 
 export interface AdminScopeGuardSource {
@@ -87,7 +148,7 @@ export function useAdminScopeGuard(
   const scopeType = source?.scopeType ?? computed(() => scopeStore.current.type)
   const scopeId = source?.scopeId ?? computed(() => scopeStore.current.id ?? '')
 
-  const { findMyAffiliation } = useMyAffiliationLookup()
+  const { checkAdminScopeAccess } = useAdminScopeAccessCheck()
   const nuxtApp = useNuxtApp()
   const { t } = useI18n()
 
@@ -113,11 +174,11 @@ export function useAdminScopeGuard(
   let latestCheck = 0
 
   /**
-   * 所属一覧から要求ロールを満たすかを判定する。所属一覧の取得に失敗したら例外（呼び出し元で「確認できなかった」として扱う）。
+   * 所属一覧（運営兼任者は権限 API の実ロール）から要求ロールを満たすかを判定する。
+   * 取得に失敗したら例外（呼び出し元で「確認できなかった」として扱う）。
    */
   async function isAllowed(type: 'team' | 'organization', id: string): Promise<boolean> {
-    const found = await findMyAffiliation(type, id)
-    return meetsAdminScopeMinRole(found?.role, minRole)
+    return (await checkAdminScopeAccess(type, id, minRole)).allowed
   }
 
   /** 所属一覧を取得できなかった（通信失敗・5xx）。権限なしとは区別し、追い出さない。 */
@@ -152,10 +213,10 @@ export function useAdminScopeGuard(
       allowed = await isAllowed(type, id)
     }
     catch (error) {
-      // 所属一覧の取得失敗は権限ありに倒さない（ready は false のまま＝本文も読み込みも出さない）。
+      // 所属一覧・権限 API の取得失敗は権限ありに倒さない（ready は false のまま＝本文も読み込みも出さない）。
       // ただし「権限なし」とも断定できないので、ダッシュボードへ追い出さずにエラーを知らせる。
       if (request !== latestCheck) return
-      console.error('[useAdminScopeGuard] 所属一覧の取得に失敗しました', error)
+      console.error('[useAdminScopeGuard] 所属一覧・権限の取得に失敗しました', error)
       reportLoadError()
       return
     }

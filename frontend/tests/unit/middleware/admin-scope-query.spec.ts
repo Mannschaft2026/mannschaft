@@ -305,3 +305,98 @@ describe('AC-7 Codex3 P2-b: 値なしクエリ（null）・空文字は指定な
     expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
   })
 })
+
+describe('AC-7 Codex4 P1-a: afterEach の登録・解除は自分の遷移だけが行う', () => {
+  it('AC-7 Codex4 P1-a: 遷移 A の確認後に遷移 B が始まり、B の登録後に A がキャンセルされても、B の確定で B のスコープを反映する', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await adminScopeQuery(toA, toRoute('/dashboard'))
+    // A のページ読み込み中に B が始まる（B の所属確認が通り、B も afterEach を登録する）
+    await startAnotherNavigation()
+    const toB = toRoute('/admin/sns-settings?scope=organizations&scopeId=7')
+    await adminScopeQuery(toB, toRoute('/dashboard'))
+    // ルーターが古い A をキャンセルとして afterEach を呼ぶ → その後 B が正常に確定する
+    finishNavigation(toA, { type: 8 })
+    finishNavigation(toB)
+
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '7' })
+    // A・B とも自分の遷移の終了で自分の登録を解除している（残骸を残さない）
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-7 Codex4 P1-a: 古い遷移のキャンセルが後発の正常遷移の確定より後に届いても、B の反映は保たれ A は反映しない', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await adminScopeQuery(toA, toRoute('/dashboard'))
+    await startAnotherNavigation()
+    const toB = toRoute('/admin/sns-settings?scope=organizations&scopeId=7')
+    await adminScopeQuery(toB, toRoute('/dashboard'))
+    finishNavigation(toB)
+    finishNavigation(toA, { type: 8 })
+
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '7' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-7 Codex4 P1-a: 他の遷移がキャンセル（失敗）で終わっただけでは自分の登録を解除せず、自分の確定で反映する', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await adminScopeQuery(toA, toRoute('/dashboard'))
+    finishNavigation(toRoute('/admin/receipts'), { type: 4 })
+    finishNavigation(toA)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+})
+
+describe('AC-4 Codex4 P1-b: 運営兼任者（所属一覧の role が SYSTEM_ADMIN）は対象団体での実ロールで判定する', () => {
+  type Flags = { scopeAdmin?: boolean, scopeAdminOrDeputy?: boolean } | Error
+  let orgAPermissions: Flags
+
+  beforeEach(() => {
+    myOrganizations = [{ id: 7, slug: 'org-a', role: 'SYSTEM_ADMIN' }, { id: 8, slug: 'org-b', role: 'ADMIN' }]
+    const base = apiMock.getMockImplementation()!
+    apiMock.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === '/api/v1/organizations/org-a/me/permissions') {
+        if (orgAPermissions instanceof Error) return Promise.reject(orgAPermissions)
+        return Promise.resolve({ data: { roleName: 'SYSTEM_ADMIN', permissions: [], ...orgAPermissions } })
+      }
+      return base(url, ...args)
+    })
+  })
+
+  it.each(ADMIN_PAGES)('AC-4 Codex4 P1-b: 対象団体では MEMBER の運営兼任者は %s のクエリ導線を拒否し current を変えない', async (page) => {
+    orgAPermissions = { scopeAdmin: false, scopeAdminOrDeputy: false }
+    expect(await run(`/admin/${page}?scope=organizations&scopeId=7`)).toBe('redirect')
+    expect(navigateMock).toHaveBeenCalledWith('/dashboard')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-4 Codex4 P1-b: 対象団体では DEPUTY_ADMIN の運営兼任者は、メンバー権限（ADMIN 必須）を拒否し、他の画面は通す', async () => {
+    orgAPermissions = { scopeAdmin: false, scopeAdminOrDeputy: true }
+    expect(await run('/admin/member-permissions?scope=organizations&scopeId=7')).toBe('redirect')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    navigateMock.mockClear()
+    expect(await run('/admin/receipt-settings?scope=organizations&scopeId=7')).toBe('pass')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+  })
+
+  it('AC-4 Codex4 P1-b: 対象団体の ADMIN を兼任する運営者は、メンバー権限を含めて通す', async () => {
+    orgAPermissions = { scopeAdmin: true, scopeAdminOrDeputy: true }
+    expect(await run('/admin/member-permissions?scope=organizations&scopeId=7')).toBe('pass')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+  })
+
+  it('AC-4 Codex4 P1-b: 権限 API の応答に実ロールのフィールドが無ければ拒否側に倒す', async () => {
+    orgAPermissions = {}
+    expect(await run('/admin/line-settings?scope=organizations&scopeId=7')).toBe('redirect')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-4 Codex4 P1-b: 実ロールの確認（権限 API）に失敗したら通さず（エラー）、権限なしとも断定せず、current を変えない', async () => {
+    orgAPermissions = Object.assign(new Error('boom'), { statusCode: 500 })
+    expect(await run('/admin/line-settings?scope=organizations&scopeId=7')).toBe('error')
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+})
