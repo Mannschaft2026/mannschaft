@@ -246,11 +246,13 @@
       "items": {
         "0": {
           "q": "Is it free to use?",
-          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs."
+          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs.",
+          "a_closed": "Core features are currently free to use. Paid plans are in preparation."
         },
         "1": {
           "q": "How many members can I invite?",
-          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans."
+          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans.",
+          "a_closed": "Core features are currently free, and you can invite multiple members. Paid plans are in preparation."
         },
         "2": {
           "q": "Can I use it on my smartphone?",
@@ -569,7 +571,9 @@
       "title": "Mannschaft - All-in-One Team Management Platform",
       "description": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, payments, and more.",
       "og_title": "Mannschaft - Maximize your team's potential",
-      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments."
+      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments.",
+      "description_closed": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, and more.",
+      "og_description_closed": "Everything for team management in one place. Members, schedules, and chat."
     },
     "era_themes": {
       "switcher": {
@@ -649,9 +653,7 @@
         "users": "Users",
         "teams": "Teams",
         "organizations": "Organizations",
-        "heading_segments": [
-          "This many people are already on board"
-        ]
+        "heading_segments": ["People using Mannschaft"]
       },
       "features": {
         "detail_link": "Learn more",
@@ -811,6 +813,10 @@
         "pricing_note_segments": [
           "Core features are free. Add-on modules are opt-in — pick only what you need (picking many may require a paid plan)."
         ],
+        "pricing_note_closed_segments": [
+          "Core features are currently free. ",
+          "Paid plans are in preparation."
+        ],
         "growing_title": "Mannschaft is still growing.",
         "growing_note_segments": [
           "Features keep being added, shaped by the voices of the people who use it."
@@ -845,7 +851,8 @@
         "faq": {
           "0": {
             "q": "Is it free to use?",
-            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan."
+            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan.",
+            "a_closed": "Core features are currently free to use. Paid plans are in preparation."
           },
           "1": {
             "q": "Can I use it on my phone?",
@@ -1082,6 +1089,11 @@
         }
       },
       "pwa": {
+        "points": [
+          "Open it with one tap from your home screen",
+          "No app store downloads or updates",
+          "Works on iPhone, Android and PC"
+        ],
         "heading_segments": [
           "No app store needed. Use it as an app, right here."
         ],
@@ -1105,6 +1117,50 @@
           "desktop_step4": "Click “Install” to finish",
           "close": "Close"
         }
+      },
+      "sections": {
+        "top": "Top",
+        "scope": "Where to start",
+        "nav_label": "Page sections",
+        "features": "What you can do",
+        "usecases": "Use cases",
+        "pwa": "Always at hand",
+        "trust": "Safety & trust",
+        "cta": "Get started"
+      },
+      "vision": {
+        "label": "Our Vision",
+        "heading": "From cradle to grave.",
+        "tagline_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "lifeline_label": "Stages of life",
+        "stages": {
+          "family": "Family",
+          "school": "School",
+          "club": "Clubs",
+          "work": "Work",
+          "community": "Community"
+        },
+        "read_more": "Read the Mannschaft vision",
+        "dialog_title": "The Mannschaft Vision",
+        "intro": [
+          "Throughout our lives, we belong to many different organizations, meet many people, and build up experience.",
+          "Mannschaft aims to be a platform that stays by your side through life, connecting your plans, activities, experiences, efforts, and memories."
+        ],
+        "wishes": [
+          "So you can worry less about forgetting and focus on what matters now.",
+          "So you can look back on your past self and notice how much you have grown.",
+          "So that, precisely in an age of advancing AI, you can nurture the ability to think for yourself and express yourself in your own words."
+        ],
+        "outro": "Even when the organizations you belong to change, the record of your life remains yours.",
+        "closing_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "signature": "That is Mannschaft.",
+        "close": "Close"
       },
       "trust": {
         "heading": "Our commitment to safety and security",

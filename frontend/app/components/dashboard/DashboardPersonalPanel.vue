@@ -69,7 +69,7 @@ onMounted(() => {
     <div class="mb-6 flex items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">
-          {{ greeting }}、{{ authStore.currentUser?.fullName ?? 'ユーザー' }}さん
+          {{ $t('dashboardPersonal.greetingNamed', { greeting, name: authStore.currentUser?.fullName ?? $t('dashboardPersonal.defaultUserName') }) }}
         </h1>
         <p class="mt-1 text-sm text-surface-500">{{ timedMessage }}</p>
       </div>

@@ -18,7 +18,7 @@ import java.util.List;
 public record SlotAssignmentPatchRequest(
         @Size(max = 200) List<Long> addUserIds,
         @Size(max = 200) List<Long> removeUserIds,
-        @NotNull Integer slotVersion
+        @NotNull Long slotVersion
 ) implements StrictShiftRequest {
 
     /** 追加・削除のどちらも空の差分は何も変えない要求なので入力エラーにする（CMP-260910-1607）。 */

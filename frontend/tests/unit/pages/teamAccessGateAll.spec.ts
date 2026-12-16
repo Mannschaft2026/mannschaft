@@ -60,6 +60,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
   "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
   "admin/matching.vue": { api: ["/teams/42/matching/requests"], ui: ["team-admin-matching-received"] },
+  "admin/person-reports.vue": { ui: ["person-report-admin-stub", 'scope="teams"', 'slug="a"'] },
   "advertiser/campaigns/[campaignId].vue": { api: ["/teams/a/advertiser/campaigns/1/performance","/teams/a/advertiser/campaigns/1/creatives","/teams/a/advertiser/campaigns/1/breakdown"] },
   "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/7/creatives"] },
   "advertiser/credit-limit-requests.vue": { api: ["/teams/a/advertiser/credit-limit-requests"] },
@@ -121,6 +122,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
   "parking.vue": { ui: ["parking-scope-page-stub"] },
   "recruitment-templates.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"templates\""] },
+  "settings/blog.vue": { ui: ["blog-scope-settings-panel-stub","scopeid=\"a\""] },
   "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
@@ -206,6 +208,7 @@ mockNuxtImport('useNotification', () => () => ({
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
     team: { value: null }, displayName: { value: '' }, effectiveViewerRole: { value: null },
+    roleResolved: { value: false }, roleLoadFailed: { value: false },
     adminLens: { value: false }, isAdminOrDeputy: { value: false }, widgetVisibilitySettings: { value: null },
   }),
 }))

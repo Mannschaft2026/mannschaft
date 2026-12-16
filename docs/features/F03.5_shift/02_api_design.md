@@ -1838,7 +1838,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 - `add_user_ids`: 追加する user_id の配列（0件可）
 - `remove_user_ids`: 削除する user_id の配列（0件可）
-- `slot_version`: 必須。スロットの楽観的ロック
+- `slot_version`: 必須。スロットの楽観的ロック。**【CMP-261008-1253】** 64 bit 整数（`Long`・OpenAPI `int64`）。`shift_slots.version`（BIGINT）と同じ幅で、2^31 以上の版もそのまま送れる。欠落は 400、現行値と不一致は 409 `SHIFT_018`（どちらも書き込まない）
 - 両配列が空の場合は 400 エラー
 
 **レスポンス（200 OK）**
@@ -2177,7 +2177,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 - `action`: 必須。`ACCEPTED` または `REJECTED`
 - `admin_note`: 任意（`REJECTED` の場合は実質必須運用。「理由なし却下は避ける」旨を UI で促す）
-- `version`: 必須。楽観的ロック
+- `version`: 必須。楽観的ロック。一覧・詳細で取得した実版（`integer` / `int64`、Java `Long`）をそのまま送る。2^31 以上も受け付ける（CMP-261008-1407）。欠落は 400、不一致は 409 `SHIFT_018` で、どちらも依頼と関連割当を変更しない
 
 **レスポンス（200 OK）**: 更新後の change_request を返却
 

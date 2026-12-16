@@ -191,6 +191,7 @@ public void withdrawUser(Long userId) {
 | UserAnonymizedEvent | `com.mannschaft.app.inbox.event.InboxAnonymizationEventListener` | inbox | `inbox_label_links`、`inbox_item_states`、`notification_labels` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.membership.event.ScopeMemberCalendarSettingAnonymizationEventListener` | membership | スコープメンバーのカレンダー設定を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.notification.event.NotificationAnonymizationEventListener` | notification | push・通知設定・通知本体・`notifications_archive` を物理削除 |
+| UserAnonymizedEvent | `com.mannschaft.app.notification.credit.event.SavedCardMembershipListener` | notification | 退会者の未完了のカード登録を取り消し、本人に紐づくカードと本人が登録中のカードを失効して Stripe での取り外しを予約する。退会処理の取引に参加し、単独で発行された場合は新しい取引で処理する。継続確認済みの法人カードと確認・失効の監査記録は保持 |
 | AccountPurgedEvent | `com.mannschaft.app.payment.event.PaymentPurgeEventListener` | payment | `member_payments.user_id` をセンチネル化し、`stripe_customers` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.pointcard.event.PointCardAnonymizationEventListener` | pointcard | `user_point_cards` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.receipt.listener.ReceiptRecipientDefaultsAnonymizationListener` | receipt | 次回入力値と手動発行の再送照合記録を物理削除 |
@@ -217,7 +218,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.appearance.event.AppearanceSettingsPurgeEventListener` | appearance | `appearance_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.auth.event.AuthAnonymizationEventListener` | auth | `user_interest_tags`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.chat.event.ChatBookmarkPurgeEventListener` | chat | `chat_message_bookmarks`を物理削除し、所有TXのcommit後に完了記録 |
-| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、所有TXのcommit後に完了記録 |
+| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、掲載申請 `blog_post_publication_requests.applicant_id` と本人が承認・却下・取り下げをした行の `reviewer_id` を NULL にして（CMP-261207-0834）、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.contact.event.ContactRequestBlockPurgeEventListener` | contact | `contact_request_blocks`を物理削除し、所有TXのcommit後に完了記録（両端の退会者参照を削除、他者間は保持） |
 | AccountPurgedEvent | `com.mannschaft.app.dashboard.event.DashboardSettingsPurgeEventListener` | dashboard | `chat_contact_folder_items`、`chat_contact_folders`、`dashboard_widget_settings`、`dashboard_scope_tab_order`を物理削除し、所有TXのcommit後に完了記録（退会者向けCONTACT参照子も削除） |
 | AccountPurgedEvent | `com.mannschaft.app.favorite.event.FavoriteAnonymizationEventListener` | favorite | `user_favorites`を物理削除し、所有TXのcommit後に完了記録 |

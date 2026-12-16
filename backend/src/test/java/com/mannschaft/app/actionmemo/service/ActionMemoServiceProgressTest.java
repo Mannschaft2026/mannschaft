@@ -106,6 +106,9 @@ class ActionMemoServiceProgressTest {
     private TodoService todoService;
 
     @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
     private TodoStatusService todoStatusService;
 
     @Mock

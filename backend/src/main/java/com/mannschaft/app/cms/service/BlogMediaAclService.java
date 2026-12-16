@@ -50,6 +50,8 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
             BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, uploaderId,
                     BlogPostViewAccessGuard.canWrite(accessControlService, post, uploaderId),
                     CommonErrorCode.COMMON_002, StorageErrorCode.ACL_NOT_FOUND);
+            // 写しには画像を足せない（CMP-261207-0834。書込の門を通った後に封鎖する。写しの画像は承認の複製だけが置く）
+            BlogPostViewAccessGuard.assertNotPublicationCopy(post);
             BlogMediaScope actual = scopeOf(post);
             if (!actual.equals(requested)) {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
@@ -83,27 +85,60 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
         });
     }
 
-    /** 記事本文のキーを同じスコープの保存台帳へ結び、別記事からの付け替えを拒否する。 */
+    /**
+     * 記事本文のキーを同じスコープの保存台帳へ結び、別記事からの付け替えを拒否する。
+     *
+     * <p>本文に無いカバー画像も同じ条件で記事に結ぶ（CMP-261207-0834 AC-80。結ばないと 72 時間後の孤立掃除で消える）。
+     * ただしカバーは従来どおり作成・更新を拒否する根拠にしない: 結べないカバーのキー（他人の画像・他スコープ・台帳に
+     * 無い・別記事の画像・アップロード未完了）は黙って結ばない（既存の応答を変えない）。</p>
+     */
     @Transactional
     void bindBodyMedia(BlogPostEntity post, Long actorId) {
         var keys = bodyMediaResolver.extractR2Keys(post.getBody());
-        if (keys.isEmpty()) {
+        String cover = post.getCoverImageUrl();
+        boolean bindCover = cover != null && cover.startsWith("blog/") && !keys.contains(cover);
+        if (keys.isEmpty() && !bindCover) {
             return;
         }
-        var media = mediaRepository.findForPostBinding(keys);
-        var byKey = media.stream().collect(java.util.stream.Collectors.toMap(
-                BlogMediaUploadEntity::getS3Key, entry -> entry));
+        var lookup = new java.util.LinkedHashSet<>(keys);
+        if (bindCover) {
+            lookup.add(cover);
+        }
+        var media = mediaRepository.findForPostBinding(lookup);
+        var byKey = new java.util.HashMap<String, BlogMediaUploadEntity>();
+        for (BlogMediaUploadEntity entry : media) {
+            // 台帳の照合順序は大文字小文字を区別しないことがあるので、キーが厳密に一致する行だけを使う
+            if (lookup.contains(entry.getS3Key())) {
+                byKey.put(entry.getS3Key(), entry);
+            }
+        }
         for (String key : keys) {
             BlogMediaUploadEntity entry = byKey.get(key);
-            if (entry == null || !scopeOf(post).equals(storedScope(entry))
-                    || "UPLOADING".equals(entry.getProcessingStatus())
-                    || (entry.getBlogPostId() != null && !post.getId().equals(entry.getBlogPostId()))
-                    || (entry.getBlogPostId() == null && !Objects.equals(actorId, entry.getUploaderId()))) {
+            if (!bindable(post, actorId, entry)) {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
             }
             entry.linkToPost(post.getId());
             mediaRepository.save(entry);
         }
+        if (bindCover) {
+            BlogMediaUploadEntity entry = byKey.get(cover);
+            if (bindable(post, actorId, entry)) {
+                entry.linkToPost(post.getId());
+                mediaRepository.save(entry);
+            }
+        }
+    }
+
+    /** 記事へ結べる台帳の行か（同じスコープ・アップロード済み・この記事に結び済みか、未紐付けで操作者が上げたもの）。 */
+    private boolean bindable(BlogPostEntity post, Long actorId, BlogMediaUploadEntity entry) {
+        if (entry == null || entry.getScopeType() == null || entry.getScopeId() == null || entry.getId() == null) {
+            return false;
+        }
+        return scopeOf(post).equals(storedScope(entry))
+                && !"UPLOADING".equals(entry.getProcessingStatus())
+                && (entry.getBlogPostId() == null
+                        ? Objects.equals(actorId, entry.getUploaderId())
+                        : post.getId().equals(entry.getBlogPostId()));
     }
 
     static MultipartContentTarget targetOf(BlogMediaUploadEntity media) {
@@ -135,6 +170,7 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
         if (!BlogPostViewAccessGuard.canWrite(accessControlService, post, actorId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        BlogPostViewAccessGuard.assertNotPublicationCopy(post);
     }
 
     /**

@@ -1,3 +1,5 @@
+import { isScopeNotFound } from '~/utils/loadError'
+
 /**
  * 管理コンソール（`/teams|organizations/[slug]/admin` 配下）のアクセス制御ミドルウェア。
  *
@@ -7,8 +9,11 @@
  * ## 方針（§5.1 / 05 §5）
  * - スコープのロールを `useRoleAccess(scopeType, slug)` で解決し `isAdminOrDeputy` を判定する。
  * - **「権限不足（正常に false）」と「取得失敗（例外・タイムアウト・5xx）」を区別する**:
- *   - 取得失敗（`ok: false`）→ エラー画面（503 相当・再試行）。権限なしに倒さない（症状を隠さない）。
- *   - 権限不足（`ok: true` かつ非管理者）→ スコープトップへリダイレクト＋エラートースト。
+ *   - 取得失敗（`ok: false` の 5xx・通信断・閉鎖）→ エラー画面（503 相当・再試行）。権限なしに倒さない（症状を隠さない）。
+ *   - 権限不足（`ok: true` かつ非管理者）→ スコープトップへリダイレクト（拒否の理由のトーストは出さない）。
+ *   - 権限情報の 403/404（不在 slug・閲覧できないスコープ）→ 権限不足と同じ（CMP-261124-0159 PR-E2EFIX）。
+ *     実在するが権限が無いスコープと見え方（遷移先・トースト）を同じにし、存在オラクルを作らない。スコープトップでは
+ *     シェルが詳細の 403/404 を共通の「見つかりません」で出す。
  * - **404 による存在秘匿はしない**（05 §8・プロジェクト慣習）。列挙防止の本丸は BE の scope 絞り込み＋F00 認可。
  *
  * これは UX（誤遷移の早期遮断）のための表示制御であり、認可の最終判断ではない。
@@ -36,7 +41,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // 取得失敗（BE 障害等）。権限なしに倒さず 503 でフルページエラーへ落とす（握りつぶさない）。
   // 取得失敗は 503 で正直に伝播。リッチな再試行画面 UX（専用 error.vue）は本フェーズ対象外。
-  if (!result.ok) {
+  // 権限情報の 403/404 は「取得失敗」ではなく「権限なし」の結果（下の権限不足と同じ扱い）。
+  // 不在 slug だけをエラー画面にすると、実在するスコープとの見え方の差が存在オラクルになる。
+  const denied = !result.ok && isScopeNotFound(result.error)
+  if (!result.ok && !denied) {
     throw createError({
       statusCode: 503,
       statusMessage: t('adminConsole.error.fetchFailedTitle'),
@@ -46,19 +54,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  // 権限不足: プロジェクト慣習に従いスコープトップへ戻す（404 にしない）＋エラートースト。
-  if (!access.isAdminOrDeputy.value) {
-    const toast = nuxtApp.$toast as
-      | { add: (opts: Record<string, unknown>) => void }
-      | undefined
-    if (toast) {
-      toast.add({
-        severity: 'error',
-        summary: t('adminConsole.middleware.accessDeniedTitle'),
-        detail: t('adminConsole.middleware.accessDeniedBody'),
-        life: 5000,
-      })
-    }
+  // 権限不足: プロジェクト慣習に従いスコープトップへ戻す（404 にしない）。
+  // 拒否の理由を示すトーストは出さない（AC-0159-88。実在する非公開チームと不在 slug の見え方を同じにする。
+  // CMP-261124-0159 PR-ALIC-FE ALIC-10）。
+  if (denied || !access.isAdminOrDeputy.value) {
     return navigateTo(scopeTop)
   }
 })

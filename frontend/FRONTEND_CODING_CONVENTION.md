@@ -39,6 +39,7 @@
 | 空状態表示（取得成功・0件） | `<DashboardEmptyState>` | `flex flex-col items-center text-center ...` の直書き |
 | エラー状態表示（取得失敗） | `<DashboardErrorState>` | 空状態コンポーネントへのフォールバック・エラーの握りつぶし |
 | 削除・操作確認 | `<ConfirmDialog>`（PrimeVue）または `useConfirm()` | ネイティブ `confirm()` の使用禁止 |
+| 太い外枠（カード・入力欄・タブ・チップ等） | `field-bordered` クラス（`app/assets/css/main.css`。3px・surface-400／ダーク surface-500） | `border-[3px] border-surface-400` 等、枠の太さ・色の直書き |
 
 > **group 無しの `<ConfirmDialog>` は `app.vue` の1つだけ【必須】**: `app.vue` が default（group 無し）の `<ConfirmDialog />` を常設している。ページ・コンポーネントは `useConfirm().require()` を呼ぶだけでよく、group 無しの `<ConfirmDialog />` を重ねて置くと確認ダイアログが二重表示される（CMP-261016-2102）。個別に置く必要があるときは固有の `group` を付け、`confirm.require({ group })` で呼ぶこと。番人: `frontend/tests/unit/guards/confirm-dialog-default-single-mount-guard.spec.ts`。
 

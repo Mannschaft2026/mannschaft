@@ -127,7 +127,35 @@ public enum CmsErrorCode implements ErrorCode {
      * 記事の状態と操作の競合なので HTTP 409 CONFLICT（CMS_009 と違い、編集画面は競合として扱わず自動保存だけを止める）。
      * CMS_029 はプレビュー発行（CMP-261202-1736・PR #5253）が使うため 030 を使う。</p>
      */
-    AUTO_SAVE_NOT_ALLOWED("CMS_030", "公開中・アーカイブ済みの記事は自動保存できません。保存ボタンで更新してください", Severity.WARN);
+    AUTO_SAVE_NOT_ALLOWED("CMS_030", "公開中・アーカイブ済みの記事は自動保存できません。保存ボタンで更新してください", Severity.WARN),
+
+    /**
+     * 有料記事（{@code visibility = CUSTOM}）の掲載申請（CMP-261207-0834。F06.1 判定順 7）。
+     *
+     * <p>有料の記事をスコープのブログへ写すと購読の境界が崩れるため受け付けない。記事の状態と操作の競合なので
+     * HTTP 409 CONFLICT。</p>
+     */
+    PUBLICATION_PAID_POST_NOT_ALLOWED("CMS_031", "有料の記事は掲載申請できません", Severity.WARN),
+
+    /**
+     * 同じ記事・同じ掲載先に審査待ち（PENDING）の申請が既にある（CMP-261207-0834。F06.1 判定順 8）。HTTP 409 CONFLICT。
+     */
+    PUBLICATION_REQUEST_ALREADY_PENDING("CMS_032", "この掲載先には審査待ちの申請が既にあります", Severity.WARN),
+
+    /**
+     * 掲載申請が見つからない（CMP-261207-0834）。
+     *
+     * <p>他人の申請・審査権の無いスコープの申請・不正な ID・掲載先が削除またはアーカイブされた申請は、不存在と同一の
+     * HTTP 404 に畳む（IDOR・存在オラクル対策）。</p>
+     */
+    PUBLICATION_REQUEST_NOT_FOUND("CMS_033", "掲載申請が見つかりません", Severity.WARN),
+
+    /**
+     * 承認の時点で申請者が掲載先に所属していない（脱退済み。CMP-261207-0834 裁定 Q5=(a)）。
+     *
+     * <p>申請は審査待ちのまま残り、管理者は却下、申請者は取消ができる。HTTP 409 CONFLICT。</p>
+     */
+    PUBLICATION_APPLICANT_NOT_SCOPE_MEMBER("CMS_034", "申請者がこの掲載先のメンバーではなくなったため承認できません", Severity.WARN);
 
     private final String code;
     private final String message;

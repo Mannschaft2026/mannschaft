@@ -55,7 +55,8 @@ class BlogPostSystemSummaryReplacerTest {
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
         when(blogPostRepository.findByUserIdAndSlug(any(), any())).thenReturn(Optional.empty());
-        replacer = new BlogPostSystemSummaryReplacer(blogPostRepository, transactionManager);
+        replacer = new BlogPostSystemSummaryReplacer(blogPostRepository, transactionManager,
+                mock(BlogPublicationCascadeService.class));
     }
 
     @AfterEach

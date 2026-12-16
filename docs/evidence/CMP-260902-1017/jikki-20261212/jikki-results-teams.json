@@ -1,0 +1,574 @@
+{
+ "views": [
+  {
+   "type": "teams",
+   "who": "owner",
+   "scopeUrl": "http://localhost:3001/teams/j3605c-o-t-mxoaknx4/admin",
+   "scopeBody": "Mannschaft チーム 組織 8 ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 チーム管理コンソール チームの予約・",
+   "finalUrl": "http://localhost:3001/admin/receipts",
+   "spoof": null,
+   "heading": 1,
+   "forbidden": 0,
+   "issueButton": 1,
+   "receiptApiCalls": [
+    "GET /api/v1/admin/receipts"
+   ],
+   "receiptApiResp": [
+    "200 GET /api/v1/admin/receipts"
+   ],
+   "rows": {
+    "DRAFT_A": {
+     "found": true,
+     "receiptNumber": "",
+     "status": "下書き",
+     "buttons": [
+      "承認",
+      "無効化"
+     ]
+    },
+    "ISSUED_A": {
+     "found": true,
+     "receiptNumber": "J3605C-00001",
+     "status": "発行済",
+     "buttons": [
+      "無効化"
+     ]
+    },
+    "VOIDED": {
+     "found": true,
+     "receiptNumber": "J3605C-00004",
+     "status": "無効",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   },
+   "bodyHead": "Mannschaft チーム 組織 8 ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 戻る 領収書管理 発行者設定 新規発行 発行日 領収書番号 宛名 金額 ステータス 操作 2026/12/15 JIKKI"
+  },
+  {
+   "type": "teams",
+   "who": "deputy",
+   "scopeUrl": "http://localhost:3001/teams/j3605c-o-t-mxoaknx4/admin",
+   "scopeBody": "Mannschaft チーム 組織 99+ ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 チーム管理コンソール チームの予",
+   "finalUrl": "http://localhost:3001/admin/receipts",
+   "spoof": null,
+   "heading": 1,
+   "forbidden": 0,
+   "issueButton": 1,
+   "receiptApiCalls": [
+    "GET /api/v1/admin/receipts"
+   ],
+   "receiptApiResp": [
+    "200 GET /api/v1/admin/receipts"
+   ],
+   "rows": {
+    "DRAFT_A": {
+     "found": true,
+     "receiptNumber": "",
+     "status": "下書き",
+     "buttons": [
+      "承認"
+     ]
+    },
+    "ISSUED_A": {
+     "found": true,
+     "receiptNumber": "J3605C-00001",
+     "status": "発行済",
+     "buttons": []
+    },
+    "VOIDED": {
+     "found": true,
+     "receiptNumber": "J3605C-00004",
+     "status": "無効",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   },
+   "bodyHead": "Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 戻る 領収書管理 発行者設定 新規発行 発行日 領収書番号 宛名 金額 ステータス 操作 2026/12/15 JIK"
+  },
+  {
+   "type": "teams",
+   "who": "deputy2",
+   "scopeUrl": "http://localhost:3001/teams/j3605c-o-t-mxoaknx4/admin",
+   "scopeBody": "Mannschaft チーム 組織 99+ ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 チーム管理コンソール チームの予",
+   "finalUrl": "http://localhost:3001/admin/receipts",
+   "spoof": null,
+   "heading": 1,
+   "forbidden": 1,
+   "issueButton": 0,
+   "receiptApiCalls": [],
+   "receiptApiResp": [],
+   "rows": {
+    "DRAFT_A": {
+     "found": false
+    },
+    "ISSUED_A": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   },
+   "bodyHead": "Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 戻る 領収書管理 発行者設定 権限がありません"
+  },
+  {
+   "type": "teams",
+   "who": "member",
+   "scopeUrl": "http://localhost:3001/teams/j3605c-o-t-mxoaknx4",
+   "scopeBody": "Mannschaft チーム 組織 99+ ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 JI JIKKI3605-j36",
+   "finalUrl": "http://localhost:3001/dashboard",
+   "spoof": null,
+   "heading": 0,
+   "forbidden": 0,
+   "issueButton": 0,
+   "receiptApiCalls": [],
+   "receiptApiResp": [],
+   "rows": {
+    "DRAFT_A": {
+     "found": false
+    },
+    "ISSUED_A": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   },
+   "bodyHead": "Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 個人 チーム 組織 容量 詳細を見る 個人 0.0% 0 B / 1.0 GB JIKKI3605-j3605c-o-"
+  },
+  {
+   "type": "teams",
+   "who": "foreign",
+   "scopeUrl": "http://localhost:3001/teams/j3605c-o-t-mxoaknx4",
+   "scopeBody": "Mannschaft チーム 組織 99+ ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 見つかりません お探しのページは",
+   "finalUrl": "http://localhost:3001/dashboard",
+   "spoof": {
+    "url": "http://localhost:3001/dashboard"
+   },
+   "heading": 0,
+   "forbidden": 0,
+   "issueButton": 0,
+   "receiptApiCalls": [],
+   "receiptApiResp": [],
+   "rows": {
+    "DRAFT_A": {
+     "found": false
+    },
+    "ISSUED_A": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   },
+   "foreignRow": {
+    "found": false
+   },
+   "bodyHead": "Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 管理 代理入力同意書管理 代理入力履歴 個人 チーム 組織 容量 詳細を見る 個人 0.0% 0 B / 1.0 GB"
+  }
+ ],
+ "actions": [
+  {
+   "type": "teams",
+   "who": "owner",
+   "action": "approve DRAFT_A",
+   "before": {
+    "found": true,
+    "receiptNumber": "",
+    "status": "下書き",
+    "buttons": [
+     "承認",
+     "無効化"
+    ]
+   },
+   "patchStatus": 200,
+   "after": {
+    "found": true,
+    "receiptNumber": "J3605C-00005",
+    "status": "発行済",
+    "buttons": [
+     "無効化"
+    ]
+   },
+   "db": {
+    "id": 88,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00005",
+    "voided_at": null,
+    "voided_by": null
+   },
+   "seqBefore": [],
+   "seqAfter": []
+  },
+  {
+   "type": "teams",
+   "who": "owner",
+   "action": "void ISSUED_A",
+   "before": {
+    "found": true,
+    "receiptNumber": "J3605C-00001",
+    "status": "発行済",
+    "buttons": [
+     "無効化"
+    ]
+   },
+   "submitDisabledWhenEmpty": true,
+   "postStatus": 200,
+   "after": {
+    "found": true,
+    "receiptNumber": "J3605C-00001",
+    "status": "無効",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   },
+   "dialogOpenAfter": 0,
+   "afterReload": {
+    "found": true,
+    "receiptNumber": "J3605C-00001",
+    "status": "無効",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   },
+   "preVoidedRow": {
+    "found": true,
+    "receiptNumber": "J3605C-00004",
+    "status": "無効",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   },
+   "db": {
+    "id": 93,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00001",
+    "voided_at": "2026-12-14T21:15:28.000Z",
+    "voided_by": 3
+   }
+  },
+  {
+   "type": "teams",
+   "who": "deputy",
+   "action": "approve DRAFT_D / void API",
+   "before": {
+    "found": true,
+    "receiptNumber": "",
+    "status": "下書き",
+    "buttons": [
+     "承認"
+    ]
+   },
+   "issuedRow": {
+    "found": true,
+    "receiptNumber": "J3605C-00002",
+    "status": "発行済",
+    "buttons": []
+   },
+   "voidButtonsOnPage": 0,
+   "patchStatus": 200,
+   "after": {
+    "found": true,
+    "receiptNumber": "J3605C-00006",
+    "status": "発行済",
+    "buttons": []
+   },
+   "db": {
+    "id": 89,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00006",
+    "voided_at": null,
+    "voided_by": null
+   },
+   "voidApi": "403 {\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}",
+   "bulkVoidApi": "403 {\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}",
+   "issuedDAfter": {
+    "id": 94,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00002",
+    "voided_at": null,
+    "voided_by": null
+   }
+  },
+  {
+   "type": "teams",
+   "who": "deputy2",
+   "action": "direct API",
+   "list": 403,
+   "void": 403,
+   "approve": 403
+  },
+  {
+   "type": "teams",
+   "who": "member",
+   "action": "direct API",
+   "list": 403,
+   "void": 403,
+   "approve": 403
+  },
+  {
+   "type": "teams",
+   "who": "foreign",
+   "action": "direct API",
+   "list": 403,
+   "void": 403,
+   "approve": 403
+  },
+  {
+   "type": "teams",
+   "action": "UI rapid click x6 approve DRAFT_CLICK",
+   "patchRequests": 1,
+   "patchStatuses": [
+    200
+   ],
+   "after": {
+    "found": true,
+    "receiptNumber": "J3605C-00007",
+    "status": "発行済",
+    "buttons": [
+     "無効化"
+    ]
+   },
+   "db": {
+    "id": 90,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00007",
+    "voided_at": null,
+    "voided_by": null
+   },
+   "seqBefore": [],
+   "seqAfter": []
+  },
+  {
+   "type": "teams",
+   "action": "API parallel x5 approve DRAFT_API",
+   "statuses": [
+    "200 ",
+    "409 {\"error\":{\"code\":\"RECEIPT_019\",\"message\":\"この領収書は下書きではありません\",\"fieldErrors\":[]}}",
+    "409 {\"error\":{\"code\":\"RECEIPT_019\",\"message\":\"この領収書は下書きではありません\",\"fieldErrors\":[]}}",
+    "409 {\"error\":{\"code\":\"RECEIPT_019\",\"message\":\"この領収書は下書きではありません\",\"fieldErrors\":[]}}",
+    "409 {\"error\":{\"code\":\"RECEIPT_019\",\"message\":\"この領収書は下書きではありません\",\"fieldErrors\":[]}}"
+   ],
+   "db": {
+    "id": 91,
+    "status": "ISSUED",
+    "receipt_number": "J3605C-00008",
+    "voided_at": null,
+    "voided_by": null
+   },
+   "seqBefore": [],
+   "seqAfter": []
+  },
+  {
+   "type": "teams",
+   "action": "issue dialog recipient select",
+   "options": [
+    "外部受領者（手入力）",
+    "田中太郎",
+    "佐藤花子",
+    "渡辺健太",
+    "鈴木一郎"
+   ],
+   "selected": null,
+   "submitDisabledBeforeAmount": true
+  }
+ ],
+ "http": [
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315120683
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315120720
+  },
+  {
+   "who": "deputy",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315162081
+  },
+  {
+   "who": "deputy",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315162109
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315315154
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315315186
+  },
+  {
+   "who": "owner",
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/88/approve",
+   "t": 1797315324221
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/88/approve",
+   "t": 1797315324289
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315324314
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315324345
+  },
+  {
+   "who": "owner",
+   "method": "POST",
+   "path": "/api/v1/admin/receipts/93/void",
+   "t": 1797315328506
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "POST",
+   "path": "/api/v1/admin/receipts/93/void",
+   "t": 1797315328573
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315328603
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315328627
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315337594
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315337625
+  },
+  {
+   "who": "deputy",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315367163
+  },
+  {
+   "who": "deputy",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315367240
+  },
+  {
+   "who": "deputy",
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/89/approve",
+   "t": 1797315376120
+  },
+  {
+   "who": "deputy",
+   "status": 200,
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/89/approve",
+   "t": 1797315376289
+  },
+  {
+   "who": "deputy",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315376324
+  },
+  {
+   "who": "deputy",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315376349
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315401723
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315401752
+  },
+  {
+   "who": "owner",
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/90/approve",
+   "t": 1797315410473
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "PATCH",
+   "path": "/api/v1/admin/receipts/90/approve",
+   "t": 1797315410551
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315410578
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315410604
+  },
+  {
+   "who": "owner",
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315439775
+  },
+  {
+   "who": "owner",
+   "status": 200,
+   "method": "GET",
+   "path": "/api/v1/admin/receipts",
+   "t": 1797315439904
+  }
+ ]
+}

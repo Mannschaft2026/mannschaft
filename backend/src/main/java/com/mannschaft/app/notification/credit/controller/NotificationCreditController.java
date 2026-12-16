@@ -12,7 +12,12 @@ import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutRequ
 import com.mannschaft.app.notification.credit.dto.NotificationCreditCheckoutResponse;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPackageResponse;
 import com.mannschaft.app.notification.credit.dto.NotificationCreditPurchaseResponse;
-import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
+import com.mannschaft.app.notification.credit.dto.NotificationCreditApprovalRequest;
+import com.mannschaft.app.notification.credit.dto.NotificationCreditApprovalPasskeyRequest;
+import com.mannschaft.app.notification.credit.dto.NotificationCreditApprovalEmailRequest;
+import com.mannschaft.app.auth.dto.MfaEmailSendResponse;
+import com.mannschaft.app.auth.dto.WebAuthnReauthenticateBeginResponse;
+import com.mannschaft.app.notification.credit.service.NotificationCreditApprovalService;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -54,7 +59,7 @@ import java.util.List;
 public class NotificationCreditController {
 
     private final NotificationCreditService creditService;
-    private final NotificationCreditCheckoutService checkoutService;
+    private final NotificationCreditApprovalService approvalService;
     private final AccessControlService accessControlService;
 
     /**
@@ -123,7 +128,61 @@ public class NotificationCreditController {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         NotificationCreditCheckoutResponse response =
-                checkoutService.createCheckout(orgId, request.packageId(), currentUserId);
+                approvalService.checkout(orgId, request.packageId(), currentUserId,
+                        SecurityUtils.getCurrentSessionHash(), request.transactionId());
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /** 購入内容をサーバーで確定する。認可は approvalService が全段で再確認する。 */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @PostMapping("/api/v1/organizations/{orgId}/notification-credits/approvals/prepare")
+    @Operation(summary = "通知クレジット購入の本人確認を準備する", operationId = "prepareNotificationCreditApproval")
+    public ResponseEntity<ApiResponse<NotificationCreditApprovalService.Prepared>> prepareApproval(
+            @PathVariable Long orgId, @Valid @RequestBody NotificationCreditCheckoutRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(orgId, request.packageId(),
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.savedCardId())));
+    }
+
+    /** 当該組織のADMINだけが、準備した購入のパスキー確認を開始できる。 */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @PostMapping("/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/begin")
+    @Operation(summary = "通知クレジット購入のパスキー確認開始", operationId = "beginNotificationCreditApprovalPasskey")
+    public ResponseEntity<ApiResponse<WebAuthnReauthenticateBeginResponse>> beginApprovalPasskey(
+            @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalRequest request) {
+        return ResponseEntity.ok(approvalService.beginPasskey(orgId, request.packageId(),
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId(),
+                request.savedCardId()));
+    }
+
+    /** 当該組織のADMIN・購入内容を再検証し、DB確定後に本人確認済みにする。 */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @PostMapping("/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/complete")
+    @Operation(summary = "通知クレジット購入のパスキー確認完了", operationId = "completeNotificationCreditApprovalPasskey")
+    public ResponseEntity<ApiResponse<String>> completeApprovalPasskey(
+            @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalPasskeyRequest request) {
+        approvalService.completePasskey(orgId, request.packageId(), SecurityUtils.getCurrentUserId(),
+                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.assertion(), request.savedCardId());
+        return ResponseEntity.ok(ApiResponse.of("success"));
+    }
+
+    /** 宛先は認証主体の登録メールだけとし、組織ADMIN・取引内容を送信前に再検証する。 */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @PostMapping("/api/v1/organizations/{orgId}/notification-credits/approvals/email/send")
+    @Operation(summary = "通知クレジット購入の確認コード送信", operationId = "sendNotificationCreditApprovalEmail")
+    public ResponseEntity<ApiResponse<MfaEmailSendResponse>> sendApprovalEmail(
+            @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(orgId, request.packageId(),
+                SecurityUtils.getCurrentUserId(), SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.savedCardId())));
+    }
+
+    /** 組織ADMIN・取引内容と現在の登録先に対してメールOTPを照合する。 */
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+    @PostMapping("/api/v1/organizations/{orgId}/notification-credits/approvals/email/verify")
+    @Operation(summary = "通知クレジット購入の確認コード照合", operationId = "verifyNotificationCreditApprovalEmail")
+    public ResponseEntity<ApiResponse<String>> verifyApprovalEmail(
+            @PathVariable Long orgId, @Valid @RequestBody NotificationCreditApprovalEmailRequest request) {
+        approvalService.verifyEmail(orgId, request.packageId(), SecurityUtils.getCurrentUserId(),
+                SecurityUtils.getCurrentSessionHash(), request.transactionId(), request.code(), request.savedCardId());
+        return ResponseEntity.ok(ApiResponse.of("success"));
     }
 }
