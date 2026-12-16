@@ -54,6 +54,8 @@ val modulithVerificationReport = tasks.register<JavaExec>("modulithVerificationR
     dependsOn("testClasses")
 }
 tasks.named("archTest") {
+    // 認可の入口の番人 G2・G3（AuthzEntryGuardScanning）の走査範囲の正本。変更したら前回結果を再利用しない。
+    inputs.file(rootProject.layout.projectDirectory.file("../docs/features/early_release/scope-in.txt"))
     finalizedBy(modulithVerificationReport)
 }
 

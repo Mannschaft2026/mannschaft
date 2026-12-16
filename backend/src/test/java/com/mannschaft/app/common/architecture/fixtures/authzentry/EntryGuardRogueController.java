@@ -38,4 +38,39 @@ public class EntryGuardRogueController {
     public Long resolveInLambda(@RequestParam("slug") String slug) {
         return java.util.Optional.of(slug).map(s -> teamService.resolveTeamId(s)).orElse(null);
     }
+
+    /** G2: 同名オーバーロード（引数構成が違う）。シグネチャで別行になるべき。 */
+    @GetMapping("/by-query-2")
+    public String byQuery(@RequestParam("scope_type") String anyName, @RequestParam("n") Long n) {
+        return anyName + n;
+    }
+
+    /** G2: 名前が scope の @RequestParam もスコープ種別（?scope=team 形。IcalController 相当）。 */
+    @GetMapping("/by-scope-param")
+    public String byScopeParam(@RequestParam("scope") String scope) {
+        return scope;
+    }
+
+    /** G2: 名前が scope の @PathVariable もスコープ種別（/{scope}/{scopeId} 形）。 */
+    @GetMapping("/by-scope/{scope}")
+    public String byScope(@PathVariable("scope") String scope) {
+        return scope;
+    }
+
+    /** G3: メソッド参照での解決（getMethodCallsFromSelf に現れない）。 */
+    @GetMapping("/resolve-ref")
+    public Long resolveByReference(@RequestParam("slug") String slug) {
+        return java.util.Optional.of(slug).map(teamService::resolveTeamId).orElse(null);
+    }
+
+    /** G3: 同名オーバーロードの直呼び。 */
+    @GetMapping("/resolve-direct")
+    public Long resolveDirect(@RequestParam("slug") String slug) {
+        return teamService.resolveTeamId(slug);
+    }
+
+    @GetMapping("/resolve-direct-2")
+    public Long resolveDirect(@RequestParam("slug") String slug, @RequestParam("n") Long n) {
+        return teamService.resolveTeamId(slug) + n;
+    }
 }

@@ -19,13 +19,20 @@
 
 - **G2**: `@RequestMapping`（`@GetMapping` 等を含む）付きメソッドの引数が `String` 型で `@RequestParam` / `@PathVariable` 付き、かつ
   リクエスト名（注釈の `name`/`value`、無ければ引数名）を小文字化し `_` `-` を除いたものが `scopetype` / `scopekind` / `scope`。
-  （`type` 単独や `sortType` は種別一般で、スコープ種別とは限らないため対象外。）
+  `scope` は `@RequestParam`（例: `IcalController` の `?scope=team|organization|personal`）も `@PathVariable`
+  （`/{scope}/{scopeId}` 形。`property`・`repairplan`・`moderation/person`）も種別そのものを受けるため対象に含める。
+  ただし `scope` という名前でも種別でないものは、実コードを 1 件ずつ確かめて `AuthzEntryGuardScanning.NOT_SCOPE_TYPE` へ理由つきで除く
+  （現在 `OrganizationController#getAllMembers` の 1 件のみ。`scope` は既定 `INDIVIDUAL`／カスケード通知の名簿範囲の指定で、種別ではなかった）。
+  `type` 単独や `sortType` は種別一般で、スコープ種別とは限らないため対象外。
 - **G3**: 上記 Controller のコード（内部クラス・ラムダを含む）が、`AuthzEntryGuardScanning.RESOLVERS` のメソッドを直接呼ぶ。
+  メソッド呼び出し（`teamService.resolveTeamId(s)`）に加え、メソッド参照（`teamService::resolveTeamId`）も検出する。
   現在の一覧: `TeamService#resolveTeamId` / `#resolveTeamIdForRestore`、`OrganizationService#resolveOrgId` / `#resolveOrgIdForRestore`、
   `BulletinScopeIdResolver#resolve` / `#resolveGlobal`、`TimelineScopeIdResolver#resolve`、`DashboardWidgetService#resolveScopeId`、
   `BillingTenantOrganizationResolver#resolveForCreate` / `#resolveForSystemAdmin`。呼び出し先は呼び出しの宣言型（バイトコード上の所有クラス）で照合する。
 
-凍結一覧の 1 行は `最上位クラスのFQCN#メソッド名`（内部クラスは `内部名.メソッド名`、ラムダは外側のメソッド名）。行番号は使わない。
+凍結一覧の 1 行は `最上位クラスのFQCN#メソッド名(引数型FQCN,…)`（内部クラスは `内部名.メソッド名(…)`）。引数型を含めるので、既存行と同名で引数の違う
+オーバーロードの新規違反は別行として赤になる。行番号は使わない。ラムダ内の呼び出しは外側のメソッドとして数えるが、ラムダの合成メソッドから外側の
+引数型は復元できないため、同名の宣言が 1 つだけならそのシグネチャ、オーバーロードがあるときは `メソッド名(…)` になる。
 
 ## 赤になる場合と直し方
 
@@ -41,6 +48,12 @@
 4. 検証: `backend/scripts/gradle-turnstile.sh ./gradlew archTest --tests '*ControllerScopeTypeStringFreezeTest' --tests '*ControllerScopeResolutionFreezeTest' --tests '*AuthzEntryGuardScanningLogicTest'`
 
 ArchUnit の凍結ストア（`backend/src/test/resources/archunit_store`）は使わない（並行マージ・`--tests` 絞り込みでの汚染を避けるため。手本は `ScopeContentAccessGateCoverageTest`）。
+
+## 走査範囲の正本が変わったとき
+
+走査範囲は `docs/features/early_release/scope-in.txt` に依存する。範囲にパッケージを足すと、そのパッケージの既存違反が新たに対象になり赤になる。
+このファイルの変更で CI が飛ばされないよう、`.github/workflows/backend-ci.yml` の backend 変更判定と、Gradle の `archTest` の入力（`backend/build.gradle.kts`）に載せてある。
+範囲を広げるときは、新たに出た違反を凍結一覧へ**レビューのうえ**追加する（`AUTHZ_ENTRY_GUARD_REGENERATE=1` で再生成して差分を確かめる）。
 
 ## 対象外
 

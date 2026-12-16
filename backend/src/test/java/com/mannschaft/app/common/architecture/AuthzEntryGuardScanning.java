@@ -5,6 +5,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaMethodReference;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -32,15 +34,23 @@ import java.util.TreeSet;
  *   <li>引数の型が {@code String} で、{@code @RequestParam} または {@code @PathVariable} が付く。</li>
  *   <li>そのリクエスト名が「スコープ種別」を表す。リクエスト名は注釈の {@code value}/{@code name}、無ければ引数名
  *       （{@code -parameters} 有効）。小文字化して {@code _} {@code -} を除いた名前が {@code scopetype} /
- *       {@code scopekind} / {@code scope} のいずれか。（{@code type} 単独や {@code sortType} は種別一般であり
- *       スコープ種別とは限らないので対象にしない。）</li>
+ *       {@code scopekind} / {@code scope} のいずれか。ただし {@link #NOT_SCOPE_TYPE}（{@code scope} という名前でも種別でない
+ *       と 1 件ずつ確かめたもの）は除く。{@code type} 単独や {@code sortType} は種別一般であり、スコープ種別とは
+ *       限らないので対象にしない。</li>
  * </ul>
  *
  * <h2>G3: Controller での slug／スコープID の手動解決</h2>
  * <p>{@code @RestController}（最上位クラス。内部クラス・ラムダ内の呼び出しも含む）のコードが、{@link #RESOLVERS} の
- * メソッドを直接呼ぶ箇所を {@code FQCN#呼び出し元メソッド名} で返す（ラムダは外側のメソッド名に正規化）。
+ * メソッドを直接呼ぶ箇所（メソッド呼び出し {@code teamService.resolveTeamId(s)} と、メソッド参照
+ * {@code teamService::resolveTeamId} の両方）を返す。
  * 呼び出し先は呼び出しの宣言型（バイトコード上の所有クラス）で照合する。
  * {@code config/ScopeSlugIdConverter} 等の Spring 変換器を経由する自動変換は Controller のコードに現れないので対象外。</p>
+ *
+ * <h2>凍結キー（識別子）</h2>
+ * <p>{@code 最上位クラスFQCN#メソッド名(引数型FQCN,…)}。引数型を含めるので、同名オーバーロードの新規違反を既存行に
+ * 紛れさせない。内部クラスは {@code 内部名.メソッド名(…)}。行番号は使わない。ラムダ内の呼び出しは外側のメソッドとして
+ * 数えるが、ラムダの合成メソッドからは外側の引数型を復元できないため、外側のメソッド名が同一クラスで一意のときはその
+ * シグネチャ、オーバーロードがあるときは {@code メソッド名(…)} とする。</p>
  *
  * <h2>対象範囲</h2>
  * <p>{@code docs/features/early_release/scope-in.txt} の範囲内（パッケージ名の行、および {@code /} を含む Controller 単位の例外）。</p>
@@ -55,8 +65,15 @@ final class AuthzEntryGuardScanning {
 
     static final Path SCOPE_IN = Paths.get("docs", "features", "early_release", "scope-in.txt");
 
-    /** G2: スコープ種別とみなす正規化済みのリクエスト名。 */
+    /** G2: スコープ種別とみなす正規化済みのリクエスト名（@RequestParam・@PathVariable とも）。 */
     static final Set<String> SCOPE_TYPE_NAMES = Set.of("scopetype", "scopekind", "scope");
+
+    /**
+     * G2: 名前が {@code scope} だがスコープ種別ではないと 1 件ずつ確かめたハンドラ（{@code FQCN#メソッド名}、引数型は問わない）。
+     * {@code OrganizationController#getAllMembers} の {@code scope} は既定 {@code INDIVIDUAL}／カスケードの名簿範囲の指定。
+     */
+    static final Set<String> NOT_SCOPE_TYPE = Set.of(
+            "com.mannschaft.app.organization.controller.OrganizationController#getAllMembers");
 
     /** G3: Controller が直接呼んではならない解決メソッド（所有クラスFQCN → メソッド名）。 */
     static final Set<String> RESOLVERS = Set.of(
@@ -136,8 +153,10 @@ final class AuthzEntryGuardScanning {
                 if (!method.isMetaAnnotatedWith(REQUEST_MAPPING) && !method.isAnnotatedWith(REQUEST_MAPPING)) {
                     continue;
                 }
-                if (hasScopeTypeStringParameter(method.reflect().getParameters())) {
-                    keys.add(keyOf(method));
+                String key = keyOf(method);
+                if (hasScopeTypeStringParameter(method.reflect().getParameters())
+                        && !NOT_SCOPE_TYPE.contains(key.substring(0, key.indexOf('(')))) {
+                    keys.add(key);
                 }
             }
         }
@@ -149,16 +168,16 @@ final class AuthzEntryGuardScanning {
             if (parameter.getType() != String.class) {
                 continue;
             }
-            String requestName = requestName(parameter);
-            if (requestName != null && SCOPE_TYPE_NAMES.contains(normalize(requestName))) {
+            String[] named = requestName(parameter);
+            if (named != null && SCOPE_TYPE_NAMES.contains(normalize(named[1]))) {
                 return true;
             }
         }
         return false;
     }
 
-    /** {@code @RequestParam}/{@code @PathVariable} のリクエスト名（注釈値、無ければ引数名）。どちらも無ければ null。 */
-    private static String requestName(Parameter parameter) {
+    /** {@code {注釈の型名, リクエスト名}}（名前は注釈値、無ければ引数名）。どちらの注釈も無ければ null。 */
+    private static String[] requestName(Parameter parameter) {
         for (java.lang.annotation.Annotation annotation : parameter.getAnnotations()) {
             String type = annotation.annotationType().getName();
             if (!REQUEST_PARAM.equals(type) && !PATH_VARIABLE.equals(type)) {
@@ -168,7 +187,7 @@ final class AuthzEntryGuardScanning {
             if (explicit.isEmpty()) {
                 explicit = annotationText(annotation, "value");
             }
-            return explicit.isEmpty() ? parameter.getName() : explicit;
+            return new String[] {type, explicit.isEmpty() ? parameter.getName() : explicit};
         }
         return null;
     }
@@ -215,6 +234,12 @@ final class AuthzEntryGuardScanning {
                 keys.add(keyOf(call.getOrigin()));
             }
         }
+        // メソッド参照（teamService::resolveTeamId）は getMethodCallsFromSelf に現れないので別に照合する。
+        for (JavaMethodReference reference : javaClass.getMethodReferencesFromSelf()) {
+            if (RESOLVERS.contains(reference.getTargetOwner().getName() + "#" + reference.getName())) {
+                keys.add(keyOf(reference.getOrigin()));
+            }
+        }
     }
 
     // ───────── 共通 ─────────
@@ -233,18 +258,34 @@ final class AuthzEntryGuardScanning {
         return current;
     }
 
-    /** {@code 最上位クラスFQCN#メソッド名}（内部クラスは {@code 内部名.メソッド名}、ラムダは外側のメソッド名）。行番号は使わない。 */
+    /** 凍結キー（クラス Javadoc「凍結キー」参照）。 */
     static String keyOf(JavaCodeUnit origin) {
         String ownerName = origin.getOwner().getName();
         int nested = ownerName.indexOf('$');
         String topLevel = nested < 0 ? ownerName : ownerName.substring(0, nested);
         String method = origin.getName();
+        String signature;
         if (method.startsWith("lambda$")) {
             String[] parts = method.split("\\$");
             method = parts.length > 1 ? parts[1] : method;
+            signature = outerSignature(origin.getOwner(), method);
+        } else {
+            signature = signatureOf(origin);
         }
         String prefix = nested < 0 ? "" : ownerName.substring(nested + 1) + ".";
-        return topLevel + "#" + prefix + method;
+        return topLevel + "#" + prefix + method + signature;
+    }
+
+    private static String signatureOf(JavaCodeUnit unit) {
+        return unit.getRawParameterTypes().stream().map(JavaClass::getName).collect(Collectors.joining(",", "(", ")"));
+    }
+
+    /** ラムダの外側メソッドのシグネチャ。同名の宣言が 1 つだけならそれ、複数（オーバーロード）なら {@code (…)}。 */
+    private static String outerSignature(JavaClass owner, String methodName) {
+        List<JavaCodeUnit> candidates = owner.getCodeUnits().stream()
+                .filter(unit -> unit.getName().equals(methodName))
+                .toList();
+        return candidates.size() == 1 ? signatureOf(candidates.get(0)) : "(…)";
     }
 
     // ───────── 凍結一覧 ─────────
