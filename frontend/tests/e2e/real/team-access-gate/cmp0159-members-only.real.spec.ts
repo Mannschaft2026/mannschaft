@@ -1,0 +1,645 @@
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
+import { expect, test, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
+import { loginViaApi } from '../../fixtures/auth'
+import { waitForHydration } from '../../helpers/wait'
+
+/**
+ * CMP-261124-0159 実機 E2E（マスターへの引き渡し前の最終確認）。
+ * チームの公開範囲を「メンバー限定」（MEMBERS_AND_ABOVE）にすると、それが中身の閲覧上限になることを、
+ * 実 BE・実 FE・実ブラウザで、ロールごとの実ログインセッションから画面操作で確かめる（モックなし・page.route なし）。
+ *
+ * API を使うのはログイン・前提データ（チーム・在籍・中身の作成、seed）・後始末だけ。対象の操作（公開範囲の変更・
+ * 画面の閲覧・URL 直打ち・通知からの遷移・チャットの送受信）はすべて画面で行う。
+ *
+ * 前提データ（F00 §20.9「実機 E2E の前提データ」）:
+ *   - ログインアカウントは backend/scripts/seed-cmp0159-e2e.js users で作る（実行 ID ごと。後始末で消す）
+ *   - チーム 3 つ（公開→非公開化する PUB・最初から非公開の PRIV・他テナントの OTHER）を各管理者が API で作り、register-team で記録する
+ *   - PUB のサポーターは正規フロー（管理者が画面で招待を発行し、サポーターが画面で承諾）で作る
+ *   - PRIV には是正前データを模したフィクスチャ（在籍サポーター・GUEST）と、在籍を失ってロールだけ残った元管理者を seed で入れる
+ *   - 後始末は afterAll で、作った中身を API で消したあと backend/scripts/cleanup-cmp0159-e2e.js で記録した行だけを消す
+ *
+ * 実行: npx playwright test --config=playwright-cmp261124-0159.config.ts（BE 8081 / FE 3001）。SYSTEM_ADMIN の視点は
+ * CMP0159_SYSADMIN_EMAIL / CMP0159_SYSADMIN_PASSWORD（チームのロール割当の無いシステム管理者）で指定する。未指定ならその視点のテストは赤になる。
+ * seed の DB 接続は E2E_DB_*（既定 127.0.0.1:3306 mannschaft）。mysql2 が backend/scripts/node_modules に無い環境では NODE_PATH で渡す。
+ */
+test.use({ storageState: { cookies: [], origins: [] } })
+test.describe.configure({ mode: 'serial' })
+
+const API = process.env.API_BASE_URL ?? 'http://localhost:8081'
+const PASSWORD = process.env.E2E_PASSWORD ?? 'TestPass2026!'
+const REPO = path.resolve(process.cwd(), '..')
+const pad = (n: number) => String(n).padStart(2, '0')
+const d = new Date()
+const RUN = process.env.CMP0159_RUN_ID
+  ?? String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate()) + pad(d.getHours()) + pad(d.getMinutes())
+type TeamKey = 'pub' | 'priv' | 'other'
+const SLUG: Record<TeamKey, string> = { pub: 'e2e-0159-' + RUN + '-pub', priv: 'e2e-0159-' + RUN + '-priv', other: 'e2e-0159-' + RUN + '-other' }
+const MARK = 'CMP0159-' + RUN
+const ROLES = ['admin', 'member', 'deputy', 'supporter', 'guest', 'outsider', 'otheradmin', 'staleadmin'] as const
+type Role = typeof ROLES[number]
+const emailOf = (role: Role) => 'e2e-0159-' + role + '-' + RUN + '@test.mannschaft.local'
+
+function runScript(script: string, args: string[]): string {
+  return execFileSync(process.execPath, [path.join(REPO, 'backend', 'scripts', script), ...args], { cwd: REPO, encoding: 'utf8', env: process.env })
+}
+const seed = (...args: string[]) => runScript('seed-cmp0159-e2e.js', [...args, '--run-id', RUN])
+
+interface Actor { role: string, ctx: BrowserContext, page: Page, id: number }
+const actors = new Map<string, Actor>()
+function actor(role: string): Actor {
+  const a = actors.get(role)
+  if (!a) throw new Error('未ログイン: ' + role)
+  return a
+}
+
+/** 1 ロール = 1 ログイン = 1 コンテキスト（ファイル全体で使い回し、トークンの回転を他と混ぜない）。 */
+async function login(browser: Browser, role: string, email: string, password: string): Promise<Actor> {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  const page = await newPage(ctx)
+  await loginViaApi(page, { email, password }, { apiBaseUrl: API })
+  const me = (await (await page.request.get(API + '/api/v1/users/me')).json()) as { data: { id: number } }
+  const a = { role, ctx, page, id: me.data.id }
+  actors.set(role, a)
+  return a
+}
+
+/** 前提・後始末の API 呼び出し（対象の操作には使わない）。失敗はその場で赤にする。 */
+async function api<T = unknown>(a: Actor, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p: string, data?: unknown): Promise<T> {
+  const res = await a.page.request.fetch(API + '/api/v1' + p, { method, data })
+  if (!res.ok()) throw new Error('前提の API 失敗 ' + a.role + ' ' + method + ' ' + p + ': ' + res.status() + ' ' + (await res.text()))
+  const text = await res.text()
+  return (text ? JSON.parse(text) : {}) as T
+}
+
+const world = {
+  teamId: {} as Record<TeamKey, number>,
+  privThreadTitle: MARK + ' 非公開チームの掲示板',
+  privScheduleTitle: MARK + ' 非公開チームの予定',
+  pubThreadTitle: MARK + ' 公開チームの掲示板',
+  blogTitle: MARK + ' 非公開チームのブログ下書き',
+  previewToken: '',
+  pubChannelId: 0,
+  created: [] as { role: string, path: string }[],
+  /** 非公開化の前にサポーターが開いておくページ（AC-0159-98・36・37）。 */
+  supporterStaleTeamPage: null as Page | null,
+  supporterStaleNotifPage: null as Page | null,
+  supporterChatPage: null as Page | null,
+  memberChatPage: null as Page | null,
+  chatSetupError: '',
+  spinnerDefects: [] as string[],
+  notifSetupError: '',
+  pubScheduleTitle: MARK + ' 公開チームの予定',
+}
+
+async function createTeam(a: Actor, key: TeamKey, visibility: string) {
+  const res = await api<{ data: { id: string, numericId?: number } }>(a, 'POST', '/teams', { name: MARK + ' ' + key, slug: SLUG[key], visibility })
+  // 応答の id は公開 ID（slug）。数値 ID は numericId（チャット・ブログ・活動統計の API は数値 ID を受け取る）
+  expect(typeof res.data.numericId, 'チームの数値 ID（numericId）').toBe('number')
+  world.teamId[key] = res.data.numericId!
+  seed('register-team', '--slug', SLUG[key])
+}
+
+async function joinAsMember(teamKey: 'pub' | 'priv', roles: Role[]) {
+  const res = await api<{ data: { token: string } }>(actor('admin'), 'POST', '/teams/' + SLUG[teamKey] + '/invite-tokens', { roleId: 4, expiresIn: '1d', maxUses: null })
+  for (const r of roles) await api(actor(r), 'POST', '/invite/' + res.data.token + '/join', {})
+}
+
+async function open(page: Page, url: string) {
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await waitForHydration(page)
+}
+
+/**
+ * 管理者の画面に新しいメンバーの権限設定を促すダイアログ（MemberPermissionSetupDialog）が非同期に被さることがあるので、
+ * 出たら「あとで」で閉じる（本題の操作とは無関係。Playwright の addLocatorHandler で、操作の前に毎回確かめる）。
+ */
+async function newPage(ctx: BrowserContext): Promise<Page> {
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(20_000)
+  page.setDefaultNavigationTimeout(60_000)
+  await page.addLocatorHandler(page.getByTestId('member-permission-setup'), async () => {
+    await page.getByTestId('member-permission-setup-later').click()
+  })
+  return page
+}
+
+/** 画面が「見つかりません」（ScopeNotFound）になり、本文が 1 件も出ず、クラッシュも無限スピナーも無いこと。 */
+async function expectScopeNotFound(page: Page, url: string | null, mustNotContain: string[] = []) {
+  const errors: string[] = []
+  const onError = (e: Error) => errors.push(String(e))
+  page.on('pageerror', onError)
+  if (url) await open(page, url)
+  const nf = page.getByTestId('scope-not-found')
+  await expect(nf, (url ?? page.url()) + ' が「見つかりません」').toBeVisible({ timeout: 30_000 })
+  await expect(nf).toContainText('見つかりません')
+  // 無限スピナー: 60 秒待っても消えないスピナーは欠陥として記録する（serial のため、その場で止めず最後のテストで赤にする）
+  const spinner = page.locator('.pi-spin, .p-progressspinner')
+  try {
+    await expect(spinner).toHaveCount(0, { timeout: 60_000 })
+  }
+  catch {
+    const where = await spinner.first().evaluate((el) => {
+      const path: string[] = []
+      let n: Element | null = el
+      for (let i = 0; n && i < 10; i++, n = n.parentElement) {
+        const tid = n.getAttribute('data-testid')
+        path.push(n.tagName.toLowerCase() + (tid ? '[data-testid=' + tid + ']' : '') + (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ').slice(0, 3).join('.') : ''))
+      }
+      return path.join(' < ')
+    })
+    const defect = (url ?? page.url()) + ' : 「見つかりません」の下に 60 秒以上スピナーが残る（' + where + '）'
+    console.log('[cmp0159] スピナー: ' + defect)
+    world.spinnerDefects.push(defect)
+  }
+  for (const s of mustNotContain) await expect(page.getByText(s), '本文が出ていない: ' + s).toHaveCount(0)
+  page.off('pageerror', onError)
+  expect(errors, (url ?? page.url()) + ' がクラッシュしていない').toEqual([])
+}
+
+function recordRequests(page: Page) {
+  const reqs: Request[] = []
+  const on = (r: Request) => { if (r.url().includes('/api/v1/')) reqs.push(r) }
+  page.on('request', on)
+  return { reqs, stop: () => page.off('request', on) }
+}
+
+/** PrimeVue の Select（testid）を開いて選択肢を選ぶ。権限設定ダイアログの割り込みで選択肢が閉じた場合はやり直す。 */
+async function chooseOption(page: Page, testId: string, name: string) {
+  await expect(async () => {
+    if (!(await page.getByRole('option', { name }).isVisible())) await page.getByTestId(testId).click()
+    await page.getByRole('option', { name }).click({ timeout: 3000 })
+    await expect(page.getByTestId(testId)).toContainText(name, { timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
+}
+
+/** PrimeVue の Select を開き、表示された選択肢の文言を返す（閉じてから返す）。 */
+async function selectOptions(page: Page, testId: string): Promise<string[]> {
+  let labels: string[] = []
+  await expect(async () => {
+    if (!(await page.getByRole('option').first().isVisible())) await page.getByTestId(testId).click()
+    await expect(page.getByRole('option').first()).toBeVisible({ timeout: 3000 })
+    labels = (await page.getByRole('option').allInnerTexts()).map(s => s.trim())
+  }).toPass({ timeout: 30_000 })
+  await page.keyboard.press('Escape')
+  return labels
+}
+
+const CLOSURE_KEY = 'FEATURE_EXTENDED_SCOPE_ENABLED'
+/** 範囲外機能（サポーター）の閉鎖キーの元の値。サポーターの正規フロー（招待の発行・承諾）は閉鎖中は FEATURE_GATE_001 で拒否されるため、
+ * この spec の間だけ開け、afterAll で元に戻す（cmp-261201-2347-route-closure と同じく管理 API で切り替える。前提の操作）。 */
+let originalClosure: boolean | null = null
+
+async function closureFlag(a: Actor): Promise<boolean> {
+  const res = await api<{ data: { flagKey: string, isEnabled: boolean }[] }>(a, 'GET', '/system-admin/feature-flags')
+  const flag = res.data.find(f => f.flagKey === CLOSURE_KEY)
+  expect(flag, CLOSURE_KEY + ' の行が DB にある').toBeDefined()
+  return flag!.isEnabled
+}
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(300_000)
+  const sysEmail = process.env.CMP0159_SYSADMIN_EMAIL
+  const sysPassword = process.env.CMP0159_SYSADMIN_PASSWORD
+  if (!sysEmail || !sysPassword) throw new Error('前提が足りない: CMP0159_SYSADMIN_EMAIL / CMP0159_SYSADMIN_PASSWORD（ロール割当の無い SYSTEM_ADMIN）')
+  const sys = await login(browser, 'sysadmin', sysEmail, sysPassword)
+  originalClosure = await closureFlag(sys)
+  if (!originalClosure) await api(sys, 'PUT', '/system-admin/feature-flags/' + CLOSURE_KEY, { isEnabled: true })
+  seed('users')
+  for (const r of ROLES) await login(browser, r, emailOf(r), PASSWORD)
+  await createTeam(actor('admin'), 'pub', 'SUPPORTERS_AND_ABOVE')
+  await createTeam(actor('admin'), 'priv', 'MEMBERS_AND_ABOVE')
+  await createTeam(actor('otheradmin'), 'other', 'PUBLIC')
+  await joinAsMember('pub', ['member', 'deputy'])
+  await joinAsMember('priv', ['member', 'deputy'])
+  for (const k of ['pub', 'priv'] as const) {
+    await api(actor('admin'), 'PATCH', '/teams/' + SLUG[k] + '/members/' + actor('deputy').id + '/role', { roleId: 3 })
+  }
+  // 非公開チームの中身（権限ありには見え、権限なしには 1 件も出ないことを確かめる対象）
+  const t = await api<{ data: { id: number } }>(actor('admin'), 'POST', '/teams/' + SLUG.priv + '/bulletin/threads', { title: world.privThreadTitle, body: MARK + ' 本文' })
+  world.created.push({ role: 'admin', path: '/teams/' + SLUG.priv + '/bulletin/threads/' + t.data.id })
+  const startAt = new Date(Date.now() + 3 * 86400_000)
+  const s = await api<{ data: { id: number } }>(actor('admin'), 'POST', '/teams/' + SLUG.priv + '/schedules', {
+    title: world.privScheduleTitle, startAt: startAt.toISOString(), endAt: new Date(startAt.getTime() + 3600_000).toISOString(),
+    allDay: false, eventType: 'PRACTICE', attendanceRequired: false,
+  })
+  world.created.push({ role: 'admin', path: '/teams/' + SLUG.priv + '/schedules/' + s.data.id })
+  const b = await api<{ data: { id: number } }>(actor('admin'), 'POST', '/blog/posts', { teamId: String(world.teamId.priv), title: world.blogTitle, body: MARK + ' ブログ本文' })
+  world.created.push({ role: 'admin', path: '/blog/posts/' + b.data.id })
+  const pt = await api<{ data: Record<string, unknown> }>(actor('admin'), 'POST', '/blog/posts/' + b.data.id + '/preview-token')
+  world.previewToken = String(pt.data.token ?? pt.data.previewToken ?? '')
+  expect(world.previewToken, 'プレビュートークンを発行できた').not.toBe('')
+  // 是正前データを模したフィクスチャ（在籍サポーター・GUEST）と、在籍を失ってロールだけ残った元管理者
+  seed('fixture', '--slug', SLUG.priv)
+  seed('stale-admin', '--slug', SLUG.priv)
+})
+
+test.afterAll(async () => {
+  test.setTimeout(180_000)
+  const errors: string[] = []
+  const sys = actors.get('sysadmin')
+  if (sys && originalClosure === false) {
+    await api(sys, 'PUT', '/system-admin/feature-flags/' + CLOSURE_KEY, { isEnabled: false }).catch(e => errors.push(String(e)))
+  }
+  if (process.env.CMP0159_KEEP_DATA === '1') {
+    // ac-0159-88.real.spec.ts（FE 画面台帳の全画面）を同じ前提データで続けて流すときだけ残す。流し終えたら必ず
+    // node backend/scripts/cleanup-cmp0159-e2e.js --run-id <実行ID> で後始末する（作った中身はチームの論理削除で見えなくなる）
+    console.log('[cmp0159] 前提データを残した: run-id=' + RUN + ' AC88_PRIVATE_TEAM_SLUG=' + SLUG.priv)
+    for (const a of actors.values()) await a.ctx.close()
+    expect(errors, '閉鎖キーの復元').toEqual([])
+    return
+  }
+  for (const c of [...world.created].reverse()) {
+    const a = actors.get(c.role)
+    if (a) await api(a, 'DELETE', c.path).catch(e => errors.push(String(e)))
+  }
+  for (const a of actors.values()) await a.ctx.close()
+  console.log('[cmp0159] 後始末: ' + runScript('cleanup-cmp0159-e2e.js', ['--run-id', RUN]))
+  expect(errors, '作った中身の後始末').toEqual([])
+})
+
+test('前提: SUPPORTER 招待を管理者が画面で発行し、サポーターが画面で承諾して公開チームに加わる（F00 §20.9 (a)）', async () => {
+  const admin = actor('admin').page
+  await open(admin, '/teams/' + SLUG.pub + '/invites')
+  await admin.getByTestId('invite-token-header').getByRole('button', { name: '新規作成' }).click()
+  const dialog = admin.getByRole('dialog', { name: '招待リンクを作成' })
+  await expect(dialog).toBeVisible()
+  await expect(async () => {
+    if (!(await admin.getByRole('option', { name: 'サポーター' }).isVisible())) await dialog.getByRole('combobox').first().click()
+    await admin.getByRole('option', { name: 'サポーター' }).click({ timeout: 3000 })
+    await expect(dialog.getByRole('combobox').first()).toContainText('サポーター', { timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
+  await dialog.getByRole('button', { name: '作成' }).click()
+  const url = (await admin.getByTestId('secret-issued-dialog-url').inputValue().catch(async () => admin.getByTestId('secret-issued-dialog-url').innerText())).trim()
+  expect(url).toMatch(/\/invite\/[A-Za-z0-9_-]+$/)
+  await admin.getByTestId('secret-issued-dialog-close').click()
+
+  const sup = actor('supporter').page
+  await open(sup, new URL(url).pathname)
+  await sup.getByTestId('invite-join-button').click()
+  await expect(sup).toHaveURL(/\/dashboard/)
+  // 加入直後はチームの中身が見える（非公開化の前の正の対照）
+  await open(sup, '/teams/' + SLUG.pub)
+  await expect(sup.getByTestId('scope-not-found')).toHaveCount(0)
+})
+
+test('前提: 非公開化の前に、サポーターがチーム・通知・チャットのタブを開いておく（AC-0159-98・36・37 の準備）', async () => {
+  const admin = actor('admin')
+  const t = await api<{ data: { id: number } }>(admin, 'POST', '/teams/' + SLUG.pub + '/bulletin/threads', { title: world.pubThreadTitle, body: MARK + ' 公開本文' })
+  world.created.push({ role: 'admin', path: '/teams/' + SLUG.pub + '/bulletin/threads/' + t.data.id })
+  const ch = await api<{ data: { id: number } }>(admin, 'POST', '/chat/channels', { channelType: 'TEAM_PUBLIC', teamId: world.teamId.pub, name: MARK + ' ch', memberUserIds: [actor('member').id, actor('supporter').id] })
+  world.pubChannelId = ch.data.id
+  world.created.push({ role: 'admin', path: '/chat/channels/' + ch.data.id })
+
+  const supCtx = actor('supporter').ctx
+  const teamTab = await newPage(supCtx)
+  await open(teamTab, '/teams/' + SLUG.pub + '/bulletin')
+  await expect(teamTab.getByText(world.pubThreadTitle).first()).toBeVisible()
+  world.supporterStaleTeamPage = teamTab
+
+  // 掲示板の新規スレッドの通知は非同期の一斉配信で届くので、届くまで通知一覧を開き直す（届いた状態のタブを非公開化の後まで開いたままにする）
+  // 予定（出欠あり）も作る（出欠依頼の通知が、チームの在籍者へ一斉配信で届く）
+  const startAt = new Date(Date.now() + 5 * 86400_000)
+  const sch = await api<{ data: { id: number } }>(admin, 'POST', '/teams/' + SLUG.pub + '/schedules', {
+    title: world.pubScheduleTitle, startAt: startAt.toISOString(), endAt: new Date(startAt.getTime() + 3600_000).toISOString(),
+    allDay: false, eventType: 'PRACTICE', attendanceRequired: true,
+  })
+  world.created.push({ role: 'admin', path: '/teams/' + SLUG.pub + '/schedules/' + sch.data.id })
+  const notifTab = await newPage(supCtx)
+  const oldNotif = () => notifTab.locator('[data-notification-id]').filter({ hasText: MARK })
+  try {
+    await expect.poll(async () => {
+      await open(notifTab, '/notifications')
+      await notifTab.waitForTimeout(1500)
+      return oldNotif().count()
+    }, { timeout: 60_000, intervals: [3000] }).toBeGreaterThan(0)
+    world.supporterStaleNotifPage = notifTab
+  }
+  catch (e) {
+    // 公開チームの中身の通知がサポーターに届かない場合は AC-0159-36 (a) を観測できない（AC-0159-36 のテストがこの理由で赤になる）
+    world.notifSetupError = '非公開化の前に、公開チームの掲示板・予定の通知がサポーターに 1 件も届かなかった: ' + String(e).slice(0, 300)
+  }
+
+  // チャット（WebSocket）: MEMBER とサポーターが同じチャンネルを開き、非公開化の前はサポーターにも届くこと（正の対照）
+  const chatUrl = '/teams/' + SLUG.pub + '/chat?channel=' + world.pubChannelId
+  const memChat = await newPage(actor('member').ctx)
+  await open(memChat, chatUrl)
+  world.memberChatPage = memChat
+  const chatTab = await newPage(supCtx)
+  await open(chatTab, chatUrl)
+  const before = MARK + ' before-' + Date.now()
+  await memChat.getByTestId('team-chat-input').fill(before)
+  await memChat.getByTestId('chat-send-btn').click()
+  await expect(memChat.getByTestId('chat-message').filter({ hasText: before })).toBeVisible()
+  try {
+    await expect(chatTab.getByTestId('chat-message').filter({ hasText: before })).toBeVisible({ timeout: 15_000 })
+    world.supporterChatPage = chatTab
+  }
+  catch (e) {
+    // 公開チームでもサポーターがチャンネルを受信できない場合は AC-0159-37 の観測ができない（AC-0159-37 のテストがこの理由で赤になる）
+    world.chatSetupError = String(e).slice(0, 500)
+  }
+})
+
+test('AC-0159-60: 公開範囲の編集は ADMIN・DEPUTY_ADMIN にだけ出て、MEMBER・サポーター・ロール割当の無い SYSTEM_ADMIN には出ない', async () => {
+  for (const r of ['admin', 'deputy'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.pub + '/info')
+    await expect(p.getByTestId('team-visibility-current'), r + ' に現在の公開範囲').toBeVisible()
+    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出る').toBeVisible()
+  }
+  for (const r of ['member', 'supporter'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.pub + '/info')
+    await expect(p.getByTestId('team-visibility-current'), r + ' にも現在の公開範囲は見える').toBeVisible()
+    await expect(p.getByTestId('team-visibility-section'), r + ' には編集が出ない').toHaveCount(0)
+  }
+  const sys = actor('sysadmin')
+  await open(sys.page, '/teams/' + SLUG.pub + '/info')
+  await expect(sys.page.getByTestId('team-visibility-section'), 'ロール割当の無い SYSTEM_ADMIN には編集が出ない').toHaveCount(0)
+})
+
+test('AC-0159-60b: 外れる人が 0 人なら確認ダイアログは「外れる人はいません」で、キャンセルすると PATCH は送られない', async () => {
+  const p = actor('otheradmin').page
+  await open(p, '/teams/' + SLUG.other + '/info')
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
+  const rec = recordRequests(p)
+  await p.getByTestId('team-visibility-save').click()
+  await expect(p.getByTestId('team-visibility-confirm-dialog')).toBeVisible()
+  await expect(p.getByTestId('team-visibility-confirm-counts')).toHaveText('外れる人はいません。承認待ちのサポーター申請とサポーター招待もありません。公開範囲を「メンバー限定」にしますか。')
+  await p.getByTestId('team-visibility-confirm-cancel').click()
+  await expect(p.getByTestId('team-visibility-confirm-dialog')).toHaveCount(0)
+  await p.waitForTimeout(1500)
+  rec.stop()
+  expect(rec.reqs.filter(r => r.method() === 'PATCH').map(r => r.url()), 'キャンセルでは PATCH を送らない').toEqual([])
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('公開')
+})
+
+test('AC-0159-60c: 確認ダイアログを開いている間に別タブでチーム名が更新されると、了承は 409 で「最新の状態で確認し直して」のトーストになり、事前問い合わせからやり直せる', async () => {
+  const oa = actor('otheradmin')
+  const p = oa.page
+  await open(p, '/teams/' + SLUG.other + '/info')
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
+  await p.getByTestId('team-visibility-save').click()
+  await expect(p.getByTestId('team-visibility-confirm-dialog')).toBeVisible()
+  // 別タブの更新（前提の操作）: 同じ管理者がチーム名を変える
+  const cur = await api<{ data: { version: number } }>(oa, 'GET', '/teams/' + SLUG.other + '/visibility-change-preview?visibility=PUBLIC')
+  await api(oa, 'PATCH', '/teams/' + SLUG.other, { name: MARK + ' other 改', version: cur.data.version })
+  const rec = recordRequests(p)
+  const respWait = p.waitForResponse(r => r.request().method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
+  await p.getByTestId('team-visibility-confirm-ok').click()
+  expect((await respWait).status(), '古い version の了承は 409').toBe(409)
+  await expect(p.locator('.p-toast-message').filter({ hasText: '他の人がチームを更新しました。最新の状態で確認し直してください' })).toBeVisible()
+  await expect(p.getByTestId('team-visibility-confirm-dialog')).toHaveCount(0)
+  await p.waitForTimeout(1500)
+  rec.stop()
+  expect(rec.reqs.filter(r => r.method() === 'PATCH').length, '古い version で再送しない（PATCH は 1 回だけ）').toBe(1)
+  // やり直し: 事前問い合わせから（確認ダイアログが再び出る）。ここではキャンセルして公開のまま残す
+  await open(p, '/teams/' + SLUG.other + '/info')
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('公開')
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
+  await p.getByTestId('team-visibility-save').click()
+  await expect(p.getByTestId('team-visibility-confirm-dialog')).toBeVisible()
+  await p.getByTestId('team-visibility-confirm-cancel').click()
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('公開')
+})
+
+test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つき確認・注意書き・キャンセル・了承・外した人数のトースト）', async () => {
+  const p = actor('admin').page
+  await open(p, '/teams/' + SLUG.pub + '/info')
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('サポーター以上')
+  const labels = await selectOptions(p, 'team-visibility-select')
+  expect(labels).toEqual(['公開', 'ゲスト以上', 'サポーター以上', 'メンバー限定'])
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
+  const rec = recordRequests(p)
+  await p.getByTestId('team-visibility-save').click()
+  const dialog = p.getByTestId('team-visibility-confirm-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(p.getByTestId('team-visibility-confirm-counts')).toContainText('サポーター 1 人とゲスト 0 人がチームから外れ')
+  await expect(p.getByTestId('team-visibility-confirm-tokens-notice')).toHaveText('チームのファイル共有リンクとサイネージのアクセストークンも無効になります（人数にかかわらず）。')
+  // キャンセル: PATCH は送られない
+  await p.getByTestId('team-visibility-confirm-cancel').click()
+  await expect(dialog).toHaveCount(0)
+  await p.waitForTimeout(1500)
+  expect(rec.reqs.filter(r => r.method() === 'PATCH').length, 'キャンセルでは PATCH を送らない').toBe(0)
+  // 了承: PATCH は confirmSupporterRemoval: true と version を付けて送られる
+  await p.getByTestId('team-visibility-save').click()
+  await expect(dialog).toBeVisible()
+  const patchWait = p.waitForRequest(r => r.method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
+  const respWait = p.waitForResponse(r => r.request().method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
+  await p.getByTestId('team-visibility-confirm-ok').click()
+  const body = (await patchWait).postDataJSON() as Record<string, unknown>
+  expect(body.visibility).toBe('MEMBERS_AND_ABOVE')
+  expect(body.confirmSupporterRemoval).toBe(true)
+  expect(typeof body.version).toBe('number')
+  expect((await respWait).status()).toBe(200)
+  rec.stop()
+  await expect(p.locator('.p-toast-message').filter({ hasText: '公開範囲を変更しました（サポーター 1 人・ゲスト 0 人を外しました）' })).toBeVisible()
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
+  await expect(p.getByTestId('team-supporter-setting-inactive')).toBeVisible()
+  // AC-0159-61: サポーター数の表示が 0 になる（再読込しても）
+  await open(p, '/teams/' + SLUG.pub + '/info')
+  await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
+  await expect(p.getByText('サポーター数').locator('xpath=following-sibling::p[1]')).toHaveText('0人')
+})
+
+test('AC-0159-98: 非公開化の前に開いていたタブから同じチームの別ページへ移ると、再判定で「見つかりません」になる', async () => {
+  const tab = world.supporterStaleTeamPage!
+  // サポーターのタブに描画済みのチーム内のタブ「基本情報」（非公開化の前に描画したまま。再読込しない）
+  const link = tab.getByText('基本情報', { exact: true }).first()
+  await expect(link, '非公開化の前に描画済みのチーム内リンク').toBeVisible()
+  await link.click()
+  await expect(tab).toHaveURL(new RegExp('/teams/' + SLUG.pub + '/info'))
+  await expectScopeNotFound(tab, null, [world.pubThreadTitle])
+})
+
+test('AC-0159-61: 外されたサポーターの「マイチーム」からそのチームが消え、URL 直打ちは「見つかりません」', async () => {
+  const p = actor('supporter').page
+  await open(p, '/teams')
+  await expect(p.getByText('所属チーム').first()).toBeVisible()
+  await expect(p.getByText(MARK + ' pub'), '外されたチームは一覧に出ない').toHaveCount(0)
+  await expectScopeNotFound(p, '/teams/' + SLUG.pub, [world.pubThreadTitle])
+  await expectScopeNotFound(p, '/teams/' + SLUG.pub + '/bulletin', [world.pubThreadTitle])
+  // 権限あり（MEMBER）は引き続き見える
+  const m = actor('member').page
+  await open(m, '/teams/' + SLUG.pub + '/bulletin')
+  await expect(m.getByText(world.pubThreadTitle).first()).toBeVisible()
+})
+
+test('AC-0159-37: サポーターがチャットを開いたまま非公開化されると、その後のメッセージは届かない（MEMBER には届く）', async () => {
+  const sup = world.supporterChatPage
+  const mem = world.memberChatPage!
+  expect(world.chatSetupError, '非公開化の前にサポーターがチームのチャットを受信できていた（正の対照）').toBe('')
+  const after = MARK + ' after-' + Date.now()
+  await mem.getByTestId('team-chat-input').fill(after)
+  await mem.getByTestId('chat-send-btn').click()
+  await expect(mem.getByTestId('chat-message').filter({ hasText: after })).toBeVisible()
+  await sup!.waitForTimeout(8000)
+  await expect(sup!.getByText(after), '非公開化の後のメッセージはサポーターの画面に届かない').toHaveCount(0)
+})
+
+test('AC-0159-60d: 非公開チームでは招待のロールにサポーターが出ず、ロール変更は DEPUTY_ADMIN ⇔ MEMBER だけ。権限の無い人には操作が出ない', async () => {
+  const p = actor('admin').page
+  await open(p, '/teams/' + SLUG.priv + '/invites')
+  await p.getByTestId('invite-token-header').getByRole('button', { name: '新規作成' }).click()
+  const dialog = p.getByRole('dialog', { name: '招待リンクを作成' })
+  await expect(dialog.getByTestId('invite-supporter-disabled')).toHaveText('メンバー限定のチームではサポーター招待を発行できません')
+  let inviteRoles: string[] = []
+  await expect(async () => {
+    if (!(await p.getByRole('option').first().isVisible())) await dialog.getByRole('combobox').first().click()
+    await expect(p.getByRole('option').first()).toBeVisible({ timeout: 3000 })
+    inviteRoles = (await p.getByRole('option').allInnerTexts()).map(s => s.trim())
+  }).toPass({ timeout: 30_000 })
+  await p.keyboard.press('Escape')
+  expect(inviteRoles).toContain('メンバー')
+  expect(inviteRoles).not.toContain('サポーター')
+  await p.keyboard.press('Escape')
+
+  await open(p, '/teams/' + SLUG.priv + '/members')
+  const memberId = actor('member').id
+  const opts = await selectOptions(p, 'member-role-select-' + memberId)
+  expect(opts.sort()).toEqual(['メンバー', '副管理者'].sort())
+
+  // 権限の無い人（MEMBER）には操作が出ない（招待は管理者以外にはチームのトップへ戻される）
+  const m = actor('member').page
+  await open(m, '/teams/' + SLUG.priv + '/members')
+  await expect(m.locator('[data-testid^="member-role-select-"]')).toHaveCount(0)
+  await open(m, '/teams/' + SLUG.priv + '/invites')
+  await expect(m).toHaveURL(new RegExp('/teams/' + SLUG.priv + '$'))
+  await expect(m.getByTestId('invite-token-header')).toHaveCount(0)
+})
+
+// AC-0159-88 の表の主要画面（全画面の表駆動は ac-0159-88.real.spec.ts が FE 画面台帳から行う）。'' はチームのトップ（ダッシュボード）
+const PRIV_PAGES = ['', '/bulletin', '/schedule', '/annual-plan', '/files', '/chat', '/timeline', '/activities', '/gallery', '/surveys', '/circulation', '/kb', '/todos', '/forms', '/info', '/members', '/activity-stats']
+const DENIED = ['supporter', 'guest', 'outsider', 'otheradmin', 'staleadmin'] as const
+
+test('AC-0159-86・87・88: 非公開チームの各ページを権限の無い視点で URL 直打ちすると「見つかりません」で中身は 1 件も出ない', async () => {
+  test.setTimeout(1_200_000)
+  for (const r of DENIED) {
+    const p = actor(r).page
+    for (const sub of PRIV_PAGES) {
+      console.log('[cmp0159] AC-88 ' + r + ' ' + sub)
+      await expectScopeNotFound(p, '/teams/' + SLUG.priv + sub, [world.privThreadTitle, world.privScheduleTitle])
+    }
+  }
+})
+
+test('AC-0159-86・87・88（正の視点）: MEMBER・ADMIN には非公開チームの掲示板・予定が見える', async () => {
+  for (const r of ['member', 'admin', 'deputy'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.priv + '/bulletin')
+    await expect(p.getByText(world.privThreadTitle).first(), r + ' に掲示板が見える').toBeVisible()
+    await expect(p.getByTestId('scope-not-found')).toHaveCount(0)
+    await open(p, '/teams/' + SLUG.priv + '/files')
+    await expect(p.getByTestId('scope-not-found'), r + ' はファイル共有を開ける').toHaveCount(0)
+  }
+})
+
+test('SYSTEM_ADMIN（チームのロール割当なし・§3.6）: 非公開チームの業務データは見えない', async () => {
+  const sys = actor('sysadmin')
+  for (const sub of ['/bulletin', '/schedule']) {
+    await open(sys.page, '/teams/' + SLUG.priv + sub)
+    await sys.page.waitForTimeout(2000)
+    await expect(sys.page.getByText(world.privThreadTitle), 'SYSTEM_ADMIN に掲示板の本文が出ない').toHaveCount(0)
+    await expect(sys.page.getByText(world.privScheduleTitle), 'SYSTEM_ADMIN に予定が出ない').toHaveCount(0)
+  }
+})
+
+test('AC-0159-85: 活動統計（管理者に CSV・設定、MEMBER には出ず設定 GET も呼ばれない、権限なしの直打ちは「見つかりません」）', async () => {
+  for (const r of ['admin', 'deputy'] as const) {
+    const p = actor(r).page
+    await open(p, '/teams/' + SLUG.priv + '/activity-stats')
+    await expect(p.getByTestId('activity-stats-export-csv'), r + ' に CSV').toBeVisible()
+    await expect(p.getByTestId('activity-stats-top-visible-switch'), r + ' に設定').toBeVisible()
+  }
+  const m = actor('member').page
+  const rec = recordRequests(m)
+  await open(m, '/teams/' + SLUG.priv + '/activity-stats')
+  await expect(m.getByTestId('activity-stats-total')).toBeVisible()
+  await m.waitForTimeout(1500)
+  rec.stop()
+  await expect(m.getByTestId('activity-stats-export-csv'), 'MEMBER に CSV は出ない').toHaveCount(0)
+  await expect(m.getByTestId('activity-stats-top-visible-switch'), 'MEMBER に設定は出ない').toHaveCount(0)
+  expect(rec.reqs.filter(r => r.url().includes('/activities/stats/settings')).length, 'MEMBER は設定 GET を呼ばない').toBe(0)
+  const statsReq = rec.reqs.find(r => /\/activities\/stats(\?|$)/.test(r.url()))
+  expect(statsReq, '統計 API を呼んでいる').toBeTruthy()
+  expect(new URL(statsReq!.url()).searchParams.get('scope_id')).toBe(String(world.teamId.priv))
+  for (const r of ['supporter', 'guest', 'outsider'] as const) {
+    await expectScopeNotFound(actor(r).page, '/teams/' + SLUG.priv + '/activity-stats')
+  }
+})
+
+test('ブログ下書きのプレビュートークン: 非公開チームでは MEMBER 以上でログインしている人だけが読める', async ({ browser }) => {
+  const url = '/blog/preview/' + world.previewToken
+  const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    const p = await anon.newPage()
+    await open(p, url)
+    await expect(p.getByTestId('blog-preview-invalid'), '未ログインは無効と同じ表示').toBeVisible({ timeout: 30_000 })
+    await expect(p.getByText(world.blogTitle)).toHaveCount(0)
+  }
+  finally { await anon.close() }
+  for (const r of ['outsider', 'supporter', 'guest', 'otheradmin', 'staleadmin'] as const) {
+    const p = actor(r).page
+    await open(p, url)
+    await expect(p.getByTestId('blog-preview-invalid'), r + ' は無効と同じ表示').toBeVisible({ timeout: 30_000 })
+    await expect(p.getByText(world.blogTitle)).toHaveCount(0)
+  }
+  for (const r of ['member', 'admin'] as const) {
+    const p = actor(r).page
+    await open(p, url)
+    await expect(p.getByTestId('blog-preview-content'), r + ' は読める').toBeVisible({ timeout: 30_000 })
+    await expect(p.getByText(world.blogTitle).first()).toBeVisible()
+  }
+})
+
+test('ロールだけ残った元管理者: 管理者向けの画面を URL 直打ちしても中身が出ない', async () => {
+  const p = actor('staleadmin').page
+  for (const sub of ['/audit-logs', '/advertiser', '/admin', '/admin/settings', '/invites', '/members', '/info']) {
+    await expectScopeNotFound(p, '/teams/' + SLUG.priv + sub, [world.privThreadTitle, world.privScheduleTitle])
+  }
+  await open(p, '/action-memo/team/' + world.teamId.priv)
+  await p.waitForTimeout(3000)
+  const listCount = await p.getByTestId('team-timeline-list').count()
+  console.log('[cmp0159] 行動メモ(元管理者): URL=' + p.url() + ' list=' + listCount + ' text=' + (listCount ? (await p.getByTestId('team-timeline-list').innerText()).replace(/\s+/g, ' ').slice(0, 300) : '') + ' main=' + (await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 300))
+  await expect(p.getByTestId('team-timeline-list'), '行動メモのチームタイムラインに他人のメモが出ない').not.toContainText(MARK)
+  await open(p, '/teams')
+  await expect(p.getByText(MARK + ' priv'), 'マイチームに出ない').toHaveCount(0)
+})
+
+// AC-0159-36 は最後に置く（serial のため、ここで赤になっても他の AC の観測を止めない）
+test('AC-0159-36: 通知から非公開チームの中身に入れない（開いたままの通知タブ・actionUrl の直打ち・再取得で旧通知が消える・外した通知はチームのトップへ）', async () => {
+  expect(world.notifSetupError, '(a) の前提: 非公開化の前に、公開チームの中身の通知がサポーターに届いて一覧に出ていた').toBe('')
+  const tab = world.supporterStaleNotifPage!
+  const old = tab.locator('[data-notification-id]').filter({ hasText: MARK })
+  expect(await old.count()).toBeGreaterThan(0)
+  const rec = recordRequests(tab)
+  console.log('[cmp0159] AC-36 (a) 非公開化の前の通知: ' + (await old.allInnerTexts()).map(s => s.replace(/\s+/g, ' ')).join(' | '))
+  await old.first().click()
+  await expect(tab).toHaveURL(new RegExp('/teams/' + SLUG.pub + '([/?]|$)'))
+  await expectScopeNotFound(tab, null, [world.pubThreadTitle])
+  rec.stop()
+  expect(rec.reqs.filter(r => /\/bulletin\/threads/.test(r.url())).map(r => r.url()), '掲示板の本文 API は呼ばれない').toEqual([])
+  await expect(tab.locator('.p-toast-message'), 'トーストは出ない').toHaveCount(0)
+
+  // (b) actionUrl の直打ち
+  const p = actor('supporter').page
+  const threadPath = world.created.find(c => c.path.startsWith('/teams/' + SLUG.pub + '/bulletin/threads/'))!.path
+  const threadId = threadPath.split('/').pop()
+  await expectScopeNotFound(p, '/teams/' + SLUG.pub + '/bulletin?threadId=' + threadId, [world.pubThreadTitle])
+
+  // (c) 再取得すると旧通知は消え、外したことを知らせる通知は残り、開くとチームのトップで「見つかりません」
+  await open(p, '/notifications')
+  await expect(p.locator('[data-notification-id]').first()).toBeVisible()
+  await expect(p.locator('[data-notification-id]').filter({ hasText: world.pubThreadTitle }), '旧通知（掲示板）は消えている').toHaveCount(0)
+  await expect(p.locator('[data-notification-id]').filter({ hasText: world.pubScheduleTitle }), '旧通知（予定）は消えている').toHaveCount(0)
+  const removed = p.locator('[data-notification-id]').filter({ hasText: MARK + ' pub' })
+  await expect(removed.first(), '外したことを知らせる通知').toBeVisible()
+  await removed.first().click()
+  await expect(p).toHaveURL(new RegExp('/teams/' + SLUG.pub + '$'))
+  await expectScopeNotFound(p, null, [world.pubThreadTitle])
+})
+
+test('「見つかりません」の画面に無限スピナーが残らない（各テストで観測したものをまとめて判定）', () => {
+  expect(world.spinnerDefects, '「見つかりません」と同時に 60 秒以上消えないスピナー').toEqual([])
+})

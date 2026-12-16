@@ -71,6 +71,9 @@ const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, query: (q: URLSearchP
   { method: 'GET', pattern: /^\/feature-flags$/, query: NO_QUERY, reason: '起動時プラグイン feature-flags.client の公開フラグ取得（useFeatureFlagStore.loadPublicFlags）' },
   { method: 'GET', pattern: /^\/dashboard\/scope-tabs$/, query: q => q.get('scopeType') === 'TEAM' && /^\d+$/.test(q.get('page') ?? '') && [...q.keys()].every(k => ['scopeType', 'page', 'folderId'].includes(k)), reason: '起動時プラグイン scope-dashboard.client のチームタグ取得（useScopeDashboardStore.loadTabs）' },
   { method: 'GET', pattern: /^\/settings\/nav$/, query: NO_QUERY, reason: '起動時プラグインのナビ設定（useNavSettingsApi.getNavSettings）' },
+  { method: 'GET', pattern: /^\/active-incidents$/, query: q => [...q.keys()].join() === 'lang', reason: 'app.vue の障害告知バナー（ActiveIncidentBanner。表示言語だけを渡す）' },
+  { method: 'GET', pattern: /^\/me\/pending-invite$/, query: NO_QUERY, reason: 'layouts/default.vue の保留中の招待ダイアログ（PendingInviteDialog。自分宛ての保留招待）' },
+  { method: 'POST', pattern: /^\/security\/csp-reports$/, query: NO_QUERY, reason: 'ブラウザが自動で送る CSP 違反レポート（report-uri。中身の取得ではない）' },
 ]
 
 /** 台帳の相対パス（'jobs/[jobId]/edit.vue' など）を URL に直す。動的セグメントは存在しない ID にする。 */
