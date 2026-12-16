@@ -364,17 +364,24 @@ public class ScopeContentAccessGate {
     }
 
     /**
-     * 中身を返す管理者専用の読み取り用。ADMIN / DEPUTY_ADMIN であること（{@link AccessControlService#checkAdminOrAbove}
-     * と同一の拒否）に加え、TEAM の非公開チームでは親チーム上限を越えないこと。
+     * 中身を返す管理者専用の読み取り用。ADMIN / DEPUTY_ADMIN であること（{@link AccessControlService#isAdminOrAbove}。拒否は
+     * {@link AccessControlService#checkAdminOrAbove} と同一の 403 COMMON_002）に加え、TEAM の非公開チームでは親チーム上限を越えないこと。
+     * 判定は {@link #isScopeAdminOrAbove} の 1 回（管理者の照会を二重に撃たない）。
      *
      * <p>{@code checkAdminOrAbove} は {@code user_roles} だけを見て在籍（memberships）を見ないため、在籍を失って
      * ロールだけが残った元管理者がそのまま通る。非公開チームの中身はその経路にも上限を AND する
      * （CMP-261124-0159・F00 §20.4・AC-0159-94）。公開側のチーム・TEAM 以外のスコープでは
      * {@code checkAdminOrAbove} と同一（挙動不変。SYSTEM_ADMIN を特別扱いしない点も同じ）。拒否は同じ 403（COMMON_002）。</p>
+     *
+     * <p>区分 (a)（CMP-261124-0159 PR-Z。F00 §20.2 規則 6）: 閲覧者本人の読み取りなので、{@code checkAdminOrAbove} を通過した
+     * SYSTEM_ADMIN（管理者ロールを兼ねる人）には上限を課さない（本戦役前の許可を変えない）。{@link #isScopeAdminOrAbove} と同じ規則。
+     * 書き込みの要求では免除しない（{@link #isBeyondTeamContentCapUnlessSystemAdmin}）。SYSTEM_ADMIN でない、在籍を失ってロールだけが
+     * 残った元管理者は従来どおり部外者と同一の 403。</p>
      */
     public void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
-        if (isBeyondTeamContentCap(userId, scopeId, scopeType)) {
+        // 管理者の判定は承認済みの (a) 区分 isScopeAdminOrAbove の 1 回だけ（isAdminOrAbove＋上限。免除の呼び出しを新しい場所に増やさない。
+        // SysAdminBypassGuardTest の基準線）。拒否は checkAdminOrAbove と同じ 403 COMMON_002
+        if (!isScopeAdminOrAbove(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

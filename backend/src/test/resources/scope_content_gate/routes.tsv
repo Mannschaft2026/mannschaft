@@ -194,8 +194,8 @@ R-membership-2	HTTP	GET /api/v1/teams/{teamId}/checkin-locations/{locationId}/qr
 R-membership-3	HTTP	GET /api/v1/teams/{teamId}/checkin-locations	com.mannschaft.app.membership.controller.TeamMemberCardController#getLocations	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-membership-4	HTTP	GET /api/v1/teams/{teamId}/checkins	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamCheckins	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-membership-5	HTTP	GET /api/v1/teams/{teamId}/member-cards	com.mannschaft.app.membership.controller.TeamMemberCardController#getTeamMemberCards	門	PR-W3	MembershipScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-moderation-1	HTTP	GET /api/v1/teams/{scope}/person-reports/{id}	com.mannschaft.app.moderation.person.PersonReportAdminController#teamDetail	門	PR-Z		未移行
-R-moderation-2	HTTP	GET /api/v1/teams/{scope}/person-reports	com.mannschaft.app.moderation.person.PersonReportAdminController#teamList	門	PR-Z		未移行
+R-moderation-1	HTTP	GET /api/v1/teams/{scope}/person-reports/{id}	com.mannschaft.app.moderation.person.PersonReportAdminController#teamDetail	門	PR-Z	ClosingScopeContentAccessMatrixIT	移行済み
+R-moderation-2	HTTP	GET /api/v1/teams/{scope}/person-reports	com.mannschaft.app.moderation.person.PersonReportAdminController#teamList	門	PR-Z	ClosingScopeContentAccessMatrixIT	移行済み
 R-notification-1	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getDetail	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-2	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getRecipients	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-3	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients/page	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationController#getRecipientsPage	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -291,7 +291,7 @@ R-public-37	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments/{tId}	com.
 R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannschaft.app.tournament.controller.PublicTournamentController#listPublicTournaments	対象外	PR-Z3	PublicTournamentControllerIT	移行済み
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	対象外	PR-Z3	VillageNewsletterPublicControllerTest	移行済み
 R-public-40	HTTP	GET /api/v1/public/feature-flags	com.mannschaft.app.admin.controller.PublicFeatureFlagController#getAnonymousFlags	対象外	PR-Z3	PublicFeatureFlagControllerIT	移行済み
-R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	未分類	PR-P		未移行
+R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	門	PR-Z	ClosingScopeContentAccessMatrixIT	移行済み
 R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	対象外	PR-Z4	AdminPublicSettingsReadTest	移行済み
 R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	対象外	PR-Z4	SupporterNameDisclosureServiceAuthzTest	移行済み
 R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
@@ -307,7 +307,7 @@ R-queue-10	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets/al
 R-queue-11	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listCategoryTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
 R-queue-12	HTTP	GET /api/v1/teams/{teamId}/queue/tickets/me	com.mannschaft.app.queue.controller.QueueTicketController#listMyTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
 R-queue-13	HTTP	GET /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets	com.mannschaft.app.queue.controller.QueueTicketController#listWaitingTickets	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
-R-quickmemo-1	HTTP	GET /api/v1/teams/{teamId}/tags	com.mannschaft.app.quickmemo.controller.TagController#listTeamTags	未分類	PR-Z		未移行
+R-quickmemo-1	HTTP	GET /api/v1/teams/{teamId}/tags	com.mannschaft.app.quickmemo.controller.TagController#listTeamTags	門	PR-Z	ClosingScopeContentAccessMatrixIT	移行済み
 R-recruitment-1	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/no-shows	com.mannschaft.app.recruitment.controller.RecruitmentNoShowController#listNoShows	門	PR-W9	RecruitmentScopeContentAccessMatrixIT	移行済み
 R-recruitment-2	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/penalty-settings	com.mannschaft.app.recruitment.controller.RecruitmentPenaltyController#getSetting	門	PR-W9	RecruitmentScopeContentAccessMatrixIT	移行済み
 R-recruitment-3	HTTP	GET /api/v1/scopes/{scopeType}/{scopeId}/penalties	com.mannschaft.app.recruitment.controller.RecruitmentPenaltyController#listPenalties	門	PR-W9	RecruitmentScopeContentAccessMatrixIT	移行済み
@@ -518,9 +518,9 @@ R-ws-2	WS	convertAndSend	com.mannschaft.app.chat.service.ChatChannelEventPublish
 R-ws-3	WS	convertAndSend	com.mannschaft.app.chat.service.ChatMessagePublisher#send	WS	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	移行済み
 R-ws-4	WS	convertAndSend	com.mannschaft.app.corkboard.event.CorkboardEventListener#onCorkboardEvent	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-ws-5	WS	convertAndSend	com.mannschaft.app.match.live.MatchLiveBroadcastListener#onMatchLiveUpdate	WS	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
-R-ws-6	WS	convertAndSendToUser	com.mannschaft.app.notification.service.NotificationDispatchService#sendViaWebSocket	WS	PR-WS		未移行
+R-ws-6	WS	convertAndSendToUser	com.mannschaft.app.notification.service.NotificationDispatchService#sendViaWebSocket	WS	PR-WS	NotificationDispatchTeamContentCapTest	移行済み
 R-ws-7	WS	convertAndSend	com.mannschaft.app.reservation.EmergencyClosureBroadcastListener#onEmergencyClosureConfirmed	WS	PR-WS	TeamContentWebSocketRevocationIT#ロール変更の直後から届かない	移行済み
-R-ws-8	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishEmergency	WS	PR-WS		未移行
-R-ws-9	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishSlideUpdate	WS	PR-WS		未移行
+R-ws-8	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishEmergency	WS	PR-WS	SignageWebSocketAuthorizationIT	移行済み
+R-ws-9	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishSlideUpdate	WS	PR-WS	SignageWebSocketAuthorizationIT	移行済み
 R-ws-10	WS	convertAndSend	com.mannschaft.app.village.service.VillageLobbyPresenceService#broadcast	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
-R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	WS	PR-WS		未移行
+R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	対象外	PR-WS	WebSocketRelayMultiNodeIntegrationTest	移行済み
