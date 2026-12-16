@@ -87,7 +87,7 @@ class ProxyVoteCreationScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(value = ScopeType.class, names = {"TEAM", "ORGANIZATION"})
-    @DisplayName("同スコープへのMANAGE_VOTES付与で表示・作成可能。SYSTEM_ADMIN兼任でも有効")
+    @DisplayName("同スコープへのMANAGE_VOTES付与で表示・作成可能。SYSTEM_ADMIN兼任は許可・拒否の理由にならない")
     void 付与された対象スコープにだけ作成できる(ScopeType type) throws Exception {
         VoteScope scope = createScope(type, "a");
         VoteScope otherScope = createScope(type, "b");
@@ -100,8 +100,10 @@ class ProxyVoteCreationScopeContractIT extends AbstractMySqlIntegrationTest {
         expectCapability(scope, ADMIN, true);
         createVote(scope, ADMIN).andExpect(status().isCreated());
         expectCapability(scope, DEPUTY, true);
+        // SYSTEM_ADMIN は運用管理専用でスコープのロールに含めない（docs/security/03 §3.6）。
+        // 兼任しても判定はスコープ内の付与だけで決まり、roleName もスコープのロールのまま。
         MembershipTestHelper.insertUserRole(em, DEPUTY, "SYSTEM_ADMIN", null, null);
-        expectCapability(scope, DEPUTY, true).andExpect(jsonPath("$.data.roleName").value("SYSTEM_ADMIN"));
+        expectCapability(scope, DEPUTY, true).andExpect(jsonPath("$.data.roleName").value("DEPUTY_ADMIN"));
         createVote(scope, DEPUTY).andExpect(status().isCreated());
         assertThat(sessionRepository.count()).isEqualTo(before + 2);
 
