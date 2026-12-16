@@ -148,7 +148,12 @@ async function expectNotFound(page: Page, slug: string, file: string) {
   const tail = pathOf(file)
   await page.goto(`/teams/${slug}${tail ? `/${tail}` : ''}`, { waitUntil: 'domcontentloaded' })
   await waitForHydration(page)
-  await expect(page.getByTestId('scope-not-found')).toBeVisible({ timeout: 30_000 })
+  // 範囲外機能は、閉鎖キーが閉じている間は先に共通の「現在この機能は提供していません」になる（誰が開いても同じ画面で、チームの存否も中身も出ない）。
+  // 閉鎖中はこれも拒否の画面として受け入れ、どの画面だったかを記録する（本文 API 0 件の確認はどちらでも行う）
+  const notFound = page.getByTestId('scope-not-found')
+  const closed = page.getByRole('heading', { name: '現在この機能は提供していません' })
+  await expect(notFound.or(closed)).toBeVisible({ timeout: 30_000 })
+  if (await closed.isVisible()) console.log('[ac88] 閉鎖中の範囲外機能: ' + page.url())
   await expect(page.locator('.pi-spin, .p-progressspinner')).toHaveCount(0)
   expect(errors, '画面がクラッシュしていない').toEqual([])
   return bodyCalls

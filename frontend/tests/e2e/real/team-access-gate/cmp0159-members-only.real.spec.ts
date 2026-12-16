@@ -700,14 +700,26 @@ test('AC-0159-60d: 非公開チームでは招待のロールにサポーター�
 const PRIV_PAGES = ['', '/bulletin', '/schedule', '/annual-plan', '/files', '/chat', '/timeline', '/activities', '/gallery', '/surveys', '/circulation', '/kb', '/todos', '/forms', '/info', '/members', '/activity-stats']
 const DENIED = ['supporter', 'guest', 'outsider', 'otheradmin', 'staleadmin'] as const
 
+test('AC-0159-88: 不在 slug の管理画面（admin/*）も「見つかりません」（エラー画面にならない）', async () => {
+  const p = actor('outsider').page
+  for (const sub of ['/admin', '/admin/settings', '/admin/reservations', '/admin/matching', '/admin/person-reports']) {
+    await expectScopeNotFound(p, '/teams/ac88-no-such-team' + sub)
+    await expect(p.getByRole('heading', { name: 'エラーが発生しました' }), sub + ' がエラー画面にならない').toHaveCount(0)
+  }
+})
+
 test('AC-0159-86・87・88: 非公開チームの各ページを権限の無い視点で URL 直打ちすると「見つかりません」で中身は 1 件も出ない', async () => {
   test.setTimeout(1_200_000)
   for (const r of DENIED) {
     const p = actor(r).page
+    // 拒否のときは、判定の前にチームの機能表示設定（feature-display-policies）を取りに行かない（PR-E2EFIX）
+    const rec = recordRequests(p)
     for (const sub of PRIV_PAGES) {
       console.log('[cmp0159] AC-88 ' + r + ' ' + sub)
       await expectScopeNotFound(p, '/teams/' + SLUG.priv + sub, [world.privThreadTitle, world.privScheduleTitle])
     }
+    rec.stop()
+    expect(rec.reqs.map(q => q.url()).filter(u => u.includes('/feature-display-policies')), r + ': 拒否の画面で feature-display-policies を呼ばない').toEqual([])
   }
 })
 
@@ -801,12 +813,8 @@ test('ロールだけ残った元管理者: 管理者向けの画面を URL 直�
   await p.waitForTimeout(2000)
   const teamOptions = (await p.getByTestId('dashboard-team-select').locator('option').allInnerTexts()).map(t => t.trim())
   console.log('[cmp0159] 元管理者の管理職ダッシュボードの投稿先候補: ' + JSON.stringify(teamOptions))
-  if (teamOptions.includes(MARK + ' priv')) {
-    // 候補に出る場合でも（所見: available-teams は user_roles を在籍とみなす）、メンバーの一覧もメモも取れないこと
-    await p.getByTestId('dashboard-team-select').selectOption(String(world.teamId.priv))
-    await p.waitForTimeout(3000)
-    await expect(p.getByTestId('dashboard-member-input').locator('option[value="' + memberId + '"]'), '元管理者にメンバーの一覧が出ない').toHaveCount(0)
-  }
+  expect(teamOptions, '元管理者の投稿先の候補に非公開チームが出ない（PR-E2EFIX）').not.toContain(MARK + ' priv')
+  void memberId
   await expect(p.getByTestId('dashboard-memo-item'), '元管理者に他人のメモが出ない').toHaveCount(0)
   await expect(p.getByText(world.memoText)).toHaveCount(0)
   await open(p, '/action-memo/team/' + world.teamId.priv)
