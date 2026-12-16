@@ -63,4 +63,23 @@ class ScopeContentAccessGateTeamStaffListTest {
         assertThat(gate.listActiveTeamStaffIds(null)).isEmpty();
         verifyNoInteractions(accessControlService, membersOnlyTeamQuery, teamRecipientAccessQuery);
     }
+
+    @Test
+    @DisplayName("CMP-261216-1048: filterActiveTeamStaff は null と重複を除いて一括判定に 1 回で渡す")
+    void 絞り込み_一括判定1回() {
+        when(teamRecipientAccessQuery.findActiveTeamStaff(TEAM_ID, List.of(10L, 20L))).thenReturn(Set.of(20L));
+
+        assertThat(gate.filterActiveTeamStaff(TEAM_ID, java.util.Arrays.asList(10L, null, 20L, 10L)))
+                .containsExactly(20L);
+        verify(teamRecipientAccessQuery, times(1)).findActiveTeamStaff(anyLong(), anyCollection());
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048: filterActiveTeamStaff はチーム null・利用者が全て null なら照会せず空")
+    void 絞り込み_照会なし() {
+        assertThat(gate.filterActiveTeamStaff(null, List.of(10L))).isEmpty();
+        assertThat(gate.filterActiveTeamStaff(TEAM_ID, java.util.Arrays.asList((Long) null))).isEmpty();
+        assertThat(gate.filterActiveTeamStaff(TEAM_ID, null)).isEmpty();
+        verifyNoInteractions(teamRecipientAccessQuery);
+    }
 }
