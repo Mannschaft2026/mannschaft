@@ -504,6 +504,14 @@
     "copy_error": "Error al copiar eventos",
     "copy_success": "Se han copiado los eventos del año anterior"
   },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}",
+    "defaultUserName": "Usuario"
+  },
+  "teamChat": {
+    "pageTitle": "Chat",
+    "selectChannel": "Selecciona un canal"
+  },
   "greeting": {
     "earlyMorning": "Buenos días",
     "morning": "Buenos días",
@@ -3118,6 +3126,7 @@
     "roleChangeFailed": "No se pudo cambiar el rol",
     "removed": "Miembro eliminado",
     "removeFailed": "No se pudo eliminar el miembro",
+    "removeAria": "Quitar a {name} de los miembros",
     "remove": {
       "confirmTitle": "Eliminar miembro",
       "confirmMessage": "¿Eliminar a {name} de los miembros?"

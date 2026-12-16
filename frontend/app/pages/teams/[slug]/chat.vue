@@ -112,7 +112,7 @@ onMounted(() => loadPermissions())
 <template>
   <div>
     <div class="mb-4">
-      <PageHeader title="チャット" />
+      <PageHeader :title="$t('teamChat.pageTitle')" />
     </div>
 
     <!--
@@ -154,7 +154,7 @@ onMounted(() => loadPermissions())
             @channel-created="onChannelCreated"
           />
           <div v-else class="flex h-full flex-col items-center justify-center">
-            <DashboardEmptyState icon="pi pi-comments" message="チャンネルを選択してください" />
+            <DashboardEmptyState icon="pi pi-comments" :message="$t('teamChat.selectChannel')" />
           </div>
         </div>
       </template>

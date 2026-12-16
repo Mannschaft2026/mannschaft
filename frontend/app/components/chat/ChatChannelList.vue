@@ -23,6 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const { getChannels } = useChatApi()
+const { resolveScopeIds } = useChatScopeIds()
 const { showError } = useNotification()
 const { t } = useI18n()
 const { onChannelRead } = useChatReadSync()
@@ -40,13 +41,18 @@ function isDmChannel(ch: ChatChannelResponse): boolean {
 const dmChannels = computed(() => channels.value.filter((ch) => isDmChannel(ch)))
 const roomChannels = computed(() => channels.value.filter((ch) => !isDmChannel(ch)))
 
+/** 解決済みの数値 ID（再取得のたびにスコープの取得をやり直さない）。 */
+let scopeCache: { key: string, ids: { teamId?: number, organizationId?: number } } | null = null
+
 async function loadChannels(options: { silent?: boolean } = {}) {
   if (!options.silent) loading.value = true
   try {
-    const res = await getChannels({
-      teamId: props.teamId !== undefined ? Number(props.teamId) : undefined,
-      organizationId: props.organizationId !== undefined ? Number(props.organizationId) : undefined,
-    })
+    // 画面は URL 識別子（slug）しか持たない。数値 ID へ解決してから取得する（Number(slug) は NaN になり、
+    // team_id=NaN は絞り込み無しとして扱われ他チームのチャンネルが混ざる。解決できなければ取得しない）。
+    const key = `${props.teamId ?? ''}|${props.organizationId ?? ''}`
+    if (scopeCache?.key !== key) scopeCache = { key, ids: await resolveScopeIds({ teamId: props.teamId, organizationId: props.organizationId }) }
+    const scope = scopeCache.ids
+    const res = await getChannels(scope)
     channels.value = res.data
     selectInitialChannel()
     emit('loaded', channels.value.length)
