@@ -143,6 +143,11 @@ class ContactScopeContractIT extends AbstractMySqlIntegrationTest {
         // owner と friend のみを各スコープに所属させる（attacker はどこにも所属させない）。
         insertUserRole(ownerId, privateTeamId, null);
         insertUserRole(friendId, privateTeamId, null);
+        // CMP-261124-0159 PR-Z4: 非公開チーム（MEMBERS_AND_ABOVE）のメンバー一覧は正式メンバー以上だけ。owner は有効な MEMBER の在籍を持つ
+        // （friend はロールだけで在籍が無い利用者として、上限による拒否のケースに使う）
+        com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(em, ownerId,
+                com.mannschaft.app.membership.domain.ScopeType.TEAM, privateTeamId,
+                com.mannschaft.app.membership.domain.RoleKind.MEMBER);
         insertUserRole(ownerId, null, privateOrgId);
         insertUserRole(friendId, null, privateOrgId);
         insertUserRole(friendId, publicTeamId, null);
@@ -510,6 +515,23 @@ class ContactScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get("/api/v1/teams/{teamId}/members/contactable", privateTeamId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data[*].userId", hasLongId(friendId)));
+        }
+
+        @Test
+        @DisplayName("CMP-261124-0159 PR-Z4: 非公開チームでロールだけあり在籍の無い利用者は、非メンバーと同一の 403 CONTACT_007")
+        void 非公開チームのロールだけの利用者は403() throws Exception {
+            setAuth(attackerId);
+            String outsider = mockMvc.perform(get("/api/v1/teams/{teamId}/members/contactable", privateTeamId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("CONTACT_007"))
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            setAuth(friendId);
+            String roleOnly = mockMvc.perform(get("/api/v1/teams/{teamId}/members/contactable", privateTeamId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("CONTACT_007"))
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(com.jayway.jsonpath.JsonPath.<String>read(roleOnly, "$.error.message"))
+                    .isEqualTo(com.jayway.jsonpath.JsonPath.<String>read(outsider, "$.error.message"));
         }
 
         @Test
