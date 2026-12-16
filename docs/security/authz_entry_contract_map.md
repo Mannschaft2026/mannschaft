@@ -38,7 +38,8 @@
   - 違反は 403 `COMMON_002`。数値の scopeId が存在しないスコープを指しても `isMember=false` となり、同じ 403 になる。
   - したがって**数値の経路では、所属なしと不在が同じ応答になる**（§3.3.1 の型。入力軸で応答が割れない）。
   - **slug の経路では、不在が 404 `COMMON_005`、非所属が 403 `COMMON_002` と割れる**。
-  - この2点（数値の経路の一致、slug の経路の割れ）は B1〜B26 の**全行**に当てはまる。表の欄に書いていない行も同じである。仕分けは §2.5(1) で系統ごとにまとめて行う。
+  - この2点（数値の経路の一致、slug の経路の割れ）は、**B2 を除く** B1〜B26 の全行に当てはまる。表の欄に書いていない行も同じである。仕分けは §2.5(1) で系統ごとにまとめて行う。
+  - **B2 の例外**: B2（スレッド詳細）は `BulletinReadFacade`（`bulletin/service/BulletinReadFacade.java:42-47,119-132`）が、TEAM・ORG の非所属（COMMON_002）と、数値の不在スコープ（パスとスレッドの持ち主スコープの不一致）を、どちらも 404 `BULLETIN_002` に畳み込む。したがって数値の経路は「非所属＝不在＝404 BULLETIN_002」で規約どおりである。slug の経路だけが、不在で 404 `COMMON_005`、非所属で 404 `BULLETIN_002` となり、**status は同じで code が割れる**。
 - **注P5 スレッドの逆引き**: `BulletinThreadService#findThreadOrThrow`（`bulletin/service/BulletinThreadService.java:1048`）は `findByIdAndScopeTypeAndScopeId` で引き、下書きの扱いも含めて判定する。越境も不在も 404 `BULLETIN_002` になる。
 
 **注G — ID 指定のグローバル経路 `/api/v1/bulletin/**`**
@@ -96,7 +97,11 @@
 補足:
 
 - **スコープ種別を入力で選べる EP**（timeline の `scopeType=PUBLIC／TEAM／…`、掲示板の `{scopeType}`）は、**TEAM・ORGANIZATION を指定したときの判定**で区分する。越境が問題になるのはそこだからである。PERSONAL や PUBLIC の分岐は、表の「必要資格」の欄に書く。
-- **分岐で門が変わる EP**（例: 本人なら無条件、他人なら `requireManageContent`）は、到達しうる分岐のうち順位の高い区分を採る。上の例なら「委譲権限つき」になる。本人の分岐は「本人性」の欄に書く。
+- **分岐で門が変わる EP** は、分岐を決める入力で次のとおり扱う（2026-12-16 殿の裁定: 主経路の区分を採る）。
+  - **(a) 資源の持ち主・状態で分岐する場合**（例: 本人なら無条件、他人なら `requireManageContent`。ロック中なら管理者だけ）: 到達しうる分岐のうち順位の高い区分を採る。上の例なら「委譲権限つき」になる。本人の分岐は「本人性」の欄に書く。
+  - **(b) 呼び出し側が任意に付ける入力で分岐する場合**: 主経路の区分を採り、`BRANCH_ESCALATION` の印と上位の分岐の条件を区分の欄に併記する。上位の資格を求めるのが、省略できるクエリ・本文の値（例: `filter=unread`、本文の `deliveryScope`）を付けたときだけで、それを付けなければ下位の資格で成功する場合が(b)に当たる。主経路は、その入力を付けない要求の経路である。例: B20・B39 は「スコープ所属（BRANCH_ESCALATION: `filter=unread` のときだけ管理）」。
+  - (a)と(b)が両方ある EP は、(b)の入力を付けない要求について(a)を適用して区分を決め、(b)を印で併記する。
+  - 機械判定では、分岐の条件が `@RequestParam(required = false)`・既定値つきの引数・本文 DTO の省略できる項目だけから決まるものを(b)とし、それ以外（DB から引いた資源の値、ログイン利用者との比較）で決まるものを(a)とする。
 - **SYSTEM_ADMIN だけを要求する EP**（`/api/v1/system-admin/**` の `hasRole("SYSTEM_ADMIN")`）は5区分の外とし、「区分外: 運営」と書く。理由は、スコープ認可ではなく JWT のロール境界で決まるためである。webhook（署名で認証するもの）や内部トークンで守る EP も「区分外: 署名」「区分外: 内部」と書く。今回の表（bulletin・timeline）には区分外は**0件**である。
 
 ### 1.2 境目の例（判定の結論）
@@ -157,7 +162,7 @@ Controller は `bulletin/controller/`、Service と門は `bulletin/service/` �
 | B17 | PUT `/threads/{threadId}/replies/{replyId}` | BulletinReplyController#updateReply | 内 | パス＋スレッド＋返信 | 在籍（読み）。**本人だけ**（ADMIN でも他人の返信は編集できない） | 本人 | ロック中は 423 | 401 | 403 COMMON_002／404 BULLETIN_002・003／同左。他人の返信は 403 BULLETIN_011 | C→S | スコープ所属 | 規約どおり（スコープ内の 403 は維持） | BulletinReplyController.java:87、BulletinReplyService.java:147-148 |
 | B18 | DELETE `/threads/{threadId}/replies/{replyId}` | BulletinReplyController#deleteReply | 内 | B17 と同じ | 在籍（書き）。他人の返信は `requireManageContent` | 本人、または委譲権限つき | — | 401 | 403 COMMON_002／404 BULLETIN_002・003／同左 | C→S | 委譲権限つき | 規約どおり | BulletinReplyController.java:106、BulletinReplyService.java:177-185 |
 | B19 | POST `/threads/{threadId}/read-status` | BulletinReadStatusController#markAsRead | 内 | パス＋スレッドの照合 | 在籍（書き） | 自分の既読 | — | 401 | 403 COMMON_002／404 BULLETIN_002／404 BULLETIN_002 | C→S | スコープ所属 | 規約どおり | BulletinReadStatusController.java:39、BulletinReadStatusService.java:52-53 |
-| B20 | GET `/threads/{threadId}/read-status` | BulletinReadStatusController#listReadUsers | **TSV 外** | パス＋スレッドの照合。クエリ `filter` | 在籍（読み）。`filter=unread` は `isAdmin`（ADMIN だけ。DEPUTY は 403）。既読者の一覧は readTrackingMode が INDIVIDUAL か ADMIN のときだけ返す（それ以外は空） | なし | — | 401 | 403 COMMON_002／404 BULLETIN_002／404 BULLETIN_002 | C→S | スコープ所属（unread 分岐は管理） | 規約どおり | BulletinReadStatusController.java:55、BulletinReadStatusService.java:92-107 |
+| B20 | GET `/threads/{threadId}/read-status` | BulletinReadStatusController#listReadUsers | **TSV 外** | パス＋スレッドの照合。クエリ `filter` | 在籍（読み）。`filter=unread` は `isAdmin`（ADMIN だけ。DEPUTY は 403）。既読者の一覧は readTrackingMode が INDIVIDUAL か ADMIN のときだけ返す（それ以外は空） | なし | — | 401 | 403 COMMON_002／404 BULLETIN_002／404 BULLETIN_002 | C→S | スコープ所属（BRANCH_ESCALATION: `filter=unread` のときだけ管理） | 規約どおり | BulletinReadStatusController.java:55、BulletinReadStatusService.java:92-107 |
 | B21 | GET `/archive/folders` | BulletinArchiveFolderController#getFolderTree | **TSV 外** | パス | 在籍（読み） | なし | — | 401 | 403 COMMON_002／—／数値は 403、slug は 404 COMMON_005 | C→S | スコープ所属 | slug の割れ（CMP-261207-0820） | BulletinArchiveFolderController.java:61、BulletinArchiveFolderService.java:69-70 |
 | B22 | POST `/archive/folders` | BulletinArchiveFolderController#createFolder | **TSV 外** | パス＋本文の親フォルダ | 在籍（書き）と `requireManageContent` | なし | — | 401 | 403 COMMON_002／親フォルダの越境は 404 BULLETIN_016（`verifyScope`）／同左 | C→S | 委譲権限つき | 規約どおり | BulletinArchiveFolderController.java:77、BulletinArchiveFolderService.java:146-149,374 |
 | B23 | PUT `/archive/folders/{folderId}` | BulletinArchiveFolderController#updateFolder | **TSV 外** | パス＋フォルダ | 在籍（読み）と `requireManageContent` | なし | — | 401 | 403 COMMON_002／404 BULLETIN_016／404 BULLETIN_016（権限の無い所属者には先に 403） | C→S | 委譲権限つき | B7 と同じ型（維持） | BulletinArchiveFolderController.java:94、BulletinArchiveFolderService.java:201-204 |
@@ -181,7 +186,7 @@ Controller は `bulletin/controller/`、Service と門は `bulletin/service/` �
 | B36 | POST `/threads/{threadId}/archive` | GlobalBulletinThreadController#archive | 内 | 資源から逆引き | `checkThreadPost` のあと B9 と同じ | なし | アーカイブ済みは 409 BULLETIN_005 | 401 | 同上 | S | 委譲権限つき | 同上（CMP-261119-1929） | GlobalBulletinThreadController.java:344、BulletinThreadService.java:751 |
 | B37 | POST `/threads/{threadId}/read` | GlobalBulletinThreadController#markAsRead | 内 | 資源から逆引き | `checkThreadView` のあと、在籍（書き） | 自分の既読 | — | 401 | 403 COMMON_002／＝所属なし／404 BULLETIN_002 | S | スコープ所属 | 割れる → **修正対象**（読み取り寄りの既読記録なので CMP-261207-0820 に含める） | GlobalBulletinThreadController.java:370、BulletinReadStatusService.java:140-145 |
 | B38 | POST `/threads/read-all`（本文） | GlobalBulletinThreadController#markAllAsRead | 内 | **本文**の scopeType・scopeId | `checkListView` のあと、在籍（読み）。VILLAGE は村の閲覧 | 自分の既読 | — | 401 | 403 COMMON_002／—／数値は 403、slug の扱いは**未確定** | A→S | スコープ所属 | 数値は §3.3.1 の型なので維持 | GlobalBulletinThreadController.java:389、BulletinReadStatusService.java:178-192 |
-| B39 | GET `/threads/{threadId}/readers` | GlobalBulletinThreadController#listReaders | **TSV 外** | 資源から逆引き | `checkThreadReaders` のあと B20 と同じ | なし | — | 401 | 403 COMMON_002／＝所属なし／404 BULLETIN_002 | S | スコープ所属（unread 分岐は管理） | 割れる → **修正対象**（CMP-261207-0820） | GlobalBulletinThreadController.java:415、BulletinReadStatusService.java:233-243 |
+| B39 | GET `/threads/{threadId}/readers` | GlobalBulletinThreadController#listReaders | **TSV 外** | 資源から逆引き | `checkThreadReaders` のあと B20 と同じ | なし | — | 401 | 403 COMMON_002／＝所属なし／404 BULLETIN_002 | S | スコープ所属（BRANCH_ESCALATION: `filter=unread` のときだけ管理） | 割れる → **修正対象**（CMP-261207-0820） | GlobalBulletinThreadController.java:415、BulletinReadStatusService.java:233-243 |
 | B40 | GET `/categories?scope_type&scope_id` | GlobalBulletinCategoryController#listCategories | **TSV 外** | クエリ（`resolveGlobal`） | VILLAGE は村の閲覧、大会は `checkListView`、TEAM・ORG は B10 と同じ | なし | — | 401 | 403 COMMON_002／—／数値は 403、slug は 404 COMMON_005 | I→C→S | スコープ所属 | slug の割れ（CMP-261207-0820） | GlobalBulletinCategoryController.java:74-110 |
 | B41 | POST `/categories`（本文） | GlobalBulletinCategoryController#createCategory | 内 | **本文**の scopeType と数値の scopeId（`resolveGlobal` を通らない） | VILLAGE は村のモデレーター。TEAM・ORG は B12 と同じ | なし | — | 401 | 403 COMMON_002／—／403 | A→S | 委譲権限つき | 数値だけなので §3.3.1 の型で維持 | GlobalBulletinCategoryController.java:113、BulletinCategoryService.java:241-249 |
 | B42 | PUT `/categories/{categoryId}` | GlobalBulletinCategoryController#updateCategory | 内 | 資源から逆引き | B13 と同じ（VILLAGE は村のモデレーター） | なし | — | 401 | **403 COMMON_002**／＝所属なし／**404 BULLETIN_001** | S | 委譲権限つき | 割れる → **修正対象**（CMP-261119-1929） | GlobalBulletinCategoryController.java:136、BulletinCategoryService.java:285-291,343 |
@@ -208,22 +213,22 @@ Controller は `timeline/controller/` と `publicview/controller/`、Service は
 
 | # | メソッドとパス | Controller#メソッド | TSV | スコープ取得元（解決者） | 必要資格 | 本人性 | 資源状態 | 未認証 | 拒否（所属なし／越境／不在） | 拒否段 | 区分 | 規約との食い違い | 根拠 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| T1 | GET `/api/v1/timeline/feed?scopeType&scopeId` | TimelineFeedController#getFeedPage | 内 | **クエリ**（scopeType は既定 PUBLIC。scopeId は文字列で `TimelineScopeIdResolver`、C） | 注T3 の読み。行は注T2 で絞る | なし | 下書きなどは本人以外の行から除く（注T2） | 401 | 403 COMMON_002／—／数値は 403、slug は 404 TIMELINE_001 | I（注G3 と同じ Interceptor）→C→S | スコープ所属 | slug の割れ → **修正対象**（CMP-261207-0820・CMP-261202-1617）。数値は維持 | TimelineFeedController.java:76、TimelinePostService.java:979,461 |
+| T1 | GET `/api/v1/timeline/feed?scopeType&scopeId&scopeVillageId` | TimelineFeedController#getFeedPage | 内 | **クエリ**（scopeType は既定 PUBLIC。scopeId は文字列で `TimelineScopeIdResolver`、C。VILLAGE は scopeVillageId） | 注T3 の読み。行は注T2 と努力記録の共有の F00（`TimelineEffortReadGuard#fillVisiblePage`）で絞る | なし | 下書きなどは本人以外の行から除く（注T2） | 401 | 403 COMMON_002／—／数値は 403、slug は 404 TIMELINE_001 | I（注G3 と同じ Interceptor）→C→S | スコープ所属 | slug の割れ → **修正対象**（CMP-261207-0820・CMP-261202-1617）。数値は維持 | TimelineFeedController.java:76-94、TimelinePostService.java:979,461 |
 | T2 | GET `/api/v1/timeline/my` | TimelineFeedController#getMyFeed（@SelfScopedEndpoint） | 内 | なし（所属スコープの集約） | 認証済み | 自分の所属の集約 | 注T2 | 401 | —／—／— | S | 本人スコープ | なし | TimelineFeedController.java:130、TimelinePostService.java:1081 |
 | T3 | GET `/api/v1/timeline/users/{userId}/posts` | TimelineFeedController#getUserPosts（@AuthorizedInService） | **TSV 外** | なし（呼び出した人の所属で絞る） | 認証済み。結果は所属チーム・組織と可視性で絞る。閉鎖中は村を除く | なし | 注T2 | 401 | 拒否しない（空で返す） | S | スコープ所属（絞り込み型） | なし（どの軸でも応答が割れない） | TimelineFeedController.java:155、TimelinePostService.java:1446 |
-| T4 | GET `/api/v1/timeline/pinned?scopeType&scopeId&scopeVillageId` | TimelineFeedController#getPinnedPosts | **TSV 外** | クエリ（scopeId は Long。slug は不可で、型変換の失敗は 400 COMMON_001、A） | 注T3 の読み。VILLAGE は村の所属 | なし | — | 401 | 403 COMMON_002／—／403 | I→A→S | スコープ所属 | 数値だけなので維持 | TimelineFeedController.java:174、TimelinePostService.java:1531-1540 |
-| T5 | GET `/api/v1/timeline/search?keyword` | TimelineFeedController#searchPosts（@AuthorizedInService） | **TSV 外** | なし | 認証済み。所属と可視性で絞る | なし | 注T2 | 401 | 拒否しない | S | スコープ所属（絞り込み型） | なし | TimelineFeedController.java:198、TimelinePostService.java:1559 |
-| T6 | POST `/api/v1/timeline/posts`（本文） | TimelinePostController#createPost | 内 | **本文**の scopeType・scopeId（`TimelineScopeIdResolver`、C）。返信は親投稿のスコープを継ぐ | 注T3 の書きと `checkCanCreateInManagedScope`（ADMIN・DEPUTY は通す。MEMBER は MANAGE_POSTS を持つときだけ通す。**MEMBER 以外の SUPPORTER・GUEST は拒否しない**）。配下配信の指定は `checkAdminOrAbove`。親投稿・リポスト元は可視性 | — | 親が返信できない状態なら拒否（`requireReplyableParent`） | 401 | 403 COMMON_002／親投稿の越境は 404 TIMELINE_001／slug は 404 TIMELINE_001、数値は 403 | A（BodyAdvice）→C→S | 委譲権限つき | ①**SUPPORTER・GUEST が TEAM・ORG に新規投稿できる疑い**（仕様 `docs/features/F04.1_timeline.md` 30-32行・682行と食い違う。MEMBER は MANAGE_POSTS が無いと投稿できない、という逆転もある）→ **修正対象**、新規起票 CMP-261216-0922（P1）。②slug の割れ（CMP-261207-0820） | TimelinePostController.java:55、TimelinePostService.java:203,474,487-502,575,1048 |
-| T7 | GET `/api/v1/timeline/posts/{id}` | TimelinePostController#getPost | **TSV 外** | 投稿から逆引き | 可視性（注T2） | 下書きなどは本人だけ | 注T2 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I（注T1）→S | スコープ所属 | 規約どおり（DRAFT 可視性は既存 CMP-260929-1517） | TimelinePostController.java:70、TimelinePostService.java:866、TimelineEffortReadGuard.java:195 |
-| T8 | PATCH `/api/v1/timeline/posts/{id}` | TimelinePostController#updatePost | 内 | 投稿から逆引き（可視性を見ない） | `checkCanEdit`: 本人で、TEAM・ORG の MEMBER なら MANAGE_POSTS が必要（SUPPORTER は本人なら通る） | 本人 | 努力記録が元の投稿は拒否（`TimelineEffortOperationGuard`、EFFORT_003） | 401 | **403 TIMELINE_002**／＝所属なし／**404 TIMELINE_001** | I（注T1）→S | 委譲権限つき | 見えない投稿にも 403 を返す（注T5）→ **修正対象**、新規起票 CMP-261216-0924。見える投稿への 403 は維持 | TimelinePostController.java:86、TimelinePostService.java:768,1630、TimelinePostAccessGuard.java:59 |
+| T4 | GET `/api/v1/timeline/pinned?scopeType&scopeId` | TimelineFeedController#getPinnedPosts | **TSV 外** | クエリ scopeType（既定 PUBLIC）と scopeId（Long、既定 0。slug は不可で、型変換の失敗は 400 COMMON_001、A）。**scopeVillageId は受け取らない** | 注T3 の読み。Controller は Service に村 ID として常に null を渡すので、**VILLAGE を指定しても村の所属判定には入らず、`checkScopeReadAccess` が 403 COMMON_002 を返す**（村の所属者でも成功しない） | なし | — | 401 | 403 COMMON_002／—／403 | I→A→S | スコープ所属 | 数値だけなので維持。VILLAGE が常に 403 になるのは認可の規約とは別の機能不備（§3.4） | TimelineFeedController.java:174-185、TimelinePostService.java:1531-1540 |
+| T5 | GET `/api/v1/timeline/search?q&limit` | TimelineFeedController#searchPosts（@AuthorizedInService） | **TSV 外** | なし（必須クエリは `q`。`limit` は既定 20） | 認証済み。所属と可視性、努力記録の共有の F00（`filterVisible`）で絞る | なし | 注T2 | 401 | 拒否しない（`q` が無ければ 400 COMMON_001、A） | A→S | スコープ所属（絞り込み型） | なし | TimelineFeedController.java:198-205、TimelinePostService.java:1559 |
+| T6 | POST `/api/v1/timeline/posts`（本文） | TimelinePostController#createPost | 内 | **本文**の scopeType・scopeId（`TimelineScopeIdResolver`、C）。返信は親投稿のスコープを継ぐ | 注T3 の書きと `checkCanCreateInManagedScope`（ADMIN・DEPUTY は通す。MEMBER は MANAGE_POSTS を持つときだけ通す。**MEMBER 以外の SUPPORTER・GUEST は拒否しない**）。親投稿・リポスト元は可視性。BRANCH_ESCALATION: 本文で配下配信（deliveryScope）を指定したときだけ `checkAdminOrAbove`（管理） | — | 親が返信できない状態なら拒否（`requireReplyableParent`）。**努力記録が元の投稿への返信・リポストは 403 EFFORT_003**（`rejectIfEffortSource`） | 401 | 403 COMMON_002／親投稿の越境は 404 TIMELINE_001／slug は 404 TIMELINE_001、数値は 403 | A（BodyAdvice）→C→S | 委譲権限つき（BRANCH_ESCALATION: 本文で `deliveryScope` に配下配信を指定したときだけ、管理の判定 `checkAdminOrAbove` も要る） | ①**SUPPORTER・GUEST が TEAM・ORG に新規投稿できる疑い**（仕様 `docs/features/F04.1_timeline.md` 30-32行・682行と食い違う。MEMBER は MANAGE_POSTS が無いと投稿できない、という逆転もある）→ **修正対象**、新規起票 CMP-261216-0922（P1）。②slug の割れ（CMP-261207-0820） | TimelinePostController.java:55、TimelinePostService.java:203,474,487-502,575,618,637,1048 |
+| T7 | GET `/api/v1/timeline/posts/{id}` | TimelinePostController#getPost | **TSV 外** | 投稿から逆引き | 可視性（注T2）。努力記録が元の投稿は、共有の F00（`EFFORT_TEAM_SHARE`）も通ること | 下書きなどは本人だけ | 注T2。努力記録の共有が F00 で見えなければ不在と同じ | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I（注T1）→S→C（`visibleDetail` が null なら 404） | スコープ所属 | 規約どおり（DRAFT 可視性は既存 CMP-260929-1517） | TimelinePostController.java:70-80、TimelinePostService.java:866、TimelineEffortReadGuard.java:195-213 |
+| T8 | PATCH `/api/v1/timeline/posts/{id}` | TimelinePostController#updatePost | 内 | 投稿から逆引き（可視性を見ない） | `checkCanEdit`: **本人なら**、TEAM・ORG の MEMBER は MANAGE_POSTS が必要（ADMIN・DEPUTY・SUPPORTER などは本人なら通る）。**本人でなければ `checkCanManage` に委ね、TEAM・ORG の ADMIN・DEPUTY（権限名なし）が他人の投稿を編集できる** | 本人または管理 | 努力記録が元の投稿は 403 EFFORT_003（`rejectIfEffortSource`、権限判定の後） | 401 | **403 TIMELINE_002**／＝所属なし／**404 TIMELINE_001** | I（注T1）→S | 委譲権限つき | ①見えない投稿にも 403 を返す（注T5）→ **修正対象**（CMP-261216-0924）。見える投稿への 403 は維持。②管理者が他人の投稿を編集できる点は、仕様 F04.1 の権限表（28-32行。他人の投稿に対して管理者に許すのは削除とピン留めだけ）と食い違う → 同じ CMP-261216-0924 の調査範囲に加えた | TimelinePostController.java:86、TimelinePostService.java:768-772,1630、TimelinePostAccessGuard.java:47-73 |
 | T9 | DELETE `/api/v1/timeline/posts/{id}` | TimelinePostController#deletePost | 内 | 投稿から逆引き（可視性を見ない） | `checkCanManage`: 本人、または TEAM・ORG の ADMIN・DEPUTY（権限名なし） | 本人または管理 | T8 と同じ | 401 | 403 TIMELINE_002／＝所属なし／404 TIMELINE_001 | I→S | 管理 | 同上（CMP-261216-0924）。仕様の「DEPUTY_ADMIN は MANAGE_TIMELINE を持つ場合」（F04.1 29行）と、権限名を見ない実装との差は**未確定**（仕様照合が要るので、同じ行の調べる範囲に含める） | TimelinePostController.java:99、TimelinePostService.java:805、TimelinePostAccessGuard.java:47 |
-| T10 | GET `/api/v1/timeline/posts/{id}/replies` | TimelinePostController#getReplies | 内 | 親投稿から逆引き | 親の可視性（注T2） | なし | 注T2 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I→S | スコープ所属 | 規約どおり | TimelinePostController.java:118、TimelinePostService.java:1485-1489 |
+| T10 | GET `/api/v1/timeline/posts/{id}/replies` | TimelinePostController#getReplies | 内 | 親投稿から逆引き | 親の可視性（注T2）と、努力記録が元の親なら共有の F00（`TimelineEffortReadGuard#isVisible`） | なし | 注T2。努力記録の共有が F00 で見えなければ不在と同じ | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I→C（F00）→S | スコープ所属 | 規約どおり | TimelinePostController.java:118-133、TimelinePostService.java:1485-1489、TimelineEffortReadGuard.java:216-221 |
 | T11 | POST `/api/v1/timeline/posts/{id}/pin?pinned` | TimelinePostController#togglePin | 内 | 投稿から逆引き（可視性を見ない） | `checkCanManage`（本人、または TEAM・ORG の ADMIN・DEPUTY。権限名なし）。仕様（F04.1 28-29行）はピン留めを ADMIN と、MANAGE_TIMELINE を持つ DEPUTY_ADMIN に限るので、**本人が自分の投稿をピン留めできる点も仕様と違う** | 本人または管理 | 努力記録が元の投稿は EFFORT_003 | 401 | 403 TIMELINE_002／＝所属なし／404 TIMELINE_001 | I→S | 管理 | 見えない投稿への 403 は T8 と同じ（CMP-261216-0924）。仕様との差も同じ行で調べる | TimelinePostController.java:139、TimelinePostService.java:1590-1594、TimelinePostAccessGuard.java:47 |
-| T12 | POST `/api/v1/timeline/posts/{postId}/reactions` | TimelineReactionController#addReaction | 内 | 投稿から逆引き | 可視性（`requireVisiblePost`）。**GUEST・SUPPORTER のロール判定は無い** | 自分のリアクション | 注T2 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I→S | スコープ所属 | 応答は規約どおり。GUEST がリアクションできる点（仕様 F04.1 32行は不可）は CMP-261216-0922 に含める | TimelineReactionController.java:32、TimelineReactionService.java:46 |
-| T13 | DELETE `/api/v1/timeline/posts/{postId}/reactions` | TimelineReactionController#removeReaction | 内 | 投稿から逆引き | 可視性 | 自分のリアクション | — | 401 | 同上 | I→S | スコープ所属 | 規約どおり | TimelineReactionController.java:44、TimelineReactionService.java:79 |
+| T12 | POST `/api/v1/timeline/posts/{postId}/reactions` | TimelineReactionController#addReaction | 内 | 投稿から逆引き | 可視性（`requireVisiblePost`）。**GUEST・SUPPORTER のロール判定は無い** | 自分のリアクション | 注T2。**努力記録が元の投稿は、見えていても 403 EFFORT_003**（可視性判定の後に `rejectIfEffortSource`）。付与済みは 409 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I→S | スコープ所属 | 応答は規約どおり。GUEST がリアクションできる点（仕様 F04.1 32行は不可）は CMP-261216-0922 に含める。`requireVisiblePost` は努力記録の共有の F00 を見ないので、共有が F00 で見えない努力投稿には、詳細（T7）の 404 ではなく 403 EFFORT_003 が返る（**未確定**、§3.5） | TimelineReactionController.java:32、TimelineReactionService.java:46-48 |
+| T13 | DELETE `/api/v1/timeline/posts/{postId}/reactions` | TimelineReactionController#removeReaction | 内 | 投稿から逆引き | 可視性 | 自分のリアクション | **努力記録が元の投稿は 403 EFFORT_003**（T12 と同じ） | 401 | 同上 | I→S | スコープ所属 | 規約どおり（F00 の差は T12 と同じく**未確定**） | TimelineReactionController.java:44、TimelineReactionService.java:79-81 |
 | T14 | POST `/api/v1/timeline/posts/{postId}/poll/vote`（本文 optionId） | TimelinePollController#vote | **TSV 外** | 投稿から逆引き。**本文の optionId は帰属を確かめない** | 投稿の可視性 | 自分の票 | 締切済みは 409、期限切れは 409、投票済みは 409 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001・010 | I→S | スコープ所属 | **optionId が当該投票の選択肢かを確かめず、他の投票（他テナントを含む）の選択肢の票数を増やせる** → **修正対象**、新規起票 CMP-261216-0923（P1） | TimelinePollController.java:35、TimelinePollService.java:82-115 |
 | T15 | GET `/api/v1/timeline/posts/{postId}/poll` | TimelinePollController#getPoll | **TSV 外** | 投稿から逆引き | 可視性 | なし | 投票が無ければ null | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I→S | スコープ所属 | 規約どおり | TimelinePollController.java:48、TimelinePollService.java:131-136 |
-| T16 | POST `/api/v1/timeline/bookmarks/{postId}` | TimelineBookmarkController#addBookmark | 内 | 投稿から逆引き | 可視性 | 自分のブックマーク | — | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I（注T1）→S | スコープ所属 | 規約どおり | TimelineBookmarkController.java:38、TimelineBookmarkService.java:52 |
+| T16 | POST `/api/v1/timeline/bookmarks/{postId}` | TimelineBookmarkController#addBookmark | 内 | 投稿から逆引き | 可視性 | 自分のブックマーク | **努力記録が元の投稿は 403 EFFORT_003**（可視性判定の後）。登録済みは 409 | 401 | 404 TIMELINE_001／＝所属なし／404 TIMELINE_001 | I（注T1）→S | スコープ所属 | 規約どおり（F00 の差は T12 と同じく**未確定**） | TimelineBookmarkController.java:38、TimelineBookmarkService.java:52-54 |
 | T17 | DELETE `/api/v1/timeline/bookmarks/{postId}` | TimelineBookmarkController#removeBookmark（@SelfScopedEndpoint） | 内 | なし（自分のブックマークを投稿 ID で引く） | 認証済み | 本人 | — | 401 | —／—／404 TIMELINE_009 | I（注T1）→S | 本人スコープ | なし（自分の行しか引かない） | TimelineBookmarkController.java:61、TimelineBookmarkService.java:77 |
 | T18 | GET `/api/v1/timeline/bookmarks` | TimelineBookmarkController#getBookmarks（@SelfScopedEndpoint） | 内 | なし | 認証済み | 本人 | — | 401 | —／—／— | S | 本人スコープ | なし | TimelineBookmarkController.java:82、TimelineBookmarkService.java:93 |
 | T19 | POST `/api/v1/timeline/mutes`（本文） | TimelineMuteController#addMute（@SelfScopedEndpoint） | 内 | なし（本文の mutedType・mutedId は対象であって、スコープではない） | 認証済み。対象が存在するかは確かめない | 本人 | — | 401 | —／—／—（存在しない対象でも作る） | S | 本人スコープ | なし（存在を確かめないので、オラクルにもならない） | TimelineMuteController.java:50、TimelineMuteService.java:44 |
@@ -253,7 +258,7 @@ Controller は `timeline/controller/` と `publicview/controller/`、Service は
 | 委譲権限つき | 23 | 掲示板 21（B6〜B9、B12〜B14、B18、B22〜B24、B26、B32〜B36、B41〜B43、B48）。タイムライン 2（T6、T8） |
 | 合計 | 83 | |
 
-B20・B39 は、`filter=unread` のときだけ管理（ADMIN 限定）の分岐を持つ。§1.1 の「到達しうる分岐のうち順位の高い区分を採る」に従えば「管理」になるが、表では**主経路のスコープ所属**に数えた。この境目は §3.6 に書く。
+`BRANCH_ESCALATION` の印が付いた行（§1.1 補足の(b)）は3行ある。B20・B39（`filter=unread` のときだけ管理）は主経路のスコープ所属に、T6（本文の `deliveryScope` で配下配信を指定したときだけ管理）は主経路の委譲権限つきに数えた。
 
 ### 2.5 規約との食い違いの仕分け
 
@@ -263,8 +268,9 @@ B20・B39 は、`filter=unread` のときだけ管理（ADMIN 限定）の分岐
 
 | 系統 | 行 | 仕分け | 理由 |
 |---|---|---|---|
-| 数値 scopeId の非所属と不在が、同じ 403 `COMMON_002`（注P4、注T3） | B1〜B26、B27、B29、B30、B38、B40、B41、T1、T4、T6、T22、T23 | **既存仕様として維持** | §3.3.1 の型であり、入力軸で応答が割れない |
-| slug の不在が 404、非所属が 403（注P4、注T4） | B1〜B26、B27、B29、B30、B40、T1、T6（32行） | **修正対象**（既存 CMP-261207-0820、slug 解決の統一は CMP-261202-1617） | slug でスコープの実在が分かる |
+| B2 の数値経路: 非所属も不在スコープも 404 `BULLETIN_002`（注P4 の例外） | B2 | 規約どおり（食い違いなし） | Facade が畳み込む |
+| 数値 scopeId の非所属と不在が、同じ 403 `COMMON_002`（注P4、注T3） | B1、B3〜B26、B27、B29、B30、B38、B40、B41、T1、T4、T6、T22、T23 | **既存仕様として維持** | §3.3.1 の型であり、入力軸で応答が割れない |
+| slug の不在が 404、非所属が 403（注P4、注T4）。B2 だけは status が同じ 404 で code が割れる（`COMMON_005` と `BULLETIN_002`） | B1〜B26、B27、B29、B30、B40、T1、T6（32行） | **修正対象**（既存 CMP-261207-0820、slug 解決の統一は CMP-261202-1617） | slug でスコープの実在が分かる |
 | 未知の scopeType で 500 になる疑い（注P1） | B1〜B26 | **修正対象**（新規 CMP-261216-0926、P3） | 存在オラクルではなく、入力検証の欠落 |
 
 **(2) 行に固有の食い違い**
@@ -303,7 +309,7 @@ B20・B39 は、`filter=unread` のときだけ管理（ADMIN 限定）の分岐
   - PERSONAL の slug は 400（注P3）。
   - 未知の scope_type は、グローバル経路では 400 `COMMON_001`（注G3）。スコープ付きパスでは 500 の疑い（注P1）。
 - **数値 scopeId の非所属と不在は、同じ 403 `COMMON_002`** になる（§3.3.1 の型）。一方、**slug 経路の不在だけが 404 になり、応答が割れる**（掲示板は `COMMON_005`、タイムラインは `TIMELINE_001`、公開タイムラインのチームは `COMMON_005` と `PUBLIC_001`）。slug を解決する者が3者（`BulletinScopeIdResolver`、`TimelineScopeIdResolver`、`ScopeSlugIdConverter`）いて、それぞれが別のコードを返す。
-- **code だけが割れる存在オラクル**（status はどちらも 404）: B56（`BULLETIN_002` と `BULLETIN_025`）、B57（`BULLETIN_002` と `BULLETIN_007`）、T24（`COMMON_005` と `PUBLIC_001`）。
+- **code だけが割れる存在オラクル**（status はどちらも 404）: B2 の slug 経路（`COMMON_005` と `BULLETIN_002`）、B56（`BULLETIN_002` と `BULLETIN_025`）、B57（`BULLETIN_002` と `BULLETIN_007`）、T24（`COMMON_005` と `PUBLIC_001`）。
 
 ### 3.3 実行段の型
 
@@ -318,6 +324,8 @@ B20・B39 は、`filter=unread` のときだけ管理（ADMIN 限定）の分岐
   - 添付の削除は `checkOwnerOrAdmin`（管理。DEPUTY_ADMIN なら MANAGE_CONTENT が無くても通る）。
   - タイムラインの削除は `checkCanManage`（管理）。仕様は「DEPUTY_ADMIN は MANAGE_TIMELINE を持つ場合」としている。
 - 「本人」の判定は、添付の削除（B58）だけが所属を確かめない。`ScopeConcealingAccessGate#requireOwnerOrAdminOrConceal` は、本人の経路にも親チームの上限を掛けている（`common/ScopeConcealingAccessGate.java` の CMP-261124-0159 の注記）。
+- タイムラインのピン留め一覧（T4）は `scopeVillageId` を受け取らず、Service に村 ID として null を渡すので、VILLAGE を指定すると村の所属者でも 403 になる。フィード（T1）は `scopeVillageId` を受け取って村の判定に入るので、同じ Service の2つの入口で挙動が違う。認可の規約との食い違いではないため、仕分けには数えていない。
+- 努力記録が元の投稿への操作（T6 の返信・リポスト、T8・T9・T11・T12・T13・T16）は、可視性や権限の判定の後に `TimelineEffortOperationGuard#rejectIfEffortSource` が 403 `EFFORT_003` を返す。読み取り（T1・T5・T7・T10）は共有の F00 で絞り、見えなければ不在と同じに扱う。一方、投票（T14・T15）にはこの判定が無い。
 - **bulletin・timeline のパッケージは、§3.3.2 の `ScopeConcealingAccessGate` を一度も使っていない**。秘匿は Facade（掲示板の読み取り）と `requireVisiblePost`（タイムライン）が個別に実装している。
 
 ### 3.5 未確定のまま残した箇所
@@ -332,14 +340,15 @@ B20・B39 は、`filter=unread` のときだけ管理（ADMIN 限定）の分岐
 8. `ExtendedScopeTypeInterceptor` と `TimelinePostScopeInterceptor` の実行順。
 9. `MANAGE_CONTENT` を持てるロールの範囲。
 10. 注P1（未知の scopeType で 500）と B33（不正な priority で 500）の実際の応答。どちらも試験未実施。
+11. T12・T13・T16 で、努力記録の共有が F00 で見えない投稿に 403 `EFFORT_003` が返るか（`requireVisiblePost` は共有の F00 を見ない）。返るなら、詳細（T7）の 404 と割れる存在オラクルになる。
+12. T14・T15 で、努力記録が元の投稿に投票が付きうるか。付きうるなら、共有の F00 を見ない分だけ詳細（T7）と応答が割れる。
 
 ### 3.6 区分の定義で判断に迷った境目（分類隊への申し送り）
 
-1. **一部の分岐だけが管理を要求する読み取り**（B20・B39 の `filter=unread` は ADMIN 限定）
-   - §1.1 の「順位の高い区分を採る」を機械的に当てはめると「管理」になる。
-   - ただし、主経路（filter 指定なし）は所属だけで通る。
-   - 本表では**主経路の区分（スコープ所属）**を採り、分岐は「必要資格」の欄に書いた。
-   - 分類隊が §1.1 を文字どおりに適用する場合は、この2行を「管理」に変えてよい。その場合は、件数はスコープ所属 45、管理 7 になる。**どちらを採るかは次の設計で決めること。**
+1. **一部の分岐だけが上位の資格を要求する EP**（B20・B39 の `filter=unread` は ADMIN 限定、T6 の `deliveryScope` は管理）
+   - 殿の裁定（2026-12-16）により、**主経路の区分を採る**。判定条件は §1.1 補足の(b)に機械的に書いた。
+   - 上位の分岐は、区分の欄に `BRANCH_ESCALATION` の印と条件を併記する。
+   - 資源の持ち主・状態で分岐する場合（本人か他人か、ロック中か）は(a)に当たり、従来どおり順位の高い区分を採る。
 2. **本人なら無条件、他人なら委譲権限**（B6・B18・B32・B48）は「委譲権限つき」とした。一方、**本人なら無条件、他人なら管理ロール**（B5・B31・B58・T9）は「管理」とした。本人の分岐が付くかどうかは区分に影響させず、「本人性」の欄にだけ記録した。
 3. **書き込みにロールの下限があるもの**（B4 は MEMBER 以上で、SUPPORTER は除外）は、権限名を見ないので「スコープ所属」とした。
    - 同じ「投稿を作る」でも、タイムライン（T6）は MEMBER に `MANAGE_POSTS` を要求するので「委譲権限つき」になる。
