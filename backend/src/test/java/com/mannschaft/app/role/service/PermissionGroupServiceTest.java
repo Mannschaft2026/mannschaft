@@ -783,6 +783,31 @@ class PermissionGroupServiceTest {
     }
 
     @Test
+    @DisplayName("Codex指摘1: スコープADMIN以外の割当拒否は要求グループIDだけで課金拒否監査へ回し、対象ユーザーの状態を読まない")
+    void assignPermissionGroups_deniedActorRecordsBillingDenialWithRequestedGroupsOnly() {
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(CREATED_BY, SCOPE_ID, "TEAM");
+        long unknownOrOtherTenantUserId = 987_654L;
+
+        for (Long recipient : List.of(USER_ID, unknownOrOtherTenantUserId)) {
+            assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                    recipient, SCOPE_ID, "TEAM",
+                    new UserPermissionGroupAssignRequest(List.of(GROUP_ID, GROUP_ID)), CREATED_BY))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verify(billingPermissionGroupGuard).recordAssignmentDenied(
+                    CREATED_BY, recipient, SCOPE_ID, "TEAM", List.of(), List.of(GROUP_ID));
+        }
+
+        verify(userPermissionGroupRepository, never()).findByUserId(anyLong());
+        verify(permissionGroupRepository, never()).findByTeamId(anyLong());
+        verify(billingPermissionGroupGuard, never()).authorizeAssignment(
+                anyLong(), anyLong(), anyLong(), anyString(), anyCollection(), anyCollection());
+        verify(userPermissionGroupRepository, never()).save(any(UserPermissionGroupEntity.class));
+    }
+
+    @Test
     @DisplayName("課金権限: update は変更前と変更後の権限IDを専用ガードへ渡す")
     void updatePermissionGroup_passesOldAndNewPermissionsToBillingGuard() {
         PermissionGroupEntity group = createGroupEntity(GROUP_ID, "billing");

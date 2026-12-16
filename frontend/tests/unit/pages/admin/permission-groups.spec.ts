@@ -11,11 +11,16 @@ import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  *          副管理者（DEPUTY_ADMIN）・SYSTEM_ADMIN 兼任者には操作 UI を出さず、閲覧専用であることを注記する
  *   AC-FE2 作成・編集で選べる権限は直書きの一覧ではなく権限カタログ API（GET /api/v1/permissions）由来。
  *          保存は BE の PermissionGroupRequest（name・targetRole・permissionIds）で送る
+ *   Codex指摘2 操作可否の確認（/me/permissions）が通信断・5xx で失敗したときは、閲覧専用（＝権限なし）に倒さず
+ *          取得失敗として理由と再試行ボタンを出し、確認できるまで操作は出さない。403/404（権限なし）は閲覧専用のまま
+ *   Codex指摘3 権限を 1 件も選んでいない（カタログに無い ID だけの選択を含む）ときは保存できない（BE の @NotEmpty で 400 になるため）
  */
 const apiMock = vi.fn()
 const notificationMock = { success: vi.fn(), error: vi.fn() }
 const scopeStoreStub = reactive({ current: { type: 'team', id: '12', name: 'Team 12' } })
 let canGrant = false
+/** /me/permissions の応答を差し替える（undefined なら canGrant に従う正常応答）。 */
+let mePermissionsFailure: (() => Promise<never>) | undefined
 
 mockNuxtImport('useApi', () => () => apiMock)
 mockNuxtImport('useScopeStore', () => () => scopeStoreStub)
@@ -48,6 +53,7 @@ function routeApi(url: string, opts?: { method?: string }) {
     return Promise.resolve({ data: [GROUP] })
   }
   if (url.startsWith('/api/v1/teams/team-12/me/permissions')) {
+    if (mePermissionsFailure) return mePermissionsFailure()
     return Promise.resolve({
       data: { roleName: canGrant ? 'ADMIN' : 'DEPUTY_ADMIN', permissions: [], scopeAdmin: canGrant, canGrantAdminOnlyPermissions: canGrant },
     })
@@ -72,6 +78,7 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     notificationMock.success.mockReset()
     notificationMock.error.mockReset()
     scopeStoreStub.current = { type: 'team', id: '12', name: 'Team 12' }
+    mePermissionsFailure = undefined
   })
 
   it('AC-FE1: 副管理者には一覧だけを出し、作成・編集・複製・割当・削除の操作は出さず、閲覧専用の注記を出す', async () => {
@@ -125,5 +132,72 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     for (const op of ['edit', 'duplicate', 'assign', 'delete']) {
       expect(w.get(`[data-testid="permission-group-${op}-5"]`).classes(), op).toContain('whitespace-nowrap')
     }
+  })
+
+  it.each([
+    ['5xx', () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 503 }))],
+    ['通信断', () => Promise.reject(Object.assign(new TypeError('Failed to fetch'), { name: 'TypeError' }))],
+  ])('Codex指摘2: 操作可否の確認が %s で失敗したら閲覧専用に倒さず、取得失敗の理由と再試行を出して操作は隠す', async (_label, failure) => {
+    canGrant = true
+    mePermissionsFailure = failure
+    const w = await mountPage()
+    expect(w.text()).toContain('シフト係')
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-editable-retry"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    for (const op of ['edit', 'duplicate', 'assign', 'delete']) {
+      expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(false)
+    }
+  })
+
+  it('Codex指摘2: 再試行で確認できたら操作を出し、取得失敗の表示を消す', async () => {
+    canGrant = true
+    mePermissionsFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 500 }))
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    mePermissionsFailure = undefined
+    await w.get('[data-testid="permission-groups-editable-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-group-edit-5"]').exists()).toBe(true)
+  })
+
+  it.each([403, 404])('Codex指摘2: 操作可否の確認が %s（権限なし）なら取得失敗ではなく閲覧専用の注記を出す', async (status) => {
+    canGrant = false
+    mePermissionsFailure = () => Promise.reject(Object.assign(new Error('denied'), { statusCode: status }))
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+  })
+
+  it('Codex指摘2: 副管理者（確認は成功・権限なし）は取得失敗を出さず閲覧専用の注記だけを出す', async () => {
+    canGrant = false
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(false)
+  })
+
+  it('Codex指摘3: 権限を 1 件も選んでいないときは保存ボタンを押せず、1 件選ぶと押せる', async () => {
+    canGrant = true
+    const w = await mountPage()
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    const name = document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')
+    expect(name).not.toBeNull()
+    name!.value = '新しいグループ'
+    name!.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const save = () => document.querySelector<HTMLButtonElement>('form button[type="submit"]')
+    expect(save()).not.toBeNull()
+    expect(save()!.disabled).toBe(true)
+    document.querySelector<HTMLInputElement>('[data-testid="permission-option-101"] input')!.click()
+    await flushPromises()
+    expect(save()!.disabled).toBe(false)
+    w.unmount()
   })
 })

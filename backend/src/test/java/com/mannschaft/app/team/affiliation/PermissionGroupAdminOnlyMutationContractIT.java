@@ -534,6 +534,37 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             assertThat(assignmentsSnapshot(f)).isEqualTo(before);
             assertThat(myPermissions(f, f.delegatedDeputy())).isEqualTo(delegatedPermsBefore);
         }
+
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT#scopesAndDeputies")
+        @DisplayName("Codex指摘1: 対象が所属メンバー・他テナントの利用者・存在しない ID のどれでも同じ 403 本文（スコープ API・管理画面 API）")
+        void 対象の状態で応答が変わらない(Scope scope, Deputy deputy) throws Exception {
+            Fx f = fx.get(scope);
+            long actor = f.actor(deputy);
+            long missingUserId = 9_000_000_000L;
+            List<String> before = assignmentsSnapshot(f);
+            for (long groupId : List.of(f.delegatedGroup(), f.plainGroup())) {
+                List<String> scopeBodies = new ArrayList<>();
+                List<String> adminAssignBodies = new ArrayList<>();
+                List<String> adminUnassignBodies = new ArrayList<>();
+                for (long target : new long[] {f.member(), f.otherAdmin(), missingUserId}) {
+                    MvcResult scoped = assign(f, actor, target, List.of(groupId));
+                    MvcResult admin = adminAssign(f, actor, groupId, target);
+                    MvcResult adminOff = adminUnassign(f, actor, groupId, target);
+                    assertForbidden(scoped, "scope " + target);
+                    assertForbidden(admin, "admin assign " + target);
+                    assertForbidden(adminOff, "admin unassign " + target);
+                    scopeBodies.add(scoped.getResponse().getContentAsString());
+                    adminAssignBodies.add(admin.getResponse().getContentAsString());
+                    adminUnassignBodies.add(adminOff.getResponse().getContentAsString());
+                }
+                assertThat(scopeBodies).as("scope API bodies").containsOnly(scopeBodies.get(0));
+                assertThat(adminAssignBodies).as("admin assign bodies").containsOnly(adminAssignBodies.get(0));
+                assertThat(adminUnassignBodies).as("admin unassign bodies")
+                        .containsOnly(adminUnassignBodies.get(0));
+            }
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
     }
 
     // =====================================================================

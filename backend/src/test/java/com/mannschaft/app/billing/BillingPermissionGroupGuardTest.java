@@ -149,6 +149,48 @@ class BillingPermissionGroupGuardTest {
         }
     }
 
+    @Test
+    @DisplayName("Codex指摘1: スコープ管理権限で先に拒否された課金グループの割当も受領者付きで拒否監査を残す")
+    void assignmentDeniedBeforeGuard_billingGroupIsAudited() {
+        var guard = guard();
+        billingGroup(30L, 2L);
+
+        guard.recordAssignmentDenied(10L, 99L, 20L, "TEAM", List.of(), List.of(30L));
+
+        verify(auditLogService).record(eq("BILLING_PERMISSION_GROUP_DENIED"), eq(10L), eq(99L),
+                eq(20L), eq(null), eq(null), eq(null), eq(null),
+                argThat(metadata -> metadata.contains("ASSIGN")
+                        && metadata.contains("\"newPermissions\":[\"MANAGE_TEAM_BILLING\"]")));
+        verifyNoInteractions(accessControlService);
+    }
+
+    @Test
+    @DisplayName("Codex指摘1: 課金グループの割当解除が先に拒否された場合も旧権限として拒否監査を残す")
+    void unassignmentDeniedBeforeGuard_billingGroupIsAudited() {
+        var guard = guard();
+        billingGroup(30L, 2L);
+
+        guard.recordAssignmentDenied(10L, 99L, 20L, "ORGANIZATION", List.of(30L), List.of());
+
+        verify(auditLogService).record(eq("BILLING_PERMISSION_GROUP_DENIED"), eq(10L), eq(99L),
+                eq(null), eq(20L), eq(null), eq(null), eq(null),
+                argThat(metadata -> metadata.contains("\"oldPermissions\":[\"MANAGE_TEAM_BILLING\"]")));
+    }
+
+    @Test
+    @DisplayName("Codex指摘1: 課金権限を含まない割当の拒否は課金監査の対象外")
+    void assignmentDeniedBeforeGuard_nonBillingGroupIsNotAudited() {
+        var guard = guard();
+        given(groupPermissionRepository.findByGroupId(31L)).willReturn(List.of(
+                PermissionGroupPermissionEntity.builder().groupId(31L).permissionId(1L).build()));
+        given(permissionRepository.findByIdIn(List.of(1L)))
+                .willReturn(List.of(permission(1L, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM)));
+
+        guard.recordAssignmentDenied(10L, 99L, 20L, "TEAM", List.of(), List.of(31L));
+
+        verifyNoInteractions(accessControlService, auditLogService);
+    }
+
     private void billingGroup(Long groupId, Long permissionId) {
         given(groupPermissionRepository.findByGroupId(groupId)).willReturn(List.of(
                 PermissionGroupPermissionEntity.builder()
