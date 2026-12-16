@@ -22,21 +22,20 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.Mockito;
-import org.mockito.invocation.InvocationOnMock;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Import;
-import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.aop.Advisor;
+import org.springframework.aop.framework.Advised;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.util.AopTestUtils;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -55,21 +54,17 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
 
 /**
  * CMP-260930-2127: 実Spring非同期proxy・実event-pool・実MySQLで二段投入を検出する。
  *
- * <p>MemberTxBoundaryITSupportのdelegating spyによる観測と、AsyncConfigRejectionPolicyTestの実飽和を
- * 必要な2 Beanだけに再用する。spyはlatch・回数・threadを観測して元Beanを呼び、保存結果を偽装しない。
+ * <p>実proxyへ一時追加するadvisor（構成キーを増やさない。ShiftBudgetPublicationGenerationITと同手法）による観測と、AsyncConfigRejectionPolicyTestの実飽和を
+ * 必要な2 Beanだけに再用する。advisorはlatch・回数・threadを観測して元Beanを呼び、保存結果を偽装しない。
  * MySQLは基底のJUnit所有singleton、Valkeyは基底既存MockitoBean。共有devのDB・Valkeyへ接続しない。
  * 本クラス自身に@Transactionalを付けず、元イベントを実commitしてAFTER_COMMITを通す。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@Import(AuditLogSingleAsyncBoundaryIT.OwnedContext.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @DisplayName("CMP-260930-2127 監査listenerの単一非同期境界（実Spring・実DB）")
 class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
@@ -85,8 +80,9 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired @Qualifier("event-pool") private Executor executor;
     @PersistenceContext private EntityManager entityManager;
-    @MockitoSpyBean private AuditLogEventListener listener;
-    @MockitoSpyBean private AuditLogService auditLogService;
+    @Autowired private AuditLogEventListener listener;
+    @Autowired private AuditLogService auditLogService;
+    private final java.util.List<Runnable> removeObservers = new java.util.ArrayList<>();
 
     private final AtomicReference<Gate> currentGate = new AtomicReference<>();
     private final AtomicReference<Throwable> blockerFailure = new AtomicReference<>();
@@ -136,22 +132,27 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
         syncCompleted.set(0);
         listenerThread.set(0);
         syncThread.set(0);
-        AuditLogEventListener listenerTarget = AopTestUtils.getUltimateTargetObject(listener);
-        AuditLogService serviceTarget = AopTestUtils.getUltimateTargetObject(auditLogService);
-        assertThat(Mockito.mockingDetails(listenerTarget).isSpy()).isTrue();
-        assertThat(Mockito.mockingDetails(serviceTarget).isSpy()).isTrue();
-        doAnswer(this::observeListener).when(listenerTarget).handleLoginSuccess(any(LoginSuccessEvent.class));
-        doAnswer(this::observeListener).when(listenerTarget)
-                .handleCirculationExportRequested(any(CirculationExportRequestedEvent.class));
-        doAnswer(invocation -> {
+        // 構成キーを増やさないため @MockitoSpyBean は使わず、実proxyの最内に一時advisorを足して観測する
+        // （ShiftBudgetPublicationGenerationIT と同じ手法。@Async advisor は先頭にあるので listener の観測は worker 内で走る）。
+        addObserver(listener, this::observeListener, "handleLoginSuccess", "handleCirculationExportRequested");
+        addObserver(auditLogService, invocation -> {
             syncThread.set(Thread.currentThread().getId());
             try {
-                return callReal(invocation);
+                return invocation.proceed();
             } finally {
                 syncCompleted.incrementAndGet();
             }
-        }).when(serviceTarget).recordSync(anyString(), any(), any(), any(), any(),
-                any(), any(), any(), any());
+        }, "recordSync");
+    }
+
+    private void addObserver(Object bean, MethodInterceptor observer, String... methodNames) {
+        assertThat(bean).as("実Spring AOP proxy").isInstanceOf(Advised.class);
+        Advised proxy = (Advised) bean;
+        java.util.Set<String> names = java.util.Set.of(methodNames);
+        Advisor advisor = new DefaultPointcutAdvisor((MethodInterceptor) invocation ->
+                names.contains(invocation.getMethod().getName()) ? observer.invoke(invocation) : invocation.proceed());
+        proxy.addAdvisor(advisor);
+        removeObservers.add(() -> proxy.removeAdvisor(advisor));
     }
 
     @AfterEach
@@ -160,6 +161,8 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
         if (gate != null) gate.proceed.countDown();
         if (blockersRelease != null) blockersRelease.countDown();
         awaitIdle();
+        removeObservers.forEach(Runnable::run);
+        removeObservers.clear();
         try {
             assertThat(blockerFailure.get()).as("全飽和workerにtimeout・割込みがない").isNull();
         } finally {
@@ -178,7 +181,7 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
         if (gate != null) gate.proceed.countDown();
         pool().shutdown();
         assertThat(pool().getThreadPoolExecutor().awaitTermination(10, TimeUnit.SECONDS))
-                .as("専用spy構成のcontext poolが有限時間内に終了する").isTrue();
+                .as("このclassで閉じるcontext poolが有限時間内に終了する").isTrue();
     }
 
     @ParameterizedTest(name = "飽和 [{index}] {0}")
@@ -284,23 +287,17 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
         assertThat(countRows()).isZero();
     }
 
-    private Object observeListener(InvocationOnMock invocation) throws Throwable {
+    private Object observeListener(MethodInvocation invocation) throws Throwable {
         listenerThread.set(Thread.currentThread().getId());
         Gate gate = currentGate.get();
-        if (gate == null) return callReal(invocation);
+        if (gate == null) return invocation.proceed();
         gate.entered.countDown();
         try {
             assertThat(gate.proceed.await(30, TimeUnit.SECONDS)).as("試験側は必ずlistenerを解放する").isTrue();
-            return callReal(invocation);
+            return invocation.proceed();
         } finally {
             gate.finished.countDown();
         }
-    }
-
-    /** MemberTxBoundaryITSupportと同じく、spyの既定Answerから元Beanを呼ぶ。 */
-    private static Object callReal(InvocationOnMock invocation) throws Throwable {
-        return Mockito.mockingDetails(invocation.getMock()).getMockCreationSettings()
-                .getDefaultAnswer().answer(invocation);
     }
 
     /** 受理済listener以外のworkerとqueueを実サイズのまま埋める。 */
@@ -393,11 +390,6 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
                     ? new LoginSuccessEvent(userId, IP, USER_AGENT, "PASSWORD", SESSION_HASH)
                     : new CirculationExportRequestedEvent(userId, userId, null, null);
         }
-    }
-
-    /** このclassだけのcontextを明示し、終了時に他試験のpoolを閉じない。追加Beanはない。 */
-    @TestConfiguration(proxyBeanMethods = false)
-    static class OwnedContext {
     }
 
     private static final class Gate {
