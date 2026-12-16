@@ -50,6 +50,8 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
             BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, uploaderId,
                     BlogPostViewAccessGuard.canWrite(accessControlService, post, uploaderId),
                     CommonErrorCode.COMMON_002, StorageErrorCode.ACL_NOT_FOUND);
+            // 写しには画像を足せない（CMP-261207-0834。書込の門を通った後に封鎖する。写しの画像は承認の複製だけが置く）
+            BlogPostViewAccessGuard.assertNotPublicationCopy(post);
             BlogMediaScope actual = scopeOf(post);
             if (!actual.equals(requested)) {
                 throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
@@ -135,6 +137,7 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
         if (!BlogPostViewAccessGuard.canWrite(accessControlService, post, actorId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        BlogPostViewAccessGuard.assertNotPublicationCopy(post);
     }
 
     /**

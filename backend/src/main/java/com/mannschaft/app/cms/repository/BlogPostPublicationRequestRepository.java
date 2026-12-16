@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -47,6 +48,46 @@ public interface BlogPostPublicationRequestRepository extends JpaRepository<Blog
     /** 申請者の申請（退会の連動）。 */
     List<BlogPostPublicationRequestEntity> findByApplicantIdAndStatusIn(
             Long applicantId, Collection<PublicationRequestStatus> statuses);
+
+    /**
+     * 掲載元の記事の申請のうち、状態が {@code from} の行を一括で {@code to} へ遷移させる（CMP-261207-0834。連動の取消）。
+     * 遷移先は呼び出し側が遷移表（{@code PublicationRequestTransitions}）で引いた値を渡す。審査者・審査時刻は変えず、
+     * {@code version} を進める。申請の件数に比例しない 1 本の UPDATE。
+     *
+     * @return 遷移させた行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogPostPublicationRequestEntity r SET r.status = :to, r.version = r.version + 1, "
+            + "r.updatedAt = :now WHERE r.sourcePostId IN :sourcePostIds AND r.status = :from")
+    int transitionBySourcePostIdIn(@Param("sourcePostIds") Collection<Long> sourcePostIds,
+                                   @Param("from") PublicationRequestStatus from,
+                                   @Param("to") PublicationRequestStatus to,
+                                   @Param("now") Instant now);
+
+    /**
+     * 掲載元の記事の全申請行を行ロックする（CMP-261207-0834。連動の取り下げで、掲載元の記事行の次・写し行の前に取る）。
+     *
+     * @param sourcePostIds 掲載元の記事 ID
+     * @return ロックした申請の ID（BINARY(16)。件数を数える用で、中身は使わない）
+     */
+    @Query(value = "SELECT id FROM blog_post_publication_requests WHERE source_post_id IN (:sourcePostIds) "
+            + "ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Object> lockBySourcePostIdIn(@Param("sourcePostIds") Collection<Long> sourcePostIds);
+
+    /**
+     * 申請 ID を指定して、状態が {@code from} の行を一括で {@code to} へ遷移させる（CMP-261207-0834。写しが指す申請の
+     * 連動の取り下げ）。写しから外れた旧版の申請行は呼び出し側が渡さない。審査者・審査時刻は変えず、{@code version} を
+     * 進める。件数に比例しない 1 本の UPDATE。
+     *
+     * @return 遷移させた行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogPostPublicationRequestEntity r SET r.status = :to, r.version = r.version + 1, "
+            + "r.updatedAt = :now WHERE r.id IN :ids AND r.status = :from")
+    int transitionByIdIn(@Param("ids") Collection<UUID> ids,
+                         @Param("from") PublicationRequestStatus from,
+                         @Param("to") PublicationRequestStatus to,
+                         @Param("now") Instant now);
 
     /**
      * 退会の確定（強匿名化）で申請者の全申請行の {@code applicant_id} を NULL にする。ほかの列は変えない。

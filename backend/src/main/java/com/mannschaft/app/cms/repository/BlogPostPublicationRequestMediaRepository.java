@@ -30,4 +30,14 @@ public interface BlogPostPublicationRequestMediaRepository
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM BlogPostPublicationRequestMediaEntity m WHERE m.publicationRequestId IN :requestIds")
     int deleteByPublicationRequestIdIn(@Param("requestIds") Collection<UUID> requestIds);
+
+    /**
+     * 掲載元の記事の全申請の固定を一括で解く（掲載元の削除・作者の退会申請の連動。申請の件数に比例しない 1 本）。
+     *
+     * @return 削除した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM BlogPostPublicationRequestMediaEntity m WHERE m.publicationRequestId IN "
+            + "(SELECT r.id FROM BlogPostPublicationRequestEntity r WHERE r.sourcePostId IN :sourcePostIds)")
+    int deleteBySourcePostIdIn(@Param("sourcePostIds") Collection<Long> sourcePostIds);
 }

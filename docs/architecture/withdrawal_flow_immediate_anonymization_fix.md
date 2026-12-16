@@ -218,7 +218,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.appearance.event.AppearanceSettingsPurgeEventListener` | appearance | `appearance_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.auth.event.AuthAnonymizationEventListener` | auth | `user_interest_tags`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.chat.event.ChatBookmarkPurgeEventListener` | chat | `chat_message_bookmarks`を物理削除し、所有TXのcommit後に完了記録 |
-| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、所有TXのcommit後に完了記録 |
+| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、掲載申請 `blog_post_publication_requests.applicant_id` を NULL にして（CMP-261207-0834）、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.contact.event.ContactRequestBlockPurgeEventListener` | contact | `contact_request_blocks`を物理削除し、所有TXのcommit後に完了記録（両端の退会者参照を削除、他者間は保持） |
 | AccountPurgedEvent | `com.mannschaft.app.dashboard.event.DashboardSettingsPurgeEventListener` | dashboard | `chat_contact_folder_items`、`chat_contact_folders`、`dashboard_widget_settings`、`dashboard_scope_tab_order`を物理削除し、所有TXのcommit後に完了記録（退会者向けCONTACT参照子も削除） |
 | AccountPurgedEvent | `com.mannschaft.app.favorite.event.FavoriteAnonymizationEventListener` | favorite | `user_favorites`を物理削除し、所有TXのcommit後に完了記録 |

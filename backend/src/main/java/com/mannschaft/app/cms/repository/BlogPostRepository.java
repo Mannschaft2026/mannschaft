@@ -46,6 +46,52 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
     Optional<BlogPostEntity> findLiveOrganizationCopyForUpdate(@Param("sourcePostId") Long sourcePostId,
                                                                @Param("organizationId") Long organizationId);
 
+    /**
+     * 掲載元の記事行を行ロックする（CMP-261207-0834。連動の取り下げの最初に取る。ロック順「掲載元 → 申請 → 写し」）。
+     * 論理削除の直後の行も対象にするため、{@code @SQLRestriction} の掛からない native で引く。
+     *
+     * @param ids 掲載元の記事 ID
+     * @return ロックできた記事 ID
+     */
+    @Query(value = "SELECT id FROM blog_posts WHERE id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Long> lockPostIds(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 利用者の生存中の個人記事（チーム・組織の記事でも写しでもない）の ID（CMP-261207-0834。退会申請の連動）。
+     * ロックは取らない（呼び出し側が {@link #lockPostIds} で主キーごとにロックする。作者の索引を範囲でロックすると、
+     * 並行の承認が写しの行を足すときの隙間ロックとぶつかってデッドロックになりうるため）。
+     *
+     * @param userId 作者
+     * @return 個人記事の ID
+     */
+    @Query("SELECT bp.id FROM BlogPostEntity bp WHERE bp.userId = :userId AND bp.teamId IS NULL "
+            + "AND bp.organizationId IS NULL AND bp.sourcePostId IS NULL")
+    List<Long> findPersonalPostIdsOfUser(@Param("userId") Long userId);
+
+    /**
+     * 掲載元の記事の生存中の写しの ID を行ロック付きで取る（CMP-261207-0834。連動の取り下げ。件数に比例しない 1 本）。
+     * ロック付きの読み取りにするのは、掲載元のロックを待つ間に並行の承認・即掲載がコミットした写しも確実に拾うため
+     * （REPEATABLE READ の通常の読み取りは取引の開始時点の写ししか見せない。AC-87）。
+     *
+     * @param sourcePostIds 掲載元の記事 ID
+     * @return 写しの記事 ID と、写しが指す申請 ID（BINARY(16)）の組
+     */
+    @Query(value = "SELECT id, publication_request_id FROM blog_posts WHERE source_post_id IN (:sourcePostIds) "
+            + "AND deleted_at IS NULL ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockLiveCopiesBySourcePostIdIn(@Param("sourcePostIds") Collection<Long> sourcePostIds);
+
+    /**
+     * 写しを一括で論理削除する（CMP-261207-0834。連動の取り下げ。写しの件数に比例しない 1 本の UPDATE）。
+     * {@code version} を進め、読み込み済みの写しとの並行更新を楽観ロックで検知できるようにする。
+     *
+     * @param ids 写しの記事 ID
+     * @param now 削除時刻
+     * @return 論理削除した行数
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogPostEntity bp SET bp.deletedAt = :now, bp.updatedAt = :now, bp.version = bp.version + 1 "
+            + "WHERE bp.id IN :ids AND bp.sourcePostId IS NOT NULL AND bp.deletedAt IS NULL")
+    int softDeleteCopies(@Param("ids") Collection<Long> ids, @Param("now") LocalDateTime now);
 
     /**
      * プレビュートークンのハッシュ（{@code SecretTokenVault#hash}）で記事を引く。
