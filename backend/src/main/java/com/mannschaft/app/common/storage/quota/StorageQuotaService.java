@@ -90,8 +90,14 @@ public class StorageQuotaService {
         }
         // 契約の存在を先に保証してから悲観ロックを取る。未作成のまま FOR UPDATE すると、REPEATABLE READ では一意索引の
         // 隙間にロックが掛かり、REQUIRES_NEW の自動作成（同じキーの INSERT）がこの取引のロック解放を待って
-        // タイムアウトする（CMP-261207-0834 検分 P1。存在確認はロックの無い読み取りなので隙間ロックを取らない）
-        ensureSubscription(scopeType, scopeId);
+        // タイムアウトする（CMP-261207-0834 検分 P1。存在確認はロックの無い読み取りなので隙間ロックを取らない）。
+        // 存在確認は exists で行い、契約の Entity をこの取引の永続化コンテキストへ載せない。載せてしまうと後続の
+        // findForUpdate はロックを取っても管理中の同じインスタンス（ロック前に読んだ古い使用量）を返し、待機中に
+        // 他の取引がコミットした加算を上書きで失う（契約に @Version は無い。再検分 P1）。自動作成は別 Bean の
+        // REQUIRES_NEW（別の永続化コンテキスト）で行うので、作った Entity もこの取引の永続化コンテキストには載らない
+        if (!subscriptionRepository.existsByScopeTypeAndScopeId(scopeType.name(), scopeId)) {
+            subscriptionProvisioningService.getOrCreateDefault(scopeType, scopeId);
+        }
         StorageSubscriptionEntity locked = subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
                 .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
         assertWithinQuota(scopeType, scopeId, locked, total);

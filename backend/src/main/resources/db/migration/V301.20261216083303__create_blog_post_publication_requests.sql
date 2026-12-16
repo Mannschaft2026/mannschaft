@@ -5,6 +5,8 @@
 --     掲載先は team_id / organization_id のちょうど一方（CHECK で XOR）。
 --     teams / organizations / users への外部キーは張らない（クロスドメイン FK 禁止。インデックスのみ）。
 --     applicant_id は退会の確定（強匿名化）で NULL にするため NULL 許容。
+--     退会の確定で applicant_id / reviewer_id を NULL にする UPDATE は、どちらも先頭列の索引に乗せる
+--     （idx_bppr_applicant・idx_bppr_reviewer。索引が無いと全走査になり REPEATABLE READ で無関係な行までロックする）。
 --   blog_post_publication_request_media: 申請中のスナップショットが参照する画像の固定（孤立掃除の除外）。
 --     申請行の削除に連れて消える（同一ドメインの CASCADE）。
 --   blog_posts.source_post_id / publication_request_id: 掲載版の行（写し）の掲載元と、今の中身を出した申請。
@@ -42,6 +44,7 @@ CREATE TABLE blog_post_publication_requests (
     KEY idx_bppr_team_status (team_id, status, created_at),
     KEY idx_bppr_org_status (organization_id, status, created_at),
     KEY idx_bppr_applicant (applicant_id, created_at),
+    KEY idx_bppr_reviewer (reviewer_id),
     CONSTRAINT fk_bppr_source_post FOREIGN KEY (source_post_id) REFERENCES blog_posts (id),
     CONSTRAINT chk_bppr_scope CHECK ((team_id IS NULL) <> (organization_id IS NULL)),
     CONSTRAINT chk_bppr_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN'))
