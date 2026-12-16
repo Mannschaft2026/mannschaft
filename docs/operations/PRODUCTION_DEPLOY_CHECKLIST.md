@@ -182,6 +182,14 @@ V9.091 が `org_type='FEDERATION'` を想定外として ALTER に失敗した�
 - [ ] 認可キャッシュ世代はこの migration が進める（手動の削除は不要）
 - [ ] 適用後に番人の不変条件（非公開チームの在籍サポーター 0・GUEST 0・PENDING 0・未失効の SUPPORTER トークン 0）を SQL で確認する（`MembersOnlyTeamSupporterInvariantIT` の 4 クエリと同じ）
 
+### V298 — ロール変更が残した SUPPORTER 行・GUEST＋在籍の是正 (CMP-261212-1852)
+
+`V298.*__fix_role_change_supporter_guest_memberships.sql` は、旧 `RoleService#changeRole` が残した `user_roles` の SUPPORTER 行（在籍は MEMBER のまま）と、GUEST 行＋在籍中の在籍を、ロール変更の現行の形（在籍の区分を変更先にそろえる）へ集合演算で是正する（冪等。業務仕様は F01.2 04「CMP-261212-1852 是正 migration」）。
+
+- [ ] migration 適用後、Valkey のキャッシュ `team-detail` と `org-detail`（サポーター数・メンバー数を含む）の全キーを削除する（`SCAN` で `mannschaft:cache:team-detail:*`・`mannschaft:cache:org-detail:*` を列挙して `DEL`。`FLUSHALL` は使わない）
+- [ ] 認可キャッシュ世代はこの migration が進める（手動の削除は不要）
+- [ ] 適用後に検出 SQL が 0 件であることを確認する: `SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.name = 'SUPPORTER'`、および GUEST 行と在籍中の在籍が並ぶ件数（`FlywayExistingDataRoleChangeMembershipRepairMigrationTest#detectB` と同じクエリ）
+
 ## ローカル開発環境での復旧手順（参考）
 
 V9.091 失敗状態のローカルDBを修復する場合:
