@@ -46,7 +46,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -186,11 +185,9 @@ public class ChartRecordService {
         // CMP-261205-2113: 管理者判定をカルテを引く前に行う（(id, path teamId) で引くので他チームのカルテは 404）。
         chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartRecordEntity entity = findChartOrThrow(teamId, chartId);
-        // CMP-261206-1753: 担当者を変えたときだけ検証する（不成立は 422 CHART_022。カルテの 404 の後）。
-        // 変えていなければ、今は在籍していない担当者でも保存できる。null（担当者なし）への変更は常に許す（裁可 (b)）。
-        if (request.getStaffUserId() != null && !Objects.equals(entity.getStaffUserId(), request.getStaffUserId())) {
-            chartAccessAuthorizer.requireStaffInTeam(request.getStaffUserId(), teamId);
-        }
+        // CMP-261207-0105: 送られた担当者は、変えていなくても毎回検証する（不成立は 422 CHART_022。カルテの 404 の後）。
+        // 今は担当者になれない人のまま保存させない。null（担当者なし・省略）は常に許す。
+        chartAccessAuthorizer.requireStaffInTeam(request.getStaffUserId(), teamId);
 
         entity.update(
                 request.getChiefComplaint(),

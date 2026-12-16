@@ -107,6 +107,8 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    ("pages/my/index.vue", "GET", "/api/v1/onboarding/progresses/me"):
+        "閉鎖中（未取得・取得失敗を含む）はオンボーディングのカードを出さず進捗を取らない（pages/my/index.spec.ts）",
     # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
     # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
     # follow/status は getFollowStatus の名前がチーム・組織で同じため、チーム画面からは組織側の API にも届く（名前の衝突）。

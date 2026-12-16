@@ -446,7 +446,10 @@ run 詳細（`/assignment-runs/{runId}`）は管理者以外に状態に依ら�
 
 scope の解決は 1 回（`ShiftRequestService#resolveScheduleScope`・`ShiftAutoAssignService#resolveScheduleScope`・
 `ShiftChangeRequestService#resolveScheduleScope` は `ShiftScheduleScope` を返す。2 回目の `resolveScope` を足さない）。
-追加の認可読取は未公開経路の定数回に限る。存在秘匿と管理者ゲートはトランザクションの外に置く。
+追加の認可読取は未公開経路の定数回に限る（変更依頼の取下げ（本人以外）も `scope.isHidden()` を先に見て、公開側では在籍を読み直さない。
+`ShiftTxFacadeRaceAndQueryIT` AC-18c）。存在秘匿と管理者ゲートはトランザクションの外に置く。
+`prior`（`ViewAccess`）を受け取る `requireViewOrConceal`・`requireManageOrConceal`・`canView` は渡された値を信じて判定を省くため
+package-private とし、同じリクエストの `concealHiddenFromNonViewer` の戻り値以外を渡さない。
 秘匿ゲート `ShiftManageAccessGate#concealHiddenFromNonViewer` は評価した閲覧権限（`ViewAccess`: MANAGER / VIEWER /
 NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOrConceal`・`requireManageOrConceal`・`canView` の
 `prior` 付きの版へ渡す。これで未公開×閲覧権限ありの経路でも `canView`・`canManage` を 1 リクエストで 2 回評価しない

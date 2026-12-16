@@ -70,6 +70,36 @@ describe('/admin/receipts の金額契約とモバイル表示', () => {
     expect(code).not.toContain('issueForm.notes')
   })
 
+  it('無効化済みの行には無効化ボタンを出さない', () => {
+    expect(code).toContain('v-if="canVoid && !data.isVoided"')
+  })
+
+  it('状態列は一覧 API (ReceiptSummaryResponse) に無い status ではなく isVoided から表示する', () => {
+    expect(code).not.toContain('statusLabel(data.status)')
+    expect(code).not.toContain('data.status')
+    expect(code).toContain('data.isVoided')
+    expect(code).toContain('row.isVoided')
+    expect(code).toContain('row.receiptNumber')
+    expect(code).toContain('v-if="canApprove && isDraft(data)"')
+    // 承認は BE（ReceiptManageAccessGuard）と同じ管理権限（allowed）、無効化だけ /me/permissions の scopeAdmin で ADMIN 限定
+    // （所属一覧にキャッシュされたロールでは判定しない。CMP-260902-1017）
+    expect(code).toContain('const canApprove = computed(() => canManage.value && listReady.value)')
+    expect(code).toContain('const canVoid = computed(() => canManage.value && manageAccess.scopeAdmin.value && listReady.value)')
+    expect(code).not.toContain('hasScopeRole(')
+  })
+
+  it('状態の文言は 6 言語のロケールにある', () => {
+    for (const lang of ['ja', 'en', 'zh', 'ko', 'es', 'de']) {
+      const json = JSON.parse(
+        readFileSync(resolve(process.cwd(), `app/locales/${lang}/receipt.json`), 'utf8'),
+      )
+      const status = json.receipt.list.status
+      expect(status.DRAFT, lang).toBeTruthy()
+      expect(status.ISSUED, lang).toBeTruthy()
+      expect(status.VOIDED, lang).toBeTruthy()
+    }
+  })
+
   it('表は自身のコンテナ内で横スクロールする（ページ本体を横に振らせない）', () => {
     expect(code).toContain('responsive-layout="scroll"')
   })

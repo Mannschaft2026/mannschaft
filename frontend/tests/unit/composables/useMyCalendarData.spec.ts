@@ -85,6 +85,9 @@ mockNuxtImport('useDatetime', () => () => ({
 // eslint-disable-next-line import/first
 import { useMyCalendarData, shouldNotifyTodoLoadFailure, extractHttpStatus } from '~/composables/useMyCalendarData'
 
+// 先行リリース A4-2: 範囲外（振り返り）の出し分けはこの spec の関心外なので、開放側に固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
+
 const PERSONAL_ROW = {
   id: 1,
   content: { title: '個人予定', eventType: 'PERSONAL', color: '#22c55e' },

@@ -47,9 +47,17 @@ class BroadcastAudienceResolverTeamSlugTest {
     @Mock private TeamService teamService;
     @Mock private MembershipStatsQueryService membershipStatsQueryService;
     @Mock private AnnouncementRangeTemplateRepository templateRepository;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
 
     @InjectMocks
     private BroadcastAudienceResolver resolver;
+
+    /** CMP-261124-0159 PR-Z: 送信者の在籍確認は門へ委譲する（checkMembership と同一の判定）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void delegateGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
 
     private static BroadcastAudienceSpec teams(List<String> slugs) {
         return new BroadcastAudienceSpec(slugs, null, null, null, null, "MEMBERS_AND_ABOVE");

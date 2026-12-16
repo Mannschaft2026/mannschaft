@@ -1,0 +1,10 @@
+
+import { createRequire } from 'node:module'
+const req=createRequire('file:///C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/frontend/package.json'); const { request } = req('@playwright/test')
+const API='http://localhost:8081'; const on=process.argv[2]==='on'
+const ctx=await request.newContext()
+const l=await ctx.post(API+'/api/v1/auth/login',{data:{email:'e2e-admin@test.mannschaft.local',password:'TestPass2026!'}}); if(!l.ok()) throw new Error('login '+l.status())
+const r=await ctx.put(API+'/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED',{data:{isEnabled:on}})
+console.log('PUT',r.status(),(await r.text()).slice(0,300))
+const g=await ctx.get(API+'/api/v1/feature-flags'); console.log('GET',g.status(),(await g.text()).match(/[^{]*FEATURE_EXTENDED_SCOPE_ENABLED[^}]*/)?.[0])
+await ctx.dispose()

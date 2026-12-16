@@ -35,6 +35,19 @@ public final class RoleOnlyAdminSupport {
         return id;
     }
 
+    /**
+     * チームに ADMIN のロールだけを持ち（在籍なし）、かつ SYSTEM_ADMIN でもある利用者を作る（CMP-261124-0159 PR-Z）。
+     * 本戦役前は {@code checkAdminOrAbove}（{@code user_roles} だけで判定）を通って管理者専用の読み取りができた。
+     * 閲覧者本人の読み取りでは SYSTEM_ADMIN を上限の対象外とする規則（F00 §20.2 規則 6 区分 (a)）により、結果は本戦役前と同一（読める）。
+     * 後始末は {@link #delete}（user_roles の全行を消す）。
+     */
+    public static Long createSystemAdmin(EntityManager em, Long teamId) {
+        Long id = create(em, teamId);
+        MembershipTestHelper.insertUserRole(em, id, "SYSTEM_ADMIN", null, null);
+        em.flush();
+        return id;
+    }
+
     /** {@link #create} で作った利用者を消す。 */
     public static void delete(EntityManager em, Long userId) {
         em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id").setParameter("id", userId).executeUpdate();
