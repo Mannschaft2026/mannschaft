@@ -93,7 +93,7 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
     isRouteAvailable: (to: string) => isRouteAvailable(to),
     linkTo: (item: SidebarItem) => resolveScopeAdminMenuLink(item as ScopeAdminMenuItem, scope),
   }
-  return getScopeAdminMenuItems(scope)
+  return getScopeAdminMenuItems(scope, isRouteAvailable)
     .filter(item => isSidebarItemVisible(item, visibilityContext))
     .map(item => ({
       key: item.key,

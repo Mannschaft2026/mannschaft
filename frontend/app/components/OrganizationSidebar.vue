@@ -16,9 +16,11 @@ const props = defineProps<{
 // 所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして出す（AC-10。Codex6 P2-b）。
 const { alignedNumericScopeId, loadError: adminMenuLoadError, retry: retryAdminMenu } = useSidebarAdminMenuScope('organization', () => props.orgId)
 
+const { isRouteAvailable } = useRouteAvailability()
+
 const adminMenuItems = computed(() => {
   const scope = { scopeType: 'organization' as const, slug: props.orgId, numericScopeId: alignedNumericScopeId.value }
-  return new Map(getScopeAdminMenuItems(scope).map(item => [item.key, item]))
+  return new Map(getScopeAdminMenuItems(scope, isRouteAvailable).map(item => [item.key, item]))
 })
 /** 共通定義の項目（数値 ID 未確定・current 未一致の間は無い）。 */
 function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {

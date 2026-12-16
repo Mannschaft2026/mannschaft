@@ -29,15 +29,43 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!slug) return
 
   const scopeType = to.path.startsWith('/organizations/') ? 'organization' : 'team'
-  const scopeTop = scopeType === 'organization'
-    ? `/organizations/${slug}`
-    : `/teams/${slug}`
+  const basePrefix = scopeType === 'organization' ? '/organizations' : '/teams'
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
 
+  // 数値 ID の URL（/teams/1/admin/...）: me/permissions は slug 専用（数値だと 404）なので、権限判定の前に
+  // 所属一覧から slug を解決して slug 版の同じ path へ replace で寄せる（path 後半・query・hash を保持）。
+  // BE は数字だけの slug を禁止している（SlugValidator）ため slug と取り違えない。
+  // 所属外・存在しない ID は権限なしと同じ扱い（管理 API・me/permissions は呼ばない）。
+  let numericNotMember = false
+  if (/^[1-9]\d*$/.test(slug)) {
+    const scope = useMyScopeNumericId(scopeType, slug)
+    const loaded = await scope.ensureLoaded()
+    if (!loaded.ok) {
+      throw createError({
+        statusCode: 503,
+        statusMessage: t('adminConsole.error.fetchFailedTitle'),
+        data: { body: t('adminConsole.error.fetchFailedBody') },
+        fatal: true,
+      })
+    }
+    const resolved = scope.scopeSlug.value
+    if (resolved && resolved !== slug) {
+      const rest = to.path.slice(`${basePrefix}/${slug}`.length)
+      return navigateTo(
+        { path: `${basePrefix}/${resolved}${rest}`, query: to.query, hash: to.hash },
+        { replace: true },
+      )
+    }
+    if (!resolved) numericNotMember = true
+  }
+
+  const scopeTop = `${basePrefix}/${slug}`
+
+  // 所属外の数値 ID は権限情報を引かず、権限なしと同じ扱いにする（me/permissions は slug 専用）。
   const access = useRoleAccess(scopeType, slug)
-  const result = await access.loadPermissions()
+  const result = numericNotMember ? { ok: true as const } : await access.loadPermissions()
 
   // 取得失敗（BE 障害等）。権限なしに倒さず 503 でフルページエラーへ落とす（握りつぶさない）。
   // 取得失敗は 503 で正直に伝播。リッチな再試行画面 UX（専用 error.vue）は本フェーズ対象外。
@@ -55,7 +83,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   // 権限不足: プロジェクト慣習に従いスコープトップへ戻す（404 にしない）＋エラートースト。
-  if (denied || !access.isAdminOrDeputy.value) {
+  if (denied || numericNotMember || !access.isAdminOrDeputy.value) {
     const toast = nuxtApp.$toast as
       | { add: (opts: Record<string, unknown>) => void }
       | undefined

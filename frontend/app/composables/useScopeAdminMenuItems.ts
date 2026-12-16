@@ -68,7 +68,12 @@ function adminPageItem(
  * スコープで出しうる管理メニュー項目。numericScopeId が null のときは requiresNumericScopeId の項目を返さない
  * （/admin/* 画面は現在スコープの数値 ID で動くため、slug を数値 ID の代わりに流さない）。
  */
-export function getScopeAdminMenuItems(scope: ScopeAdminMenuScope): ScopeAdminMenuItem[] {
+export function getScopeAdminMenuItems(
+  scope: ScopeAdminMenuScope,
+  // 閉鎖先・機能別キー OFF の画面の項目は出さない（先行リリース AC-8。呼び出し側が useRouteAvailability().isRouteAvailable を渡す）。
+  // 既定は全開（権限判定など、表示以外の用途で定義を引く呼び出し用）。
+  isRouteAvailable: (to: string) => boolean = () => true,
+): ScopeAdminMenuItem[] {
   const isTeam = scope.scopeType === 'team'
   // サイドバーの既存ラベルをそのまま使う（チームと組織でキーの接頭辞が違う）。
   const sidebarKey = (name: string) => (isTeam ? `teamSidebar.item.${name}` : `orgSidebar.${name}`)
@@ -95,17 +100,20 @@ export function getScopeAdminMenuItems(scope: ScopeAdminMenuScope): ScopeAdminMe
     const query = buildAdminScopeQuery(scope.scopeType, scope.numericScopeId)
     const page = (path: string) => `${path}?${query}`
     // LineBotConfigService / SnsFeedConfigService は checkAdminOrAbove。モジュール定義に対応スラッグが無いため moduleSlug は null。
-    items.push(adminPageItem('line-settings', 'communication', sidebarKey('lineSettings'), 'pi pi-comment', page('/admin/line-settings'), null, 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('sns-settings', 'communication', sidebarKey('snsSettings'), 'pi pi-share-alt', page('/admin/sns-settings'), null, 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('schedule-settings', 'operations', sidebarKey('scheduleSettings'), 'pi pi-calendar-times', page('/admin/schedule-settings'), null, 'DEPUTY_ADMIN'))
-    // カテゴリ CRUD は requireManageContent を要求する。
-    items.push(adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', page('/admin/bulletin-categories'), 'bulletin', 'DEPUTY_ADMIN'))
-    // 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（CMP-261208-1107）。発行者設定は DEPUTY_ADMIN 以上。
-    items.push(adminPageItem('receipts', 'money', sidebarKey('receipts'), 'pi pi-receipt', page('/admin/receipts'), 'payment', 'DEPUTY_ADMIN', 'receipt-manage'))
-    items.push(adminPageItem('receipt-settings', 'money', sidebarKey('receiptSettings'), 'pi pi-id-card', page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('member-permissions', 'members', sidebarKey('memberPermissions'), 'pi pi-user-edit', page('/admin/member-permissions'), null, 'ADMIN'))
-    // 業者マスタは従来からクエリの数値 scopeId で動く（API へ slug を送らない）。他の項目もこの形式に揃えた。
-    items.push(adminPageItem('vendors', 'facility', sidebarKey('vendors'), 'pi pi-briefcase', page('/admin/vendors'), 'repair_longterm_plan', 'DEPUTY_ADMIN'))
+    const adminPages: ScopeAdminMenuItem[] = [
+      adminPageItem('line-settings', 'communication', sidebarKey('lineSettings'), 'pi pi-comment', page('/admin/line-settings'), null, 'DEPUTY_ADMIN'),
+      adminPageItem('sns-settings', 'communication', sidebarKey('snsSettings'), 'pi pi-share-alt', page('/admin/sns-settings'), null, 'DEPUTY_ADMIN'),
+      adminPageItem('schedule-settings', 'operations', sidebarKey('scheduleSettings'), 'pi pi-calendar-times', page('/admin/schedule-settings'), null, 'DEPUTY_ADMIN'),
+      // カテゴリ CRUD は requireManageContent を要求する。
+      adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', page('/admin/bulletin-categories'), 'bulletin', 'DEPUTY_ADMIN'),
+      // 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（CMP-261208-1107）。発行者設定は DEPUTY_ADMIN 以上。
+      adminPageItem('receipts', 'money', sidebarKey('receipts'), 'pi pi-receipt', page('/admin/receipts'), 'payment', 'DEPUTY_ADMIN', 'receipt-manage'),
+      adminPageItem('receipt-settings', 'money', sidebarKey('receiptSettings'), 'pi pi-id-card', page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'),
+      adminPageItem('member-permissions', 'members', sidebarKey('memberPermissions'), 'pi pi-user-edit', page('/admin/member-permissions'), null, 'ADMIN'),
+      // 業者マスタは従来からクエリの数値 scopeId で動く（API へ slug を送らない）。他の項目もこの形式に揃えた。
+      adminPageItem('vendors', 'facility', sidebarKey('vendors'), 'pi pi-briefcase', page('/admin/vendors'), 'repair_longterm_plan', 'DEPUTY_ADMIN'),
+    ]
+    items.push(...adminPages.filter(item => isRouteAvailable(item.absolutePath ?? '')))
   }
   return items
 }

@@ -18,6 +18,7 @@ import type { MaybeRefOrGetter } from 'vue'
 export interface ScopeNumericIdEntry {
   numericScopeId: number | null
   name: string
+  slug: string
 }
 
 export type EnsureScopeNumericIdResult = { ok: true } | { ok: false, error: unknown }
@@ -56,7 +57,7 @@ export function useMyScopeNumericId(scopeType: 'team' | 'organization', slug: Ma
     // /teams/42/admin/settings のように数値 ID で開かれても解決できる。数字だけの slug は BE の SlugValidator が
     // 禁止するため曖昧さは生じないが、万一あっても slug 一致を優先する。
     const found = list.find(scope => scope.slug === target) ?? findByNumericRef(list, target)
-    return found ? { numericScopeId: asNumericId(found.id), name: found.name } : null
+    return found ? { numericScopeId: asNumericId(found.id), name: found.name, slug: found.slug } : null
   })
   const numericScopeId = computed(() => entry.value?.numericScopeId ?? null)
 
@@ -92,5 +93,5 @@ export function useMyScopeNumericId(scopeType: 'team' | 'organization', slug: Ma
     return { ok: true }
   }
 
-  return { numericScopeId, scopeName: computed(() => entry.value?.name ?? ''), loadError, ensureLoaded }
+  return { numericScopeId, scopeSlug: computed(() => entry.value?.slug ?? null), scopeName: computed(() => entry.value?.name ?? ''), loadError, ensureLoaded }
 }
