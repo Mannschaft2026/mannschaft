@@ -515,6 +515,27 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 利用者 ID のうち、チームで {@link #isActiveTeamStaff} が真になる人の集合（CMP-261216-1048。施術記録の一括作成の担当者検証用）。
+     *
+     * <p>{@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定。native クエリ 1 本）へ 1 回で委譲し、
+     * {@link #isActiveTeamStaff} と定義を共有する（件数に依らず照会は一定で、N+1 にしない）。null の利用者 ID は無視する。</p>
+     *
+     * @param teamId  チーム ID（null なら照会せず空）
+     * @param userIds 判定する利用者 ID（null・空なら照会せず空）
+     * @return 担当者になれる利用者 ID
+     */
+    public Set<Long> filterActiveTeamStaff(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, ids);
+    }
+
+    /**
      * チームで {@link #isActiveTeamStaff} が真になる利用者 ID の一覧（昇順。CMP-261207-0105。カルテの担当者候補）。
      *
      * <p>在籍者（{@link AccessControlService#listActiveMemberIds}。{@code left_at IS NULL}。担当者の在籍条件より緩い母集団）を

@@ -1894,6 +1894,9 @@ public class GlobalExceptionHandler {
             Map.entry("SERVICE_RECORD_014", HttpStatus.FORBIDDEN),       // REACTION_NOT_ENABLED
             // 自分以外の記録へのリアクションは対象の存在を知った上での権限不足 → 403
             Map.entry("SERVICE_RECORD_015", HttpStatus.FORBIDDEN),       // NOT_OWN_RECORD
+            // CMP-261216-1048: 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない → 422
+            //（カルテの CHART_022 と同じ判定・同じ扱い。存在しない利用者も同じ 422 にして利用者の有無を漏らさない）。
+            Map.entry("SERVICE_RECORD_023", HttpStatus.UNPROCESSABLE_ENTITY), // STAFF_NOT_IN_TEAM
             // 認可根治戦役 Wave7: proxyvote（F08.3 議案の投票開始/終了）は motionId → session の
             // entity 由来スコープで認可する。存在しない／越境の議案・セッションは同一コードで
             // 秘匿するため 404（Severity.WARN 既定の 400 を上書き）。
