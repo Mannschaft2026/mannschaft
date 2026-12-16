@@ -21,7 +21,7 @@
 ### 判定の流れ
 
 1. `MARKER`: `SecurityConfig` の `permitAll()` に一致、または `@IntentionallyPublic` → `PUBLIC`。`@SelfScopedEndpoint` → `SELF`。`hasRole('SYSTEM_ADMIN')`（`SecurityConfig` または `@PreAuthorize`）→ `ADMIN`。`@PreAuthorize` の `isScopeAdmin`・`adminRoleChecker` → `ADMIN`。
-2. `CODE_READ`: 残りの行は、Controller から Service・門まで呼び出しをたどって、権限名を引数に取る判定（`hasPermission` 系）→ `DELEGATED`、ロール ADMIN（権限名なし）を要求する門 → `ADMIN`、在籍・ロール下限・資源の可視性だけの門 → `SCOPE_MEMBER`、`SecurityUtils.getCurrentUserId()` だけで自分の行に絞るもの → `SELF` とした。機械走査で候補の門を洗い出したあと、型ごとに代表の Service・門を読んで確かめた。`SELF` かつ `CODE_READ` の111行は、ハンドラから Service・門まで呼び出しをたどって所属・在籍・ロールの検査が無いことを確かめ、根拠欄の末尾に `;VERIFIED` を付けた（確認の結果、所属検査があった7行は `SCOPE_MEMBER` に直した）。`SCOPE_MEMBER`・`ADMIN`・`DELEGATED` の `CODE_READ` 行は機械走査と代表読みまでで、`VERIFIED` は付けていない。巡回試験で食い違いが出たら台帳側を疑うこと。
+2. `CODE_READ`: 残りの行は、Controller から Service・門まで呼び出しをたどって、権限名を引数に取る判定（`hasPermission` 系）→ `DELEGATED`、ロール ADMIN（権限名なし）を要求する門 → `ADMIN`、在籍・ロール下限・資源の可視性だけの門 → `SCOPE_MEMBER`、`SecurityUtils.getCurrentUserId()` だけで自分の行に絞るもの → `SELF` とした。機械走査で候補の門を洗い出したあと、型ごとに代表の Service・門を読んで確かめた。`SELF` かつ `CODE_READ` の111行は、ハンドラから Service・門まで呼び出しをたどって所属・在籍・ロールの検査が無いことを確かめ、根拠欄の末尾に `;VERIFIED` を付けた（確認の結果、所属検査があった6行は `SCOPE_MEMBER` に直した）。`SCOPE_MEMBER`・`ADMIN`・`DELEGATED` の `CODE_READ` 行は機械走査と代表読みまでで、`VERIFIED` は付けていない。巡回試験で食い違いが出たら台帳側を疑うこと。
 3. `MAP`: 掲示板・タイムラインは、絵図隊の対応表（`authz_entry_contract_map.md` §2）の区分をそのまま採った。
 
 ### 区分を当てはめるときの取り決め
