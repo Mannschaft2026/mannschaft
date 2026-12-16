@@ -14,17 +14,18 @@ import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Lazy;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -36,10 +37,15 @@ import java.util.Map;
  * 15 分毎に {@code retry_count < 3} まで再実行する。
  * EXHAUSTED 化したものは管理 API で個別再実行 / 手動補正済マーク可能。</p>
  *
+ * <p>CMP-260909-2152 β2: 再試行の実行は TX の外（段取り役 {@link ShiftBudgetFailedEventRetryCoordinator}・
+ * {@link ShiftBudgetRetryExecutor}）で行い、本サービスは着手（{@link #claim}）と結果記録（{@link #recordResult}）を
+ * それぞれ独立した短い TX で確定させる。実行中に行ロックも TX も握らないため、実行中の行をバッチは待たずに飛ばし、
+ * 手動の二重実行はリース（{@link #RETRY_LEASE}）内なら 409 で拒否する。</p>
+ *
  * <p>権限:</p>
  * <ul>
  *   <li>list: {@code BUDGET_VIEW}</li>
- *   <li>retry: {@code BUDGET_ADMIN}</li>
+ *   <li>retry（{@link ShiftBudgetFailedEventRetryCoordinator}）: {@code BUDGET_ADMIN}（{@link #requireRetryPermission}）</li>
  *   <li>markManualResolved: {@code BUDGET_ADMIN}</li>
  *   <li>recordFailure: 既存 hook 内部から呼ばれる（権限チェック不要、システム経路）</li>
  * </ul>
@@ -52,19 +58,22 @@ public class ShiftBudgetFailedEventService {
     /** 一覧の最大ページサイズ。 */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /**
+     * 再試行の実行中リース。{@code RETRYING} の行は最終着手（{@code last_retried_at}）からこの時間が経つまで再着手できない
+     * （実行者が落ちて放置された行は、リース切れ後に手動・バッチのどちらからでも再着手できる）。
+     * バッチの再実行間隔（{@code ShiftBudgetRetryBatchJob#RETRY_INTERVAL}）と同じ長さにそろえる。
+     */
+    public static final Duration RETRY_LEASE = Duration.ofMinutes(10);
+
     private final ShiftBudgetFailedEventRepository repository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
-    private final ShiftBudgetRetryExecutor retryExecutor;
     private final ObjectMapper objectMapper;
-    private final EntityManager entityManager;
+    /** リース判定の「今」（業務壁時計。{@code last_retried_at} を書く Entity の既定 TZ と同じ JST）。 */
+    private final Clock wallClock;
 
-    /**
-     * 循環依存ガード: FailedEventService → RetryExecutor → ThresholdAlertEvaluationService → FailedEventService
-     * の循環があるため、{@code retryExecutor} を {@code @Lazy} で注入する。
-     */
     @Autowired
     public ShiftBudgetFailedEventService(
             ShiftBudgetFailedEventRepository repository,
@@ -72,17 +81,15 @@ public class ShiftBudgetFailedEventService {
             AccessControlService accessControlService,
             ScopeContentAccessGate scopeContentAccessGate,
             AuditLogService auditLogService,
-            @Lazy ShiftBudgetRetryExecutor retryExecutor,
             ObjectMapper objectMapper,
-            EntityManager entityManager) {
+            @Qualifier("wallClock") Clock wallClock) {
         this.repository = repository;
         this.featureService = featureService;
         this.accessControlService = accessControlService;
         this.scopeContentAccessGate = scopeContentAccessGate;
         this.auditLogService = auditLogService;
-        this.retryExecutor = retryExecutor;
         this.objectMapper = objectMapper;
-        this.entityManager = entityManager;
+        this.wallClock = wallClock;
     }
 
     /**
@@ -148,47 +155,20 @@ public class ShiftBudgetFailedEventService {
     }
 
     /**
-     * 個別再実行（管理 API、{@code BUDGET_ADMIN} 権限必須）。
-     *
-     * <p>対応3種はEXHAUSTEDでも運用判断による再試行を許容する。
-     * 非対応種別・SUCCEEDED・MANUAL_RESOLVEDは、状態を変更せず
-     * {@code FAILED_EVENT_NOT_RETRIABLE} (409) を返す。</p>
+     * 手動再試行（管理 API）の入口検査: 機能フラグと {@code BUDGET_ADMIN}（既存の認可規則のまま。SYSTEM_ADMIN の扱いも従来どおり）。
+     * 段取り役 {@link ShiftBudgetFailedEventRetryCoordinator} が着手の前に呼ぶ。
      */
-    @Transactional
-    public FailedEventResponse retry(Long organizationId, Long failedEventId) {
+    public void requireRetryPermission(Long organizationId) {
         featureService.requireEnabled(organizationId);
         requireBudgetAdmin(organizationId);
+    }
 
-        ShiftBudgetFailedEventEntity entity = repository.findById(failedEventId)
+    /** 1 件を管理 API の形で読む（手動再試行の結果応答用。他組織・不在は 404）。 */
+    public FailedEventResponse get(Long organizationId, Long failedEventId) {
+        return repository.findById(failedEventId)
                 .filter(e -> e.getOrganizationId().equals(organizationId))
+                .map(FailedEventResponse::from)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
-
-        if (!ShiftBudgetRetryExecutor.canRetryManually(entity)) {
-            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
-        }
-
-        Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
-        boolean success = retryExecutor.execute(entity);
-
-        // REQUIRES_NEWのmerge先で更新された監査日時を外側の管理entityへ反映する。
-        // 通常のfind/refreshはRRの古いsnapshotを返し得るため、完了済みの行をcurrent readする。
-        entityManager.refresh(entity, LockModeType.PESSIMISTIC_READ);
-        ShiftBudgetFailedEventEntity refreshed = entity;
-
-        auditLogService.record(
-                "FAILED_EVENT_RETRIED",
-                currentUserId, null,
-                null, organizationId,
-                null, null, null,
-                String.format("{\"failed_event_id\":%d,\"event_type\":\"%s\",\"success\":%s,"
-                                + "\"retry_count\":%d,\"new_status\":\"%s\"}",
-                        failedEventId, refreshed.getEventType(), success,
-                        refreshed.getRetryCount(), refreshed.getStatus()));
-
-        log.info("F08.7 失敗イベント手動再実行: id={}, success={}, newStatus={}",
-                failedEventId, success, refreshed.getStatus());
-
-        return FailedEventResponse.from(refreshed);
     }
 
     /**
@@ -222,34 +202,105 @@ public class ShiftBudgetFailedEventService {
     }
 
     /**
-     * CMP-260909-2152（骨格・未実装）: 再試行の着手権を取る。
+     * CMP-260909-2152 β2: 再試行の着手権を取る（手動・バッチの段取り役が共通で使う）。
      *
-     * <p>状態条件付き UPDATE で RETRYING＋retry_count++ を自 TX でコミットし、試行番号（claim 後の retry_count）を返す。
-     * RETRYING でリース（10 分）が切れていなければ 409。手動 API・バッチの段取り役が共通で使う。</p>
+     * <p>自 TX（{@link Propagation#REQUIRES_NEW}）で行を排他ロックし、着手できる状態なら RETRYING＋retry_count++（＋最終着手時刻）に
+     * してコミットし、試行番号（着手後の retry_count）を返す。着手できる状態は、再試行対応の種別で、SUCCEEDED / MANUAL_RESOLVED
+     * ではなく、RETRYING ならリース（{@link #RETRY_LEASE}）が切れていること。それ以外は 409（{@code FAILED_EVENT_NOT_RETRIABLE}）。
+     * 同時に 2 本が着手しても、後着は先着のコミットを待ってから最新行を読むので 409 になる。</p>
      *
      * @param failedEventId 失敗イベント ID
      * @return 着手権（試行番号つき）
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ShiftBudgetRetryClaim claim(Long failedEventId) {
-        throw new UnsupportedOperationException("CMP-260909-2152: claim は未実装（試練の骨格）");
+        ShiftBudgetFailedEventEntity entity = repository.findByIdForUpdate(failedEventId)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
+        return markClaimed(entity);
     }
 
     /**
-     * CMP-260909-2152（骨格・未実装）: 再試行の結果を条件付きで記録する。
+     * 手動再試行の着手権を取る（組織の一致も同じロック下で確かめる。他組織・不在は 404）。
      *
-     * <p>{@code WHERE id=? AND status='RETRYING' AND retry_count=?} の条件付き UPDATE。0 行なら結果を捨ててログを残し
-     * false を返す（旧実行が新実行の結果や手動解決を上書きしない）。</p>
+     * @see #claim(Long)
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ShiftBudgetRetryClaim claimForManualRetry(Long organizationId, Long failedEventId) {
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(failedEventId, organizationId)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
+        return markClaimed(entity);
+    }
+
+    /**
+     * バッチが候補を取得した時点の世代（状態・試行回数・最終着手時刻）のままの場合に限り着手権を取る。
+     *
+     * <p>候補の取得から着手までの間に手動再試行・手動補正・別バッチが行を進めていれば 409（{@code FAILED_EVENT_NOT_RETRIABLE}）で、
+     * 行は変えない（古い候補で二重に実行しない）。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ShiftBudgetRetryClaim claimIfUnchanged(Long failedEventId, ShiftBudgetFailedEventStatus expectedStatus,
+                                                  Integer expectedRetryCount, LocalDateTime expectedLastRetriedAt) {
+        ShiftBudgetFailedEventEntity entity = repository.findByIdForUpdate(failedEventId)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
+        if (entity.getStatus() != expectedStatus
+                || !java.util.Objects.equals(entity.getRetryCount(), expectedRetryCount)
+                || !java.util.Objects.equals(entity.getLastRetriedAt(), expectedLastRetriedAt)) {
+            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
+        }
+        return markClaimed(entity);
+    }
+
+    private ShiftBudgetRetryClaim markClaimed(ShiftBudgetFailedEventEntity entity) {
+        if (!ShiftBudgetRetryExecutor.canRetryManually(entity) || isLeaseHeld(entity)) {
+            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
+        }
+        entity.markRetrying();
+        ShiftBudgetFailedEventEntity saved = repository.saveAndFlush(entity);
+        log.info("F08.7 失敗イベント再試行に着手: id={}, attempt={}", saved.getId(), saved.getRetryCount());
+        return new ShiftBudgetRetryClaim(saved.getId(), saved.getOrganizationId(), saved.getEventType(),
+                saved.getSourceId(), saved.getPayload(), saved.getRetryCount());
+    }
+
+    /** RETRYING で、最終着手からリースが切れていない（誰かが実行中とみなす）。 */
+    private boolean isLeaseHeld(ShiftBudgetFailedEventEntity entity) {
+        if (entity.getStatus() != ShiftBudgetFailedEventStatus.RETRYING || entity.getLastRetriedAt() == null) {
+            return false;
+        }
+        return !entity.getLastRetriedAt().isBefore(LocalDateTime.now(wallClock).minus(RETRY_LEASE));
+    }
+
+    /**
+     * CMP-260909-2152 β2: 再試行の結果を条件付きで記録する。
+     *
+     * <p>自 TX（{@link Propagation#REQUIRES_NEW}）で行を排他ロックし、{@code status='RETRYING' AND retry_count=attempt}
+     * のときだけ結果を書く（成功は SUCCEEDED、失敗は PENDING、上限到達なら EXHAUSTED。初回診断 {@code error_message} は保持する）。
+     * 条件に合わなければ（後から着手した実行がある・手動補正済み）結果を捨ててログを残し false を返す。
+     * 旧実行が新実行の結果や手動解決を上書きしない。</p>
      *
      * @param failedEventId 失敗イベント ID
      * @param attempt       claim で得た試行番号
      * @param succeeded     実行が成功したか
-     * @param errorMessage  失敗時のエラー（成功時は null）
+     * @param errorMessage  失敗時のエラー（成功時は null。ログにのみ残し、初回診断は上書きしない）
      * @return 記録が反映されたら true、条件不一致で破棄したら false
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean recordResult(Long failedEventId, int attempt, boolean succeeded, String errorMessage) {
-        throw new UnsupportedOperationException("CMP-260909-2152: recordResult は未実装（試練の骨格）");
+        ShiftBudgetFailedEventEntity entity = repository.findByIdForUpdate(failedEventId).orElse(null);
+        if (entity == null || entity.getStatus() != ShiftBudgetFailedEventStatus.RETRYING
+                || entity.getRetryCount() == null || entity.getRetryCount() != attempt) {
+            log.warn("F08.7 再試行の結果を破棄（後続の着手または手動補正が先行）: id={}, attempt={}, succeeded={}, "
+                            + "currentStatus={}, currentRetryCount={}, error={}",
+                    failedEventId, attempt, succeeded, entity == null ? null : entity.getStatus(),
+                    entity == null ? null : entity.getRetryCount(), errorMessage);
+            return false;
+        }
+        if (succeeded) {
+            entity.markSucceeded();
+        } else {
+            entity.markFailed(truncate(errorMessage), ShiftBudgetRetryExecutor.MAX_RETRY);
+        }
+        repository.save(entity);
+        return true;
     }
 
     /** 一覧取得（管理 API、{@code BUDGET_VIEW} 権限必須）。{@code status} が null なら全件。 */

@@ -331,8 +331,9 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
 
     /** 実行中リース（10 分）を切らした状態にする。JVM 既定ゾーンで計算した値を渡す（DB の NOW() は使わない）。 */
     protected void expireLease(Long failedEventId) {
+        // Hibernate は日時を UTC で格納する（hibernate.jdbc.time_zone=UTC）。JdbcTemplate 直書きは変換されないため UTC の壁時計で書く。
         jdbc.update("UPDATE shift_budget_failed_events SET last_retried_at = ? WHERE id = ?",
-                LocalDateTime.now().minusMinutes(11), failedEventId);
+                LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(11), failedEventId);
     }
 
     /** 組織に属するチーム（team_org_memberships ACTIVE）を作る。 */

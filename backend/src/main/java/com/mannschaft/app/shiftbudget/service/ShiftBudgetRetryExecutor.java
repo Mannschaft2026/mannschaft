@@ -25,11 +25,11 @@ import java.util.Objects;
  * <p>{@link ShiftBudgetFailedEventEntity#getEventType()} ごとに、
  * 対応する Service / Helper を呼び出して元処理を再試行する。</p>
  *
- * <p>サービス間の循環依存（{@link ShiftBudgetFailedEventService} ↔ 再実行対象の各 Service）を
- * 切るため、本クラスを別 Component として分離している。</p>
- *
- * <p>各実行は独立トランザクション ({@link Propagation#REQUIRES_NEW}) で動かし、
- * 1 件の失敗が他のリトライ処理を巻き戻さないようにする。</p>
+ * <p>CMP-260909-2152 β2: 再実行の本体は<b>トランザクションの外</b>で動かす（{@link #execute}・{@link #run} に
+ * {@code @Transactional} を付けない）。着手（{@link ShiftBudgetFailedEventService#claim} 系）と結果記録
+ * （{@link ShiftBudgetFailedEventService#recordResult}）はそれぞれ独立した短い TX でコミットされるため、
+ * 実行中の失敗（ワークフロー提出の失敗など）でも着手記録と結果記録は残り、実行中に失敗イベントの行ロックも握らない。
+ * 再実行の各処理（閾値判定・ワークフロー起動・通知再送）は、それぞれ自分のドメインの TX を自分で開く。</p>
  */
 @Slf4j
 @Component
@@ -43,42 +43,45 @@ public class ShiftBudgetRetryExecutor {
     private final ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     private final ShiftBudgetNotificationResendService notificationResendService;
     private final ObjectMapper objectMapper;
+    private final ShiftBudgetFailedEventService failedEventService;
 
     /**
-     * 呼び出し元が選んだ世代の失敗イベントを再実行する。
+     * 呼び出し元（バッチ）が選んだ世代の失敗イベントを再実行する。
      *
-     * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）false
+     * <p>取得時の世代（状態・試行回数・最終着手時刻）のままの場合に限り着手し（{@link ShiftBudgetFailedEventService#claimIfUnchanged}）、
+     * 世代が進んでいれば {@code FAILED_EVENT_NOT_RETRIABLE} を投げて何もしない。</p>
+     *
+     * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）・結果破棄 false
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean execute(ShiftBudgetFailedEventEntity snapshot) {
-        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
-                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
-        if (!sameGeneration(snapshot, entity) || !canRetryManually(entity)) {
-            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
-        }
-        // 着手マーク（PENDING → RETRYING + retry_count++ + last_retried_at セット）
-        entity.markRetrying();
-        repository.saveAndFlush(entity);
+        ShiftBudgetRetryClaim claim = failedEventService.claimIfUnchanged(snapshot.getId(), snapshot.getStatus(),
+                snapshot.getRetryCount(), snapshot.getLastRetriedAt());
+        return run(claim);
+    }
 
+    /**
+     * 着手済み（claim 済み）の失敗イベントを TX の外で再実行し、結果を条件付きで記録する。
+     *
+     * @return 実行が成功し、その結果が記録された場合 true
+     */
+    public boolean run(ShiftBudgetRetryClaim claim) {
         try {
-            switch (entity.getEventType()) {
-                case THRESHOLD_ALERT -> retryThresholdAlert(entity);
-                case WORKFLOW_START -> retryWorkflowStart(entity);
-                case NOTIFICATION_SEND -> retryNotificationSend(entity);
-                default -> throw new IllegalStateException(
-                        "Unknown event type: " + entity.getEventType());
+            switch (claim.eventType()) {
+                case THRESHOLD_ALERT -> retryThresholdAlert(claim);
+                case WORKFLOW_START -> retryWorkflowStart(claim);
+                case NOTIFICATION_SEND -> retryNotificationSend(claim);
+                default -> throw new IllegalStateException("Unknown event type: " + claim.eventType());
             }
-            entity.markSucceeded();
-            repository.save(entity);
-            log.info("F08.7 リトライ成功: id={}, eventType={}", entity.getId(), entity.getEventType());
-            return true;
         } catch (Exception e) {
-            log.error("F08.7 リトライ失敗: id={}, eventType={}, retryCount={}",
-                    entity.getId(), entity.getEventType(), entity.getRetryCount(), e);
-            entity.markFailed(formatError(e), MAX_RETRY);
-            repository.save(entity);
+            log.error("F08.7 リトライ失敗: id={}, eventType={}, attempt={}",
+                    claim.failedEventId(), claim.eventType(), claim.attempt(), e);
+            failedEventService.recordResult(claim.failedEventId(), claim.attempt(), false, formatError(e));
             return false;
         }
+        boolean recorded = failedEventService.recordResult(claim.failedEventId(), claim.attempt(), true, null);
+        log.info("F08.7 リトライ成功: id={}, eventType={}, attempt={}, recorded={}",
+                claim.failedEventId(), claim.eventType(), claim.attempt(), recorded);
+        return recorded;
     }
 
     /** 上限到達・非対応の自動候補を、同じ世代の行が残っている場合に限り退避する。 */
@@ -116,23 +119,34 @@ public class ShiftBudgetRetryExecutor {
                 && Objects.equals(snapshot.getLastRetriedAt(), entity.getLastRetriedAt());
     }
 
-    private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity) {
-        Long allocationId = entity.getSourceId();
+    /**
+     * {@code THRESHOLD_ALERT} の再実行: 訂正後の消化額（訂正なしは max(消化額, 確定額)）で閾値を判定し直す
+     * （CMP-260909-2152。訂正差額の読取は TX の外、判定は独立 TX、ワークフロー起動は判定のコミット後）。
+     */
+    private void retryThresholdAlert(ShiftBudgetRetryClaim claim) {
+        Long allocationId = claim.sourceId();
         if (allocationId == null) {
             throw new IllegalStateException("THRESHOLD_ALERT failed event has no source_id");
         }
-        thresholdAlertEvaluationService.evaluateOnCachedAmounts(allocationId);
+        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
     }
 
-    private void retryWorkflowStart(ShiftBudgetFailedEventEntity entity) {
-        // WORKFLOW_START のリトライは閾値再評価と同じ allocation 経路で行う。
-        // tryStartWorkflow は既に発火済 alert に対しては UNIQUE で skip されるため冪等。
-        Map<String, Object> payload = parsePayload(entity);
+    /**
+     * {@code WORKFLOW_START} の再実行（CMP-260909-2152 r2・r3(3)(4)）: 閾値を判定し直さず、<b>保存済みの警告（alert_id）</b>に対して
+     * ワークフローを起動する。起票は {@code WorkflowRequestService#startOrResumeForSource} で連携元（警告）ごとに 1 件に保たれ、
+     * 既存の下書きは提出を再開する。起動の失敗は例外のまま返し、この失敗イベントの結果として記録させる（新しい失敗イベントは作らない）。
+     */
+    private void retryWorkflowStart(ShiftBudgetRetryClaim claim) {
+        Map<String, Object> payload = parsePayload(claim.payload());
         Long allocationId = toLong(payload.get("allocation_id"));
         if (allocationId == null) {
             throw new IllegalStateException("WORKFLOW_START payload has no allocation_id");
         }
-        thresholdAlertEvaluationService.evaluateOnCachedAmounts(allocationId);
+        Long alertId = toLong(payload.get("alert_id"));
+        if (alertId == null) {
+            alertId = claim.sourceId();
+        }
+        thresholdAlertEvaluationService.startWorkflowForSavedAlert(allocationId, alertId, toLong(payload.get("workflow_id")));
     }
 
     /**
@@ -148,8 +162,8 @@ public class ShiftBudgetRetryExecutor {
      * 委譲先の {@code NOT_SUPPORTED} が本メソッドのトランザクションを中断するため、
      * いまは失敗しても {@link #execute} の catch が記録した結果が確実にコミットされる。</p>
      */
-    private void retryNotificationSend(ShiftBudgetFailedEventEntity entity) {
-        Map<String, Object> payload = parsePayload(entity);
+    private void retryNotificationSend(ShiftBudgetRetryClaim claim) {
+        Map<String, Object> payload = parsePayload(claim.payload());
         @SuppressWarnings("unchecked")
         List<Object> rawIds = (List<Object>) payload.get("user_ids");
         if (rawIds == null || rawIds.isEmpty()) {
@@ -180,7 +194,7 @@ public class ShiftBudgetRetryExecutor {
         if ((titleKey == null || bodyKey == null) && thresholdPercent != null) {
             int percent = thresholdPercent.intValue();
             log.info("F08.7 リトライ: 旧形式 payload（i18n キー無し）を threshold_percent={} から補完: id={}",
-                    percent, entity.getId());
+                    percent, claim.failedEventId());
             titleKey = titleKey != null ? titleKey : ShiftBudgetThresholdAlertMessages.TITLE_KEY;
             bodyKey = bodyKey != null ? bodyKey : ShiftBudgetThresholdAlertMessages.bodyKey(percent);
         }
@@ -188,7 +202,7 @@ public class ShiftBudgetRetryExecutor {
         // 保存済みの title / body をそのまま再送する（是正前と同じ挙動。失うよりは ja で届けるほうがよい）。
         if (titleKey == null || bodyKey == null) {
             log.warn("F08.7 リトライ: payload に i18n キーも threshold_percent も無いため"
-                    + "保存済みの固定文言で再送する: id={}", entity.getId());
+                    + "保存済みの固定文言で再送する: id={}", claim.failedEventId());
         }
 
         notificationResendService.resend(
@@ -197,10 +211,10 @@ public class ShiftBudgetRetryExecutor {
                 title, body, sourceType, sourceId, scopeId, actionUrl);
     }
 
-    private Map<String, Object> parsePayload(ShiftBudgetFailedEventEntity entity) {
+    private Map<String, Object> parsePayload(String payloadJson) {
         try {
             return objectMapper.readValue(
-                    entity.getPayload(), new TypeReference<Map<String, Object>>() {
+                    payloadJson, new TypeReference<Map<String, Object>>() {
                     });
         } catch (Exception e) {
             throw new IllegalStateException("Failed to parse payload: " + e.getMessage(), e);

@@ -10,7 +10,6 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.event.BudgetThresholdAlertTriggeredEvent;
 import com.mannschaft.app.shiftbudget.repository.BudgetThresholdAlertRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
-import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import org.junit.jupiter.api.BeforeEach;
@@ -232,11 +231,9 @@ class ThresholdAlertEvaluationServiceTest {
                 .willReturn(Optional.of(BudgetConfigEntity.builder()
                         .scopeType("ORGANIZATION").scopeId(ORG_ID)
                         .overLimitWorkflowId(99L).build()));
-        // workflow 起動: createRequest → submitRequest と進める
-        given(workflowRequestService.createRequest(eq("ORGANIZATION"), eq(ORG_ID), any(),
-                any(CreateWorkflowRequestRequest.class)))
-                .willReturn(workflowResponse(500L));
-        given(workflowRequestService.submitRequest("ORGANIZATION", ORG_ID, 500L))
+        // workflow 起動: 警告を連携元とした startOrResumeForSource（CMP-260909-2152 β2）
+        given(workflowRequestService.startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(99L),
+                eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any()))
                 .willReturn(workflowResponse(500L));
 
         service.evaluateAndTrigger(ALLOCATION_ID);
@@ -246,9 +243,8 @@ class ThresholdAlertEvaluationServiceTest {
         verify(auditLogService, never()).record(eq("WORKFLOW_NOT_CONFIGURED"),
                 any(), any(), any(), any(), any(), any(), any(), any());
         // 100% / 120% の 2 回ワークフロー起動が走る
-        verify(workflowRequestService, times(2)).createRequest(eq("ORGANIZATION"), eq(ORG_ID),
-                any(), any(CreateWorkflowRequestRequest.class));
-        verify(workflowRequestService, times(2)).submitRequest("ORGANIZATION", ORG_ID, 500L);
+        verify(workflowRequestService, times(2)).startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(99L),
+                eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any());
         verify(auditLogService, times(2)).record(eq("WORKFLOW_STARTED_FROM_BUDGET"),
                 any(), any(), any(), any(), any(), any(), any(), any());
     }
@@ -300,7 +296,7 @@ class ThresholdAlertEvaluationServiceTest {
     class ワークフロー起動 {
 
         @Test
-        @DisplayName("100% 到達 + workflowId 設定済 → createRequest+submitRequest が呼ばれ workflow_request_id が書戻される")
+        @DisplayName("100% 到達 + workflowId 設定済 → 判定 TX のコミット後に startOrResumeForSource で起票し、条件付き UPDATE で書き戻す")
         void workflowId設定済_起動成功() {
             ShiftBudgetAllocationEntity alloc = allocationWith(
                     new BigDecimal("100000"), new BigDecimal("100000"));
@@ -316,30 +312,20 @@ class ThresholdAlertEvaluationServiceTest {
                     .willReturn(Optional.of(BudgetConfigEntity.builder()
                             .scopeType("ORGANIZATION").scopeId(ORG_ID)
                             .overLimitWorkflowId(77L).build()));
-            given(workflowRequestService.createRequest(eq("ORGANIZATION"), eq(ORG_ID), any(),
-                    any(CreateWorkflowRequestRequest.class)))
+            given(workflowRequestService.startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(77L),
+                    eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any()))
                     .willReturn(workflowResponse(900L));
-            given(workflowRequestService.submitRequest("ORGANIZATION", ORG_ID, 900L))
-                    .willReturn(workflowResponse(900L));
+            given(alertRepository.linkWorkflowRequestIfUnset(any(), eq(900L))).willReturn(1);
 
             service.evaluateAndTrigger(ALLOCATION_ID);
 
-            // createRequest の引数を捕獲して templateId / sourceType を検証
-            ArgumentCaptor<CreateWorkflowRequestRequest> reqCaptor =
-                    ArgumentCaptor.forClass(CreateWorkflowRequestRequest.class);
-            verify(workflowRequestService, times(1)).createRequest(
-                    eq("ORGANIZATION"), eq(ORG_ID), eq((Long) null), reqCaptor.capture());
-            CreateWorkflowRequestRequest req = reqCaptor.getValue();
-            assertThat(req.getTemplateId()).isEqualTo(77L);
-            assertThat(req.getSourceType()).isEqualTo("BUDGET_THRESHOLD_ALERT");
+            // 雛形 77・連携元 BUDGET_THRESHOLD_ALERT で 1 回だけ起票する
+            verify(workflowRequestService, times(1)).startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(77L),
+                    eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any());
 
-            verify(workflowRequestService, times(1)).submitRequest("ORGANIZATION", ORG_ID, 900L);
-
-            // workflow_request_id の書戻 → alert.linkWorkflowRequest 後に save が呼ばれる
-            ArgumentCaptor<BudgetThresholdAlertEntity> alertCaptor =
-                    ArgumentCaptor.forClass(BudgetThresholdAlertEntity.class);
-            verify(alertRepository, times(1)).save(alertCaptor.capture());
-            assertThat(alertCaptor.getValue().getWorkflowRequestId()).isEqualTo(900L);
+            // workflow_request_id の書戻は条件付き UPDATE（未設定 or 同じ申請のときだけ）
+            verify(alertRepository, times(1)).linkWorkflowRequestIfUnset(any(), eq(900L));
+            verify(alertRepository, never()).save(any(BudgetThresholdAlertEntity.class));
 
             // 監査ログ: WORKFLOW_STARTED_FROM_BUDGET 1 回 / WORKFLOW_NOT_CONFIGURED は 0
             verify(auditLogService, times(1)).record(eq("WORKFLOW_STARTED_FROM_BUDGET"),
@@ -367,11 +353,10 @@ class ThresholdAlertEvaluationServiceTest {
                     .willReturn(Optional.of(BudgetConfigEntity.builder()
                             .scopeType("ORGANIZATION").scopeId(ORG_ID)
                             .overLimitWorkflowId(77L).build()));
-            // createRequest で例外 (workflow テンプレート無効など)
+            // 起票で例外 (workflow テンプレート無効など)
             willThrow(new RuntimeException("template inactive"))
-                    .given(workflowRequestService).createRequest(
-                            eq("ORGANIZATION"), eq(ORG_ID), any(),
-                            any(CreateWorkflowRequestRequest.class));
+                    .given(workflowRequestService).startOrResumeForSource(
+                            eq("ORGANIZATION"), eq(ORG_ID), any(), any(), any(), any(), any());
 
             // 例外は握りつぶされ、main の警告発火フローは続行する
             service.evaluateAndTrigger(ALLOCATION_ID);
@@ -382,7 +367,7 @@ class ThresholdAlertEvaluationServiceTest {
             // 起動失敗のため WORKFLOW_STARTED_FROM_BUDGET / linkWorkflowRequest 経由の save は無し
             verify(auditLogService, never()).record(eq("WORKFLOW_STARTED_FROM_BUDGET"),
                     any(), any(), any(), any(), any(), any(), any(), any());
-            verify(alertRepository, never()).save(any(BudgetThresholdAlertEntity.class));
+            verify(alertRepository, never()).linkWorkflowRequestIfUnset(any(), any());
             // 警告発火そのものは成功しているはず (80 + 100 で 2 件)
             verify(alertRepository, times(2)).saveAndFlush(any(BudgetThresholdAlertEntity.class));
         }

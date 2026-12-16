@@ -65,9 +65,11 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
                 .isEqualTo("PENDING");
         assertThat(failedEventRetryCount(eventId)).as("着手記録（retry_count++）が巻き戻っていない").isEqualTo(1);
         assertThat(failedEventRow(eventId).get("last_retried_at")).isNotNull();
+        // 出陣時の訂正: error_message は初回の診断を保持する（F08.7 §6.8・CMP-260910-1606 の保存契約）。
+        // 今回の失敗理由はログに残る。試練の「今回の理由で上書き」は既存契約と矛盾するため期待を改めた。
         assertThat((String) failedEventRow(eventId).get("error_message"))
-                .as("今回の失敗理由が記録される")
-                .isNotEqualTo("CMP-260909-2152 試練: 初回失敗");
+                .as("初回の診断情報を保持する（再試行の失敗で上書きしない）")
+                .isEqualTo("CMP-260909-2152 試練: 初回失敗");
 
         repairWorkflowTemplate(templateId);
         int second = manualRetry(eventId);

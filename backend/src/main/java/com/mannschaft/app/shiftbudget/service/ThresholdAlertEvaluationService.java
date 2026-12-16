@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * F08.7 シフト予算 閾値超過警告 評価サービス（Phase 9-δ 第2段）。
@@ -48,6 +49,10 @@ import java.util.Set;
  *   <li>アプリ層でも {@link BudgetThresholdAlertRepository#findByAllocationIdAndThresholdPercent}
  *       で事前確認 → 既存ありなら skip</li>
  * </ul>
+ *
+ * <p>CMP-260909-2152 β2: 警告の INSERT は shiftbudget の独立 TX、ワークフローの起動は<b>その TX のコミット後</b>に TX の外で行い、
+ * 起票は {@link WorkflowRequestService#startOrResumeForSource}（警告 ID を連携元として申請を 1 件に保つ）、警告への書き戻しは
+ * 別 TX の条件付き UPDATE（{@code workflow_request_id IS NULL OR = 同じ申請}）で行う。起動の失敗が警告の INSERT を巻き戻さない。</p>
  *
  * <p>F05.6 ワークフロー連携 (100% 到達時): Phase 10-α で本格実装。
  * {@code budget_configs.over_limit_workflow_id} を参照し、設定済なら
@@ -112,25 +117,25 @@ public class ThresholdAlertEvaluationService {
      */
     public void evaluateAndTrigger(Long allocationId) {
         BigDecimal correctionDelta = correctionDeltaReader.totalOf(allocationId);
-        inNewTransaction(() -> evaluate(allocationId, null, correctionDelta));
+        List<PendingWorkflowStart> starts = inNewTransaction(() -> evaluate(allocationId, null, correctionDelta));
+        startWorkflows(starts);
     }
 
-    /**
-     * 訂正差額を見ずに、割当のキャッシュ（未訂正の消化額）だけで閾値を判定する。
-     *
-     * <p>{@code @Transactional} を持つ入口（失敗イベントの再試行 {@code ShiftBudgetRetryExecutor#execute} など）は、
-     * {@link #evaluateAndTrigger} を呼ぶと訂正差額の取得（budget の読取）を TX の中から辿ってしまう
-     * （D-3T の新しい凍結キーになる）。そのため再試行の入口は本メソッドを使う。再試行の TX 分離は別 PR（#4559）で
-     * 段取り役に移し、そこで {@link #evaluateAndTrigger}（訂正後の消化額）へ切り替える。</p>
-     */
-    public void evaluateOnCachedAmounts(Long allocationId) {
-        inNewTransaction(() -> evaluate(allocationId, null, BigDecimal.ZERO));
-    }
-
-    private void inNewTransaction(Runnable action) {
+    private <T> T inNewTransaction(Supplier<T> action) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        template.executeWithoutResult(status -> action.run());
+        return template.execute(status -> action.get());
+    }
+
+    /** 警告の INSERT をコミットした後で、TX の外からワークフローを起動する（100% 以上で新たに発火した警告ごと。最大 2 件）。 */
+    private void startWorkflows(List<PendingWorkflowStart> starts) {
+        for (PendingWorkflowStart start : starts) {
+            tryStartWorkflow(start.allocation(), start.alert());
+        }
+    }
+
+    /** 判定 TX のコミット後にワークフローを起動する警告（TX の外へは値として持ち出す。以後は読み取りのみ）。 */
+    private record PendingWorkflowStart(ShiftBudgetAllocationEntity allocation, BudgetThresholdAlertEntity alert) {
     }
 
     /**
@@ -138,23 +143,64 @@ public class ThresholdAlertEvaluationService {
      *
      * <p>段取り役（訂正の Coordinator）が訂正のコミット後に TX の外から呼ぶ。判定の中身は
      * {@link #evaluateAndTrigger} と同じで、消化額だけ割当のキャッシュではなく呼出側が算出した訂正後の値を使う。
-     * 通知（AFTER_COMMIT）が配送されるよう、<b>呼出側が独立トランザクション（REQUIRES_NEW）で呼ぶこと</b>。
+     * 判定は本メソッドが開く独立トランザクション（REQUIRES_NEW。通知の AFTER_COMMIT が配送されるため）で行い、
+     * ワークフローの起動はそのコミット後に TX の外で行う。<b>呼出側は TX の外から呼ぶこと</b>。
      * 本メソッド自体は {@code @Transactional} を持たない（コンストラクタ引数と TX 入口を増やすと、
-     * このクラスの他ドメイン Repository 依存の凍結キーが新しい違反として数えられるため）。
-     * 閾値・ワークフロー起動の TX 分離（Coordinator 化）は別戦役で行うため、ここでは既存の評価を再利用するに留める。</p>
+     * このクラスの他ドメイン Repository 依存の凍結キーが新しい違反として数えられるため）。</p>
      *
      * @param effectiveConsumed 訂正後の消化額
      */
     public void evaluateWithEffectiveConsumed(Long allocationId, BigDecimal effectiveConsumed) {
-        evaluate(allocationId, effectiveConsumed, BigDecimal.ZERO);
+        List<PendingWorkflowStart> starts = inNewTransaction(() -> evaluate(allocationId, effectiveConsumed, BigDecimal.ZERO));
+        startWorkflows(starts);
     }
 
-    private void evaluate(Long allocationId, BigDecimal consumedOverride, BigDecimal correctionDelta) {
+    /**
+     * CMP-260909-2152 β2: 保存済みの警告に対してワークフローを起動する（失敗イベント {@code WORKFLOW_START} の再試行）。
+     *
+     * <p>閾値は判定し直さない（締め後の減額訂正で 100% を下回っていても、保存済みの警告には起票する）。
+     * 割当が不在・論理削除済み、警告が不在なら何もしない。起票は警告 ID を連携元とした
+     * {@link WorkflowRequestService#startOrResumeForSource} なので、同じ警告への並行・重複の再試行でも申請は 1 件に収束し、
+     * 既存の下書きは提出が再開される。<b>失敗は例外のまま返す</b>（呼出側の失敗イベントの結果として記録させるため。
+     * 新しい失敗イベントは作らない）。TX の外から呼ぶこと。</p>
+     *
+     * @param allocationId 割当 ID
+     * @param alertId      保存済みの警告 ID
+     * @param workflowId   起動するワークフロー雛形 ID（初回の失敗時に記録した値）
+     */
+    public void startWorkflowForSavedAlert(Long allocationId, Long alertId, Long workflowId) {
+        ShiftBudgetAllocationEntity allocation = allocationRepository.findById(allocationId).orElse(null);
+        if (allocation == null || allocation.getDeletedAt() != null) {
+            log.info("F08.7 ワークフロー再起動: 割当が不在/論理削除済のためスキップ: allocId={}, alertId={}", allocationId, alertId);
+            return;
+        }
+        BudgetThresholdAlertEntity alert = alertId == null ? null : alertRepository.findById(alertId)
+                .filter(a -> a.getAllocationId().equals(allocationId)).orElse(null);
+        if (alert == null) {
+            log.info("F08.7 ワークフロー再起動: 警告が不在のためスキップ: allocId={}, alertId={}", allocationId, alertId);
+            return;
+        }
+        if (workflowId == null) {
+            throw new IllegalStateException("WORKFLOW_START payload has no workflow_id");
+        }
+        Long requestId = launchWorkflow(allocation, alert, workflowId);
+        auditLogService.record(
+                "WORKFLOW_STARTED_FROM_BUDGET",
+                null, null,
+                allocation.getTeamId(), allocation.getOrganizationId(),
+                null, null, null,
+                String.format("{\"allocation_id\":%d,\"alert_id\":%d,\"workflow_id\":%d,"
+                                + "\"workflow_request_id\":%d,\"retry\":true}",
+                        allocation.getId(), alert.getId(), workflowId, requestId));
+    }
+
+    private List<PendingWorkflowStart> evaluate(Long allocationId, BigDecimal consumedOverride, BigDecimal correctionDelta) {
+        List<PendingWorkflowStart> starts = new ArrayList<>();
         ShiftBudgetAllocationEntity allocation = allocationRepository.findById(allocationId)
                 .orElse(null);
         if (allocation == null || allocation.getDeletedAt() != null) {
             log.debug("F08.7 閾値判定: 対象 allocation 不在/論理削除済のためスキップ: id={}", allocationId);
-            return;
+            return starts;
         }
 
         BigDecimal allocated = allocation.getAllocatedAmount();
@@ -164,9 +210,9 @@ public class ThresholdAlertEvaluationService {
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
             // （割当0+消化>0 は理論上ありえる：その場合は 100/120% 発火相当と扱う）
             if (consumed != null && consumed.signum() > 0) {
-                triggerForZeroBudget(allocation, consumed);
+                triggerForZeroBudget(allocation, consumed, starts);
             }
-            return;
+            return starts;
         }
 
         // 消化率を 4 桁小数で算出（BigDecimal で厳密計算）
@@ -175,9 +221,10 @@ public class ThresholdAlertEvaluationService {
 
         for (int threshold : THRESHOLDS) {
             if (percent.compareTo(BigDecimal.valueOf(threshold)) >= 0) {
-                fireAlertIfNotExists(allocation, threshold, consumed);
+                fireAlertIfNotExists(allocation, threshold, consumed, starts);
             }
         }
+        return starts;
     }
 
     /** キャッシュの消化額・確定額と訂正差額から、訂正後の消化額を出す（閾値判定・reader 共通の式）。 */
@@ -192,10 +239,11 @@ public class ThresholdAlertEvaluationService {
     /**
      * 予算 0 円で消化発生したケースの特殊処理（設計書 §11 境界ケース）。
      */
-    private void triggerForZeroBudget(ShiftBudgetAllocationEntity allocation, BigDecimal consumed) {
+    private void triggerForZeroBudget(ShiftBudgetAllocationEntity allocation, BigDecimal consumed,
+                                      List<PendingWorkflowStart> starts) {
         // 100% / 120% 相当として扱う
-        fireAlertIfNotExists(allocation, 100, consumed);
-        fireAlertIfNotExists(allocation, 120, consumed);
+        fireAlertIfNotExists(allocation, 100, consumed, starts);
+        fireAlertIfNotExists(allocation, 120, consumed, starts);
     }
 
     /**
@@ -206,7 +254,8 @@ public class ThresholdAlertEvaluationService {
      */
     private void fireAlertIfNotExists(ShiftBudgetAllocationEntity allocation,
                                       int thresholdPercent,
-                                      BigDecimal consumedAtTrigger) {
+                                      BigDecimal consumedAtTrigger,
+                                      List<PendingWorkflowStart> starts) {
         if (alertRepository.findByAllocationIdAndThresholdPercent(
                 allocation.getId(), thresholdPercent).isPresent()) {
             log.debug("F08.7 閾値判定: 既存 alert あり → skip: allocId={}, threshold={}%",
@@ -238,9 +287,9 @@ public class ThresholdAlertEvaluationService {
         // 通知発火（業務コミット後に配送させるためイベント publish のみ行う）
         publishThresholdAlertEvent(allocation, savedAlert.getId(), thresholdPercent, recipientUserIds);
 
-        // F05.6 ワークフロー起動（100% 到達時のみ）
+        // F05.6 ワークフロー起動（100% 到達時のみ）。起動はこの TX のコミット後に TX の外で行う（CMP-260909-2152 β2）
         if (thresholdPercent >= WORKFLOW_TRIGGER_THRESHOLD) {
-            tryStartWorkflow(allocation, savedAlert);
+            starts.add(new PendingWorkflowStart(allocation, savedAlert));
         }
 
         // 監査ログ
@@ -308,12 +357,14 @@ public class ThresholdAlertEvaluationService {
      * <ol>
      *   <li>{@code budget_configs.over_limit_workflow_id} を参照</li>
      *   <li>未設定 → 監査ログ {@code WORKFLOW_NOT_CONFIGURED} のみ記録（既存挙動維持）</li>
-     *   <li>設定済 → {@link WorkflowRequestService#createRequest} + {@code submitRequest} を呼び出し
-     *       起動結果の {@code workflow_request_id} を {@code budget_threshold_alerts} に書戻</li>
+     *   <li>設定済 → {@link WorkflowRequestService#startOrResumeForSource}（警告 ID を連携元として 1 件に保つ）で起票・提出し、
+     *       起動結果の {@code workflow_request_id} を {@code budget_threshold_alerts} へ別 TX の条件付き UPDATE で書き戻す</li>
      *   <li>起動成功 → 監査ログ {@code WORKFLOW_STARTED_FROM_BUDGET}</li>
-     *   <li>起動失敗（例外） → try-catch で握りつぶし、ERROR ログ + 監査ログ
-     *       {@code WORKFLOW_START_FAILED}（main トランザクション保護、9-δ AFTER_COMMIT パターン踏襲）</li>
+     *   <li>起動失敗（例外） → ERROR ログ + 監査ログ {@code WORKFLOW_START_FAILED} ＋ 失敗イベント {@code WORKFLOW_START}
+     *       （再試行の入口。警告の INSERT は既にコミット済みで巻き戻らない）</li>
      * </ol>
+     *
+     * <p>CMP-260909-2152 β2: 判定 TX のコミット後に TX の外から呼ぶ（引数の Entity は値としてのみ読む）。</p>
      *
      * <p>申請者ユーザー（{@code requestedBy}）はシステム自動起動のため null とする
      * （{@code workflow_requests.requested_by} は NULL 許容）。</p>
@@ -340,30 +391,9 @@ public class ThresholdAlertEvaluationService {
             return;
         }
 
-        // F05.6 起動 — 例外は握りつぶす（main トランザクションを保護）
-        // Issue #2715 CMP-055 ロットC-4 スコープ確認: この title は notify()/createNotification() へは渡らず、
-        // WorkflowRequestService が保持する workflow_requests.title（承認者複数名が閲覧する管理レコードの
-        // タイトル）である。単一の「受信者 locale」が存在しないため本ロットの i18n パターン（受信者ごとの
-        // messageSource 解決）をそのまま適用できず、意図的に対象外とした。
+        // F05.6 起動 — 失敗は失敗イベントへ記録して呼出側へは伝えない（警告は判定 TX で確定済み）
         try {
-            String title = String.format("シフト予算 超過承認 (allocation #%d, %d%%)",
-                    allocation.getId(), alert.getThresholdPercent());
-            CreateWorkflowRequestRequest createReq = new CreateWorkflowRequestRequest(
-                    workflowId,
-                    title,
-                    null,                              // fieldValues: 自動起動のため未設定
-                    "BUDGET_THRESHOLD_ALERT",          // sourceType: 設計書 §12.4 連携元識別子
-                    alert.getId()                      // sourceId: 警告 ID で紐付
-            );
-            WorkflowRequestResponse created = workflowRequestService.createRequest(
-                    "ORGANIZATION", allocation.getOrganizationId(), null, createReq);
-            WorkflowRequestResponse submitted = workflowRequestService.submitRequest(
-                    "ORGANIZATION", allocation.getOrganizationId(), created.getId());
-
-            // 起動結果を alert に書戻
-            alert.linkWorkflowRequest(submitted.getId());
-            alertRepository.save(alert);
-
+            Long requestId = launchWorkflow(allocation, alert, workflowId);
             auditLogService.record(
                     "WORKFLOW_STARTED_FROM_BUDGET",
                     null, null,
@@ -371,13 +401,12 @@ public class ThresholdAlertEvaluationService {
                     null, null, null,
                     String.format("{\"allocation_id\":%d,\"alert_id\":%d,\"workflow_id\":%d,"
                                     + "\"workflow_request_id\":%d}",
-                            allocation.getId(), alert.getId(), workflowId, submitted.getId()));
+                            allocation.getId(), alert.getId(), workflowId, requestId));
             log.info("F08.7 100% 到達: ワークフロー起動成功: allocId={}, alertId={}, "
                             + "workflowId={}, requestId={}",
-                    allocation.getId(), alert.getId(), workflowId, submitted.getId());
+                    allocation.getId(), alert.getId(), workflowId, requestId);
         } catch (Exception e) {
-            // 設計書 障害対応の原則: AFTER_COMMIT hook と同じく、ワークフロー起動失敗は
-            // main の警告発火トランザクションを巻き戻させない。ERROR ログ + 監査で運用補正の起点とする。
+            // ワークフロー起動の失敗は、コミット済みの警告を巻き戻さない。ERROR ログ + 監査 + 失敗イベントで運用補正の起点とする。
             log.error("F08.7 100% 到達: ワークフロー起動失敗 (握りつぶし): allocId={}, "
                             + "alertId={}, workflowId={}",
                     allocation.getId(), alert.getId(), workflowId, e);
@@ -409,6 +438,33 @@ public class ThresholdAlertEvaluationService {
                         allocation.getId(), alert.getId(), recEx);
             }
         }
+    }
+
+    /**
+     * 警告に対してワークフローを起票・提出し、警告へ申請 ID を書き戻す（CMP-260909-2152 β2。TX の外から呼ぶ）。
+     *
+     * <p>起票は警告 ID を連携元とした {@link WorkflowRequestService#startOrResumeForSource}（workflow ドメインの 1 TX）。
+     * 書き戻しは shiftbudget の別 TX の条件付き UPDATE（{@code workflow_request_id IS NULL OR = 同じ申請}）で、
+     * 既に別の申請が書き戻されていれば上書きせず警告ログを残す。</p>
+     *
+     * <p>Issue #2715 CMP-055 ロットC-4 スコープ確認: この title は notify()/createNotification() へは渡らず、
+     * workflow_requests.title（承認者複数名が閲覧する管理レコードのタイトル）である。単一の「受信者 locale」が
+     * 存在しないため受信者ごとの i18n 解決を適用できず、意図的に対象外とした。</p>
+     *
+     * @return 起票（または既存）の申請 ID
+     */
+    private Long launchWorkflow(ShiftBudgetAllocationEntity allocation, BudgetThresholdAlertEntity alert, Long workflowId) {
+        String title = String.format("シフト予算 超過承認 (allocation #%d, %d%%)",
+                allocation.getId(), alert.getThresholdPercent());
+        WorkflowRequestResponse request = workflowRequestService.startOrResumeForSource(
+                "ORGANIZATION", allocation.getOrganizationId(), workflowId,
+                "BUDGET_THRESHOLD_ALERT", alert.getId(), title, null);
+        int linked = inNewTransaction(() -> alertRepository.linkWorkflowRequestIfUnset(alert.getId(), request.getId()));
+        if (linked == 0) {
+            log.warn("F08.7 ワークフロー起動: 警告に別の申請が書き戻し済みのため上書きしない: alertId={}, requestId={}",
+                    alert.getId(), request.getId());
+        }
+        return request.getId();
     }
 
     /**
