@@ -346,7 +346,9 @@ class AuditLogSingleAsyncBoundaryIT extends AbstractMySqlIntegrationTest {
             assertThat(row.get("ip_address")).isEqualTo(IP);
             assertThat(row.get("user_agent")).isEqualTo(USER_AGENT);
             assertThat(row.get("session_hash")).isEqualTo(SESSION_HASH);
-            assertThat(row.get("metadata")).isNull();
+            // LOGIN_SUCCESS は入口方式と2FA有無をmetadataへ載せる（CMP-261012-0911 判断②）。2FAなしは mfa_factor を持たない。
+            assertThat(objectMapper.readTree(row.get("metadata").toString()))
+                    .isEqualTo(objectMapper.readTree("{\"method\":\"PASSWORD\",\"mfa\":false}"));
         } else {
             assertThat(row.get("event_type")).isEqualTo("CIRCULATION_EXPORT_REQUESTED");
             assertThat(row.get("ip_address")).isNull();
