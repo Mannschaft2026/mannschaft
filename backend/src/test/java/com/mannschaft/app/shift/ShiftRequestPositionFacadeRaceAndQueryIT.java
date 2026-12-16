@@ -347,14 +347,17 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         switch (hook) {
             case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireMemberOrConceal(any(), any(), any(), anyBoolean());
-            // CMP-260905-1630: 未公開の秘匿ゲートが評価済みの結果を渡す 4 引数版（評価済みなら 3 引数版を経由しない）も掛ける。
+            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が閲覧・管理の権限を評価し、後段は
+            // その結果を使うだけで 3 引数版を経由しない（結果を受け取る版は package-private）。そこで秘匿ゲートの直後にも
+            // フックを掛ける。公開済み（UNCHECKED）では秘匿ゲートと 3 引数版の両方でフックが走り mutate が 2 回呼ばれうるが、
+            // 対象の削除は冪等（2 回目は消す行が無い）なので結果は変わらない。
             case GATE_ADMIN -> {
                 Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
-                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any(), any());
+                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
             }
             case GATE_VIEW -> {
                 Mockito.doAnswer(afterReal).when(manageGate).requireViewOrConceal(any(), any(), any());
-                Mockito.doAnswer(afterReal).when(manageGate).requireViewOrConceal(any(), any(), any(), any());
+                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
             }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireOwnerOrManageOrConceal(any(), any(), any(), any());

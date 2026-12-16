@@ -77,6 +77,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -104,6 +105,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
  *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
  *       閲覧扱いの EP では秘匿で本数が増えない（canView を 2 回評価しない）こと。</li>
+ *   <li>AC-18c（CMP-260905-1630）: 変更依頼の取下げ（本人以外）は公開側で在籍を読み直さず、追加の認可読取は未公開経路だけ。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -360,8 +362,11 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                     .requireMemberOrConceal(any(), any(), any(), anyBoolean());
             case GATE_ADMIN -> {
                 Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any());
-                // CMP-260905-1630: 未公開の秘匿ゲートが評価済みの結果を渡す版（評価済みなら 3 引数版を経由しない）。
-                Mockito.doAnswer(afterReal).when(manageGate).requireManageOrConceal(any(), any(), any(), any());
+                // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が管理権限まで評価し、後段は
+                // その結果を使うだけで 3 引数版を経由しない（結果を受け取る版は package-private）。そこで秘匿ゲートの
+                // 直後にもフックを掛ける。公開済み（UNCHECKED）では秘匿ゲートと 3 引数版の両方でフックが走り
+                // softDeleteSchedule が 2 回呼ばれるが、deleted_at を入れ直すだけの冪等な UPDATE なので結果は変わらない。
+                Mockito.doAnswer(afterReal).when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
             }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(manageGate)
                     .requireOwnerOrManageOrConceal(any(), any(), any(), any());
@@ -599,18 +604,56 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
         countFacadeStatements(ep, adminId);
         long adminVisible = countFacadeStatements(ep, adminId);
-        System.out.printf("[AC-18b] %s adminHidden=%d adminVisible=%d memberHidden=%d%n",
-                ep, adminHidden, adminVisible, memberHidden);
 
+        String breakdown = String.format("[AC-18b] %s adminHidden=%d adminVisible=%d memberHidden=%d",
+                ep, adminHidden, adminVisible, memberHidden);
         long[] expected = EXPECTED_STATEMENTS.get(ep);
         assertThat(new long[]{adminHidden, adminVisible, memberHidden})
-                .as("%s の SQL 本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]", ep)
+                .as("%s の SQL 本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]（実測 %s）", ep, breakdown)
                 .containsExactly(expected);
         if (ep == ConcealedRead.REQUEST_LIST || ep == ConcealedRead.REQUEST_SUMMARY
                 || ep == ConcealedRead.CHANGE_REQUEST_LIST) {
-            assertThat(adminHidden).as("%s: 閲覧権限ありの経路は未公開の秘匿で SQL が増えない", ep)
+            assertThat(adminHidden).as("%s: 閲覧権限ありの経路は未公開の秘匿で SQL が増えない（実測 %s）", ep, breakdown)
                     .isEqualTo(adminVisible);
         }
+    }
+
+    @Test
+    @DisplayName("AC-18c（CMP-260905-1630）: 変更依頼の取下げ（本人以外）は、公開側では在籍を読み直さず（追加の認可読取は未公開経路だけ）SHIFT_019、未公開では不在と同じ 404")
+    void 変更依頼の取下げ_本人以外_追加の認可読取は未公開経路だけ() {
+        Long visibleRequest = newChangeRequest();
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        // JIT・キャッシュの初回コストを測定から外す
+        withdrawExpecting(visibleRequest, ShiftErrorCode.ACCESS_DENIED);
+
+        Mockito.clearInvocations(manageGate);
+        long visibleQueries = countCurrentThreadSql(() -> withdrawExpecting(visibleRequest, ShiftErrorCode.ACCESS_DENIED));
+        Mockito.verify(manageGate, Mockito.never()).canAccessContent(any(), any());
+
+        updateScheduleStatus(ShiftScheduleStatus.DRAFT);
+        Mockito.clearInvocations(manageGate);
+        long hiddenQueries = countCurrentThreadSql(() ->
+                withdrawExpecting(visibleRequest, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND));
+        Mockito.verify(manageGate).canAccessContent(member2Id, teamId);
+        String breakdown = String.format("[AC-18c] visible=%d hidden=%d", visibleQueries, hiddenQueries);
+        // 公開側: 依頼の head・scope 解決・所属判定だけ（是正前は canAccessContent の在籍読み直しが足されていた）。
+        assertThat(visibleQueries).as("公開側の SQL 本数（実測 %s）", breakdown).isEqualTo(4L);
+        // 未公開: 上記＋在籍・閲覧権限の判定（秘匿ゲート）。
+        assertThat(hiddenQueries).as("未公開の SQL 本数（実測 %s）", breakdown).isEqualTo(11L);
+    }
+
+    /** 呼び出しスレッドで発行した SQL 数（AC-18b と同じ数え方。別スレッドの非同期処理は含めない）。 */
+    private long countCurrentThreadSql(Runnable action) {
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
+    }
+
+    private void withdrawExpecting(Long changeRequestId, ShiftErrorCode expected) {
+        assertThatThrownBy(() -> changeRequestFacade.withdraw(changeRequestId, member2Id))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     private long countStatements(Runnable action) {
