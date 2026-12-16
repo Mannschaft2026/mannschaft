@@ -1,8 +1,13 @@
 <script setup lang="ts">
-const props = defineProps<{ scopeType: 'TEAM' | 'ORGANIZATION'; slug: string }>()
+const props = defineProps<{
+  scopeType: 'TEAM' | 'ORGANIZATION'
+  slug: string
+  /** 画面側（チームは useTeamAccessGate 経由）で作った取得状態。省略時は本部品が slug から解決して読み込む。 */
+  controller?: ReturnType<typeof useVotingSessions>
+}>()
 const { t } = useI18n()
 const { relativeTime } = useRelativeTime()
-const { sessions, loading, error, canCreate, showCreateDialog, saving, form, errors, load, openCreateDialog, handleCreate } = useVotingSessions(props.scopeType, toRef(props, 'slug'))
+const { sessions, loading, error, canCreate, showCreateDialog, saving, form, errors, load, openCreateDialog, handleCreate } = props.controller ?? useVotingSessions(props.scopeType, toRef(props, 'slug'))
 useHead({ title: () => t('voting.title') })
 const modes = computed(() => [
   { label: t('voting.modes.WRITTEN'), value: 'WRITTEN' },

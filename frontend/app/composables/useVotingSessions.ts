@@ -7,8 +7,14 @@ import { toLocalDateString } from '~/utils/localDate'
 type ScopeType = 'TEAM' | 'ORGANIZATION'
 type SessionListItem = components['schemas']['SessionListResponse']
 
-/** チーム/組織の既存一覧・作成画面だけで共有する取得状態。 */
-export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>) {
+/**
+ * チーム/組織の既存一覧・作成画面だけで共有する取得状態。
+ *
+ * `gateScopeId` を渡すと、呼び出し側（チーム画面の useTeamAccessGate）が判定済みの数値 ID を使い、
+ * スコープ詳細の取得・自動読み込みは行わない（読み込みは呼び出し側が gate の onOk から load() で起動する）。
+ * 省略時は slug から詳細を引いて数値 ID を解決し、マウント時に自動で読み込む（組織画面）。
+ */
+export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>, gateScopeId?: Readonly<Ref<number | null | undefined>>) {
   const { getSessions, createSession } = useVotingApi()
   const { getTeam } = useTeamApi()
   const { getOrganization } = useOrganizationApi()
@@ -59,9 +65,15 @@ export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>) {
     sessions.value = []
     numericId.value = null
     try {
-      const scope = scopeType === 'TEAM' ? await getTeam(requestedSlug) : await getOrganization(requestedSlug)
-      if (!current()) return
-      const id = scope.data.numericId
+      let id: number | null | undefined
+      if (gateScopeId) {
+        id = gateScopeId.value
+      }
+      else {
+        const scope = scopeType === 'TEAM' ? await getTeam(requestedSlug) : await getOrganization(requestedSlug)
+        if (!current()) return
+        id = scope.data.numericId
+      }
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid voting scope identifier')
       const permissions = await loadPermissions()
       if (!current()) return
@@ -134,9 +146,16 @@ export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>) {
     showCreateDialog.value = false
     dialogSlug = null
     resetForm()
-    void load()
+    if (gateScopeId) {
+      // gate 経由は、新しい slug の判定が ok になったとき呼び出し側が load() する。それまで旧スコープの結果を捨てる
+      ++sequence
+      sessions.value = []
+      numericId.value = null
+      ready.value = false
+    }
+    else void load()
   }, { flush: 'sync' })
-  onMounted(() => { void load() })
+  if (!gateScopeId) onMounted(() => { void load() })
   onScopeDispose(() => { ++sequence })
   return { sessions, error, loading, canCreate, showCreateDialog, saving, form, errors, load, openCreateDialog, handleCreate }
 }
