@@ -348,55 +348,16 @@ describe('AC-7 Codex4 P1-a: afterEach の登録・解除は自分の遷移だけ
   })
 })
 
-describe('AC-4 Codex4 P1-b: 運営兼任者（所属一覧の role が SYSTEM_ADMIN）は対象団体での実ロールで判定する', () => {
-  type Flags = { scopeAdmin?: boolean, scopeAdminOrDeputy?: boolean } | Error
-  let orgAPermissions: Flags
-
+describe('AC-4 Codex5: 所属一覧の role が SYSTEM_ADMIN 表示のスコープは、権限 API を呼ばず部外者と同じく拒否する', () => {
   beforeEach(() => {
     myOrganizations = [{ id: 7, slug: 'org-a', role: 'SYSTEM_ADMIN' }, { id: 8, slug: 'org-b', role: 'ADMIN' }]
-    const base = apiMock.getMockImplementation()!
-    apiMock.mockImplementation((url: string, ...args: unknown[]) => {
-      if (url === '/api/v1/organizations/org-a/me/permissions') {
-        if (orgAPermissions instanceof Error) return Promise.reject(orgAPermissions)
-        return Promise.resolve({ data: { roleName: 'SYSTEM_ADMIN', permissions: [], ...orgAPermissions } })
-      }
-      return base(url, ...args)
-    })
   })
 
-  it.each(ADMIN_PAGES)('AC-4 Codex4 P1-b: 対象団体では MEMBER の運営兼任者は %s のクエリ導線を拒否し current を変えない', async (page) => {
-    orgAPermissions = { scopeAdmin: false, scopeAdminOrDeputy: false }
+  it.each(ADMIN_PAGES)('AC-4 Codex5: SYSTEM_ADMIN 表示ロールは %s のクエリ導線を拒否し、権限 API を呼ばず、current を変えない', async (page) => {
     expect(await run(`/admin/${page}?scope=organizations&scopeId=7`)).toBe('redirect')
     expect(navigateMock).toHaveBeenCalledWith('/dashboard')
+    expect(apiMock.mock.calls.some(([url]) => String(url).includes('/me/permissions'))).toBe(false)
     expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
     expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
-  })
-
-  it('AC-4 Codex4 P1-b: 対象団体では DEPUTY_ADMIN の運営兼任者は、メンバー権限（ADMIN 必須）を拒否し、他の画面は通す', async () => {
-    orgAPermissions = { scopeAdmin: false, scopeAdminOrDeputy: true }
-    expect(await run('/admin/member-permissions?scope=organizations&scopeId=7')).toBe('redirect')
-    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
-    navigateMock.mockClear()
-    expect(await run('/admin/receipt-settings?scope=organizations&scopeId=7')).toBe('pass')
-    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
-  })
-
-  it('AC-4 Codex4 P1-b: 対象団体の ADMIN を兼任する運営者は、メンバー権限を含めて通す', async () => {
-    orgAPermissions = { scopeAdmin: true, scopeAdminOrDeputy: true }
-    expect(await run('/admin/member-permissions?scope=organizations&scopeId=7')).toBe('pass')
-    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
-  })
-
-  it('AC-4 Codex4 P1-b: 権限 API の応答に実ロールのフィールドが無ければ拒否側に倒す', async () => {
-    orgAPermissions = {}
-    expect(await run('/admin/line-settings?scope=organizations&scopeId=7')).toBe('redirect')
-    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
-  })
-
-  it('AC-4 Codex4 P1-b: 実ロールの確認（権限 API）に失敗したら通さず（エラー）、権限なしとも断定せず、current を変えない', async () => {
-    orgAPermissions = Object.assign(new Error('boom'), { statusCode: 500 })
-    expect(await run('/admin/line-settings?scope=organizations&scopeId=7')).toBe('error')
-    expect(navigateMock).not.toHaveBeenCalled()
-    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
   })
 })
