@@ -197,6 +197,8 @@ RELAYED は `relayed_at` から7日、DEAD は `dead_at` から30日を過ぎた
 - 検出の陽性・陰性は検体（test ソースの `*.mandatoryport`）で `CrossDomainMandatoryPropagationGuardConditionTest` が固定する（OG01・OG02）。
 - ingest が独立した tx であることは静的には見ず、契約テスト（OB15・OB16）で確かめる。
 
+通知クレジットの Stripe 操作（CMP-260902-1454）は、`NotificationCreditOrganizationScopeLockAdapter#lockActiveSlugById` の逆向きポートを経由する。組織アーカイブ・論理削除とカード登録・決済を直列化するため、通知側の取引で組織行の共有ロックを保持する。組織側の動作は `SELECT ... FOR SHARE` と有効な組織の slug 返却に限る。D-3P-2 はこの実装メソッドとポートメソッドの組だけを監査済みとして明示する。
+
 ### 8.1 0718 公開世代の行ロック監査例外（2026-11-06 追加裁可）
 
 P1時点の上表は履歴として保持する。現在の `AUDITED_REVERSE_PORTS` は、既存のQ4裁可

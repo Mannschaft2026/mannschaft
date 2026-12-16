@@ -841,6 +841,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 を持つ表がこの一覧に無い場合と、一覧に残った表が実装から消えた場合の両方を CI で失敗させる。新しい表を
 追加したら、判断と理由を添えて一覧へ1行足すこと。
 
+通知クレジットの `notification_credit_card_registrations.actor_id` はカード保存に同意した操作者の内部参照である。退会受付・即時匿名化の同じ取引内で、期限内かつカード紐付け予約前の登録を取り消し、紐付け予約済みで登録中のカードは失効・取り外しの対象にする。同意の版と Stripe SetupIntent・カード行の対応は、登録の監査と取り外しの再試行に使うため保持する。カード番号・セキュリティコード・SetupIntent のクライアントシークレットは保存しない。`actor_id` は機械照合対象の `*_user_id` に該当しないため、ここに取扱いを記録する。
+
 <!-- PERSONAL_OWNER_TABLE_LEDGER_START -->
 | 表 | 所有列 | 判断 | 理由・経路 |
 | --- | --- | --- | --- |
@@ -974,6 +976,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `monitoring_committee_visits` | `subject_user_id` / `visitor_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `my_scope_folders` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_credit_purchases` | `purchased_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `notification_credit_saved_cards` | `registered_by_user_id` / `owner_id` / `confirmed_by_user_id` / `revoked_by_user_id` | 保持 | CMP-260902-1454。登録・法人確認・失効の監査と Stripe 取り外しの再試行に必要。退会者に紐づくカードと退会者が登録中のカードは退会受付または即時匿名化と同じ取引内で失効し、Stripe からの取り外しを予約する。継続確認済みの組織名義カードは後任管理者が利用でき、確認・失効の証跡を残す |
 | `notification_labels` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_preferences` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_settings` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |

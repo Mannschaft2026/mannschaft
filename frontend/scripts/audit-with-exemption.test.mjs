@@ -110,7 +110,7 @@ test('期限内は除外GHSA（picomatch）だけで high になっている ent
 })
 test('除外の期限切れ後は picomatch も拒否する', () => {
   assert.throws(
-    () => checkAudit(JSON.stringify(picomatchReport()), 1, Date.parse('2026-12-16T00:00:00Z')),
+    () => checkAudit(JSON.stringify(picomatchReport()), 1, Date.parse('2026-12-31T00:00:00Z')),
     /許可されない脆弱性/,
   )
 })
@@ -128,14 +128,14 @@ test('除外GHSAに到達しても別の high advisory が混ざれば拒否す�
 
 test('high entry が除外GHSAに到達せず moderate advisory だけを参照する場合は期限内・期限後とも拒否する', () => {
   const value = report({ small: entry('small', [advisory('moderate')], 'high') })
-  for (const at of ['2026-12-02T00:00:00Z', '2026-12-16T00:00:00Z']) {
+  for (const at of ['2026-12-02T00:00:00Z', '2026-12-31T00:00:00Z']) {
     assert.throws(() => checkAudit(JSON.stringify(value), 1, Date.parse(at)), /許可されない脆弱性|深刻度/)
   }
 })
-test('除外の境界: 2026-12-15T23:59:59Z は通過し 2026-12-16T00:00:00Z は拒否する', () => {
+test('除外の境界: 2026-12-30T23:59:59Z は通過し 2026-12-31T00:00:00Z は拒否する', () => {
   const raw = JSON.stringify(picomatchReport())
-  checkAudit(raw, 1, Date.parse('2026-12-15T23:59:59Z'))
-  assert.throws(() => checkAudit(raw, 1, Date.parse('2026-12-16T00:00:00Z')), /許可されない脆弱性/)
+  checkAudit(raw, 1, Date.parse('2026-12-30T23:59:59Z'))
+  assert.throws(() => checkAudit(raw, 1, Date.parse('2026-12-31T00:00:00Z')), /許可されない脆弱性/)
 })
 test('同一 picomatch entry の via に除外GHSAと別URLの high があれば期限内でも拒否する', () => {
   const OTHER_URL = 'https://github.com/advisories/GHSA-0000-0000-0002'

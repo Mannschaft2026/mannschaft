@@ -40,3 +40,5 @@ com.mannschaft.app.common.featuregate.ExtendedScopeTypeWebConfig	業務返却
 com.mannschaft.app.common.ReadRequestContext	kernel
 # CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。
 com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
+# CMP-260902-1454: 決済確定時に、組織管理者の権限を取引内で読み直してロックするための認可ポート。
+com.mannschaft.app.common.OrganizationAdminLock	認可 interface

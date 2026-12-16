@@ -6,9 +6,8 @@ import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
 import com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService;
 import com.mannschaft.app.payment.escrow.EscrowWebhookService;
-import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.MembershipSubscriptionWebhookService;
-import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.payment.service.MemberPaymentWebhookService;
 import com.mannschaft.app.payment.service.StripeWebhookService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -64,8 +63,7 @@ class BillingSubscriptionUpdatedRecoveryEntryTest {
     private static final String SIG = "sig";
     private static final String EVENT_TYPE = "customer.subscription.updated";
 
-    @Mock private MemberPaymentRepository memberPaymentRepository;
-    @Mock private PaymentItemService paymentItemService;
+    @Mock private MemberPaymentWebhookService memberPayments;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private NotificationCreditCheckoutService notificationCreditCheckoutService;
     @Mock private EscrowWebhookService escrowWebhookService;

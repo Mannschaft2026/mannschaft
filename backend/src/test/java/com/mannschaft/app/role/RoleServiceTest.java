@@ -1,6 +1,8 @@
 package com.mannschaft.app.role;
 
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
@@ -90,6 +92,8 @@ class RoleServiceTest {
     private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
     @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    /** CMP-261212-1852: 先行リリースの閉鎖（既定は Mockito の false＝開放中）。 */
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private RoleService roleService;
@@ -525,6 +529,123 @@ class RoleServiceTest {
             verify(membershipService, never()).join(any(MembershipCreateRequest.class));
             verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
             verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+        }
+    }
+
+    // ========================================
+    // changeRole: 閉鎖中の SUPPORTER への変更（CMP-261212-1852・early_release A3-4）
+    // ========================================
+
+    @Nested
+    @DisplayName("changeRole_閉鎖中の SUPPORTER への変更（CMP-261212-1852）")
+    class ChangeRoleSupporterClosure {
+
+        private static final Long SUPPORTER_ROLE_ID = 105L;
+        private static final Long GUEST_ROLE_ID = 106L;
+
+        @BeforeEach
+        void stubRoles() {
+            lenient().when(roleRepository.findById(ADMIN_ROLE_ID)).thenReturn(Optional.of(createAdminRole()));
+            lenient().when(roleRepository.findById(MEMBER_ROLE_ID)).thenReturn(Optional.of(createMemberRole()));
+            lenient().when(roleRepository.findById(SUPPORTER_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(SUPPORTER_ROLE_ID).name("SUPPORTER").displayName("サポーター").priority(5).isSystem(true).build()));
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6).isSystem(true).build()));
+            lenient().when(userRoleRepository.isActiveUser(TARGET_USER_ID)).thenReturn(true);
+        }
+
+        private void stubActorAdmin(String scopeType) {
+            UserRoleEntity actor = operatorAdminRole();
+            if ("TEAM".equals(scopeType)) {
+                given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID)).willReturn(Optional.of(actor));
+            } else {
+                given(userRoleRepository.findByUserIdAndOrganizationId(USER_ID, SCOPE_ID)).willReturn(Optional.of(actor));
+            }
+        }
+
+        private void stubMemberTarget(String scopeType) {
+            UserRoleEntity.UserRoleEntityBuilder row = UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID)
+                    .roleId(MEMBER_ROLE_ID);
+            if ("TEAM".equals(scopeType)) {
+                lenient().when(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID))
+                        .thenReturn(Optional.of(row.teamId(SCOPE_ID).build()));
+                lenient().when(membershipService.findActiveRoleKindForUpdate(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID))
+                        .thenReturn(Optional.of(RoleKind.MEMBER));
+            } else {
+                lenient().when(userRoleRepository.findByUserIdAndOrganizationId(TARGET_USER_ID, SCOPE_ID))
+                        .thenReturn(Optional.of(row.organizationId(SCOPE_ID).build()));
+                lenient().when(membershipService.findActiveRoleKindForUpdate(
+                                TARGET_USER_ID, ScopeType.ORGANIZATION, SCOPE_ID))
+                        .thenReturn(Optional.of(RoleKind.MEMBER));
+            }
+        }
+
+        private void assertNoSideEffects() {
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("閉鎖中: MEMBER→SUPPORTER は副作用（ロール行・在籍・権限グループ・イベント）より前に 403 FEATURE_GATE_001")
+        void 閉鎖中はSUPPORTERへの変更を副作用より前に拒否する(String scopeType) {
+            stubActorAdmin(scopeType);
+            stubMemberTarget(scopeType);
+            given(extendedScopeGate.isClosed()).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, scopeType, TARGET_USER_ID,
+                    new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001));
+            assertNoSideEffects();
+            // 閉鎖は全体にかかるので、非公開チームの関所（TEAM_073）より先に返す
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("閉鎖中: 権限のない操作者は従来どおり COMMON_002 で、閉鎖の状態を読まない（判定順: 認可 → 閉鎖）")
+        void 閉鎖中も権限なしは閉鎖を読まずCOMMON_002(String scopeType) {
+            stubMemberTarget(scopeType);
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, scopeType, TARGET_USER_ID,
+                    new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002));
+            verify(extendedScopeGate, never()).isClosed();
+            verify(extendedScopeGate, never()).isOpen();
+            assertNoSideEffects();
+        }
+
+        @Test
+        @DisplayName("閉鎖中: MEMBER→GUEST は閉鎖の対象外で従来どおり変更できる")
+        void 閉鎖中もGUESTへの変更はできる() {
+            stubActorAdmin("TEAM");
+            stubMemberTarget("TEAM");
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(true);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(GUEST_ROLE_ID), USER_ID);
+
+            verify(membershipService).endForRoleKindChange(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, null, USER_ID);
+        }
+
+        @Test
+        @DisplayName("開放中: MEMBER→SUPPORTER は従来どおり（在籍を SUPPORTER に付け替える）")
+        void 開放中はSUPPORTERへ変更できる() {
+            stubActorAdmin("TEAM");
+            stubMemberTarget("TEAM");
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(false);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID);
+
+            verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.SUPPORTER, USER_ID);
+            verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }
 
@@ -1064,6 +1185,10 @@ class RoleServiceTest {
             verify(userRoleRepository).delete(targetUserRole);
             verify(userRoleRepository).delete(currentUserRole);
             verify(userRowLockService).lockAll(USER_ID, TARGET_USER_ID);
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED, false, true));
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    TARGET_USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED));
             // F00.5 認可基盤根治（防御補填）: 譲渡当事者両名に冪等 join を補填する
             ArgumentCaptor<MembershipCreateRequest> captor =
                     ArgumentCaptor.forClass(MembershipCreateRequest.class);
