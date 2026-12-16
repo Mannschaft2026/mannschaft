@@ -42,6 +42,7 @@ class FormCsvExportServiceTest {
     @Mock private FormSubmissionValueRepository valueRepository;
     @Mock private AuditLogService auditLogService;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private FormCsvExportService csvExportService;

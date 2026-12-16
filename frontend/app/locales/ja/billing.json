@@ -113,6 +113,7 @@
       "activeContract": "契約中のプラン",
       "addons": "アドオン",
       "entitledFeatures": "利用できる機能",
+      "noEntitledFeatures": "表示できる利用可能な機能はありません。",
       "noContract": "契約中のプランはありません（フリー）",
       "noAddons": "契約中のアドオンはありません",
       "contractedAt": "契約日: {date}",
@@ -182,6 +183,18 @@
         "betaGrant": {
           "title": "ベータ特典との違い",
           "body": "「ベータ特典」バッジが付いている機能は、運営から付与されたものです。ご自身で契約したプラン・アドオンとは別に、有効期限が設定されている場合があります。"
+        }
+      },
+      "pendingCancellation": {
+        "target": "変更先: {plan}",
+        "action": "このプラン変更を取り消す",
+        "confirm": "{plan} への変更を取り消しますか？ 現在のプランと権利は継続します。",
+        "status": {
+          "PROCESSING": "取り消しを処理中です。状態が変わらない場合は画面を再読み込みしてください。",
+          "CANCELLED": "プラン変更を取り消しました。",
+          "PAID": "支払いが成立しました。契約の更新状況をご確認ください。",
+          "EXPIRED": "プラン変更の期限が切れました。",
+          "RETRY_REQUIRED": "取り消しを再試行してください。"
         }
       }
     },
@@ -492,8 +505,36 @@
       "stripeTaxCodeUnset": "未設定",
       "stripeTaxCodePlaceholder": "Stripe税コード（任意・例 txcd_10000000）",
       "taxCodeDisplayName": "表示名",
-      "taxCodeRate": "税率（basis points）",
+      "taxCodeRate": "税率（％）",
+      "selectProductKey": "商品キーを選択",
+      "noProductOptions": "選択できる商品がありません",
+      "selectTaxCode": "税コードを選択",
+      "taxCodeOption": "{code}（{rate}%）",
+      "taxPreviewNeedsTaxCode": "税コードを選ぶとプレビューが表示されます",
+      "noTaxCodeOptions": "適用開始日時に有効な税コードがありません",
+      "taxCodeNeedsEffectiveFrom": "先に適用開始日時を入力してください",
+      "loadOptionsFailed": "商品キー・税コードの選択肢を読み込めませんでした",
+      "errorInvalidTaxRate": "税率は0〜100％の範囲で、小数は2桁までで入力してください",
       "taxCodeEnabled": "有効"
+    },
+    "pricing": {
+      "title": "料金プラン",
+      "description": "Mannschaft の料金プランです。月額・税込で表示し、解約はいつでも手続きできます。",
+      "heading": "料金プラン",
+      "scopeLabel": "対象",
+      "scopeUser": "個人",
+      "scopeTeam": "チーム",
+      "scopeOrg": "組織",
+      "quoteRequired": "ログイン後に対象チーム/組織で確定見積りが表示されます",
+      "comingSoon": "準備中",
+      "free": "無料",
+      "taxIncluded": "税込",
+      "taxBreakdown": "（税抜 {excl}＋{taxName} {tax}・税率 {rate}%）",
+      "loadError": "料金の取得に失敗しました",
+      "retry": "再試行",
+      "addonsHeading": "個別に追加できる機能（アドオン）",
+      "register": "無料で始める",
+      "login": "ログイン"
     }
   }
 }

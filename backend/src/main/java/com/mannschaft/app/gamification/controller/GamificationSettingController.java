@@ -1,8 +1,9 @@
 package com.mannschaft.app.gamification.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.GamificationUserSettingResponse;
 import com.mannschaft.app.gamification.dto.UpdateGamificationUserSettingRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * ゲーミフィケーション・ユーザー設定コントローラー。
  * チームスコープのゲーミフィケーションユーザー設定取得・更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/settings")
 @RequiredArgsConstructor
@@ -27,7 +29,7 @@ public class GamificationSettingController {
 
     private final GamificationSettingService gamificationSettingService;
     private final GamificationMapper gamificationMapper;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 自分のゲーミフィケーション設定を取得する。
@@ -38,7 +40,7 @@ public class GamificationSettingController {
     @GetMapping("/me")
     public ApiResponse<GamificationUserSettingResponse> getMySetting(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         return ApiResponse.of(
                 gamificationMapper.toSettingResponse(
                         gamificationSettingService.getMySetting(userId, "TEAM", teamId).getData()
@@ -58,7 +60,8 @@ public class GamificationSettingController {
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateGamificationUserSettingRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        // 本人の設定を更新するだけの書き込み（応答も本人の設定のみ）。中身を返さない書き込み用の在籍確認
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
         return ApiResponse.of(
                 gamificationMapper.toSettingResponse(
                         gamificationSettingService.updateMySetting(

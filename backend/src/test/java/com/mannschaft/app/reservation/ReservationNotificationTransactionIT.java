@@ -463,6 +463,34 @@ class ReservationNotificationTransactionIT extends AbstractMySqlIntegrationTest 
     }
 
     // ═════════════════════════════════════════════
+    // 再開時の下限（陣 A2b AC8・AC14）: 枠開始が過ぎたリマインドは送らず CANCELLED
+    // ═════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC8: 枠開始が過去のリマインドは送らず CANCELLED、枠開始が未来のリマインドは送って SENT（ALWAYS のままで成立）")
+    void reminderForStartedSlotIsCancelledAndFutureIsSent() {
+        ReminderFx past = reminderFixtureOn(List.of(LocalDate.now().minusDays(1), LocalDate.now().minusDays(30)));
+        ReminderFx future = reminderFixtureOn(List.of(FUTURE));
+
+        reminderBatch.dispatchDueReminders();
+
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(rows(future.userIds.get(0), "RESERVATION_REMINDER", "RESERVATION", future.reservationIds.get(0)))
+                    .as("枠開始が未来のリマインドは従来どおり 1 件届く").hasSize(1);
+            assertThat(reminderStatus(future.reminderIds.get(0))).isEqualTo(ReminderStatus.SENT);
+        });
+        drainEventPool();
+        for (int i = 0; i < past.userIds.size(); i++) {
+            assertThat(rows(past.userIds.get(i), "RESERVATION_REMINDER", "RESERVATION", past.reservationIds.get(i)))
+                    .as("枠開始を過ぎたリマインドは送らない（停止明けの吐き出し禁止）").isEmpty();
+            assertThat(reminderStatus(past.reminderIds.get(i)))
+                    .as("古い PENDING は CANCELLED へ送り、次周回で拾い直さない").isEqualTo(ReminderStatus.CANCELLED);
+        }
+        verify(reminderRunner, never()).publishOne(argThat(e -> e != null
+                && past.reminderIds.contains(e.reminderId())));
+    }
+
+    // ═════════════════════════════════════════════
     // キャンセル待ち空き通知（ReservationSlotReopenedEvent）
     // ═════════════════════════════════════════════
 
@@ -654,6 +682,20 @@ class ReservationNotificationTransactionIT extends AbstractMySqlIntegrationTest 
 
         drainEventPool();
         verify(notificationDeliveryRunner, never()).sendOne(argThat(r -> r != null && fx.slotId.equals(r.sourceId())));
+    }
+
+    @Test
+    @DisplayName("AC9(ii): 枠開始が過去の枠が空きに戻っても、キャンセル待ちへ空き通知を送らない（印も立てない）")
+    void waitlistPastSlotDoesNothing() {
+        WaitFx fx = waitFixtureOn(2, LocalDate.now().minusDays(1));
+
+        publishReopened(fx);
+
+        drainEventPool();
+        verify(notificationDeliveryRunner, never()).sendOne(argThat(r -> r != null && fx.slotId.equals(r.sourceId())));
+        for (Long user : fx.userIds) {
+            assertThat(notifiedAt(fx.slotId, user)).as("過去枠の WAITING には印を立てない").isNull();
+        }
     }
 
     @Test
@@ -1029,6 +1071,51 @@ class ReservationNotificationTransactionIT extends AbstractMySqlIntegrationTest 
                 reminders.add(reminder.getId());
             }
             return new ReminderFx(teamId, users, reservations, reminders);
+        });
+    }
+
+    /** 期限到来済みの PENDING リマインダーと、指定日の 10:00 開始の予約・枠を日付ごとに 1 組ずつ作る（コミット済み）。 */
+    private ReminderFx reminderFixtureOn(List<LocalDate> slotDates) {
+        return transactionTemplate.execute(tx -> {
+            Long teamId = next();
+            List<Long> users = new ArrayList<>();
+            List<Long> reservations = new ArrayList<>();
+            List<Long> reminders = new ArrayList<>();
+            for (LocalDate date : slotDates) {
+                Long userId = next();
+                ReservationSlotEntity slot = slotRepository.save(ReservationSlotEntity.builder()
+                        .teamId(teamId).title("下限リマインド枠").slotDate(date)
+                        .startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(10, 30))
+                        .capacity(1).bookedCount(1).slotStatus(SlotStatus.FULL).build());
+                ReservationEntity reservation = reservationRepository.save(ReservationEntity.builder()
+                        .reservationSlotId(slot.getId()).lineId(1L).teamId(teamId).userId(userId)
+                        .status(ReservationStatus.CONFIRMED).build());
+                ReservationReminderEntity reminder = reminderRepository.save(ReservationReminderEntity.builder()
+                        .reservationId(reservation.getId()).remindAt(dueAt()).build());
+                users.add(userId);
+                reservations.add(reservation.getId());
+                reminders.add(reminder.getId());
+            }
+            return new ReminderFx(teamId, users, reservations, reminders);
+        });
+    }
+
+    /** 指定日の空き復帰済み枠と、WAITING 登録者 {@code waiting} 名を作る（コミット済み）。 */
+    private WaitFx waitFixtureOn(int waiting, LocalDate slotDate) {
+        return transactionTemplate.execute(tx -> {
+            Long teamId = next();
+            ReservationSlotEntity slot = slotRepository.save(ReservationSlotEntity.builder()
+                    .teamId(teamId).title("過去の待ち枠").slotDate(slotDate)
+                    .startTime(LocalTime.of(14, 0)).endTime(LocalTime.of(14, 30))
+                    .capacity(1).bookedCount(0).slotStatus(SlotStatus.AVAILABLE).build());
+            List<Long> users = new ArrayList<>();
+            for (int i = 0; i < waiting; i++) {
+                Long userId = next();
+                waitlistRepository.save(ReservationWaitlistEntryEntity.builder()
+                        .teamId(teamId).slotId(slot.getId()).userId(userId).status(WaitlistStatus.WAITING).build());
+                users.add(userId);
+            }
+            return new WaitFx(teamId, slot.getId(), users);
         });
     }
 

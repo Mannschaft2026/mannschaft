@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { DigestSummaryResponse } from '~/types/timeline-digest'
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
+import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -17,6 +19,7 @@ const shellScopeId = computed(() => {
 const teamApi = useTeamApi()
 const resolvedScope = ref<{ slug: string; id: number } | null>(null)
 const scopeResolveFailed = ref(false)
+const scopeNotFound = ref(false)
 const scopeResolveError = shallowRef<unknown>(null)
 let scopeResolveSeq = 0
 const numericScopeId = computed(
@@ -32,6 +35,7 @@ async function resolveScopeId() {
   const isCurrent = () => seq === scopeResolveSeq && requestedSlug === teamSlug.value
   resolvedScope.value = null
   scopeResolveFailed.value = false
+  scopeNotFound.value = false
   scopeResolveError.value = null
   if (shellScopeId.value !== null) return
   try {
@@ -43,12 +47,30 @@ async function resolveScopeId() {
     resolvedScope.value = { slug: requestedSlug, id }
   } catch (error) {
     if (!isCurrent()) return
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）。404 は slug 移転を先に解決する。
+    if (isScopeNotFound(error)) {
+      if (getLoadErrorHttpStatus(error) !== 403) {
+        const { resolveSlug } = useSlugRedirect()
+        const target = await resolveSlugRedirectPath(route.path, resolveSlug)
+        if (!isCurrent()) return
+        if (target) {
+          await navigateTo(
+            { path: target, query: route.query, hash: route.hash },
+            { redirectCode: 301, replace: true },
+          )
+          return
+        }
+      }
+      scopeNotFound.value = true
+      return
+    }
     scopeResolveError.value = error
     scopeResolveFailed.value = true
   }
 }
 const { listDigests, deleteDigest, publishDigest, regenerateDigest } = useTimelineDigestApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { t } = useI18n()
 const { formatDate } = useDatetime()
 
@@ -78,8 +100,10 @@ async function loadDigests() {
     const res = await listDigests('TEAM', scopeId)
     if (seq !== requestSeq || numericScopeId.value !== scopeId) return
     digests.value = res.data
-  } catch {
+  } catch (e) {
     if (seq !== requestSeq || numericScopeId.value !== scopeId) return
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     loadFailed.value = true
     notification.error(t('timeline_digest.error_load_list'))
   } finally {
@@ -145,8 +169,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <ScopeNotFound v-if="scopeNotFound" />
   <DashboardErrorState
-    v-if="scopeResolveFailed"
+    v-else-if="scopeResolveFailed"
     :error="scopeResolveError"
     @retry="resolveScopeId"
   />

@@ -995,3 +995,96 @@ PR の検分でオーナーの裁可を得ること。裁可が無い場合は�
 PR #4288 の固定親blobでの D-5 1889→1883・D-3 1338→1337 は、前節およびPR本文の1892→1886・1341→1340と異なる。固定blob値を採る。constructor occurrence 7行（D-5 6・D-3 1）の実減と署名置換25行（D-5 18・D-3 7）を区別する。同じRepositoryに対するField/Method行は残り、class-pairの全解消を意味しない。
 
 PR #4294 は D-1 の旧7行を新3行へ、D-3/D-5の旧9行を新7行へ置換した。D-1はUserEntity getter 4行とTeamEntity.getIdの第2 occurrence 1行の消失、RoleEntity.getNameの参照2→呼出1への統合、新getter 2件。D-3/D-5は各々findById各2→findAllById各1などの一括呼出への置換で、call occurrence減少は越境先の全解消を意味しない。PR本文のD-3 1338→1336・D-5 1889→1887は#4288先行前のsnapshotであり、固定blob比較は1337→1335・1883→1881。詳細と再生成原本の範囲は [締め証拠](../evidence/CMP-261105-0755/summary.md) に記す。
+
+## 2026-11-08 CMP-261108-2000 L-SHIME 早期締め
+
+[対象宣言](https://github.com/kenta-0420/mannschaft/issues/4022#issuecomment-6720882910)に基づき、前回締めmain `2557ef2a314076683df993376a8f4d0e4ac6da1f` から登録採用main `a91bc4ccf063a615a54b7e4cf178d03dafc7ce61` までの全7storeを照合した。前回11月5日から週次期限前の締めであり、計画§7.4の週1回以上の監査と全出口を維持する。
+
+ストア変更は PR #4394（`bce74a785016f24da1a2097b0be49b24ce90759a`）の削除58行のみで、追加・置換は0。原因 PR #4371（`c65748ecfcbcaa07a6c8dfaa522400f09e042a5f`）で `InviteService` の承諾・辞退・配置・監査の旧入口と他ドメインRepository注入が撤去され、D-1 7行、D-3 15行、D-3T 21行、D-5 15行が消えた。削除行原文と原因対応は[照合証拠](../evidence/CMP-261108-2000/store-audit.json)に保持する。
+
+上限を D-1 2153→2146、D-3 1335→1320、D-3T 7352→7331、D-5 1881→1866へ下げる。他3値は AUTHZ 0・D-2b 569・ServiceAPI 600のまま、全7上限がmain実測と一致する。store本体、判定・除外・タグ・UUID・`stored.rules` は変更しない。既存L0-Cの前後集計は両方exit0で、[親Issueの推移報告](https://github.com/kenta-0420/mannschaft/issues/4022#issuecomment-6720913549)の全非0差分はroleのみ、合計13890→13832（-58）。
+
+移設先の `InviteAcceptanceFacade` と `InviteFolderPlacementService` はトランザクションを持たず、`InviteAcceptanceWriter` はrole内Repositoryを扱う。`MembershipGrantService` のrole/membership越境や、別の旧入口由来の残存記録は保持されている。58行の記録減少をrole全域の負債0、class-pair全解消、既知後続課題CMP-261107-1832/1833の解消と扱わない。
+
+weightsは適格成功nightly `42416993329`（`bf427ea138eaa9e2ff31b85d469f19137fbea51a`、attempt1）の実測3181件から削除済み旧FQCN1件を除き、現存未計測2件の歴史値を維持した3182件とする。全keyの由来と現source分類、既存generatorの無改変再検証とcompiled全4profile/Integrity/全CIの検証範囲は[締め証拠](../evidence/CMP-261108-2000/summary.md)に分離する。failed/partial入力は使わず、85分内完走をこの更新だけで保証しない。親CMPとL5-Iの完了ではない。
+
+## 2026-11-10 CMP-261030-0648 slug 解決用 TeamService の注入に伴うコンストラクタ署名の付け替え（マスター限定承認）
+
+CMP-261030-0648。管理者向け予約通知・問い合わせ通知・業務アラートの遷移先を数値のチーム ID から slug にするため、次の 3 クラスのコンストラクタ末尾に `com.mannschaft.app.team.service.TeamService` を加えた: `ReservationAdminNotificationEventListener`・`InquiryChatEventListener`・`AdminBusinessAlertService`。D-5/D-3 の既存行はコンストラクタ署名全体をキーに含むため、依存先 Repository は変わらなくても署名が変わった行は新規違反として扱われる（2026-11-04 節と同じ型）。
+
+マスターの限定承認（2026-11-10）: 範囲は D-5 の 6 行と D-3 の 4 行の署名の付け替えだけ。件数は変えず、新しいクラス対は 0、refreeze はしない。
+
+| ストア | 行（origin/main 時点） | クラス | 依存先 Repository | 変更 |
+|---|---|---|---|---|
+| D-5（427c445d） | 66 | AdminBusinessAlertService | chat.repository.ChatChannelRepository | 署名末尾に TeamService を追加 |
+| D-5（427c445d） | 69 | AdminBusinessAlertService | reservation.repository.ReservationRepository | 同上 |
+| D-5（427c445d） | 73 | AdminBusinessAlertService | role.repository.UserRoleRepository | 同上 |
+| D-5（427c445d） | 79 | AdminBusinessAlertService | team.repository.TeamRepository | 同上 |
+| D-5（427c445d） | 286 | InquiryChatEventListener | role.repository.UserRoleRepository | 同上 |
+| D-5（427c445d） | 1317 | ReservationAdminNotificationEventListener | role.repository.UserRoleRepository | 同上 |
+| D-3（f14374b1） | 47 | AdminBusinessAlertService | chat.repository.ChatChannelRepository | 同上 |
+| D-3（f14374b1） | 50 | AdminBusinessAlertService | reservation.repository.ReservationRepository | 同上 |
+| D-3（f14374b1） | 54 | AdminBusinessAlertService | role.repository.UserRoleRepository | 同上 |
+| D-3（f14374b1） | 60 | AdminBusinessAlertService | team.repository.TeamRepository | 同上 |
+
+旧署名の末尾 `…, java.time.Clock)`・`…, com.mannschaft.app.common.i18n.UserLocaleCache)`・`…, org.springframework.context.MessageSource)` を、それぞれ `…, <同じ型>, com.mannschaft.app.team.service.TeamService)` に置き換えた。行の位置・自然順・occurrence は変わらない。
+
+- 置き換え 10 行（D-5 6・D-3 4）。追加 0・削除 0。D-5 1866 行・D-3 1320 行のまま。
+- D-1・D-2b・D-3T・D-1 API 境界・Wave4・`stored.rules`・UUID・上限定数（`ArchUnitFreezeStoreIntegrityTest`）は変更していない。
+- D-3T: `AdminBusinessAlertService` では `getSlugsByIds` を `buildSummary` の中から直接呼び、新しい private ヘルパやラムダを作らなかった。`buildSummary` → `TeamRepository` の到達は既存行のままで、D-3T の新しい行は 0。
+- ローカルの絞り込み無し `archUnitTest` は、既存の古い行（例: D-5 :63-65・:76-77、D-3 :44-46・:57-58）を自動で消してストアを書き戻す。これらは本変更の範囲外なので元に戻し、diff を上記 10 行の置き換えだけにした。
+- 凍結ストアを触る open PR #3655・#4308 と並行マージしない。
+
+## 2026-11-27 CMP-261124-0159 PR-D0 D-3T の認可境界（共通の門）と、移行で消える行の扱い（殿の裁定）
+
+CMP-261124-0159 の第1波では、各ドメインの読み取り経路を F00 §20.3 の共通の門 `com.mannschaft.app.common.ScopeContentAccessGate` へ移す。D-3T（`CrossDomainTransactionalTransitiveArchTest`）は `@Transactional` 入口から呼び出しを BFS で辿り、common の中継も通り抜け、interface の単一実装へも展開するため、門を呼ぶと 門 → `AccessControlService.isRegularMemberOrAbove` → `DefaultAccessControlService` → `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになる。PR-D2（#4963）ではこれで新規違反が 73 件出た。第1波の約 30 本すべてに同じことが起きる。
+
+殿の裁定: 案 (B) を門の 1 クラスに限って採る。
+
+- 門は、ドメインがドメインの外の認可を問い合わせる正規の経路（Service 経由）であり、読み取り専用の認可ポートである。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、その趣旨に反しない。
+- 採らない案: (D) 凍結ストアへ約千件を足す（負債が増え、約 30 本の PR が同じストアを触って直列マージになる）。(A) 門を native SQL に寄せる（精査 M-2「判定器を二つ作らない」に反する）。
+
+実装（PR-D0）:
+
+- D-3T は `AUTHORIZATION_BOUNDARIES`（門の完全修飾名 1 つだけ。ワイルドカード・パッケージ指定なし）への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける。メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が「門では止まる（境界を外すと role / membership の Repository へ届くことも確かめる）」「ほかの common の中継は引き続き探索する」「境界は門の 1 クラスだけ」を固定する。
+- 境界の前提条件として、新しい番人 `ScopeContentAccessGateReadOnlyArchTest` が、門の `@Transactional` は readOnly のみ・門から推移的に Repository の書き込み系（`save*` / `delete*` / `flush*` / `@Modifying`）や `EntityManager` / `Query#executeUpdate` / `JdbcTemplate` の書き込みへ到達しない・悲観ロック（`@Lock` / `FOR UPDATE` / `LockModeType.PESSIMISTIC_*`）を使わない、を強制する。自己検査は `ScopeContentAccessGateReadOnlyGuardConditionTest`。
+- 本 PR の凍結ストアの変更: 本 PR では D-3T のストア（`296295dd-…`）と `EXPECTED_LINES_CROSS_DOMAIN_TX_D3T` を変更していない。現時点で門を呼ぶのは PR-01 の分だけで、境界によって消えうるのはその入口の行だけ（減る向きのみ。上限超過は起きない）。ローカルの絞り込み無し `archUnitTest` による実測は、計測時にマシンの `gradle-turnstile` ロックが他作業に約 5 時間占有されていたため未実施で、CI の診断原本で確かめる。
+
+**返済として数えない**: 以後、各ドメインを門へ移す PR で、旧 `checkMembership` / `isMember` 経由で D-3T に載っていた行（入口 → `role.repository.*` / `membership.repository.*`）が chip-away で消える。これは越境の解消（負債の返済）ではなく、境界の定義による付け替えである。締めレーンは、これらの減少を返済件数に数えず、「門への移行による付け替え」として本節を参照して分類すること。門を経由しない越境（同じ入口から別の経路で他ドメインの Repository へ届くもの）は従来どおり残り、その解消だけが返済である。
+
+## 2026-12-02 CMP-261124-0159 検分是正（非公開チーム）に伴う凍結ストアの付け替え（マスター承認済み（2026-12-02））
+
+CMP-261124-0159 の検分是正（f44770d12d）で、確認通知の公開トークン確認 `ConfirmableNotificationConfirmService` に共通の門 `ScopeContentAccessGate` を注入し、公開コメントの対象判定 `PublicPostCommentService.validatePublicPost` に非公開チームの除外を足した。D-1・D-3・D-5 の既存行はコンストラクタ署名・呼び出し先メソッド名をキーに含むため、次の付け替えが要る（2026-11-04・2026-11-10 節と同じ型。追加 0・件数は増えない）。
+
+- 確認通知: コンストラクタ末尾に `com.mannschaft.app.common.ScopeContentAccessGate` を加えた。D-5（427c445d）1 行・D-3（f14374b1）1 行（依存先は `auth.repository.UserRepository` のまま）の署名を置き換えた。宛先の users.id は新しい Entity 呼び出しを足さず、同ドメインの `getRecipientUserId()` で取り、D-1 の新規行は 0。
+- 公開コメント: 記事の公開条件と「非公開チームの記事ではないこと」を cms 側の `BlogPostRepository.isPubliclyCommentable` 1 本に寄せた（論理削除済みの非公開チームを再公開しないよう、既存の `findPublicPostsByAuthorId` と同じ teams 直接参照の SQL 断片で判定）。`findById` と `BlogPostEntity` の getter 3 つ（getStatus・getVisibility・isPublicVisible）の呼び出しは消えた。D-5 1 行・D-3 1 行は `findById` から `isPubliclyCommentable` への置き換え（依存先 `cms.repository.BlogPostRepository` は同じ）、D-1（584c3a46）の `BlogPostEntity` 3 行は削除（-3）。コンストラクタは変えない。
+- 合計: 置き換え 4 行（D-5 2・D-3 2）、削除 3 行（D-1）、追加 0。上限定数は変更しない（実測が下回るだけ）。D-3T・D-2b・`stored.rules`・UUID は変更していない。
+- ローカルの絞り込み無し `archUnitTest` は、既存の古い D-3T 行 54 行を自動で消してストアを書き戻す。本変更の範囲外なので元に戻し、diff を上記だけにした。
+
+## CMP-261126-2258（下書きは作成者と管理権限者のみ）による凍結ストアの変更（コンストラクタ署名の付け替えは要オーナー裁可）
+
+下書きの可視性判定（作成者でもスコープ管理権限者でもない閲覧者には不在扱い）の追加に伴う凍結ストアの変更。新しい越境（クラス対）は 0、D-3T・D-2b・Wave4 のストアと `stored.rules`・上限定数は変更していない。
+
+**構造の是正（D-3T・D-5 の新規違反をストアに載せずに解消）**
+- D-3T: 下書きを見せる管理権限の照会（`isAdminOrAbove` / `hasAdminOrPermissionInScope` / `findAdminOrAboveScopeIds`）を、アンケート・回覧板・掲示板・お知らせ化の読み取りの `@Transactional` 入口から `AccessControlService` で直接呼ぶと、入口が role ドメインの Repository へ推移的に届く（CI で 104〜115 件）。照会を共通の門 `ScopeContentAccessGate`（越境読み取り専用の認可境界。`ScopeContentAccessGateReadOnlyArchTest` が読み取り専用を保証）へ同一判定の委譲メソッド（`isScopeAdminOrAbove` / `hasScopeAdminOrPermission` / `findScopeAdminOrAboveScopeIds`）として置き、`SurveyDraftVisibility` / `CirculationDraftVisibility` / `BulletinSurveyDraftGate` はここを経由する。コンストラクタ署名が凍結されている `SurveyResultService` / `SurveyResponseService` は注入済みの `SurveyService` から門を受け取る。回覧板の読取 ACL（監査ログを書く可視性基盤）は新設の private 補助に入れず各入口に置く（補助が監査ログの Repository へ届く新しい入口にならないように）。
+- D-5: ダッシュボード（`DashboardService` / `ScopeWidgetSummaryService`）は掲示板スレッドの一覧・未読集計を bulletin の Repository から直接引かず、bulletin ドメインの照会 Service `BulletinUnreadQueryService`（`findVisibleThreadIds` / `findVisibleRecentThreads`。Entity を返さない要約 record）経由にした。下書きの判定も bulletin 側に閉じる。
+
+**ストアの変更（main 比）**
+- D-5（`427c445d-…`）: 削除 8（`DashboardService` / `ScopeWidgetSummaryService` → `BulletinThreadRepository` のコンストラクタ・フィールド・メソッド各行。返済）。コンストラクタ署名の付け替え 20（依存先 Repository は不変。`DashboardService` 8・`ScopeWidgetSummaryService` 4 は上記の注入差し替え、`AnnouncementSourceResolver` 6 は門の注入、`CirculationService` 1・`CirculationStampService` 1 は門の注入による）。`AnnouncementSourceResolver` のメソッド署名の付け替え 2（`resolveSurvey` / `resolveCirculationDocument` に依頼者 ID を追加）。
+- D-3（`f14374b1-…`）: コンストラクタ署名の付け替え 2（`CirculationService` → `UserRepository`、`CirculationStampService` → `ProxyInputRecordRepository`。門の注入による）。
+- D-1（`584c3a46-…`）: 削除 10（`DashboardService` 4・`ScopeWidgetSummaryService` 6 の `BulletinThreadEntity` 参照。返済）。`AnnouncementSourceResolver` のメソッド署名の付け替え 14（上記 2 メソッドの引数追加。同じ越境の言い換え）。
+- D-1 サービス API 境界（`93124b52-…`）: 削除 1（`CirculationService.findDocumentById(Long)`（Entity を返す公開メソッド）を、Entity を返さない `resolveDocumentScope(Long, Long)` に置き換えた。返済）。
+- 付け替えはいずれも行数・依存先が不変（2026-11-04 節・2026-11-10 節と同じ型）。PR の検分でオーナーの裁可を得ること。裁可が無い場合は、コンストラクタへの門の注入をやめる代替（呼び出し側で判定して真偽値を渡す等）へ差し戻す。
+
+## 2026-12-04 CMP-261202-1047 ブログ一覧のメソッド署名の付け替え（ユーザー裁可）
+
+CMP-261202-1047（ブログ記事の非公開状態 UNPUBLISHED）。チーム・組織のブログ一覧で、スコープの ADMIN/DEPUTY にだけ非公開記事を含めるため、`BlogPostService.listByTeam` と `listByOrganization` の引数末尾に `boolean viewerManagesScope` を加えた。管理権限の判定はトランザクションの外（`BlogScopeAccessGuard.isScopeManager`）で行い、真偽値だけを渡す（トランザクション内から `RoleRepository` 等へ新しく届く呼び出しは作らない）。D-3T の既存行は `@Transactional` の入口メソッドの署名全体をキーに含むため、依存先が変わらなくても署名が変わっただけで新規違反として扱われる。
+
+ユーザー裁可（2026-12-04）: 範囲は D-3T の 10 行の署名の付け替えだけ。件数は変えず、新しい依存先・クラス対は 0、refreeze はしない。
+
+| ストア | 行（origin/main 時点） | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|---|
+| D-3T（296295dd） | 1231〜1235 | `BlogPostService.listByOrganization(String, Pageable)` | organization・payment（3）・role の各 Repository | 署名末尾に `boolean` を追加 |
+| D-3T（296295dd） | 1236〜1240 | `BlogPostService.listByTeam(String, Pageable)` | payment（3）・role・team の各 Repository | 同上 |
+
+内部の `scanVisiblePage(Pageable, Long, Function)` は署名を変えていない（管理者に見せる条件は `Function` を実装する private record で渡す）。D-1・D-3・D-5・D-1 API 境界・上限定数・UUID・`stored.rules` は変更していない。

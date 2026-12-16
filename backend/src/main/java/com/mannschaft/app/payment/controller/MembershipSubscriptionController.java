@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.payment.dto.MembershipSubscriptionListItemResponse;
@@ -11,6 +12,8 @@ import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
 import com.mannschaft.app.payment.dto.SubscribeRequest;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
+import com.mannschaft.app.payment.service.MembershipUserCancelService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -45,27 +48,31 @@ import java.util.UUID;
  * 契約テストは {@code MockMvcBuilders.standaloneSetup} + {@code MockitoExtension} で構成し Spring Security を回避する
  * （#1266 前科・P1 Wave5 と同流儀）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "継続課金", description = "F08.9 P5 継続課金 加入/期末解約")
 @RequiredArgsConstructor
 public class MembershipSubscriptionController {
 
     private final MembershipSubscriptionService membershipSubscriptionService;
+    /** CMP-261203-2043: 期末解約（意図先行の 3 段）のオーケストレータ。 */
+    private final MembershipUserCancelService membershipUserCancelService;
+    private final PaymentItemAccessFacade paymentItemAccessFacade;
 
     /**
      * 継続課金に加入する（案b・初回単発 charge＋次サイクル Subscription・設計書 02 §4.1）。
      *
      * <p>冪等性：{@code Idempotency-Key} ヘッダ > ボディ {@code idempotencyKey} > 自動生成（UUID）。</p>
      *
-     * <p><b>認可の所在</b>: 払い手は {@code SecurityUtils.getCurrentUserId()} 固定。ボディの
-     * {@code beneficiaryUserId} に対する権原は {@code MembershipSubscriptionService.subscribe}
-     * （{@code payment/service/MembershipSubscriptionService.java:231}）が
-     * {@code PaymentAuthorizationService.authorizePayment}
-     * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する。
+     * <p><b>認可の所在（2 段・CMP-261202-0850）</b>: 払い手は {@code SecurityUtils.getCurrentUserId()} 固定。
+     * ① ボディの {@code beneficiaryUserId} に対する払い手の権原は {@code PaymentItemAccessFacade.subscribe} と
+     * 委譲先の {@code MembershipSubscriptionService.subscribe} が
+     * {@code PaymentAuthorizationService.authorizePayment} で毎回実行時評価する。
      * SELF / 承認済み保護者 / 有効な代理払い grant のいずれも成立しなければ
-     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）で拒否する。<b>この権原検証は初回 charge
-     * （同 {@code :272}）・Stripe Subscription 作成・DB 起票のすべてより前に位置する</b>ため、
-     * 権原なき要求では課金も起票も一切発生しない。</p>
+     * {@code MEMBERSHIP_PAYER_NOT_AUTHORIZED}（403）。② 権原の成立後、受益者が<b>項目のスコープに所属している</b>こと
+     * （{@code PaymentBeneficiaryEligibilityGate}）を検証し、非所属・他テナント・純 SUPPORTER（会員のみ ON）・退会済みは
+     * 不在と同一の 404 {@code PAYMENT_001}。<b>①②とも二重加入判定・初回 charge・Stripe Subscription 作成・DB 起票の
+     * すべてより前に位置する</b>ため、拒否された要求では課金も起票も一切発生しない。</p>
      *
      * @param itemId               継続課金項目 ID（{@code is_recurring=true}）
      * @param idempotencyKeyHeader {@code Idempotency-Key} ヘッダ（省略可）
@@ -85,21 +92,23 @@ public class MembershipSubscriptionController {
                 : request.getIdempotencyKey() != null ? request.getIdempotencyKey()
                 : UUID.randomUUID().toString();
 
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.subscribe(
+        MembershipSubscriptionResponse response = paymentItemAccessFacade.subscribe(
                 itemId, payerUserId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), idempotencyKey);
 
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
     /**
      * 継続課金を期末解約予約する（{@code cancel_at_period_end=true}・設計書 02 §4.1）。
      *
-     * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.cancel}
-     * （{@code payment/service/MembershipSubscriptionService.java:433}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で「払い手本人 または 受益者の後見保護者」を検証し、
-     * 無権原は {@code SUBSCRIPTION_NOT_AUTHORIZED}（403）、不存在は {@code SUBSCRIPTION_NOT_FOUND}（404）。
-     * 検証は Stripe への解約予約・DB 更新（同 {@code :450} 以降）より<b>前</b>に位置する。</p>
+     * <p><b>認可の所在</b>: {@code MembershipUserCancelService.cancel}
+     * が {@code MembershipSubscriptionService.isPayerOrGuardian} で「払い手本人 または 受益者の後見保護者」を検証する
+     * （払い手でない受益者本人は不可・CMP-261203-2305）。無権原と不存在はどちらも {@code SUBSCRIPTION_NOT_FOUND}（404）で、
+     * status・code・message が完全一致する（存在オラクルを作らない）。検証は解約の意図の記録・Stripe への解約予約・
+     * DB 更新より<b>前</b>に位置する。</p>
+     *
+     * <p>CMP-261203-2043: 意図を先に記録（tx1）→ Stripe（冪等キー {@code sub-cancel-{意図}}）→ 確定（tx2）の順。
+     * tx2 が失敗したら 5xx を返し、意図を残す（再試行・updated webhook・日次整合が収束させる）。</p>
      *
      * <p>応答に期末日（{@code currentPeriodEnd}）を含め UI に「○月○日まで利用可」を明示する。</p>
      *
@@ -113,18 +122,16 @@ public class MembershipSubscriptionController {
     @Operation(summary = "継続課金 期末解約（F08.9 P5）")
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> cancel(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.cancel(id, actorUserId);
-        return ResponseEntity.ok(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.ok(ApiResponse.of(membershipUserCancelService.cancel(id, actorUserId)));
     }
 
     /**
      * 継続課金を今月スキップする（{@code pause_collection・behavior=void}・設計書 02 §4.3）。
      *
      * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.skip}
-     * （{@code payment/service/MembershipSubscriptionService.java:497}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で払い手本人／後見保護者を検証し、
-     * 無権原は 403・不存在は 404。検証は Stripe の集金停止・DB 更新（同 {@code :531} 以降）より
-     * <b>前</b>に位置する。</p>
+     * が {@code isOwnerOrGuardian} で払い手本人／受益者の後見保護者を検証し（払い手でない受益者本人は不可）、
+     * 無権原・不存在はどちらも不在と完全一致の 404（{@code SUBSCRIPTION_NOT_FOUND}）。検証は Stripe の集金停止・
+     * DB 更新より<b>前</b>に位置する。</p>
      *
      * <p>スキップ月は invoice が void になり {@code valid_until} は延びない（ペイウォール無改修で整合）。</p>
      *
@@ -144,10 +151,9 @@ public class MembershipSubscriptionController {
      * 継続課金のスキップを解除して再開する（設計書 02 §4.3）。
      *
      * <p><b>認可の所在</b>: {@code MembershipSubscriptionService.resume}
-     * （{@code payment/service/MembershipSubscriptionService.java:565}）が
-     * {@code isOwnerOrGuardian}（同 {@code :693}）で払い手本人／後見保護者を検証し、
-     * 無権原は 403・不存在は 404。検証は Stripe の集金再開・DB 更新（同 {@code :583} 以降）より
-     * <b>前</b>に位置する。</p>
+     * （入口は {@code PaymentItemAccessFacade.resume} の {@code findOwnedOrThrow}）が {@code isOwnerOrGuardian} で
+     * 払い手本人／受益者の後見保護者を検証し（払い手でない受益者本人は不可）、無権原・不存在はどちらも不在と完全一致の
+     * 404（{@code SUBSCRIPTION_NOT_FOUND}）。検証は Stripe の集金再開・DB 更新より<b>前</b>に位置する。</p>
      *
      * <p>スキップ未適用の場合は 409（MEMBERSHIP_BILLING_022）。</p>
      *
@@ -159,8 +165,7 @@ public class MembershipSubscriptionController {
     @Operation(summary = "継続課金 スキップ解除・再開（F08.9 P5 第四波）")
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
-        MembershipSubscriptionEntity subscription = membershipSubscriptionService.resume(id, actorUserId);
-        return ResponseEntity.ok(ApiResponse.of(MembershipSubscriptionResponse.from(subscription)));
+        return ResponseEntity.ok(ApiResponse.of(paymentItemAccessFacade.resume(id, actorUserId)));
     }
 
     /**

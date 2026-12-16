@@ -191,7 +191,7 @@ class MfaRecoveryFlowIT extends MfaDisableRecoveryItSupport {
             assertThat(activeRefreshTokenCount(u.userId())).as("前提: 有効な Refresh Token なし").isZero();
 
             try (ConcurrentOnEvent race = ConcurrentOnEvent.arm(applicationContext, LoginSuccessEvent.class,
-                    () -> auth2faService.confirmMfaRecovery(recoveryToken), MYSQL.getJdbcUrl(), "root",
+                    () -> auth2faService.confirmMfaRecovery(recoveryToken, "203.0.113.21", USER_AGENT), MYSQL.getJdbcUrl(), "root",
                     MYSQL.getPassword())) {
                 auth2faService.validateMfaLogin(loginSession, MfaVerificationMethod.BACKUP_CODE,
                         u.backupCodes().get(0), "203.0.113.20", USER_AGENT);
@@ -220,8 +220,8 @@ class MfaRecoveryFlowIT extends MfaDisableRecoveryItSupport {
 
             List<String> failures = new ArrayList<>();
             int successes = runConcurrently(
-                    () -> auth2faService.confirmMfaRecovery(token),
-                    () -> auth2faService.confirmMfaRecovery(token),
+                    () -> auth2faService.confirmMfaRecovery(token, "203.0.113.22", USER_AGENT),
+                    () -> auth2faService.confirmMfaRecovery(token, "203.0.113.22", USER_AGENT),
                     failures);
 
             assertThat(successes).as("AC-48 成功は 1 件だけ（失敗: %s）", failures).isEqualTo(1);
@@ -263,6 +263,16 @@ class MfaRecoveryFlowIT extends MfaDisableRecoveryItSupport {
                     .andReturn();
             assertThat(st.getResponse().getStatus()).as("AC-52 発行 Cookie で認証できる: %s", body(st)).isEqualTo(200);
             assertThat(json(st).path("data").path("enabled").asBoolean(true)).as("AC-52 2FA は無効").isFalse();
+
+            // CMP-261021-1345: 回復確認で発行したセッションにも要求元の User-Agent と IP が残る
+            // （欠けるとセッション一覧に「不明なデバイス」と出る）
+            Map<String, Object> issued = jdbcTemplate.queryForMap(
+                    "SELECT user_agent, ip_address, device_fingerprint FROM refresh_tokens"
+                            + " WHERE user_id = ? AND revoked_at IS NULL ORDER BY id DESC LIMIT 1",
+                    u.userId());
+            assertThat(issued.get("user_agent")).as("回復確認セッションの User-Agent").isEqualTo(USER_AGENT);
+            assertThat(issued.get("ip_address")).as("回復確認セッションの IP").isNotNull();
+            assertThat(issued.get("device_fingerprint")).as("回復確認セッションの端末指紋").isNotNull();
         }
 
         /** AC-52: 回復完了で秘密鍵・バックアップコードを残さない（従来は is_enabled=false のみで秘密鍵が残存）。 */

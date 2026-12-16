@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.PaymentMethodConfirmRequest;
 import com.mannschaft.app.payment.dto.PaymentMethodResponse;
 import com.mannschaft.app.payment.dto.SetupIntentResponse;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /api/v1/me/payment-methods/confirm} — confirm 済み PM を attach＋既定設定。</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/payment-methods")
 @Tag(name = "支払い方法（SetupIntent）", description = "F08.9 P5 継続課金 off_session PM 保存")

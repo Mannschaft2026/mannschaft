@@ -1,6 +1,7 @@
 package com.mannschaft.app.corkboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.corkboard.CorkboardErrorCode;
 import com.mannschaft.app.corkboard.entity.CorkboardEntity;
@@ -38,6 +39,11 @@ public class CorkboardPermissionService {
     private static final String POLICY_ALL_MEMBERS = "ALL_MEMBERS";
 
     private final AccessControlService accessControlService;
+    /**
+     * CMP-261124-0159: ボードの中身（カード）を読み書きできる所属の判定に使う共通の門（親チーム上限）。
+     * 非公開チームでは正式メンバー以上だけがボードを閲覧できるため、編集の可否・存在秘匿の判定もこれに揃える。
+     */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 共有ボードのカード/セクション CRUD・位置更新の編集権限をチェックする。
@@ -71,7 +77,8 @@ public class CorkboardPermissionService {
 
         boolean allowed = switch (policy) {
             case POLICY_ADMIN_ONLY -> accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
-            case POLICY_ALL_MEMBERS -> accessControlService.isMember(userId, scopeId, scopeType);
+            // 編集の資格なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA・F00 §20.2 規則 6）
+            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType);
             default -> false;
         };
 
@@ -79,9 +86,10 @@ public class CorkboardPermissionService {
             log.warn("コルクボード編集権限なし: boardId={}, userId={}, scope={}, policy={}",
                     board.getId(), userId, scopeType, policy);
             // メンバーはボードを閲覧できるため 403 を返しても存在は漏れない。非メンバーは不在と同一の 404。
+            // CMP-261124-0159: 親チーム上限を越える在籍者はボードを閲覧できないため、部外者と同一の 404 にする
             boolean member = POLICY_ALL_MEMBERS.equals(policy)
                     ? false
-                    : accessControlService.isMember(userId, scopeId, scopeType);
+                    : scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType);
             throw new BusinessException(member
                     ? CorkboardErrorCode.INSUFFICIENT_PERMISSION
                     : CorkboardErrorCode.BOARD_NOT_FOUND);
@@ -130,7 +138,8 @@ public class CorkboardPermissionService {
 
         return switch (policy) {
             case POLICY_ADMIN_ONLY -> accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
-            case POLICY_ALL_MEMBERS -> accessControlService.isMember(userId, scopeId, scopeType);
+            // checkEditPermission と同じ区分 (b)（編集の資格。表示の可否も実際の編集可否と一致させる）
+            case POLICY_ALL_MEMBERS -> scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType);
             default -> false;
         };
     }

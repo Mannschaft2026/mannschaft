@@ -162,6 +162,9 @@ class ReservationGroupServiceTest {
                 .willReturn(ReservationPolicyEntity.builder().teamId(TEAM_ID).build());
         given(accessControlService.isAdminOrAbove(anyLong(), eq(TEAM_ID), eq("TEAM"))).willReturn(false);
         given(accessControlService.isAdminOrAbove(eq(ADMIN_USER_ID), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
+        // 閲覧（getGroup）の管理者判定は PR-SA の門（上限 AND 済み）。既定では ADMIN_USER_ID だけが管理者として閲覧できる
+        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(eq(TEAM_ID), anyLong())).thenReturn(false);
+        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).thenReturn(true);
     }
 
     /**
@@ -383,6 +386,38 @@ class ReservationGroupServiceTest {
             assertThat(response.getMenuName()).isNull();
             assertThat(response.getPrice()).isNull();
             assertThat(response.getSlotCount()).isEqualTo(2);
+        }
+    }
+
+    @Nested
+    @DisplayName("createGroup: 枠タイトル未設定の表示名")
+    class CreateGroupUntitledSlot {
+
+        @Test
+        @DisplayName("メニューなし・枠 title が null/空/空白でも、作成・確定イベントの枠名は先頭枠の日時になり null/空を含まない")
+        void 枠タイトル未設定は先頭枠の日時() {
+            for (String blank : new String[]{null, "", "   "}) {
+                org.mockito.Mockito.clearInvocations(eventPublisher);
+                ReservationSlotEntity s1 = slot(101L, 10, 0);
+                ReservationSlotEntity s2 = slot(102L, 10, 30);
+                s1.changeTitle(blank);
+                s2.changeTitle(blank);
+                given(slotRepository.findAllById(anyIterable())).willReturn(List.of(s1, s2));
+
+                service.createGroup(TEAM_ID, USER_ID, request(null, List.of(101L, 102L)));
+
+                ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+                verify(eventPublisher, org.mockito.Mockito.atLeast(2)).publishEvent(captor.capture());
+                ReservationCreatedEvent created = captor.getAllValues().stream()
+                        .filter(ReservationCreatedEvent.class::isInstance)
+                        .map(ReservationCreatedEvent.class::cast).findFirst().orElseThrow();
+                ReservationConfirmedEvent confirmed = captor.getAllValues().stream()
+                        .filter(ReservationConfirmedEvent.class::isInstance)
+                        .map(ReservationConfirmedEvent.class::cast).findFirst().orElseThrow();
+                String expected = SLOT_DATE.format(java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd")) + " 10:00";
+                assertThat(created.getSlotTitle()).as("created title=[%s]", blank).isEqualTo(expected);
+                assertThat(confirmed.getSlotTitle()).as("confirmed title=[%s]", blank).isEqualTo(expected);
+            }
         }
     }
 
@@ -785,6 +820,29 @@ class ReservationGroupServiceTest {
             stubGroupRows(ReservationStatus.CONFIRMED);
 
             BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, OTHER_USER_ID));
+
+            assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("PR-W2（殿裁定 2026-12-08）: 予約者本人は本人の資産なので上限の対象外（非公開チームの元サポーターも取得できる）")
+        void 上限を越える本人も取得可() {
+            stubGroupRows(ReservationStatus.CONFIRMED);
+
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
+
+            assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
+            verify(viewAccessGuard, never()).isScopeAdminOrAbove(TEAM_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者も上限を越えれば 404=040（ロール単独では通さない）")
+        void 上限を越えるロール残存管理者は040() {
+            stubGroupRows(ReservationStatus.CONFIRMED);
+            // PR-SA: 門の isScopeAdminOrAbove は上限を AND 済みなので、在籍を失ったロール残存者は偽になる
+            given(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).willReturn(false);
+
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
         }

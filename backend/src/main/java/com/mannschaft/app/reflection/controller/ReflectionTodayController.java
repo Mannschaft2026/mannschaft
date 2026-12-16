@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.ReflectionTodayResponse;
 import com.mannschaft.app.reflection.service.ReflectionTodayService;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 /**
  * F06.5 今日の振り返りビューコントローラー（§4.3 / §7 #12）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections")
 @Tag(name = "今日の振り返り", description = "F06.5 アクティブリコール学習機能 — 今日の振り返りビュー")

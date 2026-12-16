@@ -48,6 +48,8 @@ class ShiftMyServiceTest {
     private static final Long USER_ID = 99L;
     private static final Long TEAM_ID = 1L;
     private static final LocalDate BASE_DATE = LocalDate.of(2026, 9, 8);
+    /** PUBLISHED は publishedAt 必須（CMP-260903-0659）。 */
+    private static final LocalDateTime PUBLISHED_AT = LocalDateTime.of(2026, 9, 1, 10, 0);
 
     @Mock
     private ShiftSlotRepository slotRepository;
@@ -67,7 +69,7 @@ class ShiftMyServiceTest {
         given(slotRepository.findAllAssignedToUser(USER_ID))
                 .willReturn(List.of(slot(1L, 1L, BASE_DATE, LocalTime.NOON, null)));
         given(scheduleRepository.findAllById(anySet()))
-                .willReturn(List.of(schedule(1L, ShiftScheduleStatus.PUBLISHED, null)));
+                .willReturn(List.of(schedule(1L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT)));
         given(teamRepository.findAllById(anySet())).willReturn(List.of());
 
         List<MyConfirmedSlotResponse> result = shiftMyService.getMyConfirmedSlots(USER_ID);
@@ -92,7 +94,7 @@ class ShiftMyServiceTest {
                 schedule(1L, ShiftScheduleStatus.DRAFT, null),
                 schedule(2L, ShiftScheduleStatus.COLLECTING, null),
                 schedule(3L, ShiftScheduleStatus.ADJUSTING, null),
-                schedule(4L, ShiftScheduleStatus.PUBLISHED, null),
+                schedule(4L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT),
                 schedule(5L, ShiftScheduleStatus.ARCHIVED, null),
                 schedule(6L, ShiftScheduleStatus.ARCHIVED, LocalDateTime.of(2026, 9, 1, 9, 0))));
         given(teamRepository.findAllById(anySet())).willReturn(List.of());
@@ -145,7 +147,7 @@ class ShiftMyServiceTest {
         given(slotRepository.findAllAssignedToUser(USER_ID))
                 .willReturn(List.of(slot(1L, 1L, BASE_DATE, LocalTime.NOON, null)));
         given(scheduleRepository.findAllById(anySet()))
-                .willReturn(List.of(schedule(1L, ShiftScheduleStatus.PUBLISHED, null)));
+                .willReturn(List.of(schedule(1L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT)));
         given(teamRepository.findAllById(anySet())).willReturn(List.of());
 
         List<MyConfirmedSlotResponse> result = shiftMyService.getMyConfirmedSlots(USER_ID);
@@ -163,8 +165,8 @@ class ShiftMyServiceTest {
                 slot(1L, 1L, BASE_DATE, LocalTime.NOON, 10L),
                 slot(2L, 2L, BASE_DATE, LocalTime.of(13, 0), 20L)));
         given(scheduleRepository.findAllById(anySet())).willReturn(List.of(
-                schedule(1L, ShiftScheduleStatus.PUBLISHED, null),
-                schedule(2L, ShiftScheduleStatus.PUBLISHED, null)));
+                schedule(1L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT),
+                schedule(2L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT)));
         given(teamRepository.findAllById(anySet())).willReturn(List.of());
         given(positionRepository.findAllById(anySet()))
                 .willReturn(List.of(position(10L, "受付"), position(20L, "会計")));
@@ -184,9 +186,9 @@ class ShiftMyServiceTest {
                 slot(2L, 2L, BASE_DATE, LocalTime.of(13, 0), null),
                 slot(3L, 3L, BASE_DATE, LocalTime.of(8, 0), null)));
         given(scheduleRepository.findAllById(anySet())).willReturn(List.of(
-                schedule(1L, ShiftScheduleStatus.PUBLISHED, null),
-                schedule(2L, ShiftScheduleStatus.PUBLISHED, null),
-                schedule(3L, ShiftScheduleStatus.PUBLISHED, null)));
+                schedule(1L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT),
+                schedule(2L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT),
+                schedule(3L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT)));
         given(teamRepository.findAllById(anySet())).willReturn(List.of());
 
         List<MyConfirmedSlotResponse> result = shiftMyService.getMyConfirmedSlots(USER_ID);

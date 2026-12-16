@@ -1,6 +1,8 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
@@ -84,6 +86,7 @@ class ConfirmableNotificationSendPermissionAuthzTest {
     private ConfirmableNotificationMapper mapper;
     private ConfirmableNotificationRecipientPageFacade recipientPageFacade;
     private ConfirmableScopeAuthorizer scopeAuthorizer;
+    private ScopeContentAccessGate scopeContentAccessGate;
     private MockedStatic<SecurityUtils> securityUtils;
 
     @BeforeEach
@@ -96,7 +99,9 @@ class ConfirmableNotificationSendPermissionAuthzTest {
         recipientRepository = mock(ConfirmableNotificationRecipientRepository.class);
         mapper = mock(ConfirmableNotificationMapper.class);
         recipientPageFacade = mock(ConfirmableNotificationRecipientPageFacade.class);
-        scopeAuthorizer = new ConfirmableScopeAuthorizer(accessControlService);
+        scopeContentAccessGate = mock(ScopeContentAccessGate.class);
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+        scopeAuthorizer = new ConfirmableScopeAuthorizer(accessControlService, scopeContentAccessGate);
         securityUtils = mockStatic(SecurityUtils.class);
         securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
     }
@@ -159,7 +164,7 @@ class ConfirmableNotificationSendPermissionAuthzTest {
     private TeamConfirmableNotificationController teamController() {
         return new TeamConfirmableNotificationController(
                 notificationService, recipientPreviewService, recipientRepository, mapper, accessControlService,
-                scopeAuthorizer, recipientPageFacade);
+                scopeContentAccessGate, scopeAuthorizer, recipientPageFacade);
     }
 
     private OrgConfirmableNotificationController orgController() {
@@ -262,7 +267,7 @@ class ConfirmableNotificationSendPermissionAuthzTest {
             denyPermission(TEAM_ID, ScopeType.TEAM);
             TeamConfirmableNotificationSettingsController controller =
                     new TeamConfirmableNotificationSettingsController(
-                            settingsService, mapper, accessControlService);
+                            settingsService, mapper, accessControlService, scopeContentAccessGate);
 
             assertForbidden(() -> controller.updateSettings(
                     TEAM_ID, mock(ConfirmableNotificationSettingsUpdateRequest.class)));
@@ -286,7 +291,7 @@ class ConfirmableNotificationSendPermissionAuthzTest {
         void team設定閲覧はメンバーシップ判定のまま() {
             TeamConfirmableNotificationSettingsController controller =
                     new TeamConfirmableNotificationSettingsController(
-                            settingsService, mapper, accessControlService);
+                            settingsService, mapper, accessControlService, scopeContentAccessGate);
 
             controller.getSettings(TEAM_ID);
 
@@ -306,7 +311,7 @@ class ConfirmableNotificationSendPermissionAuthzTest {
 
         private TeamConfirmableNotificationTemplateController teamTemplateController() {
             return new TeamConfirmableNotificationTemplateController(
-                    templateService, mapper, accessControlService, scopeAuthorizer);
+                    templateService, mapper, accessControlService, scopeContentAccessGate, scopeAuthorizer);
         }
 
         private OrgConfirmableNotificationTemplateController orgTemplateController() {

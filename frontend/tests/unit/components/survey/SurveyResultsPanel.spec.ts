@@ -90,4 +90,26 @@ describe('SurveyResultsPanel.vue', () => {
 
     expect(wrapper.find('[data-testid="survey-results-forbidden"]').exists()).toBe(true)
   })
+
+  it('CMP-261003-0121: 結果の手動再読込は成功後にだけ親へ詳細再取得を通知する', async () => {
+    let resolveRequest!: (value: { data: { surveyId: number; title: string; responseCount: number; targetCount: number; questionResults: SurveyResultSummary[] } }) => void
+    mockGetResults.mockReturnValueOnce(new Promise((resolve) => { resolveRequest = resolve }))
+
+    const wrapper = await mountSuspended(SurveyResultsPanel, {
+      props: { surveyId: 1, initialResults: [RESULT] },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+
+    await wrapper.find('[data-testid="survey-results-refresh"]').trigger('click')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.emitted('refresh')).toBeUndefined()
+
+    resolveRequest({
+      data: { surveyId: 1, title: 'テスト', responseCount: 2, targetCount: 5, questionResults: [RESULT] },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(wrapper.emitted('refresh')).toHaveLength(1)
+  }, 30_000)
 })

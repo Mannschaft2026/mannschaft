@@ -2,6 +2,7 @@ package com.mannschaft.app.queue.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.queue.QueueErrorCode;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.entity.QueueCategoryEntity;
@@ -59,20 +60,26 @@ import org.springframework.transaction.annotation.Transactional;
 public class QueueAccessGuard {
 
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身を返さない書き込みの在籍確認を共通の門の書き込み用入口へ書き分ける。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final QueueCategoryRepository categoryRepository;
     private final QueueCounterRepository counterRepository;
     private final QueueTicketRepository ticketRepository;
     private final QueueQrCodeRepository qrCodeRepository;
 
     /**
-     * 指定スコープのメンバーであることを要求する（read・発券系の入口）。非メンバーは 403（COMMON_002）。
+     * 指定スコープのメンバーであることを要求する（<b>中身を返さない書き込み＝発券系の入口</b>）。非メンバーは 403（COMMON_002）。
+     *
+     * <p>CMP-261124-0159: 中身を返す読み取り（一覧・詳細・ステータス・設定・QR トークン検証）は本メソッドではなく
+     * {@link QueueContentAccessGate#requireReadable}（親チーム上限つきの共通の門）を使う。本メソッドの在籍確認は
+     * 共通の門の書き込み用入口 {@code checkMembershipForWrite} を経由する（判定は従来と同一）。</p>
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープ ID（URL パス由来）
      * @param userId    操作ユーザー ID
      */
     public void requireScopeMember(QueueScopeType scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType.name());
     }
 
     /**

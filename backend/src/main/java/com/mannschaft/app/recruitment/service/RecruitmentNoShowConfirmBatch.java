@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.recruitment.entity.RecruitmentNoShowRecordEntity;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
@@ -12,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -43,14 +45,19 @@ public class RecruitmentNoShowConfirmBatch {
      * 毎時0分に実行。24h 経過した仮マーク NO_SHOW を確定する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_RECRUITMENT_ENABLED",
+            gateKeys = {"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "仮マークは DB に残り 24h 経過という時刻条件で再判定できるため、止めても確定が遅れるだけで既存行は失われない")
     @BatchEndpoint(name = "recruitment-no-show-confirm-hourly", description = "24h 経過した NO_SHOW 仮マークを毎時 0 分に確定する")
     @Scheduled(cron = "0 0 * * * *")
     @SchedulerLock(name = "recruitment-no-show-confirm-batch", lockAtMostFor = "2h", lockAtLeastFor = "5m")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void confirmNoShows() {
-        LocalDateTime threshold = LocalDateTime.now().minusHours(24);
+        RecruitmentPenaltyTransactions.requireReadCommittedWrite();
+        confirmEligibleNoShows();
+    }
+
+    void confirmEligibleNoShows() {
+        LocalDateTime threshold = LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE).minusHours(24);
         List<RecruitmentNoShowRecordEntity> targets = noShowRepository.findUnconfirmedBefore(threshold);
 
         if (targets.isEmpty()) {

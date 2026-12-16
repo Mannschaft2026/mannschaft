@@ -14,6 +14,7 @@ import type {
   CreateActivityRequestBody,
 } from '~/types/activity'
 import type { CreateDraftActivityRequestBody } from '~/composables/useActivityApi'
+import ActivityFieldInputs from './ActivityFieldInputs.vue'
 import {
   buildActivityFieldValues,
   canSubmitActivity,
@@ -48,6 +49,8 @@ const selectedTemplateId = ref<number | null>(null)
 // 共通入力
 const title = ref('')
 const activityDate = ref<Date | null>(null)
+const dateValidation = useDatePickerManualValidation('yy/mm/dd')
+const activityFields = useTemplateRef<InstanceType<typeof ActivityFieldInputs>>('activityFields')
 const description = ref('')
 const visibility = ref<'PUBLIC' | 'MEMBERS_ONLY'>('MEMBERS_ONLY')
 
@@ -74,6 +77,8 @@ const templatesPagePath = computed(() =>
 
 // === バリデーション（純ロジックは utils/activityFields に切り出し・unit テスト対象） ===
 const canSubmit = computed(() =>
+  !dateValidation.invalid.value &&
+  !activityFields.value?.hasInvalidDateInput() &&
   canSubmitActivity({
     templateId: selectedTemplateId.value,
     title: title.value,
@@ -84,7 +89,9 @@ const canSubmit = computed(() =>
 )
 
 /** タイトル + 活動日のみで DRAFT 作成可能かどうか */
-const canSaveDraft = computed(() => title.value.trim().length > 0 && activityDate.value !== null)
+const canSaveDraft = computed(() =>
+  title.value.trim().length > 0 && activityDate.value !== null && !dateValidation.invalid.value,
+)
 
 // === useFormDraft（ADHD配慮・自動保存）===
 // キーにuserId・scopeType・scopeIdを含めてスコープ間の衝突を防ぐ
@@ -116,6 +123,7 @@ const {
   savedFlash,
 } = useFormDraft<ActivityDraftShape>(draftKey.value, {
   source: formSnapshot,
+  canSave: () => !dateValidation.invalid.value,
   debounceMs: 1000,
   flashMs: 2000,
 })
@@ -133,7 +141,7 @@ async function loadTemplates() {
       templates.value = []
       return
     }
-    const res = await getTemplates(props.scopeType, String(resolvedScopeId.value))
+    const res = await getTemplates(props.scopeType, resolvedScopeId.value)
     templates.value = res.data ?? []
     // テンプレが1件のときは自動選択
     if (templates.value.length === 1) {
@@ -159,6 +167,7 @@ function resetForm() {
   resolvedScopeId.value = null
   title.value = ''
   activityDate.value = null
+  dateValidation.reset()
   description.value = ''
   visibility.value = 'MEMBERS_ONLY'
   fieldInputs.value = {}
@@ -339,16 +348,22 @@ async function submit() {
 
         <!-- 活動日 -->
         <div>
-          <label class="mb-1 block text-sm font-medium">
+          <label for="activity-create-date" class="mb-1 block text-sm font-medium">
             {{ t('activity.create.dateLabel') }} <span class="text-red-500">*</span>
           </label>
           <DatePicker
             v-model="activityDate"
+            input-id="activity-create-date"
             class="w-full"
             date-format="yy/mm/dd"
             show-icon
+            :invalid="dateValidation.invalid.value"
             data-testid="activity-date-input"
+            v-on="dateValidation.listeners"
           />
+          <small v-if="dateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+            {{ t('common.dateInputInvalid') }}
+          </small>
         </div>
 
         <template v-if="selectedTemplate">
@@ -383,7 +398,7 @@ async function submit() {
           </div>
 
           <!-- カスタムフィールド（テンプレ定義） -->
-          <ActivityFieldInputs v-model="fieldInputs" :fields="templateFields" />
+          <ActivityFieldInputs ref="activityFields" v-model="fieldInputs" :fields="templateFields" />
         </template>
       </template>
     </div>

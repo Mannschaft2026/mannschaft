@@ -4,6 +4,8 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.role.authorization.RolePriority;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
@@ -58,7 +60,7 @@ abstract class InviteGenerationItSupport extends AbstractMySqlIntegrationTest {
                             .supporterEnabled(true).build()).getId();
             RoleEntity role = roles.findByName("MEMBER").orElseGet(() -> {
                 RoleEntity created = roles.saveAndFlush(RoleEntity.builder().name("MEMBER").displayName("メンバー")
-                        .priority(4).isSystem(false).build());
+                        .priority(RolePriority.priority("MEMBER")).isSystem(false).build());
                 ownedRoles.add(created.getId());
                 return created;
             });
@@ -88,7 +90,7 @@ abstract class InviteGenerationItSupport extends AbstractMySqlIntegrationTest {
         return inTx(() -> {
             RoleEntity adminRole = roles.findByName(name).orElseGet(() -> {
                 RoleEntity created = roles.saveAndFlush(RoleEntity.builder().name(name).displayName(name)
-                        .priority(priority).isSystem(false).build());
+                        .priority(RoleSeedSupport.priorityOf(name, priority)).isSystem(false).build());
                 ownedRoles.add(created.getId());
                 return created;
             });
@@ -103,10 +105,19 @@ abstract class InviteGenerationItSupport extends AbstractMySqlIntegrationTest {
         });
     }
 
+    /** fixture の招待に対応する平文（DB にはハッシュしか無いため、試験が発行時に控える）。 */
+    private final java.util.Map<Long, String> plaintexts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    protected String plaintext(InviteTokenEntity token) {
+        return plaintexts.get(token.getId());
+    }
+
     protected InviteTokenEntity token(Scope scope, long generation, LocalDateTime expires,
                                       Integer maxUses, int usedCount, Long target, LocalDateTime revoked) {
         return inTx(() -> {
-            var builder = InviteTokenEntity.builder().token(UUID.randomUUID().toString())
+            String plain = UUID.randomUUID().toString();
+            var builder = InviteTokenEntity.builder()
+                    .tokenHash(new com.mannschaft.app.common.token.SecretTokenVault().hash(plain))
                     .roleId(scope.memberRoleId()).scopeClosureGeneration(generation)
                     .expiresAt(expires).maxUses(maxUses).usedCount(usedCount).targetUserId(target).revokedAt(revoked);
             if ("TEAM".equals(scope.type())) {
@@ -114,7 +125,9 @@ abstract class InviteGenerationItSupport extends AbstractMySqlIntegrationTest {
             } else {
                 builder.organizationId(scope.id());
             }
-            return tokens.saveAndFlush(builder.build());
+            InviteTokenEntity saved = tokens.saveAndFlush(builder.build());
+            plaintexts.put(saved.getId(), plain);
+            return saved;
         });
     }
 

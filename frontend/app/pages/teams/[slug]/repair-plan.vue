@@ -9,9 +9,13 @@ definePageMeta({ middleware: 'auth', layout: 'team' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { getTimeline } = useRepairPlanTimelineApi()
+// BE は /{scope}/{scopeId}/repair-plan（種類が変数のパス）で数値 ID のみ受けるため、チーム slug を数値へ解決して渡す
+const { resolveTeamNumericId } = useScopeNumericId()
 const { listKanbans, createKanban, moveCard } = useRepairPlanKanbanApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { formatDate, userTimezone } = useDatetime()
 const { isAdminOrDeputy, isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
 
@@ -69,11 +73,13 @@ watch(
 async function loadTimeline() {
   timelineLoading.value = true
   try {
-    timelineData.value = await getTimeline('teams', teamSlug.value, {
+    timelineData.value = await getTimeline('teams', await resolveTeamNumericId(teamSlug.value), {
       yearFrom: yearFrom.value,
       yearTo: yearTo.value,
     })
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     notification.error(t('repair_plan.timeline.no_data'))
   } finally {
     timelineLoading.value = false
@@ -84,9 +90,9 @@ async function loadKanbans() {
   if (organizationId.value === null) return
   kanbanLoading.value = true
   try {
-    kanbans.value = await listKanbans('teams', teamSlug.value, organizationId.value)
+    kanbans.value = await listKanbans('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value)
   } catch {
-    notification.error(t('common.fetch_failed'))
+    notification.error(t('tournament.submission.error_load'))
   } finally {
     kanbanLoading.value = false
   }
@@ -128,37 +134,44 @@ function openCreateDialog() {
 async function handleCreateKanban() {
   if (!organizationId.value) return
   try {
-    await createKanban('teams', teamSlug.value, organizationId.value, createForm)
+    await createKanban('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value, createForm)
     showCreateDialog.value = false
     await loadKanbans()
     notification.success(t('repair_plan.kanban.created'))
   } catch {
-    notification.error(t('common.save_failed'))
+    notification.error(t('memberProfile.saveFailed'))
   }
 }
 
 async function handleCardMoved(cardId: string, newStage: KanbanStage) {
   if (!organizationId.value || !selectedKanban.value) return
   try {
-    await moveCard('teams', teamSlug.value, cardId, organizationId.value, { newStage })
+    await moveCard('teams', await resolveTeamNumericId(teamSlug.value), cardId, organizationId.value, { newStage })
     // カンバンを再取得して表示を更新
-    const updated = await listKanbans('teams', teamSlug.value, organizationId.value)
+    const updated = await listKanbans('teams', await resolveTeamNumericId(teamSlug.value), organizationId.value)
     kanbans.value = updated
     // 選択中のカンバンも更新
     const refreshed = updated.find((k) => k.id === selectedKanban.value!.id)
     if (refreshed) selectedKanban.value = refreshed
   } catch {
-    notification.error(t('common.save_failed'))
+    notification.error(t('memberProfile.saveFailed'))
   }
 }
 
-onMounted(async () => {
+onGateOk(async () => {
   await loadPermissions()
   await loadTimeline()
 })
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-7xl">
     <!-- ページヘッダ -->
     <div class="mb-4 flex items-center gap-3">
@@ -413,5 +426,7 @@ onMounted(async () => {
         <Button :label="$t('button.create')" @click="handleCreateKanban" />
       </template>
     </Dialog>
+  </div>
+    </template>
   </div>
 </template>

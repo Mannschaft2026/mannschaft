@@ -33,6 +33,7 @@ function makeRequest(overrides: Partial<JoinRequestResponse> = {}): JoinRequestR
     reviewerUserId: null,
     reviewedAt: null,
     reviewComment: null,
+    withdrawnAt: null,
     createdAt: '2026-09-01T00:00:00Z',
     ...overrides,
   }

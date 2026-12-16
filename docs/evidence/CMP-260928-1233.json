@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260928-1233",
+  "scope": "app",
+  "implementation": {
+    "pr": 5005,
+    "sha": "f1fe834ad7b80a4ccb018120306f4265e09f938b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "自スコープの管理者・権限付き補佐の認可と権限カタログ",
+      "tests": [
+        {
+          "name": "requiresAnActualDeputyRoleForPermissionGroupAccess",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "delegatesOrganizationWaiverWithoutSharingDataAcrossTheTeam",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "validatesRecruitmentWaiverSchemaAndPlans",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "権限外・越境・不正な対象を拒否し、確定原本と処分を維持する",
+      "tests": [
+        {
+          "name": "rejectsInvalidSelectionsWithoutChangingThePenalty",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "requiresAnActualDeputyRoleForPermissionGroupAccess",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "別テナントと本人による管理・監査の直URL拒否",
+          "evidence": "frontend/tests/e2e/real/c09-no-show-waivers.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "理由は文字列と150～4,096コードポイントを検証して全文を保存する",
+      "tests": [
+        {
+          "name": "commitsOnlyTheSelectedFactAndRejectsStaleReplay",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "readsLegacyManualRateFromUtcAndRollsBackBeforeRetry",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "distinguishesMalformedFromStaleFingerprints",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "操作・理由・再計算の監査原本を確定し、中央監査は安全な参照を保持する",
+      "tests": [
+        {
+          "name": "commitsOnlyTheSelectedFactAndRejectsStaleReplay",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "authoritativeInsertFailureRollsBackPenaltyAndDoesNotDeliver",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "committedEventsUseCanonicalSourceAndSafeAuditReference",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "本人通知に管理者表示名と結果を載せ、認可付き詳細に理由全文を表示する",
+      "tests": [
+        {
+          "name": "committedEventsUseCanonicalSourceAndSafeAuditReference",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        },
+        {
+          "name": "deletionAndRestore",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        },
+        {
+          "name": "本人通知からの免除詳細表示",
+          "evidence": "frontend/tests/e2e/real/c09-no-show-waivers.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "実解除の24時間上限と、条件を満たす3回目以降の反復通知",
+      "tests": [
+        {
+          "name": "checksElapsedDayAtMicrosecondPrecision",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverRateBoundaryIT.java"
+        },
+        {
+          "name": "reactivatesForNewFactsAndDeliversRepeatAlertsOnThirdAndFourthConfirmations",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "同時確定やバッチ・スコープ削除との競合で二重確定を防ぐ",
+      "tests": [
+        {
+          "name": "concurrentConfirmationsProduceOneLinkAndOneOutcome",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "keepsTheWinningReleaseAgainstWaiverAndBatch",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "deletionWinsBeforeConfirmationTakesTheSharedLock",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        },
+        {
+          "name": "confirmationWinsBeforeDeletionTakesTheExclusiveLock",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "実MySQLの動作と実Flywayスキーマ・索引を検査する",
+      "tests": [
+        {
+          "name": "validatesRecruitmentWaiverSchemaAndPlans",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        },
+        {
+          "name": "calculatesLocalAndGlobalUsingTheStoredTrigger",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverScopeContractIT.java"
+        },
+        {
+          "name": "deletionAndRestore",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentNoShowWaiverLifecycleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "モックなしの実機5件と、独立ログインによる6言語・役割別の探索",
+      "tests": [
+        {
+          "name": "チーム・組織での解除、解除後の通知と監査、GLOBAL制限の継続",
+          "evidence": "frontend/tests/e2e/real/c09-no-show-waivers.real.spec.ts"
+        },
+        {
+          "name": "実機5件と6言語の探索結果",
+          "evidence": "docs/evidence/CMP-260928-1233-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46383907696
+    },
+    {
+      "runId": 46383907389
+    },
+    {
+      "runId": 46383907542
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260928-1233-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260928-1233-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260928-1233-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "復元APIを外側のテストトランザクション内から呼んだため、復元の認可テストが500を返した",
+      "test": "TeamCoreAuthzContractIT / OrganizationLifecycleAuthzContractIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46341193658",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46383907696"
+    }
+  ]
+}

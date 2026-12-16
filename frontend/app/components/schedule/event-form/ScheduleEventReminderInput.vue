@@ -6,6 +6,22 @@ const form = defineModel<ScheduleEventFormState>('form', { required: true })
 const { t } = useI18n()
 
 const MAX_REMINDERS = 5
+const reminderValidations = new WeakMap<ReminderFormEntry, ReturnType<typeof useDatePickerManualValidation>>()
+
+function absoluteValidation(reminder: ReminderFormEntry) {
+  const existing = reminderValidations.get(reminder)
+  if (existing) return existing
+
+  const validation = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
+  reminderValidations.set(reminder, validation)
+  return validation
+}
+
+defineExpose({
+  hasInvalidDateInput: () => form.value.reminders.some(reminder =>
+    reminder.kind === 'ABSOLUTE' && absoluteValidation(reminder).invalid.value,
+  ),
+})
 
 const UNIT_TO_MINUTES: Record<RelativeReminderUnit, number> = {
   MINUTES: 1,
@@ -107,16 +123,22 @@ function removeReminder(index: number) {
       />
 
       <!-- 絶対指定: 日時ピッカー -->
-      <DatePicker
-        v-else
-        v-model="reminder.absoluteAt"
-        show-time
-        hour-format="24"
-        date-format="yy/mm/dd"
-        class="flex-1 min-w-[12rem]"
-        show-icon
-        :aria-label="$t('schedule.reminder.absolute_at_label')"
-      />
+      <div v-else class="flex-1 min-w-[12rem]">
+        <DatePicker
+          v-model="reminder.absoluteAt"
+          show-time
+          hour-format="24"
+          date-format="yy/mm/dd"
+          class="w-full"
+          show-icon
+          :aria-label="$t('schedule.reminder.absolute_at_label')"
+          :invalid="absoluteValidation(reminder).invalid.value"
+          v-on="absoluteValidation(reminder).listeners"
+        />
+        <small v-if="absoluteValidation(reminder).invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+          {{ $t('common.dateTimeInputInvalid') }}
+        </small>
+      </div>
 
       <Button
         icon="pi pi-trash"

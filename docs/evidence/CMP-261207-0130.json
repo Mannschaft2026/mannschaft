@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-0130",
+  "scope": "app",
+  "implementation": {
+    "pr": 5454,
+    "sha": "d4468d5b240a92a727397fb5994b122f56d0168a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "回覧詳細モーダルは、回覧が ACTIVE のときだけ押印ボタン（押印・本人スキップ）を出し、CANCELLED・COMPLETED・DRAFT では出さない",
+      "tests": [
+        { "name": "CirculationDetailModal.stateGate（CANCELLED・COMPLETED・DRAFT で押印ボタンが存在しない／ACTIVE で存在する）", "evidence": "frontend/app/components/circulation/CirculationDetailModal.stateGate.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "コメント入力欄は DRAFT・ACTIVE のときだけ出し、CANCELLED・COMPLETED では出さない（既存コメントの閲覧は残る）",
+      "tests": [
+        { "name": "CirculationDetailModal.stateGate（状態別のコメント入力欄）", "evidence": "frontend/app/components/circulation/CirculationDetailModal.stateGate.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機（実 BE・実 FE・モックなし）: チーム・組織のあて先・作成者・ADMIN の視点で、状態別の押印ボタンとコメント欄の表示が AC-1・AC-2 のとおりになる。宛先外の一般メンバー・他テナントには回覧自体が出ず、詳細 API は不在と同じ 404。アリシゼーションでも範囲内の不備は見つからない",
+      "tests": [
+        { "name": "実機 E2E（全視点・状態別の data-testid 確認）", "evidence": "docs/evidence/CMP-261207-0130-real.md" },
+        { "name": "アリシゼーション（一般×素直・一般×隙間狙い・スマホ片手）", "evidence": "docs/evidence/CMP-261207-0130-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47718940685, "note": "実装 PR #5454 head d4468d5 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47718940642, "note": "PR #5454: Frontend — CI (PR Check) success" },
+    { "runId": 47718940704, "note": "PR #5454: Frontend — E2E (PR Check) success" },
+    { "runId": 47718940656, "note": "PR #5454: PR 軽量検査 success" },
+    { "runId": 47718940595, "note": "PR #5454: OpenAPI Drift Check success" },
+    { "runId": 47718940654, "note": "PR #5454: ER Diagram Drift Check success" },
+    { "runId": 47718940615, "note": "PR #5454: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5454" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0130-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0130-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は押印パネルが「自分が PENDING のあて先」だけで表示され、CANCELLED・COMPLETED・DRAFT でも押印ボタンが出ていた（expected true to be false。新規 spec 4 件のうち 3 件が red）。コメント入力欄も状態に関係なく常時表示だった",
+      "test": "CirculationDetailModal.stateGate.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5454",
+      "greenEvidence": "frontend/app/components/circulation/CirculationDetailModal.stateGate.spec.ts"
+    }
+  ]
+}

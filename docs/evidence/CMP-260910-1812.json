@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1812",
+  "scope": "app",
+  "implementation": {
+    "pr": 5273,
+    "sha": "21a83dc6ef037b3d12bf553a4809e4844d577182"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフトのステータス遷移表が1か所に定義され、前進・アーカイブ・「PUBLISHED→ADJUSTING」「ADJUSTING→COLLECTING」だけが許され、それ以外の不正遷移は409で拒否されること（#5322 で差し戻し機能を追加）",
+      "tests": [
+        {
+          "name": "ShiftScheduleStatusTransitionTableTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleStatusTransitionTableTest.java"
+        },
+        {
+          "name": "ShiftScheduleTransitionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleTransitionContractIT.java"
+        },
+        {
+          "name": "shiftStatusTransition.spec.ts",
+          "evidence": "frontend/tests/unit/utils/shiftStatusTransition.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47393180468
+    },
+    {
+      "runId": 47393180481
+    },
+    {
+      "runId": 47393181194
+    },
+    {
+      "runId": 47393181566
+    },
+    {
+      "runId": 47393181163
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5273"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

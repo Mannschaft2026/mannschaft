@@ -47,6 +47,7 @@ async function resolveScopeId() {
 }
 const { listDigests, deleteDigest, publishDigest, regenerateDigest } = useTimelineDigestApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { t } = useI18n()
 const { formatDate } = useDatetime()
 
@@ -76,8 +77,10 @@ async function loadDigests() {
     const res = await listDigests('ORGANIZATION', scopeId)
     if (seq !== requestSeq || numericScopeId.value !== scopeId) return
     digests.value = res.data
-  } catch {
+  } catch (e) {
     if (seq !== requestSeq || numericScopeId.value !== scopeId) return
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     loadFailed.value = true
     notification.error(t('timeline_digest.error_load_list'))
   } finally {

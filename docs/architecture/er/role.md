@@ -23,7 +23,7 @@ erDiagram
     }
     invite_tokens {
         bigint id PK
-        char token UK
+        varchar token_hash UK
         bigint team_id "ID参照"
         bigint organization_id "ID参照"
         bigint role_id FK
@@ -166,6 +166,8 @@ erDiagram
 | `token_id` | `bigint unsigned` | NO | （なし） |  |
 | `user_id` | `bigint unsigned` | NO | （なし） |  |
 | `status` | `varchar(16)` | NO | （なし） |  |
+| `grant_committed_at` | `datetime(6)` | YES | NULL | この claim によるロール付与がコミットされた時刻（UTC）。legacy_grant_unknown_at も NULL なら未付与（旧データは付与されたか不明） |
+| `legacy_grant_unknown_at` | `datetime(6)` | YES | NULL | 付与印の導入前から CLAIMED だった旧データの印（UTC）。付与されたか不明なので自動では戻さない |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
 
@@ -174,7 +176,7 @@ erDiagram
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
 | `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `token` | `char(36)` | NO | （なし） |  |
+| `token_hash` | `varchar(64)` | NO | （なし） | 招待トークンのSHA-256ハッシュ(hex)。平文は保存しない |
 | `team_id` | `bigint unsigned` | YES | NULL |  |
 | `organization_id` | `bigint unsigned` | YES | NULL |  |
 | `role_id` | `bigint unsigned` | NO | （なし） |  |

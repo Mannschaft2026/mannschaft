@@ -2,7 +2,9 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * F03.11 募集型予約: 組織の募集枠管理 Controller (§9.1)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/recruitment-listings")
 @Tag(name = "F03.11 募集型予約 / 募集枠 (組織)", description = "組織の募集枠 作成・一覧")
@@ -34,6 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrganizationRecruitmentListingController {
 
     private final RecruitmentListingService listingService;
+    /** 一覧の閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @GetMapping
     @Operation(summary = "組織募集枠一覧")
@@ -42,9 +47,9 @@ public class OrganizationRecruitmentListingController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), orgId, "ORGANIZATION");
         Page<RecruitmentListingSummaryResponse> result = listingService.listByScope(
-                RecruitmentScopeType.ORGANIZATION, orgId, status, SecurityUtils.getCurrentUserId(),
-                PageRequest.of(page, size));
+                RecruitmentScopeType.ORGANIZATION, orgId, status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

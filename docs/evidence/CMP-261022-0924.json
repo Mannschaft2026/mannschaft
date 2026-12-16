@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261022-0924",
+  "scope": "app",
+  "completionStatus": "PRE_MERGE_EVIDENCE",
+  "recordedOnJst": "2026-12-06",
+  "sourceOfAcceptance": "docs/task-list/2026-10.md",
+  "parentCmp": "CMP-261014-2035",
+  "implementation": {
+    "pr": 5378,
+    "sha": "538443a4d481187313f02569eef3a05d2c51466a",
+    "mergeStatus": "MERGED",
+    "mergedAt": "2026-12-06T07:18:35Z",
+    "mergeCommit": "f8ee42980376d179a846a686ac98dfb36686ea47"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC01",
+      "description": "共有カード・表の固定文言を6言語に移行し、TEAM／ORGANIZATION の切替に追従",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "CampaignPerformanceLocale.spec.ts 実子部品の6言語切替",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        },
+        {
+          "name": "Chromium TEAM/ORGANIZATION の ja/de/es",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        }
+      ]
+    },
+    {
+      "id": "AC02",
+      "description": "実子部品で 0・null・空配列・CPM/CPC・コンバージョン・ベンチマーク有無を検証",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "CampaignPerformanceLocale.spec.ts 数値と円、コンバージョンと比較、空配列・勝者・動的データ",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        }
+      ]
+    },
+    {
+      "id": "AC03",
+      "description": "長い翻訳を含む360/390pxで欠落・横パンがない",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Chromium 実API接続 10点、各3表と全見出し・日付・円",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        }
+      ]
+    },
+    {
+      "id": "AC04",
+      "description": "既存数値・通貨・API契約・認可が不変",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "CampaignPerformanceLocale.spec.ts 数値と動的APIデータ",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        },
+        {
+          "name": "Chromium scope認可4点の403と4役独立探索",
+          "status": "passed",
+          "evidence": "docs/evidence/CMP-261022-0924-completion.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47590653107,
+      "name": "Frontend — CI (PR Check)",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653019,
+      "name": "Frontend — E2E (PR Check)",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653024,
+      "name": "Backend — CI (PR Check)",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653067,
+      "name": "PR 軽量検査",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653043,
+      "name": "OpenAPI Drift Check",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653069,
+      "name": "ER Diagram Drift Check",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47590653185,
+      "name": "Lighthouse CI",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    },
+    {
+      "runId": 47594541472,
+      "name": "Task-List PR Gate (trigger)",
+      "attempt": 1,
+      "headSha": "538443a4d481187313f02569eef3a05d2c51466a",
+      "conclusion": "success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261022-0924-completion.md",
+      "summary": "独立検分。9ファイルに限定、6言語×24キーと補間一致。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261022-0924-completion.md",
+      "summary": "合成専用の実 FE/BE/MySQL/Valkey、Chromium ja/de/es 10点と認可4点。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261022-0924-completion.md",
+      "summary": "4役が独立コンテキストで探索。組織管理者の認証後表示は ja。しかるべき403/非表示を自然導線と補足直URLで区別。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "固定文言の日本語直書きを検出し、既存の分岐・数値・動的データを維持",
+      "test": "CampaignPerformanceLocale.spec.ts と関連エリアの最終回帰",
+      "redEvidence": "docs/evidence/CMP-261022-0924-completion.md",
+      "greenEvidence": "docs/evidence/CMP-261022-0924-completion.md",
+      "redFailed": 3,
+      "greenFiles": 4,
+      "greenPassed": 104
+    }
+  ],
+  "mobile": {
+    "matrix": [
+      {
+        "scope": "TEAM",
+        "locale": "ja",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "ORGANIZATION",
+        "locale": "ja",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "TEAM",
+        "locale": "de",
+        "widthPx": 360,
+        "tableWidthPx": 286,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "TEAM",
+        "locale": "de",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "ORGANIZATION",
+        "locale": "de",
+        "widthPx": 360,
+        "tableWidthPx": 286,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "ORGANIZATION",
+        "locale": "de",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "TEAM",
+        "locale": "es",
+        "widthPx": 360,
+        "tableWidthPx": 286,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "TEAM",
+        "locale": "es",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "ORGANIZATION",
+        "locale": "es",
+        "widthPx": 360,
+        "tableWidthPx": 286,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      },
+      {
+        "scope": "ORGANIZATION",
+        "locale": "es",
+        "widthPx": 390,
+        "tableWidthPx": 316,
+        "tables": 3,
+        "clippedHeaders": 0,
+        "dateLines": 1,
+        "yenAmountLines": 1
+      }
+    ],
+    "authorization": [
+      {
+        "role": "member",
+        "scope": "TEAM",
+        "status": 403
+      },
+      {
+        "role": "member",
+        "scope": "ORGANIZATION",
+        "status": 403
+      },
+      {
+        "role": "foreign",
+        "scope": "TEAM",
+        "status": 403
+      },
+      {
+        "role": "foreign",
+        "scope": "ORGANIZATION",
+        "status": 403
+      }
+    ],
+    "cleanup": "removed"
+  },
+  "exploratoryRoles": [
+    {
+      "role": "team-admin",
+      "localeObserved": "de",
+      "widthPx": 360,
+      "natural": "一覧から詳細、指標・表・CSVを確認",
+      "supplement": "名称のない詳細アイコンと長い独語見出しの折返しを付帯所見に記録"
+    },
+    {
+      "role": "organization-admin",
+      "localeRequested": "es",
+      "localeObservedBeforeAuth": "es",
+      "localeObservedAfterAuth": "ja",
+      "widthPx": 390,
+      "natural": "組織メニューの広告主管理から詳細へ",
+      "supplement": "合成fixture直URLで再確認。esの組織詳細成功は独立探索に計上しない"
+    },
+    {
+      "role": "member",
+      "localeObserved": "ja",
+      "natural": "広告統計入口なし",
+      "supplement": "TEAM/ORGANIZATION の直URLは汎用エラー、広告名・統計は非表示"
+    },
+    {
+      "role": "foreign-admin",
+      "natural": "対象スコープの正規入口は成功証拠に含めない",
+      "supplement": "両スコープの performance, creatives, breakdown が各403。組織のみ共通エラーを確認、広告名は非表示",
+      "api403": 6
+    }
+  ],
+  "exploratoryCleanup": {
+    "verificationExitCode": 0,
+    "runnerCleanup": "retained",
+    "retainedReason": "同UIDプロセスのcwd参照が権限拒否となり、専用コピーの参照有無を確認不能",
+    "workingCopyRetained": true,
+    "knownPortsListening": 0,
+    "ownedContainersRemaining": 0,
+    "syntheticAuthFilesRemoved": true
+  },
+  "localEvidenceDigests": {
+    "unitRed": {
+      "file": "red.log",
+      "sha256": "518c1e58eda38aa997a38d123e88c89a4075f050aa9e8a3cad31ae962bb94be4"
+    },
+    "unitFinalGreen": {
+      "file": "green-mobile.log",
+      "sha256": "1caab8b1ab28701662b0429d16446e6d4a9ee192566cca9f547d586a850d61fa"
+    },
+    "mobileRunnerReceipt": {
+      "file": "receipt.json",
+      "sha256": "f9bc331cacfc332b7cc1fbcc37958773879615974a1077ee9b3f5d735d93d6e2"
+    },
+    "mobileMatrixResults": {
+      "file": "browser-results.json",
+      "sha256": "1ba21d7e2c66da9a53071691d554cf3c43f6fac186c07616aa9dbf17fef11250"
+    },
+    "explorationRunnerReceipt": {
+      "file": "receipt.json",
+      "sha256": "a11c15fe6c8fe24389a01b94a9a845223ce1be71dc8a661220f8a3f944566a9c"
+    },
+    "teamAdminDetail": {
+      "file": "ads-admin-de-360.png",
+      "sha256": "2f7d99fbcc12880d52e5a9207630e59c2831e71ae702926379cc8d1c147e4422"
+    },
+    "teamAdminList": {
+      "file": "ads-admin-overview.png",
+      "sha256": "cfe11a3fa7e18cdf97fa6c6b6d5d61313bb884dcf391baf25f123d71791bde5b"
+    },
+    "organizationAdminObservations": {
+      "file": "observations.log",
+      "sha256": "32072daabb24640c1efab39a1ed087643903bbe7a8aeff7697fe5e43ac8657af"
+    },
+    "organizationAdminNatural": {
+      "file": "performance-natural.png",
+      "sha256": "175ba30022ce4bdd1de6a1db057967154a1011a0a72ce4d2081bca689074dd36"
+    },
+    "organizationAdminSupplement": {
+      "file": "fixture-url-supplement.png",
+      "sha256": "d7328f95e77e9efceb6ca0d864c08c39691eef3f3447b6741f76d698756c4166"
+    },
+    "memberOrganizationDenial": {
+      "file": "member-0924.png",
+      "sha256": "4abd6b0e5e96d30b64cc531152b6e5bc06d1b8c448290a165818a27cabcc4685"
+    }
+  }
+}

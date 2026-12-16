@@ -129,6 +129,22 @@ class ScopeFeatureDisplayPolicyContractIT extends AbstractMySqlIntegrationTest {
         assertThat(rows.getFirst().getId().version()).isEqualTo(7);
     }
 
+    @org.junit.jupiter.api.Test
+    void 非公開チームでは在籍サポーターも部外者と同一の403() throws Exception {
+        // CMP-261124-0159: 非公開チーム（MEMBERS_AND_ABOVE）の中身は正式メンバー以上に限る（是正前データの在籍サポーターも上限で拒否）
+        entityManager.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", teamId).executeUpdate();
+        entityManager.flush();
+        entityManager.clear();
+        String supporterBody = mvc.perform(get(teamPath).with(user(supporter.toString())))
+                .andExpect(status().isForbidden()).andReturn().getResponse().getContentAsString();
+        String outsiderBody = mvc.perform(get(teamPath).with(user(outsider.toString())))
+                .andExpect(status().isForbidden()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(supporterBody)).isEqualTo(json.readTree(outsiderBody));
+        mvc.perform(get(teamPath).with(user(member.toString()))).andExpect(status().isOk());
+        mvc.perform(get(teamPath).with(user(systemAdmin.toString()))).andExpect(status().isOk());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void AC6_実ロール境界と運営例外(boolean organization) throws Exception {

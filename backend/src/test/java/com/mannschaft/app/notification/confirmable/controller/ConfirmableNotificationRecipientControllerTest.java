@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.confirmable.controller;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.notification.confirmable.mapper.ConfirmableNotificationMapper;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationService;
+import com.mannschaft.app.notification.confirmable.service.MyConfirmableNotificationReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,9 @@ class ConfirmableNotificationRecipientControllerTest {
     @Mock
     private ConfirmableNotificationMapper mapper;
 
+    @Mock
+    private MyConfirmableNotificationReader myConfirmableNotificationReader;
+
     @InjectMocks
     private ConfirmableNotificationRecipientController controller;
 
@@ -41,6 +45,8 @@ class ConfirmableNotificationRecipientControllerTest {
             ResponseEntity<Void> response = controller.confirm(notificationId);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+            // CMP-261002-1602 AC1-11: 確認の前に「脱退より前に届いた通知か」を確かめる。
+            verify(myConfirmableNotificationReader).assertNotDeliveredBeforeLeaving(notificationId, userId);
             verify(notificationService).confirm(notificationId, userId);
         }
     }

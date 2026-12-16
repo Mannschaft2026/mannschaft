@@ -10,9 +10,6 @@ import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.tournament.ContactSpaceKind;
-import com.mannschaft.app.tournament.ContactSpaceScopeType;
-import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.service.VillageBulletinAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,13 +32,13 @@ public class BulletinReadStatusService {
 
     private final BulletinReadStatusRepository readStatusRepository;
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinThreadService threadService;
     private final BulletinMapper bulletinMapper;
     private final BulletinAccessGuard accessGuard;
     /** F17.1 村掲示板グローバル方式: 村スコープの閲覧認可を委譲する。 */
     private final VillageBulletinAccessService villageBulletinAccessService;
-    /** F08.7.1 連絡機能: 大会/ディビジョンスコープの閲覧認可を委譲する（既読＝閲覧可能なら可・クロスドメイン原則1）。 */
-    private final TournamentContactAccessService tournamentContactAccessService;
 
     /**
      * スレッドを既読にする。既に既読の場合は何もしない。所属メンバーのみ。
@@ -53,7 +50,7 @@ public class BulletinReadStatusService {
      */
     @Transactional
     public void markAsRead(ScopeType scopeType, Long scopeId, Long threadId, Long userId) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         if (readStatusRepository.existsByThreadIdAndUserId(threadId, userId)) {
@@ -94,7 +91,7 @@ public class BulletinReadStatusService {
      */
     public List<ReadStatusResponse> listReadUsers(ScopeType scopeType, Long scopeId, Long threadId,
                                                   Long userId, String filter) {
-        accessGuard.checkMembership(userId, scopeType, scopeId);
+        accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
         // filter=unread は ADMIN のみ
@@ -144,14 +141,24 @@ public class BulletinReadStatusService {
         BulletinThreadEntity thread = findThreadByIdOrThrow(threadId);
         if (thread.getScopeType() == ScopeType.VILLAGE) {
             villageBulletinAccessService.checkVillageBulletinViewAccess(thread.getScopeVillageId(), userId);
-        } else if (isTournamentScope(thread.getScopeType())) {
-            // F08.7.1: 既読化は閲覧可能なら可＝canView。checkMembership(500) に落ちないよう根治。
-            tournamentContactAccessService.checkView(
-                    toContactScope(thread.getScopeType()), thread.getScopeId(), ContactSpaceKind.BULLETIN, userId);
-        } else {
-            accessGuard.checkMembership(userId, thread.getScopeType(), thread.getScopeId());
+        } else if (!isTournamentScope(thread.getScopeType())) {
+            accessGuard.checkMembershipForWrite(userId, thread.getScopeType(), thread.getScopeId());
         }
+        // F08.7.1: 大会/ディビジョン連絡の既読化は閲覧可能なら可。閲覧は Controller が tx 外で認可済み
+        // （BulletinTournamentScopeAccessGuard#checkThreadView・存在秘匿つき・D-3T。CMP-261116-0726）。
         markReadInternal(thread, userId);
+    }
+
+    /**
+     * 一括既読の対象となる、閲覧者に見えるスレッド ID（CMP-261126-2258）。
+     *
+     * <p>親アンケートが閲覧者から隠れる下書きのスレッドは、一覧と同じ述語で除く（既読化もせず件数にも入れない。
+     * 入れると隠しスレッドの存在が件数差で漏れる）。</p>
+     */
+    private List<Long> visibleThreadIds(ScopeType scopeType, Long scopeId, Long userId) {
+        return threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(scopeType, List.of(scopeId),
+                BulletinSurveyDraftGate.viewerParam(userId),
+                surveyDraftGate.manageScopeIdsOf(userId, scopeType, scopeId));
     }
 
     /**
@@ -177,13 +184,13 @@ public class BulletinReadStatusService {
             villageBulletinAccessService.checkVillageBulletinViewAccess(scopeVillageId, userId);
             threadIds = threadRepository.findIdsByScopeVillageId(scopeVillageId);
         } else if (isTournamentScope(scopeType)) {
-            // F08.7.1: 一括既読も閲覧可能なら可＝canView。checkMembership(500) に落ちないよう根治。
-            tournamentContactAccessService.checkView(
-                    toContactScope(scopeType), scopeId, ContactSpaceKind.BULLETIN, userId);
-            threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
+            // F08.7.1: 一括既読も閲覧可能なら可。閲覧は Controller が tx 外で認可済み
+            // （BulletinTournamentScopeAccessGuard#checkListView・存在秘匿つき・D-3T。CMP-261116-0726）。
+            threadIds = visibleThreadIds(scopeType, scopeId, userId);
         } else {
-            accessGuard.checkMembership(userId, scopeType, scopeId);
-            threadIds = threadRepository.findIdsByScopeTypeAndScopeId(scopeType, scopeId);
+            // 件数（未読だった件数）を返す書き込みは中身の存在を漏らすため、閲覧の門を通す（F00 §20.3・CMP-261124-0159）。
+            accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
+            threadIds = visibleThreadIds(scopeType, scopeId, userId);
         }
         if (threadIds.isEmpty()) {
             return 0;
@@ -226,23 +233,10 @@ public class BulletinReadStatusService {
     public List<ReadStatusResponse> listReadUsersGlobal(Long threadId, Long userId, String filter) {
         BulletinThreadEntity thread = findThreadByIdOrThrow(threadId);
         if (isTournamentScope(thread.getScopeType())) {
-            // F08.7.1: 閲覧=canView。checkMembership(500) に落ちないよう根治。
-            ContactSpaceScopeType cs = toContactScope(thread.getScopeType());
-            tournamentContactAccessService.checkView(cs, thread.getScopeId(), ContactSpaceKind.BULLETIN, userId);
-
-            // モデレーター相当＝canPost（チーム代表/主催者）。確認漏れチェック（unread）と
-            // プライバシー無視の readers 参照に使う（村実装の村モデレーターに対応）。
-            boolean isModerator = isTournamentModerator(cs, thread.getScopeId(), userId);
-            boolean unreadFilter = "unread".equalsIgnoreCase(filter);
-            if (unreadFilter && !isModerator) {
-                throw new BusinessException(CommonErrorCode.COMMON_002);
-            }
-            boolean canSeeReaders = thread.getReadTrackingMode() == ReadTrackingMode.INDIVIDUAL || isModerator;
-            if (!canSeeReaders) {
-                return List.of();
-            }
-            return bulletinMapper.toReadStatusResponseList(
-                    readStatusRepository.findByThreadIdOrderByReadAtDesc(threadId));
+            // 大会/ディビジョン連絡は Controller が tx 外の判定（BulletinTournamentScopeAccessGuard#checkThreadReaders）
+            // を経て listTournamentReadUsers を呼ぶ。本経路に来るのは呼び分けの誤りなので fail-closed で不在にする
+            // （CMP-261116-0726）。
+            throw new BusinessException(com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND);
         }
         if (thread.getScopeType() != ScopeType.VILLAGE) {
             return listReadUsers(thread.getScopeType(), thread.getScopeId(), threadId, userId, filter);
@@ -264,6 +258,37 @@ public class BulletinReadStatusService {
         }
         List<BulletinReadStatusEntity> readStatuses = readStatusRepository.findByThreadIdOrderByReadAtDesc(threadId);
         return bulletinMapper.toReadStatusResponseList(readStatuses);
+    }
+
+    /**
+     * 大会/ディビジョン連絡スレッドの既読者一覧を取得する（F08.7.1・CMP-261116-0726）。
+     *
+     * <p>閲覧認可と投稿・管理権（モデレーター相当）の判定は、呼び出し側 Controller が tx 外で
+     * {@code BulletinTournamentScopeAccessGuard#checkThreadReaders} により済ませ、その結果を {@code canModerate}
+     * で渡す。本メソッドは bulletin ドメインの Repository だけを読む（他ドメインの例外を tx 内で catch しない
+     * ことで rollback-only による 500 を防ぐ。AC-15）。</p>
+     *
+     * @param threadId    スレッド ID
+     * @param canModerate 投稿・管理権（チーム代表/副代表・主催組織 ADMIN・SYSTEM_ADMIN）を持つか
+     * @param filter      フィルタ（{@code "unread"} はモデレーター相当のみ。それ以外は 403 COMMON_002）
+     * @return 既読ステータスレスポンスリスト（既読プライバシーにより空配列の場合あり）
+     * @throws BusinessException スレッドが不在、または大会/ディビジョン連絡スレッドでない（BULLETIN_002・404）
+     */
+    public List<ReadStatusResponse> listTournamentReadUsers(Long threadId, boolean canModerate, String filter) {
+        BulletinThreadEntity thread = findThreadByIdOrThrow(threadId);
+        if (!isTournamentScope(thread.getScopeType())) {
+            // 大会以外のスレッドはこの経路の認可を経ていない。fail-closed で不在にする。
+            throw new BusinessException(com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND);
+        }
+        if ("unread".equalsIgnoreCase(filter) && !canModerate) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        // 既読プライバシー: INDIVIDUAL またはモデレーター相当のみ既読者をフル返却。
+        boolean canSeeReaders = thread.getReadTrackingMode() == ReadTrackingMode.INDIVIDUAL || canModerate;
+        if (!canSeeReaders) {
+            return List.of();
+        }
+        return bulletinMapper.toReadStatusResponseList(readStatusRepository.findByThreadIdOrderByReadAtDesc(threadId));
     }
 
     /**
@@ -295,36 +320,19 @@ public class BulletinReadStatusService {
     }
 
     /**
-     * 大会連絡モデレーター判定（例外を投げずに boolean で返す）。canPost（チーム代表/主催者）相当。
-     * {@code filter=unread} 可否・プライバシー無視の readers 参照可否の判定に使う。
-     */
-    private boolean isTournamentModerator(ContactSpaceScopeType scopeType, Long scopeId, Long userId) {
-        try {
-            tournamentContactAccessService.checkPost(scopeType, scopeId, userId);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
-    }
-
-    /**
      * スレッドを ID のみで取得する（グローバル方式の逆引き）。存在しなければ 404。
      */
     private BulletinThreadEntity findThreadByIdOrThrow(Long threadId) {
-        return threadRepository.findById(threadId)
+        BulletinThreadEntity thread = threadRepository.findById(threadId)
                 .orElseThrow(() -> new BusinessException(
                         com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(thread, com.mannschaft.app.bulletin.BulletinErrorCode.THREAD_NOT_FOUND);
+        return thread;
     }
 
     /** スレッドが大会/ディビジョン連絡スペースか。 */
     private static boolean isTournamentScope(ScopeType scopeType) {
         return scopeType == ScopeType.TOURNAMENT || scopeType == ScopeType.TOURNAMENT_DIVISION;
-    }
-
-    /** bulletin {@link ScopeType} を連絡スペースの {@link ContactSpaceScopeType} に変換する。 */
-    private static ContactSpaceScopeType toContactScope(ScopeType scopeType) {
-        return scopeType == ScopeType.TOURNAMENT
-                ? ContactSpaceScopeType.TOURNAMENT
-                : ContactSpaceScopeType.TOURNAMENT_DIVISION;
     }
 }

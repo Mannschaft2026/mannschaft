@@ -52,6 +52,13 @@ public interface VillageNewsletterIssueRepository
     List<VillageNewsletterIssueEntity> findByStatusAndScheduledPublishAtLessThanEqualAndDeletedAtIsNull(
             VillageNewsletterIssueStatus status, LocalDateTime threshold);
 
+    /** 配信バッチ用: 同一村×頻度で、指定時刻より後に終わる集計期間の号が指定状態で存在するか（論理削除除外）。 */
+    boolean existsByVillageIdAndFrequencyAndStatusAndPeriodEndGreaterThanAndDeletedAtIsNull(
+            UUID villageId,
+            com.mannschaft.app.village.entity.enums.VillageNewsletterFrequency frequency,
+            VillageNewsletterIssueStatus status,
+            LocalDateTime periodEnd);
+
     /**
      * 集計バッチの期間算出用（②-2）: 同一村×頻度で、指定時刻より前に終わった直近号を1件返す。
      *

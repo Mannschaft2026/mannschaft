@@ -88,7 +88,7 @@ class ContentReportServiceTest {
                             "TEAM", 10L, 300L, "本文")));
             ContentReportEntity saved = createReport();
             ReportResponse expected = new ReportResponse(REPORT_ID, "POST", TARGET_ID, USER_ID,
-                    "TEAM", 10L, null, "SPAM", "スパムです", null, "PENDING", null, null, null, null);
+                    "TEAM", 10L, null, "SPAM", "スパムです", null, false, "PENDING", null, null, null, null);
 
             given(reportRepository.existsByReportedByAndTargetTypeAndTargetId(
                     USER_ID, ReportTargetType.TIMELINE_POST, TARGET_ID)).willReturn(false);
@@ -283,7 +283,7 @@ class ContentReportServiceTest {
             // given
             ContentReportEntity report = createReport();
             ReportResponse expected = new ReportResponse(REPORT_ID, "POST", TARGET_ID, USER_ID,
-                    "TEAM", 10L, null, "SPAM", null, null, "PENDING", null, null, null, null);
+                    "TEAM", 10L, null, "SPAM", null, null, false, "PENDING", null, null, null, null);
 
             given(reportRepository.findById(REPORT_ID)).willReturn(Optional.of(report));
             given(moderationMapper.toReportResponse(report)).willReturn(expected);

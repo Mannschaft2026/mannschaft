@@ -1,8 +1,11 @@
 import { ref, type Ref } from 'vue'
+import { downloadBlob } from '~/utils/downloadBlob'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import type { MonthlyStatisticsResponse, StudentTermStatisticsResponse } from '~/types/school'
 
 export function useAttendanceStatistics(teamId: Ref<string>) {
   const api = useAttendanceStatisticsApi()
+  const { resolveTeamNumericId } = useScopeNumericId()
   const { error: notifyError } = useNotification()
   const { t } = useI18n()
 
@@ -26,7 +29,7 @@ export function useAttendanceStatistics(teamId: Ref<string>) {
   async function loadTermStatistics(from: string, to: string): Promise<void> {
     loadingTerm.value = true
     try {
-      termStats.value = await api.getTermStatistics(teamId.value, from, to)
+      termStats.value = await api.getTermStatistics(await resolveTeamNumericId(teamId.value), from, to)
     } catch {
       notifyError(t('school.statistics.title'))
     } finally {
@@ -34,10 +37,16 @@ export function useAttendanceStatistics(teamId: Ref<string>) {
     }
   }
 
-  function downloadCsv(from: string, to: string): void {
+  async function downloadCsv(from: string, to: string): Promise<void> {
+    if (exporting.value) return
     exporting.value = true
     try {
-      api.exportCsv(teamId.value, from, to)
+      const blob = await api.exportCsv(teamId.value, from, to)
+      downloadBlob(blob, `attendance_${from}_${to}.csv`)
+    } catch (error) {
+      const status = getLoadErrorHttpStatus(error)
+      // 5xx の通知は useApi の共通トーストに任せる。
+      if (status === undefined || status < 500) notifyError(t('school.statistics.exportError'))
     } finally {
       exporting.value = false
     }

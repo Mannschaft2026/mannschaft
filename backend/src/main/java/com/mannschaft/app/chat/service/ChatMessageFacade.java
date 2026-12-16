@@ -35,6 +35,8 @@ public class ChatMessageFacade {
     private final ChatMessageService messageService;
     private final ChatChannelService channelService;
     private final ChatChannelAccessGuard channelAccessGuard;
+    /** 編集・削除後に、一覧プレビューの招待カード文言を（トランザクションの外で）確定する。 */
+    private final ChatInviteCardPreviewRefresher inviteCardPreviewRefresher;
 
     /** チャンネルのメッセージ一覧を取得する（閲覧認可）。 */
     public CursorPagedResponse<MessageResponse> listMessages(
@@ -69,8 +71,13 @@ public class ChatMessageFacade {
     /** メッセージを編集する（送信者本人のみ）。 */
     public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
-        channelAccessGuard.requireMessageOwner(channelAccessGuard.channelOfMessage(message), message, userId);
-        return messageService.editMessage(messageId, request, userId);
+        ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        // 先行リリース（A3-5）: 閉鎖中の範囲外チャンネルは、見える人・送信者本人に 403（所有者判定より先）
+        channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
+        channelAccessGuard.requireMessageOwner(channel, message, userId);
+        MessageResponse response = messageService.editMessage(messageId, request, userId);
+        inviteCardPreviewRefresher.refresh(channel.getId());
+        return response;
     }
 
     /**
@@ -80,8 +87,10 @@ public class ChatMessageFacade {
     public void deleteMessage(Long messageId, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
         messageService.deleteMessage(messageId, userId);
+        inviteCardPreviewRefresher.refresh(channel.getId());
         if (moderation) {
             // F04.2 §6 監査: CHAT_MESSAGE_DELETED_BY_ADMIN（投稿者本人以外による削除）
             log.info("CHAT_MESSAGE_DELETED_BY_ADMIN: messageId={}, channelId={}, operatorUserId={}, senderId={}",

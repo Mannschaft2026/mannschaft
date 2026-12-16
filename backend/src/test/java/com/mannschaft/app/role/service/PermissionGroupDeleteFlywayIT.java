@@ -27,6 +27,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 /**
  * Issue #3311: 権限グループ削除時の外部キー制約を実 Flyway スキーマで検証する。
@@ -65,7 +67,7 @@ class PermissionGroupDeleteFlywayIT {
     @MockitoBean
     private org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
-    /** 削除順序の検証に認可判定を混在させないため、入口の認可基盤だけを許可スタブにする。 */
+    /** 削除順序の検証に認可判定を混在させないため、認可基盤はモックし、実行者をスコープ ADMIN として個別にスタブする。 */
     @MockitoBean
     private AccessControlService accessControlService;
 
@@ -96,6 +98,9 @@ class PermissionGroupDeleteFlywayIT {
         Long organizationId = persistOrganization();
         Long actorUserId = persistUser("actor");
         Long assignedUserId = persistUser("assigned");
+        // 実行者を対象スコープ（組織）の ADMIN/DEPUTY として用意する（非 ADMIN は 404 ROLE_006 に秘匿される仕様）
+        when(accessControlService.isAdminOrAbove(eq(actorUserId), eq(organizationId), eq("ORGANIZATION")))
+                .thenReturn(true);
         Long permissionId = findPermissionId(PERMISSION_NAME);
 
         Long withoutChildren = persistGroup(organizationId, "子なし");

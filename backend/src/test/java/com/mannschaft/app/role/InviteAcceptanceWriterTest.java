@@ -3,6 +3,7 @@ package com.mannschaft.app.role;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.event.OrganizationMemberAuditEvent;
 import com.mannschaft.app.role.dto.InviteClaimAuditContext;
+import com.mannschaft.app.role.dto.InviteClaimLock;
 import com.mannschaft.app.role.dto.InviteClaimTicket;
 import com.mannschaft.app.role.dto.InviteDeclineResult;
 import com.mannschaft.app.role.dto.InviteLocator;
@@ -58,7 +59,7 @@ class InviteAcceptanceWriterTest {
     @InjectMocks
     private InviteAcceptanceWriter writer;
 
-    private static final InviteLocator LOCATOR = new InviteLocator.ByToken("token-1");
+    private static final InviteLocator LOCATOR = new InviteLocator.ByTokenHash("hash-1");
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 10L;
     private static final Long TOKEN_ID = 100L;
@@ -77,7 +78,7 @@ class InviteAcceptanceWriterTest {
     }
 
     private void lock(InviteTokenSnapshot snapshot) {
-        given(inviteTokenRepository.lockSnapshotByToken("token-1")).willReturn(Optional.of(snapshot));
+        given(inviteTokenRepository.lockSnapshotByTokenHash("hash-1")).willReturn(Optional.of(snapshot));
     }
 
     private void memberRole() {
@@ -99,10 +100,28 @@ class InviteAcceptanceWriterTest {
         @Test
         @DisplayName("招待が無い → ROLE_002")
         void 招待が無い() {
-            given(inviteTokenRepository.lockSnapshotByToken("token-1")).willReturn(Optional.empty());
+            given(inviteTokenRepository.lockSnapshotByTokenHash("hash-1")).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> writer.claim(LOCATOR, USER_ID, false, null))
                     .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
+        }
+
+        @Test
+        @DisplayName("ID 入口: 宛先本人でない・共有リンク型は、上限到達でも不在と同じ ROLE_002（状態を明かさない）")
+        void ID入口は非宛先を隠す() {
+            InviteLocator byId = new InviteLocator.ById(TOKEN_ID);
+            // 上限到達済みでも、非宛先には ROLE_003 を返さない
+            given(inviteTokenRepository.lockSnapshotById(TOKEN_ID))
+                    .willReturn(Optional.of(token(null, 1, 1, null, 999L)));
+            assertThatThrownBy(() -> writer.claim(byId, USER_ID, false, null))
+                    .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
+
+            // 共有リンク型（宛先なし）はトークン入口では参加できるが、ID 入口では不在と同じ
+            given(inviteTokenRepository.lockSnapshotById(TOKEN_ID))
+                    .willReturn(Optional.of(token(null, 3, 0, null, null)));
+            assertThatThrownBy(() -> writer.claim(byId, USER_ID, false, null))
+                    .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
+            verify(inviteTokenRepository, never()).incrementUsedCountIfAvailable(any());
         }
 
         @Test
@@ -248,25 +267,56 @@ class InviteAcceptanceWriterTest {
     class Release {
 
         @Test
-        @DisplayName("CLAIMED→RELEASED が1行のときだけ使用回数を1戻す")
+        @DisplayName("招待行 → claim の順にロックし、CLAIMED→RELEASED が1行のときだけ使用回数を1戻す")
         void 戻す() {
-            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
             given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.of(TOKEN_ID));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
             given(inviteTokenRepository.decrementUsedCount(TOKEN_ID)).willReturn(1);
 
-            writer.releaseClaim(CLAIM_ID);
+            assertThat(writer.releaseClaim(CLAIM_ID)).isEqualTo(InviteAcceptanceWriter.ReleaseOutcome.RELEASED);
 
-            verify(inviteTokenRepository).decrementUsedCount(TOKEN_ID);
-            verify(inviteTokenRepository).refreshIfManaged(TOKEN_ID);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(inviteTokenRepository);
+            order.verify(inviteTokenRepository).lockSnapshotById(TOKEN_ID);
+            order.verify(inviteTokenRepository).markClaimReleased(CLAIM_ID);
+            order.verify(inviteTokenRepository).decrementUsedCount(TOKEN_ID);
+            order.verify(inviteTokenRepository).refreshIfManaged(TOKEN_ID);
         }
 
         @Test
         @DisplayName("既に RELEASED／GRANTED なら何もしない（冪等）")
         void 冪等() {
+            given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.of(TOKEN_ID));
             given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(0);
-            given(inviteTokenRepository.findClaimStatusLocked(CLAIM_ID)).willReturn(Optional.of("GRANTED"));
+            given(inviteTokenRepository.lockClaim(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "GRANTED", true)));
 
-            writer.releaseClaim(CLAIM_ID);
+            assertThat(writer.releaseClaim(CLAIM_ID)).isEqualTo(InviteAcceptanceWriter.ReleaseOutcome.SETTLED);
+
+            verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
+        }
+
+        @Test
+        @DisplayName("P1: 付与印のある CLAIMED（この claim の付与がコミット済み）は戻さず GRANT_COMMITTED")
+        void 付与印ありは戻さない() {
+            given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.of(TOKEN_ID));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(0);
+            given(inviteTokenRepository.lockClaim(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", true)));
+
+            assertThat(writer.releaseClaim(CLAIM_ID)).isEqualTo(InviteAcceptanceWriter.ReleaseOutcome.GRANT_COMMITTED);
+
+            verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
+        }
+
+        @Test
+        @DisplayName("Codex P2（旧データ）: 付与印の導入前からの CLAIMED（付与されたか不明）は戻さず GRANT_UNKNOWN")
+        void 旧データは戻さない() {
+            given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.of(TOKEN_ID));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(0);
+            given(inviteTokenRepository.lockClaim(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false, true)));
+
+            assertThat(writer.releaseClaim(CLAIM_ID)).isEqualTo(InviteAcceptanceWriter.ReleaseOutcome.GRANT_UNKNOWN);
 
             verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
         }
@@ -274,20 +324,159 @@ class InviteAcceptanceWriterTest {
         @Test
         @DisplayName("存在しない claim は IllegalStateException")
         void 不存在() {
-            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(0);
-            given(inviteTokenRepository.findClaimStatusLocked(CLAIM_ID)).willReturn(Optional.empty());
+            given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> writer.releaseClaim(CLAIM_ID)).isInstanceOf(IllegalStateException.class);
+            verify(inviteTokenRepository, never()).markClaimReleased(any());
         }
 
         @Test
         @DisplayName("使用回数を戻せない（既に0）なら IllegalStateException で全巻き戻し")
         void 使用回数が既に0() {
-            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
             given(inviteTokenRepository.findClaimTokenId(CLAIM_ID)).willReturn(Optional.of(TOKEN_ID));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
             given(inviteTokenRepository.decrementUsedCount(TOKEN_ID)).willReturn(0);
 
             assertThatThrownBy(() -> writer.releaseClaim(CLAIM_ID)).isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("claimOrResume（保留承認の T6'。CMP-261107-1833・Codex 検分 P1）")
+    class ClaimOrResume {
+
+        private InviteTokenSnapshot expiredToken() {
+            return token(NOW.minusSeconds(1), 1, 1, null, null);
+        }
+
+        @Test
+        @DisplayName("P1: 残った claim に付与印があれば、招待が期限切れでも戻さず grantCommitted=true で返す")
+        void 付与印ありは期限切れでも戻さない() {
+            lock(expiredToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", true)));
+
+            InviteClaimTicket ticket = writer.claimOrResume(LOCATOR, USER_ID, false, null);
+
+            assertThat(ticket.claimId()).isEqualTo(CLAIM_ID);
+            assertThat(ticket.resumed()).isTrue();
+            assertThat(ticket.grantCommitted()).isTrue();
+            verify(inviteTokenRepository, never()).markClaimReleased(any());
+            verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
+            verify(inviteTokenRepository, never()).incrementUsedCountIfAvailable(anyLong());
+        }
+
+        @Test
+        @DisplayName("付与印の無い claim で招待が期限切れなら、同じTXで戻して ROLE_002")
+        void 付与印なしで期限切れは戻す() {
+            lock(expiredToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false)));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
+            given(inviteTokenRepository.decrementUsedCount(TOKEN_ID)).willReturn(1);
+
+            assertThatThrownBy(() -> writer.claimOrResume(LOCATOR, USER_ID, false, null))
+                    .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
+            verify(inviteTokenRepository).decrementUsedCount(TOKEN_ID);
+        }
+
+        @Test
+        @DisplayName("Codex P2（旧データ）: 付与されたか不明な旧 claim は、招待が期限切れでも戻さず ROLE_002（CLAIMED のまま）")
+        void 旧データは期限切れでも戻さない() {
+            lock(expiredToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false, true)));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(0);
+            given(inviteTokenRepository.lockClaim(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false, true)));
+
+            assertThatThrownBy(() -> writer.claimOrResume(LOCATOR, USER_ID, false, null))
+                    .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
+            verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
+        }
+
+        @Test
+        @DisplayName("付与印の無い claim で判定が通れば、使用回数を進めず resumed=true・grantCommitted=false で返す")
+        void 付与印なしは再開() {
+            lock(validToken());
+            memberRole();
+            given(scopeStates.isCurrent("TEAM", TEAM_ID, 0L)).willReturn(true);
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false)));
+
+            InviteClaimTicket ticket = writer.claimOrResume(LOCATOR, USER_ID, false, null);
+
+            assertThat(ticket.resumed()).isTrue();
+            assertThat(ticket.grantCommitted()).isFalse();
+            verify(inviteTokenRepository, never()).incrementUsedCountIfAvailable(anyLong());
+        }
+    }
+
+    @Nested
+    @DisplayName("settleOrphanClaim（在籍済みでの残 claim の片付け。CMP-261107-1833・Codex 検分 P2）")
+    class SettleOrphanClaim {
+
+        @Test
+        @DisplayName("付与印のある残 claim は GRANTED に確定して監査を出す")
+        void 付与印ありは確定() {
+            lock(validToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", true)));
+            given(inviteTokenRepository.markClaimGranted(CLAIM_ID)).willReturn(1);
+            given(inviteTokenRepository.findClaimAuditContext(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimAuditContext(USER_ID, TEAM_ID, null, 2L)));
+
+            assertThat(writer.settleOrphanClaim(LOCATOR, USER_ID))
+                    .isEqualTo(InviteAcceptanceWriter.OrphanSettlement.CONFIRMED);
+
+            verify(eventPublisher).publishEvent(any(TeamMemberAuditEvent.class));
+            verify(inviteTokenRepository, never()).markClaimReleased(any());
+        }
+
+        @Test
+        @DisplayName("P2: 付与印の無い残 claim は別経路の参加なので戻して使用回数を1戻す（確定・監査はしない）")
+        void 付与印なしは戻す() {
+            lock(validToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false)));
+            given(inviteTokenRepository.markClaimReleased(CLAIM_ID)).willReturn(1);
+            given(inviteTokenRepository.decrementUsedCount(TOKEN_ID)).willReturn(1);
+
+            assertThat(writer.settleOrphanClaim(LOCATOR, USER_ID))
+                    .isEqualTo(InviteAcceptanceWriter.OrphanSettlement.RELEASED);
+
+            verify(inviteTokenRepository).decrementUsedCount(TOKEN_ID);
+            verify(inviteTokenRepository, never()).markClaimGranted(any());
+            verify(eventPublisher, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        @DisplayName("Codex P2（旧データ）: 付与されたか不明な旧 claim は、在籍済みなので戻さず GRANTED に確定する")
+        void 旧データは確定() {
+            lock(validToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID))
+                    .willReturn(Optional.of(new InviteClaimLock(CLAIM_ID, "CLAIMED", false, true)));
+            given(inviteTokenRepository.markClaimGranted(CLAIM_ID)).willReturn(1);
+            given(inviteTokenRepository.findClaimAuditContext(CLAIM_ID))
+                    .willReturn(Optional.of(new InviteClaimAuditContext(USER_ID, TEAM_ID, null, 2L)));
+
+            assertThat(writer.settleOrphanClaim(LOCATOR, USER_ID))
+                    .isEqualTo(InviteAcceptanceWriter.OrphanSettlement.CONFIRMED);
+
+            verify(inviteTokenRepository, never()).markClaimReleased(any());
+            verify(inviteTokenRepository, never()).decrementUsedCount(anyLong());
+        }
+
+        @Test
+        @DisplayName("残 claim が無ければ何もしない")
+        void 残claimなし() {
+            lock(validToken());
+            given(inviteTokenRepository.findClaimedForUpdate(TOKEN_ID, USER_ID)).willReturn(Optional.empty());
+
+            assertThat(writer.settleOrphanClaim(LOCATOR, USER_ID))
+                    .isEqualTo(InviteAcceptanceWriter.OrphanSettlement.NONE);
+            verify(inviteTokenRepository, never()).markClaimReleased(any());
+            verify(inviteTokenRepository, never()).markClaimGranted(any());
         }
     }
 
@@ -347,7 +536,7 @@ class InviteAcceptanceWriterTest {
     class Decline {
 
         private InviteTokenEntity entity(Long targetUserId, LocalDateTime revokedAt) {
-            return InviteTokenEntity.builder().id(TOKEN_ID).token("token-1").teamId(TEAM_ID).roleId(ROLE_ID)
+            return InviteTokenEntity.builder().id(TOKEN_ID).tokenHash("hash-1").teamId(TEAM_ID).roleId(ROLE_ID)
                     .usedCount(0).targetUserId(targetUserId).revokedAt(revokedAt).build();
         }
 
@@ -355,7 +544,7 @@ class InviteAcceptanceWriterTest {
         @DisplayName("宛先本人なら失効させ newlyDeclined=true")
         void 辞退する() {
             InviteTokenEntity token = entity(USER_ID, null);
-            given(inviteTokenRepository.lockFreshByToken("token-1")).willReturn(Optional.of(token));
+            given(inviteTokenRepository.lockFreshByTokenHash("hash-1")).willReturn(Optional.of(token));
 
             InviteDeclineResult result = writer.decline(LOCATOR, USER_ID);
 
@@ -368,7 +557,7 @@ class InviteAcceptanceWriterTest {
         void 冪等() {
             LocalDateTime first = LocalDateTime.of(2026, 1, 1, 0, 0);
             InviteTokenEntity token = entity(USER_ID, first);
-            given(inviteTokenRepository.lockFreshByToken("token-1")).willReturn(Optional.of(token));
+            given(inviteTokenRepository.lockFreshByTokenHash("hash-1")).willReturn(Optional.of(token));
 
             InviteDeclineResult result = writer.decline(LOCATOR, USER_ID);
 
@@ -379,11 +568,11 @@ class InviteAcceptanceWriterTest {
         @Test
         @DisplayName("宛先違い・共有リンク型は 403 ROLE_009")
         void 宛先違い() {
-            given(inviteTokenRepository.lockFreshByToken("token-1")).willReturn(Optional.of(entity(999L, null)));
+            given(inviteTokenRepository.lockFreshByTokenHash("hash-1")).willReturn(Optional.of(entity(999L, null)));
             assertThatThrownBy(() -> writer.decline(LOCATOR, USER_ID))
                     .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_009, HttpStatus.FORBIDDEN));
 
-            given(inviteTokenRepository.lockFreshByToken("token-1")).willReturn(Optional.of(entity(null, null)));
+            given(inviteTokenRepository.lockFreshByTokenHash("hash-1")).willReturn(Optional.of(entity(null, null)));
             assertThatThrownBy(() -> writer.decline(LOCATOR, USER_ID))
                     .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_009, HttpStatus.FORBIDDEN));
         }
@@ -391,7 +580,7 @@ class InviteAcceptanceWriterTest {
         @Test
         @DisplayName("招待が無ければ ROLE_002")
         void 招待が無い() {
-            given(inviteTokenRepository.lockFreshByToken(anyString())).willReturn(Optional.empty());
+            given(inviteTokenRepository.lockFreshByTokenHash(anyString())).willReturn(Optional.empty());
             assertThatThrownBy(() -> writer.decline(LOCATOR, USER_ID))
                     .satisfies(t -> assertCode(t, RoleErrorCode.ROLE_002, null));
         }

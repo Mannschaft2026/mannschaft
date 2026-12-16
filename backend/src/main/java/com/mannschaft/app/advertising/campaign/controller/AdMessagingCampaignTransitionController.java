@@ -5,6 +5,7 @@ import com.mannschaft.app.advertising.campaign.service.AdMessagingCampaignTransi
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ import java.util.UUID;
  * {@link SystemAdminAdCampaignController} で提供済のためここでは扱わない。</p>
  */
 @Deprecated
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/advertiser/campaigns/messaging")
 @RequiredArgsConstructor

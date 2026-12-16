@@ -22,14 +22,17 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
 
     /**
      * スコープ別イベント一覧をページング取得する。
+     *
+     * <p>作成日時が同値の行（同一秒の一括作成）でページ間の重複・欠落が起きないよう、
+     * 一意な二次キー id を末尾に置く（CMP-261021-0661）。</p>
      */
-    Page<EventEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+    Page<EventEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
             EventScopeType scopeType, Long scopeId, Pageable pageable);
 
     /**
-     * スコープ別・ステータス指定でイベント一覧をページング取得する。
+     * スコープ別・ステータス指定でイベント一覧をページング取得する（二次キー id は CMP-261021-0661）。
      */
-    Page<EventEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+    Page<EventEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
             EventScopeType scopeType, Long scopeId, EventStatus status, Pageable pageable);
 
     /**
@@ -46,38 +49,6 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
      * スコープ別のイベント件数を取得する。
      */
     long countByScopeTypeAndScopeIdAndStatus(EventScopeType scopeType, Long scopeId, EventStatus status);
-
-    /**
-     * 横断検索（グローバル検索）用のキーワード検索。閲覧者の可視スコープに限定する。
-     *
-     * <p>可視範囲は「所属チームのイベント」「所属組織のイベント」「自分が作成したイベント」に加え、
-     * 一般公開イベント（{@code visibility = PUBLIC} かつ {@code publicVisible = true}）とする。
-     * 一般公開イベントは未ログインの公開ページでも参照できる設計であり、横断検索から外す理由がない。</p>
-     *
-     * <p>呼び出し側は {@code teamIds} / {@code orgIds} が空の場合、{@code IN ()} の発行を避けるため
-     * ダミー値（{@code -1L}）で埋めること。</p>
-     *
-     * @param keyword  検索キーワード
-     * @param teamIds  閲覧者が所属するチーム ID 集合（非空・空ならダミー値）
-     * @param orgIds   閲覧者が所属する組織 ID 集合（非空・空ならダミー値）
-     * @param userId   閲覧者ユーザー ID（作成者一致判定用）
-     * @param pageable 取得件数
-     * @return 可視スコープ内の検索結果
-     */
-    @Query("""
-            SELECT e FROM EventEntity e
-            WHERE (e.subtitle LIKE %:keyword% OR e.summary LIKE %:keyword% OR e.venueName LIKE %:keyword%)
-              AND e.deletedAt IS NULL
-              AND ((e.scopeType = com.mannschaft.app.event.EventScopeType.TEAM AND e.scopeId IN :teamIds)
-                OR (e.scopeType = com.mannschaft.app.event.EventScopeType.ORGANIZATION AND e.scopeId IN :orgIds)
-                OR e.createdBy = :userId
-                OR (e.visibility = com.mannschaft.app.event.entity.EventVisibility.PUBLIC AND e.publicVisible = true))
-            """)
-    List<EventEntity> searchByKeyword(@Param("keyword") String keyword,
-                                      @Param("teamIds") Collection<Long> teamIds,
-                                      @Param("orgIds") Collection<Long> orgIds,
-                                      @Param("userId") Long userId,
-                                      Pageable pageable);
 
     /**
      * 現在進行中（schedules.startAt が :cutoff 以前かつ schedules.endAt が :now 以降）の
@@ -264,7 +235,7 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
                   com.mannschaft.app.event.EventStatus.IN_PROGRESS
               )
               AND e.publicVisible = true
-            ORDER BY e.createdAt DESC
+            ORDER BY e.createdAt DESC, e.id DESC
             """)
     Page<EventEntity> findPublicByTeamId(@Param("teamId") Long teamId, Pageable pageable);
 
@@ -291,7 +262,7 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
                   com.mannschaft.app.event.EventStatus.IN_PROGRESS
               )
               AND e.publicVisible = true
-            ORDER BY e.createdAt DESC
+            ORDER BY e.createdAt DESC, e.id DESC
             """)
     Page<EventEntity> findPublicByOrganizationId(@Param("orgId") Long orgId, Pageable pageable);
 

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   teamDetail: vi.fn(),
   orgDetail: vi.fn(),
   notifyError: vi.fn(),
+  markIfDenied: vi.fn((e: unknown) => [403, 404].includes((e as { statusCode?: number })?.statusCode ?? 0)),
+  resolveSlug: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('useTimelineDigestApi', () => () => ({
@@ -22,6 +24,8 @@ mockNuxtImport('useTimelineDigestApi', () => () => ({
   regenerateDigest: vi.fn(),
 }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied }))
+mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolveSlug }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (value: string) => value }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.teamDetail }))
@@ -60,6 +64,7 @@ const LoadError = defineComponent({
     () =>
       h('button', { onClick: () => emit('retry') }, 'retry'),
 })
+const ScopeNotFoundStub = defineComponent({ name: 'ScopeNotFound', setup: () => () => h('div') })
 interface Scope {
   id: string
   slug: string
@@ -128,6 +133,7 @@ describe.each([
           PageLoading: Loading,
           DashboardErrorState: LoadError,
           PageHeader: true,
+          ScopeNotFound: ScopeNotFoundStub,
         },
       },
     })
@@ -235,6 +241,26 @@ describe.each([
       [scopeType, 101],
     ])
     expect(view.findComponent(Loading).exists()).toBe(false)
+  })
+
+  it('一覧が403/404なら共通の見つかりません判定へ渡し、トーストを出さない', async () => {
+    mocks.list.mockRejectedValueOnce({ statusCode: 403 })
+    render()
+    await flushPromises()
+
+    expect(mocks.markIfDenied).toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it.runIf(scopeType === 'TEAM')('非shell: 詳細が403なら見つかりません面を出し一覧APIを呼ばない', async () => {
+    entity.value = null
+    detailApi().mockRejectedValueOnce({ statusCode: 403 })
+    const view = render()
+    await flushPromises()
+
+    expect(view.findComponent(ScopeNotFoundStub).exists()).toBe(true)
+    expect(view.findComponent(LoadError).exists()).toBe(false)
+    expect(mocks.list).not.toHaveBeenCalled()
   })
 
   it('非shell: 詳細取得失敗をerror面へ出し再試行で一覧へ復帰する', async () => {

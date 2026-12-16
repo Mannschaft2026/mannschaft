@@ -33,6 +33,8 @@ public class SurveyBulletinThreadService {
     private final BulletinThreadService bulletinThreadService;
     /** per-scope 所属認可ガード（掲示板ドメインのスレッド読取と同一・非所属は COMMON_002）。 */
     private final BulletinAccessGuard accessGuard;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
 
     /**
      * アンケートに対応する掲示板スレッドを作成する。
@@ -117,7 +119,7 @@ public class SurveyBulletinThreadService {
      * {@link BulletinThreadService#enrichSingle} に委譲する。スレッドが無ければ empty。</p>
      *
      * <p><b>認可（軍議④・F00漏洩根治）:</b> スレッドが存在する場合は、そのスレッド自身のスコープに対し
-     * {@link BulletinAccessGuard#checkMembership} で所属を検証する。非所属は COMMON_002(403)。
+     * {@link BulletinAccessGuard#checkScopeContentAccess} で所属を検証する。非所属は COMMON_002(403)。
      * これにより surveyId を知るだけで他スコープの専用スレッド本文/投稿を取得できる漏洩を塞ぐ。
      * 掲示板ドメインのスレッド読取（{@link BulletinThreadService#getThreadGlobal}）と同一の手本。
      * スレッド未存在（empty）はガード前に短絡し、従来どおり 404 となる。</p>
@@ -128,12 +130,16 @@ public class SurveyBulletinThreadService {
      */
     @Transactional(readOnly = true)
     public Optional<ThreadResponse> findThreadResponseBySurveyId(long surveyId, Long currentUserId) {
+        // CMP-261126-2258: 親アンケートが他人の下書きなら、スレッド未存在と同一（empty → 404）。
+        if (surveyDraftGate.isSurveyDraftHidden(surveyId, currentUserId)) {
+            return Optional.empty();
+        }
         return findBySurveyId(surveyId)
                 .map(thread -> {
                     // 軍議④ F00漏洩根治: アンケート専用スレッドも per-scope 所属者のみ閲覧可。
                     // 掲示板ドメインのスレッド読取(BulletinThreadService)と同じ BulletinAccessGuard で守る。
                     // 非所属は COMMON_002(403)。スレッド未存在は従来どおり empty→404（存在しないものは gate 前）。
-                    accessGuard.checkMembership(currentUserId, thread.getScopeType(), thread.getScopeId());
+                    accessGuard.checkScopeContentAccess(currentUserId, thread.getScopeType(), thread.getScopeId());
                     return bulletinThreadService.enrichSingle(thread, currentUserId);
                 });
     }

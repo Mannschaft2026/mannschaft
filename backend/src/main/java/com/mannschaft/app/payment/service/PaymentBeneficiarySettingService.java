@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentBeneficiarySettingService {
 
     private final PaymentBeneficiarySettingRepository settingRepository;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     /**
      * スコープ（team または org）の受益者制限設定を取得する。
@@ -101,6 +102,14 @@ public class PaymentBeneficiarySettingService {
                     return builder.build();
                 });
         PaymentBeneficiarySettingEntity saved = settingRepository.save(entity);
+        // 「会員のみ」が ON になる更新は適格が狭まる方向。commit 後にスコープ全体の契約を再判定させる
+        // （CMP-261203-1520）。OFF への更新は適格が広がるだけなので発行しない。
+        if (Boolean.TRUE.equals(saved.getBeneficiaryMemberOnly())) {
+            eventPublisher.publishEvent(new com.mannschaft.app.payment.event.MembershipEligibilityScopeChangedEvent(
+                    teamId != null ? com.mannschaft.app.payment.connect.ScopeKind.TEAM
+                            : com.mannschaft.app.payment.connect.ScopeKind.ORG,
+                    teamId != null ? teamId : organizationId));
+        }
         log.info("会費受益者制限設定更新: teamId={}, organizationId={}, beneficiaryMemberOnly={}",
                 teamId, organizationId, saved.getBeneficiaryMemberOnly());
         return saved;

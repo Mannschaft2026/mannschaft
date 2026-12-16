@@ -2,6 +2,7 @@ import type {
   ContactResponse,
   ContactRequestResponse,
   ContactRequestBlockResponse,
+  ContactInviteIssuedResponse,
   ContactInviteTokenResponse,
   ContactInvitePreviewResponse,
   ContactPrivacySettings,
@@ -31,7 +32,8 @@ export function useContactApi() {
     if (params?.limit) query.set('limit', String(params.limit))
     return api<{
       data: ContactResponse[]
-      meta: { nextCursor: string | null; total: number }
+      // BE（ContactController#listContacts）はページングなしで meta を返さない
+      meta?: { nextCursor: string | null; total: number }
     }>(`/api/v1/contacts?${query}`)
   }
 
@@ -86,7 +88,7 @@ export function useContactApi() {
   }
 
   async function createInviteToken(body: CreateInviteTokenBody) {
-    return api<{ data: ContactInviteTokenResponse }>('/api/v1/contact-invite-tokens', {
+    return api<{ data: ContactInviteIssuedResponse }>('/api/v1/contact-invite-tokens', {
       method: 'POST',
       body,
     })
