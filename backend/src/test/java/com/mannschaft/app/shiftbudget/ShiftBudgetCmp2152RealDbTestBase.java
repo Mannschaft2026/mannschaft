@@ -24,7 +24,10 @@ import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCloseCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodResolver;
-import com.mannschaft.app.shiftbudget.service.ShiftBudgetNotificationResendService;
+import com.mannschaft.app.budget.service.ShiftBudgetMonthlyJournalService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetBusinessDateProvider;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetCloseStageService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockStepHooks;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -46,7 +49,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -81,10 +83,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 「途中で失敗させる」ための差し込み口としてのみ使い、既定では実体へ委譲する。</p>
  */
 @AutoConfigureMockMvc
-@TestPropertySource(properties = {
-        "feature.shift-budget.enabled=true",
-        "feature.shift-budget.retry-batch-enabled=true"
-})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlIntegrationTest {
 
@@ -114,11 +112,13 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
     @Autowired protected ShiftBudgetClosePeriodResolver periodResolver;
     @PersistenceContext protected EntityManager em;
 
-    /** 月次締め・訂正の途中で止めるための差し込み口（既定は実体へ委譲）。 */
-    @MockitoSpyBean protected BudgetTransactionRepository budgetTransactionRepository;
-
-    /** 通知再送の実行中に止めるための差し込み口（既定は実体へ委譲）。 */
-    @MockitoSpyBean protected ShiftBudgetNotificationResendService notificationResendService;
+    // 差し込み口（既定は実体へ委譲）。構成キーを増やさないよう、α の ClosePeriodTestBase・β の MonthlyCloseCorrectionTestBase と
+    // 同じ override の組にそろえる（規約 31「構成キーの棚卸し」）。機能フラグ feature.shift-budget.enabled は test プロファイルで有効、
+    // 再試行バッチは Bean を起こさず ShiftBudgetRetryBatchJob を直接組み立てて走らせる（main の ShiftBudgetFailedEventRetryContractIT と同じ）。
+    @MockitoSpyBean protected ShiftBudgetCloseStageService stage;
+    @MockitoSpyBean protected ShiftBudgetMonthlyJournalService journal;
+    @MockitoSpyBean protected ShiftBudgetLockStepHooks hooks;
+    @MockitoSpyBean protected ShiftBudgetBusinessDateProvider dateProvider;
 
     protected Long orgId;
     /** 組織の BUDGET_VIEW / BUDGET_ADMIN を実権限グループで持つ利用者（SYSTEM_ADMIN ではない）。 */

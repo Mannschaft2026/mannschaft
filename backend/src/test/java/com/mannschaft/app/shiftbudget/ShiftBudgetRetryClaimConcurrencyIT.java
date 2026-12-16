@@ -2,6 +2,9 @@ package com.mannschaft.app.shiftbudget;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetRetryBatchJob;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetNotificationResendService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryClaim;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +43,12 @@ import static org.mockito.Mockito.doAnswer;
 class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBase {
 
     @Autowired private ShiftBudgetFailedEventService failedEventService;
-    @Autowired private ShiftBudgetRetryBatchJob retryBatchJob;
+    @Autowired private ShiftBudgetRetryExecutor retryExecutor;
+    /**
+     * 通知再送の実行中に止めるための差し込み口（既定は実体へ委譲）。手動再試行は HTTP 経由で context の実行器を通るため、
+     * context の Bean を spy する必要がある。このクラスだけ構成キーが 1 つ増える（規約 31 のラチェット。要判断として上申）。
+     */
+    @MockitoSpyBean private ShiftBudgetNotificationResendService notificationResendService;
 
     // ═══════════════════════════ 試練32 ═══════════════════════════
 
@@ -142,7 +150,7 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         CountDownLatch batchDone = new CountDownLatch(1);
         Thread batch = new Thread(() -> {
             try {
-                retryBatchJob.run();
+                new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
             } finally {
                 batchDone.countDown();
             }

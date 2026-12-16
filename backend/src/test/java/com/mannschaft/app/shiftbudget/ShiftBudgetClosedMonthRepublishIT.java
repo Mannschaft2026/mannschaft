@@ -9,8 +9,6 @@ import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
-import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockStepHooks;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,8 +49,6 @@ class ShiftBudgetClosedMonthRepublishIT extends ShiftBudgetCmp2152RealDbTestBase
 
     private static final BigDecimal TOTAL = new BigDecimal("10000");
 
-    /** α の締めを Prepare コミット後で止めるための試験用フック（α の ClosePeriodConcurrencyIT と同じ）。 */
-    @MockitoSpyBean private ShiftBudgetLockStepHooks hooks;
     @Autowired private ShiftBudgetConsumptionService consumptionService;
     @Autowired private ShiftScheduleRepository scheduleRepository;
     @Autowired private ShiftSlotRepository slotRepository;

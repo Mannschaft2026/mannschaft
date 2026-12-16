@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget;
 
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetRetryBatchJob;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("CMP-260909-2152 試練22・30・31・38 閾値警告とワークフロー起動の再試行（実DB）")
 class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
 
-    @Autowired private ShiftBudgetRetryBatchJob retryBatchJob;
+    @Autowired private ShiftBudgetRetryExecutor retryExecutor;
     @Autowired private WorkflowRequestRepository workflowRequestRepository;
 
     // ═══════════════════════════ 試練38（AC9a / AC9b） ═══════════════════════════
@@ -123,7 +124,7 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         Long alertId = seedAlert(allocationId, 100, "10000");
         Long eventId = seedWorkflowStartEvent(allocationId, alertId, templateId);
 
-        retryBatchJob.run();
+        new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
 
         assertThat(failedEventStatus(eventId))
                 .as("バッチでも実行中の失敗は結果記録としてコミットされ PENDING で残る")
@@ -136,7 +137,7 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         repairWorkflowTemplate(templateId);
         expireLease(eventId);
 
-        retryBatchJob.run();
+        new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
 
         List<Long> requests = liveWorkflowRequestIds(ALERT_SOURCE_TYPE, alertId);
         assertThat(requests)
@@ -182,7 +183,7 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         Long eventId = seedFailedEvent(ShiftBudgetFailedEventType.THRESHOLD_ALERT, allocationId,
                 "{\"allocation_id\":" + allocationId + "}");
 
-        retryBatchJob.run();
+        new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
 
         assertThat(alertThresholds(allocationId)).containsExactly(80, 100);
         Long alert100 = alertId(allocationId, 100);
@@ -225,7 +226,7 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
 
         List<Integer> statuses = runConcurrently(
                 () -> {
-                    retryBatchJob.run();
+                    new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
                     return 200;
                 },
                 () -> manualRetry(manualEvent));
