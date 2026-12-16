@@ -13,7 +13,7 @@ import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/use
 import { downloadBlob } from '~/utils/downloadBlob'
 import { formatLocalDateOnly } from '~/utils/localDate'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
 
 const { t, locale } = useI18n()
 const {

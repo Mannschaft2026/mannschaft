@@ -196,7 +196,8 @@ function isLinkItem(item: SidebarItem): boolean {
 
 function isItemActive(item: SidebarItem): boolean {
   if (!isLinkItem(item)) return false
-  return route.path.startsWith(itemLinkTo(item))
+  // 管理メニューの /admin/* 項目は対象スコープをクエリで運ぶ（CMP-260902-1016 AC-7）。照合はパス部分で行う。
+  return route.path.startsWith(itemLinkTo(item).split('?')[0] ?? '')
 }
 </script>
 

@@ -59,7 +59,8 @@ async function mountSidebar() {
 }
 
 function receiptLinks(html: string): string[] {
-  return ['/admin/receipts', '/admin/receipt-settings'].filter(p => html.includes(`href="${p}"`))
+  // リンクは対象スコープをクエリで運ぶ（AC-7 Codex再検分P1）。出ているかどうかはクエリの有無を問わず数える。
+  return ['/admin/receipts', '/admin/receipt-settings'].filter(p => html.includes(`href="${p}"`) || html.includes(`href="${p}?`))
 }
 
 describe('OrganizationSidebar 領収書導線', () => {
@@ -79,6 +80,8 @@ describe('OrganizationSidebar 領収書導線', () => {
       '/admin/receipt-settings',
       '/admin/receipts',
     ])
+    expect(wrapper.html()).toContain('href="/admin/receipts?scope=organizations&amp;scopeId=201"')
+    expect(wrapper.html()).toContain('href="/admin/receipt-settings?scope=organizations&amp;scopeId=201"')
   })
 
   it('ORG-SB-RCP-002: payment 無効なら領収書リンクは出ない', async () => {

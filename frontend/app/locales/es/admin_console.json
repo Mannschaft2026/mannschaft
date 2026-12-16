@@ -136,6 +136,10 @@
         "members": "Miembros",
         "money": "Pagos",
         "facility": "Instalaciones"
+      },
+      "scopeIdUnresolved": {
+        "title": "No se pudieron mostrar algunos elementos del menú de administración",
+        "message": "No pudimos confirmar el identificador de este equipo u organización en tus membresías, por lo que se ocultan los enlaces a las páginas de administración. Inténtalo de nuevo más tarde."
       }
     },
     "personReports": {

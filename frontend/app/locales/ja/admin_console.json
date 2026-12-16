@@ -136,6 +136,10 @@
         "members": "メンバー",
         "money": "お金",
         "facility": "施設"
+      },
+      "scopeIdUnresolved": {
+        "title": "管理メニューの一部を表示できません",
+        "message": "所属情報の識別番号を確認できなかったため、管理画面へのリンクを表示できません。時間をおいて再試行してください。"
       }
     },
     "personReports": {

@@ -121,8 +121,8 @@ describe('AC-1: ADMIN には /admin/* 設定8種がグループ別カードで�
       'bulletin-categories', 'faq-settings', 'line-settings', 'member-permissions', 'public-settings',
       'receipt-settings', 'receipts', 'schedule-settings', 'shift', 'sns-settings', 'todo-status-labels', 'vendors',
     ])
-    expect(href(wrapper, 'line-settings')).toBe('/admin/line-settings')
-    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    expect(href(wrapper, 'line-settings')).toBe('/admin/line-settings?scope=teams&scopeId=42')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
     expect(href(wrapper, 'vendors')).toBe('/admin/vendors?scope=teams&scopeId=42')
     expect(href(wrapper, 'faq-settings')).toBe('/teams/sample/settings/faq-settings')
     expect(wrapper.find('[data-admin-menu-group="money"] a[data-admin-menu-item="receipts"]').exists()).toBe(true)
@@ -207,7 +207,7 @@ describe('AC-5: DEPUTY_ADMIN には ADMIN 限定を出さない', () => {
   it('AC-5: RECEIPT_MANAGE を委譲された DEPUTY_ADMIN には receipts を出す（member-permissions は出さない）', async () => {
     permissionBySlug.sample = { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['RECEIPT_MANAGE'] }
     const wrapper = await mountHub('team')
-    expect(href(wrapper, 'receipts')).toBe('/admin/receipts')
+    expect(href(wrapper, 'receipts')).toBe('/admin/receipts?scope=teams&scopeId=42')
     expect(href(wrapper, 'member-permissions')).toBeUndefined()
   })
 })
@@ -232,14 +232,14 @@ describe('AC-6: ハブ単体でも非管理者には項目を描画しない', (
 describe('AC-7: 遷移先がハブのスコープで動く', () => {
   it('AC-7: 解決した数値 ID で現在スコープを揃えてから /admin/* を出す（直前の別団体 id=99 のまま遷移させない）', async () => {
     const wrapper = await mountHub('team')
-    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
     expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
   })
 
   it('AC-7: 組織でも現在スコープを組織の数値 ID に揃える', async () => {
     myScopes = [{ id: 7, slug: 'sample' }]
     const wrapper = await mountHub('organization')
-    expect(href(wrapper, 'line-settings')).toBe('/admin/line-settings')
+    expect(href(wrapper, 'line-settings')).toBe('/admin/line-settings?scope=organizations&scopeId=7')
     expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
   })
 
@@ -310,12 +310,12 @@ describe('AC-7: 遅延応答・所属再取得でも current とハブのスコ�
     await flushPromises()
     await flushPromises()
     expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
-    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
   })
 
   it('AC-7 Codex指摘2（一致の確認）: current がハブのスコープ（種別＋数値 ID）と一致しない間は /admin/* を出さない', async () => {
     const wrapper = await mountHub('team', 'sample')
-    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
     // 別の経路で current が別団体へ書き換わった
     useScopeStore().setTeamScope(99, 'previous')
     await flushPromises()
@@ -355,7 +355,7 @@ describe('AC-10: 取得失敗・スコープ切替', () => {
     await wrapper.get('[data-testid="load-error-state-retry"]').trigger('click')
     await flushPromises()
     await flushPromises()
-    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
   })
 
   it('AC-10: モジュール取得失敗は再試行可能エラーを出し、モジュール依存項目は出さずモジュール非依存項目は出す。再試行で回復する', async () => {
@@ -369,7 +369,7 @@ describe('AC-10: 取得失敗・スコープ切替', () => {
     await wrapper.get('[data-testid="load-error-state-retry"]').trigger('click')
     await flushPromises()
     await flushPromises()
-    expect(href(wrapper, 'bulletin-categories')).toBe('/admin/bulletin-categories')
+    expect(href(wrapper, 'bulletin-categories')).toBe('/admin/bulletin-categories?scope=teams&scopeId=42')
     expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
   })
 
@@ -404,6 +404,43 @@ describe('AC-10: 取得失敗・スコープ切替', () => {
     await flushPromises()
     await flushPromises()
     expect(wrapper.findAll('a[data-admin-menu-item]')).toHaveLength(0)
+  })
+})
+
+describe('AC-10 Codex再検分P2: 所属一覧に slug はあるが数値 ID が不正', () => {
+  const meTeamsCalls = () => calls(/^\/api\/v1\/me\/teams$/)
+
+  it.each([0, -1, Number.NaN, 1.5])(
+    'AC-10 Codex再検分P2: 取得した所属一覧の id が %s なら /admin/* を黙って消さず、理由付きの再試行可能エラーを出す',
+    async (badId) => {
+      myScopes = [{ id: badId, slug: 'sample' }]
+      const wrapper = await mountHub('team')
+      expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+      const error = wrapper.find('[data-testid="load-error-state"]')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain(useNuxtApp().$i18n.t('adminConsole.settingsHub.scopeIdUnresolved.message'))
+      expect(wrapper.find('[data-testid="load-error-state-retry"]').exists()).toBe(true)
+      // settings/* は slug で動くので出し続ける
+      expect(href(wrapper, 'public-settings')).toBe('/teams/sample/settings/public-settings')
+    },
+  )
+
+  it('AC-10 Codex再検分P2: 一覧が既に読み込み済みでも id が不正なら取得済みとみなさず取り直し、直れば /admin/* を出す', async () => {
+    // 別経路（サイドバー等）で壊れた一覧が先に入っていた
+    useTeamStore().myTeams = [{ id: 0, slug: 'sample', name: 'sample', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
+    myScopes = [{ id: 0, slug: 'sample' }]
+    const wrapper = await mountHub('team')
+    expect(meTeamsCalls().length).toBeGreaterThanOrEqual(1)
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    const before = meTeamsCalls().length
+    // 再試行で取り直す（再試行しても再取得しない不具合の是正）
+    myScopes = [{ id: 42, slug: 'sample' }]
+    await wrapper.get('[data-testid="load-error-state-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(meTeamsCalls().length).toBeGreaterThan(before)
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
   })
 })
 

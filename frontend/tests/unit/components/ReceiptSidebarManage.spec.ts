@@ -61,13 +61,14 @@ vi.mock('~/composables/useOrganizationModuleApi', () => ({
 const TeamSidebar = (await import('~/components/TeamSidebar.vue')).default
 const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue')).default
 
-const RECEIPTS = 'href="/admin/receipts"'
-const RECEIPT_SETTINGS = 'href="/admin/receipt-settings"'
+// 否定の検査はクエリの有無を問わない前方一致（リンクが出ていないこと）。肯定の検査は対象スコープのクエリまで一致させる（AC-7 Codex再検分P1）。
+const RECEIPTS = 'href="/admin/receipts'
+const RECEIPT_SETTINGS = 'href="/admin/receipt-settings'
 
 // /admin/* 項目は current を部品のスコープへ揃えてから出す。揃える書き込みはルートがそのスコープのときだけなので、ログイン済みでスコープのページに載せる（CMP-260902-1016 AC-7）。
 const sidebars = [
-  { name: 'チーム', mount: () => mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'my-team'), props: { teamId: 'my-team' } }) },
-  { name: '組織', mount: () => mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'my-org'), props: { orgId: 'my-org' } }) },
+  { name: 'チーム', query: '?scope=teams&amp;scopeId=101"', mount: () => mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'my-team'), props: { teamId: 'my-team' } }) },
+  { name: '組織', query: '?scope=organizations&amp;scopeId=201"', mount: () => mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'my-org'), props: { orgId: 'my-org' } }) },
 ]
 
 beforeAll(warmUpScopeRoute, 30000)
@@ -79,7 +80,7 @@ async function render(mount: () => ReturnType<typeof mountSuspended>) {
   return wrapper.html()
 }
 
-describe.each(sidebars)('$name サイドバーの領収書導線（CMP-261208-1107 RECEIPT_MANAGE）', ({ mount }) => {
+describe.each(sidebars)('$name サイドバーの領収書導線（CMP-261208-1107 RECEIPT_MANAGE）', ({ mount, query }) => {
   beforeEach(() => {
     // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
     useFeatureFlagStore().closureState = 'open'
@@ -93,36 +94,36 @@ describe.each(sidebars)('$name サイドバーの領収書導線（CMP-261208-11
   })
 
   it('RCP-SB-MNG-001: ADMIN には領収書が出る', async () => {
-    expect(await render(mount)).toContain(RECEIPTS)
+    expect(await render(mount)).toContain(RECEIPTS + query)
   })
 
   it('RCP-SB-MNG-002: RECEIPT_MANAGE を持つ DEPUTY_ADMIN には領収書が出る', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     permissions.value = ['RECEIPT_MANAGE']
-    expect(await render(mount)).toContain(RECEIPTS)
+    expect(await render(mount)).toContain(RECEIPTS + query)
   })
 
   it('RCP-SB-MNG-003: 委譲なし DEPUTY_ADMIN には領収書が出ない（発行者設定は従来どおり出る）', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     permissions.value = ['MANAGE_SHIFTS']
     const html = await render(mount)
-    expect(html).not.toContain(RECEIPTS)
-    expect(html).toContain(RECEIPT_SETTINGS)
+    expect(html).not.toContain(RECEIPTS + query)
+    expect(html).toContain(RECEIPT_SETTINGS + query)
   })
 
   it('RCP-SB-MNG-004: MEMBER は RECEIPT_MANAGE を持っていても領収書が出ない', async () => {
     roleName.value = 'MEMBER'
     permissions.value = ['RECEIPT_MANAGE']
-    expect(await render(mount)).not.toContain(RECEIPTS)
+    expect(await render(mount)).not.toContain(RECEIPTS + query)
   })
 
   it('RCP-SB-MNG-005: payment モジュール無効なら ADMIN にも出ない', async () => {
     enabledModules.value = [{ moduleSlug: 'payment', isEnabled: false }]
-    expect(await render(mount)).not.toContain(RECEIPTS)
+    expect(await render(mount)).not.toContain(RECEIPTS + query)
   })
 
   it('RCP-SB-MNG-006: スコープの管理者でない SYSTEM_ADMIN には出ない', async () => {
     roleName.value = 'SYSTEM_ADMIN'
-    expect(await render(mount)).not.toContain(RECEIPTS)
+    expect(await render(mount)).not.toContain(RECEIPTS + query)
   })
 })

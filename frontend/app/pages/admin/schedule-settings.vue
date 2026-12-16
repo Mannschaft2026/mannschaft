@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
 
 const api = useApi()
 const scopeStore = useScopeStore()

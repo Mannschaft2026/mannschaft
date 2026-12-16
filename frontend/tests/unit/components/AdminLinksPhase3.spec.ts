@@ -125,10 +125,10 @@ describe('Phase 3 運営管理ページ導線', () => {
     ]
     const wrapper = await mountTeamSidebar()
     const html = wrapper.html()
-    expect(html).toContain('href="/admin/line-settings"')
-    expect(html).toContain('href="/admin/sns-settings"')
-    expect(html).toContain('href="/admin/schedule-settings"')
-    expect(html).toContain('href="/admin/bulletin-categories"')
+    expect(html).toContain('href="/admin/line-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/sns-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/schedule-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/bulletin-categories?scope=teams&amp;scopeId=101"')
   })
 
   it('P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る', async () => {

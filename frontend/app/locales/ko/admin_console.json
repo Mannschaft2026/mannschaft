@@ -136,6 +136,10 @@
         "members": "멤버",
         "money": "금전",
         "facility": "시설"
+      },
+      "scopeIdUnresolved": {
+        "title": "관리 메뉴 일부를 표시할 수 없습니다",
+        "message": "소속 정보에서 이 팀 또는 조직의 번호를 확인할 수 없어 관리 화면 링크를 표시하지 않았습니다. 잠시 후 다시 시도해 주세요."
       }
     },
     "personReports": {

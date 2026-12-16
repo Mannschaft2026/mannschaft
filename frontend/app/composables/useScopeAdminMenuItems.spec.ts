@@ -88,13 +88,13 @@ describe('管理メニューの共通定義', () => {
       'faq-settings': '/teams/sample/settings/faq-settings',
       'public-settings': '/teams/sample/settings/public-settings',
       'todo-status-labels': '/teams/sample/settings/todo-status-labels',
-      'line-settings': '/admin/line-settings',
-      'sns-settings': '/admin/sns-settings',
-      'schedule-settings': '/admin/schedule-settings',
-      'bulletin-categories': '/admin/bulletin-categories',
-      'receipts': '/admin/receipts',
-      'receipt-settings': '/admin/receipt-settings',
-      'member-permissions': '/admin/member-permissions',
+      'line-settings': '/admin/line-settings?scope=teams&scopeId=42',
+      'sns-settings': '/admin/sns-settings?scope=teams&scopeId=42',
+      'schedule-settings': '/admin/schedule-settings?scope=teams&scopeId=42',
+      'bulletin-categories': '/admin/bulletin-categories?scope=teams&scopeId=42',
+      'receipts': '/admin/receipts?scope=teams&scopeId=42',
+      'receipt-settings': '/admin/receipt-settings?scope=teams&scopeId=42',
+      'member-permissions': '/admin/member-permissions?scope=teams&scopeId=42',
       'vendors': '/admin/vendors?scope=teams&scopeId=42',
     })
   })
@@ -105,13 +105,13 @@ describe('管理メニューの共通定義', () => {
       'public-settings': '/organizations/sample/settings/public-settings',
       'todo-status-labels': '/organizations/sample/settings/todo-status-labels',
       'notification-credits': '/organizations/sample/settings/notification-credits',
-      'line-settings': '/admin/line-settings',
-      'sns-settings': '/admin/sns-settings',
-      'schedule-settings': '/admin/schedule-settings',
-      'bulletin-categories': '/admin/bulletin-categories',
-      'receipts': '/admin/receipts',
-      'receipt-settings': '/admin/receipt-settings',
-      'member-permissions': '/admin/member-permissions',
+      'line-settings': '/admin/line-settings?scope=organizations&scopeId=7',
+      'sns-settings': '/admin/sns-settings?scope=organizations&scopeId=7',
+      'schedule-settings': '/admin/schedule-settings?scope=organizations&scopeId=7',
+      'bulletin-categories': '/admin/bulletin-categories?scope=organizations&scopeId=7',
+      'receipts': '/admin/receipts?scope=organizations&scopeId=7',
+      'receipt-settings': '/admin/receipt-settings?scope=organizations&scopeId=7',
+      'member-permissions': '/admin/member-permissions?scope=organizations&scopeId=7',
       'vendors': '/admin/vendors?scope=organizations&scopeId=7',
     })
   })
@@ -161,6 +161,21 @@ describe('管理メニューの共通定義', () => {
   it('AC-7: /admin/* 項目は requiresNumericScopeId=true、settings/* は false', () => {
     for (const item of getScopeAdminMenuItems(team)) {
       expect([item.key, item.requiresNumericScopeId]).toEqual([item.key, (ADMIN_PAGE_KEYS as readonly string[]).includes(item.key)])
+    }
+  })
+
+  // 別タブで別団体を開いた後に、こちらのメニューのリンクを新しいタブで開いても、共有 localStorage に最後に保存された
+  // 別団体ではなく、リンクを出したスコープを操作対象にする。そのためリンク自体が対象スコープ（種別＋数値 ID）を運ぶ。
+  it.each([
+    { scope: team, query: 'scope=teams&scopeId=42' },
+    { scope: org, query: 'scope=organizations&scopeId=7' },
+  ])('AC-7 Codex再検分P1: /admin/* のリンクは全項目が対象スコープ（$query）をクエリで運ぶ', ({ scope, query }) => {
+    const adminItems = getScopeAdminMenuItems(scope).filter(item => item.requiresNumericScopeId)
+    expect(adminItems.map(item => item.key).sort()).toEqual([...ADMIN_PAGE_KEYS].sort())
+    for (const item of adminItems) {
+      const link = resolveScopeAdminMenuLink(item, scope)
+      expect([item.key, link.split('?')[1]]).toEqual([item.key, query])
+      expect(link).not.toMatch(/scopeId=sample/)
     }
   })
 })

@@ -174,8 +174,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // F20.1: 課金・プラン管理（閲覧はメンバー可・操作はADMIN限定。ナビはメンバー以上に表示）
       { labelKey: 'teamSidebar.item.billing', icon: 'pi pi-credit-card', path: 'settings/billing', moduleSlug: null, requiredRole: 'MEMBER' },
       // CMP-260909-1141 Phase 3: /admin/line-settings・/admin/sns-settings・/admin/schedule-settings・
-      // /admin/bulletin-categories はスコープ横断ルートだが、実装は useScopeStore().current を読むため
-      // absolutePath の素のパスで足りる（vendors のようなクエリ受け取りは不要）。
+      // /admin/bulletin-categories はスコープ横断ルートで、実装は useScopeStore().current を読む。リンクは共通定義が
+      // 対象スコープをクエリ（scope / scopeId）で付け、遷移先の admin-scope-query ミドルウェアが current を揃える（CMP-260902-1016 AC-7）。
       // LINE 連携・SNS フィード連携はモジュール定義に対応スラッグが無い（module_definitions に存在しない）ため moduleSlug: null。
       // 権限は LineBotConfigService/SnsFeedConfigService の checkAdminOrAbove（作成/更新/削除）に合わせ DEPUTY_ADMIN。
       ...adminItems('line-settings'),

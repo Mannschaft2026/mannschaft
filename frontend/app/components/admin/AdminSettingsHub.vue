@@ -4,6 +4,7 @@ import { getScopeAdminMenuItems, resolveScopeAdminMenuLink, type ScopeAdminMenuI
 import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 import type { SidebarItem } from '~/types/sidebar'
 import type { AdminMenuCardItem } from '~/components/admin/AdminMenuCardGroups.vue'
+import { ScopeNumericIdUnresolvedError } from '~/composables/useMyScopeNumericId'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -37,6 +38,14 @@ const { getOrganizationModules } = useOrganizationModuleApi()
 const enabledModuleSlugs = ref<ReadonlySet<string>>(new Set())
 // モジュール・所属一覧の取得失敗。権限取得の失敗（loadError）と違い、取得できた範囲の項目は出し続けて再試行を促す。
 const partialError = shallowRef<unknown>(null)
+// 所属一覧に slug はあるのに数値 ID が不正（取り直しても直らない）なら、/admin/* を黙って消さず理由を示す（AC-10 Codex再検分P2）。
+const partialErrorText = computed(() => partialError.value instanceof ScopeNumericIdUnresolvedError
+  ? {
+      title: t('adminConsole.settingsHub.scopeIdUnresolved.title'),
+      message: t('adminConsole.settingsHub.scopeIdUnresolved.message'),
+      showRetry: true,
+    }
+  : {})
 
 const menuScope = computed(() => ({
   scopeType: props.scopeType,
@@ -165,7 +174,7 @@ onBeforeUnmount(() => {
       :message="t('adminConsole.middleware.accessDeniedBody')"
     />
     <template v-else>
-      <DashboardErrorState v-if="partialError" :error="partialError" @retry="loadPage" />
+      <DashboardErrorState v-if="partialError" :error="partialError" v-bind="partialErrorText" @retry="loadPage" />
       <AdminMenuCardGroups :items="menuItems" />
     </template>
   </div>

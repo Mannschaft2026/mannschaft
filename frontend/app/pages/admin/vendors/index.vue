@@ -19,7 +19,7 @@ import type {
 } from '~/types/vendor'
 import type { ScopeName } from '~/types/property'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
 
 const route = useRoute()
 const { t } = useI18n()

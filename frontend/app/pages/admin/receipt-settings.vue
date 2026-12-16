@@ -7,7 +7,7 @@
  */
 import type { ReceiptIssuerSettings } from '~/types/receipt'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
 
 const { t } = useI18n()
 const { success, error: showError } = useNotification()

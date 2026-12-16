@@ -136,6 +136,10 @@
         "members": "Members",
         "money": "Payments",
         "facility": "Facilities"
+      },
+      "scopeIdUnresolved": {
+        "title": "Some admin menu items could not be shown",
+        "message": "We could not confirm the ID of this team or organization from your memberships, so links to admin pages are hidden. Please try again later."
       }
     },
     "personReports": {

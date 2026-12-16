@@ -31,7 +31,7 @@ export interface ScopeAdminMenuScope {
 export interface ScopeAdminMenuItem extends SidebarItem {
   key: ScopeAdminMenuKey
   group: ScopeAdminMenuGroup
-  /** 遷移先が useScopeStore().current（数値 ID）か数値 scopeId クエリで動く画面か（/admin/* は true） */
+  /** 遷移先が数値スコープ ID で動く画面か（/admin/* は true。リンクは対象スコープをクエリ scope / scopeId で運ぶ） */
   requiresNumericScopeId: boolean
 }
 
@@ -86,23 +86,68 @@ export function getScopeAdminMenuItems(scope: ScopeAdminMenuScope): ScopeAdminMe
   items.push(settingsItem('todo-status-labels', 'operations', 'todo.statusLabel.management.title', 'pi pi-list', isTeam ? 'DEPUTY_ADMIN' : 'ADMIN'))
   if (!isTeam) items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))
 
-  // ── /admin/*（スコープ横断ルート。現在スコープの数値 ID で動く）。権限・モジュールはサイドバーの現行値 ──
+  // ── /admin/*（スコープ横断ルート）。権限・モジュールはサイドバーの現行値 ──
+  // リンクは対象スコープ（種別＋数値 ID）をクエリで運ぶ（AC-7 Codex再検分P1）。/admin/* 画面の多くは
+  // useScopeStore().current で動き、current は新しいタブでは共有 localStorage（＝別タブで最後に開いた団体）から
+  // 復元される。リンクにスコープが無いと「A のメニューから開いた画面が B を操作する」ため、遷移先のミドルウェア
+  // （middleware/admin-scope-query.ts）がクエリのスコープの所属・ロールを確かめてから current をそれに揃える。
   if (isValidNumericId(scope.numericScopeId)) {
+    const query = buildAdminScopeQuery(scope.scopeType, scope.numericScopeId)
+    const page = (path: string) => `${path}?${query}`
     // LineBotConfigService / SnsFeedConfigService は checkAdminOrAbove。モジュール定義に対応スラッグが無いため moduleSlug は null。
-    items.push(adminPageItem('line-settings', 'communication', sidebarKey('lineSettings'), 'pi pi-comment', '/admin/line-settings', null, 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('sns-settings', 'communication', sidebarKey('snsSettings'), 'pi pi-share-alt', '/admin/sns-settings', null, 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('schedule-settings', 'operations', sidebarKey('scheduleSettings'), 'pi pi-calendar-times', '/admin/schedule-settings', null, 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('line-settings', 'communication', sidebarKey('lineSettings'), 'pi pi-comment', page('/admin/line-settings'), null, 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('sns-settings', 'communication', sidebarKey('snsSettings'), 'pi pi-share-alt', page('/admin/sns-settings'), null, 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('schedule-settings', 'operations', sidebarKey('scheduleSettings'), 'pi pi-calendar-times', page('/admin/schedule-settings'), null, 'DEPUTY_ADMIN'))
     // カテゴリ CRUD は requireManageContent を要求する。
-    items.push(adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', '/admin/bulletin-categories', 'bulletin', 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', page('/admin/bulletin-categories'), 'bulletin', 'DEPUTY_ADMIN'))
     // 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（CMP-261208-1107）。発行者設定は DEPUTY_ADMIN 以上。
-    items.push(adminPageItem('receipts', 'money', sidebarKey('receipts'), 'pi pi-receipt', '/admin/receipts', 'payment', 'DEPUTY_ADMIN', 'receipt-manage'))
-    items.push(adminPageItem('receipt-settings', 'money', sidebarKey('receiptSettings'), 'pi pi-id-card', '/admin/receipt-settings', 'payment', 'DEPUTY_ADMIN'))
-    items.push(adminPageItem('member-permissions', 'members', sidebarKey('memberPermissions'), 'pi pi-user-edit', '/admin/member-permissions', null, 'ADMIN'))
-    // 業者マスタはクエリで数値 scopeId を受ける（API へ slug を送らない）。
-    const vendorScope = isTeam ? 'teams' : 'organizations'
-    items.push(adminPageItem('vendors', 'facility', sidebarKey('vendors'), 'pi pi-briefcase', `/admin/vendors?scope=${vendorScope}&scopeId=${scope.numericScopeId}`, 'repair_longterm_plan', 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('receipts', 'money', sidebarKey('receipts'), 'pi pi-receipt', page('/admin/receipts'), 'payment', 'DEPUTY_ADMIN', 'receipt-manage'))
+    items.push(adminPageItem('receipt-settings', 'money', sidebarKey('receiptSettings'), 'pi pi-id-card', page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'))
+    items.push(adminPageItem('member-permissions', 'members', sidebarKey('memberPermissions'), 'pi pi-user-edit', page('/admin/member-permissions'), null, 'ADMIN'))
+    // 業者マスタは従来からクエリの数値 scopeId で動く（API へ slug を送らない）。他の項目もこの形式に揃えた。
+    items.push(adminPageItem('vendors', 'facility', sidebarKey('vendors'), 'pi pi-briefcase', page('/admin/vendors'), 'repair_longterm_plan', 'DEPUTY_ADMIN'))
   }
   return items
+}
+
+/** クエリ `scope` の値（業者マスタ `/admin/vendors` の既存形式に揃える）。 */
+export type AdminScopeQueryName = 'teams' | 'organizations'
+
+/** /admin/* へ対象スコープを運ぶクエリ（`scope=teams|organizations&scopeId=<数値 ID>`）。slug は運ばない。 */
+export function buildAdminScopeQuery(scopeType: 'team' | 'organization', numericScopeId: number): string {
+  return `scope=${scopeType === 'team' ? 'teams' : 'organizations'}&scopeId=${numericScopeId}`
+}
+
+export interface AdminScopeQuery {
+  scopeType: 'team' | 'organization'
+  numericScopeId: number
+}
+
+function singleQueryValue(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return undefined
+  if (Array.isArray(value)) return value.length === 1 && typeof value[0] === 'string' ? value[0] : null
+  return typeof value === 'string' ? value : null
+}
+
+/**
+ * ルートのクエリから対象スコープを読む。`scope` と `scopeId` がどちらも無ければ null（スコープ指定なし）、
+ * 片方だけ・種別が team/organization 以外・scopeId が正の安全整数の 10 進表記でない（slug・0・負数・小数）なら 'invalid'。
+ */
+export function parseAdminScopeQuery(query: Record<string, unknown>): AdminScopeQuery | null | 'invalid' {
+  const scope = singleQueryValue(query.scope)
+  const scopeId = singleQueryValue(query.scopeId)
+  if (scope === undefined && scopeId === undefined) return null
+  if (scope !== 'teams' && scope !== 'organizations') return 'invalid'
+  if (typeof scopeId !== 'string' || !/^[1-9]\d*$/.test(scopeId)) return 'invalid'
+  const id = Number(scopeId)
+  if (!isValidNumericId(id)) return 'invalid'
+  return { scopeType: scope === 'teams' ? 'team' : 'organization', numericScopeId: id }
+}
+
+/** パス（クエリを除く）が共通定義のどの /admin/* 項目の遷移先か。該当しなければ null。 */
+export function findScopeAdminPageItem(scopeType: 'team' | 'organization', path: string): ScopeAdminMenuItem | null {
+  const items = getScopeAdminMenuItems({ scopeType, slug: '', numericScopeId: 1 })
+  return items.find(item => item.requiresNumericScopeId && item.absolutePath?.split('?')[0] === path) ?? null
 }
 
 /** 項目のリンク先。absolutePath があればそれ、無ければスコープ配下の相対パス。 */

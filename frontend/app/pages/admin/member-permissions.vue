@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
 
 type ApiScopeType = 'TEAM' | 'ORGANIZATION'
 interface MemberPermissionSetting {

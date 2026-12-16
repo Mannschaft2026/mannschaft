@@ -40,8 +40,11 @@ const ROLE_RANK: Record<string, number> = {
 
 export type AdminScopeMinRole = 'ADMIN' | 'DEPUTY_ADMIN'
 
-/** 所属一覧に role が存在し、かつ要求ロール以上か。未所属（found なし）は常に false。 */
-function meetsMinRole(role: string | undefined, minRole: AdminScopeMinRole): boolean {
+/**
+ * 所属一覧に role が存在し、かつ要求ロール以上か。未所属（found なし）は常に false。
+ * middleware/admin-scope-query.ts（リンクのスコープの確認）も同じ判定を使う。
+ */
+export function meetsAdminScopeMinRole(role: string | undefined, minRole: AdminScopeMinRole): boolean {
   if (!role) return false
   // 左辺（実際に持っているロール）が未知なら -1（＝権限なし扱い）で fail closed。
   // 右辺（要求ロール）が未知の場合は、逆に「誰でも通る」低い値に倒すと認可が素通しになる
@@ -114,7 +117,7 @@ export function useAdminScopeGuard(
    */
   async function isAllowed(type: 'team' | 'organization', id: string): Promise<boolean> {
     const found = await findMyAffiliation(type, id)
-    return meetsMinRole(found?.role, minRole)
+    return meetsAdminScopeMinRole(found?.role, minRole)
   }
 
   /** 所属一覧を取得できなかった（通信失敗・5xx）。権限なしとは区別し、追い出さない。 */
