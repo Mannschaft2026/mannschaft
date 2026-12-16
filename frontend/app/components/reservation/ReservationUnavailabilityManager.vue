@@ -82,6 +82,8 @@ const calendarDateForPicker = (date: string) => {
   return result
 }
 const blockedDate = ref<Date | null>(calendarDateForPicker(teamTodayCalendar()))
+const { invalid: blockedDateInvalid, listeners: blockedDateListeners } = useDatePickerManualValidation('yy/mm/dd')
+const blockedDatePt = { pcInputText: { root: { 'aria-describedby': 'reservation-blocked-date-error' } } }
 const template = ref<TemplateKey>('FULL_DAY')
 const startTime = ref<string | null>(null)
 const endTime = ref<string | null>(null)
@@ -216,7 +218,7 @@ watch(blockedDate, () => {
 // === impact 判定 ===
 /** 有効な impact リクエストパラメータ（不足時 null）。両時刻セット or 両 null（全日）のみ有効。 */
 const effectiveRequest = computed(() => {
-  if (!blockedDate.value) return null
+  if (!blockedDate.value || blockedDateInvalid.value) return null
   if (scope.value === 'STAFF' && resolvedStaffUserId.value == null) return null
   const hasStart = !!startTime.value
   const hasEnd = !!endTime.value
@@ -234,12 +236,13 @@ const effectiveRequest = computed(() => {
 })
 
 async function refreshImpact() {
+  const token = ++impactToken
   const req = effectiveRequest.value
   if (!req) {
     impact.value = null
+    impactLoading.value = false
     return
   }
-  const token = ++impactToken
   impactLoading.value = true
   try {
     const res = await reservationApi.getBlockedTimeImpact(props.teamId, req)
@@ -435,16 +438,23 @@ onMounted(async () => {
 
       <!-- 日付 -->
       <div>
-        <label class="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
+        <label for="reservation-blocked-date" class="mb-1.5 block text-sm font-medium text-surface-700 dark:text-surface-300">
           {{ t('reservation.unavailability.field.date') }}
         </label>
         <DatePicker
           v-model="blockedDate"
+          input-id="reservation-blocked-date"
           date-format="yy/mm/dd"
           :min-date="calendarDateForPicker(teamTodayCalendar())"
           class="w-full sm:w-56"
           :disabled="disabled || submitting"
+          :invalid="blockedDateInvalid"
+          :pt="blockedDatePt"
+          v-on="blockedDateListeners"
         />
+        <small v-if="blockedDateInvalid" id="reservation-blocked-date-error" class="block text-red-600" role="alert">
+          {{ t('common.dateInputInvalid') }}
+        </small>
       </div>
 
       <!-- テンプレート -->

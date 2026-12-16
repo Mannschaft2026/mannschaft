@@ -18,6 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,6 +43,8 @@ public class ParentalConsentService {
     private final StringRedisTemplate redisTemplate;
     private final EmailOutboxService emailOutboxService;
     private final PendingInviteStore pendingInviteStore;
+    /** 承認者の年齢判定の現在時刻（{@code ClockConfig#utcClock}）。暦日は承認者の users.timezone で決める。 */
+    private final Clock clock;
 
     /** 保護者へ送る承認画面リンクの起点（正準プロパティ app.base-url。MFA 回復メールと同じ）。 */
     @Value("${app.base-url}")
@@ -324,7 +327,8 @@ public class ParentalConsentService {
         // 未成年保護者チェック
         if (parentUser.getBirthDate() != null) {
             LocalDate parentBirthDate = LocalDate.parse(parentUser.getBirthDate());
-            if (AgeGroupCalculator.isMinor(parentBirthDate, LocalDate.now())) {
+            // 承認者本人の users.timezone の暦日で判定する（未設定・不正値は Asia/Tokyo。CMP-261122-2356）
+            if (AgeGroupCalculator.isMinorInUserZone(parentBirthDate, clock.instant(), parentUser.getTimezone())) {
                 throw new BusinessException(AuthErrorCode.AUTH_063);
             }
         }

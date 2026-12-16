@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { DailyAttendanceResponse, DailyRollCallEntry, DailyRollCallSummary } from '~/types/school'
 import { toRollCallEntries, type RollCallStudentEntry } from '~/utils/rollCallEntries'
 
@@ -12,6 +12,7 @@ definePageMeta({
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const {
   records,
@@ -37,6 +38,10 @@ const {
   loadPermissions,
 } = useAttendancePermissions(teamSlug)
 
+const writeDenied = ref(false)
+const checkingAndSubmitting = ref(false)
+const canWrite = computed(() => canRecordDaily.value && !writeDenied.value)
+
 // 判定は BE の権限判定 API のみ。403 は握りつぶさず「権限がありません」を明示する（AC-18）
 const denied = computed(
   () => permissionsForbidden.value || forbidden.value || (permissionsReady.value && !canView.value),
@@ -51,6 +56,14 @@ const selectedDate = ref(today)
 const showSummary = ref(false)
 const page = ref(0)
 const changedStudentIds = ref(new Set<number>())
+// 選択が元に戻った場合も、途中で画面の対象が変わった提出を取り消す。
+let selectionVersion = 0
+let rosterSelectionVersion = -1
+let rosterWritable = false
+let active = true
+let refreshPending = false
+watch([teamSlug, selectedDate, page], () => { selectionVersion++ }, { flush: 'sync' })
+
 const PAGE_SIZE = 50
 
 type DailyEntry = RollCallStudentEntry & {
@@ -60,7 +73,7 @@ type DailyEntry = RollCallStudentEntry & {
 const entries = ref<DailyEntry[]>([])
 
 function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>): void {
-  if (canRecordDaily.value && startCandidates.value) {
+  if (canWrite.value && startCandidates.value) {
     const previousByStudentId = new Map(
       (preservedEntries ?? []).map((entry) => [entry.studentUserId, entry]),
     )
@@ -87,16 +100,16 @@ function initEntries(preservedEntries?: DailyEntry[], preservedIds?: Set<number>
     changedStudentIds.value = preservedIds ?? new Set()
     return
   }
-  if (records.value.length > 0) {
-    entries.value = toRollCallEntries(
-      records.value,
-      t('school.attendance.dailyRollCall.unknownStudent'),
-    )
-  }
+  entries.value = toRollCallEntries(records.value, t('school.attendance.dailyRollCall.unknownStudent'))
 }
 
 async function reload(preserveDraft = false): Promise<void> {
   if (!canQuery.value) return
+  const version = selectionVersion
+  const writable = canWrite.value
+  const isCurrent = () => active && version === selectionVersion && canQuery.value && writable === canWrite.value
+  rosterSelectionVersion = version
+  rosterWritable = writable
   showSummary.value = false
   const previousEntries = preserveDraft ? entries.value : undefined
   const previousIds = preserveDraft ? new Set(changedStudentIds.value) : undefined
@@ -104,12 +117,16 @@ async function reload(preserveDraft = false): Promise<void> {
     entries.value = []
     changedStudentIds.value = new Set()
   }
-  if (canRecordDaily.value) {
-    const loaded = await loadStartCandidates(selectedDate.value, page.value, PAGE_SIZE)
-    if (loaded) initEntries(previousEntries, previousIds)
-  } else {
-    await loadRecords(selectedDate.value)
-    initEntries()
+  try {
+    if (writable) {
+      const loaded = await loadStartCandidates(selectedDate.value, page.value, PAGE_SIZE)
+      if (loaded && isCurrent()) initEntries(previousEntries, previousIds)
+    } else {
+      await loadRecords(selectedDate.value)
+      if (isCurrent()) initEntries()
+    }
+  } finally {
+    flushPendingRefresh()
   }
 }
 
@@ -140,46 +157,110 @@ function toSubmitEntry(entry: DailyEntry): DailyRollCallEntry {
 }
 
 async function onSubmit(): Promise<void> {
-  const requestedTeamSlug = teamSlug.value
+  if (
+    !canQuery.value || !canWrite.value || changedStudentIds.value.size === 0
+    || loading.value || submitting.value || checkingAndSubmitting.value
+  ) return
+  checkingAndSubmitting.value = true
+  const version = selectionVersion
   const requestedDate = selectedDate.value
-  const requestedPage = page.value
-  const isCurrent = () =>
-    requestedTeamSlug === teamSlug.value && requestedDate === selectedDate.value && requestedPage === page.value
-  const result: DailyRollCallSummary | null = await submitRollCall(
-    requestedDate,
-    entries.value
-      .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
-      .map(toSubmitEntry),
-    isCurrent,
-  )
-  if (!isCurrent()) return
-  if (result) {
-    changedStudentIds.value = new Set()
-    await reload()
-    if (isCurrent()) showSummary.value = true
-  } else if (conflict.value) {
-    await reload(true)
+  const isCurrent = () => active && version === selectionVersion && gateState.value === 'ok'
+  try {
+    const refreshed = await refreshPermissions()
+    if (
+      !isCurrent() || !refreshed?.isCurrent() || !refreshed.permissions?.canRecordDaily
+      || !canQuery.value || !canWrite.value || changedStudentIds.value.size === 0
+    ) return
+
+    const result: DailyRollCallSummary | null = await submitRollCall(
+      requestedDate,
+      entries.value
+        .filter((entry) => changedStudentIds.value.has(entry.studentUserId))
+        .map(toSubmitEntry),
+      isCurrent,
+      () => { writeDenied.value = true },
+    )
+    if (!isCurrent()) return
+    if (writeDenied.value) {
+      clearRoster()
+      await refreshPermissions(false)
+      // 403 に伴う再照会は保留していた可視復帰の照会も兼ねる。
+      refreshPending = false
+    } else if (result) {
+      changedStudentIds.value = new Set()
+      await reload()
+      if (isCurrent() && canQuery.value) showSummary.value = true
+    } else if (conflict.value) {
+      await reload(true)
+    }
+  } finally {
+    checkingAndSubmitting.value = false
+    flushPendingRefresh()
   }
 }
 
-async function loadPage(): Promise<void> {
-  await loadPermissions()
-  if (!canQuery.value) return
-  await reload()
-}
-
-onMounted(loadPage)
-
-watch(teamSlug, () => {
+function clearRoster(): void {
   resetForScope()
   entries.value = []
   changedStudentIds.value = new Set()
+  rosterSelectionVersion = -1
+  rosterWritable = false
+  showSummary.value = false
+}
+
+async function refreshPermissions(allowWrite = true) {
+  const refreshed = await loadPermissions()
+  if (!active || !refreshed?.isCurrent() || permissionsFailed.value || gateState.value !== 'ok') return
+
+  if (allowWrite && refreshed.permissions) writeDenied.value = false
+  if (!canQuery.value) {
+    clearRoster()
+    if (canQuery.value) await reload()
+  } else if (rosterSelectionVersion !== selectionVersion || rosterWritable !== canWrite.value) {
+    if (rosterWritable !== canWrite.value) clearRoster()
+    await reload()
+  }
+  return refreshed
+}
+
+function refreshOnVisible(): void {
+  if (!active || document.visibilityState !== 'visible' || gateState.value !== 'ok') return
+  // 候補の反映と提出後の再取得を終えてから権限を更新する。
+  if (checkingAndSubmitting.value || loading.value) {
+    refreshPending = true
+    return
+  }
+  void refreshPermissions()
+}
+
+function flushPendingRefresh(): void {
+  if (!refreshPending || checkingAndSubmitting.value || loading.value) return
+  refreshPending = false
+  refreshOnVisible()
+}
+
+onGateOk(() => refreshPermissions())
+onMounted(() => document.addEventListener('visibilitychange', refreshOnVisible))
+onUnmounted(() => {
+  active = false
+  document.removeEventListener('visibilitychange', refreshOnVisible)
+})
+
+watch(teamSlug, () => {
+  clearRoster()
+  writeDenied.value = false
   page.value = 0
-  void loadPage()
 })
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -193,7 +274,7 @@ watch(teamSlug, () => {
       :title="$t('school.attendance.permissionError.title')"
       :message="$t('school.attendance.permissionError.message')"
       testid="school-attendance-permission-error"
-      @retry="loadPage"
+      @retry="refreshPermissions()"
     />
 
     <SchoolAttendanceForbidden v-else-if="denied" />
@@ -228,6 +309,7 @@ watch(teamSlug, () => {
           {{ $t('school.attendance.startCandidates.conflict') }}
         </div>
         <DailyRollCallSheet
+          :readonly="!canWrite || checkingAndSubmitting"
           :entries="entries"
           :date="selectedDate"
           @change="(e) => (entries = e)"
@@ -271,8 +353,8 @@ watch(teamSlug, () => {
         <div class="mt-6">
           <Button
             :label="$t('school.attendance.dailyRollCall.submit')"
-            :loading="submitting"
-            :disabled="!canRecordDaily || changedStudentIds.size === 0 || submitting || loading"
+            :loading="checkingAndSubmitting || submitting"
+            :disabled="!canWrite || changedStudentIds.size === 0 || checkingAndSubmitting || submitting || loading"
             class="w-full"
             data-testid="daily-roll-call-submit"
             @click="onSubmit"
@@ -280,5 +362,7 @@ watch(teamSlug, () => {
         </div>
       </template>
     </main>
+  </div>
+    </template>
   </div>
 </template>

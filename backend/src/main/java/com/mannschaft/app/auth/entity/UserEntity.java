@@ -21,6 +21,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.DynamicUpdate;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.Objects;
@@ -41,6 +42,9 @@ public class UserEntity extends BaseEntity {
 
     @Column(nullable = false, unique = true)
     private String email;
+
+    /** 現在の登録メールについて確認証拠を記録した時刻。未確認または旧証拠が不明なら NULL。 */
+    private Instant emailVerifiedAt;
 
     private String passwordHash;
 
@@ -394,6 +398,7 @@ public class UserEntity extends BaseEntity {
         advanceBirthProfileVersionIfChanged("退会済み", "ユーザー", null, null, null);
         // メールアドレスは UNIQUE + NOT NULL のためダミー値で上書き（null 不可）
         this.email = "withdrawn-" + UUID.randomUUID() + "@deleted.mannschaft.internal";
+        this.emailVerifiedAt = null;
         // パスワードハッシュを消去（ログイン不可にする）
         this.passwordHash = null;
         // 氏名（暗号化 PII）を固定値で上書き
@@ -646,7 +651,15 @@ public class UserEntity extends BaseEntity {
      * 作り直さない理由は {@link #applyProfileUpdate} と同じ（id 欠落で INSERT 化を防ぐ）。
      */
     public void updateEmail(String email) {
-        this.email = email;
+        if (!Objects.equals(this.email, email)) {
+            this.email = email;
+            this.emailVerifiedAt = null;
+        }
+    }
+
+    /** 現在の登録メールに送った確認トークンの照合が成功した場合だけ呼ぶ。 */
+    public void markEmailVerified(Instant verifiedAt) {
+        this.emailVerifiedAt = Objects.requireNonNull(verifiedAt);
     }
 
     /**

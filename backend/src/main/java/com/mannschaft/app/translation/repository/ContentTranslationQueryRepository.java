@@ -83,15 +83,33 @@ public class ContentTranslationQueryRepository {
      * @return ステータス文字列をキー、件数を値とするMap
      */
     public Map<String, Long> countByStatusGrouped(String scopeType, Long scopeId) {
-        String sql = """
+        return countByStatusGrouped(scopeType, scopeId, List.of());
+    }
+
+    /**
+     * {@link #countByStatusGrouped(String, Long)} から、指定の原文種別（閉鎖中の範囲外。ナレッジベース等）を除いて集計する
+     * （陣 A3-5b）。空なら除外しない。
+     *
+     * @param excludedSourceTypes 除外する原文種別（正規化済み: 大文字・アンダースコア）
+     */
+    public Map<String, Long> countByStatusGrouped(String scopeType, Long scopeId, List<String> excludedSourceTypes) {
+        StringBuilder sql = new StringBuilder("""
                 SELECT status, COUNT(*) AS cnt
                 FROM content_translations
                 WHERE scope_type = ?
                   AND scope_id = ?
                   AND deleted_at IS NULL
-                GROUP BY status
-                """;
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, scopeType, scopeId);
+                """);
+        List<Object> args = new java.util.ArrayList<>(List.of(scopeType, scopeId));
+        if (!excludedSourceTypes.isEmpty()) {
+            // 保存値の表記揺れ（小文字・ハイフン・前後空白）も除外できるよう、ExtendedScopeTypeGuard#normalize と同じ正規化で比べる
+            sql.append("  AND UPPER(REPLACE(TRIM(source_type), '-', '_')) NOT IN (")
+                    .append(String.join(",", java.util.Collections.nCopies(excludedSourceTypes.size(), "?")))
+                    .append(")\n");
+            args.addAll(excludedSourceTypes);
+        }
+        sql.append("GROUP BY status");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), args.toArray());
         Map<String, Long> result = new HashMap<>();
         for (Map<String, Object> row : rows) {
             String status = (String) row.get("status");

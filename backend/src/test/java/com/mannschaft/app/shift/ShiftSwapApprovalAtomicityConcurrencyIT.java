@@ -184,8 +184,8 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
         try (var executor = Executors.newFixedThreadPool(2)) {
             var writer = executor.submit(() -> inTx(() -> {
                 // status APIは通常読込→save。flushが取る行ロックを保持し、架空のFOR UPDATEを仮定しない。
-                // 公開取消（PUBLISHED→ADJUSTING）は手動遷移APIの許可5遷移に無いため、
-                // 先commitの親枠変更はエンティティ経由の fixture で再現する（行ロックの保持は同じ）。
+                // 公開取消（PUBLISHED→ADJUSTING。CMP-260910-1812 で許可）の先commitを、
+                // 親行ロックを取ったエンティティ経由で再現する（行ロックの保持は API と同じ）。
                 var parent = schedules.findByIdForUpdate(schedule).orElseThrow();
                 if (change == Change.UNPUBLISH) {
                     parent.startAdjusting();
@@ -236,7 +236,7 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
     private void applyChange(Change change, Long slot, Long extra) {
         switch (change) {
             case PATCH_KEEP_SOURCE -> slotService.patchSlotAssignments(slot,
-                    new SlotAssignmentPatchRequest(List.of(d), List.of(), 0), admin);
+                    new SlotAssignmentPatchRequest(List.of(d), List.of(), 0L), admin);
             case MOVE_SOURCE -> slotService.moveAssignment(slot,
                     new SlotAssignmentMoveRequest(extra, a, 0L, 0L), admin);
             case UPDATE_SLOT -> slotService.updateSlot(slot, new UpdateShiftSlotRequest(null,
@@ -244,7 +244,7 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
             case DELETE_SLOT -> slotService.deleteSlot(slot);
             case DELETE_PARENT -> scheduleService.deleteSchedule(scheduleOf(slot), admin);
             case THIRD_DUPLICATE -> slotService.patchSlotAssignments(extra,
-                    new SlotAssignmentPatchRequest(List.of(b), List.of(), 0), admin);
+                    new SlotAssignmentPatchRequest(List.of(b), List.of(), 0L), admin);
             default -> throw new IllegalStateException();
         }
     }

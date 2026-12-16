@@ -1,0 +1,5 @@
+# CMP-261124-0159 PR-D3（AC-0159-16）アンケート結果（スコープ無しパス /api/v1/surveys/{id}/results・/results/team-breakdown）。
+# 先頭が _ のため経路台帳（チーム系パスの GET のみ）との突き合わせ対象外。検証は SurveyResultsScopeContentAccessMatrixIT の個別テストで行う
+# （表駆動の基底が持つ「8 区分」の自動生成は、この表が空のため走らない）。
+package: _survey_results
+routes: []

@@ -45,3 +45,33 @@ export interface NotificationCreditCheckoutResponse {
   checkoutUrl: string
   sessionId: string
 }
+
+export type NotificationCreditCardOwnership = 'MANAGER' | 'ORGANIZATION'
+
+export interface NotificationCreditSavedCard {
+  id: string
+  ownership: NotificationCreditCardOwnership
+  state: 'PENDING' | 'CONFIRMED'
+  available: boolean
+  brand: string | null
+  last4: string | null
+}
+
+export interface NotificationCreditCardAttestation {
+  evidence: 'CONTRACT' | 'PORTAL'
+  delegated: boolean
+  uniquelyMatched: boolean
+  organizationContractHolder: boolean
+  noIndividualRestriction: boolean
+  successorUseApproved: boolean
+}
+
+export interface NotificationCreditApprovalTransaction {
+  packageId: number
+  transactionId: string
+  savedCardId?: string
+}
+
+export type NotificationCreditPaymentIntent =
+  | { purchaseId: number; status: 'requires_action'; clientSecret: string }
+  | { purchaseId: number; status: 'processing' | 'succeeded' | 'requires_payment_method' | 'canceled' }

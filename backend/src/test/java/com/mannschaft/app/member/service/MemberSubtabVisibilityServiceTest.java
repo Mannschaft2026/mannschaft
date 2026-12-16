@@ -2,6 +2,7 @@ package com.mannschaft.app.member.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -50,6 +51,7 @@ class MemberSubtabVisibilityServiceTest {
     private MemberSubtabRoleVisibilityRepository repository;
     @Mock
     private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private DomainEventPublisher domainEventPublisher;
     @Mock
@@ -69,7 +71,7 @@ class MemberSubtabVisibilityServiceTest {
         MemberSubtabVisibilityWriter writer =
                 new MemberSubtabVisibilityWriter(repository, domainEventPublisher, objectMapper);
         service = new MemberSubtabVisibilityService(
-                repository, accessControlService, nameResolverService, writer);
+                repository, accessControlService, scopeContentAccessGate, nameResolverService, writer);
     }
 
     @Nested
@@ -204,14 +206,14 @@ class MemberSubtabVisibilityServiceTest {
             // checkMembership を呼べば必ず COMMON_002 を投げる非会員状態をスタブし、
             // それでも到達しないこと（＝ checkMembership 呼び出し自体をスキップすること）を検証する。
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+                    .given(scopeContentAccessGate).checkMembershipForWrite(USER_ID, ORG_ID, "ORGANIZATION");
             given(repository.findByScopeTypeAndScopeIdAndSubtabKey(
                     ScopeType.ORGANIZATION, ORG_ID, "member_profiles")).willReturn(Optional.empty());
 
             UpdateMemberSubtabVisibilityRequest request = buildRequest("member_profiles", MinRole.PUBLIC);
             service.updateSettings(USER_ID, ScopeType.ORGANIZATION, ORG_ID, request);
 
-            verify(accessControlService, never()).checkMembership(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeContentAccessGate, never()).checkMembershipForWrite(USER_ID, ORG_ID, "ORGANIZATION");
             verify(accessControlService, never())
                     .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", MemberSubtabVisibilityService.PERMISSION_NAME);
             verify(repository).save(org.mockito.ArgumentMatchers.any(MemberSubtabRoleVisibilityEntity.class));

@@ -24,7 +24,8 @@ const rawPostId = Array.isArray(route.params.postId) ? route.params.postId[0] : 
 const teamSlug = String(rawTeamId)
 const postId = Number(rawPostId)
 
-if (!teamSlug || !Number.isFinite(postId) || postId <= 0) {
+// 予約語 slug のチームは存在しないため 404（CMP-261010-1813）
+if (!teamSlug || isReservedSlug(teamSlug) || !Number.isFinite(postId) || postId <= 0) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),

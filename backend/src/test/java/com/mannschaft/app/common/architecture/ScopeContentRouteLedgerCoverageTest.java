@@ -76,11 +76,19 @@ class ScopeContentRouteLedgerCoverageTest {
     static final Path TEST_SOURCES = Paths.get("src", "test", "java");
 
     static final String ROOT = "com.mannschaft.app.";
-    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}");
+    static final Pattern TEAM_SCOPED_PATH = Pattern.compile("/teams/\\{[^}]+}|\\{scopeType}|\\{scope}/\\{scopeId}");
     static final Pattern PUBLIC_PATH = Pattern.compile("/public/|^/signage/");
     /** F00 §20.5.7 の宛先作成 grep と同じメソッド名。 */
     static final Pattern AUDIENCE_METHOD = Pattern.compile(
             "listActiveMemberIds|findUserIdsByScope|findActive[A-Za-z]*UserIdsByScope|getActiveUserIdsInScopes");
+    /**
+     * データを返す読み取り用の POST（保存しない）。GET 限定の抽出では漏れるため、ハンドラを明示して台帳へ載せる。
+     * 他パッケージで増える場合は、担当 PR を割り当てた「未移行」行として追加する。
+     */
+    static final Set<String> READ_ONLY_POST_HANDLERS = Set.of(
+            "com.mannschaft.app.property.controller.PropertyWorkPackageController#exportSingle",
+            "com.mannschaft.app.property.controller.PropertyWorkPackageController#exportList",
+            "com.mannschaft.app.repairplan.controller.RepairPlanScenarioController#simulate");
     static final Set<String> WS_SEND_METHODS = Set.of("convertAndSend", "convertAndSendToUser");
     static final Set<String> WS_SENDER_OWNERS = Set.of(
             "org.springframework.messaging.simp.SimpMessagingTemplate",
@@ -109,6 +117,14 @@ class ScopeContentRouteLedgerCoverageTest {
                 .as("TEAM スコープの GET 経路の検出数（偽 green 防止）").isGreaterThanOrEqualTo(MIN_TEAM_ROUTES);
         List<String> errors = compareCodeAndLedger(code, readLedger(ROUTES));
         assertThat(errors).as("コード ⇔ 経路台帳の不一致（SCOPE_ROUTES_REGENERATE=1 で台帳を追従させる）").isEmpty();
+    }
+
+    @Test
+    @DisplayName("V-0159-25-1: 経路台帳に未移行の行が無い（1 行でもあれば赤。締め PR-Z で全経路の移行を終えた）")
+    void 未移行の行が無い() {
+        assertThat(unmigrated(readLedger(ROUTES)))
+                .as("未移行の経路（分類・担当 PR・テスト名を入れて移行済みにする。新しい経路は門・Resolver・書き込み・対象外のどれかに分類して登録する）")
+                .isEmpty();
     }
 
     @Test
@@ -142,6 +158,16 @@ class ScopeContentRouteLedgerCoverageTest {
 
         private LedgerRow row(String id, CodeRoute r, String cls, String state, String test) {
             return new LedgerRow(id, r.kind(), r.target(), r.handler(), cls, "PR-D1", test, state);
+        }
+
+        @Test
+        @DisplayName("V-0159-25-2: 未移行の行を 1 件足すと赤（移行済みだけなら緑）")
+        void 未移行を足すと赤() {
+            List<LedgerRow> done = List.of(row("R-bulletin-1", a, "門", "移行済み", "X#y"));
+            assertThat(unmigrated(done)).isEmpty();
+            List<LedgerRow> withPending = new ArrayList<>(done);
+            withPending.add(row("R-aud-1", b, "宛先", "未移行", ""));
+            assertThat(unmigrated(withPending)).containsExactly("R-aud-1");
         }
 
         @Test
@@ -276,11 +302,14 @@ class ScopeContentRouteLedgerCoverageTest {
                 continue;
             }
             List<RequestMethod> verbs = List.of(mapping.method());
-            if (!verbs.isEmpty() && !verbs.contains(RequestMethod.GET)) {
+            String handler = topLevel(type.getName()) + "#" + method.getName();
+            // 読み取り用の POST（保存せずデータを返す。F00 AC-0159-25）だけは GET と同じく台帳に載せる
+            boolean readPost = READ_ONLY_POST_HANDLERS.contains(handler) && verbs.contains(RequestMethod.POST);
+            if (!verbs.isEmpty() && !verbs.contains(RequestMethod.GET) && !readPost) {
                 continue;
             }
+            String verb = readPost ? "POST" : "GET";
             String[] paths = mapping.path().length == 0 ? new String[]{""} : mapping.path();
-            String handler = topLevel(type.getName()) + "#" + method.getName();
             String pkg = ScopeContentAccessGateCoverageTest.packageOf(handler);
             for (String prefix : prefixes) {
                 for (String path : paths) {
@@ -288,7 +317,7 @@ class ScopeContentRouteLedgerCoverageTest {
                     String category = PUBLIC_PATH.matcher(full).find() ? "public"
                             : TEAM_SCOPED_PATH.matcher(full).find() ? "team" : null;
                     if (category != null) {
-                        add(routes, seen, new CodeRoute(category, pkg, "HTTP", "GET " + full, handler));
+                        add(routes, seen, new CodeRoute(category, pkg, "HTTP", verb + " " + full, handler));
                     }
                 }
             }
@@ -369,6 +398,11 @@ class ScopeContentRouteLedgerCoverageTest {
             }
         }
         return errors;
+    }
+
+    /** 状態が未移行の行の補助 ID（AC-0159-25。締めで 0 件にした）。 */
+    static List<String> unmigrated(List<LedgerRow> ledger) {
+        return ledger.stream().filter(r -> "未移行".equals(r.state())).map(LedgerRow::id).toList();
     }
 
     static List<String> validateLedger(List<LedgerRow> ledger, TestSourceIndex tests) {

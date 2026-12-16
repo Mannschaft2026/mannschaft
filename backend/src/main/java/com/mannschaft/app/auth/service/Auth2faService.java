@@ -3,8 +3,15 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.AuthErrorCode;
 import com.mannschaft.app.auth.MfaEmailOtpPurpose;
 import com.mannschaft.app.auth.MfaVerificationMethod;
+import com.mannschaft.app.auth.PasskeyManageReauthMethod;
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.TwoFactorMethod;
 import com.mannschaft.app.auth.event.LoginFailedEvent;
+import com.mannschaft.app.auth.event.ReauthenticationFailedEvent;
+import com.mannschaft.app.auth.event.ReauthenticationSucceededEvent;
+import com.mannschaft.app.auth.dto.PasskeyManageReauthRequest;
+import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteResponse;
+import com.mannschaft.app.auth.repository.WebAuthnCredentialRepository;
 import com.mannschaft.app.auth.event.MfaBackupCodeUsedEvent;
 import com.mannschaft.app.auth.event.MfaVerificationFailedEvent;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -15,7 +22,6 @@ import com.mannschaft.app.auth.dto.RegenerateBackupCodesRequest;
 import com.mannschaft.app.auth.dto.TwoFactorStatusResponse;
 import com.mannschaft.app.auth.entity.MfaRecoveryTokenEntity;
 import com.mannschaft.app.auth.repository.MfaRecoveryTokenRepository;
-import com.mannschaft.app.auth.entity.RefreshTokenEntity;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
 import com.mannschaft.app.auth.entity.TwoFactorAuthEntity;
 import com.mannschaft.app.auth.repository.TwoFactorAuthRepository;
@@ -54,6 +60,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -80,11 +87,14 @@ public class Auth2faService {
     private final DomainEventPublisher eventPublisher;
     private final EncryptionService encryptionService;
     private final RoleClaimResolver roleClaimResolver;
-    private final StatusClaimResolver statusClaimResolver;
     private final MfaSessionService mfaSessionService;
     private final MfaEmailOtpService mfaEmailOtpService;
     private final MfaFailureAuditRecorder mfaFailureAuditRecorder;
     private final MfaEmailTwoFactorService mfaEmailTwoFactorService;
+    /** パスキー保有判定（CMP-261021-1338 再認証手段の自動選択）。 */
+    private final WebAuthnCredentialRepository webAuthnCredentialRepository;
+    /** パスワード／メールOTP 経路の再認証成功時に再認証済みフラグを立てる（CMP-261021-1338）。 */
+    private final AuthWebAuthnService authWebAuthnService;
     /** 2FA 完了後のセッション発行（共通発行器。同パッケージの package-private 入口を使う）。 */
     private final AuthService authService;
     /** LocalDateTime 列（revoked_at / used_at）と突き合わせる現在時刻の源（壁時計。datetime_policy_utc_instant_vs_wallclock.md）。 */
@@ -106,6 +116,8 @@ public class Auth2faService {
     private static final String MFA_DISABLE_RATE_KEY_PREFIX = "mannschaft:auth:mfa_disable_attempt:";
     /** バックアップコード再生成の試行回数（AC-44: パスワード総当たり対策として無効化と同じ上限）。 */
     private static final String MFA_REGENERATE_RATE_KEY_PREFIX = "mannschaft:auth:mfa_regenerate_attempt:";
+    /** パスキー登録・削除前の再認証の試行回数（B6: 5 回/15 分）。 */
+    private static final String PASSKEY_MANAGE_REAUTH_RATE_KEY_PREFIX = "mannschaft:auth:passkey_manage_reauth_attempt:";
     private static final int REAUTH_RATE_LIMIT = 5;
     private static final Duration REAUTH_RATE_WINDOW = Duration.ofMinutes(15);
     private static final int BACKUP_CODE_COUNT = 8;
@@ -298,7 +310,7 @@ public class Auth2faService {
      * @return トークンレスポンス
      */
     @Transactional
-    public ApiResponse<TokenResponse> confirmMfaRecovery(String token) {
+    public ApiResponse<TokenResponse> confirmMfaRecovery(String token, String ipAddress, String userAgent) {
         if (token == null || token.isBlank()) {
             throw new BusinessException(AuthErrorCode.AUTH_023);
         }
@@ -346,8 +358,10 @@ public class Auth2faService {
         refreshTokenRepository.revokeAllActiveByUserId(userId, LocalDateTime.now(wallClock));
         authTokenService.setUserInvalidationTimestamp(userId);
 
-        // 4. Access Token + Refresh Token発行
-        TokenResponse tokenResponse = issueTokenPair(userId);
+        // 4. Access Token + Refresh Token発行。パスワード直経路・2FA ログインと共通の発行器へ委譲する
+        //    （CMP-261021-1345: 自前で発行すると ip/UA・端末指紋が欠け、セッション一覧で「不明なデバイス」になる）
+        TokenResponse tokenResponse = authService.completeMfaRecoveryLogin(
+                findUserOrThrow(userId), ipAddress, userAgent, roleClaimResolver.resolveRoles(userId));
 
         // 5. イベント発行（AC-52/AC-35/AC-37: 監査 MFA_DISABLED(reason=RECOVERY)・回復完了監査・本人宛通知）
         eventPublisher.publish(new MfaDisabledEvent(userId, disabledMethod, MfaDisabledEvent.REASON_RECOVERY));
@@ -605,6 +619,170 @@ public class Auth2faService {
         twoFactorAuthRepository.save(twoFactorAuth);
         eventPublisher.publish(new MfaBackupCodesRegeneratedEvent(userId));
         return ApiResponse.of(new BackupCodesResponse(plainCodes));
+    }
+
+    // ─────────────────────────────────────────────
+    // CMP-261021-1338 パスキー登録・削除前の再認証（パスワード／2FA 要素／メールOTP 経路）
+    // ─────────────────────────────────────────────
+
+    /**
+     * パスキー登録・削除前の再認証手段を利用者の状態から選ぶ（B5）。
+     * パスキー保有→PASSKEY／パスワードあり＋2FA 有効→PASSWORD_AND_SECOND_FACTOR／パスワードのみ→PASSWORD／
+     * パスワード無し（SNS）＋2FA 有効→SECOND_FACTOR（2FA 要素のみ）／パスワード無し＋2FA 無し→EMAIL_OTP。どの利用者にも必ず 1 つの手段が決まり、確認なしで通る経路は無い。
+     *
+     * @param userId 認証済みユーザー ID
+     * @return 再認証手段
+     */
+    public PasskeyManageReauthMethod resolvePasskeyManageReauthMethod(Long userId) {
+        return resolvePasskeyManageReauthMethod(userId, false);
+    }
+
+    public PasskeyManageReauthMethod resolvePasskeyManageReauthMethod(Long userId, boolean forRegistration) {
+        boolean hasPasskey = !webAuthnCredentialRepository.findByUserId(userId).isEmpty();
+        if (hasPasskey && !forRegistration) {
+            return PasskeyManageReauthMethod.PASSKEY;
+        }
+        UserEntity user = findUserOrThrow(userId);
+        boolean twoFactorEnabled = twoFactorAuthRepository.findByUserId(userId)
+                .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
+                .isPresent();
+        if (!hasPassword(user)) {
+            // SNS ログインのみ: 2FA 有効なら 2FA 要素のみ必須（メールOTP だけで 2FA を飛ばさせない）
+            if (twoFactorEnabled) {
+                return PasskeyManageReauthMethod.SECOND_FACTOR;
+            }
+            return hasPasskey ? PasskeyManageReauthMethod.PASSKEY : PasskeyManageReauthMethod.EMAIL_OTP;
+        }
+        return twoFactorEnabled
+                ? PasskeyManageReauthMethod.PASSWORD_AND_SECOND_FACTOR
+                : forRegistration ? PasskeyManageReauthMethod.PASSWORD_AND_EMAIL_OTP
+                        : PasskeyManageReauthMethod.PASSWORD;
+    }
+
+    /**
+     * パスキー登録・削除前の再認証用に、本人確認用メールOTP を送る（手段が EMAIL_OTP の利用者向け。2FA 未設定でも送れる）。
+     * パスワード＋メール 2FA の利用者は既存の {@link #sendReauthEmailOtp} を使う。
+     *
+     * @param userId 認証済みユーザー ID
+     * @return マスク済みアドレス・有効期限・再送待ち秒数
+     */
+    @Transactional
+    public ApiResponse<MfaEmailSendResponse> sendPasskeyManageReauthEmailOtp(Long userId) {
+        if (resolvePasskeyManageReauthMethod(userId) != PasskeyManageReauthMethod.EMAIL_OTP) {
+            throw new BusinessException(AuthErrorCode.AUTH_080);
+        }
+        return ApiResponse.of(mfaEmailTwoFactorService.sendReauthWithoutTwoFactor(userId));
+    }
+
+    /** パスキー追加専用の確認コードを本人の登録アドレスに送る。 */
+    @Transactional
+    public ApiResponse<MfaEmailSendResponse> sendPasskeyRegistrationEmailOtp(Long userId) {
+        PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId, true);
+        if (method != PasskeyManageReauthMethod.PASSWORD_AND_EMAIL_OTP
+                && method != PasskeyManageReauthMethod.EMAIL_OTP) {
+            throw new BusinessException(AuthErrorCode.AUTH_080);
+        }
+        return ApiResponse.of(mfaEmailOtpService.send(
+                MfaEmailOtpPurpose.PASSKEY_REGISTER, MfaEmailOtpKeys.subjectOf(userId), userId, null));
+    }
+
+    /**
+     * パスキー登録・削除前の再認証（パスワード／2FA 要素／メールOTP 経路。B5〜B7）。
+     *
+     * <p>5 回/15 分のレート制限を照合より先に掛け（成功・失敗を問わず計上。Valkey のため失敗 TX のロールバックでも戻らない）、
+     * 失敗は AUTH_080。成功時は {@code AuthWebAuthnService#markReauthenticated(userId, sessionHash, PASSKEY_MANAGE)}
+     * でフラグを立てる。登録専用の確認は PASSKEY_REGISTER に束ねる。何も提示しなければ必ず拒否する。
+     * 成功・失敗は監査イベントで記録する（失敗は AFTER_COMPLETION のリスナーが受けるため、ロールバックでも残る）。</p>
+     *
+     * @param userId      認証済みユーザー ID
+     * @param sessionHash 再認証したセッション（特定できなければ AUTH_087）
+     * @param req         本人確認（パスワード・要素・メールOTP）
+     * @return 期限 (verifiedUntil) のみを含むレスポンス
+     */
+    @Transactional
+    public ApiResponse<WebAuthnReauthenticateCompleteResponse> reauthenticateForPasskeyManage(
+            Long userId, String sessionHash, PasskeyManageReauthRequest req) {
+        return reauthenticateForPasskeyManage(userId, sessionHash, req, false);
+    }
+
+    @Transactional
+    public ApiResponse<WebAuthnReauthenticateCompleteResponse> reauthenticateForPasskeyManage(
+            Long userId, String sessionHash, PasskeyManageReauthRequest req, boolean forRegistration) {
+        ReauthPurpose purpose = forRegistration ? ReauthPurpose.PASSKEY_REGISTER : ReauthPurpose.PASSKEY_MANAGE;
+        if (sessionHash == null || sessionHash.isBlank()) {
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, null));
+            throw new BusinessException(AuthErrorCode.AUTH_087);
+        }
+        try {
+            authTokenService.checkRateLimit(PASSKEY_MANAGE_REAUTH_RATE_KEY_PREFIX + userId,
+                    REAUTH_RATE_LIMIT, REAUTH_RATE_WINDOW);
+        } catch (BusinessException e) {
+            // レート制限超過（AUTH_044）も失敗として監査に残す（総当たりの検知）
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, null));
+            throw e;
+        }
+
+        PasskeyManageReauthMethod method = resolvePasskeyManageReauthMethod(userId, forRegistration);
+        if (!verifyPasskeyManageReauth(userId, method, req, forRegistration)) {
+            eventPublisher.publish(new ReauthenticationFailedEvent(userId, purpose, method));
+            throw new BusinessException(AuthErrorCode.AUTH_080);
+        }
+
+        authWebAuthnService.markReauthenticated(userId, sessionHash, purpose);
+        eventPublisher.publish(new ReauthenticationSucceededEvent(userId, purpose, method));
+        OffsetDateTime verifiedUntil = OffsetDateTime.ofInstant(wallClock.instant(), wallClock.getZone())
+                .plusMinutes(AuthWebAuthnService.REAUTH_VERIFIED_TTL_MINUTES);
+        return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
+    }
+
+    /** 手段ごとの本人確認。提示されたものはすべて正しくなければならず、未提示は不一致。 */
+    private boolean verifyPasskeyManageReauth(Long userId, PasskeyManageReauthMethod method,
+                                              PasskeyManageReauthRequest req, boolean forRegistration) {
+        if (req == null) {
+            return false;
+        }
+        return switch (method) {
+            // パスキーが必須の操作は WebAuthn 再認証で検証する。
+            case PASSKEY -> false;
+            case PASSWORD -> passwordMatches(findUserOrThrow(userId), req.getCurrentPassword());
+            case PASSWORD_AND_EMAIL_OTP -> passwordMatches(findUserOrThrow(userId), req.getCurrentPassword())
+                    && verifyPasskeyEmailOtp(userId, req, MfaEmailOtpPurpose.PASSKEY_REGISTER);
+            case PASSWORD_AND_SECOND_FACTOR -> {
+                if (!passwordMatches(findUserOrThrow(userId), req.getCurrentPassword())) {
+                    yield false;
+                }
+                // 意図どおりの仕様（マスター決定の範囲内）: パスワード + 2FA 要素の組では、2FA 方式が TOTP の利用者でも
+                // 本人確認メールOTP（EMAIL）を 2 要素目として受ける。2FA 無効化（disableTwoFactor）の正規形と同じ扱いで、
+                // パスワードも同時に要求するため TOTP 利用者がメールOTPだけで通る抜け道にはならない
+                // （メールOTP 単独を要素とする SECOND_FACTOR とはここが違う）。
+                // 2FA 行を行ロック付きで取り、TOTP の使用済み印・バックアップコード消費を並行から守る
+                TwoFactorAuthEntity twoFactorAuth = twoFactorAuthRepository.findByUserIdForUpdate(userId)
+                        .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
+                        .orElse(null);
+                yield twoFactorAuth != null
+                        && !(forRegistration && req.getMethod() == MfaVerificationMethod.EMAIL
+                                && twoFactorAuth.getMethod() != TwoFactorMethod.EMAIL)
+                        && verifyReauthFactor(twoFactorAuth, userId, req.getMethod(), req.getCode());
+            }
+            case SECOND_FACTOR -> {
+                TwoFactorAuthEntity twoFactorAuth = twoFactorAuthRepository.findByUserIdForUpdate(userId)
+                        .filter(tfa -> Boolean.TRUE.equals(tfa.getIsEnabled()))
+                        .orElse(null);
+                // メールOTP は 2FA 方式が EMAIL のときだけ要素として数える（TOTP 利用者がメールOTPだけで通る抜け道を塞ぐ）
+                yield twoFactorAuth != null
+                        && !(req.getMethod() == MfaVerificationMethod.EMAIL
+                                && twoFactorAuth.getMethod() != TwoFactorMethod.EMAIL)
+                        && verifyReauthFactor(twoFactorAuth, userId, req.getMethod(), req.getCode());
+            }
+            case EMAIL_OTP -> verifyPasskeyEmailOtp(userId, req,
+                    forRegistration ? MfaEmailOtpPurpose.PASSKEY_REGISTER : MfaEmailOtpPurpose.REAUTH);
+        };
+    }
+
+    private boolean verifyPasskeyEmailOtp(Long userId, PasskeyManageReauthRequest req, MfaEmailOtpPurpose purpose) {
+        return req.getMethod() == MfaVerificationMethod.EMAIL
+                && req.getCode() != null && !req.getCode().isBlank()
+                && mfaEmailOtpService.verifyAndConsume(purpose, MfaEmailOtpKeys.subjectOf(userId), req.getCode());
     }
 
     /**
@@ -879,30 +1057,6 @@ public class Auth2faService {
     private UserEntity findUserOrThrow(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_015));
-    }
-
-    /**
-     * Access Token + Refresh Token のペアを発行する。
-     */
-    private TokenResponse issueTokenPair(Long userId) {
-        // 認可基盤完全根治 Phase 1（§3.2）: RoleClaimResolver で SYSTEM_ADMIN を判定して roles に載せる。
-        String accessToken = authTokenService.issueAccessToken(userId, roleClaimResolver.resolveRoles(userId),
-                statusClaimResolver.isPendingParentalConsent(userId));
-        String refreshToken = authTokenService.generateRefreshToken();
-        String refreshTokenHash = authTokenService.hashToken(refreshToken);
-        String refreshTokenJti = UUID.randomUUID().toString();
-
-        // Refresh Token を保存
-        RefreshTokenEntity refreshTokenEntity = RefreshTokenEntity.builder()
-                .userId(userId)
-                .tokenHash(refreshTokenHash)
-                .jti(refreshTokenJti)
-                .rememberMe(false)
-                .expiresAt(LocalDateTime.now().plusDays(7))
-                .build();
-        RefreshTokenEntity saved = refreshTokenRepository.save(refreshTokenEntity);
-
-        return new TokenResponse(accessToken, refreshToken, saved.getId(), 3600);
     }
 
     /**

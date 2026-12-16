@@ -1,6 +1,7 @@
 package com.mannschaft.app.ranch.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.ranch.dto.RanchSlotRequest;
 import com.mannschaft.app.ranch.dto.RoomSlotSummary;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /** 三枠への本人置物配置と204解除。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch/room/slots")
 @RequiredArgsConstructor

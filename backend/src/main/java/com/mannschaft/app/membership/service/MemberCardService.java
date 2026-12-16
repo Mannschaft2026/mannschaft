@@ -7,6 +7,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.membership.CardStatus;
 import com.mannschaft.app.membership.CheckinType;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.membership.MembershipErrorCode;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.membership.dto.CardStatusResponse;
@@ -101,6 +102,7 @@ public class MemberCardService {
     private final ApplicationEventPublisher eventPublisher;
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final PlatformCardService platformCardService;
 
     /**
@@ -432,7 +434,7 @@ public class MemberCardService {
     public Map<String, Object> getScopeMemberCards(Long currentUserId, ScopeType scopeType, Long scopeId,
                                                     CardStatus status, String q) {
         // 認可: スコープの ADMIN/DEPUTY_ADMIN のみ。非管理者・非メンバー・他スコープ指定は 403。
-        accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(currentUserId, scopeId, scopeType.name());
 
         List<MemberCardEntity> cards;
         if (q != null && !q.isBlank()) {
@@ -599,7 +601,7 @@ public class MemberCardService {
     @Transactional(readOnly = true)
     public ApiResponse<List<CheckinHistoryResponse>> getScopeCheckins(
             ScopeType scopeType, Long scopeId, LocalDateTime from, LocalDateTime to) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
         if (from == null) {
             from = LocalDateTime.now().minusDays(30);
@@ -679,15 +681,17 @@ public class MemberCardService {
         if (card.getUserId().equals(userId)) {
             return;
         }
+        // 非公開チームでは、在籍を失ってロールだけ残った元管理者にもチーム上限を AND する（CMP-261124-0159）。
         boolean admin = card.getScopeType() != ScopeType.PLATFORM
-                && accessControlService.isAdminOrAbove(userId, card.getScopeId(), card.getScopeType().name());
+                && accessControlService.isAdminOrAbove(userId, card.getScopeId(), card.getScopeType().name())
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, card.getScopeId(), card.getScopeType().name());
         if (!admin) {
             throw new BusinessException(MembershipErrorCode.MEMBERSHIP_001);
         }
     }
 
     private void requireMemberOrConceal(MemberCardEntity card, Long currentUserId) {
-        if (!accessControlService.isMember(currentUserId, card.getScopeId(), card.getScopeType().name())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, card.getScopeId(), card.getScopeType().name())) {
             throw new BusinessException(MembershipErrorCode.MEMBERSHIP_001);
         }
     }

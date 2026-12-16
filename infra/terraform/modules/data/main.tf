@@ -11,7 +11,7 @@
 #       * 自動バックアップ有効（retention 7 日目安）/ deletion_protection = true
 #   - aws_elasticache_subnet_group（private_subnet_ids）
 #   - ElastiCache Valkey: var.cache_node_type / ノード 1（最小構成）
-#       * engine = "valkey"（aws provider 5.x が対応。replication_group 推奨）
+#       * engine = "valkey"（aws provider 5.x 以降が対応（現行は 6.x）。replication_group 推奨）
 #
 # 契約（variables.tf / outputs.tf）は確定済み。勝手に増減しないこと。
 # =============================================================================
@@ -165,7 +165,7 @@ resource "aws_elasticache_subnet_group" "main" {
 # -----------------------------------------------------------------------------
 # ElastiCache Replication Group（Valkey）
 #
-# engine = "valkey": AWS provider 5.x で対応。Redis 互換の OSS フォーク。
+# engine = "valkey": AWS provider 5.x 以降で対応（現行は 6.x）。Redis 互換の OSS フォーク。
 # ローカル開発: docker-compose.yml で valkey/valkey:8-alpine を使用（ポート 6379）。
 #
 # transit_encryption_enabled = true（2026-07-11 隊3・設計:

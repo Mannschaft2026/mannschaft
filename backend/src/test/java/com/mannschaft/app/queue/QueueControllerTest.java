@@ -23,6 +23,7 @@ import com.mannschaft.app.queue.dto.TicketResponse;
 import com.mannschaft.app.queue.dto.UpdateCategoryRequest;
 import com.mannschaft.app.queue.dto.UpdateCounterRequest;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueCategoryService;
 import com.mannschaft.app.queue.service.QueueCounterService;
 import com.mannschaft.app.queue.service.QueueQrCodeService;
@@ -118,6 +119,9 @@ class QueueControllerTest {
         @Mock
         private QueueAccessGuard accessGuard;
 
+        @Mock
+        private QueueContentAccessGate contentGate;
+
         @InjectMocks
         private QueueTicketController ticketController;
 
@@ -191,7 +195,7 @@ class QueueControllerTest {
         void 自分のチケット一覧取得_正常_200返却() {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                given(ticketService.listMyTickets(USER_ID))
+                given(ticketService.listMyTickets(USER_ID, QueueScopeType.TEAM, TEAM_ID))
                         .willReturn(List.of(createTicketResponse()));
 
                 ResponseEntity<ApiResponse<List<TicketResponse>>> result =
@@ -312,6 +316,9 @@ class QueueControllerTest {
         @Mock
         private QueueAccessGuard accessGuard;
 
+        @Mock
+        private QueueContentAccessGate contentGate;
+
         @InjectMocks
         private QueueCategoryController categoryController;
 
@@ -394,6 +401,9 @@ class QueueControllerTest {
 
         @Mock
         private QueueAccessGuard accessGuard;
+
+        @Mock
+        private QueueContentAccessGate contentGate;
 
         @InjectMocks
         private QueueCounterController counterController;
@@ -480,6 +490,9 @@ class QueueControllerTest {
         @Mock
         private QueueAccessGuard accessGuard;
 
+        @Mock
+        private QueueContentAccessGate contentGate;
+
         @InjectMocks
         private QueueQrCodeController qrCodeController;
 
@@ -556,6 +569,9 @@ class QueueControllerTest {
         @Mock
         private QueueAccessGuard accessGuard;
 
+        @Mock
+        private QueueContentAccessGate contentGate;
+
         @InjectMocks
         private QueueSettingsController settingsController;
 
@@ -608,6 +624,9 @@ class QueueControllerTest {
 
         @Mock
         private QueueAccessGuard accessGuard;
+
+        @Mock
+        private QueueContentAccessGate contentGate;
 
         @Mock
         private QueueCategoryService categoryService;

@@ -47,9 +47,9 @@ public class TeamShiftSettingsController {
             @PathVariable("slug") TeamScopeId scopeId) {
         Long teamId = scopeId.value();
         teamService.assertActiveTeamExists(teamId);
-        // shift ドメインの既定の流儀（参照=checkMembership / 変更=checkAdminOrAbove。
-        // 例: MemberWorkConstraintService / ShiftScheduleService）に揃える。
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TYPE);
+        // 参照は共通の門（CMP-261124-0159。非公開チームは正式メンバー以上に限り、在籍サポーター等は部外者と同一の 403）。
+        // 変更は従来どおり checkAdminOrAbove。
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TYPE);
         return ResponseEntity.ok(settingsService.getSettings(teamId));
     }
 

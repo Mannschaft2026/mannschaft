@@ -8,11 +8,14 @@ import type { PageMeta, SpringPage } from '~/types/api'
 
 export type AdminDashboardUsersResponse = { data: SpringPage<unknown> }
 
+/** admin API（権限グループ・ダッシュボード・フィードバック）が必須とするスコープ。欠落は BE が 400 を返す。 */
+export type AdminApiScope = { scopeType: 'TEAM' | 'ORGANIZATION'; scopeId: number }
+
 export function useAdminReportApi() {
   const api = useApi()
 
   // === 権限グループ管理 ===
-  async function getPermissionGroups() {
+  async function getPermissionGroups(scope: AdminApiScope) {
     return api<{
       data: Array<{
         id: number
@@ -21,14 +24,17 @@ export function useAdminReportApi() {
         permissions: string[]
         createdAt: string
       }>
-    }>('/api/v1/admin/permission-groups')
+    }>('/api/v1/admin/permission-groups', { query: scope })
   }
 
-  async function createPermissionGroup(body: {
-    name: string
-    description?: string
-    permissions: string[]
-  }) {
+  async function createPermissionGroup(
+    scope: AdminApiScope,
+    body: {
+      name: string
+      description?: string
+      permissions: string[]
+    },
+  ) {
     return api<{
       data: {
         id: number
@@ -37,7 +43,7 @@ export function useAdminReportApi() {
         permissions: string[]
         createdAt: string
       }
-    }>('/api/v1/admin/permission-groups', { method: 'POST', body })
+    }>('/api/v1/admin/permission-groups', { method: 'POST', query: scope, body })
   }
 
   async function updatePermissionGroup(
@@ -59,12 +65,18 @@ export function useAdminReportApi() {
     return api(`/api/v1/admin/permission-groups/${id}`, { method: 'DELETE' })
   }
 
-  async function assignPermissionGroup(groupId: number, userId: number) {
-    return api(`/api/v1/admin/permission-groups/${groupId}/assign/${userId}`, { method: 'PATCH' })
+  async function assignPermissionGroup(scope: AdminApiScope, groupId: number, userId: number) {
+    return api(`/api/v1/admin/permission-groups/${groupId}/assign/${userId}`, {
+      method: 'PATCH',
+      query: scope,
+    })
   }
 
-  async function unassignPermissionGroup(groupId: number, userId: number) {
-    return api(`/api/v1/admin/permission-groups/${groupId}/unassign/${userId}`, { method: 'PATCH' })
+  async function unassignPermissionGroup(scope: AdminApiScope, groupId: number, userId: number) {
+    return api(`/api/v1/admin/permission-groups/${groupId}/unassign/${userId}`, {
+      method: 'PATCH',
+      query: scope,
+    })
   }
 
   async function duplicatePermissionGroup(groupId: number) {
@@ -74,21 +86,19 @@ export function useAdminReportApi() {
   }
 
   // === Admin Dashboard (F10.1) ===
-  async function getAdminDashboard() {
-    return api<{ data: unknown }>('/api/v1/admin/dashboard')
+  async function getAdminDashboard(scope: AdminApiScope) {
+    return api<{ data: unknown }>('/api/v1/admin/dashboard', { query: scope })
   }
 
-  async function getAdminDashboardUsers(params?: Record<string, unknown>) {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
+  /** スコープ内ユーザー一覧。BE は scopeType・scopeId 必須（欠落は 400）。 */
+  async function getAdminDashboardUsers(
+    scope: AdminApiScope,
+    params?: { page?: number; size?: number },
+  ) {
+    const q = new URLSearchParams({ scopeType: scope.scopeType, scopeId: String(scope.scopeId) })
+    if (params?.page != null) q.set('page', String(params.page))
+    if (params?.size != null) q.set('size', String(params.size))
     return api<AdminDashboardUsersResponse>(`/api/v1/admin/dashboard/users?${q}`)
-  }
-
-  async function updateUserRole(userId: number, body: { role: string }) {
-    return api(`/api/v1/admin/dashboard/users/${userId}/role`, { method: 'PATCH', body })
   }
 
   // === Admin Feedback (F10.1) ===
@@ -166,6 +176,12 @@ export function useAdminReportApi() {
     return api(`/api/v1/admin/reports/${reportId}/resolve`, { method: 'PATCH', body })
   }
 
+  /** 対応中（非 RESOLVED）の一時非表示を解除する。AdminViolationController#unhideContent。 */
+  async function unhideContent(reportId: number) {
+    return api(`/api/v1/admin/reports/${reportId}/unhide-content`, { method: 'PATCH' })
+  }
+
+  /** 解決済み（RESOLVED）の通報を再オープンして復元する。非 RESOLVED では BE が拒否する。 */
   async function restoreContent(reportId: number) {
     return api(`/api/v1/admin/reports/${reportId}/restore-content`, { method: 'PATCH' })
   }
@@ -220,7 +236,6 @@ export function useAdminReportApi() {
     duplicatePermissionGroup,
     getAdminDashboard,
     getAdminDashboardUsers,
-    updateUserRole,
     getFeedbacks,
     respondToFeedback,
     updateFeedbackStatus,
@@ -238,6 +253,7 @@ export function useAdminReportApi() {
     reopenReport,
     resolveReport,
     restoreContent,
+    unhideContent,
     startReview,
     getReports,
     getReportNotes,

@@ -67,6 +67,8 @@ class ShiftScheduleFacadeTest {
 
     @Mock
     private TeamService teamService;
+    @Mock
+    private com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService todoArchiveService;
 
     private ShiftScheduleFacade facade;
 
@@ -75,7 +77,7 @@ class ShiftScheduleFacadeTest {
         facade = new ShiftScheduleFacade(scheduleService, reminderService,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())), accessControlService,
-                teamService, publicationBudgetContextPort);
+                teamService, publicationBudgetContextPort, todoArchiveService);
     }
 
     /**
@@ -121,6 +123,24 @@ class ShiftScheduleFacadeTest {
         verify(scheduleService).resolveScope(SCHEDULE_ID);
         verify(scheduleService, never()).getScheduleSummary(anyLong());
         verifyNoInteractions(reminderService);
+    }
+
+    @ParameterizedTest
+    @MethodSource("hiddenSummaryScopes")
+    @DisplayName("CMP-260905-1630: 未公開の影響件数（status-impact）は一般メンバーに action の解析・状態判定より先に404を返し、"
+            + "件数を数えない（nullもfail-closed）。scope の解決は1回")
+    void 未公開の影響件数は404で件数を数えない(ShiftScheduleScope scope) {
+        given(scheduleService.resolveScope(SCHEDULE_ID)).willReturn(scope);
+        org.mockito.Mockito.lenient().when(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+
+        for (String action : new String[]{"BOGUS", "ARCHIVE", "UNARCHIVE"}) {
+            assertCode(catchThrowable(() -> facade.getStatusImpact(SCHEDULE_ID, action, USER_ID)),
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
+        verify(scheduleService, org.mockito.Mockito.times(3)).resolveScope(SCHEDULE_ID);
+        org.mockito.Mockito.verifyNoMoreInteractions(scheduleService);
+        verifyNoInteractions(todoArchiveService);
     }
 
     @Test

@@ -143,6 +143,14 @@ const shiftRoleNotice = computed(() =>
   targetRole.value === 'MEMBER'
   && catalog.value.some(i => i.name === 'MANAGE_SHIFTS' && selected.value.has(i.id)))
 
+/**
+ * 「カルテの管理」を対象ロールがメンバーのグループに含めたとき（CMP-261205-2113）。BE の ChartAccessAuthorizer は
+ * MEMBER に MANAGE_CHARTS が付いていても 403 にする（副管理者のグループでのみ有効）ので、注記する（保存は止めない）。
+ */
+const chartRoleNotice = computed(() =>
+  targetRole.value === 'MEMBER'
+  && catalog.value.some(i => i.name === 'MANAGE_CHARTS' && selected.value.has(i.id)))
+
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
@@ -263,6 +271,10 @@ async function save() {
 
         <Message v-if="shiftRoleNotice" severity="warn" data-testid="pf-shift-role-notice">
           {{ t('teamAffiliations.group_form.shift_role_notice') }}
+        </Message>
+
+        <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
+          {{ t('teamAffiliations.group_form.chart_role_notice') }}
         </Message>
 
         <Message v-if="lockedByAdminOnly" severity="warn" data-testid="pf-admin-only-locked">

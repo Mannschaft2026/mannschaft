@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1335",
+  "scope": "app",
+  "implementation": {
+    "pr": 5311,
+    "sha": "e2efbb0f729ecbbd7e2d76828c6b2a5cf60d2f4e",
+    "note": "sha は実装 PR #5311 の head。main 上の squash commit は 7af28a5e1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "title/body/version だけの PUT は作者・スコープ ADMIN のどちらでも excerpt・cover を保持する",
+      "tests": [
+        {
+          "name": "作者: title/body/version だけの PUT は excerpt・cover を保持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        },
+        {
+          "name": "スコープ ADMIN: title/body/version だけの PUT は excerpt・cover を保持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "自動保存（title/body/version）も excerpt・cover を保持する。自動保存は coverImageUrl を受け付けず常に保持する",
+      "tests": [
+        {
+          "name": "作者・管理者: 自動保存（title/body/version）も excerpt・cover を保持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        },
+        {
+          "name": "自動保存で excerpt に空文字を送ると消える（NULL）。cover は常に保持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "値を送れば更新される",
+      "tests": [
+        {
+          "name": "値を送れば更新される（要約・カバーの変更）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "空文字・空白のみを送ると明示的に消える（NULL 保存）",
+      "tests": [
+        {
+          "name": "空文字（空白のみ含む）を送ると明示的に消える（NULL 保存）。応答も null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        },
+        {
+          "name": "PUT で excerpt が空白のみ（\"   \"）なら NULL",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostKeepExcerptCoverIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "編集画面は取得した excerpt・coverImageUrl を保存の PUT に含め、自動保存の PATCH には excerpt を含める（null で上書きしない）",
+      "tests": [
+        {
+          "name": "保存（Ctrl+S）の PUT に、取得した excerpt / coverImageUrl が含まれる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.keep-excerpt-cover.spec.ts"
+        },
+        {
+          "name": "自動保存の PATCH に、取得した excerpt が含まれる（null で上書きしない）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.keep-excerpt-cover.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47416191754, "note": "実装PR head e2efbb0 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47416191616, "note": "Frontend — CI (PR Check) success" },
+    { "runId": 47416191668, "note": "Frontend — E2E (PR Check) success" },
+    { "runId": 47416191610, "note": "OpenAPI Drift Check success" },
+    { "runId": 47416191613, "note": "API Drift — Check (PR) success" },
+    { "runId": 47416191468, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5311"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1335-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1335-real.md"
+    }
+  },
+  "regressions": []
+}

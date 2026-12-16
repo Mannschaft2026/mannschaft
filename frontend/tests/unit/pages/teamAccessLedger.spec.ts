@@ -60,10 +60,17 @@ describe('チーム配下画面の台帳（AC-0159-108）', () => {
 
   it('handling が gate の行は useTeamAccessGate を使い、pending の行は使っていない（ラチェット）', () => {
     for (const e of TEAM_ACCESS_LEDGER.filter(x => x.system === 2)) {
-      const uses = readFileSync(join(pagesDir, e.file), 'utf8').includes('useTeamAccessGate')
+      const src = readFileSync(join(pagesDir, e.file), 'utf8')
+      // useTeamPaymentPage は内部で useTeamAccessGate を通す（請求 3 画面はこの合成関数経由）
+      const uses = src.includes('useTeamAccessGate') || src.includes('useTeamPaymentPage')
       if (e.handling === 'gate') expect(uses, `${e.id} は gate 宣言だが useTeamAccessGate が無い`).toBe(true)
       else expect(uses, `${e.id} は pending 宣言だが適用済み（台帳を gate に更新する）`).toBe(false)
     }
+  })
+
+  it('CMP-261124-0159 PR-Z（AC-0159-25）: 未移行（pending）の行が 0 件（1 行でもあれば赤）', () => {
+    const pending = TEAM_ACCESS_LEDGER.filter(x => x.handling.startsWith('pending')).map(x => x.id)
+    expect(pending, '未移行の画面（useTeamAccessGate を適用して gate にする）').toEqual([])
   })
 
   it('pending は担当 PR を名指しする', () => {

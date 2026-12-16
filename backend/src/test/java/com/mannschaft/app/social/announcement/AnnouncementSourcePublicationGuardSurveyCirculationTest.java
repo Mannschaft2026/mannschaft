@@ -45,6 +45,7 @@ class AnnouncementSourcePublicationGuardSurveyCirculationTest {
     @Mock private TimelinePostPublicationStatusService timelineStatus;
     @Mock private SurveyPublicationStatusService surveyStatus;
     @Mock private CirculationPublicationStatusService circulationStatus;
+    @Mock private com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService bulletinThreadSurveySource;
     @InjectMocks private AnnouncementSourcePublicationGuard guard;
 
     private static void assertNotFound(Runnable call) {

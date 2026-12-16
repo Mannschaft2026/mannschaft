@@ -76,18 +76,18 @@ class TeamShiftSettingsControllerTest {
     }
 
     @Test
-    @DisplayName("getSettings: 200 OK（メンバーであることを checkMembership で確認する）")
+    @DisplayName("getSettings: 200 OK（メンバーであることを共通の門 checkScopeContentAccess で確認する。CMP-261124-0159）")
     void getSettings_200() {
         given(settingsService.getSettings(TEAM_ID)).willReturn(TeamShiftSettingsResponse.builder().build());
         assertThat(controller.getSettings(new TeamScopeId(TEAM_ID)).getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
     @DisplayName("getSettings: 非メンバーは 403 を送出し設定取得本体を呼ばない")
     void getSettings_403_whenNotMember() {
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         assertThatThrownBy(() -> controller.getSettings(new TeamScopeId(TEAM_ID)))
                 .isInstanceOf(BusinessException.class);
         verify(settingsService, Mockito.never()).getSettings(TEAM_ID);
@@ -155,6 +155,6 @@ class TeamShiftSettingsControllerTest {
                 .andExpect(status().isOk());
 
         verify(teamService, never()).resolveTeamId(String.valueOf(TEAM_ID));
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
     }
 }

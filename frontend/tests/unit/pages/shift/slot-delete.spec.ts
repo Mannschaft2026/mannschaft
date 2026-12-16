@@ -77,12 +77,12 @@ beforeEach(() => {
 })
 
 describe('シフト枠削除 — 警告と明示確認（CMP-260909-2153）', () => {
-  it('希望0件・割当0件では確認文言が「この枠を削除しますか」相当のみで、確認前はDELETEしない', async () => {
+  it('希望0件・割当0件でも希望への影響を警告し、確認前はDELETEしない', async () => {
     const wrapper = await mountPage()
     await wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-trash')!.trigger('click')
 
     expect(deleteSlot).not.toHaveBeenCalled()
-    expect(confirmation?.message).toBe('Delete this slot?')
+    expect(confirmation?.message).toContain('Any request(s) submitted for it before it is deleted')
   })
 
   it('確認を取り消しても枠を残し、DELETEと成功通知を行わない', async () => {
@@ -159,31 +159,32 @@ async function openConfirm() {
 }
 
 describe('シフト枠削除 — 確認文言の件数表示', () => {
-  it('希望0・割当0: 件数にも元に戻せない旨にも触れない', async () => {
+  it('希望0・割当0: 承認までに対象枠へ出された希望も削除対象だと伝える', async () => {
     await openConfirm()
     expect(listRequests).toHaveBeenCalledWith(91)
-    expect(confirmation?.message).toBe('Delete this slot?')
+    expect(confirmation?.message).toBe('Delete this slot? Any request(s) submitted for it before it is deleted will also be deleted. This cannot be undone through normal operations.')
   })
 
   it('希望のみ: 対象枠(slotId一致)の希望だけ数え、他枠・日単位(slotId=null)は数えない', async () => {
     listRequests.mockResolvedValue([req(1, 301), req(2, 301), req(3, 999), req(4, null)])
     await openConfirm()
     expect(confirmation?.message).toContain('2 request(s)')
+    expect(confirmation?.message).toContain('any subsequently submitted request(s)')
     expect(confirmation?.message).not.toContain('assignment')
     expect(confirmation?.message).toContain('cannot be undone')
   })
 
-  it('日単位希望(slotId=null)だけなら希望0件扱いで素の文言', async () => {
+  it('日単位希望(slotId=null)だけなら件数に含めず、対象枠へ後から出された希望の警告を表示する', async () => {
     listRequests.mockResolvedValue([req(4, null)])
     await openConfirm()
-    expect(confirmation?.message).toBe('Delete this slot?')
+    expect(confirmation?.message).toBe('Delete this slot? Any request(s) submitted for it before it is deleted will also be deleted. This cannot be undone through normal operations.')
   })
 
-  it('割当のみ: 割当件数を添える', async () => {
+  it('割当のみ: 割当件数に加え、承認までに対象枠へ出された希望も削除対象だと伝える', async () => {
     listSlots.mockResolvedValue([{ ...slot, assignedUserIds: [5, 6, 7] }])
     await openConfirm()
     expect(confirmation?.message).toContain('3 assignment(s)')
-    expect(confirmation?.message).not.toContain('request(s)')
+    expect(confirmation?.message).toContain('any request(s) submitted for it before it is deleted')
     expect(confirmation?.message).toContain('cannot be undone')
   })
 
@@ -193,12 +194,13 @@ describe('シフト枠削除 — 確認文言の件数表示', () => {
     await openConfirm()
     expect(confirmation?.message).toContain('1 request(s)')
     expect(confirmation?.message).toContain('2 assignment(s)')
+    expect(confirmation?.message).toContain('any subsequently submitted request(s)')
   })
 
   it('assignmentMasked のときは割当件数を出さない', async () => {
     listSlots.mockResolvedValue([{ ...slot, assignedUserIds: [5, 6], assignmentMasked: true }])
     await openConfirm()
-    expect(confirmation?.message).toBe('Delete this slot?')
+    expect(confirmation?.message).toContain('Any request(s) submitted for it before it is deleted')
   })
 
   it('希望一覧の取得に失敗したら件数なしの安全側文言で続行し、エラーを通知して削除は可能', async () => {
@@ -225,5 +227,16 @@ describe('シフト枠削除 — 確認文言の件数表示', () => {
     role = 'MEMBER'
     await mountPage()
     expect(listRequests).not.toHaveBeenCalled()
+  })
+})
+
+describe('枠の操作ボタン — アイコンのみのボタンの読み上げ名（ALZ-7）', () => {
+  it('鉛筆とごみ箱のボタンに、日時入りの aria-label が付く', async () => {
+    const wrapper = await mountPage()
+    const buttons = wrapper.findAllComponents(Button)
+    const edit = buttons.find(button => button.props('icon') === 'pi pi-pencil')!
+    const remove = buttons.find(button => button.props('icon') === 'pi pi-trash')!
+    expect(edit.attributes('aria-label')).toMatch(/Edit slot.*09:00/)
+    expect(remove.attributes('aria-label')).toMatch(/Delete slot.*09:00/)
   })
 })

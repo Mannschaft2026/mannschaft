@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Draft",
-        "ISSUED": "Issued"
+        "ISSUED": "Issued",
+        "VOIDED": "Voided"
       },
       "action": {
         "approve": "Approve",
@@ -30,6 +31,15 @@
         "sendEmail": "Send Email"
       },
       "dialog": {
+        "moreMembers": "Show more",
+        "noMembers": "No registered recipients",
+        "recipientSelect": "Registered recipient",
+        "externalRecipient": "External recipient (manual entry)",
+        "memberError": "Could not load members",
+        "defaultsError": "Could not load defaults",
+        "retry": "Retry",
+        "postalCode": "Postal code",
+        "address": "Address",
         "issueTitle": "Issue Receipt",
         "recipientName": "Addressee",
         "recipientNamePlaceholder": "e.g. Taro Yamada",
@@ -67,6 +77,7 @@
         "approveFailed": "Failed to approve",
         "voided": "Voided",
         "voidFailed": "Failed to void",
+        "voidTargetGone": "The receipt to void is no longer in the current list, so the dialog was closed. Please select it again from the list.",
         "reissued": "Reissued",
         "reissueFailed": "Failed to reissue",
         "pdfDownloaded": "PDF saving has started",
@@ -78,10 +89,15 @@
       },
       "notice": {
         "personalScopeUnsupported": "Receipt management is not available in the personal scope. Please switch to a team or organization scope.",
-        "scopeNotReady": "Select a scope to display the receipt list."
+        "scopeNotReady": "Select a scope to display the receipt list.",
+        "checkingPermission": "Checking your permissions…",
+        "permissionLoadFailed": "We could not check your permissions. Please try again later."
       },
       "validation": {
         "voidReasonRequired": "Please enter the reason for voiding"
+      },
+      "forbidden": {
+        "title": "You do not have permission"
       }
     },
     "settings": {

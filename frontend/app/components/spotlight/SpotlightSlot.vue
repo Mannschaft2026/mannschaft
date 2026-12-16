@@ -365,13 +365,13 @@ async function hideAdvertiser() {
     </a>
 
     <!-- アップグレード CTA（広告なしで使う） -->
-    <NuxtLink
+    <GuardedLink
       to="/me/payments/subscriptions"
       class="spotlight-upgrade block border-t border-surface-100 px-3 py-1.5 text-center text-[11px] text-surface-400 hover:text-primary dark:border-surface-700"
       data-testid="spotlight-upgrade"
     >
       {{ t('advertising.spotlight.upgrade_cta') }}
-    </NuxtLink>
+    </GuardedLink>
   </div>
 </template>
 

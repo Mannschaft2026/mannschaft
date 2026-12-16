@@ -29,8 +29,11 @@ const spies = vi.hoisted(() => ({
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'e2e' } }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 // happy-dom 環境は Nuxt アプリが無いので、useScopeNotFound が使う useState をキー単位の ref で代替する
 const nuxtStates = vi.hoisted(() => new Map<string, unknown>())
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
   if (!nuxtStates.has(key)) nuxtStates.set(key, ref(init?.()))
   return nuxtStates.get(key)

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
+import DatePicker from 'primevue/datepicker'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import Page from './hourly-rate.vue'
 
 /**
@@ -13,14 +15,18 @@ const mocks = vi.hoisted(() => ({
   loadPermissions: vi.fn(),
   loadAll: vi.fn(),
   getTeam: vi.fn(),
+  handleApiError: vi.fn(),
   markDenied: vi.fn(),
+  setHourlyRate: vi.fn(),
   markIfDenied: vi.fn(() => false),
+  notifyError: vi.fn(),
 }))
 const perm = { canViewHourlyRate: ref(true), canManageShift: ref(true) }
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {} }))
-mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, getFieldErrors: () => ({}) }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markDenied: mocks.markDenied, markIfDenied: mocks.markIfDenied }))
 mockNuxtImport('useShiftPermission', () => () => ({ ...perm, loadPermissions: mocks.loadPermissions }))
 vi.mock('~/composables/shift/useHourlyRateMemberPage', async (importOriginal) => {
@@ -28,9 +34,20 @@ vi.mock('~/composables/shift/useHourlyRateMemberPage', async (importOriginal) =>
   return { ...original, useHourlyRateMemberPage: () => ({ loadAll: mocks.loadAll }) }
 })
 
-async function mountPage() {
+vi.mock('~/composables/shift/useShiftHourlyRateApi', async (importOriginal) => {
+  const original = await importOriginal<typeof import('~/composables/shift/useShiftHourlyRateApi')>()
+  return {
+    ...original,
+    useShiftHourlyRateApi: () => ({ getHourlyRate: async () => [], setHourlyRate: mocks.setHourlyRate }),
+  }
+})
+
+async function mountPage(showDialog = false) {
+  const dialog = showDialog
+    ? { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' }
+    : true
   const wrapper = await mountSuspended(Page, {
-    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: true, HourlyRateAmountInput: true, DashboardEmptyState: true } },
+    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: dialog, HourlyRateAmountInput: true, DashboardEmptyState: true } },
   })
   await flushPromises()
   return wrapper
@@ -38,6 +55,7 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.markIfDenied.mockReturnValue(false)
   perm.canViewHourlyRate.value = true
   perm.canManageShift.value = true
   mocks.loadPermissions.mockResolvedValue({ ok: true })
@@ -76,5 +94,68 @@ describe('時給設定画面の権限による出し分け', () => {
     mocks.loadPermissions.mockResolvedValue({ ok: false, error: new Error('x') })
     await mountPage()
     expect(mocks.loadAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('CMP-261010-1814 取得失敗時の表示を他画面の共通「見つかりません」と揃える', () => {
+  it('チーム詳細の取得が 403/404 なら、ページ共通のゲートが共通の「見つかりません」を出し、権限・時給の取得もトーストもしない', async () => {
+    const error = Object.assign(new Error('denied'), { statusCode: 403, response: { status: 403 } })
+    mocks.getTeam.mockRejectedValue(error)
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
+    expect(mocks.loadAll).not.toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+  })
+
+  it('権限の取得が 403/404 でも共通の「見つかりません」へ渡し、トーストを出さない', async () => {
+    const error = Object.assign(new Error('denied'), { statusCode: 404 })
+    mocks.loadPermissions.mockResolvedValue({ ok: false, error })
+    mocks.markIfDenied.mockReturnValue(true)
+    await mountPage()
+    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('5xx は「見つかりません」にせず、ゲートのエラー処理（トースト）で知らせ、本文を取得しない', async () => {
+    mocks.getTeam.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500, response: { status: 500 } }))
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+    expect(mocks.loadPermissions).not.toHaveBeenCalled()
+    expect(mocks.loadAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('CMP-260910-1557 時給の適用開始日', () => {
+  it('入力途中の適用日で登録せず、修正した日付をそのまま送る', async () => {
+    applyDatePickerManualInputFix(DatePicker)
+    mocks.setHourlyRate.mockResolvedValue({})
+    const wrapper = await mountPage(true)
+    try {
+      await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2026-12-25')
+      await input.setValue('2026-12-')
+      await input.trigger('blur')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+      expect(wrapper.find('#hourly-rate-effective-from-error').exists()).toBe(true)
+      expect(input.attributes('aria-describedby')).toBe('hourly-rate-effective-from-error')
+      expect(input.attributes('id')).toBe('hourly-rate-effective-from-input')
+
+      await input.setValue('2026-12-30')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+        userId: 7,
+        hourlyRate: 1200,
+        effectiveFrom: '2026-12-30',
+      })
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

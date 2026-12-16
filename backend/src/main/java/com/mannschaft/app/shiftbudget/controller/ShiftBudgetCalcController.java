@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code team_id} を指定する場合は必須。{@code team_id} 無しの EXPLICIT モードでは不要。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget")
 @Tag(name = "シフト予算 (F08.7)",
      description = "Phase 9-α: 予算→必要シフト枠数の逆算 API (ステートレス)")

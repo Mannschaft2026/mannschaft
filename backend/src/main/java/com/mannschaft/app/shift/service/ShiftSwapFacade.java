@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
@@ -12,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * シフト交代リクエストの <b>認可ファサード</b>（トランザクションの外）。
@@ -55,6 +59,7 @@ public class ShiftSwapFacade {
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
     private final UserStatusLookupService userStatusLookupService;
+    private final NameResolverService nameResolverService;
 
     /**
      * 指定チームの交代リクエスト一覧を取得する。
@@ -70,7 +75,18 @@ public class ShiftSwapFacade {
      */
     public List<SwapRequestResponse> listSwapRequests(Long teamId, String status, Long userId) {
         boolean privileged = checkListAccessAndIsPrivileged(teamId, userId);
-        return swapService.listSwapRequests(teamId, status, userId, privileged);
+        List<SwapRequestResponse> responses = swapService.listSwapRequests(teamId, status, userId, privileged);
+        List<Long> userIds = responses.stream()
+                .flatMap(response -> Stream.of(response.getRequesterId(), response.getAccepterId()))
+                .filter(Objects::nonNull).distinct().toList();
+        if (userIds.isEmpty()) {
+            return responses;
+        }
+        Map<Long, String> names = nameResolverService.resolveUserFullNames(userIds);
+        return responses.stream().map(response -> response.toBuilder()
+                .requesterName(response.getRequesterId() == null ? null : names.get(response.getRequesterId()))
+                .accepterName(response.getAccepterId() == null ? null : names.get(response.getAccepterId()))
+                .build()).toList();
     }
 
     /**
@@ -117,7 +133,7 @@ public class ShiftSwapFacade {
         if ("APPROVE".equals(req.getAction())) {
             expectedAccepterId = swapService.resolveApprovalAccepterId(swapId);
             // 承諾後の脱退・資格変更を再検査する。却下は受諾者の現在資格に依存しない。
-            if (!accessControlService.isMember(expectedAccepterId, scope.teamId(), TEAM)
+            if (!manageGate.canAccessContent(expectedAccepterId, scope.teamId())
                     || accessControlService.isSupporter(expectedAccepterId, scope.teamId(), TEAM)
                     || !userStatusLookupService.isActive(expectedAccepterId)) {
                 throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
@@ -137,6 +153,11 @@ public class ShiftSwapFacade {
         if (!userId.equals(scope.requesterId())) {
             manageGate.requireOwnerOrManageOrConceal(
                     userId, scope.teamId(), scope.requesterId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        } else if (scope.teamId() != null && manageGate.isBeyondContentCap(userId, scope.teamId())
+                && !manageGate.canManage(userId, scope.teamId())) {
+            // 申請者本人の成功経路にも親チーム上限を AND する（AC-0159-94）。上限を越える本人は、管理操作の資格もなければ
+            // 残存ロールの所属者向け 403 にもせず、不在と同一の 404（変更依頼の取下げと同じ扱い）。
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
         swapService.cancelSwapRequest(swapId, userId);
     }
@@ -155,7 +176,7 @@ public class ShiftSwapFacade {
             return true;
         }
         // 一般メンバー（SUPPORTER は不可）。承諾できる立場と同じ条件に揃える。
-        if (!accessControlService.isMember(userId, teamId, TEAM)
+        if (!manageGate.canAccessContent(userId, teamId)
                 || accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

@@ -154,6 +154,7 @@ export interface BillingTaxCodeUpdateRequest {
  * （支払期限が無ければ断定しない文言へ、changeId が無ければ 3DS 再開ボタン自体を出さない）。</p>
  */
 export type BillingPendingChange = components['schemas']['BillingPendingChange']
+export type BillingPendingChangeCancellation = components['schemas']['BillingPlanChangeCancellationResponse']
 
 // ============================================================
 // プラン変更（upgrade）— Billing Center PR6b-1 A群/B群/C群
@@ -382,6 +383,14 @@ export function useBillingApi() {
     })
   }
 
+  async function cancelPendingPlanChange(contractId: string, changeId: string, version: number, idempotencyKey: string) {
+    return api<{ data: BillingPendingChangeCancellation }>(`/api/v1/me/billing/contracts/${contractId}/changes/${changeId}/cancel`, {
+      method: 'POST',
+      body: { version },
+      headers: idempotencyHeaders(idempotencyKey),
+    })
+  }
+
   /**
    * 3DS の追加認証情報を都度取得する（AC-48〜54）。
    *
@@ -581,6 +590,7 @@ export function useBillingApi() {
     createPlanChangePreview,
     executePlanChange,
     getPlanChangePaymentAction,
+    cancelPendingPlanChange,
     listPlansAdmin,
     getPlanAdmin,
     createPlanAdmin,

@@ -43,8 +43,10 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "billing_contract_operations",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_bco_idempotency", columnNames = {"contract_id", "idempotency_key"}))
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_bco_idempotency", columnNames = {"contract_id", "idempotency_key"}),
+                @UniqueConstraint(name = "uq_billing_contract_operations_target_change_id", columnNames = "target_change_id")
+        })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -55,6 +57,15 @@ public class BillingContractOperationEntity extends UuidV7Entity {
     /** 操作対象契約（{@code billing_contracts.id}・同一ドメイン内 FK）。 */
     @Column(name = "contract_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID contractId;
+
+    /** PLAN_CHANGE_VOID の取消対象。元の変更 operation との結線は change.operationId が正本。 */
+    @Column(name = "target_change_id", columnDefinition = "BINARY(16)")
+    private UUID targetChangeId;
+
+    /** 取消の進行・決着。通常 operation は NULL。 */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_status", length = 24)
+    private BillingPlanChangeCancellationStatus cancellationStatus;
 
     /** 操作対象契約が属する Stripe Customer（{@code billing_customers.id}・同一ドメイン内 FK）。 */
     @Column(name = "billing_customer_id", nullable = false, columnDefinition = "BINARY(16)")

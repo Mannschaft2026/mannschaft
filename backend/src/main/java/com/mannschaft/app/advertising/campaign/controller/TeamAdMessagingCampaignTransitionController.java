@@ -5,6 +5,7 @@ import com.mannschaft.app.advertising.campaign.service.AdMessagingCampaignTransi
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +21,7 @@ import java.util.UUID;
  * <p>基底パス {@code /api/v1/teams/{teamId}/advertiser/campaigns/messaging}。
  * チームが独立した広告主アカウントを持つ場合の submit/cancel/launch/pause/resume を提供する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/advertiser/campaigns/messaging")
 @RequiredArgsConstructor

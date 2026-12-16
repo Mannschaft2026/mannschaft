@@ -10,6 +10,7 @@ import {
 import {
   buildStompConnectHeaders,
   handleStompErrorFrame,
+  isFeatureDisabledRejection,
   createStompAuthRecovery,
   type StompAuthRecovery,
 } from '~/composables/stomp/stompAuth'
@@ -43,6 +44,14 @@ const _activeSubscriptions = new Map<string, StompSubscription>()
 const _receiptToDestination = new Map<string, string>()
 /** 購読キー → 現在の接続上の SUBSCRIBE に付けた receipt。 */
 const _receiptByKey = new Map<string, string>()
+/**
+ * publishRaw の SEND に付けた receipt → 宛先。SEND が拒否されたとき（閉じた機能への送信など）も
+ * ERROR フレームの receipt-id から宛先を特定し、接続全体を止めずにその宛先だけを外すために使う。
+ * 宛先ごとに最新の 1 件だけを持ち（{@link _sendReceiptByDestination}）、接続が切れたら全消去する。
+ */
+const _sendReceiptToDestination = new Map<string, string>()
+/** 宛先 → 現在の接続上でその宛先へ最後に送った SEND の receipt。 */
+const _sendReceiptByDestination = new Map<string, string>()
 let _receiptSeq = 0
 let _rawSeq = 0
 
@@ -62,6 +71,8 @@ let _connectWaiters: Array<{ resolve: () => void; reject: (error: Error) => void
 
 /** 購読を拒否された宛先（FORBIDDEN / INVALID_DESTINATION）。再接続時に張り直さない。 */
 const _deniedDestinations = ref<string[]>([])
+/** 機能の閉鎖（FEATURE_DISABLED）で拒否された宛先。権限なしの拒否とは画面表示を分ける（_deniedDestinations の部分集合）。 */
+const _closedDestinations = ref<string[]>([])
 /** 共有接続の認証状態。UNAUTHENTICATED はトークン更新でも回復しなかった（再接続を止めている）。 */
 const _wsAuthState = ref<'OK' | 'UNAUTHENTICATED'>('OK')
 /** UNAUTHENTICATED の回復手順（最初の composable 呼び出し＝setup コンテキストで取得）。 */
@@ -100,6 +111,44 @@ function _forgetAllActive(): void {
   _activeSubscriptions.clear()
   _receiptToDestination.clear()
   _receiptByKey.clear()
+  _sendReceiptToDestination.clear()
+  _sendReceiptByDestination.clear()
+}
+
+/** SEND に receipt を付けて宛先と対応づける（宛先ごとに最新の 1 件だけを保持し、増え続けない）。 */
+function _sendReceiptFor(destination: string): string {
+  const previous = _sendReceiptByDestination.get(destination)
+  if (previous !== undefined) _sendReceiptToDestination.delete(previous)
+  const receipt = `send-${++_receiptSeq}`
+  _sendReceiptToDestination.set(receipt, destination)
+  _sendReceiptByDestination.set(destination, receipt)
+  return receipt
+}
+
+/**
+ * 拒否をまとめて扱う宛先の組。1 宛先の拒否で同じ認可・同じ機能の宛先を一度に外し、
+ * 片方ずつ拒否されて再接続を繰り返さないようにする。
+ * - チャンネル: 認可はメンバーシップ単位のため、メッセージとイベントの両トピック
+ * - 村ロビー在席: 購読 `/topic/villages/{id}/lobby/presence` と送信 `/app/villages/{id}/lobby/presence/{join|heartbeat|leave}`
+ *   （閉鎖中は FEATURE_DISABLED でまとめて閉じる。設計書 websocket_external_broker_valkey.md §2.3.3）
+ */
+function _denialGroup(destination: string): string[] {
+  const channelMatch = /^\/topic\/channels\/(\d+)(?:\/events)?$/.exec(destination)
+  if (channelMatch) {
+    return [
+      channelDestination(Number(channelMatch[1])),
+      channelEventsDestination(Number(channelMatch[1])),
+    ]
+  }
+  const lobbyMatch =
+    /^\/(?:topic|app)\/villages\/([^/]+)\/lobby\/presence(?:\/(?:join|heartbeat|leave))?$/.exec(
+      destination,
+    )
+  if (lobbyMatch) {
+    const base = `/villages/${lobbyMatch[1]}/lobby/presence`
+    return [`/topic${base}`, `/app${base}/join`, `/app${base}/heartbeat`, `/app${base}/leave`]
+  }
+  return [destination]
 }
 
 /** 現在の接続上で 1 購読を張る（拒否済みの宛先・未接続なら何もしない）。張り直しでも二重にはならない。 */
@@ -153,8 +202,11 @@ function _registerRoute(key: string, route: StompRoute): void {
   if (!_authSession || _authSession.disposed || _authSession.accountId === null) return
   route.snapshot = _authSession.capture()
   _routes.set(key, route)
-  // 明示的な購読開始は再試行とみなす（メンバーに追加された後の再訪など）。
-  _deniedDestinations.value = _deniedDestinations.value.filter((d) => d !== route.destination)
+  // 明示的な購読開始は再試行とみなす（メンバーに追加された後の再訪・機能の再開後の再訪など）。
+  // 拒否は組でまとめて記録しているため、解除も組でまとめて行う（送信先の拒否だけが残らないように）。
+  const group = _denialGroup(route.destination)
+  _deniedDestinations.value = _deniedDestinations.value.filter((d) => !group.includes(d))
+  _closedDestinations.value = _closedDestinations.value.filter((d) => !group.includes(d))
   if (_stompClient !== null && _stompClient.connected) {
     _subscribeRoute(key)
   } else {
@@ -173,18 +225,12 @@ function _unregisterRoute(key: string): void {
  * ERROR 後にサーバが接続を閉じるが、stompjs が自動再接続し、onConnect が残りの購読
  * （ユーザー宛通知・他チャンネル）を張り直すため、拒否された宛先以外は止まらない。
  */
-function _denyDestination(destination: string): void {
-  // チャンネルの認可はメンバーシップ単位のため、メッセージとイベントの両トピックをまとめて外す
-  // （片方ずつ拒否されて再接続を 2 回繰り返さないため）。
-  const channelMatch = /^\/topic\/channels\/(\d+)(?:\/events)?$/.exec(destination)
-  const targets = channelMatch
-    ? [
-        channelDestination(Number(channelMatch[1])),
-        channelEventsDestination(Number(channelMatch[1])),
-      ]
-    : [destination]
+function _denyDestination(destination: string, closed = false): void {
+  // 同じ認可・同じ機能の宛先はまとめて外す（片方ずつ拒否されて再接続を繰り返さないため）。
+  const targets = _denialGroup(destination)
   const merged = new Set([..._deniedDestinations.value, ...targets])
   _deniedDestinations.value = [...merged]
+  if (closed) _closedDestinations.value = [...new Set([..._closedDestinations.value, ...targets])]
   for (const [key, route] of _routes) {
     if (targets.includes(route.destination)) {
       // ERROR 後にサーバが接続を閉じるため UNSUBSCRIBE は送らない（閉じかけの接続へ送ると stompjs が例外を投げる）。
@@ -209,6 +255,7 @@ function _resetIdentity(): void {
   _eventSubscriptionCounts.clear()
   _lastMessageIdByChannel.clear()
   _deniedDestinations.value = []
+  _closedDestinations.value = []
   _rejectWaiters(new Error('STOMP session changed'))
   _pendingAuthRecovery = null
   _authRecovery = _createRecovery?.() ?? null
@@ -296,17 +343,19 @@ function _ensureClientActive(): void {
     onStompError: (frame: IFrame) => {
       if (!isCurrentClient()) return
       const receiptId = frame.headers['receipt-id']
-      const destination = receiptId ? _receiptToDestination.get(receiptId) : undefined
+      const destination = receiptId
+        ? (_receiptToDestination.get(receiptId) ?? _sendReceiptToDestination.get(receiptId))
+        : undefined
       if (_authRecovery === null) {
         _rejectWaiters(new Error(`STOMP エラー: ${frame.headers['message'] ?? 'unknown'}`))
         return
       }
       const recovery = handleStompErrorFrame(frame, _authRecovery, {
-        onDenied: () => {
+        onDenied: (code) => {
           if (!isCurrentClient()) return
           if (destination !== undefined) {
             // 拒否された宛先だけを外し、通知購読など他の購読は再接続で維持する。
-            _denyDestination(destination)
+            _denyDestination(destination, isFeatureDisabledRejection(code))
             return
           }
           // 宛先を特定できない拒否（CONNECT 段階など）は再接続しても解消しないため止める。
@@ -645,12 +694,20 @@ export function useChatWebSocket() {
   function publishRaw(destination: string, body = '{}'): void {
     const owner = publisherSession()
     if (owner === null) return
+    // 拒否済みの宛先（閉じた機能など）へは送らない。送ると毎回 ERROR で共有接続ごと閉じられる。
+    if (_deniedDestinations.value.includes(destination)) return
     const { session, snapshot } = owner
     ensureConnected()
       .then(() => {
         if (_authSession !== session || !session.current(snapshot)) return
         if (_stompClient === null || !_stompClient.connected) return
-        _stompClient.publish({ destination, body })
+        if (_deniedDestinations.value.includes(destination)) return
+        // receipt を付けると、SEND が拒否されたとき ERROR の receipt-id から宛先を特定できる（購読と同じ）。
+        _stompClient.publish({
+          destination,
+          body,
+          headers: { receipt: _sendReceiptFor(destination) },
+        })
       })
       // eslint-disable-next-line no-restricted-syntax -- 在席等の任意 STOMP 送信。WS 接続不可時のサイレント失敗が正しい（本文は REST 経由・補助機能）
       .catch(() => {}) // WebSocket 接続失敗時のサイレント失敗（在席等の補助機能・非クリティカル）
@@ -664,6 +721,14 @@ export function useChatWebSocket() {
     )
   }
 
+  /** そのチャンネルの購読が機能の閉鎖（FEATURE_DISABLED）で拒否されたか（権限なしの isChannelDenied とは表示を分ける）。 */
+  function isChannelClosed(channelId: number): boolean {
+    return (
+      _closedDestinations.value.includes(channelDestination(channelId)) ||
+      _closedDestinations.value.includes(channelEventsDestination(channelId))
+    )
+  }
+
   return {
     sendTyping,
     subscribeChannel,
@@ -674,6 +739,7 @@ export function useChatWebSocket() {
     wsUnauthenticated: computed(() => _wsAuthState.value === 'UNAUTHENTICATED'),
     deniedDestinations: readonly(_deniedDestinations),
     isChannelDenied,
+    isChannelClosed,
     subscribeRaw,
     publishRaw,
   }

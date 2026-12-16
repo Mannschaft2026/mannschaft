@@ -1,6 +1,7 @@
 package com.mannschaft.app.translation.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -27,6 +28,8 @@ public class TranslationConfigController {
 
     private final TranslationConfigService translationConfigService;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身（翻訳本文・一覧・設定）を返す経路の在籍確認は共通の門（非公開チームは正式メンバー以上）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // チームスコープ
@@ -69,7 +72,7 @@ public class TranslationConfigController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // メンバー以上なら設定を閲覧可能
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return translationConfigService.getConfig("TEAM", teamId);
     }
@@ -114,7 +117,7 @@ public class TranslationConfigController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // メンバー以上なら設定を閲覧可能
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return translationConfigService.getConfig("ORGANIZATION", orgId);
     }

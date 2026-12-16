@@ -1,6 +1,7 @@
 package com.mannschaft.app.onboarding.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.onboarding.OnboardingPresetCategory;
 import com.mannschaft.app.onboarding.dto.PresetCatalogResponse;
@@ -18,6 +19,7 @@ import java.util.List;
  * <p>
  * 組織・チーム管理者が利用可能なプリセット一覧を閲覧するためのエンドポ��ントを提��する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/onboarding/presets")
 @RequiredArgsConstructor

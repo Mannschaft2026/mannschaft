@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.AvailabilityDefaultResponse;
 import com.mannschaft.app.shift.dto.BulkAvailabilityDefaultRequest;
 import com.mannschaft.app.shift.dto.CreateHourlyRateRequest;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフト勤務可能時間・時給コントローラー。デフォルト勤務可能時間と時給設定APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト勤務可能時間・時給管理", description = "F03.5 デフォルト勤務可能時間と時給設定")

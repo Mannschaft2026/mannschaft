@@ -79,7 +79,8 @@ describe('Blog source linkの正規scope query（先行試練、未実測）', (
   { name: '既GLOBAL slug', query: '', expected: {} },
   { name: 'TEAM currentmeta', query: '?teamId=41', expected: { teamId: '41' } },
   { name: 'ORGANIZATION currentmeta', query: '?organizationId=42', expected: { organizationId: '42' } },
-  { name: '既user scopeとopaque preview', query: '?userId=43&previewToken=opaque%2Bsynthetic%2Ftoken', expected: { userId: '43', previewToken: 'opaque+synthetic/token' } },
+  { name: '既user scope', query: '?userId=43', expected: { userId: '43' } },
+  { name: '廃止した previewToken は転送しない（プレビューは /blog/preview/{token}。CMP-261202-1736）', query: '?userId=43&previewToken=opaque%2Bsynthetic%2Ftoken', expected: { userId: '43' } },
   { name: 'Long最大IDをNumberへ変換しない', query: '?teamId=9223372036854775807', expected: { teamId: '9223372036854775807' } },
   { name: '無関係queryをAPIへ転送しない', query: '?utm_source=synthetic&actorId=99', expected: {} },
  ])('$nameを正規APIへ一回渡し既paywall確認を保持する', async ({ query, expected }) => {
@@ -106,7 +107,6 @@ describe('Blog source linkの正規scope query（先行試練、未実測）', (
   ['空', '?teamId='],
   ['空白', '?userId=%20'],
   ['scope繰返しarray', '?teamId=41&teamId=42'],
-  ['preview繰返しarray', '?previewToken=one&previewToken=two'],
  ])('%sはHTTP前に拒否しGLOBALへ読み替えない', async (_name, query) => {
   const wrapper = await mounted(query)
   await vi.waitFor(() => {

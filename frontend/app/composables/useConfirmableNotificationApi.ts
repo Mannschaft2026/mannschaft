@@ -16,6 +16,7 @@ import type {
   ConfirmableNotificationDraftDetail,
   ConfirmableNotificationDraftSaveRequest,
   ConfirmableNotificationDraftUpdateRequest,
+  MyConfirmableNotification,
 } from '~/types/confirmable'
 
 export function useConfirmableNotificationApi() {
@@ -164,6 +165,14 @@ export function useConfirmableNotificationApi() {
     )
   }
 
+  /**
+   * 自分宛ての確認通知 1 件を取得する（受信者本人の確認画面用・CMP-261002-1602）。
+   * 受信者でない・除外・不存在は区別せず 404 になる。
+   */
+  async function getMyNotification(notificationId: number) {
+    return api<{ data: MyConfirmableNotification }>(`/api/v1/me/confirmable-notifications/${notificationId}`)
+  }
+
   /** 個人・プラットフォームスコープの自分宛て確認通知を確認済みにする */
   async function confirmPersonalNotification(notificationId: number) {
     return api(`/api/v1/me/confirmable-notifications/${notificationId}/confirm`, {
@@ -301,6 +310,7 @@ export function useConfirmableNotificationApi() {
     getRecipients,
     confirmNotification,
     getPendingNotifications,
+    getMyNotification,
     confirmPersonalNotification,
     listTemplates,
     createTemplate,

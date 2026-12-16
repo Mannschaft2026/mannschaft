@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.village.dto.VillageNicknameResponse;
 import com.mannschaft.app.village.dto.VillageNicknameUpdateRequest;
@@ -25,6 +26,7 @@ import java.util.Optional;
  * <p>設計書 §4.5 に従い、ユーザー単位の {@code /me} エンドポイントで操作する。
  * Phase 1 は村IDを取らない（全村共通）。Phase 2 で村ごと上書き API を別途追加予定。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/village-nickname")
 @Tag(name = "村ニックネーム", description = "F17.1 Phase 1 村ニックネーム（全村共通 1 つ）")

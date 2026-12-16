@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 21
+- テーブル数: 23
 - ビュー数: 0
 
 ## ER 図
@@ -47,6 +47,11 @@ erDiagram
         binary id PK
         bigint created_by "ID参照"
     }
+    notification_credit_card_registrations {
+        binary id PK
+        bigint organization_id "ID参照"
+        varbinary stripe_setup_id UK
+    }
     notification_credit_packages {
         bigint id PK
     }
@@ -56,6 +61,14 @@ erDiagram
         bigint package_id FK
         bigint purchased_by_user_id "ID参照"
         varchar idempotency_key UK
+    }
+    notification_credit_saved_cards {
+        binary id PK
+        bigint organization_id "ID参照"
+        bigint registered_by_user_id "ID参照"
+        varbinary stripe_payment_method_id UK
+        bigint confirmed_by_user_id "ID参照"
+        bigint revoked_by_user_id "ID参照"
     }
     notification_fanout_audience_teams {
         binary id PK
@@ -117,9 +130,14 @@ erDiagram
     users |o..o{ confirmable_notifications : "ID参照(FKなし) created_by"
     confirmable_recipient_groups ||--o{ confirmable_recipient_group_targets : "group_id"
     users |o..o{ confirmable_recipient_groups : "ID参照(FKなし) created_by"
+    organizations ||..o{ notification_credit_card_registrations : "ID参照(FKなし) organization_id"
     notification_credit_packages ||--o{ notification_credit_purchases : "package_id"
     organizations ||..o{ notification_credit_purchases : "ID参照(FKなし) organization_id"
     users ||..o{ notification_credit_purchases : "ID参照(FKなし) purchased_by_user_id"
+    organizations ||..o{ notification_credit_saved_cards : "ID参照(FKなし) organization_id"
+    users |o..o{ notification_credit_saved_cards : "ID参照(FKなし) confirmed_by_user_id"
+    users ||..o{ notification_credit_saved_cards : "ID参照(FKなし) registered_by_user_id"
+    users |o..o{ notification_credit_saved_cards : "ID参照(FKなし) revoked_by_user_id"
     notification_fanout_audiences ||--o{ notification_fanout_audience_teams : "audience_snapshot_id"
     teams ||..o{ notification_fanout_audience_teams : "ID参照(FKなし) team_id"
     organizations ||..o{ notification_fanout_audiences : "ID参照(FKなし) organization_id"
@@ -172,9 +190,16 @@ erDiagram
 | `confirmable_notification_drafts` | `selected_template_id` | 参照先テーブルを特定できない |
 | `confirmable_notification_templates` | `default_recipient_group_id` | 参照先テーブルを特定できない |
 | `confirmable_notifications` | `template_id` | 参照先テーブルを特定できない |
+| `notification_credit_card_registrations` | `actor_id` | 参照先テーブルを特定できない |
+| `notification_credit_card_registrations` | `saved_card_id` | 参照先テーブルを特定できない |
+| `notification_credit_card_registrations` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varbinary ≠ bigint） |
+| `notification_credit_card_registrations` | `stripe_setup_id` | 参照先テーブルを特定できない |
 | `notification_credit_packages` | `stripe_price_id` | 参照先テーブルを特定できない |
+| `notification_credit_purchases` | `saved_card_id` | 参照先テーブルを特定できない |
 | `notification_credit_purchases` | `stripe_checkout_session_id` | 参照先テーブルを特定できない |
 | `notification_credit_purchases` | `stripe_payment_intent_id` | 参照先テーブルを特定できない |
+| `notification_credit_saved_cards` | `owner_id` | 参照先テーブルを特定できない |
+| `notification_credit_saved_cards` | `stripe_payment_method_id` | 参照先テーブルを特定できない |
 | `notification_fanout_audiences` | `audience_snapshot_id` | 参照先テーブルを特定できない |
 | `notification_fanout_jobs` | `actor_id` | 参照先テーブルを特定できない |
 | `notification_fanout_jobs` | `cursor_subject_id` | 参照先テーブルを特定できない |
@@ -293,6 +318,7 @@ erDiagram
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `unconfirmed_count` | `int` | NO | `0` | 未確認件数のカウンタ（§10.1）。親の行をFOR UPDATEでロックしたトランザクションのみ更新してよい |
 | `once_per_source_key` | `varchar(80)` | YES | NULL |  |
+| `sender_alert_pending` | `tinyint(1)` | NO | `0` | 新規通知の送信者アラート未確定フラグ。既存/native は false |
 
 ### `confirmable_recipient_group_targets`
 
@@ -316,6 +342,21 @@ erDiagram
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `notification_credit_card_registrations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `organization_id` | `bigint unsigned` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
+| `ownership` | `varchar(20)` | NO | （なし） |  |
+| `consent_version` | `varchar(100)` | NO | （なし） |  |
+| `stripe_customer_id` | `varbinary(200)` | NO | （なし） |  |
+| `stripe_setup_id` | `varbinary(200)` | YES | NULL |  |
+| `saved_card_id` | `binary(16)` | YES | NULL |  |
+| `expires_at` | `datetime(6)` | NO | （なし） |  |
+| `cancelled` | `tinyint(1)` | NO | `0` |  |
 
 ### `notification_credit_packages`
 
@@ -354,6 +395,40 @@ erDiagram
 | `idempotency_key` | `varchar(100)` | YES | NULL | Webhook冪等キー（UUID） |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `stripe_customer_ref` | `varchar(255)` | YES | NULL |  |
+| `customer_scope` | `varchar(20)` | YES | NULL |  |
+| `hosted_checkout_return_url` | `varchar(500)` | YES | NULL |  |
+| `saved_card_id` | `binary(16)` | YES | NULL |  |
+| `payment_method_ref` | `varchar(200)` | YES | NULL |  |
+| `payment_session_digest` | `varchar(64)` | YES | NULL |  |
+| `payment_confirmation_step` | `int` | YES | NULL |  |
+| `payment_action_digest` | `varchar(64)` | YES | NULL |  |
+
+### `notification_credit_saved_cards`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `organization_id` | `bigint unsigned` | NO | （なし） |  |
+| `registered_by_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `stripe_payment_method_id` | `varbinary(200)` | NO | （なし） |  |
+| `ownership` | `varchar(20)` | NO | （なし） |  |
+| `owner_id` | `bigint unsigned` | YES | NULL |  |
+| `state` | `varchar(20)` | NO | （なし） |  |
+| `evidence` | `varchar(20)` | YES | NULL |  |
+| `delegated` | `tinyint(1)` | YES | NULL |  |
+| `confirmed_by_user_id` | `bigint unsigned` | YES | NULL |  |
+| `confirmed_at` | `datetime(6)` | YES | NULL |  |
+| `consent_version` | `varchar(100)` | YES | NULL |  |
+| `next_detach_at` | `datetime(6)` | YES | NULL |  |
+| `detached_at` | `datetime(6)` | YES | NULL |  |
+| `version` | `bigint` | NO | `0` |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+| `registration_consent_version` | `varchar(100)` | YES | NULL |  |
+| `revoked_at` | `datetime(6)` | YES | NULL |  |
+| `revoked_by_user_id` | `bigint unsigned` | YES | NULL |  |
+| `revocation_reason` | `varchar(40)` | YES | NULL |  |
 
 ### `notification_fanout_audience_teams`
 

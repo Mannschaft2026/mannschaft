@@ -28,6 +28,11 @@ import java.util.Set;
  *       権限ロールと所属ロールの最強）で<b>スコープ単位</b>に決める。全所属先の和集合では判定しない。</li>
  *   <li>SUPPORTER 以上のロールを持つスコープだけを母集団に入れる。GUEST のみ・ロール不明（JOBBER 等の並行
  *       ロール）のスコープは除外する。</li>
+ *   <li>チームの公開範囲を中身の閲覧上限にする（CMP-261124-0159・F00 §20.2）: 非公開チーム
+ *       （{@code MEMBERS_AND_ABOVE}）で閲覧者のそのチームでのロールが MEMBER 未満（サポーター）のチームは母集団に
+ *       入れない。母集団を共有する全 Contributor と {@code scopeType=TEAM&scopeId} 指定の所属確認・サジェストに
+ *       一斉に効く。判定はスナップショットの {@link UserScopeRoleSnapshot#isBeyondMembersOnlyTeamCap}
+ *       （チーム詳細の正準判定と同じ規則。二つ目の判定器を作らない）。</li>
  *   <li>SYSTEM_ADMIN の全体昇格は使わない（バイパスなし）。スナップショットが SYSTEM_ADMIN 扱いになった場合は
  *       スコープ別ロールが得られないため、所属スコープは母集団に入れない（安全側。SYSTEM_ADMIN は通常の
  *       テナントアカウントではない前提）。</li>
@@ -35,7 +40,9 @@ import java.util.Set;
  *       仲間やコンテンツが見えないようにする）。</li>
  * </ul>
  *
- * <p><b>SQL 数</b>: 所属スコープ数に依らない定数回（所属列挙 4 + ロール一括 最大 5 + 生存確認 2）。</p>
+ * <p><b>SQL 数</b>: 所属スコープ数に依らない定数回（所属列挙 4 + ロール一括 最大 5 + 生存確認 2）。非公開チームの判定は
+ * ロール一括（{@link MembershipBatchQueryService#snapshotForUser}）が MEMBER 未満のチームだけを {@code teams} の
+ * 主キー IN 1 本で既に引いており（{@code membersOnlyTeamIds}）、本クラスは追加の問い合わせを発行しない（F00 §20.7）。</p>
  *
  * <p><b>{@code @Transactional} を付けない理由</b>: 本クラスは他ドメイン（role / membership / team /
  * organization）の公開 Service を呼ぶだけの集約であり、トランザクション境界を検索ドメインへ広げない
@@ -91,6 +98,10 @@ public class SearchViewerResolver {
             String role = snapshot.roleByScope().get(scope);
             if (role == null || !RolePriority.isRegistered(role) || "SYSTEM_ADMIN".equals(role)
                     || !RolePriority.isAtLeast(role, MIN_ROLE)) {
+                continue;
+            }
+            // 非公開チームの上限（CMP-261124-0159）: 正式メンバー未満は中身を読めないため母集団に入れない
+            if (snapshot.isBeyondMembersOnlyTeamCap(scope)) {
                 continue;
             }
             viewerScopes.add(new SearchViewer.ViewerScope(scope.scopeType(), scope.scopeId(), role));

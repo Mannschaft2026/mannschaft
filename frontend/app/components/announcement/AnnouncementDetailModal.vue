@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AnnouncementPreviewResponse, AnnouncementPreviewState } from '~/composables/useAnnouncementPreview'
+import type { GateCheckResponse } from '~/types/payment'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMarkdownRenderer } from '~/composables/useMarkdownRenderer'
@@ -13,6 +14,15 @@ const props = defineProps<{
   itemTitle: string
   error?: unknown
   trigger?: HTMLElement | null
+  /**
+   * LOCKED のロック表示（CMP-261205-0005）。あれば PaywallLock（項目名・金額・購入ボタン/案内文）を出し、
+   * 無ければ（旧 BE）従来の固定文言にフォールバックする。
+   */
+  paywall?: GateCheckResponse | null
+  /** 購入できない閲覧者への案内に添えるスコープのページ（PaywallLock の scopeLink） */
+  scopeLink?: string | null
+  /** scopeLink の種別（PaywallLock の scopeKind） */
+  scopeKind?: 'TEAM' | 'ORGANIZATION' | null
 }>()
 const emit = defineEmits<{ close: []; retry: []; displayed: [] }>()
 const { t } = useI18n()
@@ -134,6 +144,9 @@ async function download(id: number | undefined): Promise<void> {
         :message="t('announcement.no_longer_available')"
         :show-retry="false"
       />
+      <div v-else-if="state === 'LOCKED' && paywall" data-testid="announcement-preview-paywall">
+        <PaywallLock :gate-result="paywall" :scope-link="scopeLink ?? null" :scope-kind="scopeKind ?? null" />
+      </div>
       <div v-else-if="state === 'LOCKED'" class="py-8 text-center text-surface-700 dark:text-surface-200" data-testid="announcement-preview-locked">
         <i class="pi pi-lock mr-2" aria-hidden="true" />{{ t('announcement.preview.locked') }}
       </div>

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-0804",
+  "scope": "app",
+  "implementation": {
+    "pr": 5062,
+    "sha": "39962c4fe0cf3084d18d1b7d82f3c69a4c0839db"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現役担任が日次記録ゼロの学級で在籍名簿から初回点呼を始め、保存した状態を再表示できる。",
+      "tests": [
+        {
+          "name": "記録ゼロの名簿と初回保存後の再取得",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java"
+        },
+        {
+          "name": "担任の朝・時限初回登録と再読込",
+          "evidence": "frontend/tests/e2e/real/cmp-260930-2346-attendance-start.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "日次点呼の名簿に生徒の表示名が出る。",
+      "tests": [
+        {
+          "name": "未記録の生徒について名前付きの名簿を取得",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java"
+        },
+        {
+          "name": "日次点呼画面で生徒の氏名を表示",
+          "evidence": "docs/evidence/CMP-260930-1536-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46783402047
+    },
+    {
+      "runId": 46783402038
+    },
+    {
+      "runId": 46783402025
+    },
+    {
+      "runId": 46783402291
+    },
+    {
+      "runId": 46783402180
+    },
+    {
+      "runId": 46783402150
+    },
+    {
+      "runId": 46783402283
+    },
+    {
+      "runId": 46783402207
+    },
+    {
+      "runId": 46783402170
+    },
+    {
+      "runId": 46783396391
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5062"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2346-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2346-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "権限照会中に点呼の空名簿を表示する。",
+      "test": "日次・時限の権限照会中に名簿・保存UIを描かない",
+      "redEvidence": "docs/evidence/CMP-260930-2346-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260930-2346-verification.md"
+    }
+  ]
+}

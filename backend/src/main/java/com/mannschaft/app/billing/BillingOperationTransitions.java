@@ -128,6 +128,7 @@ public final class BillingOperationTransitions {
         steps.put(BillingOperationKind.DOWNGRADE_TO_CANCEL,
                 BillingOperationStep.STRIPE_SCHEDULE_DOWNGRADE);
         steps.put(BillingOperationKind.PLAN_CHANGE, BillingOperationStep.STRIPE_APPLY_PLAN_CHANGE);
+        steps.put(BillingOperationKind.PLAN_CHANGE_VOID, BillingOperationStep.STRIPE_VOID_PLAN_CHANGE);
         steps.put(BillingOperationKind.MIGRATION, BillingOperationStep.STRIPE_MIGRATION_SETUP);
         steps.put(BillingOperationKind.MEMBER_REPRICE, BillingOperationStep.STRIPE_REPRICE_SCHEDULE);
         steps.put(BillingOperationKind.REFUND, BillingOperationStep.STRIPE_REFUND_ISSUE);

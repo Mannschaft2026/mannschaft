@@ -112,6 +112,7 @@
         }
       },
       "fetchFailed": "No se pudo cargar la información de la encuesta",
+      "staleSummary": "No se pudieron actualizar el número de respuestas y otros datos. Se muestra la última información cargada.",
       "back": "Volver",
       "answeredBadge": "Respondida",
       "deadline": "Fecha límite",

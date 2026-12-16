@@ -108,6 +108,30 @@ class AttendanceTermStatisticsScopeContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
+    @DisplayName("時限別内訳は teamId で絞られ、本人の別クラスの時限記録は混入しない（CMP-261004-1823）")
+    void term_subjectBreakdown_excludesOwnRecordsInOtherTeam() throws Exception {
+        // 本人の B 組の時限記録（A 組には無い教科）を置く。
+        persistPeriod(ME, TEAM_B, today.minusDays(3), 1, "理科", AttendanceStatus.ABSENT);
+        persistPeriod(ME, TEAM_B, today.minusDays(3), 2, "国語", AttendanceStatus.ABSENT);
+
+        setAuth(ME);
+        mockMvc.perform(get(TERM_URL).param("teamId", TEAM_A.toString()).param("from", from).param("to", to))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.subjectBreakdown.length()").value(1))
+                .andExpect(jsonPath("$.data.subjectBreakdown[0].subjectName").value("国語"))
+                .andExpect(jsonPath("$.data.subjectBreakdown[0].totalPeriods").value(1))
+                .andExpect(jsonPath("$.data.subjectBreakdown[0].presentPeriods").value(1));
+
+        // B 組を指定すれば、B 組の時限記録だけが内訳になる（記録自体は実在する）。
+        mockMvc.perform(get(TERM_URL).param("teamId", TEAM_B.toString()).param("from", from).param("to", to))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.subjectBreakdown.length()").value(2))
+                .andExpect(jsonPath("$.data.subjectBreakdown[?(@.subjectName=='理科')].totalPeriods").value(1))
+                .andExpect(jsonPath("$.data.subjectBreakdown[?(@.subjectName=='国語')].totalPeriods").value(1))
+                .andExpect(jsonPath("$.data.subjectBreakdown[?(@.subjectName=='国語')].presentPeriods").value(0));
+    }
+
+    @Test
     @DisplayName("teamId を別クラスに変えても、そのクラスの他人の出欠は集計に入らない")
     void term_withOtherTeamId_stillExcludesOthers() throws Exception {
         setAuth(ME);

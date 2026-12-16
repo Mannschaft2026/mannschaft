@@ -2,6 +2,7 @@ package com.mannschaft.app.matching.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.matching.CancellationType;
 import com.mannschaft.app.matching.MatchProposalStatus;
 import com.mannschaft.app.matching.MatchRequestStatus;
@@ -55,6 +56,8 @@ public class MatchProposalService {
     private final NgTeamRepository ngTeamRepository;
     private final MatchingMapper matchingMapper;
     private final AccessControlService accessControlService;
+    /** 応募の閲覧・応募者一覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final MatchProposalCancellationWriter cancellationWriter;
 
     /**
@@ -136,8 +139,9 @@ public class MatchProposalService {
 
         // 応募者一覧は募集を出したチームの私的情報。所属者（SYSTEM_ADMIN 含む）のみ閲覧可。
         // 非所属は募集不在時（MATCHING_001）と同じ 404 で応答し、募集IDの実在を秘匿する（存在オラクル封じ）。
+        // 非公開チーム（MEMBERS_AND_ABOVE）では正式メンバー未満（在籍サポーター等）も非所属と同じ応答にする（共通の門）。
         if (!accessControlService.isSystemAdmin(currentUserId)
-                && !accessControlService.isMember(currentUserId, matchRequest.getTeamId(), "TEAM")) {
+                && !scopeContentAccessGate.canAccessScopeContent(currentUserId, matchRequest.getTeamId(), "TEAM")) {
             throw new BusinessException(MatchingErrorCode.INSUFFICIENT_PERMISSION);
         }
 
@@ -332,17 +336,29 @@ public class MatchProposalService {
     /** readerの由来を保持し、募集親が消えた場合の002と既存診断→001を区別する。 */
     private ReadAccess checkProposalReadAccess(MatchProposalEntity proposal, Long actorUserId) {
         if (accessControlService.isSystemAdmin(actorUserId)
-                || accessControlService.isAdminOrAbove(actorUserId, proposal.getProposingTeamId(), "TEAM")
-                || accessControlService.isMember(actorUserId, proposal.getProposingTeamId(), "TEAM")) {
+                || canReadTeamSide(actorUserId, proposal.getProposingTeamId())) {
             return new ReadAccess(true, Optional.empty());
         }
         Optional<MatchRequestEntity> parent = requestRepository.findById(proposal.getRequestId());
-        if (parent.isPresent()
-                && (accessControlService.isAdminOrAbove(actorUserId, parent.get().getTeamId(), "TEAM")
-                || accessControlService.isMember(actorUserId, parent.get().getTeamId(), "TEAM"))) {
+        if (parent.isPresent() && canReadTeamSide(actorUserId, parent.get().getTeamId())) {
             return new ReadAccess(false, parent);
         }
         throw new BusinessException(MatchingErrorCode.PROPOSAL_NOT_FOUND);
+    }
+
+    /**
+     * 応募の一方の当事者チームの側として応募の変更・確認ができるか（キャンセル・合意承認・レビュー投稿の前段）。
+     *
+     * <p>これらは応募の状態やレビュー ID など<b>中身を返さない書き込み</b>（F00 §20.5.1 の checkMembershipForWrite 側）で、
+     * 従来どおり ADMIN / DEPUTY_ADMIN（user_roles）または在籍者を通す。在籍の判定は門を通す（非公開チームでは不変条件により
+     * 在籍者は正式メンバー以上）。管理者のロールには親チーム上限を AND しない（書き込みは従来の結果を変えない。
+     * 中身を返す応募者一覧は {@link #listProposals} が門で上限を課す）。</p>
+     */
+    private boolean canReadTeamSide(Long actorUserId, Long teamId) {
+        if (accessControlService.isAdminOrAbove(actorUserId, teamId, "TEAM")) {
+            return true;
+        }
+        return scopeContentAccessGate.canAccessScopeContent(actorUserId, teamId, "TEAM");
     }
 
     private record ReadAccess(boolean independentReader, Optional<MatchRequestEntity> parent) { }

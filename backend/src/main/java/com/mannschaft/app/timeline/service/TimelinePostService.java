@@ -113,6 +113,8 @@ public class TimelinePostService {
     /** F17.1 Phase 3: scope=VILLAGE 投稿の主体検証。 */
     private final PostingIdentityService postingIdentityService;
     private final VillageAccessGate villageAccessGate;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）を集約から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
     /** TEAM/ORGANIZATION スコープへの投稿時のメンバーシップ検証。 */
     private final AccessControlService accessControlService;
     /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
@@ -156,6 +158,11 @@ public class TimelinePostService {
     private final TimelineDeliveryScopeResolver deliveryScopeResolver;
     /** マイフィードのミュート除外用（表示設定であり認可ではない。本サービスのフィード経路限定）。 */
     private final com.mannschaft.app.timeline.repository.UserMuteRepository muteRepository;
+    /**
+     * F06.4.1 努力由来の投稿への通常操作（返信・repost・引用・公開化・本文更新・削除・ピン留め）を 403 EFFORT_003 で
+     * 拒否する。既存の可視性・管理権限の判定の後に呼ぶ（見えない者には既存の応答を返し、存在を漏らさない）。
+     */
+    private final TimelineEffortOperationGuard effortOperationGuard;
 
     /** {@code user_mutes.muted_type} のチーム種別。 */
     private static final String MUTED_TYPE_TEAM = "TEAM";
@@ -601,7 +608,14 @@ public class TimelinePostService {
                 // 認可根治 Wave6: 継承元となる親投稿そのものへの到達可否を先に判定する
                 // （読めないスコープの投稿にリプライを積めないようにする）。
                 requireReplyableParent(parentPost, userId);
+                // 先行リリース（A3-5）: 親が範囲外スコープ（村）なら、親が見える人にだけ閉鎖の 403 を返す
+                // （継承で範囲外へ書込めないようにする。見えない人は上の判定で従来どおり 404）
+                if (postVisibilityGuard.isVisible(parentPost, userId)) {
+                    extendedScopeTypeGuard.requireInScope(parentPost.getScopeType());
+                }
             }
+            // F06.4.1: 努力由来の投稿への返信は禁止（親の可視性を確かめた後に判定する）
+            effortOperationGuard.rejectIfEffortSource(parentPost.getId());
         }
 
         // 認可根治 Wave6: リポスト元は「呼び出し元から見える投稿」に限る。
@@ -613,6 +627,14 @@ public class TimelinePostService {
             if (enforceScopeAuthorization
                     && (repostOriginal == null || !postVisibilityGuard.isVisible(repostOriginal, userId))) {
                 throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+            }
+            // 先行リリース（A3-5）: 元の投稿が範囲外スコープ（村）なら、見える人にだけ閉鎖の 403 を返す
+            if (enforceScopeAuthorization) {
+                extendedScopeTypeGuard.requireInScope(repostOriginal.getScopeType());
+            }
+            // F06.4.1: 努力由来の投稿の repost・引用・公開スコープへの repost（公開化）は禁止
+            if (repostOriginal != null) {
+                effortOperationGuard.rejectIfEffortSource(repostOriginal.getId());
             }
         }
 
@@ -746,6 +768,8 @@ public class TimelinePostService {
     public PostResponse updatePost(Long postId, UpdatePostRequest req, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanEdit(userId, post);
+        // F06.4.1: 努力由来の投稿の本文更新は禁止（編集できる者にだけ返し、存在を漏らさない）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         if (req.getContent() == null || req.getContent().isBlank()) {
             throw new BusinessException(TimelineErrorCode.EMPTY_POST_CONTENT);
@@ -781,6 +805,8 @@ public class TimelinePostService {
     public void deletePost(Long postId, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanManage(userId, post);
+        // F06.4.1: 努力由来の投稿の通常の削除は禁止（取消 API へ誘導する。管理できる者にだけ返す）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         // F13 Phase 4-γ: 削除前に添付ファイル情報を取得してクォータ減算に備える
         List<TimelinePostAttachmentEntity> attachments =
@@ -1057,9 +1083,12 @@ public class TimelinePostService {
         List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(userId);
         List<Long> teamIds = readableTeamIds(userId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
-        List<UUID> activeVillageIds = postingIdentityService.getActiveVillageIdsByUser(userId);
-        List<VillageAccessGate.VisibleVillage> activeVisibleVillages =
-                villageAccessGate.findActiveVisibleVillages(activeVillageIds, userId);
+        // 先行リリース（A3-5）: 範囲外の村スコープは、閉鎖中は集約に含めない（村の所属・可視性の照会もしない）。
+        boolean excludeVillage = extendedScopeTypeGuard.shouldExcludeOutOfScope();
+        List<UUID> activeVillageIds = excludeVillage
+                ? List.of() : postingIdentityService.getActiveVillageIdsByUser(userId);
+        List<VillageAccessGate.VisibleVillage> activeVisibleVillages = excludeVillage
+                ? List.of() : villageAccessGate.findActiveVisibleVillages(activeVillageIds, userId);
         List<UUID> villageIds = activeVisibleVillages.stream().map(VillageAccessGate.VisibleVillage::id).toList();
 
         // 空ガード: 所属がゼロなら DB を叩かず空（JPQL IN () エラー回避）。
@@ -1419,7 +1448,10 @@ public class TimelinePostService {
         List<Long> memberTeamIds = membershipService.getActiveTeamIdsByUser(callerUserId);
         List<Long> teamIds = readableTeamIds(callerUserId, memberTeamIds);
         List<Long> orgIds = membershipService.getActiveOrgIdsByUser(callerUserId);
-        List<UUID> villageIds = postingIdentityService.getActiveVillageIdsByUser(callerUserId);
+        // 先行リリース（A3-5）: 閉鎖中は村の所属を照会せず、村の投稿（本人のものも）を一覧から外す
+        boolean excludeVillage = extendedScopeTypeGuard.shouldExcludeOutOfScope();
+        List<UUID> villageIds = excludeVillage
+                ? List.of() : postingIdentityService.getActiveVillageIdsByUser(callerUserId);
         // 空リストは JPQL の IN () で構文エラーになるためダミー値で埋める（findMyFeed と同一規約）。
         List<Long> safeTeamIds = teamIds.isEmpty() ? List.of(-1L) : teamIds;
         List<Long> safeOrgIds = orgIds.isEmpty() ? List.of(-1L) : orgIds;
@@ -1428,7 +1460,7 @@ public class TimelinePostService {
         TimelineDeliveryScopeResolver.Reach reach = deliveryScopeResolver.resolve(memberTeamIds, orgIds);
         List<TimelinePostEntity> posts = postRepository.findByUserIdVisibleToCaller(
                 targetUserId, callerUserId, safeTeamIds, safeOrgIds,
-                reach.safeNearOrgIds(), reach.safeFarOrgIds(), safeVillageIds,
+                reach.safeNearOrgIds(), reach.safeFarOrgIds(), safeVillageIds, excludeVillage,
                 PageRequest.of(0, feedSize));
         // issue #2424: プロフィール投稿一覧にも添付配列（画像は署名 URL）を付与する。
         return attachMitayo(attachFeedAttachments(timelineMapper.toPostResponseList(posts)), callerUserId);
@@ -1558,6 +1590,8 @@ public class TimelinePostService {
     public PostResponse togglePin(Long postId, boolean pinned, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
         postAccessGuard.checkCanManage(userId, post);
+        // F06.4.1: 努力由来の投稿のピン留めは禁止（管理できる者にだけ返す）
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         post.setPinned(pinned);
         post = postRepository.save(post);

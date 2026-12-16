@@ -73,6 +73,7 @@
       "connecting": "连接中…",
       "reconnecting": "重新连接中…",
       "offline": "离线",
+      "closed": "暂未提供",
       "denied": "无查看权限",
       "unauthenticated": "需要登录"
     },

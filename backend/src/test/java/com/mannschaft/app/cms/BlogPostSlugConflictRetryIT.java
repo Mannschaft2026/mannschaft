@@ -138,6 +138,8 @@ class BlogPostSlugConflictRetryIT extends AbstractMySqlIntegrationTest {
         Long teamId = transactionTemplate.execute(status -> {
             Long id = TeamOrgFixtureHelper.insertTeam(em, "slug競合チーム", "slug-race-team-" + key);
             MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, id, RoleKind.MEMBER);
+            // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者をスコープの ADMIN にする
+            MembershipTestHelper.insertUserRole(em, userId, "ADMIN", id, null);
             return id;
         });
 
@@ -157,6 +159,8 @@ class BlogPostSlugConflictRetryIT extends AbstractMySqlIntegrationTest {
         Long orgId = transactionTemplate.execute(status -> {
             Long id = TeamOrgFixtureHelper.insertOrganization(em, "slug競合組織", "slug-race-org-" + key);
             MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, id, RoleKind.MEMBER);
+            // CMP-261207-0832: チーム・組織の記事を書けるのはスコープ管理者だけ。作者をスコープの ADMIN にする
+            MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, id);
             return id;
         });
 

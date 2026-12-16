@@ -94,3 +94,87 @@ describe('useTeamAccessGate（CMP-261124-0159 PR-F1 / AC-0159-88。403 の理由
     expect(gate.state.value).toBe('ok')
   })
 })
+
+describe('useTeamAccessGate の onOk（CMP-261124-0159 PR-F2a）', () => {
+  function mountWithOnOk(fn: () => void) {
+    return mount(defineComponent({
+      setup() {
+        const gate = useTeamAccessGate(ref('a'))
+        gate.onOk(fn)
+        return () => h('div')
+      },
+    }))
+  }
+
+  it('200 になってから 1 回だけ呼ぶ（判定中は呼ばない）', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    const fn = vi.fn()
+    mountWithOnOk(fn)
+    expect(fn).not.toHaveBeenCalled()
+    await flushPromises()
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([403, 404, 500])('%i では呼ばない', async (status) => {
+    mocks.getTeam.mockRejectedValue({ response: { status } })
+    const fn = vi.fn()
+    mountWithOnOk(fn)
+    await flushPromises()
+    expect(fn).not.toHaveBeenCalled()
+  })
+})
+
+describe('親子ページでも判定は毎回行う（CMP-261124-0159 PR-F2d: 親の過去の ok を使い回さない）', () => {
+  /** shifts.vue（親）→ shifts/[scheduleId]/*（子）。子は親の NuxtPage として、親が ok の間にだけ描かれる。 */
+  function mountParentChild() {
+    const showChild = ref(false)
+    const body = vi.fn()
+    let parentGate!: ReturnType<typeof useTeamAccessGate>
+    let childGate!: ReturnType<typeof useTeamAccessGate>
+    const Child = defineComponent({
+      setup() {
+        childGate = useTeamAccessGate(ref('a'))
+        childGate.onOk(body)
+        return () => (childGate.state.value === 'notFound' ? h('i', { 'data-testid': 'not-found' }) : h('span', { 'data-testid': 'child-body' }))
+      },
+    })
+    const wrapper = mount(defineComponent({
+      setup() {
+        parentGate = useTeamAccessGate(ref('a'))
+        return () => (parentGate.state.value === 'ok' && showChild.value ? h(Child) : h('div'))
+      },
+    }))
+    return { wrapper, showChild, body, parent: () => parentGate, child: () => childGate }
+  }
+
+  it('親 ok → 閲覧権限を失う → 同じタブで子へ遷移: 子が再判定し、notFound で本文 API（onOk）は 0 回', async () => {
+    mocks.getTeam.mockResolvedValueOnce({ data: { id: 'a', numericId: 7 } }) // 親の判定（権限あり）
+    const { wrapper, showChild, body, child } = mountParentChild()
+    await flushPromises()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+
+    // 親を開いたまま閲覧権限を失い、子へ遷移する
+    mocks.getTeam.mockRejectedValueOnce({ response: { status: 403 } })
+    showChild.value = true
+    await flushPromises()
+
+    expect(mocks.getTeam).toHaveBeenCalledTimes(2) // 子は自分で再判定した
+    expect(child().state.value).toBe('notFound')
+    expect(child().team.value).toBeNull()
+    expect(body).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="child-body"]').exists()).toBe(false)
+  })
+
+  it('親 ok → 権限は維持 → 子へ遷移: 子も自分で判定し（計 2 回）、ok のときだけ本文（onOk）が走る', async () => {
+    mocks.getTeam.mockResolvedValue({ data: { id: 'a', numericId: 7 } })
+    const { showChild, body, child } = mountParentChild()
+    await flushPromises()
+    showChild.value = true
+    await flushPromises()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(2)
+    expect(child().state.value).toBe('ok')
+    expect(child().team.value?.numericId).toBe(7)
+    expect(body).toHaveBeenCalledTimes(1)
+  })
+})

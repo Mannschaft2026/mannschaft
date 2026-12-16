@@ -31,11 +31,18 @@ export interface VendorListMeta {
   totalPages: number
 }
 
-export function useVendorApi(scope: ScopeName, scopeId: string) {
+export function useVendorApi(scope: ScopeName, scopeId: number | string) {
   const api = useApi()
-  const base = `/api/v1/${scope}/${scopeId}/vendors`
+  const { resolveScopeNumericId } = useScopeNumericId()
+
+  // BE は /{scope}/{scopeId}（種類が変数のパス）で数値 ID のみ受ける（CMP-261126-1100）。slug は数値へ解決して組み立てる
+  async function resolveBase(): Promise<string> {
+    const numericScopeId = await resolveScopeNumericId(scope, scopeId)
+    return `/api/v1/${scope}/${numericScopeId}/vendors`
+  }
 
   async function list(params: VendorListParams = {}) {
+    const base = await resolveBase()
     const query = new URLSearchParams()
     if (params.q !== undefined && params.q !== '') query.set('q', params.q)
     if (params.category) query.set('category', params.category)
@@ -49,11 +56,13 @@ export function useVendorApi(scope: ScopeName, scopeId: string) {
   }
 
   async function get(id: number): Promise<VendorResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: VendorResponse }>(`${base}/${id}`)
     return res.data
   }
 
   async function create(req: VendorRequest): Promise<VendorResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: VendorResponse }>(base, {
       method: 'POST',
       body: req,
@@ -62,6 +71,7 @@ export function useVendorApi(scope: ScopeName, scopeId: string) {
   }
 
   async function update(id: number, req: VendorRequest): Promise<VendorResponse> {
+    const base = await resolveBase()
     const res = await api<{ data: VendorResponse }>(`${base}/${id}`, {
       method: 'PUT',
       body: req,
@@ -70,10 +80,12 @@ export function useVendorApi(scope: ScopeName, scopeId: string) {
   }
 
   async function remove(id: number): Promise<void> {
+    const base = await resolveBase()
     await api(`${base}/${id}`, { method: 'DELETE' })
   }
 
   async function suggest(q: string): Promise<VendorSuggestionResponse[]> {
+    const base = await resolveBase()
     const query = new URLSearchParams({ q })
     const res = await api<{ data: VendorSuggestionResponse[] }>(
       `${base}/search?${query.toString()}`,

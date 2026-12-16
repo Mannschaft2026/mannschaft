@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
+import java.util.UUID;
+
 /**
  * フォロー解除リクエスト DTO。F01.5 の
  * {@code DELETE /api/v1/teams/{id}/friends/follow/{targetTeamId}} で使用する。
@@ -21,15 +23,21 @@ public class UnfollowRequest {
      */
     private final PastForwardHandling pastForwardHandling;
 
+    /** 待機中の操作またはその操作が作成したフォローだけを取り消す。 */
+    private final UUID operationId;
+
     /**
      * Jackson によるデシリアライズ用コンストラクタ。
      *
      * @param pastForwardHandling 過去転送投稿の扱い（null の場合は {@code KEEP} が適用される）
+     * @param operationId 取り消す操作の識別子（省略可）
      */
     @JsonCreator
     public UnfollowRequest(
-            @JsonProperty("pastForwardHandling") PastForwardHandling pastForwardHandling) {
+            @JsonProperty("pastForwardHandling") PastForwardHandling pastForwardHandling,
+            @JsonProperty("operationId") UUID operationId) {
         this.pastForwardHandling = pastForwardHandling;
+        this.operationId = operationId;
     }
 
     /**

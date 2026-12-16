@@ -23,7 +23,9 @@
       "content_hidden": "Contenido ocultado",
       "hide_failed": "Error al ocultar el contenido",
       "content_restored": "Contenido restaurado",
-      "restore_failed": "Error al restaurar el contenido"
+      "restore_failed": "Error al restaurar el contenido",
+      "content_unhidden": "El contenido vuelve a estar visible",
+      "unhide_failed": "No se pudo mostrar de nuevo el contenido"
     },
     "stats": {
       "pending": "Pendiente",
@@ -55,11 +57,14 @@
       "reported_at": "Fecha de denuncia",
       "description": "Descripción",
       "hide_content": "Ocultar contenido",
-      "restore_content": "Restaurar contenido",
+      "restore_content": "Deshacer la resolución y restaurar",
       "internal_notes": "Notas internas",
       "no_notes": "No hay notas",
       "note_placeholder": "Introduce una nota...",
-      "add_note": "Añadir"
+      "add_note": "Añadir",
+      "unhide_content": "Mostrar de nuevo",
+      "notes_load_failed": "No se pudieron cargar las notas internas. Vuelva a abrir el diálogo más tarde.",
+      "hidden_badge": "Oculto"
     },
     "resolve": {
       "header": "Resolver denuncia",

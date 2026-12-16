@@ -80,6 +80,17 @@ export interface ParkingSettingsResponse {
   maxVisitorReservationsPerDay: number
   visitorReservationMaxDaysAhead: number
   visitorReservationRequiresApproval: boolean
+  /** 来場者予約のチェックイン・完了を予約者本人にも許可するか（未作成のスコープは true）。 */
+  visitorSelfCheckInAllowed: boolean
+}
+
+/** 駐車場設定の更新リクエスト。visitorSelfCheckInAllowed は省略すると現在値を保つ。 */
+export interface UpdateParkingSettingsRequest {
+  maxSpacesPerUser: number
+  maxVisitorReservationsPerDay: number
+  visitorReservationMaxDaysAhead: number
+  visitorReservationRequiresApproval: boolean
+  visitorSelfCheckInAllowed?: boolean
 }
 
 export interface ParkingStatsResponse {

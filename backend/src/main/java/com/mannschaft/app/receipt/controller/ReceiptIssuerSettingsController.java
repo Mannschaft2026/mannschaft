@@ -1,6 +1,7 @@
 package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.IssuerSettingsResponse;
 import com.mannschaft.app.receipt.dto.UpdateIssuerSettingsRequest;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
  *   <li>DELETE /api/v1/admin/receipt-settings/logo</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/receipt-settings")
 @Tag(name = "領収書発行者設定", description = "F08.4 領収書発行者設定CRUD")

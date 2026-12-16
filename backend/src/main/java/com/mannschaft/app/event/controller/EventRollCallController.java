@@ -1,7 +1,9 @@
 package com.mannschaft.app.event.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.RollCallCandidateResponse;
 import com.mannschaft.app.event.dto.RollCallEntryRequest;
 import com.mannschaft.app.event.dto.RollCallSessionRequest;
@@ -35,6 +37,7 @@ import java.util.List;
  * 見守り者数を含む個人情報が非メンバーにも閲覧・改竄可能だった）。DEPUTY_ADMIN を STAFF 相当として
  * 扱う既存基盤 {@link EventScopeAccessGuard#requireScopeAdmin} で全 EP を ADMIN/DEPUTY_ADMIN に限定する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/events/{eventId}/roll-call")
 @Tag(name = "主催者点呼", description = "F03.12 §14 主催者点呼（一括チェックイン）機能")
@@ -43,6 +46,8 @@ public class EventRollCallController {
 
     private final EventRollCallService rollCallService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    /** 管理者向けの閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 点呼候補者一覧を取得する。
@@ -62,7 +67,8 @@ public class EventRollCallController {
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
         Long operatorUserId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeAdmin(operatorUserId, EventScopeType.TEAM, teamId, eventId);
+        // 閲覧（参加予定者の氏名・ケア対象フラグを返す）なので、管理者判定に親チーム上限を AND する。
+        requireAdminWithinContentCap(operatorUserId, teamId, eventId);
         List<RollCallCandidateResponse> candidates =
                 rollCallService.getRollCallCandidates(eventId, teamId, operatorUserId);
         return ResponseEntity.ok(ApiResponse.of(candidates));
@@ -109,8 +115,7 @@ public class EventRollCallController {
     public ResponseEntity<ApiResponse<List<String>>> getSessions(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
+        requireAdminWithinContentCap(SecurityUtils.getCurrentUserId(), teamId, eventId);
         List<String> sessions = rollCallService.getRollCallSessions(eventId);
         return ResponseEntity.ok(ApiResponse.of(sessions));
     }
@@ -139,5 +144,20 @@ public class EventRollCallController {
         eventScopeAccessGuard.requireScopeAdmin(operatorUserId, EventScopeType.TEAM, teamId, eventId);
         rollCallService.patchRollCallEntry(eventId, userId, entry, operatorUserId);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 管理者向けの閲覧（参加予定者の氏名・ケア対象・遅刻欠席の申告を返す）の認可。従来の管理者判定
+     * （{@link EventScopeAccessGuard#requireScopeAdmin}）に、親チーム上限を AND する（CMP-261124-0159 PR-W9）。
+     * 在籍を失いロール（user_roles）だけが残った元管理者は、非公開チーム（{@code MEMBERS_AND_ABOVE}）の中身を読めない
+     * （拒否は部外者と同一の 403 COMMON_002）。SYSTEM_ADMIN は従来どおり。ガードのクラスは @Transactional のため、
+     * 上限の判定は新しい入口を足さず Controller が行う。
+     */
+    private void requireAdminWithinContentCap(Long userId, Long teamId, Long eventId) {
+        if (userId != null && !scopeContentAccessGate.isSystemAdmin(userId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
+        eventScopeAccessGuard.requireScopeAdmin(userId, EventScopeType.TEAM, teamId, eventId);
     }
 }

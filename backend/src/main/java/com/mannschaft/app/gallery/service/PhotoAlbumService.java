@@ -2,6 +2,7 @@ package com.mannschaft.app.gallery.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -71,6 +72,10 @@ public class PhotoAlbumService {
     public Page<AlbumResponse> listAlbums(Long teamId, Long organizationId, String query,
                                              LocalDate from, LocalDate to, String visibility,
                                              Pageable pageable) {
+        if (teamId == null && organizationId == null) {
+            // スコープ未指定は入力不備（以前は ScopeKey の NPE で 500 になっていた。陣 A3-0 の巡回で発見）
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
         String scopeType = teamId != null ? "TEAM" : "ORGANIZATION";
         Long scopeId = teamId != null ? teamId : organizationId;

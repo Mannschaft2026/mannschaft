@@ -1,0 +1,914 @@
+package com.mannschaft.app.common.authzpatrol;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Client;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Kind;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Obs;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Result;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.ScopeKind;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.ScopeShape;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Subject;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Tenant;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.UrlFactory;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.UrlSpec;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Violation;
+import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.cache.CacheManager;
+import org.springframework.core.DefaultParameterNameDiscoverer;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.ResolvableType;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ValueConstants;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.util.UriUtils;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+
+/**
+ * 認可の機械巡回試験（戦役 CMP-261216-0851「認可の根治 第一陣」）の実コンテキスト版の土台。説明と読み方は
+ * {@code docs/security/authz_matrix_patrol.md}。
+ *
+ * <p>先行リリース範囲内の全 API（分類台帳 {@code docs/security/authz_scope_in_classification.tsv} の 624 行）を、実コンテキストの
+ * MockMvc で複数の主体（未認証／所属なし／対象スコープの MEMBER・ADMIN／別テナントの ADMIN）として叩き、
+ * 不変条件（{@link PatrolEngine} の Javadoc）を確かめる。<b>目的は現状の欠陥を数え上げることで、緑にすることではない</b>。
+ * 違反は例外台帳 {@value PatrolLedger#LEDGER} に載せ、実測と完全一致で緑にする。製品は直さない。</p>
+ *
+ * <p>既存の巡回 IT（{@code ExtendedScopeInScopePatrolIT}）の仕組みを踏襲する: {@link AbstractMySqlIntegrationTest} の共有コンテキスト
+ * （構成キーを増やさない）、{@code user(id).roles(..)} による認証、実コンテキストの {@link RequestMappingHandlerMapping} から
+ * Controller のメソッドを引いてパス変数・必須クエリを型に合わせて埋める方式、固定 ID の試験データの後始末。</p>
+ *
+ * <p>4 shard（{@link PatrolShards}）の各サブクラスが分類台帳の 4 分の 1 ずつを受け持つ。専用タスク {@code authzPatrolTest}
+ * だけが走らせる（タグ {@code authz-patrol}。通常の {@code test} には含まれない）。</p>
+ */
+@Tag("authz-patrol")
+abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
+
+    static final String REGENERATE_ENV = "AUTHZ_PATROL_REGENERATE";
+    static final String OUT_DIR = "build/authz-patrol";
+    /** 1 回の Gradle 実行（1 JVM）の識別子。4 shard の報告・台帳が同じ実行のものか、集計スクリプトが照合する。 */
+    static final String RUN_ID = UUID.randomUUID().toString();
+
+    private static final long NO_SUCH_ID = 999_999_999L;
+    private static final String NO_SUCH_SLUG = "azp-no-such-slug";
+    private static final String NO_SUCH_TOKEN = "azp-patrol";
+    private static final String NO_SUCH_UUID = "00000000-0000-7000-8000-00000000a330";
+    private static final long USER_BASE = 926_300_000L;
+    private static final Pattern VAR = Pattern.compile("\\{([^}/]+)}");
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** shard → 試験データ（後始末のため static）。 */
+    private static final Map<Integer, Fixture> FIXTURES = new HashMap<>();
+    /** shard → 実行結果（1 クラスの中で 1 度だけ巡回する）。 */
+    private static final Map<Integer, Run> RUNS = new HashMap<>();
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    private RequestMappingHandlerMapping handlerMapping;
+    @PersistenceContext
+    private EntityManager em;
+    @Autowired
+    private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private CacheManager cacheManager;
+
+    /** このクラスが受け持つ shard（0..3）。 */
+    abstract int shard();
+
+    // =====================================================================
+    // 試験データ
+    // =====================================================================
+
+    /**
+     * 利用者 6 人とテナント 3 つ。
+     * <ul>
+     *   <li>テナント A（チーム・組織）: ADMIN は両方の ADMIN、MEMBER は両方の MEMBER、OUTSIDER はどこにも所属しない。</li>
+     *   <li>テナント B（別チーム・別組織）: OTHER_ADMIN がその ADMIN（別テナントの管理者）。</li>
+     *   <li>テナント C: チームと組織が<b>同じ数値 ID・同じ slug</b>（種別の取り違え用）。C_TEAM_ADMIN はチーム C だけ、C_ORG_ADMIN は組織 C だけの ADMIN。</li>
+     * </ul>
+     * A・B・C はいずれも非公開（チーム MEMBERS_AND_ABOVE、組織 PRIVATE）にして、公開範囲による素通しを巡回の違反に混ぜない。
+     */
+    record Fixture(long admin, long member, long outsider, long otherAdmin, long cTeamAdmin, long cOrgAdmin,
+                   long teamA, String teamASlug, long orgA, String orgASlug,
+                   long teamB, long orgB,
+                   long idC, String slugC) {
+        long userOf(Subject s) {
+            return switch (s) {
+                case UNAUTH -> -1;
+                case OUTSIDER -> outsider;
+                case MEMBER -> member;
+                case ADMIN -> admin;
+                case CROSS_TENANT_ADMIN -> otherAdmin;
+                case CONFUSION_TEAM_ADMIN -> cTeamAdmin;
+                case CONFUSION_ORG_ADMIN -> cOrgAdmin;
+            };
+        }
+    }
+
+    private Fixture ensureFixture() {
+        synchronized (FIXTURES) {
+            Fixture f = FIXTURES.get(shard());
+            if (f == null) {
+                f = new TransactionTemplate(transactionManager).execute(tx -> createFixture(shard()));
+                FIXTURES.put(shard(), f);
+            }
+            return f;
+        }
+    }
+
+    private Fixture createFixture(int shard) {
+        long u = USER_BASE + shard * 100L;
+        long maxId = ((Number) em.createNativeQuery(
+                "SELECT GREATEST((SELECT COALESCE(MAX(id), 0) FROM teams), (SELECT COALESCE(MAX(id), 0) FROM organizations))")
+                .getSingleResult()).longValue();
+        long b = maxId + 1_000L + shard * 10L;
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        Fixture f = new Fixture(u + 1, u + 2, u + 3, u + 4, u + 5, u + 6,
+                b + 1, "azp" + shard + "-ta-" + suffix, b + 2, "azp" + shard + "-oa-" + suffix,
+                b + 3, b + 4, b + 5, "azp" + shard + "-c-" + suffix);
+        insertTeam(f.teamA(), "巡回 チームA", f.teamASlug());
+        insertOrg(f.orgA(), "巡回 組織A", f.orgASlug());
+        insertTeam(f.teamB(), "巡回 チームB", "azp" + shard + "-tb-" + suffix);
+        insertOrg(f.orgB(), "巡回 組織B", "azp" + shard + "-ob-" + suffix);
+        insertTeam(f.idC(), "巡回 チームC", f.slugC());
+        insertOrg(f.idC(), "巡回 組織C", f.slugC());
+        for (long user : new long[]{f.admin(), f.member(), f.outsider(), f.otherAdmin(), f.cTeamAdmin(), f.cOrgAdmin()}) {
+            MembershipTestHelper.insertActiveUser(em, user);
+        }
+        // 所属（memberships）＋権限ロール（user_roles）の両方を持つ ADMIN（本番と同じ形）
+        member(f.admin(), f.teamA(), f.orgA(), true);
+        member(f.member(), f.teamA(), f.orgA(), false);
+        member(f.otherAdmin(), f.teamB(), f.orgB(), true);
+        member(f.cTeamAdmin(), f.idC(), null, true);
+        member(f.cOrgAdmin(), null, f.idC(), true);
+        return f;
+    }
+
+    private void member(long user, Long team, Long org, boolean admin) {
+        if (team != null) {
+            MembershipTestHelper.insertMembership(em, user, ScopeType.TEAM, team, RoleKind.MEMBER);
+            if (admin) {
+                MembershipTestHelper.insertUserRole(em, user, "ADMIN", team, null);
+            }
+        }
+        if (org != null) {
+            MembershipTestHelper.insertMembership(em, user, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
+            if (admin) {
+                MembershipTestHelper.insertUserRole(em, user, "ADMIN", null, org);
+            }
+        }
+    }
+
+    private void insertTeam(long id, String name, String slug) {
+        em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, slug, "
+                        + "created_at, updated_at) VALUES (:id, :name, 'MEMBERS_AND_ABOVE', 1, 0, 0, :slug, NOW(), NOW())")
+                .setParameter("id", id).setParameter("name", name).setParameter("slug", slug).executeUpdate();
+    }
+
+    private void insertOrg(long id, String name, String slug) {
+        em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
+                        + "supporter_enabled, version, slug, created_at, updated_at) "
+                        + "VALUES (:id, :name, 'OTHER', 'PRIVATE', 'NONE', 1, 0, :slug, NOW(), NOW())")
+                .setParameter("id", id).setParameter("name", name).setParameter("slug", slug).executeUpdate();
+    }
+
+    @AfterAll
+    static void cleanupFixtures(@Autowired JdbcTemplate jdbc) {
+        List<Fixture> all;
+        synchronized (FIXTURES) {
+            all = new ArrayList<>(FIXTURES.values());
+            FIXTURES.clear();
+            RUNS.clear();
+        }
+        if (all.isEmpty()) {
+            return;
+        }
+        jdbc.execute((ConnectionCallback<Void>) con -> {
+            try (Statement st = con.createStatement()) {
+                st.execute("SET FOREIGN_KEY_CHECKS = 0");
+                try {
+                    for (Fixture f : all) {
+                        String users = f.admin() + "," + f.member() + "," + f.outsider() + "," + f.otherAdmin() + ","
+                                + f.cTeamAdmin() + "," + f.cOrgAdmin();
+                        String teams = f.teamA() + "," + f.teamB() + "," + f.idC();
+                        String orgs = f.orgA() + "," + f.orgB() + "," + f.idC();
+                        for (Map.Entry<String, Set<String>> t : tablesWithScopeColumns(con).entrySet()) {
+                            Set<String> cols = t.getValue();
+                            List<String> conds = new ArrayList<>();
+                            if (cols.contains("user_id")) {
+                                conds.add("user_id IN (" + users + ")");
+                            }
+                            if (cols.contains("team_id")) {
+                                conds.add("team_id IN (" + teams + ")");
+                            }
+                            if (cols.contains("organization_id")) {
+                                conds.add("organization_id IN (" + orgs + ")");
+                            }
+                            if (cols.contains("scope_type") && cols.contains("scope_id")) {
+                                conds.add("(scope_type = 'TEAM' AND scope_id IN (" + teams + "))");
+                                conds.add("(scope_type = 'ORGANIZATION' AND scope_id IN (" + orgs + "))");
+                            }
+                            st.executeUpdate("DELETE FROM `" + t.getKey() + "` WHERE " + String.join(" OR ", conds));
+                        }
+                        st.executeUpdate("DELETE FROM users WHERE id IN (" + users + ")");
+                        st.executeUpdate("DELETE FROM teams WHERE id IN (" + teams + ")");
+                        st.executeUpdate("DELETE FROM organizations WHERE id IN (" + orgs + ")");
+                    }
+                } finally {
+                    st.execute("SET FOREIGN_KEY_CHECKS = 1");
+                }
+            }
+            return null;
+        });
+    }
+
+    private static Map<String, Set<String>> tablesWithScopeColumns(java.sql.Connection con) throws java.sql.SQLException {
+        Map<String, Set<String>> result = new LinkedHashMap<>();
+        try (Statement st = con.createStatement();
+             var rs = st.executeQuery("SELECT c.table_name, c.column_name FROM information_schema.columns c "
+                     + "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+                     + "WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' "
+                     + "AND c.column_name IN ('user_id','team_id','organization_id','scope_type','scope_id') "
+                     + "ORDER BY c.table_name")) {
+            while (rs.next()) {
+                result.computeIfAbsent(rs.getString(1), k -> new LinkedHashSet<>()).add(rs.getString(2));
+            }
+        }
+        result.values().removeIf(cols -> !(cols.contains("user_id") || cols.contains("team_id")
+                || cols.contains("organization_id") || (cols.contains("scope_type") && cols.contains("scope_id"))));
+        return result;
+    }
+
+    // =====================================================================
+    // 巡回の実行
+    // =====================================================================
+
+    record Run(Result result, Map<String, Integer> rowCountChanges, int rowsInShard, long millis) {
+    }
+
+    private synchronized Run run() throws IOException {
+        Run cached = RUNS.get(shard());
+        if (cached != null) {
+            return cached;
+        }
+        long start = System.currentTimeMillis();
+        Fixture fixture = ensureFixture();
+        List<PatrolRow> rows = PatrolShards.rowsOf(PatrolRow.loadClassification(), shard());
+        RealUrls urls = new RealUrls(fixture);
+        enableFeatureKeys(rows, urls);
+        PatrolEngine engine = new PatrolEngine(urls, new MockMvcClient(fixture));
+        engine.runReadPhase(rows);
+        // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる
+        Map<String, Long> before = rowCounts();
+        engine.runWritePhase(rows);
+        Map<String, Long> after = rowCounts();
+        Map<String, Integer> changes = new TreeMap<>();
+        for (Map.Entry<String, Long> e : after.entrySet()) {
+            long b = before.getOrDefault(e.getKey(), 0L);
+            if (b != e.getValue()) {
+                changes.put(e.getKey(), (int) (e.getValue() - b));
+            }
+        }
+        Set<String> ignored = ignoredRowCountTables();
+        for (Map.Entry<String, Integer> e : changes.entrySet()) {
+            if (!ignored.contains(e.getKey())) {
+                engine.result().addViolation(new Violation(PatrolLedger.ROWCOUNT, "shard" + shard() + "/" + e.getKey(), null,
+                        "WRITE_ROWS_CHANGED", "書き込み系の巡回で行数が " + e.getValue() + " 変化"));
+            }
+        }
+        Run run = new Run(engine.result(), changes, rows.size(), System.currentTimeMillis() - start);
+        RUNS.put(shard(), run);
+        report(run);
+        return run;
+    }
+
+    /** 巡回が自分で作る観測用の行（リクエストの記録など）。テーブル名の一覧は資源 {@code authz_patrol/rowcount_ignored_tables.txt}（理由つき）。 */
+    private static Set<String> ignoredRowCountTables() throws IOException {
+        Path p = Files.exists(Paths.get("src/test/resources/authz_patrol/rowcount_ignored_tables.txt"))
+                ? Paths.get("src/test/resources/authz_patrol/rowcount_ignored_tables.txt")
+                : Paths.get("backend/src/test/resources/authz_patrol/rowcount_ignored_tables.txt");
+        Set<String> names = new TreeSet<>();
+        if (!Files.exists(p)) {
+            return names;
+        }
+        for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+            if (line.isBlank() || line.startsWith("#")) {
+                continue;
+            }
+            String[] c = line.split("\t", -1);
+            if (c.length != 2 || c[1].isBlank()) {
+                throw new IllegalStateException("行数の無視リストは「テーブル名<TAB>理由」: " + line);
+            }
+            names.add(c[0]);
+        }
+        return names;
+    }
+
+    private Map<String, Long> rowCounts() {
+        List<String> tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables "
+                + "WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'", String.class);
+        Map<String, Long> counts = new TreeMap<>();
+        for (String t : tables) {
+            counts.put(t, jdbc.queryForObject("SELECT COUNT(*) FROM `" + t + "`", Long.class));
+        }
+        return counts;
+    }
+
+    /** 本番と同じく機能別キーは有効にする（試験スキーマは seed を流さず、行の無いキーはフェイルクローズで閉じる）。 */
+    private void enableFeatureKeys(List<PatrolRow> rows, RealUrls urls) {
+        Set<String> keys = new TreeSet<>();
+        for (PatrolRow row : rows) {
+            HandlerMethod h = urls.handler(row);
+            if (h == null) {
+                continue;
+            }
+            collect(keys, h.getMethod().getAnnotation(RequireFeature.class));
+            collect(keys, h.getBeanType().getAnnotation(RequireFeature.class));
+        }
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, keys.toArray(String[]::new));
+    }
+
+    private static void collect(Set<String> keys, RequireFeature rf) {
+        if (rf != null) {
+            keys.addAll(Arrays.asList(rf.value()));
+        }
+    }
+
+    // =====================================================================
+    // 要求の出し手
+    // =====================================================================
+
+    private final class MockMvcClient implements Client {
+        private final Fixture fixture;
+
+        MockMvcClient(Fixture fixture) {
+            this.fixture = fixture;
+        }
+
+        @Override
+        public Obs call(Subject subject, String method, String url, boolean multipart) {
+            HttpMethod http = HttpMethod.valueOf(method);
+            MockHttpServletRequestBuilder rb;
+            if (multipart) {
+                rb = MockMvcRequestBuilders.multipart(http, url);
+            } else {
+                rb = MockMvcRequestBuilders.request(http, url);
+                if (http != HttpMethod.GET && http != HttpMethod.DELETE) {
+                    rb.contentType(MediaType.APPLICATION_JSON).content("{}");
+                }
+            }
+            if (subject != Subject.UNAUTH) {
+                rb.with(user(Long.toString(fixture.userOf(subject))).roles("USER"));
+            }
+            try {
+                MvcResult r = mockMvc.perform(rb).andReturn();
+                String body = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+                String code = null;
+                String message = null;
+                try {
+                    JsonNode tree = JSON.readTree(body);
+                    JsonNode err = tree.path("error");
+                    code = textOrNull(err.isMissingNode() ? tree.path("code") : err.path("code"));
+                    message = textOrNull(err.isMissingNode() ? tree.path("message") : err.path("message"));
+                } catch (Exception ignored) {
+                    // JSON でない本文（空・HTML 等）は code・message なし
+                }
+                return new Obs(r.getResponse().getStatus(), code, message, handlerKey(r.getHandler()), false, null);
+            } catch (Exception e) {
+                Throwable cause = e;
+                while (cause.getCause() != null && cause.getCause() != cause) {
+                    cause = cause.getCause();
+                }
+                if (cause instanceof AccessDeniedException) {
+                    return new Obs(403, null, null, null, false, "未処理の AccessDeniedException");
+                }
+                if (cause instanceof AuthenticationException) {
+                    return new Obs(401, null, null, null, false, "未処理の AuthenticationException");
+                }
+                return new Obs(500, null, null, null, true, cause.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static String textOrNull(JsonNode n) {
+        return n == null || n.isMissingNode() || n.isNull() ? null : n.asText();
+    }
+
+    private static String handlerKey(Object handler) {
+        if (handler instanceof HandlerMethod hm) {
+            return hm.getBeanType().getName() + "#" + hm.getMethod().getName();
+        }
+        return null;
+    }
+
+    // =====================================================================
+    // URL の作り手（パス変数・クエリを Controller の引数の名前と型から埋める）
+    // =====================================================================
+
+    private final class RealUrls implements UrlFactory {
+        private final Fixture f;
+        /** 同じ method・パスに JSON 用と multipart 用の 2 つのハンドラがあるときは、登録の順序に依存せず JSON 用を選ぶ。 */
+        private record Entry(HandlerMethod handler, boolean multipart) {
+        }
+
+        private final Map<String, Entry> index = new HashMap<>();
+
+        RealUrls(Fixture f) {
+            this.f = f;
+            for (Map.Entry<RequestMappingInfo, HandlerMethod> e : handlerMapping.getHandlerMethods().entrySet()) {
+                Set<RequestMethod> methods = e.getKey().getMethodsCondition().getMethods();
+                boolean multipart = e.getKey().getConsumesCondition().getConsumableMediaTypes().stream()
+                        .anyMatch(m -> m.isCompatibleWith(MediaType.MULTIPART_FORM_DATA));
+                for (String pattern : e.getKey().getPatternValues()) {
+                    for (RequestMethod m : methods) {
+                        String key = m.name() + " " + pattern;
+                        Entry old = index.get(key);
+                        if (old == null || (old.multipart() && !multipart)) {
+                            index.put(key, new Entry(e.getValue(), multipart));
+                        }
+                    }
+                }
+            }
+        }
+
+        HandlerMethod handler(PatrolRow row) {
+            Entry entry = index.get(row.method() + " " + row.path());
+            return entry == null ? null : entry.handler();
+        }
+
+        @Override
+        public boolean multipart(PatrolRow row) {
+            Entry entry = index.get(row.method() + " " + row.path());
+            return entry != null && entry.multipart();
+        }
+
+        @Override
+        public ScopeShape shape(PatrolRow row) {
+            boolean team = false;
+            boolean org = false;
+            boolean generic = false;
+            String prev = "";
+            for (String seg : row.path().split("/", -1)) {
+                Matcher m = VAR.matcher(seg);
+                if (m.matches()) {
+                    String name = m.group(1).split(":", 2)[0];
+                    if (PatrolEngine.isGenericScopeVar(name)) {
+                        generic = true;
+                    } else if (PatrolEngine.isTeamVar(prev, name)) {
+                        team = true;
+                    } else if (PatrolEngine.isOrgVar(prev, name)) {
+                        org = true;
+                    }
+                }
+                prev = seg;
+            }
+            HandlerMethod h = handler(row);
+            if (h != null) {
+                for (MethodParameter mp : h.getMethodParameters()) {
+                    mp.initParameterNameDiscovery(new DefaultParameterNameDiscoverer());
+                    RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
+                    if (rp == null) {
+                        continue;
+                    }
+                    String name = !rp.name().isEmpty() ? rp.name() : mp.getParameterName();
+                    if (name == null) {
+                        continue;
+                    }
+                    if (PatrolEngine.isGenericScopeVar(name)) {
+                        generic = true;
+                    } else if (PatrolEngine.isTeamVar("", name)) {
+                        team = true;
+                    } else if (PatrolEngine.isOrgVar("", name)) {
+                        org = true;
+                    }
+                }
+            }
+            // パスにチーム・組織の変数があれば、それが対象の種別を決める（クエリの scopeType 等は同じ種別で埋める）
+            return new ScopeShape(team, org, generic && !team && !org);
+        }
+
+        /** 直近の {@link #url} で、実在の ID・slug を入れられないスコープ変数（UUID 型など）があったか。 */
+        private boolean unrealScope;
+
+        @Override
+        public String url(PatrolRow row, UrlSpec spec) {
+            HandlerMethod handler = handler(row);
+            if (handler == null) {
+                return null;
+            }
+            unrealScope = false;
+            Map<String, MethodParameter> pathParams = new HashMap<>();
+            List<MethodParameter> queries = new ArrayList<>();
+            for (MethodParameter mp : handler.getMethodParameters()) {
+                mp.initParameterNameDiscovery(new DefaultParameterNameDiscoverer());
+                PathVariable pv = mp.getParameterAnnotation(PathVariable.class);
+                if (pv != null) {
+                    pathParams.put(!pv.name().isEmpty() ? pv.name() : mp.getParameterName(), mp);
+                }
+                RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
+                if (rp != null && mp.getParameterType() != Optional.class && !Map.class.isAssignableFrom(mp.getParameterType())) {
+                    String name = !rp.name().isEmpty() ? rp.name() : mp.getParameterName();
+                    boolean required = rp.required() && ValueConstants.DEFAULT_NONE.equals(rp.defaultValue());
+                    boolean scopeish = name != null && (PatrolEngine.isGenericScopeVar(name)
+                            || PatrolEngine.isTeamVar("", name) || PatrolEngine.isOrgVar("", name));
+                    if (required || scopeish) {
+                        queries.add(mp);
+                    }
+                }
+            }
+            String[] segs = row.path().split("/", -1);
+            StringBuilder out = new StringBuilder();
+            String prev = "";
+            for (int i = 0; i < segs.length; i++) {
+                if (i > 0) {
+                    out.append('/');
+                }
+                Matcher m = VAR.matcher(segs[i]);
+                if (m.matches()) {
+                    String name = m.group(1).split(":", 2)[0];
+                    out.append(value(name, prev, pathParams.get(name), spec, false));
+                } else {
+                    out.append(segs[i]);
+                }
+                prev = segs[i];
+            }
+            StringBuilder query = new StringBuilder();
+            for (MethodParameter mp : queries) {
+                RequestParam rp = mp.getParameterAnnotation(RequestParam.class);
+                String name = !rp.name().isEmpty() ? rp.name() : mp.getParameterName();
+                String v = value(name, "", mp, spec, true);
+                query.append(query.length() == 0 ? '?' : '&').append(name).append('=')
+                        .append(UriUtils.encodeQueryParam(v, StandardCharsets.UTF_8));
+            }
+            // 種別の取り違え（テナント C）と存在秘匿の比較（存在しない側）は、実在する ID・slug を入れられない行では
+            // 意味を持たない（実在側と同じ値になる）ので作らない
+            if (unrealScope && spec.tenant() != Tenant.A) {
+                return null;
+            }
+            return out + query.toString();
+        }
+
+        private String value(String name, String prev, MethodParameter param, UrlSpec spec, boolean query) {
+            String lower = name.toLowerCase(Locale.ROOT).replace("_", "");
+            Class<?> type = param == null ? String.class : ResolvableType.forMethodParameter(param).resolve(Object.class);
+            if (type.isArray() || Collection.class.isAssignableFrom(type)) {
+                type = param == null ? String.class : ResolvableType.forMethodParameter(param).getNested(2).resolve(String.class);
+            }
+            String v;
+            if (PatrolEngine.isGenericScopeVar(name)) {
+                v = lower.equals("scopeid") ? scopeId(spec.generic(), spec, false)
+                        : genericToken(spec.generic(), type, query);
+            } else if (PatrolEngine.isTeamVar(prev, name)) {
+                v = scopeId(ScopeKind.TEAM, spec, lower.contains("slug") || lower.contains("public"));
+            } else if (PatrolEngine.isOrgVar(prev, name)) {
+                v = scopeId(ScopeKind.ORG, spec, lower.contains("slug") || lower.contains("public"));
+            } else if (lower.equals("userid")) {
+                v = String.valueOf(f.admin());
+            } else if (type == java.time.LocalDate.class) {
+                v = LocalDate.now().toString();
+            } else if (type == java.time.LocalDateTime.class) {
+                v = LocalDate.now().atStartOfDay().toString();
+            } else if (type == java.time.OffsetDateTime.class || type == java.time.ZonedDateTime.class
+                    || type == java.time.Instant.class) {
+                v = LocalDate.now().atStartOfDay() + "Z";
+            } else if (type == java.time.YearMonth.class) {
+                v = java.time.YearMonth.now().toString();
+            } else if (type == java.time.LocalTime.class) {
+                v = "09:00";
+            } else if (type == Boolean.class || type == boolean.class) {
+                v = "false";
+            } else if (lower.equals("year")) {
+                v = String.valueOf(LocalDate.now().getYear());
+            } else if (lower.equals("month")) {
+                v = String.valueOf(LocalDate.now().getMonthValue());
+            } else if (lower.endsWith("id") || lower.endsWith("ids")) {
+                v = String.valueOf(NO_SUCH_ID);
+            } else if (isIntegral(type)) {
+                v = "1";
+            } else {
+                v = NO_SUCH_TOKEN;
+            }
+            // 型に合わない値は引数束縛で 400 になり認可に届かないため、型に合わせて差し替える
+            boolean scopeVar = PatrolEngine.isTeamVar(prev, name) || PatrolEngine.isOrgVar(prev, name);
+            if (scopeVar && !isRealizableScopeType(type)) {
+                unrealScope = true;
+            }
+            if (type == UUID.class) {
+                return NO_SUCH_UUID;
+            }
+            if (type.isEnum() && !PatrolEngine.isGenericScopeVar(name)) {
+                return ((Enum<?>) type.getEnumConstants()[0]).name();
+            }
+            if (isIntegral(type) && !v.matches("\\d+")) {
+                return String.valueOf(NO_SUCH_ID);
+            }
+            return v;
+        }
+
+        private String scopeId(ScopeKind kind, UrlSpec spec, boolean slug) {
+            return switch (spec.tenant()) {
+                case MISSING -> slug ? NO_SUCH_SLUG : String.valueOf(NO_SUCH_ID);
+                case C -> slug ? f.slugC() : String.valueOf(f.idC());
+                case A -> kind == ScopeKind.TEAM
+                        ? (slug ? f.teamASlug() : String.valueOf(f.teamA()))
+                        : (slug ? f.orgASlug() : String.valueOf(f.orgA()));
+            };
+        }
+
+        /** {@code {scopeType}} などスコープ種別を値で受ける引数。列挙は TEAM／ORGANIZATION、文字列は teams／organizations（クエリは TEAM／ORGANIZATION）。 */
+        private String genericToken(ScopeKind kind, Class<?> type, boolean query) {
+            if (type.isEnum()) {
+                for (Object c : type.getEnumConstants()) {
+                    String n = ((Enum<?>) c).name();
+                    if (kind == ScopeKind.TEAM ? n.equalsIgnoreCase("TEAM") : n.equalsIgnoreCase("ORGANIZATION") || n.equalsIgnoreCase("ORG")) {
+                        return n;
+                    }
+                }
+                return ((Enum<?>) type.getEnumConstants()[0]).name();
+            }
+            if (query) {
+                return kind == ScopeKind.TEAM ? "TEAM" : "ORGANIZATION";
+            }
+            return kind == ScopeKind.TEAM ? "teams" : "organizations";
+        }
+    }
+
+    /** 実在するチーム・組織の ID／slug を入れられるパス変数の型（TeamScopeId・OrgScopeId の Converter は数値 ID と slug の両方を受ける）。 */
+    static boolean isRealizableScopeType(Class<?> type) {
+        return isIntegral(type) || type == String.class
+                || type == com.mannschaft.app.config.TeamScopeId.class || type == com.mannschaft.app.config.OrgScopeId.class;
+    }
+
+    private static boolean isIntegral(Class<?> type) {
+        return type == Long.class || type == long.class || type == Integer.class || type == int.class
+                || type == Short.class || type == short.class;
+    }
+
+    // =====================================================================
+    // 報告と判定
+    // =====================================================================
+
+    private void report(Run run) throws IOException {
+        Result r = run.result();
+        StringBuilder out = new StringBuilder();
+        out.append("meta\tshard\t").append(shard()).append('\n');
+        out.append("runid\t").append(RUN_ID).append('\t').append(shard()).append('\n');
+        out.append("meta\trowsInShard\t").append(run.rowsInShard()).append('\n');
+        out.append("meta\trowsPatrolled\t").append(r.rows).append('\n');
+        out.append("meta\trowsUnmapped\t").append(r.rowsUnmapped).append('\n');
+        out.append("meta\tcalls\t").append(r.calls).append('\n');
+        out.append("meta\twritesCalled\t").append(r.writesCalled).append('\n');
+        out.append("meta\twritesNotCalled\t").append(r.writesNotCalled).append('\n');
+        out.append("meta\texistenceTargets\t").append(r.existenceTargets).append('\n');
+        out.append("meta\texistenceMatched\t").append(r.existenceMatched).append('\n');
+        out.append("meta\tconfusionTargets\t").append(r.confusionTargets).append('\n');
+        out.append("meta\tconfusionCalls\t").append(r.confusionCalls).append('\n');
+        out.append("meta\tconfusionSkippedMixed\t").append(r.confusionSkippedMixed).append('\n');
+        out.append("meta\tmillis\t").append(run.millis()).append('\n');
+        r.coverage.forEach((inv, a) -> out.append("coverage\t").append(inv).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
+        r.skips.forEach((inv, m) -> m.forEach((reason, n) -> out.append("skip\t").append(inv).append('\t').append(reason).append('\t').append(n).append('\n')));
+        r.censusByClass.forEach((cls, m) -> m.forEach((k, n) -> out.append("census\t").append(cls).append('\t').append(k).append('\t').append(n).append('\n')));
+        r.censusBySubject.forEach((s, m) -> m.forEach((k, n) -> out.append("subject\t").append(s).append('\t').append(k).append('\t').append(n).append('\n')));
+        r.reach.forEach((cls, a) -> out.append("reach\t").append(cls).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
+        r.uncontrolled.forEach(u -> out.append("uncontrolled\t").append(u.method()).append('\t').append(u.path()).append('\t')
+                .append(u.classification()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n'));
+        r.violations.values().forEach(v -> out.append("violation\t").append(v.key()).append('\t').append(v.evidence()).append('\n'));
+        run.rowCountChanges().forEach((t, n) -> out.append("rowchange\t").append(t).append('\t').append(n).append('\n'));
+        Files.createDirectories(Paths.get(OUT_DIR));
+        Files.writeString(Paths.get(OUT_DIR, "report-shard" + shard() + ".tsv"), out.toString(), StandardCharsets.UTF_8);
+        if (isRegenerate()) {
+            Map<String, String> old = PatrolLedger.load();
+            List<String> ledgerLines = new ArrayList<>();
+            ledgerLines.add("#runid\t" + RUN_ID + "\t" + shard());
+            ledgerLines.addAll(PatrolLedger.format(r.violations, old));
+            Files.write(Paths.get(OUT_DIR, "ledger-shard" + shard() + ".tsv"), ledgerLines, StandardCharsets.UTF_8);
+        }
+        System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
+                shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),
+                r.reach.entrySet().stream().map(e -> e.getKey() + Arrays.toString(e.getValue())).collect(Collectors.joining(" ")));
+    }
+
+    static boolean isRegenerate() {
+        String v = System.getenv(REGENERATE_ENV);
+        return v != null && !v.isBlank() && !"0".equals(v) && !"false".equalsIgnoreCase(v);
+    }
+
+    private void assertLedger(Set<String> invariants) throws IOException {
+        Run run = run();
+        if (isRegenerate()) {
+            return; // 再生成モード: 台帳を書き出して終わる（突き合わせない）
+        }
+        Set<String> classificationKeys = PatrolRow.loadClassification().stream().map(PatrolRow::key).collect(Collectors.toSet());
+        Map<String, String> ledger = PatrolLedger.load();
+        Set<String> actual = run.result().violations.keySet();
+        java.util.function.Predicate<String> scope = key -> PatrolLedger.shardOfKey(key) == shard()
+                && invariants.contains(key.substring(key.lastIndexOf('\t') + 1));
+        PatrolLedger.Diff diff = PatrolLedger.compare(actual, ledger, classificationKeys, scope);
+        assertThat(diff.unexpected())
+                .as("例外台帳 %s に無い違反（新しい欠陥。直すか、確かめた上で台帳へ載せる）。不変条件 %s、shard %d", PatrolLedger.LEDGER, invariants, shard())
+                .isEmpty();
+        assertThat(diff.fixed())
+                .as("台帳にあるのに今回は出なかった行（直った。台帳から消す）。不変条件 %s、shard %d", invariants, shard())
+                .isEmpty();
+        assertThat(diff.gone())
+                .as("台帳にあるのに分類台帳から消えた行（台帳から消す）。不変条件 %s、shard %d", invariants, shard())
+                .isEmpty();
+    }
+
+    // =====================================================================
+    // 受け入れ条件ごとの試験
+    // =====================================================================
+
+    @Test
+    @DisplayName("前提: この shard の全行を、実コンテキストの Controller のメソッドに引けている（引けない行は巡回できない）")
+    void 前提_全行のハンドラが引ける() throws IOException {
+        Run run = run();
+        assertThat(run.result().unmappedKeys)
+                .as("分類台帳の行を受ける Controller のメソッドを実コンテキストで引けない（分類台帳か Mapping のずれ）")
+                .isEmpty();
+        assertThat(run.rowsInShard()).as("この shard の対象行").isPositive();
+    }
+
+    @Test
+    @DisplayName("回帰: TeamScopeId・OrgScopeId・teamPublicId／orgPublicId のスコープ変数は、実在値・不在値・種別取り違えの URL を生成できる（検査を黙って省かない）")
+    void url生成_実在スコープを作れる() throws IOException {
+        Fixture f = ensureFixture();
+        RealUrls urls = new RealUrls(f);
+        Map<String, PatrolRow> rows = PatrolRow.loadClassification().stream()
+                .collect(Collectors.toMap(PatrolRow::key, r -> r));
+        // TeamScopeId を受ける（Converter が数値 ID と slug の両方を受ける）
+        PatrolRow schedules = rows.get("GET\t/api/v1/teams/{teamPublicId}/schedules");
+        assertThat(schedules).isNotNull();
+        assertThat(urls.url(schedules, UrlSpec.real())).contains("/teams/");
+        assertThat(urls.url(schedules, UrlSpec.missing())).as("不在側").isNotNull().contains(NO_SUCH_SLUG);
+        assertThat(urls.url(schedules, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as("種別取り違え").isNotNull().contains(f.slugC());
+        assertThat(urls.shape(schedules).team()).isTrue();
+        // ダッシュボードの publicId は slug で解決される
+        PatrolRow dash = rows.get("GET\t/api/v1/dashboard/team/{teamPublicId}");
+        PatrolRow dashAction = rows.get("GET\t/api/v1/dashboard/team/{teamPublicId}/action-required");
+        PatrolRow orgDash = rows.get("GET\t/api/v1/dashboard/organization/{orgPublicId}");
+        PatrolRow orgAction = rows.get("GET\t/api/v1/dashboard/organization/{orgPublicId}/action-required");
+        assertThat(urls.url(dash, UrlSpec.real())).endsWith("/dashboard/team/" + f.teamASlug());
+        assertThat(urls.url(dashAction, UrlSpec.real())).contains("/dashboard/team/" + f.teamASlug() + "/");
+        assertThat(urls.url(orgDash, UrlSpec.real())).endsWith("/dashboard/organization/" + f.orgASlug());
+        assertThat(urls.url(orgAction, UrlSpec.real())).contains("/dashboard/organization/" + f.orgASlug() + "/");
+        for (PatrolRow r : List.of(dash, dashAction, orgDash, orgAction)) {
+            assertThat(urls.shape(r).any()).as(r.key()).isTrue();
+            assertThat(urls.url(r, UrlSpec.missing())).as(r.key() + " 不在側").isNotNull();
+            assertThat(urls.url(r, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as(r.key() + " 取り違え").isNotNull();
+        }
+    }
+
+    @Test
+    @DisplayName("合成 Controller が通常のコンテキストに載っていない（/synthetic/ のエンドポイントが無い）")
+    void 合成エンドポイントが載っていない() {
+        assertThat(handlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(i -> i.getPatternValues().stream()).filter(p -> p.startsWith("/synthetic/"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("検査を飛ばした行を理由別に数える: 不変条件ごとの「対象／検査／飛ばした」を出力し、飛ばした行は合格に数えない")
+    void 検査の網羅を数える() throws IOException {
+        Run run = run();
+        StringBuilder sb = new StringBuilder();
+        run.result().coverage.forEach((inv, a) -> sb.append(String.format("%n  %s: 対象 %d / 検査 %d / 飛ばした %d %s", inv, a[0], a[1],
+                a[0] - a[1], run.result().skips.getOrDefault(inv, Map.of()))));
+        System.out.printf("[authz-patrol shard%d] 不変条件ごとの網羅:%s%n", shard(), sb);
+        for (Map.Entry<String, int[]> e : run.result().coverage.entrySet()) {
+            int skipped = run.result().skips.getOrDefault(e.getKey(), Map.of()).values().stream().mapToInt(Integer::intValue).sum();
+            assertThat(e.getValue()[1] + skipped).as("%s: 検査した行 + 飛ばした行 = 対象行（黙って省いた行がない）", e.getKey())
+                    .isEqualTo(e.getValue()[0]);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-8 応答を成功・認可拒否・入力不正・ハンドラ未解決・5xx に分けて集計し、5xx（と未処理例外）は台帳にあるものだけ")
+    void ac8_5xxの集計() throws IOException {
+        Run run = run();
+        int sum = run.result().censusByClass.values().stream().flatMap(m -> m.values().stream()).mapToInt(Integer::intValue).sum();
+        assertThat(sum).as("全要求がいずれかの分類に入る（行単位の未解決 %d 件を含む）", run.result().rowsUnmapped)
+                .isEqualTo(run.result().calls + run.result().rowsUnmapped);
+        assertLedger(Set.of("SERVER_5XX"));
+    }
+
+    @Test
+    @DisplayName("AC-5 PUBLIC 以外で、未認証が 2xx を受けない")
+    void ac5_未認証() throws IOException {
+        assertLedger(Set.of("UNAUTH_2XX"));
+    }
+
+    @Test
+    @DisplayName("AC-4 SCOPE_MEMBER／ADMIN／DELEGATED で、所属なし・別テナント ADMIN が 2xx を受けない（ADMIN 行の MEMBER、運営専用行のスコープ ADMIN も）")
+    void ac4_所属なしと別テナント() throws IOException {
+        assertLedger(Set.of("OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX"));
+    }
+
+    @Test
+    @DisplayName("AC-7 正常対照: GET の各対象で ADMIN（SELF は本人）が 2xx を受けられるかを区分ごとに出す。受けられない対象は「入力生成不能」で合格に数えない")
+    void ac7_正常対照の到達率() throws IOException {
+        Run run = run();
+        StringBuilder sb = new StringBuilder();
+        run.result().reach.forEach((cls, a) -> sb.append(String.format("%s: %d/%d (%.1f%%) ", cls, a[1], a[0],
+                a[0] == 0 ? 0.0 : 100.0 * a[1] / a[0])));
+        System.out.printf("[authz-patrol shard%d] 認可到達率（正常対照が成立した割合）: %s／入力生成不能 %d 件%n",
+                shard(), sb, run.result().uncontrolled.size());
+        // 到達率そのものは赤にしない（現状を数えるのが目的）。ただし集計が空なら巡回が空振りしている
+        assertThat(run.result().reach).as("正常対照の集計").isNotEmpty();
+        // 「成功なしだから安全」と数えない: 正常対照が成立しなかった対象は uncontrolled に積まれ、成立数 + 不能数 = 対象数
+        int targets = run.result().reach.values().stream().mapToInt(a -> a[0]).sum();
+        int reached = run.result().reach.values().stream().mapToInt(a -> a[1]).sum();
+        assertThat(reached + run.result().uncontrolled.size()).isEqualTo(targets);
+    }
+
+    @Test
+    @DisplayName("AC-6 存在秘匿: 別テナントの実在する ID／slug と存在しない ID／slug の応答（status・error.code・message）が一致する")
+    void ac6_存在秘匿() throws IOException {
+        assertLedger(Set.of("EXISTENCE_HIDING"));
+    }
+
+    @Test
+    @DisplayName("AC-10 同じ数値 ID・同じ slug のチームと組織を取り違えた要求で 2xx が出ない")
+    void ac10_種別の取り違え() throws IOException {
+        assertLedger(Set.of("TYPE_CONFUSION_2XX"));
+    }
+
+    @Test
+    @DisplayName("AC-13 書き込み系は拒否が期待される主体でだけ叩き、巡回の前後で全テーブルの行数が変わらない")
+    void ac13_書き込みの前後で行数が変わらない() throws IOException {
+        Run run = run();
+        assertThat(run.result().writesCalled + run.result().writesNotCalled)
+                .as("書き込み系を叩いた件数と、期待拒否主体がなく叩かなかった行数").isNotNegative();
+        assertLedger(Set.of("WRITE_ROWS_CHANGED"));
+    }
+
+    @Test
+    @DisplayName("AC-11 実測の違反集合が例外台帳と完全一致する（台帳に無い違反で赤、直ったのに台帳に残る行でも赤）")
+    void ac11_例外台帳と完全一致() throws IOException {
+        assertLedger(Set.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX",
+                "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED"));
+    }
+}

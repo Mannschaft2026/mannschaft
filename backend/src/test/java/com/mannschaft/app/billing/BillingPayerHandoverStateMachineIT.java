@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.admin.entity.FeatureFlagEntity;
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
@@ -9,6 +11,7 @@ import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverRequestRes
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -34,6 +38,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -82,6 +88,9 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     private static final int PRICE_JPY = 4_800;
 
     @Autowired private BillingPayerHandoverService handoverService;
+    @Autowired private BillingPayerHandoverBatchService handoverBatchService;
+    @Autowired private FeatureFlagRepository featureFlagRepository;
+    @Autowired private CacheManager cacheManager;
     /** PR-4 5巡目 P1-4: 状態遷移そのものを実 DB で検証するため実 Bean を使う（モックでは何も保証されない）。 */
     @Autowired private BillingPayerHandoverTxService handoverTxService;
     @Autowired private BillingContractRepository billingContractRepository;
@@ -599,6 +608,98 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("checkout完了と夜間照合が重なっても旧予約と引継状態が整合する")
+    void checkoutCompletionAndNightlyReconcileOverlap() throws Exception {
+        HandoverRequestResult requested = handoverService.requestHandover(
+                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
+        UUID handoverId = requested.handoverRequestId();
+        HandoverAcceptResult accepted = handoverService.acceptHandover(
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
+        assertThat(reloadHandover(handoverId).getStatus()).isEqualTo(PayerHandoverStatus.ACCEPTED);
+
+        CountDownLatch eventAtGateway = new CountDownLatch(1);
+        CountDownLatch releaseEvent = new CountDownLatch(1);
+        CountDownLatch batchAtGateway = new CountDownLatch(1);
+        AtomicReference<Thread> eventThread = new AtomicReference<>();
+        AtomicBoolean cancelScheduled = new AtomicBoolean(false);
+        Instant oldEnd = oldPeriodEndInstant();
+        Mockito.doAnswer(invocation -> {
+            if (Thread.currentThread() == eventThread.get()) {
+                eventAtGateway.countDown();
+                if (!releaseEvent.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("イベント側の待機解除がタイムアウトしました");
+                }
+            }
+            cancelScheduled.set(true);
+            return oldEnd;
+        }).when(billingPaymentGateway).scheduleCancelAtPeriodEndForHandover(
+                eq(OLD_SUBSCRIPTION_REF), eq(handoverId));
+        Mockito.doAnswer(invocation -> {
+            batchAtGateway.countDown();
+            return new SubscriptionSnapshot(OLD_SUBSCRIPTION_REF, "active", cancelScheduled.get(),
+                    oldEnd.minusSeconds(30L * 86_400L), oldEnd, null);
+        }).when(billingPaymentGateway).retrieveSubscription(OLD_SUBSCRIPTION_REF);
+
+        String paymentFlag = "FEATURE_BILLING_PAYMENT_ENABLED";
+        Optional<FeatureFlagEntity> originalFlag = featureFlagRepository.findByFlagKey(paymentFlag);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, paymentFlag);
+            Future<?> event = executor.submit(() -> {
+                eventThread.set(Thread.currentThread());
+                handoverService.onHandoverCheckoutCompleted(handoverId, NEW_SUBSCRIPTION_REF);
+            });
+            assertThat(eventAtGateway.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                    .as("イベントが旧予約の直前まで進む").isTrue();
+            BillingPayerHandoverRequestEntity pending = reloadHandover(handoverId);
+            assertThat(pending.getStatus()).isEqualTo(PayerHandoverStatus.SWITCHING);
+            assertThat(pending.getPspNewSubscriptionRef()).isEqualTo(NEW_SUBSCRIPTION_REF);
+            assertThat(pending.getOldCancelScheduledAt()).isNull();
+            assertThat(handoverService.findOldCancelScheduleUnconfirmedIds()).contains(handoverId);
+
+            Future<?> batch = executor.submit(handoverBatchService::runPayerHandoverNightlyReconcile);
+            assertThat(batchAtGateway.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                    .as("夜間バッチが旧サブスク照合に到達する").isTrue();
+            batch.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertThat(reloadHandover(handoverId).getOldCancelScheduledAt())
+                    .as("イベント待機中に夜間照合が予約を記録する").isNotNull();
+            assertThat(cancelScheduled.get()).isTrue();
+            assertThat(event.isDone()).as("夜間照合の間イベントは待機中").isFalse();
+
+            releaseEvent.countDown();
+            event.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            BillingPayerHandoverRequestEntity result = reloadHandover(handoverId);
+            assertThat(result.getStatus()).isEqualTo(PayerHandoverStatus.SWITCHING);
+            assertThat(result.getPspNewSubscriptionRef()).isEqualTo(NEW_SUBSCRIPTION_REF);
+            assertThat(result.getOldCancelScheduledAt()).isNotNull();
+            assertThat(reloadContract(oldContractId).getStatus()).isEqualTo(ContractStatus.ACTIVE);
+            assertThat(reloadContract(accepted.newContractId()).getStatus()).isEqualTo(ContractStatus.PENDING_HANDOVER);
+            assertThat(planPointerCount()).isEqualTo(1L);
+            assertThat(planPointerContractId()).isEqualTo(oldContractId);
+
+            handoverService.onHandoverCheckoutCompleted(handoverId, NEW_SUBSCRIPTION_REF);
+            handoverService.reconcileOldCancelSchedule(handoverId);
+            assertThat(reloadHandover(handoverId).getStatus()).isEqualTo(PayerHandoverStatus.SWITCHING);
+            assertThat(planPointerCount()).isEqualTo(1L);
+            assertThat(planPointerContractId()).isEqualTo(oldContractId);
+            Mockito.verify(billingPaymentGateway, Mockito.times(2))
+                    .scheduleCancelAtPeriodEndForHandover(OLD_SUBSCRIPTION_REF, handoverId);
+        } finally {
+            releaseEvent.countDown();
+            executor.shutdownNow();
+            try {
+                assertThat(executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        .as("並行処理が終了する").isTrue();
+            } finally {
+                originalFlag.ifPresentOrElse(featureFlagRepository::save,
+                        () -> featureFlagRepository.findByFlagKey(paymentFlag).ifPresent(featureFlagRepository::delete));
+                FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+            }
         }
     }
 

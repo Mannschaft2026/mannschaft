@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.village.entity.VillageNewsletterIssueEntity;
 import com.mannschaft.app.village.entity.VillageNewsletterSendLogEntity;
+import com.mannschaft.app.village.entity.enums.VillageNewsletterIssueStatus;
 import com.mannschaft.app.village.repository.VillageNewsletterIssueRepository;
 import com.mannschaft.app.village.repository.VillageNewsletterSendLogRepository;
 import lombok.RequiredArgsConstructor;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * 村ニュースレター号の「配信確定」を村ドメインのトランザクションで行うサービス（F17.1 ②-3・設計書 §7.5）。
@@ -36,6 +38,26 @@ public class VillageNewsletterPublishService {
     private final VillageNewsletterIssueRepository issueRepository;
     private final VillageNewsletterSendLogRepository sendLogRepository;
     private final AuditLogService auditLogService;
+
+    /**
+     * 配信しない号を取り消す（FROZEN → CANCELED）。陣 A2b（再開時の下限）で、配信予定が 1 周期より古い号と、
+     * 同一村×頻度で最新でない号に使う。送信ログは作らない（送っていないため）。
+     *
+     * @param issueId 取り消す凍結済み号の ID（Entity は Service API に出さない。トランザクション内で読み直す）
+     * @return 取り消した場合 {@code true}。号が無い・既に FROZEN でない（配信済み等）なら何もせず {@code false}
+     */
+    @Transactional
+    public boolean cancelIssue(UUID issueId) {
+        VillageNewsletterIssueEntity issue = issueRepository.findById(issueId).orElse(null);
+        if (issue == null || issue.getStatus() != VillageNewsletterIssueStatus.FROZEN) {
+            return false;
+        }
+        issue.cancel();
+        issueRepository.save(issue);
+        log.info("ニュースレター号を配信せずに取り消し: villageId={} issueId={} frequency={} scheduledPublishAt={}",
+                issue.getVillageId(), issue.getId(), issue.getFrequency(), issue.getScheduledPublishAt());
+        return true;
+    }
 
     /**
      * 号を配信完了（PUBLISHED）にし、送信ログと監査ログを村ドメインのトランザクションで確定する。

@@ -156,10 +156,10 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
         long otherId = create(teamBody(teamAId, "t2", "other-slug")).path("id").asLong();
 
         mockMvc.perform(put(POSTS + "/{id}", otherId).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "taken-slug"))))
+                        .content(objectMapper.writeValueAsString(updateBody(otherId, "t2", "taken-slug"))))
                 .andExpect(status().isConflict());
         mockMvc.perform(put(POSTS + "/{id}", otherId).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2 改", "other-slug"))))
+                        .content(objectMapper.writeValueAsString(updateBody(otherId, "t2 改", "other-slug"))))
                 .andExpect(status().isOk());
     }
 
@@ -171,12 +171,12 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
 
         // DB の照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと自分自身に一致して 409 になっていた
         MvcResult ok = mockMvc.perform(put(POSTS + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "CASE-SLUG"))))
+                        .content(objectMapper.writeValueAsString(updateBody(id, "t2", "CASE-SLUG"))))
                 .andExpect(status().isOk()).andReturn();
         assertThat(objectMapper.readTree(ok.getResponse().getContentAsString())
                 .path("data").path("content").path("slug").asText()).isEqualTo("CASE-SLUG");
         mockMvc.perform(put(POSTS + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "TAKEN-CASE"))))
+                        .content(objectMapper.writeValueAsString(updateBody(id, "t2", "TAKEN-CASE"))))
                 .andExpect(status().isConflict());
     }
 
@@ -219,8 +219,13 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
         return body;
     }
 
-    private Map<String, Object> updateBody(String title, String slug) {
+    /** version は必須（楽観ロック。CMP-261202-1739）。保存済みの値を送る。 */
+    private Map<String, Object> updateBody(long postId, String title, String slug) {
+        em.flush();
+        Number version = (Number) em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult();
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("version", version.intValue());
         body.put("title", title);
         body.put("body", "更新本文");
         body.put("slug", slug);
