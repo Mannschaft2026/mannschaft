@@ -7,11 +7,14 @@ import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.role.service.RoleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
@@ -49,6 +52,10 @@ public class BlogPublicationNotificationListener {
 
     private final NotificationHelper notificationHelper;
     private final RoleService roleService;
+
+    /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。予約日時を写しの published_at と同じ時間基準で表記する。 */
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     /** 申請を掲載先のスコープ管理者へ通知する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -94,7 +101,8 @@ public class BlogPublicationNotificationListener {
             String body = event.scheduledAt() == null
                     ? "個人ブログの記事「" + safe(event.title()) + "」の掲載申請が承認され、掲載されました。"
                     : "個人ブログの記事「" + safe(event.title()) + "」の掲載申請が承認されました。"
-                            + event.scheduledAt().format(SCHEDULED_AT_FORMAT) + " に掲載される予定です。";
+                            + LocalDateTime.ofInstant(event.scheduledAt(), wallClock.getZone()).format(SCHEDULED_AT_FORMAT)
+                            + " に掲載される予定です。";
             notifyApplicant(event.applicantId(), event.reviewerId(), event.teamId(), event.organizationId(),
                     NOTIF_APPROVED, "掲載申請が承認されました", body);
         } catch (Exception e) {

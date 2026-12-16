@@ -234,7 +234,8 @@ public class BlogPublicationRequestTxService {
         // 複製が済んだので固定を解く（AC-53。ほかの申請の固定は残す＝AC-85）
         mediaService.unpin(request.getId());
         // 写しの実際の状態で通知を出し分ける（予約中なら「掲載されました」と断定しない。検分 P2）
-        LocalDateTime scheduledPublishAt = copy.getStatus() == PostStatus.PUBLISHED ? null : copy.getPublishedAt();
+        Instant scheduledPublishAt = copy.getStatus() == PostStatus.PUBLISHED || copy.getPublishedAt() == null ? null
+                : copy.getPublishedAt().atZone(wallClock.getZone()).toInstant();
         eventPublisher.publishEvent(new BlogPublicationApprovedEvent(request.getId(), copy.getId(),
                 request.getApplicantId(), reviewerId, request.getTeamId(), request.getOrganizationId(),
                 request.getSnapshotTitle(), scheduledPublishAt));
