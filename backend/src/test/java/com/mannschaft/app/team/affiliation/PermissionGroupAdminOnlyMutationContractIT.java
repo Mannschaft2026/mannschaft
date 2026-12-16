@@ -565,6 +565,42 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             }
             assertThat(assignmentsSnapshot(f)).isEqualTo(before);
         }
+
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT#scopesAndDeputies")
+        @DisplayName("Codex再検分2: 他スコープの課金グループ ID を渡しても自スコープの課金グループと同じ 403 本文（スコープ API・管理画面 API）")
+        void 他スコープの課金グループでも応答は同じ(Scope scope, Deputy deputy) throws Exception {
+            Fx f = fx.get(scope);
+            long actor = f.actor(deputy);
+            String billing = scope == Scope.TEAM ? "MANAGE_TEAM_BILLING" : "MANAGE_ORGANIZATION_BILLING";
+            ensurePermission(billing, false);
+            long otherScopeId = ((Number) em.createNativeQuery(
+                            "SELECT COALESCE(team_id, organization_id) FROM user_roles WHERE user_id = :u")
+                    .setParameter("u", f.otherAdmin()).getSingleResult()).longValue();
+            long ownBilling = insertGroup(scope, f.scopeId(), "DEPUTY_ADMIN", "自スコープ課金", f.admin(),
+                    List.of(permissionId(billing)));
+            long foreignBilling = insertGroup(scope, otherScopeId, "DEPUTY_ADMIN", "他スコープ課金", f.otherAdmin(),
+                    List.of(permissionId(billing)));
+            em.flush();
+            List<String> before = assignmentsSnapshot(f);
+
+            MvcResult ownScoped = assign(f, actor, f.deputy2(), List.of(ownBilling));
+            MvcResult foreignScoped = assign(f, actor, f.deputy2(), List.of(foreignBilling));
+            MvcResult ownAdmin = adminAssign(f, actor, ownBilling, f.deputy2());
+            MvcResult foreignAdmin = adminAssign(f, actor, foreignBilling, f.deputy2());
+            MvcResult ownAdminOff = adminUnassign(f, actor, ownBilling, f.deputy2());
+            MvcResult foreignAdminOff = adminUnassign(f, actor, foreignBilling, f.deputy2());
+            for (MvcResult r : List.of(ownScoped, foreignScoped, ownAdmin, foreignAdmin, ownAdminOff, foreignAdminOff)) {
+                assertForbidden(r, "billing");
+            }
+            assertThat(foreignScoped.getResponse().getContentAsString())
+                    .isEqualTo(ownScoped.getResponse().getContentAsString());
+            assertThat(foreignAdmin.getResponse().getContentAsString())
+                    .isEqualTo(ownAdmin.getResponse().getContentAsString());
+            assertThat(foreignAdminOff.getResponse().getContentAsString())
+                    .isEqualTo(ownAdminOff.getResponse().getContentAsString());
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
     }
 
     // =====================================================================

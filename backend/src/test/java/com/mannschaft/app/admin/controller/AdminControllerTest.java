@@ -560,6 +560,27 @@ public class AdminControllerTest {
         }
 
         @Test
+        @DisplayName("Codex再検分1: スコープADMIN以外の作成は入口で403、要求された権限を CREATE の課金拒否監査へ回し作成へ進まない")
+        void createPermissionGroup_deniedActor_recordsBillingDenial() throws Exception {
+            org.mockito.Mockito.doThrow(new com.mannschaft.app.common.BusinessException(
+                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(accessControlService).checkScopeAdminOnly(1L, 10L, "TEAM");
+
+            mockMvc.perform(post("/api/v1/admin/permission-groups")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name": "課金", "targetRole": "DEPUTY_ADMIN", "permissionIds": [7, 8]}
+                                    """)
+                            .param("scopeType", "TEAM")
+                            .param("scopeId", "10"))
+                    .andExpect(status().isForbidden());
+
+            org.mockito.Mockito.verify(denialRecorder).recordCreateDenied(1L, 10L, "TEAM", List.of(7L, 8L));
+            org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
+                    .createPermissionGroup(anyLong(), anyString(), any(), anyLong());
+        }
+
+        @Test
         @DisplayName("PUT /permission-groups/{id} — 正常系: 200 で更新されたグループを返却する")
         void updatePermissionGroup_success_returns200() throws Exception {
             PermissionGroupResponse updated = new PermissionGroupResponse(
