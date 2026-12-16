@@ -189,7 +189,7 @@ per-scope ロールを JWT に載せない理由は **マルチテナントで�
 
 #### 3.3.1 新設 SpEL ガード Bean の設計
 
-> **旧方針・既存実装の記録**: 本項の SYSTEM_ADMIN 無条件許可は、2026-11-15 の最新方針（§3.6）ではテナント業務情報へのアクセス根拠にしない。以下は既存実装を説明する記録であり、新規実装の推奨ではない。**共通点1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`resolveEffectiveRole`）の短絡は撤去済み（戦役 Z-A PR3）。共通点4〜7（snapshot・可視性・ViewerContext・dashboard RoleResolver）は PR4 で撤去する。**
+> **旧方針・既存実装の記録**: 本項の SYSTEM_ADMIN 無条件許可は、2026-11-15 の最新方針（§3.6）ではテナント業務情報へのアクセス根拠にしない。以下は既存実装を説明する記録であり、新規実装の推奨ではない。**共通点1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`resolveEffectiveRole`）の短絡は撤去済み（戦役 Z-A PR3）。共通点4〜7（`UserScopeRoleSnapshot` の6判定・`AbstractContentVisibilityResolver` と個別 Resolver・publicview の `ViewerContextBuilder` と有料記事ゲート・dashboard `RoleResolver`）の短絡も撤去済み（戦役 Z-A PR4）。**
 
 既存 `AdminRoleChecker` / `QuickMemoAccessGuard` の定石（`@Component("name")` ＋ `Authentication` 引数）に倣い、**per-scope 認可専用の単一ガード Bean** を新設する。`AccessControlService` に判定を委譲し、ロジックの二重化を避ける。
 
@@ -258,7 +258,7 @@ circulation / shift / chat / faq の一部 EP は、`@EnableMethodSecurity` 未�
 
 ### 3.5 SYSTEM_ADMIN の UI 表示方針 — BEの許可経路とFEのスコープ管理者導線（CMP-260909-1509）
 
-> **旧判断の記録**: 以下の2026-09-09判断のうち、SYSTEM_ADMIN 単独でのテナント業務アクセス許可と業務導線の一律除外は、2026-11-15 の最新方針（§3.6）で見直す。以下は既存方針・実装の経緯として保持し、現行の推奨とはしない。認可コードと UI の移行は未実施。
+> **旧判断の記録**: 以下の2026-09-09判断のうち、SYSTEM_ADMIN 単独でのテナント業務アクセス許可と業務導線の一律除外は、2026-11-15 の最新方針（§3.6）で見直す。以下は既存方針・実装の経緯として保持し、現行の推奨とはしない。共通点1〜7の短絡は撤去済み（Z-A PR3・PR4）。個別サービスの直書きと UI の移行は後続。
 
 **マスター判断（2026-09-09）**: プラットフォーム管理者（SYSTEM_ADMIN）は**運営専用の特別なアカウント**を想定しており、一般利用者アカウントとは**別の動作をするのが正**である。これは欠陥ではなく意図した設計であり、本節で明文化する。
 
@@ -304,7 +304,7 @@ const isScopeAdmin = computed(
 
 **SYSTEM_ADMIN は運用管理専用（2026-12-11 マスター決定）**: SYSTEM_ADMIN はプラットフォームの運用管理（`/system-admin` 系の運営機能）に限る。チーム・組織の中（コンテンツ・メンバー・設定・業務情報の閲覧と操作）には入れない。所属を持たない SYSTEM_ADMIN は、チーム・組織のスコープでは部外者と同一の応答（存在を隠す箇所は不存在と同一の 404・同一エラーコード・同一本文）とする。SYSTEM_ADMIN であることを理由に門を素通しさせる分岐（`isSystemAdmin` 短絡・`*OrSystemAdmin`・`exemptsSystemAdmin` 等）を新たに足してはならない。既存の短絡は戦役 Z（Z-A/Z-C）で順次撤去し、番人 `SysAdminBypassGuardTest` の基準線で増加を禁止している。サポート対応で中を見る必要がある場合は、本人の同意を得るサポート用アクセス（F10.9）を使う。
 
-**記録時点の状態と範囲**: 2026-11-15 時点は方針の記録のみだった（2026-12-11 の運用管理専用の決定も main では方針の記録のみ）。2026-11-27 の戦役 Z-A PR3 で共通の素通し点 1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`DefaultAccessControlService.resolveEffectiveRole`）の SYSTEM_ADMIN 短絡を撤去した（PLATFORM は誰にとっても無権限。運営権限はロール階層に載せず `checkSystemAdmin` で判定する）。あわせて、運営（SYSTEM_ADMIN）によるテナントの FAQ 設定・公開設定・サポーター名の開示設定（`/api/v1/admin/{teams,organizations}/{id}/faqs`・`public-settings`・`supporter-name-disclosure`）は近道撤去により 403 となり、運営画面からの導線を廃止した（マスター決定。サポーターの名前開示も運営からは触れない）。共通点4〜7と UI の表示ロールは後続（PR4・PR5）で移行する。
+**記録時点の状態と範囲**: 2026-11-15 時点は方針の記録のみだった（2026-12-11 の運用管理専用の決定も main では方針の記録のみ）。2026-11-27 の戦役 Z-A PR3 で共通の素通し点 1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`DefaultAccessControlService.resolveEffectiveRole`）の SYSTEM_ADMIN 短絡を撤去した（PLATFORM は誰にとっても無権限。運営権限はロール階層に載せず `checkSystemAdmin` で判定する）。あわせて、運営（SYSTEM_ADMIN）によるテナントの FAQ 設定・公開設定・サポーター名の開示設定（`/api/v1/admin/{teams,organizations}/{id}/faqs`・`public-settings`・`supporter-name-disclosure`）は近道撤去により 403 となり、運営画面からの導線を廃止した（マスター決定。サポーターの名前開示も運営からは触れない）。2026-11-27 の戦役 Z-A PR4 で共通点 4〜7（`UserScopeRoleSnapshot` の6判定・可視性 Resolver・publicview の閲覧者判定と有料記事ゲート・dashboard `RoleResolver`）の短絡と、Repository への isSystemAdmin 引数（活動記録・求人・大会の一覧）を撤去した。運営アカウントは、テナントの DRAFT・ARCHIVED・CANCELLED・メンバー限定の内容を見られず、有料記事も課金結果に従う（本文の確認は Z-B の代理閲覧で行う）。**ARCHIVED の閲覧者はマスター決定（2026-11-27）どおり、著者本人（PERSONAL か、そのスコープに今も所属）またはスコープの DEPUTY_ADMIN 以上だけ**で、スコープを抜けた著者は自分の記事も見られない（拒否は不在と同じ応答）。一覧の SQL（大会・求人の CANCELLED/ARCHIVED）も同じ規則に揃えた。UI の表示ロールは後続（PR5）、直書きの `isSystemAdmin` の除去は Z-C で移行する。
 
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
 
@@ -628,6 +628,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 | 日付 | 変更 |
 |---|---|
 | 2026-12-02 | §3.7 を新設（テナント管理画面 4 系統の最低ロール）。マスター裁可により、(1) 権限グループの `PUT`・`DELETE`・`duplicate` で同スコープの一般メンバーへの応答も不在と同じ 404 `ROLE_006` とすること、(2) SYSTEM_ADMIN を併有するチーム ADMIN を MEMBER 既定権限で拒否すること（SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしない）を確定仕様とした。 |
+| 2026-11-27 | §3.3.1・§3.5・§3.6 に共通の素通し点 4〜7 の SYSTEM_ADMIN 短絡撤去を反映（戦役 Z-A PR4）。ARCHIVED の閲覧者を「著者本人（PERSONAL か所属中）またはスコープの DEPUTY_ADMIN 以上」に変更（マスター決定）。大会・求人の一覧 SQL も同規則。有料記事は運営アカウントも課金結果に従う。 |
 | 2026-11-27 | §3.6 の所属禁止の判定をドメイン境界に合わせた（戦役 Z-A PR2）。他ドメインの取引の中では user_roles を読まず、Controller 等が取引の外で `PlatformAccountAffiliationPolicy.judge` し、取引の中は判定結果だけを確かめる（番人 D-3T）。詳細は [platform_account_affiliation_inventory.md](platform_account_affiliation_inventory.md)。 |
 | 2026-11-26 | §3.6 の運営アカウント所属禁止に「公式村の作成者としての村長所属だけは例外」を追記（戦役 Z-A PR2、マスター決定）。招待・打診の宛先判定は認可の後へ移した（宛先が運営アカウントかどうかを認可の無い者へ漏らさない）。 |
 | 2026-11-26 | §3.6 に「運営アカウントは専用、テナントに所属しない」を追記（戦役 Z-A PR2）。運営アカウントのチーム・組織・委員会・村・サポーター・個人フォローへの所属を全経路で禁止し、`PlatformAccountAffiliationPolicy` に一元化した。 |
