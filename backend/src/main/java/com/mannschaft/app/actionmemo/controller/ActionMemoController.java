@@ -19,6 +19,7 @@ import com.mannschaft.app.actionmemo.dto.PublishToTeamResponse;
 import com.mannschaft.app.actionmemo.dto.UpdateActionMemoRequest;
 import com.mannschaft.app.actionmemo.service.ActionMemoAnalyticsService;
 import com.mannschaft.app.actionmemo.service.ActionMemoAdminService;
+import com.mannschaft.app.actionmemo.service.ActionMemoPostTargetService;
 import com.mannschaft.app.actionmemo.service.ActionMemoPublishingService;
 import com.mannschaft.app.actionmemo.service.ActionMemoScopeService;
 import com.mannschaft.app.actionmemo.service.ActionMemoService;
@@ -74,6 +75,7 @@ public class ActionMemoController {
     private final ActionMemoService actionMemoService;
     private final ActionMemoPublishingService actionMemoPublishingService;
     private final ActionMemoScopeService actionMemoScopeService;
+    private final ActionMemoPostTargetService actionMemoPostTargetService;
     private final ActionMemoAnalyticsService actionMemoAnalyticsService;
     private final ActionMemoAdminService actionMemoAdminService;
     private final ActionMemoTagService actionMemoTagService;
@@ -324,20 +326,24 @@ public class ActionMemoController {
     /**
      * 投稿先として選択可能なチーム一覧を取得する。
      *
-     * <p>ユーザーが所属するチームの一覧を返す。
-     * {@code is_default: true} はデフォルト投稿先として設定されているチーム。</p>
+     * <p>ユーザーが所属するチームのうち、投稿できるチームの一覧を返す。
+     * {@code is_default: true} はデフォルト投稿先として設定されているチーム。
+     * 非公開チームは正式メンバー以上にだけ出す（投稿の判定と同じ基準。{@link ActionMemoPostTargetService}。
+     * CMP-261124-0159 PR-E2EFIX）。</p>
      *
      * <p><b>認可根拠（{@link AuthorizedInService}）</b>: 自己スコープ。
      * {@code ActionMemoScopeService#getAvailableTeams}（ActionMemoScopeService.java:40）は
      * 認証主体の {@code user_roles} 行から所属チームを解決するため
      * （ActionMemoScopeService.java:42）、返るのは自分の所属チームのみ。
+     * {@code ActionMemoPostTargetService#getAvailableTeams} が、そこから共通の門の区分 (b) で投稿できない
+     * 非公開チームを除く。
      * 絞り込みキーをリクエストで指定する余地がない。</p>
      */
     @GetMapping("/available-teams")
     @Operation(summary = "投稿先チーム一覧取得")
     @AuthorizedInService
     public ResponseEntity<ApiResponse<List<AvailableTeamResponse>>> getAvailableTeams() {
-        List<AvailableTeamResponse> response = actionMemoScopeService.getAvailableTeams(
+        List<AvailableTeamResponse> response = actionMemoPostTargetService.getAvailableTeams(
                 SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
