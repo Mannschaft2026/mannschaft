@@ -94,7 +94,7 @@ node ../scripts/authz-matrix-patrol-aggregate.mjs --ledger > src/test/resources/
 
 ## 走らせ方
 
-専用タスク `authzPatrolTest`（タグ `authz-patrol`）だけが走らせる。**通常の `test` には含まれず、PR 必須ジョブには載せていない**（当面は夜間実行の想定。`.github/workflows/` は触っていない）。Docker（Testcontainers の MySQL）が要る。
+専用タスク `authzPatrolTest`（タグ `authz-patrol`）だけが走らせる。**通常の `test` には含まれず、PR 必須ジョブには載せていない**（当面は夜間実行の想定。`.github/workflows/` は触っていない）。Docker（Testcontainers の MySQL）が要る。Windows 側の Gradle から Docker に届かない環境では、WSL に固定 HEAD を展開して WSL 内で実行する（[ローカル検証環境](../development/local-verification.md)・[worktree 運用](../development/worktree_operations.md#wsl検証コピーの寿命管理)）。
 
 ```bash
 cd backend
@@ -113,6 +113,44 @@ node ../scripts/authz-matrix-patrol-aggregate.mjs                 # 4 shard の�
 - **認可到達率**: 区分ごとの、正常対照が成立した割合。低ければ、その区分の拒否の緑は信用しない。
 - **入力生成不能**: 正常対照が成立しなかった対象（`uncontrolled` 行に、応答の分類と本文の先頭がある）。原因の多くは、資源 ID を実在する値で埋められない（`RESOURCE_LOOKUP` の行）、本文が必要（BODY の行）、型に合う値を作れない、である。
 - **不変条件ごとの違反件数**と、重そうな違反（未認証の 2xx、別テナント ADMIN の 2xx、5xx）。
+
+## 初回の実測（2026-12-16、分類台帳 624 行）
+
+WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle 全体（コンパイルを含む）で 4 分 8 秒〜7 分 12 秒、巡回そのもの（4 shard の合計）は約 35 秒。要求は 1957 件（うち書き込み 1115 件。期待拒否主体がなく叩かなかった書き込み行が 16 行）。
+
+| 応答の分類（全要求） | 件数 |
+|---|---|
+| 成功(2xx) | 170 |
+| 認可拒否(401/403/秘匿 404) | 1375 |
+| 入力不正 | 405 |
+| ハンドラ未解決 | 0 |
+| 5xx | 7 |
+| 機能ゲート拒否 | 0 |
+
+| 区分 | 正常対照の対象（GET） | 成立 | 入力生成不能 | 認可到達率 |
+|---|---|---|---|---|
+| ADMIN | 40 | 32 | 8 | 80.0% |
+| SELF | 91 | 79 | 12 | 86.8% |
+| SCOPE_MEMBER | 62 | 32 | 30 | 51.6% |
+| PUBLIC | 27 | 12 | 15 | 44.4% |
+| DELEGATED | 6 | 0 | 6 | 0.0% |
+
+入力生成不能は計 71 件（合格に数えない）。到達率が低い SCOPE_MEMBER・DELEGATED・PUBLIC は、資源 ID を実在の値で埋められず 404・400 で止まる行が多い。これらの区分の「拒否」の緑は、認可の判定に届いていない可能性が残る。
+
+違反は 47 件（例外台帳に載せた）。`UNAUTH_2XX` は 0 件。
+
+| 不変条件 | 件数 |
+|---|---|
+| `EXISTENCE_HIDING` | 25 |
+| `CROSS_TENANT_ADMIN_2XX` | 7 |
+| `SERVER_5XX` | 7 |
+| `OUTSIDER_2XX` | 6 |
+| `TYPE_CONFUSION_2XX` | 2 |
+| `MEMBER_ON_ADMIN_2XX`・`NON_SYSADMIN_2XX`・`WRITE_ROWS_CHANGED` | 0 |
+
+書き込み巡回で行数が変わったテーブルは `error_reports` だけで、5xx 応答時に例外ハンドラが記録する副作用のため無視リストに載せた（5xx 自体は `SERVER_5XX` で数える）。
+
+これらは「要確認」であり、製品の欠陥か分類台帳の誤りかは断定していない。存在秘匿の破れの多くは「実在すれば 403、不在なら 404」の割れ方で、設計判断（存在を隠さない）かもしれない。
 
 ## 既知の限界（第1段）
 
