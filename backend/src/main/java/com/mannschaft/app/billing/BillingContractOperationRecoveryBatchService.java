@@ -47,7 +47,7 @@ public class BillingContractOperationRecoveryBatchService {
      * 仮に並走しても status CAS の更新件数で勝者が一意に決まるため二重には効かない（AC-82）。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_BILLING_PAYMENT_ENABLED",
+            gateKeys = {"FEATURE_BILLING_PAYMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "決済を閉栓している間は Stripe を呼ぶ operation が新たに起票されず、停止窓も新規には生じない。回収対象は「status と updated_at」という DB の状態のみから毎回導出されるため、再開後の最初の実行が滞留ごと拾い直す")
     @BatchEndpoint(name = "billing-contract-operation-recovery",
             description = "契約操作 Saga の停止窓（CREATED / CALLING_STRIPE の滞留）を Stripe と再照合して回収する（PR6a・5分毎）")

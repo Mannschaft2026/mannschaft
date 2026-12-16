@@ -1,0 +1,27 @@
+# CMP-261124-0159 PR-W4（AC-0159-25）チームの予算の読み取り 3 経路（管理者専用）。
+# 権限あり=既存の認可どおり（ADMIN・DEPUTY_ADMIN が ALLOW、MEMBER は従来どおり 403）。権限なし=部外者と同一応答。
+# 会員が読める予算の入口（取引詳細・報告書・前年度コピー等の ID 直指定）は BudgetScopeContentAccessMatrixIT の追加検証。
+package: budget
+routes:
+  - id: R-budget-1
+    method: GET
+    path: /api/v1/teams/{teamId}/budget/config
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-budget-2
+    method: GET
+    path: /api/v1/teams/{teamId}/budget/fiscal-years
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-budget-3
+    method: GET
+    path: /api/v1/teams/{teamId}/budget/transactions?fiscalYearId={fiscalYearId}
+    params: { fiscalYearId: "@fy" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

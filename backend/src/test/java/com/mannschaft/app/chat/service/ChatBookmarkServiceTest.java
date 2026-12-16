@@ -46,6 +46,9 @@ class ChatBookmarkServiceTest {
     @Mock
     private ChatMapper chatMapper;
 
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
+
     @InjectMocks
     private ChatBookmarkService chatBookmarkService;
 
@@ -107,6 +110,25 @@ class ChatBookmarkServiceTest {
     @Nested
     @DisplayName("listBookmarks")
     class ListBookmarks {
+        @Test
+        @DisplayName("A3-5: 閉鎖中は範囲外のチャンネル種別を除く一覧クエリを使う（拒否ではなく除外）")
+        void 閉鎖中は範囲外を除く() {
+            given(scopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+            given(bookmarkRepository.findByUserIdExcludingChannelTypes(org.mockito.ArgumentMatchers.eq(USER_ID),
+                    org.mockito.ArgumentMatchers.argThat(types -> types.contains(
+                            com.mannschaft.app.chat.ChannelType.VILLAGE_LOBBY)
+                            && types.contains(com.mannschaft.app.chat.ChannelType.EVENT_CHAT)
+                            && types.contains(com.mannschaft.app.chat.ChannelType.TOURNAMENT_CHAT)
+                            && !types.contains(com.mannschaft.app.chat.ChannelType.TEAM_PUBLIC))))
+                    .willReturn(List.of());
+            given(chatMapper.toBookmarkResponseList(List.of())).willReturn(List.of());
+
+            chatBookmarkService.listBookmarks(USER_ID);
+
+            org.mockito.Mockito.verify(bookmarkRepository, org.mockito.Mockito.never())
+                    .findByUserIdOrderByCreatedAtDesc(USER_ID);
+        }
+
 
         @Test
         @DisplayName("正常系: ブックマーク一覧を取得できる")

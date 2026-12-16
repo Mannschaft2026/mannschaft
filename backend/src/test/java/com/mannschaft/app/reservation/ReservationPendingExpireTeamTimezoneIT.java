@@ -172,7 +172,8 @@ class ReservationPendingExpireTeamTimezoneIT extends AbstractMySqlIntegrationTes
             soft.assertThat(reload(tokyoEnded).getStatus()).as("Tokyo終了済み枠は失効")
                     .isEqualTo(ReservationStatus.CANCELLED);
             soft.assertThat(reload(tokyoSlot).getBookedCount()).isZero();
-            soft.assertThat(notificationTypes(tokyoEnded.getUserId())).containsExactly("RESERVATION_PENDING_EXPIRED");
+            // 陣 A2b AC9: 枠開始を過ぎた枠の失効は申込者へ通知しない（遷移だけ追いつかせる）。
+            soft.assertThat(notificationTypes(tokyoEnded.getUserId())).as("Tokyo開始済み枠の失効は通知しない").isEmpty();
             soft.assertThat(reload(nyNotEnded).getStatus()).as("NYでは同じ壁時計の枠が未来")
                     .isEqualTo(ReservationStatus.PENDING);
             soft.assertThat(reload(nySlot).getBookedCount()).isEqualTo(1);
@@ -226,7 +227,8 @@ class ReservationPendingExpireTeamTimezoneIT extends AbstractMySqlIntegrationTes
         boolean candidate = candidateIds().contains(pending.getId());
         batch.expirePendingReservations();
 
-        assertOutcome(pending, slot, candidate, expired);
+        // 終了境界の前後とも枠開始（23:30 JST）は過ぎているので、失効しても申込者へは通知しない（陣 A2b AC9）。
+        assertOutcome(pending, slot, candidate, expired, false);
     }
 
     @ParameterizedTest(name = "24h到達差{0}秒、失効={1}")
@@ -450,12 +452,21 @@ class ReservationPendingExpireTeamTimezoneIT extends AbstractMySqlIntegrationTes
     }
 
     private void assertOutcome(ReservationEntity row, ReservationSlotEntity slot, boolean candidate, boolean expired) {
+        assertOutcome(row, slot, candidate, expired, true);
+    }
+
+    /**
+     * @param slotStartsInFuture 枠開始がまだ未来か。陣 A2b AC9 により、開始を過ぎた枠の失効は申込者へ通知しない。
+     */
+    private void assertOutcome(ReservationEntity row, ReservationSlotEntity slot, boolean candidate, boolean expired,
+                               boolean slotStartsInFuture) {
         assertSoftly(soft -> {
             soft.assertThat(candidate).as("候補の失効境界").isEqualTo(expired);
             soft.assertThat(reload(row).getStatus()).isEqualTo(expired ? ReservationStatus.CANCELLED : ReservationStatus.PENDING);
             soft.assertThat(reload(slot).getBookedCount()).isEqualTo(expired ? 0 : 1);
             soft.assertThat(notificationTypes(row.getUserId()))
-                    .containsExactlyElementsOf(expired ? List.of("RESERVATION_PENDING_EXPIRED") : List.of());
+                    .containsExactlyElementsOf(expired && slotStartsInFuture
+                            ? List.of("RESERVATION_PENDING_EXPIRED") : List.of());
         });
     }
 }

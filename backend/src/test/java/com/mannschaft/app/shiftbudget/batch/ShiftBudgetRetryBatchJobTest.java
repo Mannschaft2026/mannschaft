@@ -13,7 +13,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -74,20 +76,19 @@ class ShiftBudgetRetryBatchJobTest {
     }
 
     @Test
-    @DisplayName("retry_count >= MAX_RETRY のレコードは execute せず EXHAUSTED 化")
+    @DisplayName("上限到達候補は再実行せず、最新行の排他取得を行う退避処理へ渡す")
     void run_上限到達は即EXHAUSTED化() {
         ShiftBudgetFailedEventEntity exhausted = entity(
                 ShiftBudgetRetryExecutor.MAX_RETRY, ShiftBudgetFailedEventStatus.PENDING);
         given(repository.findRetryablePending(any(), any(), any(Pageable.class)))
                 .willReturn(List.of(exhausted));
+        given(executor.retireBatchCandidate(exhausted)).willReturn(true);
 
         job.run();
 
-        // execute は呼ばれない
         verify(executor, never()).execute(any());
-        // markFailed (maxRetry=0) で EXHAUSTED に遷移して save
-        assertThat(exhausted.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
-        verify(repository).save(exhausted);
+        verify(executor).retireBatchCandidate(exhausted);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -116,5 +117,63 @@ class ShiftBudgetRetryBatchJobTest {
         job.run();
 
         verify(executor, never()).execute(any());
+    }
+
+    @Test
+    @DisplayName("100件枠: 非対応100件を退避した次走行で対応1件を取得する（呼出し側の境界UT）")
+    void run_unsupportedHundredThenSupported() {
+        LocalDateTime previousAttempt = LocalDateTime.of(2026, 1, 1, 0, 0);
+        List<ShiftBudgetFailedEventEntity> unsupported = IntStream.range(0, 100)
+                .<ShiftBudgetFailedEventEntity>mapToObj(index -> entity(0, ShiftBudgetFailedEventStatus.PENDING).toBuilder()
+                        .id((long) index + 1)
+                        .eventType(index % 2 == 0 ? ShiftBudgetFailedEventType.CONSUMPTION_RECORD
+                                : ShiftBudgetFailedEventType.CONSUMPTION_CANCEL)
+                        .errorMessage("初回診断").lastRetriedAt(previousAttempt).build())
+                .toList();
+        ShiftBudgetFailedEventEntity supported = entity(0, ShiftBudgetFailedEventStatus.PENDING)
+                .toBuilder().id(101L).build();
+        given(repository.findRetryablePending(any(), any(), any(Pageable.class)))
+                .willReturn(unsupported, List.of(supported));
+        // このUTは取得枠と2走行の呼出しを測る。executorの実永続化契約は実DB ITが担う。
+        given(executor.retireBatchCandidate(any())).willAnswer(invocation -> {
+            ShiftBudgetFailedEventEntity event = invocation.getArgument(0);
+            event.markExhausted();
+            return true;
+        });
+        given(executor.execute(supported)).willAnswer(invocation -> {
+            supported.markRetrying();
+            supported.markSucceeded();
+            return true;
+        });
+
+        job.run();
+
+        verify(executor, times(100)).retireBatchCandidate(any());
+        verify(executor, never()).execute(any());
+        assertThat(supported.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
+        assertThat(supported.getRetryCount()).isZero();
+        assertThat(supported.getLastRetriedAt()).isNull();
+        for (ShiftBudgetFailedEventEntity event : unsupported) {
+            assertThat(event.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
+            assertThat(event.getErrorMessage()).isEqualTo("初回診断");
+            assertThat(event.getRetryCount()).isZero();
+            assertThat(event.getLastRetriedAt()).isEqualTo(previousAttempt);
+        }
+        List<ShiftBudgetFailedEventEntity> firstRun = unsupported.stream()
+                .<ShiftBudgetFailedEventEntity>map(event -> event.toBuilder().build()).toList();
+
+        job.run();
+
+        verify(executor, times(100)).retireBatchCandidate(any());
+        verify(executor).execute(supported);
+        assertThat(supported.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
+        assertThat(supported.getRetryCount()).isEqualTo(1);
+        assertThat(unsupported).usingRecursiveComparison().isEqualTo(firstRun);
+        org.mockito.ArgumentCaptor<Pageable> pages = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(repository, times(2)).findRetryablePending(any(), any(), pages.capture());
+        assertThat(pages.getAllValues()).allSatisfy(page -> {
+            assertThat(page.getPageNumber()).isZero();
+            assertThat(page.getPageSize()).isEqualTo(100);
+        });
     }
 }

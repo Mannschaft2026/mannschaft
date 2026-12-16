@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.CharterArticleCreateRequest;
 import com.mannschaft.app.village.dto.CharterArticleOrderUpdateRequest;
@@ -43,6 +44,7 @@ import java.util.UUID;
  *   <li>write の根拠: 生きている村の現役 HEADMAN/ELDER のみ（可視性に依らない・§3.3）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/charter")
 @Tag(name = "村憲章 (F17.3)", description = "村ごとの拠りどころ＝憲章の条文・策定者・改定履歴（村ニックネーム世界）")

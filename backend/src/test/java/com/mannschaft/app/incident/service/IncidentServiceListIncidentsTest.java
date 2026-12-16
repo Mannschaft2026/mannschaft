@@ -72,6 +72,9 @@ class IncidentServiceListIncidentsTest {
     @Mock
     private IncidentAccessGuard incidentAccessGuard;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     private IncidentService incidentService;
 
     private static final Long USER_ID = 1L;
@@ -82,7 +85,8 @@ class IncidentServiceListIncidentsTest {
     void setUp() {
         incidentService = new IncidentService(
                 incidentRepository, categoryRepository, assignmentRepository,
-                statusHistoryRepository, eventPublisher, accessControlService, incidentAccessGuard);
+                statusHistoryRepository, eventPublisher, accessControlService, incidentAccessGuard,
+                scopeContentAccessGate);
     }
 
     /**

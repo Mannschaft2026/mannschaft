@@ -26,15 +26,15 @@ export default defineNuxtRouteMiddleware(() => {
     | { add: (opts: Record<string, unknown>) => void }
     | undefined
   if (toast) {
-    const notify = () => toast.add({
+    // URL 直打ち（ハードロード）では、この初回ガードが app.vue の <Toast> の購読開始より先に走る。
+    // その間の通知は $toast（plugins/toast-provider.client.ts）が保留し、購読開始後に配信するため、
+    // ここで遅延させない（CMP-261013-0823。遅延の仕組みを provider に一本化する）。
+    toast.add({
       severity: 'error',
       summary: t('adminConsole.middleware.accessDeniedTitle'),
       detail: t('adminConsole.middleware.accessDeniedBody'),
       life: 5000,
     })
-    // 初期ガードはToastの購読開始より先に走るため、初回だけマウント完了を待つ。
-    if (nuxtApp.isHydrating) onNuxtReady(notify)
-    else notify()
   }
   return navigateTo('/dashboard')
 })

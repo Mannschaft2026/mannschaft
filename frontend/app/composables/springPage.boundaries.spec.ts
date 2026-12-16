@@ -55,7 +55,10 @@ describe('Spring Pageの6実API境界', () => {
   it('現在未使用のadmin dashboard usersはWを維持する（現契約固定）', async () => {
     const wire = { data: springPage([{ id: 'user' }], 41, 2), message: null }
     rawApi.mockResolvedValue(wire)
-    expect(await useAdminReportApi().getAdminDashboardUsers({ scopeId: 7, page: 2 })).toBe(wire)
-    expect(rawApi).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/dashboard/users?scopeId=7&page=2')
+    expect(await useAdminReportApi().getAdminDashboardUsers({ scopeType: 'TEAM', scopeId: 7 }, { page: 2 })).toBe(wire)
+    // BE は scopeType・scopeId 必須（欠落は 400）。スコープは必ず先頭に付く。
+    expect(rawApi).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/admin/dashboard/users?scopeType=TEAM&scopeId=7&page=2',
+    )
   })
 })

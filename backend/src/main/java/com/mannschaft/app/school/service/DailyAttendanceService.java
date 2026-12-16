@@ -190,8 +190,10 @@ public class DailyAttendanceService {
         List<DailyAttendanceRecordEntity> records =
                 dailyAttendanceRecordRepository.findByTeamIdAndAttendanceDate(teamId, date);
 
+        // 生徒氏名（studentDisplayName）は他ドメイン(auth)参照のため D-3T により本 TX 内では解決しない。
+        // DailyAttendanceFacade（TX の外）が付与する。ここでは null のまま返す。
         List<DailyAttendanceResponse> responseList = records.stream()
-                .map(DailyAttendanceResponse::from)
+                .map(r -> DailyAttendanceResponse.from(r))
                 .toList();
 
         int presentCount = (int) records.stream()
@@ -214,6 +216,21 @@ public class DailyAttendanceService {
                 .absentCount(absentCount)
                 .undecidedCount(undecidedCount)
                 .build();
+    }
+
+    /** 開始候補ページに含まれる生徒の日次記録を一括で返す。 */
+    @Transactional(readOnly = true)
+    public Map<Long, DailyAttendanceResponse> getStartCandidateRecords(
+            Long teamId, LocalDate date, List<Long> studentUserIds) {
+        if (studentUserIds.isEmpty()) {
+            return Map.of();
+        }
+        return dailyAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        DailyAttendanceRecordEntity::getStudentUserId,
+                        DailyAttendanceResponse::from));
     }
 
     // ========================================

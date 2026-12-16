@@ -9,6 +9,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * SecurityContext に authority を積まない直接呼び出しの契約テスト（試練 IT）を破ってしまう。DB ベース判定は
  * HTTP 経路・直接呼び出しのいずれでも一貫して機能し、越境は 403（COMMON_002）で拒否する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/ad-campaigns-operational")
 @RequiredArgsConstructor

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1609",
+  "scope": "app",
+  "implementation": {
+    "pr": 5150,
+    "sha": "6caf5f41429bcedb172462c2c2185806b6c7926f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "割当行の編集・削除を操作名で区別する",
+      "tests": [
+        {
+          "name": "割当制御試験と実機の操作名確認",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "楽観ロック用の版を画面の編集項目に出さず、競合時に先行更新を保持する",
+      "tests": [
+        {
+          "name": "割当実機の保存・409競合試験",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "負数・空欄の保存を拒否し、0および正額を保持する",
+      "tests": [
+        {
+          "name": "割当制御試験の打鍵・貼付け・空欄と割当実機の再読込",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "割当と消化の金額に通貨を表示する",
+      "tests": [
+        {
+          "name": "割当一覧・ダッシュボードの制御試験と実機試験",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "ボードの枠を分まで表示し、日跨ぎの開始・終了時刻を保持する",
+      "tests": [
+        {
+          "name": "ボード制御試験と日跨ぎの独立探索",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "未割当メンバーの取得中・取得失敗・空状態を区別する",
+      "tests": [
+        {
+          "name": "ボード制御試験の遅延・失敗・再試行と実APIのリクエスト保留",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "希望受付前の下書きを受付終了と表示しない",
+      "tests": [
+        {
+          "name": "ShiftScheduleList.spec.ts の締切固定時計8ケース",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "組織予算とチームボードの閲覧・操作権限を直URLでも守る",
+      "tests": [
+        {
+          "name": "専用DBを使用した権限マトリクス5ケースと独立探索",
+          "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47041778362
+    },
+    {
+      "runId": 47041778407
+    },
+    {
+      "runId": 47041778261
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5150"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1609-validation.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "メンバー取得を待つ間にボード全体が読み込み中となり、未割当欄が表示されない",
+      "test": "shift-board.spec.ts のメンバーGET遅延ケース",
+      "redEvidence": "docs/evidence/CMP-260910-1609-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1609-validation.md"
+    }
+  ]
+}

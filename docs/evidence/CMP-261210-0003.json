@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261210-0003",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5611,
+    "sha": "0b1952ee4a86420b2f2178ff9fbd24079e282db9",
+    "note": "sha は実装 PR #5611 の head。main 上の squash commit は 5fb6fcd8ec9c32998ec1e57e4434cfbb3b92b0ab",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48333372362,
+        "baseEvidenceRunIds": [
+          48331775024,
+          48336007338,
+          48337569537
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV docs/features/early_release/scope-in-screen-apis.tsv の行番号ずれ・effort-records 行の欠落）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合。ログは「TSV にだけある行」「コードにだけある行」の差分で FAILED）。#5611 の変更は scripts/completion-evidence.mjs・その試験・task-list-pr-gate.yml・規約文書の 4 ファイルだけで、コントローラも TSV も触らない。失敗 run の作成（2026-12-09T15:12:31Z）の前後に別ブランチ ledger/cmp-261202-1009-start（run 48331775024、15:04:56Z 作成）・feature/cmp-261124-0159-pr-t（run 48336007338、15:25:00Z 作成）・feature/cmp-261203-1212-real-e2e-alicization（run 48337569537、15:32:19Z 作成）の同ジョブも同じ 2 ステップで落ちた。TSV を同期した #5565（2026-12-09T18:05:05Z マージ）で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "失敗 run の照合（修正PRのマージが失敗 run より後か）を最新試行の開始（run_started_at）ではなく run の作成時刻（created_at）で比べ、修正PRのマージ後に再実行された失敗 run（run 47941423360）の正当な免除を受け付ける",
+      "tests": [
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-1",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261210-0003-real.md",
+          "evidence": "docs/evidence/CMP-261210-0003-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "比較 run の ±6時間窓と修正PRマージ前の判定も作成時刻どうしで比べる。窓の外で作られた run は再実行の開始が窓内でも証拠にならず、修正PRのマージ後に作られた run は根拠にならない",
+      "tests": [
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-2",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-3",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-4",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "作成時刻が欠落・不正な run は照合しない（開始時刻で代用しない）。失敗 run の最新試行が実装PRのマージ後に開始していれば拒否する（照合するジョブと免除する check run の世代を揃える）",
+      "tests": [
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-5",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "completion-evidence.test.mjs CMP-261210-0003 R-6",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261210-0003-real.md",
+          "evidence": "docs/evidence/CMP-261210-0003-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ゲートの workflow が run の created_at を createdAt として渡し、規約文書（照合 1〜3）を作成時刻の基準に改める",
+      "tests": [
+        {
+          "name": "task-list-pr-gate.yml",
+          "evidence": ".github/workflows/task-list-pr-gate.yml"
+        },
+        {
+          "name": "completion-evidence.md",
+          "evidence": "docs/development/completion-evidence.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "既存の免除（CMP-261206-0222・CMP-261206-2114・CMP-261208-1139）は main のゲートの照合で引き続き受理される",
+      "tests": [
+        {
+          "name": "CMP-261210-0003-real.md",
+          "evidence": "docs/evidence/CMP-261210-0003-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48333372299,
+      "note": "PR #5611: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48333372341,
+      "note": "PR #5611: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48333372380,
+      "note": "PR #5611: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5611"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261210-0003-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261210-0003-real.md"
+    }
+  },
+  "regressions": []
+}

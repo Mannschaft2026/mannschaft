@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.PublishAsAnnouncementRequest;
@@ -23,6 +24,7 @@ import com.mannschaft.app.repairplan.repository.RepairFundBalanceRepository;
 import com.mannschaft.app.repairplan.repository.RepairPlanItemRepository;
 import com.mannschaft.app.repairplan.repository.RepairSimulationScenarioRepository;
 import com.mannschaft.app.repairplan.repository.RepairSimulationScenarioVersionRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -82,6 +84,9 @@ class RepairPlanScenarioServiceTest {
     private RepairSimulationScenarioVersionRepository versionRepository;
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private AuditLogService auditLogService;
     @Mock
@@ -102,6 +107,12 @@ class RepairPlanScenarioServiceTest {
 
     private SimulateRepairPlanRequest baseRequest;
     private SimulationResult baseResult;
+
+    @AfterEach
+    void tearDown() {
+        // 同じテストワーカーの後続クラスへ認証状態を残さない。
+        SecurityContextHolder.clearContext();
+    }
 
     @BeforeEach
     void setUp() {

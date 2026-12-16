@@ -16,7 +16,7 @@
       "title": "Circulation details",
       "close": "Close",
       "cancel": "Cancel",
-      "forbidden": "You do not have permission to view this circulation (you are not a recipient).",
+      "not_found": "This circulation was not found or cannot be viewed (drafts are visible only to their author and administrators).",
       "load_failed": "Failed to load the circulation",
       "unknown_user": "Unknown user",
       "created_by": "{name}",
@@ -41,6 +41,15 @@
         "placeholder": "Enter a comment",
         "submit": "Post comment",
         "failed": "Failed to post the comment"
+      },
+      "skip": {
+        "button": "Skip",
+        "confirm_self": "Skip your circulation?",
+        "confirm_admin": "Skip the circulation for {name}?",
+        "reason": "Reason (1–255 characters)",
+        "confirm": "Confirm skip",
+        "success": "Skipped successfully",
+        "failed": "Failed to skip"
       }
     },
     "create": {
@@ -91,6 +100,25 @@
         "members_load_failed": "Failed to load the member list",
         "hybrid_needs_two_or_more": "Hybrid mode requires at least 2 recipients",
         "sequential_count_range": "Sequential count must be at least 1 and less than the recipient count (max {max})"
+      }
+    },
+    "list": {
+      "back": "Back",
+      "cancel": {
+        "button": "Cancel circulation",
+        "confirm_title": "Cancel this circulation?",
+        "confirm_message": "\"{title}\" will be cancelled. Recipients will see it as cancelled, and this cannot be undone.",
+        "accept": "Cancel circulation",
+        "success": "The circulation was cancelled",
+        "failed": "Failed to cancel the circulation"
+      },
+      "delete": {
+        "button": "Delete",
+        "confirm_title": "Delete this circulation?",
+        "confirm_message": "\"{title}\" will be deleted. This cannot be undone.",
+        "accept": "Delete",
+        "success": "The circulation was deleted",
+        "failed": "Failed to delete the circulation"
       }
     }
   }

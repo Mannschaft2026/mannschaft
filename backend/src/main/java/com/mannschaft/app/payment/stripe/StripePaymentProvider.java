@@ -1,6 +1,10 @@
 package com.mannschaft.app.payment.stripe;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 
 /**
@@ -75,6 +79,9 @@ public interface StripePaymentProvider {
      */
     String createCustomer(String email, Long userId);
 
+    /** 通知クレジット専用の組織 Customer を冪等に作成する。 */
+    String createNotificationCreditCustomer(Long organizationId, String idempotencyKey);
+
     /**
      * Stripe Checkout Session を作成する（一回払い）。
      *
@@ -88,21 +95,11 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
-    /**
-     * 通知クレジット購入用 Stripe Checkout Session を作成する（一回払い）。
-     *
-     * <p>F09.13: メタデータに {@code notificationCreditPurchaseId} を含める。</p>
-     *
-     * @param stripePriceId                  Stripe Price ID
-     * @param stripeCustomerId               Stripe Customer ID
-     * @param notificationCreditPurchaseId   通知クレジット購入ID（metadata 用）
-     * @param successUrl                     決済成功後の遷移先 URL
-     * @param cancelUrl                      決済キャンセル時の遷移先 URL
-     * @return Checkout Session 情報
-     */
-    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
+    /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
+    CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,
-                                                                String successUrl, String cancelUrl);
+                                                                String successUrl, String cancelUrl,
+                                                                String idempotencyKey);
 
     /**
      * Stripe Refund（全額返金）を実行する。
@@ -424,6 +421,21 @@ public interface StripePaymentProvider {
     void reverseTransfer(String transferId, long amountMinor, String idempotencyKey);
 
     // ========================================
+    /** 決済に使わず、完了時にも Customer へ自動保存しない通知カード登録を開始する。 */
+    SetupIntentInfo createNotificationCardSetup(String registrationId);
+
+    NotificationCardSetup getNotificationCardSetup(String setupId);
+
+    NotificationCardMethod getNotificationCardMethod(String paymentMethodId);
+
+    /** 確認済み SetupIntent から得たカードを、通知専用 Customer にだけ紐付ける。 */
+    void attachNotificationCardMethod(String paymentMethodId, String customerId, String registrationId);
+
+    record NotificationCardSetup(String registrationId, String customerId, String status, String paymentMethodId) {}
+
+    /** 保存や監査には利用せず、カードの照合と画面上の末尾表示だけに使う。 */
+    record NotificationCardMethod(String customerId, String type, String brand, String last4) {}
+
     // F08.9 P5 継続課金（SetupIntent 基盤＋Subscription・設計書 02 §4.1。既存メソッドは破壊しない追加）
     // ========================================
 
@@ -616,7 +628,12 @@ public interface StripePaymentProvider {
      *
      * <p>{@code clientSecret} は払い手本人のみへ返す（他人へ漏らさない・03 §1）。</p>
      */
-    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {}
+    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {
+        @Override
+        public String toString() {
+            return "SetupIntentInfo[setupIntentId=" + setupIntentId + ", clientSecret=redacted, status=" + status + "]";
+        }
+    }
 
     /**
      * Stripe Subscription 情報（設計書 F08.9 02 §4.1）。
@@ -734,7 +751,30 @@ public interface StripePaymentProvider {
                             String memberPaymentId, String subscriptionId,
                             BigDecimal amountReceived, String receiptUrl, String refundId,
                             BigDecimal refundAmount, BigDecimal paymentIntentAmount,
-                            Long notificationCreditPurchaseId) {}
+                            Long notificationCreditPurchaseId, WebhookPaymentDetails paymentDetails) {
+        public WebhookEventInfo(String type, String sessionId, String paymentIntentId,
+                                String memberPaymentId, String subscriptionId,
+                                BigDecimal amountReceived, String receiptUrl, String refundId,
+                                BigDecimal refundAmount, BigDecimal paymentIntentAmount,
+                                Long notificationCreditPurchaseId) {
+            this(type, sessionId, paymentIntentId, memberPaymentId, subscriptionId, amountReceived,
+                    receiptUrl, refundId, refundAmount, paymentIntentAmount, notificationCreditPurchaseId, null);
+        }
+    }
+
+    /** Stripe の署名済み Session または PaymentIntent から取得する通知購入の照合項目。 */
+    record WebhookPaymentDetails(String customerId, String currency, Long amount,
+                                 String status, String checkoutMode, String checkoutReference) {}
+
+    /** Session の保存前に到着したイベントを、同じ購入予約に限って復旧するための照合参照。 */
+    static String notificationCreditCheckoutReference(String reservationKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(reservationKey.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     // ========================================
     // F20.1 実決済（自社受取×月額サブスク・D-1〜D-4・2026-07-10 御裁可。既存メソッドは破壊しない追加）
@@ -995,6 +1035,35 @@ public interface StripePaymentProvider {
      */
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
+
+    /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
+    PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
+
+    /** 照合済みの差額請求書だけを永続 operation 由来のキーで void する。 */
+    PlanChangeInvoiceSnapshot voidPlanChangeInvoice(String subscriptionId, String invoiceId,
+                                                  String customerId, String idempotencyKey);
+
+    /** Stripe の生 payload や決済秘密を持たない、照合に必要な値だけのスナップショット。 */
+    record PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                    String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                    boolean userVoidConfirmed, String billingReason,
+                                    java.util.List<String> priceRefs, boolean pendingUpdatePresent,
+                                    String paymentIntentStatus) {
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed, String billingReason,
+                                        java.util.List<String> priceRefs) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, billingReason, priceRefs, false, null);
+        }
+
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, null, java.util.List.of());
+        }
+    }
 
     /**
      * Billing Center PR6b-1（AC-2）: 見積り請求書から読み取った値。

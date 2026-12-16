@@ -63,6 +63,7 @@
       "admin": "Administrador",
       "backToMember": "Volver a la vista de miembro",
       "openConsole": "Abrir consola de administración",
+      "widgetListFetchFailed": "No se pudo cargar la lista de widgets de administración. Algunas tarjetas no se pueden mostrar.",
       "widgets": {
         "approvals": "Aprobaciones",
         "console": "Consola de administración",
@@ -83,7 +84,8 @@
           "RESERVATION": "Reservas",
           "SHIFT_REQUEST": "Turnos",
           "MATCHING": "Emparejamiento",
-          "PAYMENT": "Pagos"
+          "PAYMENT": "Pagos",
+          "INVITE_REISSUE": "Nueva invitación"
         }
       },
       "payments": {
@@ -127,6 +129,50 @@
     },
     "settingsHub": {
       "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas."
+    },
+    "personReports": {
+      "title": "Denuncias de personas",
+      "description": "Revisar denuncias",
+      "report": "Denunciar",
+      "privacy": "No incluyas información que te identifique.",
+      "emptyScopes": "No hay ámbitos compartidos disponibles.",
+      "scope": "Destinatario",
+      "reason": "Motivo",
+      "details": "Detalles",
+      "submit": "Enviar",
+      "sent": "Denuncia enviada.",
+      "duplicate": "Ya existe una denuncia pendiente.",
+      "unavailable": "No se puede verificar la persona o afiliación.",
+      "error": "No se pudo completar. Inténtalo de nuevo.",
+      "empty": "No hay denuncias.",
+      "block": "Bloquear",
+      "blocked": "Ya bloqueado",
+      "blockFailed": "No se pudo bloquear. El resultado no se actualizó.",
+      "blockWarning": "El bloqueo elimina a esta persona de este ámbito.",
+      "resolve": "Resolver",
+      "dismiss": "Desestimar",
+      "reasons": {
+        "SPAM": "Spam",
+        "HARASSMENT": "Acoso",
+        "INAPPROPRIATE": "Inapropiado",
+        "VIOLENCE": "Violencia",
+        "MISINFORMATION": "Información falsa",
+        "COPYRIGHT": "Derechos de autor",
+        "OTHER": "Otro"
+      },
+      "recordFailedAfterBlock": "La persona está bloqueada, pero el resultado no se guardó. Vuelve a intentar solo el resultado.",
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "scopeTypes": {
+        "TEAM": "Equipo",
+        "ORGANIZATION": "Organización"
+      },
+      "statuses": {
+        "OPEN": "Pendiente",
+        "RESOLVED": "Resuelta",
+        "DISMISSED": "Desestimada",
+        "WITHDRAWN": "Cerrada por baja"
+      }
     }
   },
   "deletedTeams": {

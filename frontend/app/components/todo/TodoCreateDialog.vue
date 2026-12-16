@@ -34,6 +34,10 @@ const createForm = ref<CreateForm>({
   scopeId: null,
 })
 const creating = ref(false)
+const startDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const dueDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const hasInvalidDateInput = computed(() => startDateValidation.invalid.value || dueDateValidation.invalid.value)
+const detailsSection = useTemplateRef<HTMLDetailsElement>('detailsSection')
 let clearDraftOnHide = false
 // 下書き復元フラッシュの表示フラグ
 const draftRestoredFlash = ref(false)
@@ -43,6 +47,7 @@ const { save, clear, cancelPendingSave, restore, savedFlash } = useFormDraft<Cre
   draftKey.value,
   {
     source: createForm as unknown as import('vue').WatchSource<CreateForm>,
+    canSave: () => !hasInvalidDateInput.value,
     debounceMs: 1000,
     flashMs: 1500,
     autoRestore: false, // ダイアログ open 時に手動で restore する
@@ -80,6 +85,8 @@ const priorityOptions = [
 ]
 
 function resetForm() {
+  startDateValidation.reset()
+  dueDateValidation.reset()
   createForm.value = {
     title: '',
     description: '',
@@ -128,7 +135,11 @@ watch(visible, (isOpen) => {
 const emit = defineEmits<{ created: [] }>()
 
 async function submitCreate() {
-  if (!createForm.value.title.trim()) return
+  if (creating.value || !createForm.value.title.trim()) return
+  if (hasInvalidDateInput.value) {
+    if (detailsSection.value) detailsSection.value.open = true
+    return
+  }
   creating.value = true
   let success = false
   try {
@@ -201,7 +212,7 @@ async function submitCreate() {
       </p>
 
       <!-- 詳細セクション（折りたたみ） -->
-      <details class="group">
+      <details ref="detailsSection" class="group">
         <summary
           class="flex cursor-pointer select-none list-none items-center gap-1 text-sm text-surface-500 hover:text-surface-700 dark:hover:text-surface-300"
         >
@@ -263,7 +274,12 @@ async function submitCreate() {
                 class="w-full"
                 date-format="yy/mm/dd"
                 show-icon
+                :invalid="startDateValidation.invalid.value"
+                v-on="startDateValidation.listeners"
               />
+              <small v-if="startDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+                {{ t('common.dateInputInvalid') }}
+              </small>
             </div>
             <div>
               <label class="mb-1 block text-sm font-medium">
@@ -274,7 +290,12 @@ async function submitCreate() {
                 class="w-full"
                 date-format="yy/mm/dd"
                 show-icon
+                :invalid="dueDateValidation.invalid.value"
+                v-on="dueDateValidation.listeners"
               />
+              <small v-if="dueDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+                {{ t('common.dateInputInvalid') }}
+              </small>
             </div>
           </div>
         </div>

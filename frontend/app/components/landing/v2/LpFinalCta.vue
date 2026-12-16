@@ -5,8 +5,9 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 </script>
 
 <template>
-  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="py-20 dark:bg-surface-900">
+  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="scroll-mt-16 pt-14 pb-20 dark:bg-surface-900">
     <div class="mx-auto max-w-2xl px-4 text-center">
+      <LpSectionEyebrow :label="t('landing.v2.sections.cta')" />
       <h2 id="lp-cta-heading" class="text-3xl font-black text-surface-900 dark:text-white md:text-4xl">
         <LpWrapText path="landing.v2.cta.heading_segments" />
       </h2>
@@ -26,7 +27,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
         </NuxtLink>
         <p class="text-sm text-surface-500">
           {{ t('landing.v2.cta.pricing_prompt') }}
-          <NuxtLink to="/product" class="font-medium text-primary hover:underline">
+          <NuxtLink to="/pricing" class="font-medium text-primary hover:underline">
             {{ t('landing.v2.cta.pricing_link') }}
           </NuxtLink>
         </p>
@@ -41,7 +42,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
           <details
             v-for="id in faqIds"
             :key="id"
-            class="group rounded-xl border border-surface-200 bg-white px-4 py-3 dark:border-surface-700 dark:bg-surface-800"
+            class="group rounded-xl field-bordered bg-white px-4 py-3 dark:bg-surface-800"
           >
             <summary
               class="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-surface-800 dark:text-surface-100"

@@ -36,7 +36,8 @@
  */
 import type { Client, IFrame, StompSubscription } from '@stomp/stompjs'
 import { Client as StompClient } from '@stomp/stompjs'
-import { buildStompConnectHeaders, handleStompErrorFrame, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { buildStompConnectHeaders, handleStompErrorFrame, isFeatureDisabledRejection, useStompAuthRecovery } from '~/composables/stomp/stompAuth'
+import { isFeatureDisabledError } from '~/utils/loadError'
 import type { ClosureConfirmationItem } from '~/composables/useEmergencyClosureApi'
 
 // ============================================================
@@ -65,7 +66,8 @@ export interface EmergencyClosureConfirmationUpdate {
  * - CONNECTING:   初期接続中
  * - LIVE:         WS 接続済み・差分追従中
  * - RECONNECTING: 切断 → 自動再接続中
- * - OFFLINE:      WS・HTTP ともに不通（最後の確認状況を保持）
+ * - OFFLINE:      ブラウザの offline 通知、または再同期 HTTP の失敗（最後の確認状況を保持）
+ * - CLOSED:       機能の閉鎖（`x-error-code: FEATURE_DISABLED`）。権限なしの DENIED とは表示を分け、再接続しない
  * - DENIED:       購読拒否（非 ADMIN/DEPUTY＝可視性なし・`x-error-code: FORBIDDEN`）。再接続しない
  * - UNAUTHENTICATED: 未認証（`x-error-code: UNAUTHENTICATED`）で、トークン更新でも回復しなかった。再接続しない
  */
@@ -75,6 +77,7 @@ export type EmergencyClosureConnectionState =
   | 'RECONNECTING'
   | 'OFFLINE'
   | 'DENIED'
+  | 'CLOSED'
   | 'UNAUTHENTICATED'
 
 // ============================================================
@@ -200,7 +203,12 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
       recomputeCounts()
       hasSnapshot.value = true
       return true
-    } catch {
+    } catch (error) {
+      // 機能の閉鎖（403 + FEATURE_GATE_001）は通信断ではない。OFFLINE を挟まず即 CLOSED にし、STOMP も張らない。
+      if (isFeatureDisabledError(error)) {
+        connectionState.value = 'CLOSED'
+        return false
+      }
       // HTTP 不通。最後のスナップショットを保持し OFFLINE を示す（症状は隠さず useApi 側でトースト済み）。
       return false
     }
@@ -218,7 +226,7 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
 
   /** 再接続しても解消しない確定状態か（DENIED / UNAUTHENTICATED）。 */
   function isTerminalState(): boolean {
-    return connectionState.value === 'DENIED' || connectionState.value === 'UNAUTHENTICATED'
+    return connectionState.value === 'DENIED' || connectionState.value === 'CLOSED' || connectionState.value === 'UNAUTHENTICATED'
   }
 
   /** STOMP 購読を確立する（接続済み・teamId 解決済みの時のみ）。 */
@@ -241,6 +249,8 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
     // まず初期スナップショットを取得（HTTP 正本）。失敗は OFFLINE 表示で継続。
     const ok = await fetchSnapshot()
     if (disposed) return
+    // 機能の閉鎖（CLOSED）は確定状態。通信断の OFFLINE にせず、STOMP も張らない。
+    if (connectionState.value === 'CLOSED') return
     if (!ok) connectionState.value = 'OFFLINE'
 
     // teamId 未解決ならスナップショット表示のみで WS は張らない（解決後に restart で接続する）。
@@ -283,8 +293,8 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
         //  - UNAUTHENTICATED: トークン更新 1 回 → 再接続。回復不能なら UNAUTHENTICATED にして止める
         //  - 未知: 従来どおり自動再接続（onWebSocketClose が RECONNECTING を示す）
         const recovery = handleStompErrorFrame(frame, authRecovery, {
-          onDenied: () => {
-            connectionState.value = 'DENIED'
+          onDenied: (code) => {
+            connectionState.value = isFeatureDisabledRejection(code) ? 'CLOSED' : 'DENIED'
             void client?.deactivate()
           },
           onUnauthenticated: () => {
@@ -314,6 +324,12 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
     client = null
   }
 
+  /** 接続状態の所有者で offline を反映する（画面側の投影だけを書き換えない）。 */
+  function markOffline(): void {
+    if (disposed || isTerminalState()) return
+    connectionState.value = 'OFFLINE'
+  }
+
   /**
    * オンライン復帰（`window 'online'`）時の再同期。
    * OFFLINE/RECONNECTING から復帰したらスナップショットを取り直し、接続を再活性化する。
@@ -321,12 +337,14 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
   async function resync(): Promise<void> {
     if (disposed) return
     const ok = await fetchSnapshot()
-    // DENIED / UNAUTHENTICATED は再接続で解消しない確定状態。オンライン復帰でも再接続しない。
-    if (isTerminalState()) return
-    if (ok && client !== null && !client.active) client.activate()
-    if (ok && connectionState.value === 'OFFLINE') {
-      connectionState.value = client?.connected ? 'LIVE' : 'RECONNECTING'
+    // stop 後の応答と確定した拒否状態では、再接続・状態の書き換えをしない。
+    if (disposed || isTerminalState()) return
+    if (!ok) {
+      markOffline()
+      return
     }
+    if (client !== null && !client.active) client.activate()
+    connectionState.value = client?.connected ? 'LIVE' : 'RECONNECTING'
   }
 
   return {
@@ -337,6 +355,7 @@ export function useEmergencyClosureLive(ctx: EmergencyClosureLiveContext) {
     hasSnapshot,
     start,
     stop,
+    markOffline,
     resync,
     /** テスト/特殊用途: スナップショット再取得（通常は内部で呼ばれる）。 */
     fetchSnapshot,

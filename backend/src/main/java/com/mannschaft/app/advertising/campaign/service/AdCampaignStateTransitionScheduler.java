@@ -75,7 +75,7 @@ public class AdCampaignStateTransitionScheduler {
      * 5 分間隔 (Asia/Tokyo) で起動する状態遷移本体。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_PROMOTION_ENABLED",
+            gateKeys = {"FEATURE_PROMOTION_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止めてもキャンペーンが現在の状態に留まるだけで、再開後に同じ日時条件で遷移をまとめて追いつける")
     @Scheduled(cron = "${mannschaft.ad.state-transition.cron:0 */5 * * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(name = "adCampaignStateTransition", lockAtMostFor = "PT15M", lockAtLeastFor = "1m")
@@ -157,7 +157,7 @@ public class AdCampaignStateTransitionScheduler {
      *         参照型 {@code Integer} を返す（issue #2724）。ロック未取得時は ShedLock が {@code null} を返す
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_PROMOTION_ENABLED",
+            gateKeys = {"FEATURE_PROMOTION_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "予約行を残したまま日次で再スキャンしても over-decrement が起きない冪等設計であり、止めても再開後の再スキャンで FreqCap を返却し直せる")
     @Scheduled(cron = "0 15 2 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "adBannerReservationExpiry", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")

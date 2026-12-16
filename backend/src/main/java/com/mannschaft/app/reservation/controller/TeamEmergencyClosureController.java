@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.reservation.dto.CreateEmergencyClosureRequest;
 import com.mannschaft.app.reservation.dto.EmergencyClosureConfirmationResponse;
@@ -34,6 +35,7 @@ import java.util.List;
 /**
  * 臨時休業一括通知コントローラー。F03.4+ 臨時休業期間の予約者への一括通知・キャンセルAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/emergency-closures")
 @Tag(name = "臨時休業通知", description = "F03.4+ 臨時休業一括通知")

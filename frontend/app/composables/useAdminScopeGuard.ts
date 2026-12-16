@@ -21,6 +21,12 @@
  * （権限不足はダッシュボードへ誘導＋トースト、`/login` へは飛ばさない）。
  * 個人スコープ（team/organization どちらでもない）はこのガードの対象外とする
  * （各ページ自身が「対象外」の案内を出す設計のため、ここで横取りしない）。
+ *
+ * 判定が済むまで admin API を呼ばせないため、戻り値の `ready` を返す（方式: 判定 ready フラグ）。
+ * `ready` は「判定が通った（または対象外）」ときだけ true。判定中・拒否・取得失敗は false。
+ * ページは本文を `v-if="ready"` で隠し、初回読み込みも `ready` が true になってから走らせる
+ * （`whenAdminGuardReady`）。route middleware 化は slug を持たない横断ルートの既存ページにも
+ * 波及するため今回は採らない。
  */
 
 const ROLE_RANK: Record<string, number> = {
@@ -54,21 +60,31 @@ export interface AdminScopeGuardSource {
 
 /**
  * 要求ロールを満たさなければダッシュボードへ戻す（トースト付き）。
+ * 所属一覧の取得に失敗したとき（通信失敗・5xx）は「権限なし」と断定せず、追い出さずに `loadError` を立てて
+ * エラーのトーストを出す（`ready` は false のまま。本文も読み込みも出さない）。
  * ページの `<script setup>` 冒頭で呼ぶこと。
  *
  * @param minRole 要求する最低ロール（既定 DEPUTY_ADMIN）
  * @param source 明示的なスコープ源（省略時は `useScopeStore().current` を使う）
  */
+export interface AdminScopeGuardOptions {
+  /**
+   * 所属一覧の取得失敗をガード自身のトーストで知らせない（ページが自前でエラーを表示する場合）。
+   * 失敗時に追い出さない・ready を立てない点は変わらない。
+   */
+  silentLoadError?: boolean
+}
+
 export function useAdminScopeGuard(
   minRole: AdminScopeMinRole = 'DEPUTY_ADMIN',
   source?: AdminScopeGuardSource,
+  options: AdminScopeGuardOptions = {},
 ) {
   const scopeStore = useScopeStore()
   const scopeType = source?.scopeType ?? computed(() => scopeStore.current.type)
   const scopeId = source?.scopeId ?? computed(() => scopeStore.current.id ?? '')
 
-  const organizationStore = useOrganizationStore()
-  const teamStore = useTeamStore()
+  const { findMyAffiliation } = useMyAffiliationLookup()
   const nuxtApp = useNuxtApp()
   const { t } = useI18n()
 
@@ -87,30 +103,77 @@ export function useAdminScopeGuard(
     navigateTo('/dashboard')
   }
 
+  const ready = ref(false)
+  /** 所属一覧の取得に失敗し、権限を確認できなかった（権限なしとは別。ページがエラー表示に使える）。 */
+  const loadError = ref(false)
+  /** 最後に始めた判定の通し番号。古い判定の結果で ready を立てない。 */
+  let latestCheck = 0
+
+  /**
+   * 所属一覧から要求ロールを満たすかを判定する。所属一覧の取得に失敗したら例外（呼び出し元で「確認できなかった」として扱う）。
+   */
+  async function isAllowed(type: 'team' | 'organization', id: string): Promise<boolean> {
+    const found = await findMyAffiliation(type, id)
+    return meetsMinRole(found?.role, minRole)
+  }
+
+  /** 所属一覧を取得できなかった（通信失敗・5xx）。権限なしとは区別し、追い出さない。 */
+  function reportLoadError() {
+    loadError.value = true
+    if (options.silentLoadError) return
+    const toast = nuxtApp.$toast as
+      | { add: (opts: Record<string, unknown>) => void }
+      | undefined
+    toast?.add({
+      severity: 'error',
+      summary: t('adminConsole.error.fetchFailedTitle'),
+      detail: t('adminConsole.error.fetchFailedBody'),
+      life: 5000,
+    })
+  }
+
   async function check() {
+    const request = ++latestCheck
+    // 判定が済むまでは本文も読み込みも出さない（スコープ切替の追随漏れもここで閉じる）。
+    ready.value = false
+    loadError.value = false
     const type = scopeType.value
     const id = scopeId.value
     // 個人スコープ・未確定はこのガードの対象外（ページ自身の案内に任せる）。
-    if (!id || (type !== 'organization' && type !== 'team')) return
-
-    if (type === 'organization') {
-      if (organizationStore.myOrganizations.length === 0) {
-        await organizationStore.fetchMyOrganizations()
-      }
-      const found = organizationStore.myOrganizations.find(o => String(o.id) === id)
-      if (!meetsMinRole(found?.role, minRole)) deny()
+    if (!id || (type !== 'organization' && type !== 'team')) {
+      ready.value = true
+      return
     }
-    else {
-      if (teamStore.myTeams.length === 0) {
-        await teamStore.fetchMyTeams()
-      }
-      const found = teamStore.myTeams.find(team => String(team.id) === id)
-      if (!meetsMinRole(found?.role, minRole)) deny()
+    let allowed: boolean
+    try {
+      allowed = await isAllowed(type, id)
     }
+    catch (error) {
+      // 所属一覧の取得失敗は権限ありに倒さない（ready は false のまま＝本文も読み込みも出さない）。
+      // ただし「権限なし」とも断定できないので、ダッシュボードへ追い出さずにエラーを知らせる。
+      if (request !== latestCheck) return
+      console.error('[useAdminScopeGuard] 所属一覧の取得に失敗しました', error)
+      reportLoadError()
+      return
+    }
+    if (request !== latestCheck) return
+    if (allowed) ready.value = true
+    else deny()
   }
 
   onMounted(() => {
     void check()
   })
   watch([scopeType, scopeId], () => { void check() })
+  return { ready, loadError }
+}
+
+/**
+ * 入口ガードの判定が通ってから読み込みを走らせる。`ready` が true になったとき（初回・スコープ切替後の
+ * 再判定を含む）に `load` を呼ぶ。権限なしでは一度も呼ばれない。
+ */
+export function whenAdminGuardReady(ready: Ref<boolean>, load: () => unknown) {
+  watch(ready, (value) => {
+    if (value) void load()
+  }, { immediate: true })
 }

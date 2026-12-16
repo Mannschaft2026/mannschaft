@@ -1,0 +1,249 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1815",
+  "scope": "app",
+  "implementation": {
+    "pr": 5307,
+    "sha": "8e9406d8107e93343c469c2ee1d16b0491e3f10e",
+    "note": "sha は実装 PR #5307 の head。main 上の squash commit は 856cb3f8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "第1段の全パス（team/org events・registrations・tickets・checkins・todos と comments・memos・charts・audit-logs）で page=-1・size=0・size=-5 は 400 COMMON_001、fieldErrors.field は API 名（page/size/limit）",
+      "tests": [
+        {
+          "name": "AC1_pageとsizeの不正値_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "AC1_limitの不正値_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "audit-logs の size=0 は 400（totalPages=2147483647 が消える）、正しい size では totalPages が実数",
+      "tests": [
+        {
+          "name": "AC2_管理監査ログのsize0は400で正値のtotalPagesは実数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "巨大な page（page=2147483647、page=21474837&size=100）は 500 ではなく 400",
+      "tests": [
+        {
+          "name": "AC3_巨大なpage_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "桁あふれは400 / 桁あふれ直前は通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PageRequestsTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "型不一致（page=abc、size=1.5、page=99999999999）は 400 COMMON_001（fieldErrors が空でも可。仕様として backend/.claudecode.md §12 に明記）",
+      "tests": [
+        {
+          "name": "AC4_型不一致_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "範囲内は 200、size=101 は meta.size=100 に丸める、総件数超の page は 200 空 data、101 件以上で size=100000 でも 100 件以下",
+      "tests": [
+        {
+          "name": "AC5_範囲内は200で上限超は丸める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "AC5_101件以上でも巨大sizeは100件以下",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "認可が先・検証が後: 権限なし・他テナント・同一テナントの MEMBER は不正値でも正値と同じ 403、存在しない ID は 404。認可 Bean は mock しない",
+      "tests": [
+        {
+          "name": "AC6_権限なしと他テナントは不正値でも正値と同じ403か404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "AC6_同一テナントのMEMBERは監査ログへ不正値でも403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "AC6_所属メンバーが存在しないIDへ不正値でも404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "events・todos 一覧の status=BOGUS は 400 COMMON_001（EnumInputParser）",
+      "tests": [
+        {
+          "name": "AC7_未定義のstatus_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "/users/me/audit-logs と login-history の limit=0・-1、cursor=abc は 500 ではなく 400",
+      "tests": [
+        {
+          "name": "AC8_不正なcursor_400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        },
+        {
+          "name": "AC8_ログイン履歴もlimitとcursorの不正値は400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "ページング入力の 400 は error_reports に記録しない（ハンドラ単体＋陽性対照付きの IT）",
+      "tests": [
+        {
+          "name": "ページング入力エラー_400で記録も通知もされない / 陽性対照_5xxの例外は記録が呼ばれる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationHandlerTest.java"
+        },
+        {
+          "name": "AC9_ページング入力エラーはerror_reportsに記録しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationErrorReportIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "ヘルパ PageRequests の単体: 境界・丸め・独自 max・桁あふれ・offset の long 計算・limit/cursor",
+      "tests": [
+        {
+          "name": "PageRequestsTest 全件（境界内はそのまま・上限超は丸める・sort付き・独自上限・longで計算・不正カーソルは400 ほか）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PageRequestsTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "番人 PageRequestConstructionGuardTest: 生のページ要求構築（PageRequest.of・ofSize・メソッド参照・withPage・offset 手計算）の新規出現を検出。凍結リストは件数を上限定数と等号で突き合わせ単調減少、第1段の是正済みメソッドは凍結に載せない。archunit_store は不使用",
+      "tests": [
+        {
+          "name": "生のページ要求構築_凍結を超える新規は無い / 凍結リストの総数とキー数_上限定数と一致する / 第1段の是正済みメソッド_凍結に無く出現も0",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PageRequestConstructionGuardTest.java"
+        },
+        {
+          "name": "検出各形の種付き検体（Sort付き複数行・static import・ofSize・offset手計算・メソッド参照・withPage ほか）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PageRequestConstructionGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "既存契約は変えない: Pageable 引数の補正（page=-1→0、size=0→既定、size=100000→100）と行動メモ limit の補正を固定。BlogPostListScopeVisibilityIT AC-13・Recruitment/GlobalSearch の @Max・ActivityController の @Min は既存テストが緑のまま",
+      "tests": [
+        {
+          "name": "AC12_Pageable引数の既存補正を固定する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingBehaviorPinIT.java"
+        },
+        {
+          "name": "AC12_行動メモのlimit補正を固定する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingBehaviorPinIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "既存番人が緑のまま: ContextOverrideCensusGuardTest・PagingTotalCountSizeGuardTest・MessagesPropertiesTranslationGuardTest・archUnitTest・FreezeStoreIntegrity（Backend — CI の Test shard と ArchUnit tests ジョブで確認）",
+      "tests": [
+        {
+          "name": "Backend — CI (PR Check) の Compile & Test / Test shard 0〜7 / ArchUnit tests (separate JVM)",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47488359319"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "新しい訳キー validation.paging.* が 6 言語に揃い、Accept-Language: en で英語メッセージ、入力値を含まない",
+      "tests": [
+        {
+          "name": "AC14_訳キーが全言語ファイルにある",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingMessagesI18nTest.java"
+        },
+        {
+          "name": "AC14_英語利用者には英語メッセージで入力値を含めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/paging/PagingValidationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "OpenAPI の差分なし（API の形は変えていない）",
+      "tests": [
+        {
+          "name": "OpenAPI Drift Check（実装 PR head で success）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47488359394"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "実機: team/org events・todos・charts・監査ログ・ログイン履歴のページ送りが正常。不正値は 400、error_reports に新規なし。アリシゼーション実施",
+      "tests": [
+        {
+          "name": "実機 E2E（17 エンドポイント×14 入力×5 ロール）と画面 7 つ",
+          "evidence": "docs/evidence/CMP-261204-1815-real.md"
+        },
+        {
+          "name": "アリシゼーション（住民 2 体）",
+          "evidence": "docs/evidence/CMP-261204-1815-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47488359319,
+      "note": "実装PR head 8e9406d に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47488359391,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 47488359325,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47488359394,
+      "note": "OpenAPI Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5307"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1815-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1815-exploratory.md"
+    }
+  },
+  "regressions": []
+}

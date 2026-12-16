@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AtRiskStudentResponse, EvaluationStatus, ResolveEvaluationRequest, DisclosureRequest, WithholdRequest } from '~/types/school'
 
 definePageMeta({
@@ -9,16 +9,18 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 
 const {
   atRiskStudents,
   loading,
+  listPhase,
   resolving,
   statusFilter,
   loadAtRiskStudents,
   resolveViolation,
-} = useAttendanceEvaluation()
+} = useAttendanceEvaluation(teamSlug)
 
 const evaluationApi = useAttendanceEvaluationApi()
 const { executeDisclose, executeWithhold } = useAttendanceDisclosure()
@@ -42,15 +44,29 @@ const filterOptions = computed(() => [
   { label: 'WARNING', value: 'WARNING' as EvaluationStatus },
 ])
 
-watch(selectedStatus, (val) => {
-  statusFilter.value = val ? [val] : []
-  void loadAtRiskStudents(teamSlug.value)
+async function reloadList(): Promise<void> {
+  if (gateState.value !== 'ok') return
+  await loadAtRiskStudents(teamSlug.value)
+}
+
+watch(selectedStatus, (status) => {
+  statusFilter.value = status ? [status] : []
+  void reloadList()
+})
+
+watch(teamSlug, () => {
+  showResolveModal.value = false
+  selectedEvaluationId.value = undefined
+  showDisclosureModal.value = false
+  selectedDisclosureEvaluationId.value = undefined
 })
 
 async function onResolve(student: AtRiskStudentResponse): Promise<void> {
+  const team = teamSlug.value
   resolvingStudent.value = true
   try {
     const evaluations = await evaluationApi.getStudentEvaluations(student.studentUserId)
+    if (team !== teamSlug.value || listPhase.value !== 'ready') return
     const target = evaluations.find(
       e => e.status === 'VIOLATION' && !e.resolvedAt,
     )
@@ -70,9 +86,11 @@ async function onResolveSubmit(evaluationId: number, req: ResolveEvaluationReque
 }
 
 async function onDisclose(student: AtRiskStudentResponse): Promise<void> {
+  const team = teamSlug.value
   disclosingStudent.value = true
   try {
     const evaluations = await evaluationApi.getStudentEvaluations(student.studentUserId)
+    if (team !== teamSlug.value || listPhase.value !== 'ready') return
     const target = evaluations.find(e => !e.resolvedAt)
     if (target) {
       selectedDisclosureEvaluationId.value = target.id
@@ -84,27 +102,34 @@ async function onDisclose(student: AtRiskStudentResponse): Promise<void> {
 }
 
 async function onDisclosed(evaluationId: number, req: DisclosureRequest): Promise<void> {
-  await executeDisclose(teamSlug.value, evaluationId, req, () => {
-    void loadAtRiskStudents(teamSlug.value)
+  const team = teamSlug.value
+  await executeDisclose(team, evaluationId, req, () => {
+    void loadAtRiskStudents(team)
   })
   showDisclosureModal.value = false
   selectedDisclosureEvaluationId.value = undefined
 }
 
 async function onWithheld(evaluationId: number, req: WithholdRequest): Promise<void> {
-  await executeWithhold(teamSlug.value, evaluationId, req, () => {
-    void loadAtRiskStudents(teamSlug.value)
+  const team = teamSlug.value
+  await executeWithhold(team, evaluationId, req, () => {
+    void loadAtRiskStudents(team)
   })
   showDisclosureModal.value = false
   selectedDisclosureEvaluationId.value = undefined
 }
 
-onMounted(async () => {
-  await loadAtRiskStudents(teamSlug.value)
-})
+onGateOk(reloadList)
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen" data-testid="requirements-page">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -128,6 +153,15 @@ onMounted(async () => {
       <!-- ローディング中 -->
       <PageLoading v-if="loading || resolvingStudent || disclosingStudent" />
 
+      <SchoolAttendanceForbidden v-else-if="listPhase === 'forbidden'" />
+
+      <DashboardErrorState
+        v-else-if="listPhase === 'error'"
+        :title="$t('school.requirements.loadError')"
+        testid="requirements-list-error"
+        @retry="reloadList"
+      />
+
       <!-- リスト -->
       <template v-else>
         <AtRiskStudentList
@@ -150,6 +184,7 @@ onMounted(async () => {
 
       <!-- 解消モーダル -->
       <RequirementResolutionModal
+        v-if="listPhase === 'ready'"
         v-model:visible="showResolveModal"
         :evaluation-id="selectedEvaluationId"
         @resolve="onResolveSubmit"
@@ -157,6 +192,7 @@ onMounted(async () => {
 
       <!-- 開示判断モーダル -->
       <RequirementDisclosureDecisionModal
+        v-if="listPhase === 'ready'"
         v-model:visible="showDisclosureModal"
         :evaluation-id="selectedDisclosureEvaluationId"
         :team-id="teamSlug"
@@ -164,5 +200,7 @@ onMounted(async () => {
         @withheld="onWithheld"
       />
     </main>
+  </div>
+    </template>
   </div>
 </template>

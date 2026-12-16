@@ -2,7 +2,9 @@ package com.mannschaft.app.cms.controller;
 
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleRequest;
+import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.dto.BlogReactionResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
@@ -10,7 +12,9 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.service.BlogFeedService;
+import com.mannschaft.app.cms.service.BlogPostDuplicateService;
 import com.mannschaft.app.cms.service.BlogPostService;
+import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogScopeAccessGuard;
 import com.mannschaft.app.cms.service.BlogReactionService;
 import com.mannschaft.app.common.ApiResponse;
@@ -21,6 +25,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -50,10 +55,15 @@ import org.springframework.lang.Nullable;
 public class BlogPostController {
 
     private final BlogPostService postService;
+    /** 複製の入口（名義の検証つき。CMP-261206-2114）。 */
+    private final BlogPostDuplicateService duplicateService;
+    private final com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
     private final com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
     private final BlogScopeAccessGuard scopeAccessGuard;
     private final BlogFeedService feedService;
     private final BlogReactionService reactionService;
+    /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
+    private final BlogPostScopeSlugResolver scopeSlugResolver;
 
 
     /**
@@ -81,16 +91,19 @@ public class BlogPostController {
         Page<BlogPostResponse> result;
         if (teamId != null) {
             Long resolvedTeamId = scopeAccessGuard.resolveVisibleTeam(teamId, viewerUserId);
-            result = postService.listByTeam(resolvedTeamId.toString(), pageRequest);
+            // スコープ管理者の判定も取引の外で行い、真偽だけを渡す（CMP-261202-1047・D-3T）
+            result = postService.listByTeam(resolvedTeamId.toString(), pageRequest,
+                    scopeAccessGuard.isScopeManager(viewerUserId, true, resolvedTeamId));
         } else if (organizationId != null) {
             Long resolvedOrgId = scopeAccessGuard.resolveVisibleOrganization(organizationId, viewerUserId);
-            result = postService.listByOrganization(resolvedOrgId.toString(), pageRequest);
+            result = postService.listByOrganization(resolvedOrgId.toString(), pageRequest,
+                    scopeAccessGuard.isScopeManager(viewerUserId, false, resolvedOrgId));
         } else {
-            result = postService.listByOrganization(null, pageRequest);
+            result = postService.listByOrganization(null, pageRequest, false);
         }
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
-        return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
+        return ResponseEntity.ok(PagedResponse.of(scopeSlugResolver.attachAll(result.getContent()), meta));
     }
 
     /**
@@ -110,23 +123,33 @@ public class BlogPostController {
             @PathVariable String slug,
             @RequestParam(required = false) String teamId,
             @RequestParam(required = false) String organizationId,
-            @RequestParam(required = false) String userId,
-            @RequestParam(required = false) String previewToken) {
+            @RequestParam(required = false) String userId) {
         Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
         BlogScopeAccessGuard.ResolvedScope scope =
                 scopeAccessGuard.resolveVisibleScopeForDetail(teamId, organizationId, currentUserId);
         Long personalUserId = scopeAccessGuard.parsePersonalUserId(userId);
-        BlogPostResponse response;
-        if (previewToken != null) {
-            response = postService.getBySlugWithPreviewToken(
-                    scope.teamId(), scope.organizationId(), personalUserId, slug, previewToken);
-        } else {
-            response = postService.getBySlug(scope.teamId(), scope.organizationId(), personalUserId, slug);
-        }
+        BlogPostResponse response = postService.getBySlug(
+                scope.teamId(), scope.organizationId(), personalUserId, slug);
         // リアクション情報（みたよ！）を付与する
         BlogReactionResponse reactionStatus = reactionService.getReactionStatus(response.getId(), currentUserId);
         response = response.withReaction(reactionStatus.isMitayo(), reactionStatus.getMitayoCount());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
+    }
+
+    /**
+     * 編集画面用に記事の生ソースを取得する（CMP-261202-1046）。
+     *
+     * <p>作者本人とそのスコープの ADMIN/DEPUTY_ADMIN だけが取得できる（書込 API と同じ書込の門）。本文の署名 URL は
+     * 解決しない（編集して保存すると期限付き URL が本文へ永続保存されるため）。応答の {@code audit.version} を
+     * 次の PUT へ送る。</p>
+     */
+    @GetMapping("/posts/{id}/edit-source")
+    @Operation(summary = "記事の編集用ソース取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @AuthorizedInService // BlogPostEditSourceService#getEditablePostById が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
+    public ResponseEntity<ApiResponse<BlogPostResponse>> getEditSource(@PathVariable Long id) {
+        BlogPostResponse response = editSourceService.getEditablePostById(id, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -138,7 +161,7 @@ public class BlogPostController {
     public ResponseEntity<ApiResponse<BlogPostResponse>> createPost(
             @Valid @RequestBody CreateBlogPostRequest request) {
         BlogPostResponse response = postService.createPost(SecurityUtils.getCurrentUserId(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -151,7 +174,7 @@ public class BlogPostController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateBlogPostRequest request) {
         BlogPostResponse response = postService.updatePost(id, SecurityUtils.getCurrentUserId(), request);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -178,7 +201,7 @@ public class BlogPostController {
         BlogPostResponse response = ranchNative.changeStatus(id, actor, request,
                 servletRequest.getAttribute("originalAdminId") != null)
                 .orElseGet(() -> postService.changeStatus(id, actor, request));
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -191,7 +214,7 @@ public class BlogPostController {
             @PathVariable Long id,
             @Valid @RequestBody AutoSaveRequest request) {
         BlogPostResponse response = postService.autoSave(id, SecurityUtils.getCurrentUserId(), request);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -241,8 +264,8 @@ public class BlogPostController {
     @Operation(summary = "記事複製")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "複製成功")
     public ResponseEntity<ApiResponse<BlogPostResponse>> duplicatePost(@PathVariable Long id) {
-        BlogPostResponse response = postService.duplicatePost(id, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+        BlogPostResponse response = duplicateService.duplicate(id, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
@@ -262,24 +285,25 @@ public class BlogPostController {
     @PostMapping("/posts/{id}/revisions/{revisionId}/restore")
     @Operation(summary = "リビジョン復元")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "復元成功")
-    @AuthorizedInService // BlogPostRevisionService#restoreRevision の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
+    @AuthorizedInService // BlogPostRevisionService#restoreRevision の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<ApiResponse<BlogPostResponse>> restoreRevision(
             @PathVariable Long id,
             @PathVariable Long revisionId) {
         BlogPostResponse response = postService.restoreRevision(id, revisionId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
     /**
-     * プレビュートークンを発行する。
+     * プレビュートークンを発行する。平文は応答の1回だけ返す（以後は再発行のみ。旧トークンは失効する）。
      */
     @PostMapping("/posts/{id}/preview-token")
     @Operation(summary = "プレビュートークン発行")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "発行成功")
-    @AuthorizedInService // BlogPostShareService#issuePreviewToken の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
-    public ResponseEntity<ApiResponse<BlogPostResponse>> issuePreviewToken(@PathVariable Long id) {
-        BlogPostResponse response = postService.issuePreviewToken(id, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+    @AuthorizedInService // BlogPostShareService#issuePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
+    public ResponseEntity<ApiResponse<BlogPreviewTokenResponse>> issuePreviewToken(@PathVariable Long id) {
+        BlogPreviewTokenResponse response = postService.issuePreviewToken(id, SecurityUtils.getCurrentUserId());
+        // 平文トークンを含む応答なので、ブラウザや中継にキャッシュさせない。
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(response));
     }
 
     /**
@@ -288,7 +312,7 @@ public class BlogPostController {
     @DeleteMapping("/posts/{id}/preview-token")
     @Operation(summary = "プレビュートークン無効化")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "無効化成功")
-    @AuthorizedInService // BlogPostShareService#revokePreviewToken の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
+    @AuthorizedInService // BlogPostShareService#revokePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
     public ResponseEntity<Void> revokePreviewToken(@PathVariable Long id) {
         postService.revokePreviewToken(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
@@ -297,17 +321,17 @@ public class BlogPostController {
     /**
      * F19.1 Phase 7: ブログ投稿の public_visible フラグを切り替える。
      *
-     * <p>投稿者本人のみ操作可能。他のユーザーは 403 を返す。</p>
+     * <p>書込の門と同じ人だけが操作できる（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ
+     * DEPUTY_ADMIN。CMP-261207-0832）。他のユーザーは、記事を閲覧できるなら 403、閲覧できないなら不存在と同一の 404 を返す（CMP-261125-2033）。</p>
      */
     @PatchMapping("/posts/{id}/public-visible")
-    @Operation(summary = "投稿公開設定変更", description = "投稿者本人が public_visible フラグを切り替える（F19.1 Phase 7）。")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "更新成功")
-    @AuthorizedInService // BlogPostService#patchPublicVisible が post.getAuthorId() との一致を検証する（本メソッド上部の javadoc 参照）
-    public ResponseEntity<Void> patchPublicVisible(
+    @Operation(summary = "投稿公開設定変更", description = "個人記事は投稿者本人、チーム・組織の記事はスコープ管理者が public_visible フラグを切り替える（F19.1 Phase 7）。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功（加算後の version を返す）")
+    @AuthorizedInService // BlogPostService#patchPublicVisible が書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。本メソッド上部の javadoc 参照）
+    public ResponseEntity<ApiResponse<UpdatePublicVisibleResponse>> patchPublicVisible(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePublicVisibleRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postService.patchPublicVisible(id, userId, req.getPublicVisible());
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiResponse.of(postService.patchPublicVisible(id, userId, req.getPublicVisible())));
     }
 }
