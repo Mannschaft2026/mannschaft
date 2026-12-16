@@ -321,6 +321,7 @@ export function resolveCalendarScopeRouteId(scope: CalendarEntryRaw['scope']): s
 
 export function useMyCalendarData() {
   const scheduleApi = useScheduleApi()
+  const extendedScopeOpen = useExtendedScopeOpen()
   const ganttApi = useTodoGantt()
   const { buildDayStartStr, buildDayEndStr } = useDatetime()
   const errorHandler = useErrorHandler()
@@ -725,6 +726,8 @@ export function useMyCalendarData() {
       // §6.2/AC-21: id は reflection 行で衝突する（id=null/-1）ため uniqueKey でルックアップする。
       const ext = eventsByUniqueKey.value.get(e.uniqueKey)
       if (!ext) return false
+      // 振り返り（reflection）は範囲外の機能の印。閉鎖中・閉鎖状態が未取得の間は出さない（押しても遷移先が無い死に導線になるため。A4-2）
+      if (ext.isReflection && !extendedScopeOpen.value) return false
       // P2修繕: レイヤー取得が初回から失敗し選択肢を組み立てられない間は、フィルタを掛けず
       // 全件表示に劣化させる。「レイヤーが読めない＝予定も一切見えない」を再発させないため。
       if (layersDegraded.value) return true

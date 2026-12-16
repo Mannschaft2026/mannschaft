@@ -11,6 +11,10 @@ const features = [
   { icon: 'pi pi-credit-card', key: 6, slug: 'billing' },
   { icon: 'pi pi-trophy', key: 7, slug: 'matching' },
 ]
+
+// /features/{slug} のうち範囲外のもの（shift・forms・billing・matching）は閉鎖中・未取得のあいだカードごと隠す。
+const { filterAvailable } = useRouteAvailability()
+const visibleFeatures = computed(() => filterAvailable(features, (f) => `/features/${f.slug}`))
 </script>
 
 <template>
@@ -25,7 +29,7 @@ const features = [
 
       <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
         <NuxtLink
-          v-for="f in features"
+          v-for="f in visibleFeatures"
           :key="f.key"
           :to="`/features/${f.slug}`"
           class="rounded-xl border border-surface-200 bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md dark:border-surface-700 dark:bg-surface-800"

@@ -3,10 +3,12 @@ package com.mannschaft.app.receipt.repository;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.ReceiptSourceType;
 import com.mannschaft.app.receipt.entity.ReceiptEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -45,6 +47,16 @@ public interface ReceiptRepository extends JpaRepository<ReceiptEntity, Long>, J
      * ID とスコープで検索する。
      */
     Optional<ReceiptEntity> findByIdAndScopeTypeAndScopeId(Long id, ReceiptScopeType scopeType, Long scopeId);
+
+    /**
+     * ID とスコープで排他ロック付きで取得する（承認の状態確認と採番を原子的にするため。F08.4 §承認時採番）。
+     * 同じ下書きへの並行承認は、先に取った側がコミットするまでここで待ち、後続は確定後の状態（ISSUED）を読む。
+     * ロック順は「領収書行 → 発行者設定行」で固定する（発行者設定を先に取って既存の領収書行を更新する経路は無い）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM ReceiptEntity r WHERE r.id = :id AND r.scopeType = :scopeType AND r.scopeId = :scopeId")
+    Optional<ReceiptEntity> findByIdAndScopeTypeAndScopeIdForUpdate(
+            @Param("id") Long id, @Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId);
 
     /**
      * 受領者ユーザー ID と領収書 ID で検索する（マイページ用）。

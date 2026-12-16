@@ -3,6 +3,7 @@ package com.mannschaft.app.cms.controller;
 import com.mannschaft.app.cms.dto.BlogPreviewResponse;
 import com.mannschaft.app.cms.service.BlogPreviewQueryService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -57,6 +58,7 @@ public class BlogPreviewController {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader("X-Robots-Tag", "noindex, nofollow");
-        return ResponseEntity.ok(ApiResponse.of(previewQueryService.getPreview(token)));
+        // 所属チームが非公開なら正式メンバー以上でログインしている閲覧者だけに見せる（CMP-261124-0159 PR-Z。未ログインは null）
+        return ResponseEntity.ok(ApiResponse.of(previewQueryService.getPreview(token, SecurityUtils.getCurrentUserIdOrNull())));
     }
 }

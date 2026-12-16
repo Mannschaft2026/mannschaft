@@ -18,6 +18,10 @@ const presets: LpUseCase[] = [
   { key: 'circle', icon: 'pi pi-sparkles', pageKey: 'circle' },
 ]
 
+// 範囲外機能が主の用途（clinic・salon・gym・restaurant・mansion）は /use-cases/{slug} が閉鎖されている。閉鎖中は行ごと隠す。
+const { filterAvailable } = useRouteAvailability()
+const visiblePresets = computed(() => filterAvailable(presets, (p) => `/use-cases/${p.pageKey}`))
+
 // 業種名は単語の切れ目でだけ折り返す（狭いタイルで「マンション管理組／合」のように語中で切れるのを防ぐ）。
 // Intl.Segmenter で語に分け、語ごとに inline-block で描画する。
 // 空白だけのセグメントは inline-block にすると幅 0 に潰れて語が連結するため、通常のテキストとして出す
@@ -58,7 +62,7 @@ function openUseCase(p: LpUseCase) {
 
       <!-- スマホ: 2列の横長タイル（アイコン左・名前右）／ md 以上: 5列×2段の縦長カード -->
       <ul class="grid grid-cols-2 gap-2.5 md:grid-cols-5 md:gap-3">
-        <li v-for="p in presets" :key="p.key">
+        <li v-for="p in visiblePresets" :key="p.key">
           <button
             type="button"
             class="flex h-full w-full items-center gap-2.5 rounded-2xl field-bordered bg-white px-2.5 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md md:flex-col md:justify-center md:gap-3 md:px-4 md:py-5 md:text-center dark:bg-surface-800"

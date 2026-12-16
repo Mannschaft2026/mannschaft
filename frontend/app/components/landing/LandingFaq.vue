@@ -2,6 +2,14 @@
 const { t } = useI18n()
 
 const faqCount = 5
+// 有料プランに触れる 2 問（0・1）は、先行リリースの閉鎖中・未取得のあいだ「準備中」の文言に差し替える。
+const scopeOpen = useExtendedScopeOpen()
+const PAID_PLAN_FAQ_INDEXES = [0, 1]
+function answerKey(index: number): string {
+  return !scopeOpen.value && PAID_PLAN_FAQ_INDEXES.includes(index)
+    ? `landing.faq.items.${index}.a_closed`
+    : `landing.faq.items.${index}.a`
+}
 const openFaqs = ref<Record<number, boolean>>({})
 
 function toggle(i: number) {
@@ -45,7 +53,7 @@ function toggle(i: number) {
               :aria-labelledby="`faq-button-${i - 1}`"
               class="border-t border-surface-100 px-5 pb-5 pt-4 text-sm leading-relaxed text-surface-600 dark:border-surface-700 dark:text-surface-300"
             >
-              {{ t(`landing.faq.items.${i - 1}.a`) }}
+              {{ t(answerKey(i - 1)) }}
             </div>
           </Transition>
         </div>

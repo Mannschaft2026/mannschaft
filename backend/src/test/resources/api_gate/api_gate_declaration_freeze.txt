@@ -136,7 +136,7 @@ HTTP|com.mannschaft.app.chart.controller.ChartFormulaController|0|4
 HTTP|com.mannschaft.app.chart.controller.ChartIntakeFormController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartMyController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartPhotoController|0|2
-HTTP|com.mannschaft.app.chart.controller.ChartRecordController|0|11
+HTTP|com.mannschaft.app.chart.controller.ChartRecordController|0|12
 HTTP|com.mannschaft.app.chart.controller.ChartSettingsController|0|10
 HTTP|com.mannschaft.app.chat.controller.ChatBoardMigrationController|1|1
 HTTP|com.mannschaft.app.chat.controller.ChatBookmarkController|3|3
@@ -158,6 +158,7 @@ HTTP|com.mannschaft.app.circulation.controller.TeamCirculationDocumentController
 HTTP|com.mannschaft.app.cms.controller.BlogMediaController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogPostController|16|16
 HTTP|com.mannschaft.app.cms.controller.BlogPreviewController|1|1
+HTTP|com.mannschaft.app.cms.controller.BlogPublicationController|5|5
 HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogScopeSettingsController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4

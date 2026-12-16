@@ -401,6 +401,12 @@ com.mannschaft.app.cms.PostStatus#REJECTED
 com.mannschaft.app.cms.PostStatus#UNPUBLISHED
 com.mannschaft.app.cms.PostType#ANNOUNCEMENT
 com.mannschaft.app.cms.PostType#BLOG
+# CMP-261207-0834 PublicationRequestStatus初回5定数: 新設表 blog_post_publication_requests.status のみ（V301）。旧mainのEntityは表を写像せず読取経路なし。本番未構築のため第1段階・第2段階の展開記録は初回本番展開の手順へ委ねる。配布済みの証明ではない。
+com.mannschaft.app.cms.PublicationRequestStatus#APPROVED
+com.mannschaft.app.cms.PublicationRequestStatus#CANCELLED
+com.mannschaft.app.cms.PublicationRequestStatus#PENDING
+com.mannschaft.app.cms.PublicationRequestStatus#REJECTED
+com.mannschaft.app.cms.PublicationRequestStatus#WITHDRAWN
 com.mannschaft.app.cms.Visibility#ADMINS_AND_ABOVE
 com.mannschaft.app.cms.Visibility#CUSTOM
 com.mannschaft.app.cms.Visibility#CUSTOM_TEMPLATE
