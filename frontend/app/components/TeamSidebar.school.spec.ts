@@ -41,7 +41,7 @@ describe('学校メニューをSYSTEM_ADMINバイパス前に絞る', () => {
       'school-attendance/daily-roll-call', 'school-attendance/period-attendance',
       'school-attendance/transition-alerts', 'school-attendance/statistics', 'school-attendance/notices',
     ])
-    expect(items.every(item => item.gateKey === 'FEATURE_FAMILY_CARE_ENABLED' && item.moduleSlug === null)).toBe(true)
+    expect(items.every(item => item.moduleSlug === null)).toBe(true)
     expect(getPermissions).toHaveBeenCalledExactlyOnceWith('42')
     const categories = wrapper.findComponent({ name: 'BaseSidebar' }).props('categories') as SidebarCategory[]
     expect(categories.flatMap(category => category.items).find(item => item.path === 'voting'))

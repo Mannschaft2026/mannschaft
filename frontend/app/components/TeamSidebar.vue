@@ -9,11 +9,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ tabNavigate: [item: SidebarItem] }>()
-const featureFlags = useFeatureFlagStore()
+const { isRouteAvailable } = useRouteAvailability()
 const schoolId = computed(() => props.teamNumericId ? String(props.teamNumericId) : '')
 const schoolAccess = useAttendancePermissions(schoolId)
 const isSchool = computed(() => props.teamTemplate === 'SCHOOL' || props.teamTemplate === 'CLASS')
-const schoolEnabled = computed(() => !props.memberLensActive && isSchool.value && !!schoolId.value && featureFlags.isEnabled('FEATURE_FAMILY_CARE_ENABLED'))
+const schoolEnabled = computed(() => !props.memberLensActive && isSchool.value && !!schoolId.value && isRouteAvailable(`/teams/${props.teamId}/school-attendance`))
 watch([schoolId, schoolEnabled], () => {
   if (schoolEnabled.value) void schoolAccess.loadPermissions()
 }, { immediate: true })
@@ -22,7 +22,7 @@ const schoolCategory = computed<SidebarCategory[]>(() => {
   const items: SidebarCategory['items'] = []
   const item = (labelKey: string, path: string, icon: string) => ({
     labelKey, path: `school-attendance/${path}`, icon, moduleSlug: null,
-    requiredRole: 'MEMBER' as const, gateKey: 'FEATURE_FAMILY_CARE_ENABLED',
+    requiredRole: 'MEMBER' as const,
   })
   if (schoolAccess.canView.value) {
     items.push(item('school.attendance.dailyRollCall.title', 'daily-roll-call', 'pi pi-check-square'))
