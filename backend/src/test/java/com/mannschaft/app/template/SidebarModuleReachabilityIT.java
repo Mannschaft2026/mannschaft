@@ -25,6 +25,14 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private static final long EMPTY_SCOPE_ID = Long.MAX_VALUE;
     /** 領収書の管理（CMP-261208-1107）の access 種別。 */
     private static final String RECEIPT_MANAGE_ACCESS = "receipt-manage";
+    /**
+     * スコープの ADMIN・DEPUTY_ADMIN 割当（BE の EffectivePermissionsResponse#scopeAdminOrDeputy）の access 種別
+     * （CMP-261211-1354。組織メニューの権限グループ）。
+     */
+    private static final String SCOPE_ADMIN_OR_DEPUTY_ACCESS = "scope-admin-or-deputy";
+    /** BaseSidebar の scope-admin-or-deputy 分岐（メンバーレンズ中は出さず、BE の scopeAdminOrDeputy 由来の canManageScope で判定）。 */
+    private static final String SCOPE_ADMIN_OR_DEPUTY_BRANCH =
+            "if (item.access === '" + SCOPE_ADMIN_OR_DEPUTY_ACCESS + "') return !props.memberLensActive && canManageScope.value";
     private Map<String, Definition> definitions;
     private Map<String, Boolean> teamDefaults;
     private Map<String, Boolean> orgDefaults;
@@ -89,6 +97,20 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThatThrownBy(() -> verifyModuleVisibility(reversedCheck)).isInstanceOf(AssertionError.class);
         assertThat(problems("TEAM", parseItems("fixture", mutated), definitions, teamDefaults))
                 .anyMatch(message -> message.contains("chat") && message.contains("unknown_guard_slug"));
+        // CMP-261211-1354: scope-admin-or-deputy の契約は、メンバーレンズの除外・判定式のすり替え・SYSTEM_ADMIN 素通しの後ろへの移動を検出する
+        String visible = base.split(java.util.regex.Pattern.quote("function isItemVisible(item: SidebarItem): boolean {"), -1)[1]
+                .split(java.util.regex.Pattern.quote("// カテゴリ表示判定"), -1)[0];
+        verifyScopeAdminOrDeputyContract(visible);
+        String noLens = visible.replace("return !props.memberLensActive && canManageScope.value", "return canManageScope.value");
+        assertThat(noLens).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(noLens)).isInstanceOf(AssertionError.class);
+        String swapped = visible.replace("!props.memberLensActive && canManageScope.value", "!props.memberLensActive && isAdminOrDeputy.value");
+        assertThat(swapped).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(swapped)).isInstanceOf(AssertionError.class);
+        String moved = visible.replace(SCOPE_ADMIN_OR_DEPUTY_BRANCH + "\n", "")
+                .replace("  if (!isMember.value) return false", "  " + SCOPE_ADMIN_OR_DEPUTY_BRANCH + "\n  if (!isMember.value) return false");
+        assertThat(moved).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(moved)).isInstanceOf(AssertionError.class);
     }
 
     @Test void mutationsAndControls() {
@@ -108,6 +130,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(problems("TEAM", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("access precedence", "x", "optional", "ADMIN", "scope-admin")), defs, Map.of())).isEmpty();
+        // CMP-261211-1354: scope-admin-or-deputy（組織の権限グループ）は access で早期 return する種別として両スコープで成立する
+        assertThat(problems("ORGANIZATION", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("TEAM", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isEmpty();
         // 領収書の access はモジュール到達性を引き続き検証する（早期 return 扱いにしない）
@@ -129,7 +154,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 // 領収書（CMP-261208-1107）: BaseSidebar はこの分岐の中でもモジュール有効判定を行うため、
                 // 早期 return 扱いにせず、通常ロールとモジュール到達性を下で検証する。
             } else if (item.access() != null) {
-                if (!Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
+                if (!Set.of("scope-admin", SCOPE_ADMIN_OR_DEPUTY_ACCESS, "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
                 continue; // BaseSidebar は access で早期 return する
             }
             if (!Set.of("MEMBER", "DEPUTY_ADMIN", "ADMIN").contains(item.role())) errors.add(prefix + "通常ロールで成立しない");
@@ -165,7 +190,8 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         // access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
         List<String> orderedBranches = List.of("featureVisibility.isVisible(feature)",
                 ROUTE_GATE_BRANCH,
-                "item.access === 'scope-admin'", "item.access === 'shift-manage'",
+                "item.access === 'scope-admin'", "item.access === '" + SCOPE_ADMIN_OR_DEPUTY_ACCESS + "'",
+                "item.access === 'shift-manage'",
                 "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
                 "roleName.value === 'SYSTEM_ADMIN'",
@@ -182,8 +208,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         while (access.find()) branches.add(access.group(1));
         assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate")
                 .allMatch(branch -> Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view",
-                        RECEIPT_MANAGE_ACCESS).contains(branch));
+                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS).contains(branch));
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
+        if (branches.contains(SCOPE_ADMIN_OR_DEPUTY_ACCESS)) verifyScopeAdminOrDeputyContract(body);
         if (branches.contains("shift-budget-view")) {
             assertThat(body).contains("props.scopeType !== 'organization'", "can('BUDGET_VIEW')");
             assertThat(body.indexOf("item.access === 'shift-budget-view'")).isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
@@ -215,6 +242,28 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                         + com.mannschaft.app.receipt.service.ReceiptManageAccessGuard.RECEIPT_MANAGE + "'");
         assertThat(access.replaceAll("\\s+", " ")).contains("return input.isScopeAdmin",
                 "(input.roleName === 'DEPUTY_ADMIN' && input.permissions.includes(RECEIPT_MANAGE_PERMISSION))");
+    }
+
+    /**
+     * scope-admin-or-deputy の access（CMP-261211-1354）の契約: 機能ゲートの後・SYSTEM_ADMIN の素通しより前で判定し
+     * （所属の無い SYSTEM_ADMIN に出さない）、メンバーレンズ中は出さず、BE の scopeAdminOrDeputy と同じ判定を使う。
+     * FE の canManageScope は /me/permissions の scopeAdminOrDeputy をそのまま使い、旧 BE だけ roleName の ADMIN／DEPUTY_ADMIN で代用する
+     * （SYSTEM_ADMIN の roleName では成立しない）。
+     */
+    private void verifyScopeAdminOrDeputyContract(String body) throws Exception {
+        int branch = body.indexOf(SCOPE_ADMIN_OR_DEPUTY_BRANCH);
+        assertThat(branch).as("scope-admin-or-deputy の分岐は、メンバーレンズ中は出さず canManageScope で判定する").isNotNegative();
+        assertThat(branch).as("scope-admin-or-deputy の分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
+        assertThat(branch).as("scope-admin-or-deputy の分岐は SYSTEM_ADMIN の素通しより前")
+                .isLessThan(body.indexOf("roleName.value === 'SYSTEM_ADMIN'"));
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String roleAccess = Files.readString(root.resolve("frontend/app/composables/useRoleAccess.ts")).replaceAll("\\s+", " ");
+        assertThat(roleAccess).as("canManageScope は BE の scopeAdminOrDeputy を使う").contains(
+                "scopeAdminOrDeputyFromApi.value = response.data.scopeAdminOrDeputy ?? null",
+                "const canManageScope = computed(() => scopeAdminOrDeputyFromApi.value ?? (roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'), )");
+        // BE の scopeAdminOrDeputy は応答 DTO の項目名と一致する（名前がずれると FE は旧 BE の代用判定に落ちる）
+        assertThat(com.mannschaft.app.role.dto.EffectivePermissionsResponse.class.getDeclaredField("scopeAdminOrDeputy").getType())
+                .isEqualTo(boolean.class);
     }
 
     private void verifyModuleVisibility(String source) {
