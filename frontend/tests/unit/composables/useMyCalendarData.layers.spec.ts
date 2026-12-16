@@ -130,6 +130,9 @@ import {
   __resetScopeStoreUserTrackingForTest,
 } from '~/composables/useMyCalendarData'
 
+// 先行リリース A4-2: 範囲外（振り返り）の出し分けはこの spec の関心外なので、開放側に固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
+
 const LAYER_STATE_KEY = 'mannschaft:calendar:layerState'
 const LEGACY_CALENDAR_KEY = 'mannschaft:calendar:scopeFilter'
 const LEGACY_WIDGET_KEY = 'mannschaft:widget:calendar:scopeFilter'

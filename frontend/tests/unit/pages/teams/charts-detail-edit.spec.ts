@@ -18,6 +18,7 @@ import type { MemberResponse } from '~/types/member'
  *   AC-14 業務エラー（ピン上限・写真上限・形式違反・404・409）を handleApiError でトーストに出す
  *   AC-15 匿名化カルテ（customerUserId=null）を例外なく表示する
  *   AC-18 保存後に詳細と version を取り直す
+ *   CMP-261207-0105 フォームを開くたびに担当者候補 API を取り直してフォームへ渡す。失敗ならフォームを開かない
  */
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   togglePin: vi.fn(),
   uploadPhoto: vi.fn(),
   share: vi.fn(),
+  listStaffCandidates: vi.fn(),
   getAllMembers: vi.fn(),
   getTeam: vi.fn(),
   notifySuccess: vi.fn(),
@@ -45,6 +47,7 @@ mockNuxtImport('useChartApi', () => () => ({
   togglePin: mocks.togglePin,
   uploadPhoto: mocks.uploadPhoto,
   share: mocks.share,
+  listStaffCandidates: mocks.listStaffCandidates,
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: mocks.getAllMembers, getTeam: mocks.getTeam }))
 mockNuxtImport('useRoleAccess', () => () => ({
@@ -112,6 +115,10 @@ const MEMBERS: MemberResponse[] = [
   { userId: 10, displayName: '佐藤花子', avatarUrl: null, roleName: 'MEMBER', joinedAt: '2026-01-01T00:00:00Z' },
   { userId: 3, displayName: '副管理者', avatarUrl: null, roleName: 'DEPUTY_ADMIN', joinedAt: '2026-01-01T00:00:00Z' },
 ]
+const STAFF_CANDIDATES = [
+  { userId: 2, displayName: '山田スタッフ' },
+  { userId: 3, displayName: '副管理者' },
+]
 
 async function flush() {
   for (let i = 0; i < 8; i++) await Promise.resolve()
@@ -142,7 +149,9 @@ const businessError = (status: number, code: string, message: string) => ({
 beforeEach(() => {
   useScopeNotFound().reset()
   for (const fn of [mocks.list, mocks.get, mocks.create, mocks.update, mocks.togglePin, mocks.uploadPhoto, mocks.share,
-    mocks.getAllMembers, mocks.getTeam, mocks.notifySuccess, mocks.notifyError, mocks.handleApiError]) fn.mockReset()
+    mocks.getAllMembers, mocks.getTeam, mocks.notifySuccess, mocks.notifyError, mocks.handleApiError,
+    mocks.listStaffCandidates]) fn.mockReset()
+  mocks.listStaffCandidates.mockResolvedValue({ data: STAFF_CANDIDATES })
   mocks.canManage.value = true
   mocks.list.mockResolvedValue({ data: [SUMMARY], meta: { total: 1, page: 0, size: 20, totalPages: 1 } })
   mocks.get.mockResolvedValue({ data: detail() })
@@ -230,6 +239,76 @@ describe('編集（AC-5・AC-5b・AC-18）', () => {
     expect(form.exists()).toBe(true)
     expect(form.props('chart')).toMatchObject({ id: 7, version: 4 })
     expect(form.props('members')).toEqual(MEMBERS)
+    expect(mocks.listStaffCandidates).toHaveBeenCalledWith('team-a')
+    expect(form.props('staffCandidates')).toEqual(STAFF_CANDIDATES)
+  })
+
+  it('CMP-261207-0105: フォームを開くたびに担当者候補を取り直す', async () => {
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    expect(mocks.listStaffCandidates).toHaveBeenCalledTimes(1)
+    const changed = [{ userId: 3, displayName: '副管理者' }]
+    mocks.listStaffCandidates.mockResolvedValue({ data: changed })
+    await openDetail(wrapper)
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    expect(mocks.listStaffCandidates).toHaveBeenCalledTimes(2)
+    expect(wrapper.findComponent({ name: 'ChartForm' }).props('staffCandidates')).toEqual(changed)
+  })
+
+  it('CMP-261207-0105: 遅れて届いた先の起動要求の応答は捨て、後の起動で開いたフォームの入力を消さない', async () => {
+    let resolveFirst!: (value: { data: typeof STAFF_CANDIDATES }) => void
+    mocks.listStaffCandidates.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    const edit = wrapper.get('[data-testid="chart-detail-edit"]')
+    // 1 回目（応答が遅い）→ 2 回目（すぐ応答）の順に起動する
+    await edit.trigger('click')
+    await edit.trigger('click')
+    await flush()
+    expect(mocks.listStaffCandidates).toHaveBeenCalledTimes(2)
+    const form = wrapper.findComponent({ name: 'ChartForm' })
+    expect(form.exists()).toBe(true)
+    await wrapper.get('[data-testid="chart-form-treatment-note"]').setValue('入力中のメモ')
+    const formKeyBefore = form.vm.$.vnode.key
+
+    // 遅れて 1 回目の応答が届いても、フォームを作り直さない・候補を古い結果で上書きしない
+    resolveFirst({ data: [{ userId: 99, displayName: '古い候補' }] as unknown as typeof STAFF_CANDIDATES })
+    await flush()
+    await flush()
+    const after = wrapper.findComponent({ name: 'ChartForm' })
+    expect(after.vm.$.vnode.key).toBe(formKeyBefore)
+    expect((wrapper.get('[data-testid="chart-form-treatment-note"]').element as HTMLTextAreaElement).value)
+      .toBe('入力中のメモ')
+    expect(after.props('staffCandidates')).toEqual(STAFF_CANDIDATES)
+  })
+
+  it('CMP-261207-0105: 遅れて届いた先の起動要求の失敗は通知しない（最新の起動だけを反映する）', async () => {
+    let rejectFirst!: (e: unknown) => void
+    mocks.listStaffCandidates.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    const edit = wrapper.get('[data-testid="chart-detail-edit"]')
+    await edit.trigger('click')
+    await edit.trigger('click')
+    await flush()
+    rejectFirst(businessError(500, 'COMMON_999', 'late'))
+    await flush()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'ChartForm' }).exists()).toBe(true)
+  })
+
+  it('CMP-261207-0105: 担当者候補の取得に失敗したら handleApiError に渡し、フォームを開かない', async () => {
+    const err = businessError(403, 'COMMON_002', 'forbidden')
+    mocks.listStaffCandidates.mockRejectedValue(err)
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    await wrapper.get('[data-testid="chart-detail-edit"]').trigger('click')
+    await flush()
+    expect(mocks.handleApiError).toHaveBeenCalledWith(err)
+    expect(wrapper.findComponent({ name: 'ChartForm' }).exists()).toBe(false)
   })
 
   it('保存すると PUT し、共有が変わったときだけ PATCH /share を呼び、詳細と version を取り直す', async () => {
