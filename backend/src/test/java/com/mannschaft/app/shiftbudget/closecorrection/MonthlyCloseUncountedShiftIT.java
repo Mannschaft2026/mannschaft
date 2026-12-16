@@ -131,6 +131,42 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
         assertThat(nr.path("unavailable_reason").asText()).isNotBlank();
     }
 
+    // ───────────── 試練39b 初期値（時給・時間）は組織 BUDGET_ADMIN にだけ返す ─────────────
+    // マスター御裁可（2026-12-16）: 一覧（slot・人・勤務日など）は BUDGET_VIEW で読めるが、時給・時間の初期値は
+    // BUDGET_ADMIN の閲覧者にだけ返す。消化サマリの人別内訳・時給内訳が BUDGET_ADMIN 限定（VIEW のみは BY_USER_HIDDEN）
+    // なのと揃え、未計上一覧が BUDGET_VIEW への時給の新たな露出にならないようにする。
+
+    @Test
+    @DisplayName("試練39b BUDGET_VIEW のみの閲覧者には、一覧は返すが時給・時間の初期値を含めない（null／項目なし）")
+    void 試練39b_閲覧者には初期値を返さない() throws Exception {
+        Long viewer = newUser();
+        grantBudget(viewer, orgId, false);
+
+        JsonNode items = data(uncounted(viewer, allocationId).andExpect(status().isOk())).path("items");
+        assertThat(items.isArray()).as("data.items が配列").isTrue();
+        Map<String, JsonNode> byKey = new HashMap<>();
+        for (JsonNode item : items) {
+            byKey.put(item.path("slot_id").asLong() + ":" + item.path("user_id").asLong(), item);
+        }
+        assertThat(byKey).as("一覧そのもの（slot・人・勤務日）は閲覧者にも返す").containsKey(key(skipped, workerId));
+        assertThat(byKey.get(key(skipped, workerId)).path("work_date").asText()).isEqualTo("2026-06-06");
+        for (JsonNode item : items) {
+            assertThat(item.path("hourly_rate").isMissingNode() || item.path("hourly_rate").isNull())
+                    .as("閲覧者に時給の初期値を返さない: %s", item).isTrue();
+            assertThat(item.path("hours").isMissingNode() || item.path("hours").isNull())
+                    .as("閲覧者に時間の初期値を返さない: %s", item).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("試練39b 組織 BUDGET_ADMIN の閲覧者には、時給・時間の初期値を含めて返す")
+    void 試練39b_管理者には初期値を返す() throws Exception {
+        JsonNode s = candidates().get(key(skipped, workerId));
+        assertThat(s).as("締め後に未計上の勤務が候補に出る").isNotNull();
+        assertNumber(s, "hours", "8");
+        assertNumber(s, "hourly_rate", "1200");
+    }
+
     // ───────────── 試練40 候補からの ADD（BE） ─────────────
 
     @Test
