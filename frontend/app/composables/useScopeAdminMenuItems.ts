@@ -123,19 +123,27 @@ export interface AdminScopeQuery {
   numericScopeId: number
 }
 
-function singleQueryValue(value: unknown): string | null | undefined {
-  if (value === undefined || value === null) return undefined
-  if (Array.isArray(value)) return value.length === 1 && typeof value[0] === 'string' ? value[0] : null
-  return typeof value === 'string' ? value : null
+/**
+ * クエリの 1 キーを読む。キーが無い（または値が undefined）なら undefined（＝指定なし）。
+ * 値なしのキー（`?scope`。Vue Router は null を渡す）・空文字・複数指定・文字列以外は null（＝不正値）。
+ * 「値なし」を指定なしに倒すと、拒否されずに復元済みの別団体で開いてしまう（AC-7 Codex3 P2-b）。
+ */
+function singleQueryValue(query: Record<string, unknown>, key: string): string | null | undefined {
+  if (!Object.prototype.hasOwnProperty.call(query, key)) return undefined
+  const value = query[key]
+  if (value === undefined) return undefined
+  if (Array.isArray(value)) return value.length === 1 && typeof value[0] === 'string' && value[0] !== '' ? value[0] : null
+  return typeof value === 'string' && value !== '' ? value : null
 }
 
 /**
  * ルートのクエリから対象スコープを読む。`scope` と `scopeId` がどちらも無ければ null（スコープ指定なし）、
- * 片方だけ・種別が team/organization 以外・scopeId が正の安全整数の 10 進表記でない（slug・0・負数・小数）なら 'invalid'。
+ * 片方だけ・値なし（`?scope`）・空文字・種別が team/organization 以外・scopeId が正の安全整数の 10 進表記でない
+ * （slug・0・負数・小数）なら 'invalid'。
  */
 export function parseAdminScopeQuery(query: Record<string, unknown>): AdminScopeQuery | null | 'invalid' {
-  const scope = singleQueryValue(query.scope)
-  const scopeId = singleQueryValue(query.scopeId)
+  const scope = singleQueryValue(query, 'scope')
+  const scopeId = singleQueryValue(query, 'scopeId')
   if (scope === undefined && scopeId === undefined) return null
   if (scope !== 'teams' && scope !== 'organizations') return 'invalid'
   if (typeof scopeId !== 'string' || !/^[1-9]\d*$/.test(scopeId)) return 'invalid'
@@ -144,10 +152,25 @@ export function parseAdminScopeQuery(query: Record<string, unknown>): AdminScope
   return { scopeType: scope === 'teams' ? 'team' : 'organization', numericScopeId: id }
 }
 
-/** パス（クエリを除く）が共通定義のどの /admin/* 項目の遷移先か。該当しなければ null。 */
+/**
+ * ルーターと同じ規則でパスを正規化する（Vue Router の既定 `strict: false`・`sensitive: false` に揃える）。
+ * 末尾スラッシュ 1 つを落とし、英字の大小を区別しない。`/admin/member-permissions/` や `/admin/Member-Permissions` は
+ * ルーターでは同じ画面に解決されるため、必要ロールの引き当ても同じ項目にする（AC-6 Codex3 P2-a）。
+ */
+export function normalizeAdminPagePath(path: string): string {
+  const pathname = path.split('?')[0]!.split('#')[0]!
+  const trimmed = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+  return trimmed.toLowerCase()
+}
+
+/**
+ * パスが共通定義のどの /admin/* 項目の遷移先か（ルーターと同じ正規化で比べる）。該当しなければ null。
+ * 呼び出し側は null を「必要ロール不明」として拒否側に倒すこと（低い権限へフォールバックしない）。
+ */
 export function findScopeAdminPageItem(scopeType: 'team' | 'organization', path: string): ScopeAdminMenuItem | null {
+  const normalized = normalizeAdminPagePath(path)
   const items = getScopeAdminMenuItems({ scopeType, slug: '', numericScopeId: 1 })
-  return items.find(item => item.requiresNumericScopeId && item.absolutePath?.split('?')[0] === path) ?? null
+  return items.find(item => item.requiresNumericScopeId && normalizeAdminPagePath(item.absolutePath ?? '') === normalized) ?? null
 }
 
 /** 項目のリンク先。absolutePath があればそれ、無ければスコープ配下の相対パス。 */

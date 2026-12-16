@@ -18,8 +18,10 @@ import type {
   VendorResponse,
 } from '~/types/vendor'
 import type { ScopeName } from '~/types/property'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 
-definePageMeta({ middleware: ['auth', 'admin-scope-query'] })
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const route = useRoute()
 const { t } = useI18n()

@@ -15,11 +15,16 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import type { RouteLocationNormalized } from 'vue-router'
+import { useNuxtApp } from '#imports'
+import type { NavigationHookAfter, RouteLocationNormalized } from 'vue-router'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const { apiMock, navigateMock } = vi.hoisted(() => ({ apiMock: vi.fn(), navigateMock: vi.fn() }))
+const { apiMock, navigateMock, afterEachHooks } = vi.hoisted(() => ({
+  apiMock: vi.fn(),
+  navigateMock: vi.fn(),
+  afterEachHooks: new Set<NavigationHookAfter>(),
+}))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => apiMock(url, ...args) }))
 mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigateMock(...args))
 
@@ -33,22 +38,54 @@ interface Affiliation { id: number, slug: string, role: string }
 let myTeams: Affiliation[] | Error
 let myOrganizations: Affiliation[] | Error
 
-function toRoute(fullPath: string): RouteLocationNormalized {
+function toRoute(fullPath: string, override: Partial<{ query: Record<string, unknown>, matchedPath: string }> = {}): RouteLocationNormalized {
   const [path, search = ''] = fullPath.split('?')
-  const query = Object.fromEntries(new URLSearchParams(search))
-  return { path, fullPath, query, params: {}, meta: {} } as unknown as RouteLocationNormalized
+  const query = override.query ?? Object.fromEntries(new URLSearchParams(search))
+  const matched = override.matchedPath === undefined ? [] : [{ path: override.matchedPath }]
+  return { path, fullPath, query, params: {}, meta: {}, matched } as unknown as RouteLocationNormalized
 }
 
-/** ミドルウェアを走らせ、「通した」「拒否（リダイレクト）」「エラー」のどれかを返す。 */
-async function run(fullPath: string): Promise<'pass' | 'redirect' | 'error'> {
+/** ルーターが遷移を確定（failure なし）または失敗（キャンセル等）させたときの afterEach を起こす。 */
+function finishNavigation(to: RouteLocationNormalized, failure?: unknown) {
+  for (const hook of [...afterEachHooks]) hook(to, toRoute('/dashboard'), failure as never)
+}
+
+/** 別の画面への遷移が始まった（Nuxt のルーターが各遷移の先頭で呼ぶ page:loading:start）。 */
+async function startAnotherNavigation() {
+  await useNuxtApp().callHook('page:loading:start')
+}
+
+type Outcome = 'pass' | 'redirect' | 'error' | 'abort'
+
+/** ミドルウェアを走らせ（通したら遷移を確定させ）、「通した」「拒否（リダイレクト）」「中断」「エラー」のどれかを返す。 */
+async function runRoute(to: RouteLocationNormalized): Promise<Outcome> {
+  let result: unknown
   try {
-    const result = await adminScopeQuery(toRoute(fullPath), toRoute('/dashboard'))
-    if (result !== undefined && result !== true) return 'redirect'
+    result = await adminScopeQuery(to, toRoute('/dashboard'))
   }
   catch {
     return 'error'
   }
-  return navigateMock.mock.calls.length > 0 ? 'redirect' : 'pass'
+  if (result === false) return 'abort'
+  if (result !== undefined && result !== true) return 'redirect'
+  if (navigateMock.mock.calls.length > 0) return 'redirect'
+  finishNavigation(to)
+  return 'pass'
+}
+
+async function run(fullPath: string): Promise<Outcome> {
+  return runRoute(toRoute(fullPath))
+}
+
+function storedScope(): unknown {
+  const raw = localStorage.getItem('currentScope')
+  return raw === null ? null : JSON.parse(raw)
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => { resolve = r })
+  return { promise, resolve }
 }
 
 function affiliationCalls(): string[] {
@@ -56,6 +93,12 @@ function affiliationCalls(): string[] {
 }
 
 beforeEach(() => {
+  // ルーターの境界: ミドルウェアが登録する afterEach（遷移の確定・失敗）をテストから起こす。
+  afterEachHooks.clear()
+  vi.spyOn(useNuxtApp().$router, 'afterEach').mockImplementation((hook: NavigationHookAfter) => {
+    afterEachHooks.add(hook)
+    return () => { afterEachHooks.delete(hook) }
+  })
   localStorage.clear()
   navigateMock.mockReset().mockImplementation((to: string) => to)
   myTeams = [{ id: 42, slug: 'team-a', role: 'ADMIN' }, { id: 43, slug: 'team-b', role: 'ADMIN' }]
@@ -147,5 +190,118 @@ describe('AC-7 Codex再検分P1: /admin/* はリンクのスコープを操作�
       if (!/middleware:\s*\[\s*'auth'\s*,\s*'admin-scope-query'\s*\]/.test(source)) missing.push(item.key)
     }
     expect(missing).toEqual([])
+  })
+})
+
+describe('AC-7 Codex3 P1-a: 所属確認の応答待ちに別画面へ移ったら、古い遷移の応答で現在スコープを戻さない', () => {
+  function deferTeams() {
+    const pending = deferred<undefined>()
+    const base = apiMock.getMockImplementation()!
+    apiMock.mockImplementation(async (url: string, ...args: unknown[]) => {
+      if (url === '/api/v1/me/teams') await pending.promise
+      return base(url, ...args)
+    })
+    return pending
+  }
+
+  it('AC-7 Codex3 P1-a: 団体 A（チーム）の確認待ちに団体 B（組織）の画面へ移ると、遅れて返った A の応答で current・localStorage を A に戻さない', async () => {
+    const teamsPending = deferTeams()
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    const resultA = adminScopeQuery(toA, toRoute('/dashboard'))
+
+    await startAnotherNavigation()
+    expect(await run('/admin/sns-settings?scope=organizations&scopeId=7')).toBe('pass')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+
+    teamsPending.resolve(undefined)
+    const lateResult = await resultA
+    // 古い遷移（ルーターがキャンセル済み）が確定扱いにならないよう、ルーターは A をキャンセルとして afterEach を呼ぶ。
+    finishNavigation(toA, { type: 8 })
+
+    expect(lateResult).toBe(false)
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '7' })
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('AC-7 Codex3 P1-a: 確認待ちの間に別の画面（/dashboard 等）へ移ったら、遅れて返った応答で拒否トースト・/dashboard 誘導もしない', async () => {
+    const teamsPending = deferTeams()
+    const resultA = adminScopeQuery(toRoute('/admin/line-settings?scope=teams&scopeId=999'), toRoute('/dashboard'))
+    await startAnotherNavigation()
+    teamsPending.resolve(undefined)
+    expect(await resultA).toBe(false)
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-7 Codex3 P1-a: 確認が通っても遷移が確定しなかった（キャンセル・中断）なら、current・localStorage を書き換えない', async () => {
+    const to = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    const result = await adminScopeQuery(to, toRoute('/dashboard'))
+    expect(result === undefined || result === true).toBe(true)
+    // 確定前は書き換えない（遷移の確定時にだけ反映する）
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    finishNavigation(to, { type: 8 })
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-7 Codex3 P1-a: 確認後に別の遷移が先に確定しても、その遷移の確定では A を反映しない（自分の遷移の確定でだけ反映する）', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await adminScopeQuery(toA, toRoute('/dashboard'))
+    finishNavigation(toRoute('/dashboard'))
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    // 後から A の確定が来ても、すでに破棄した反映は行わない（1 回きり）
+    finishNavigation(toA)
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+})
+
+describe('AC-6 Codex3 P2-a: ルーターと同じ正規化でページを引き、未知のパスは低い権限へ倒さない', () => {
+  beforeEach(() => {
+    myOrganizations = [{ id: 7, slug: 'org-a', role: 'DEPUTY_ADMIN' }, { id: 8, slug: 'org-b', role: 'ADMIN' }]
+  })
+
+  it.each([
+    '/admin/member-permissions/',
+    '/admin/Member-Permissions',
+  ])('AC-6 Codex3 P2-a: %s（ルーターは同じ画面に解決する）でも ADMIN 必須として DEPUTY_ADMIN を拒否し、current を変えない', async (path) => {
+    expect(await run(`${path}?scope=organizations&scopeId=7`)).toBe('redirect')
+    expect(navigateMock).toHaveBeenCalledWith('/dashboard')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-6 Codex3 P2-a: ルートの一致レコード（matched）があればそのパスで必要ロールを引く', async () => {
+    const to = toRoute('/admin/member-permissions/?scope=organizations&scopeId=7', { matchedPath: '/admin/member-permissions' })
+    expect(await runRoute(to)).toBe('redirect')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-6 Codex3 P2-a: 共通定義に無いページでクエリが使われたら、ADMIN でも拒否する（低い権限へフォールバックしない）', async () => {
+    myOrganizations = [{ id: 7, slug: 'org-a', role: 'ADMIN' }, { id: 8, slug: 'org-b', role: 'ADMIN' }]
+    expect(await run('/admin/unknown-page?scope=organizations&scopeId=7')).toBe('redirect')
+    expect(affiliationCalls()).toEqual([])
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-6 Codex3 P2-a: 末尾スラッシュ付きでも、必要ロールを満たせば通す（正規化で拒否に倒しすぎない）', async () => {
+    expect(await run('/admin/line-settings/?scope=organizations&scopeId=7')).toBe('pass')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+  })
+})
+
+describe('AC-7 Codex3 P2-b: 値なしクエリ（null）・空文字は指定なしではなく不正値として拒否する', () => {
+  it.each([
+    ['?scope', { scope: null }],
+    ['?scopeId', { scopeId: null }],
+    ['?scope&scopeId', { scope: null, scopeId: null }],
+    ['?scope=&scopeId=', { scope: '', scopeId: '' }],
+    ['?scope=organizations&scopeId', { scope: 'organizations', scopeId: null }],
+  ])('AC-7 Codex3 P2-b: %s は所属一覧を引かずに拒否し、復元済みの別団体で開かない', async (_label, query) => {
+    const to = toRoute('/admin/line-settings', { query })
+    expect(await runRoute(to)).toBe('redirect')
+    expect(navigateMock).toHaveBeenCalledWith('/dashboard')
+    expect(affiliationCalls()).toEqual([])
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
   })
 })

@@ -17,13 +17,40 @@
  *   拒否（エラートースト＋`/dashboard`。`useAdminScopeGuard` と同じ導線）。current は書き換えない。
  * - 所属一覧の取得失敗は権限なしに倒さず 503 のエラー画面（`admin-console` と同じ扱い）。current は書き換えない。
  * - SYSTEM_ADMIN を理由に素通しさせない（判定は所属一覧のスコープ内ロールだけ。docs/security/03_role_authority_model.md §3.6）。
+ * - 必要ロールはルーターと同じ正規化（末尾スラッシュ・英字の大小）で共通定義から引く。共通定義に無いページでクエリが
+ *   使われたら、必要ロール不明として拒否する（低い権限へフォールバックしない。Codex3 P2-a）。
+ * - 値なし（`?scope`）・空文字のクエリは「指定なし」ではなく不正値として拒否する（Codex3 P2-b）。
+ *
+ * ## 遷移の競合（Codex3 P1-a）
+ * 所属確認の応答待ちに利用者が別の画面へ移ると、前の遷移はルーターがキャンセルしても、このミドルウェアの非同期処理は
+ * 続く。遅れて返った応答で current（と localStorage）を書き換えると、B の URL のまま A の管理 API を操作できてしまう。
+ * - 世代管理: Nuxt のルーターが各遷移の先頭（ミドルウェアより前）で呼ぶ `page:loading:start` ごとに世代を進め、
+ *   応答が返った時点で世代が進んでいたら（＝後から別の遷移が始まった）何もせず中断する（反映・トースト・誘導をしない）。
+ * - 確定時反映: current の書き換えは、この遷移そのもの（同じ `to`）が失敗なしに確定した afterEach でだけ行う。
+ *   キャンセル・中断・別の遷移の確定では反映しない（一度きりで破棄する）。ページの描画（definePageMeta の key が
+ *   current の種別＋ID を含む）は確定後なので、ページは揃った current で作られる。
  *
  * これは UX（誤操作の早期遮断）のための表示制御で、認可の最終判断は BE が各 API で行う。
  * 対象ページは `definePageMeta({ middleware: ['auth', 'admin-scope-query'] })` を指定する
  * （番人: tests/unit/middleware/admin-scope-query.spec.ts）。
  */
+import type { NuxtApp } from '#app'
 import { findScopeAdminPageItem, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { meetsAdminScopeMinRole } from '~/composables/useAdminScopeGuard'
+
+/** アプリごとの遷移世代（page:loading:start ごとに進む）。 */
+const navigationGenerations = new WeakMap<NuxtApp, { value: number }>()
+
+function navigationGeneration(nuxtApp: NuxtApp): { value: number } {
+  let generation = navigationGenerations.get(nuxtApp)
+  if (!generation) {
+    const created = { value: 0 }
+    nuxtApp.hook('page:loading:start', () => { created.value++ })
+    navigationGenerations.set(nuxtApp, created)
+    generation = created
+  }
+  return generation
+}
 
 export default defineNuxtRouteMiddleware(async (to) => {
   // 所属一覧の取得は client の認証トークン（localStorage）に依存し、current の永続化もクライアントだけの関心事。
@@ -35,6 +62,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
+  const generation = navigationGeneration(nuxtApp)
+  const startedGeneration = generation.value
+  /** この遷移の後に別の遷移が始まったか（＝この遷移はもう表示されない）。 */
+  const superseded = () => generation.value !== startedGeneration
 
   function deny() {
     const toast = nuxtApp.$toast as
@@ -53,8 +84,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const { scopeType, numericScopeId } = requested
   // 必要ロールは管理メニューの共通定義から引く（メンバー権限は ADMIN、他は DEPUTY_ADMIN 以上）。
-  // 共通定義に無いページで使われた場合も DEPUTY_ADMIN を下限にする（緩める方向には倒さない）。
-  const minRole = findScopeAdminPageItem(scopeType, to.path)?.requiredRole === 'ADMIN' ? 'ADMIN' : 'DEPUTY_ADMIN'
+  // ルートの一致レコード（正規のパス）を優先し、無ければ to.path をルーターと同じ規則で正規化して引く。
+  // 共通定義に無いページで使われたら必要ロールが分からないので拒否する（低い権限へフォールバックしない）。
+  const pagePath = to.matched?.at(-1)?.path ?? to.path
+  const pageItem = findScopeAdminPageItem(scopeType, pagePath)
+  if (!pageItem) return deny()
+  const minRole = pageItem.requiredRole === 'ADMIN' ? 'ADMIN' : 'DEPUTY_ADMIN'
 
   const { findMyAffiliation } = useMyAffiliationLookup()
   let affiliation: Awaited<ReturnType<typeof findMyAffiliation>>
@@ -62,6 +97,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     affiliation = await findMyAffiliation(scopeType, String(numericScopeId))
   }
   catch (error) {
+    // 後から別の遷移が始まっていたら、この遷移の結果はもう表示されない。エラー画面も出さずに中断する。
+    if (superseded()) return false
     // 取得失敗は「権限なし」と断定しない。ページ（管理 API）へも進ませない（握りつぶさず 503 で伝える）。
     console.error('[admin-scope-query] 所属一覧の取得に失敗しました', error)
     throw createError({
@@ -72,17 +109,29 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
+  // 応答待ちの間に別の遷移が始まっていたら、古い応答では反映も拒否（トースト・誘導）もしない。
+  if (superseded()) return false
+
   if (!meetsAdminScopeMinRole(affiliation?.role, minRole)) return deny()
 
   const scopeStore = useScopeStore()
   const current = scopeStore.current
   if (current.type === scopeType && current.id === String(numericScopeId)) return
-  if (scopeType === 'team') {
-    const team = useTeamStore().myTeams.find(item => item.id === numericScopeId)
-    scopeStore.setTeamScope(numericScopeId, team ? team.nickname1 || team.name : (affiliation?.slug ?? ''))
+  const fallbackName = affiliation?.slug ?? ''
+  function applyScope() {
+    if (scopeType === 'team') {
+      const team = useTeamStore().myTeams.find(item => item.id === numericScopeId)
+      scopeStore.setTeamScope(numericScopeId, team ? team.nickname1 || team.name : fallbackName)
+    }
+    else {
+      const organization = useOrganizationStore().myOrganizations.find(item => item.id === numericScopeId)
+      scopeStore.setOrganizationScope(numericScopeId, organization ? organization.nickname1 || organization.name : fallbackName)
+    }
   }
-  else {
-    const organization = useOrganizationStore().myOrganizations.find(item => item.id === numericScopeId)
-    scopeStore.setOrganizationScope(numericScopeId, organization ? organization.nickname1 || organization.name : (affiliation?.slug ?? ''))
-  }
+  // 反映はこの遷移が失敗なしに確定したときだけ（キャンセル・中断・別の遷移の確定では捨てる。一度きり）。
+  const stop = nuxtApp.$router.afterEach((finishedTo, _from, failure) => {
+    stop()
+    if (finishedTo !== to || failure || superseded()) return
+    applyScope()
+  })
 })

@@ -49,6 +49,22 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 - **判定が通るまで API を呼ばない（ready ゲート）**: ガードは `{ ready }` を返す（判定が通った、または対象外のときだけ true）。ページは本文を `v-if="ready"` で隠し、初回読み込みを `whenAdminGuardReady(ready, load)`（`ready` が true になってから）で走らせ、`load()` の先頭でも `ready` を確認する。onMounted 内で描画後に弾くだけだと、ページの onMounted(load) が判定と並走して権限なしでも admin API に届き、エラートーストも二重に出るため。**route middleware 化は採らない**（スコープが slug を持たない横断ルートの既存ページ全体に波及するため）。先行の7ページ（3.1）は従来の onMounted 方式のまま、別件で段階移行する。実ガードで「権限なし・他テナントでは API が1回も呼ばれない」ことを `tests/unit/pages/admin/admin-guard-before-api.spec.ts` が固定する。
 - 番人 `admin-pages-guard.spec.ts` はページごとの最低ロールを表で持ち、入口ガードの欠落・ロールの緩みを赤で検出する。
 
+### 3.3 管理メニューのリンクで開いたときのスコープ確認（`admin-scope-query` ミドルウェア。CMP-260902-1016 AC-6/AC-7）
+
+管理メニュー（設定ハブ・TeamSidebar・OrganizationSidebar。共通定義 `composables/useScopeAdminMenuItems.ts`）のリンクは `?scope=teams|organizations&scopeId=<数値 ID>` で対象スコープを運ぶ。遷移先は `definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })` を持ち、ページ内ガード（§3.1・§3.2）より前に route middleware `middleware/admin-scope-query.ts` が判定する。
+
+| 項目 | 内容 |
+|---|---|
+| 対象 8 画面 | line-settings / sns-settings / schedule-settings / bulletin-categories / receipts / receipt-settings / member-permissions / vendors（番人 `tests/unit/middleware/admin-scope-query.spec.ts` が共通定義の全 `/admin/*` 項目に対し欠落を検出） |
+| 判定 | クエリのスコープについて所属一覧（`/api/v1/me/teams`・`/me/organizations`）のスコープ内ロールが共通定義の `requiredRole`（member-permissions は ADMIN、他は DEPUTY_ADMIN 以上）を満たすか。必要ロールはルートの一致レコードのパス、無ければ to.path をルーターと同じ規則（末尾スラッシュ・英字の大小）で正規化して引く。共通定義に無いページでクエリが使われたら必要ロール不明として拒否する（低い権限へフォールバックしない）。SYSTEM_ADMIN の素通しは無い |
+| 通過時 | current（`useScopeStore`。localStorage にも保存）をクエリのスコープへ揃える。書き換えはその遷移が失敗なしに確定した afterEach でだけ行う（キャンセル・中断・別遷移の確定では捨てる） |
+| 拒否（部外者と同一） | クエリ不正（slug・0・負数・小数・片方だけ・値なしの `?scope`・空文字）・所属なし（他テナントの ID への差し替えを含む）・ロール不足・未知のページ → エラートースト（`adminConsole.middleware.accessDenied*`）＋`/dashboard`。current は書き換えない。所属一覧の取得失敗は 503（権限なしに倒さない）で、current は書き換えない |
+| 遷移の競合 | 所属確認の応答待ちに別の画面へ移ったら（Nuxt が各遷移の先頭で呼ぶ `page:loading:start` で世代を進める）、遅れて返った応答では反映・トースト・誘導・エラー画面のいずれもせず中断する |
+| ページの作り直し | ページキー `adminScopePageKey`（`composables/useAdminScopePageKey.ts`）が current の種別＋ID とクエリの `scope`・`scopeId` を含むため、同じパスのまま `teams/7` → `organizations/7` のように種別か ID が変わるとページを作り直す（旧団体の表示・入力のまま新団体へ保存させない）。番人 `tests/unit/pages/admin/admin-scope-page-key.spec.ts` |
+| クエリなし | 直打ち・ブックマークは従来どおり current で動き、ページ内ガードが判定する |
+
+FE の判定は UX のための早期遮断で、認可の最終判断は BE が各 API で行う。
+
 ## 4. 残課題
 
 1. BE が admin API を実際に守っているかは CMP-261121-2126（PR #5075）で別途確認する。

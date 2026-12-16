@@ -47,7 +47,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  findScopeAdminPageItem,
   getScopeAdminMenuItems,
+  parseAdminScopeQuery,
   resolveScopeAdminMenuLink,
   SCOPE_ADMIN_MENU_GROUPS,
   type ScopeAdminMenuScope,
@@ -177,5 +179,38 @@ describe('管理メニューの共通定義', () => {
       expect([item.key, link.split('?')[1]]).toEqual([item.key, query])
       expect(link).not.toMatch(/scopeId=sample/)
     }
+  })
+})
+
+describe('AC-7 Codex3 P2-b: parseAdminScopeQuery はキーが無いときだけ「指定なし」', () => {
+  it('AC-7 Codex3 P2-b: キーが無ければ null（指定なし）', () => {
+    expect(parseAdminScopeQuery({})).toBeNull()
+    expect(parseAdminScopeQuery({ page: '2' })).toBeNull()
+  })
+
+  it.each([
+    [{ scope: null }],
+    [{ scopeId: null }],
+    [{ scope: null, scopeId: null }],
+    [{ scope: '', scopeId: '' }],
+    [{ scope: 'teams', scopeId: null }],
+    [{ scope: [null], scopeId: '7' }],
+  ])('AC-7 Codex3 P2-b: 値なし・空文字（%o）は invalid', (query) => {
+    expect(parseAdminScopeQuery(query)).toBe('invalid')
+  })
+
+  it('AC-7 Codex3 P2-b: 正しい指定は種別と数値 ID を返す', () => {
+    expect(parseAdminScopeQuery({ scope: 'teams', scopeId: '42' })).toEqual({ scopeType: 'team', numericScopeId: 42 })
+  })
+})
+
+describe('AC-6 Codex3 P2-a: findScopeAdminPageItem はルーターと同じ正規化で引く', () => {
+  it.each(['/admin/member-permissions', '/admin/member-permissions/', '/admin/MEMBER-PERMISSIONS'])('AC-6 Codex3 P2-a: %s はメンバー権限（ADMIN 必須）の項目', (path) => {
+    expect(findScopeAdminPageItem('organization', path)).toMatchObject({ key: 'member-permissions', requiredRole: 'ADMIN' })
+  })
+
+  it('AC-6 Codex3 P2-a: 共通定義に無いパスは null（呼び出し側が拒否する）', () => {
+    expect(findScopeAdminPageItem('team', '/admin/unknown')).toBeNull()
+    expect(findScopeAdminPageItem('team', '/admin/member-permissions/extra')).toBeNull()
   })
 })
