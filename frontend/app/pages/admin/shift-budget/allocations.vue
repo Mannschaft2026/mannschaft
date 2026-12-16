@@ -264,33 +264,16 @@ const addRate = ref('')
 const addReason = ref('')
 const addSubmitting = ref(false)
 
-/** 割当期間に含まれる月（YYYY-MM）の一覧。複数月の割当は月ごとに締められるため、対象月を選べるようにする。 */
-function monthsOf(allocation: AllocationResponse): string[] {
-  const months: string[] = []
-  let year = Number(allocation.period_start.slice(0, 4))
-  let month = Number(allocation.period_start.slice(5, 7))
-  const endKey = allocation.period_end.slice(0, 7)
-  for (let i = 0; i < 600; i++) {
-    const key = `${year}-${String(month).padStart(2, '0')}`
-    if (key > endKey) break
-    months.push(key)
-    month += 1
-    if (month > 12) {
-      month = 1
-      year += 1
-    }
-  }
-  return months
-}
-
-/** 選択中の締め対象月（既定は割当の開始月）。 */
+/**
+ * 割当と重なる締め期間の期間キー（YYYY-MM）。締め日が末日でない組織では締め期間は暦月と一致しない
+ * （20日締めなら 5月 = 4/21〜5/20）ため、暦月を数えずに BE の締め期間一覧（GET /allocations/{id}/close-periods）を使う。
+ */
+const uncountedPeriods = ref<string[]>([])
+/** 選択中の締め期間キー（既定は割当の開始日を含む締め期間）。 */
 const uncountedMonth = ref('')
-const uncountedMonthOptions = computed(() =>
-  uncountedTarget.value ? monthsOf(uncountedTarget.value).map(m => ({ label: m, value: m })) : [])
-
-function closeMonthOf(allocation: AllocationResponse): string {
-  return uncountedMonth.value || allocation.period_start.slice(0, 7)
-}
+const uncountedMonthOptions = computed(() => uncountedPeriods.value.map(m => ({ label: m, value: m })))
+/** 未計上の勤務の取得の世代。後から始めた取得の応答だけが一覧・revision・loading を更新する（後着した古い応答を捨てる）。 */
+let uncountedRequest = 0
 
 async function onUncountedMonthChange(month: string) {
   uncountedMonth.value = month
@@ -298,27 +281,47 @@ async function onUncountedMonthChange(month: string) {
 }
 
 async function loadUncounted() {
-  if (!organizationId.value || !uncountedTarget.value) return
+  if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value) return
+  const request = ++uncountedRequest
   uncountedLoading.value = true
   try {
-    const res = await api.listUncountedShifts(
-      organizationId.value, uncountedTarget.value.id, closeMonthOf(uncountedTarget.value))
+    const res = await api.listUncountedShifts(organizationId.value, uncountedTarget.value.id, uncountedMonth.value)
+    if (request !== uncountedRequest) return
     uncountedItems.value = res.items
     uncountedRevision.value = res.revision ?? 0
   }
   catch {
+    if (request !== uncountedRequest) return
     uncountedItems.value = []
     notification.error(t('shiftBudget.uncounted.loadError'))
   }
   finally {
-    uncountedLoading.value = false
+    if (request === uncountedRequest) uncountedLoading.value = false
   }
 }
 
 async function openUncounted(allocation: AllocationResponse) {
+  if (!organizationId.value) return
+  const request = ++uncountedRequest
   uncountedTarget.value = allocation
-  uncountedMonth.value = allocation.period_start.slice(0, 7)
+  uncountedPeriods.value = []
+  uncountedMonth.value = ''
+  uncountedItems.value = []
+  uncountedRevision.value = 0
   uncountedVisible.value = true
+  uncountedLoading.value = true
+  try {
+    const res = await api.listAllocationClosePeriods(organizationId.value, allocation.id)
+    if (request !== uncountedRequest) return
+    uncountedPeriods.value = res.items.map(p => p.period_key)
+    uncountedMonth.value = uncountedPeriods.value[0] ?? ''
+  }
+  catch {
+    if (request !== uncountedRequest) return
+    uncountedLoading.value = false
+    notification.error(t('shiftBudget.uncounted.loadError'))
+    return
+  }
   await loadUncounted()
 }
 
@@ -337,13 +340,13 @@ const addReady = computed(() =>
   && addRateValue.value > 0)
 
 async function confirmAdd() {
-  if (!organizationId.value || !uncountedTarget.value || !addTarget.value || !addReady.value) return
+  if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
   addSubmitting.value = true
   try {
     await api.createMonthlyCloseCorrection(
       organizationId.value,
       uncountedTarget.value.id,
-      closeMonthOf(uncountedTarget.value),
+      uncountedMonth.value,
       {
         command_id: crypto.randomUUID(),
         expected_revision: uncountedRevision.value,

@@ -72,24 +72,26 @@ public class ShiftBudgetCorrectionQueryService {
     }
 
     /**
-     * 締め期間ひとつぶんの、生存する締め後追加（ADD）の勤務枠×人と現在の訂正番号（未計上の勤務の候補から除くため）。
-     * 締め記録がまだ無い（訂正前の）期間は空・番号 0。明細数に依らず2クエリ。
+     * 未計上の勤務の候補から除く「生存する締め後追加（ADD）の勤務枠×人」と、対象の締め期間の現在の訂正番号（ADD の
+     * expected_revision）。追加明細は&lt;b&gt;割当内の全締め期間&lt;/b&gt;から集める（勤務枠の日付が別の締め期間へ移った追加済みの
+     * 勤務を、移動先の締めの候補に再び出して二重計上させないため）。締め記録がまだ無い期間の番号は 0。明細数に依らず2クエリ。
      */
     public ShiftBudgetAddedSlotUsers addedSlotUsers(Long allocationId, String targetMonth) {
-        Optional<BudgetMonthlyCloseRecordEntity> found =
-                recordRepository.findByAllocationIdAndTargetMonth(allocationId, targetMonth);
-        if (found.isEmpty()) {
+        List<BudgetMonthlyCloseRecordEntity> records = recordRepository.findByAllocationId(allocationId);
+        if (records.isEmpty()) {
             return ShiftBudgetAddedSlotUsers.EMPTY;
         }
-        BudgetMonthlyCloseRecordEntity record = found.get();
+        long revision = records.stream().filter(r -> targetMonth.equals(r.getTargetMonth()))
+                .mapToLong(BudgetMonthlyCloseRecordEntity::getRevision).findFirst().orElse(0L);
         List<ShiftBudgetAddedSlotUsers.SlotUser> slotUsers = new ArrayList<>();
-        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestPerLine(List.of(record.getId()))) {
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository
+                .findLatestPerLine(records.stream().map(BudgetMonthlyCloseRecordEntity::getId).toList())) {
             if (BudgetMonthlyCloseCorrectionEntity.LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
                     && c.getSlotId() != null) {
                 slotUsers.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
             }
         }
-        return new ShiftBudgetAddedSlotUsers(record.getRevision(), slotUsers);
+        return new ShiftBudgetAddedSlotUsers(revision, slotUsers);
     }
 
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */

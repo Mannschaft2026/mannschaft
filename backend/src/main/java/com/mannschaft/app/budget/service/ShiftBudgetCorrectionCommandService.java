@@ -30,8 +30,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -75,6 +78,10 @@ public class ShiftBudgetCorrectionCommandService {
     /** 追加する勤務は1日まで。既存の明細の訂正は消化行の hours の列幅（5,2）の上限まで。 */
     private static final BigDecimal MAX_ADD_HOURS = new BigDecimal("24");
     private static final BigDecimal MAX_LINE_HOURS = new BigDecimal("999.99");
+    /** 時給の列幅（DECIMAL(10,2)）の上限。 */
+    public static final BigDecimal MAX_HOURLY_RATE = new BigDecimal("99999999.99");
+    /** 明細金額の列幅（DECIMAL(12,2)）の上限。 */
+    public static final BigDecimal MAX_LINE_AMOUNT = new BigDecimal("9999999999.99");
 
     private final BudgetTransactionRepository transactionRepository;
     private final BudgetFiscalYearRepository fiscalYearRepository;
@@ -198,6 +205,19 @@ public class ShiftBudgetCorrectionCommandService {
                 newPosted.subtract(record.getOriginalAmount()));
     }
 
+    /**
+     * 同じ command の保存済みの結果（再送の判定）。段取り役が、勤務者の所属・勤務枠の日付など&lt;b&gt;後から変わりうる
+     * 業務条件を検査する前&lt;/b&gt;に呼ぶ（登録後に勤務者が退会・勤務枠が移動しても、同じ要求の再送は1回目と同じ結果を返す）。
+     * 内容が違えば 409（BUDGET_032）。未登録なら空。
+     */
+    @Transactional(readOnly = true)
+    public Optional<ShiftBudgetCorrectionOutcome> findRecorded(ShiftBudgetCorrectionCommand cmd) {
+        if (cmd.commandId() == null) {
+            return Optional.empty();
+        }
+        return correctionRepository.findByCommandId(cmd.commandId()).map(prior -> replay(prior, requestHash(cmd)));
+    }
+
     // ─────────────────────────── 訂正前後の明細 ───────────────────────────
 
     private record Transition(String kind, UUID reverses, LineState before, LineState after) {
@@ -313,8 +333,10 @@ public class ShiftBudgetCorrectionCommandService {
 
     /**
      * 非生存→生存になる操作（ADD・取消の取消・取消済み明細の訂正）の重複検査。
-     * 同じ勤務枠・同じ人の実質生存明細（元の明細の訂正後値と追加明細）と、予定（PLANNED）の消化が無いこと。
-     * 勤務枠の無い追加は検査しない。
+     * 同じ勤務枠・同じ人の実質生存明細と、予定（PLANNED）の消化が無いこと。実質生存明細は&lt;b&gt;割当内の全締め期間&lt;/b&gt;で見る
+     * （この締めの元の明細、他の締めで確定した元の明細、どの締めの追加明細も。勤務枠の日付が別の締め期間へ移った後に
+     * 同じ枠×人を別の締めへ追加して二重計上しないため）。各明細の生死は最新の訂正行で判定し、割当内の締め記録・
+     * 明細数に依らず2クエリで読む。勤務枠の無い追加は検査しない。
      */
     private void requireNoLiveDuplicate(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd,
                                         Long slotId, Long userId, Long selfConsumptionId, UUID selfAddedLineId) {
@@ -324,24 +346,40 @@ public class ShiftBudgetCorrectionCommandService {
         if (cmd.snapshot().plannedSlotUsers().contains(slotId + ":" + userId)) {
             throw new BusinessException(BudgetErrorCode.BUDGET_031);
         }
+        List<UUID> recordIds = new ArrayList<>();
+        recordIds.add(record.getId());
+        for (BudgetMonthlyCloseRecordEntity r : recordRepository.findByAllocationId(cmd.allocationId())) {
+            if (!recordIds.contains(r.getId())) {
+                recordIds.add(r.getId());
+            }
+        }
+        Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginal = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestPerLine(recordIds)) {
+            if (LINE_ORIGINAL.equals(c.getLineKind()) && c.getConsumptionId() != null) {
+                latestOriginal.put(c.getConsumptionId(), c);
+            } else if (LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
+                    && Objects.equals(c.getSlotId(), slotId) && Objects.equals(c.getUserId(), userId)
+                    && !Objects.equals(c.getAddedLineId(), selfAddedLineId)) {
+                throw new BusinessException(BudgetErrorCode.BUDGET_030);
+            }
+        }
         for (ClosedLine line : cmd.snapshot().lines()) {
             if (Objects.equals(line.slotId(), slotId) && Objects.equals(line.userId(), userId)
                     && !Objects.equals(line.consumptionId(), selfConsumptionId)
-                    && currentState(record, cmd, LINE_ORIGINAL, line.consumptionId(), null).live()) {
+                    && originalLive(latestOriginal.get(line.consumptionId()))) {
                 throw new BusinessException(BudgetErrorCode.BUDGET_030);
             }
         }
-        List<BudgetMonthlyCloseCorrectionEntity> adds = correctionRepository
-                .findByCloseRecordIdAndKindAndSlotIdAndUserId(record.getId(), KIND_ADD, slotId, userId);
-        for (BudgetMonthlyCloseCorrectionEntity add : adds) {
-            if (Objects.equals(add.getAddedLineId(), selfAddedLineId)) {
-                continue;
-            }
-            BudgetMonthlyCloseCorrectionEntity latest = latestOf(record, LINE_ADDED, null, add.getAddedLineId());
-            if (latest != null && latest.isAfterLive()) {
-                throw new BusinessException(BudgetErrorCode.BUDGET_030);
-            }
+        Long otherClose = cmd.snapshot().otherCloseConfirmed().get(slotId + ":" + userId);
+        if (otherClose != null && !otherClose.equals(selfConsumptionId)
+                && originalLive(latestOriginal.get(otherClose))) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_030);
         }
+    }
+
+    /** 元の確定明細が生存か（訂正が無ければ締めた時点のまま生存、あれば最新の訂正後の状態）。 */
+    private static boolean originalLive(BudgetMonthlyCloseCorrectionEntity latest) {
+        return latest == null || latest.isAfterLive();
     }
 
     // ─────────────────────────── 締め記録・仕訳 ───────────────────────────
@@ -437,10 +475,15 @@ public class ShiftBudgetCorrectionCommandService {
                 || cmd.actorUserId() == null || cmd.snapshot() == null || cmd.originalTransactionDate() == null
                 || cmd.expectedRevision() < 0;
         if (!bad && (KIND_MODIFY.equals(cmd.kind()) || KIND_ADD.equals(cmd.kind()))) {
-            bad = cmd.hours() == null || cmd.hours().signum() <= 0
-                    || cmd.hours().compareTo(KIND_ADD.equals(cmd.kind()) ? MAX_ADD_HOURS : MAX_LINE_HOURS) > 0
-                    || cmd.hourlyRate() == null || cmd.hourlyRate().signum() < 0
-                    || (KIND_ADD.equals(cmd.kind()) && (cmd.hourlyRate().signum() <= 0 || cmd.userId() == null
+            // 保存精度（小数2桁）に丸めた値で検証する（0.001 は丸めると 0 で、0 時間・0 円の明細を確定させてしまう）。
+            // 時給・金額は列幅（DECIMAL(10,2)・DECIMAL(12,2)）に収まること。
+            BigDecimal hours = scale2(cmd.hours());
+            BigDecimal rate = scale2(cmd.hourlyRate());
+            bad = hours == null || hours.signum() <= 0
+                    || hours.compareTo(KIND_ADD.equals(cmd.kind()) ? MAX_ADD_HOURS : MAX_LINE_HOURS) > 0
+                    || rate == null || rate.signum() < 0 || rate.compareTo(MAX_HOURLY_RATE) > 0
+                    || amountOf(rate, hours).compareTo(MAX_LINE_AMOUNT) > 0
+                    || (KIND_ADD.equals(cmd.kind()) && (rate.signum() <= 0 || cmd.userId() == null
                     || cmd.workDate() == null));
         }
         if (!bad && (KIND_MODIFY.equals(cmd.kind()) || KIND_CANCEL.equals(cmd.kind()))) {
@@ -455,23 +498,32 @@ public class ShiftBudgetCorrectionCommandService {
         }
     }
 
-    private static String requestHash(ShiftBudgetCorrectionCommand c) {
-        String canonical = String.join("|", String.valueOf(c.allocationId()), c.targetMonth(),
-                String.valueOf(c.expectedRevision()), c.kind(), String.valueOf(c.lineKind()),
-                String.valueOf(c.consumptionId()), String.valueOf(c.addedLineId()),
-                String.valueOf(c.reversesCorrectionId()), String.valueOf(c.userId()), String.valueOf(c.workDate()),
-                String.valueOf(c.slotId()), String.valueOf(c.shiftId()), plain(c.hours()), plain(c.hourlyRate()),
-                String.valueOf(c.content()), c.reason(), String.valueOf(c.actorUserId()));
+    /**
+     * 要求の内容のハッシュ（同じ command_id の内容違いを 409 にするため）。各項目を「null は N、値は S＋文字数＋:＋値」で
+     * 連結する（区切り文字を含む任意の文字列でも、項目の境目と null／文字列 "null" の区別が一意に復元できる）。
+     */
+    static String requestHash(ShiftBudgetCorrectionCommand c) {
+        StringBuilder canonical = new StringBuilder();
+        for (Object v : new Object[] {c.allocationId(), c.targetMonth(), c.expectedRevision(), c.kind(), c.lineKind(),
+                c.consumptionId(), c.addedLineId(), c.reversesCorrectionId(), c.userId(), c.workDate(), c.slotId(),
+                c.shiftId(), plain(c.hours()), plain(c.hourlyRate()), c.content(), c.reason(), c.actorUserId()}) {
+            if (v == null) {
+                canonical.append('N');
+            } else {
+                String s = v.toString();
+                canonical.append('S').append(s.length()).append(':').append(s);
+            }
+        }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 が使えない", e);
         }
     }
 
     private static String plain(BigDecimal v) {
-        return v == null ? "null" : v.stripTrailingZeros().toPlainString();
+        return v == null ? null : v.stripTrailingZeros().toPlainString();
     }
 
     private static BigDecimal scale2(BigDecimal v) {

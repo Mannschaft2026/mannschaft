@@ -85,6 +85,8 @@ class ThresholdAlertEvaluationServiceTest {
     private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
     @Mock
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Mock
+    private com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository consumptionRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -98,6 +100,8 @@ class ThresholdAlertEvaluationServiceTest {
                 workflowRequestService, objectMapper, failedEventService, eventPublisher);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "correctionDeltaReader", correctionDeltaReader);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "transactionManager", transactionManager);
+        // 確定額の基準（生存 CONFIRMED の生合計）。既定は確定済みの消化なし
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "consumptionRepository", consumptionRepository);
         org.mockito.Mockito.lenient().when(correctionDeltaReader.totalOf(org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(java.math.BigDecimal.ZERO);
     }

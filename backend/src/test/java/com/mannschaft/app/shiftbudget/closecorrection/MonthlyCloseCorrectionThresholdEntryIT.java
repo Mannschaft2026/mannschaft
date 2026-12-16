@@ -37,6 +37,27 @@ class MonthlyCloseCorrectionThresholdEntryIT extends MonthlyCloseCorrectionTestB
         assertThat(alertCount(allocationId)).as("未訂正のキャッシュ（100%）で警告を発火してはならない").isZero();
     }
 
+    @Test
+    @DisplayName("試練50 閾値判定も reader と同じ式（生存 CONFIRMED の生合計＋丸め前の訂正差額）。確定額の集計列が 0 にずれた割当を"
+            + "4200円減額して一覧が 5800円（58%）なら、訂正直後の再判定・公開入口のどちらも警告を発火しない（CMP-261216-2330 と同根）")
+    void 試練50_閾値判定は確定額の集計列を使わない() throws Exception {
+        Long allocationId = allocation("10000");
+        planned(allocationId, workerId, "1200", "4");
+        planned(allocationId, workerId, "1300", "4");
+        closeJune();
+        // CMP-260910-1556 の部分適用で確定額の集計列だけが 0 のままずれた割当（消化額 10000・生存 CONFIRMED 10000）
+        jdbc.update("UPDATE shift_budget_allocations SET confirmed_amount = 0 WHERE id = ?", allocationId);
+        Long lineA = consumptionIdOf(allocationId, "1200");
+        postCorrection(adminId, allocationId, modify(lineA, "0.5", "1200", 0, "退勤打刻の誤り"))
+                .andExpect(MockMvcResultMatchers.status().isCreated());
+        assertAllocationAmounts(adminId, allocationId, "5800", "5800", "-4200");
+        assertThat(alertCount(allocationId)).as("訂正直後の再判定は一覧と同じ 5800円（58%）で判定する").isZero();
+
+        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
+
+        assertThat(alertCount(allocationId)).as("公開入口も一覧と同じ値で判定する").isZero();
+    }
+
     private int alertCount(Long allocationId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM budget_threshold_alerts WHERE allocation_id = ?",
                 Integer.class, allocationId);

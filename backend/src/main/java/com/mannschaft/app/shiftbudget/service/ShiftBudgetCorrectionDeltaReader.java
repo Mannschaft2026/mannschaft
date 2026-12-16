@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -20,8 +21,12 @@ public class ShiftBudgetCorrectionDeltaReader {
 
     private final ShiftBudgetCorrectionQueryService queryService;
 
-    /** 割当の訂正差額合計。訂正の無い割当は 0。 */
+    /**
+     * 割当の訂正差額合計（&lt;b&gt;丸め前&lt;/b&gt;。Σ exact_total − original_exact_total）。訂正の無い割当は 0。
+     * 閾値判定は確定額の基準を生存 CONFIRMED の生合計（端数込み）にするため、reader と同じく丸め前の差額を重ねる。
+     */
     public BigDecimal totalOf(Long allocationId) {
-        return queryService.correctionDeltaTotals(List.of(allocationId)).getOrDefault(allocationId, BigDecimal.ZERO);
+        return queryService.correctionDeltas(List.of(allocationId))
+                .getOrDefault(allocationId, ShiftBudgetCorrectionDelta.ZERO).exact();
     }
 }

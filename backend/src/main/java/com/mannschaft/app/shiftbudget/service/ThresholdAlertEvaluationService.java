@@ -12,6 +12,7 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.event.BudgetThresholdAlertTriggeredEvent;
 import com.mannschaft.app.shiftbudget.repository.BudgetThresholdAlertRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
@@ -92,6 +93,12 @@ public class ThresholdAlertEvaluationService {
     private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
     @org.springframework.beans.factory.annotation.Autowired
     private PlatformTransactionManager transactionManager;
+    /**
+     * 判定に使う確定額の基準（生存 CONFIRMED 消化の生合計。reader と同じ。CMP-260910-1558）の読取。
+     * 上と同じ理由でフィールド注入（同ドメインの Repository）。
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ShiftBudgetConsumptionRepository consumptionRepository;
 
     /**
      * 指定 allocation について現在消化率を計算し、80/100/120% 閾値の発火判定を行う。
@@ -112,7 +119,7 @@ public class ThresholdAlertEvaluationService {
      */
     public void evaluateAndTrigger(Long allocationId) {
         BigDecimal correctionDelta = correctionDeltaReader.totalOf(allocationId);
-        inNewTransaction(() -> evaluate(allocationId, null, correctionDelta));
+        inNewTransaction(() -> evaluate(allocationId, correctionDelta));
     }
 
     /**
@@ -124,7 +131,7 @@ public class ThresholdAlertEvaluationService {
      * 段取り役に移し、そこで {@link #evaluateAndTrigger}（訂正後の消化額）へ切り替える。</p>
      */
     public void evaluateOnCachedAmounts(Long allocationId) {
-        inNewTransaction(() -> evaluate(allocationId, null, BigDecimal.ZERO));
+        inNewTransaction(() -> evaluate(allocationId, BigDecimal.ZERO));
     }
 
     private void inNewTransaction(Runnable action) {
@@ -134,22 +141,9 @@ public class ThresholdAlertEvaluationService {
     }
 
     /**
-     * 月次締め後の訂正で消化額が変わったとき、<b>訂正後の消化額</b>で閾値を再判定する（CMP-260909-2152）。
-     *
-     * <p>段取り役（訂正の Coordinator）が訂正のコミット後に TX の外から呼ぶ。判定の中身は
-     * {@link #evaluateAndTrigger} と同じで、消化額だけ割当のキャッシュではなく呼出側が算出した訂正後の値を使う。
-     * 通知（AFTER_COMMIT）が配送されるよう、<b>呼出側が独立トランザクション（REQUIRES_NEW）で呼ぶこと</b>。
-     * 本メソッド自体は {@code @Transactional} を持たない（コンストラクタ引数と TX 入口を増やすと、
-     * このクラスの他ドメイン Repository 依存の凍結キーが新しい違反として数えられるため）。
-     * 閾値・ワークフロー起動の TX 分離（Coordinator 化）は別戦役で行うため、ここでは既存の評価を再利用するに留める。</p>
-     *
-     * @param effectiveConsumed 訂正後の消化額
+     * @param correctionDelta 丸め前の訂正差額合計（Σ exact_total − original_exact_total）
      */
-    public void evaluateWithEffectiveConsumed(Long allocationId, BigDecimal effectiveConsumed) {
-        evaluate(allocationId, effectiveConsumed, BigDecimal.ZERO);
-    }
-
-    private void evaluate(Long allocationId, BigDecimal consumedOverride, BigDecimal correctionDelta) {
+    private void evaluate(Long allocationId, BigDecimal correctionDelta) {
         ShiftBudgetAllocationEntity allocation = allocationRepository.findById(allocationId)
                 .orElse(null);
         if (allocation == null || allocation.getDeletedAt() != null) {
@@ -158,7 +152,7 @@ public class ThresholdAlertEvaluationService {
         }
 
         BigDecimal allocated = allocation.getAllocatedAmount();
-        BigDecimal consumed = consumedOverride != null ? consumedOverride : correctedConsumed(allocation, correctionDelta);
+        BigDecimal consumed = correctedConsumed(allocation, correctionDelta);
         if (allocated == null || allocated.signum() == 0) {
             // 予算ゼロ円の境界ケース: 設計書 §11 では即 100% 超過判定とするが、
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
@@ -180,13 +174,22 @@ public class ThresholdAlertEvaluationService {
         }
     }
 
-    /** キャッシュの消化額・確定額と訂正差額から、訂正後の消化額を出す（閾値判定・reader 共通の式）。 */
-    private static BigDecimal correctedConsumed(ShiftBudgetAllocationEntity allocation, BigDecimal correctionDelta) {
+    /**
+     * 訂正後の消化額（reader と同じ式。F08.7 §6.8）。確定額の基準は生存 CONFIRMED 消化の生合計（集計列
+     * confirmed_amount は CMP-260910-1556 の部分適用で 0 のままずれた実例があるため使わない）、重ねる差額は丸め前の差額。
+     * 予定額部分は消化額キャッシュから同じ生合計を円に丸めた値を引いて出す。
+     */
+    private BigDecimal correctedConsumed(ShiftBudgetAllocationEntity allocation, BigDecimal correctionDelta) {
         if (allocation.getConsumedAmount() == null) {
             return null;
         }
-        BigDecimal confirmed = allocation.getConfirmedAmount() == null ? BigDecimal.ZERO : allocation.getConfirmedAmount();
-        return CorrectedAmounts.consumed(allocation.getConsumedAmount(), confirmed, correctionDelta);
+        BigDecimal liveConfirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocation.getId())).stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+        return CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), CorrectedAmounts.yenOf(liveConfirmed),
+                CorrectedAmounts.confirmed(liveConfirmed, correctionDelta));
     }
 
     /**

@@ -242,6 +242,78 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         assertThat(consumptionRows(allocationId)).isEqualTo(consumptionsBefore);
     }
 
+    // ───────────── Codex 検分（β）P1-1・P1-3 の回帰 ─────────────
+
+    @Test
+    @DisplayName("試練48 20日締めの組織では、ADD の勤務日を暦月ではなく締め期間（2026-05＝4/21〜5/20）と割当期間の共通範囲で検証する。"
+            + "一覧に出た 4/25 の勤務は 2026-05 へ追加でき、範囲外の 5/25 の勤務は 400 で変更0")
+    void 試練48_ADDの勤務日は締め期間で検証する() throws Exception {
+        closingDay(20);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+        // 締めた後に公開された勤務（PLANNED は作られない）
+        long[] apr25 = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        long[] may25 = publishedSlot(teamId, LocalDate.of(2026, 5, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        uncounted(adminId, allocationId, "2026-05")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.slot_id == " + apr25[1] + ")].work_date").value("2026-04-25"));
+        int journalsBefore = journals(allocationId, SOURCE_CORRECTION).size();
+
+        // 締め期間（4/21〜5/20）の外の勤務は、暦月が 5月でも 2026-05 の締めへは追加できない
+        correct(allocationId, "2026-05", add(workerId, LocalDate.of(2026, 5, 25), may25[1], may25[0], "2", "1000", 0,
+                "締め期間外の勤務")).andExpect(status().isBadRequest());
+        assertThat(correctionCount(allocationId)).isZero();
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(journalsBefore);
+
+        // 一覧に出た 4/25 の勤務は、暦月が 4月でも 2026-05 の締めへ追加できる
+        correct(allocationId, "2026-05", add(workerId, LocalDate.of(2026, 4, 25), apr25[1], apr25[0], "2", "1000", 0,
+                "一覧から 4/25 の勤務を追加")).andExpect(status().isCreated());
+        assertThat(recordCount(allocationId, "2026-05")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("試練49 追加済みの勤務枠の日付が別の締め期間へ移っても、同じ枠×人を移動先の締めの未計上候補に出さず、"
+            + "移動先への ADD・取消済み追加の復活による二重計上は 409")
+    void 試練49_締め期間をまたぐ二重計上を拒否する() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        planned(allocationId, workerId, "1300", "4", LocalDate.of(2026, 5, 10));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        String aprilAdd = data(correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1],
+                slot[0], "2", "1000", 0, "4/25 の勤務の追加")).andExpect(status().isCreated())).path("added_line_id").asText();
+
+        // 勤務枠が 5月へ移動（再公開）
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        uncounted(adminId, allocationId, "2026-05")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.slot_id == " + slot[1] + ")]").isEmpty());
+        correct(allocationId, "2026-05", add(workerId, LocalDate.of(2026, 5, 12), slot[1], slot[0], "2", "1000", 0,
+                "同じ勤務の二重追加")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_030"));
+        assertThat(recordCount(allocationId, "2026-05")).as("拒否された追加は締め記録を残さない").isZero();
+
+        // 4月の追加を取り消してから 5月へ追加し直すのはよいが、4月の取消を取り消して復活させると二重計上になる
+        String cancelId = data(correct(allocationId, "2026-04", cancelAdded(aprilAdd, 1, "5月の勤務として計上し直す"))
+                .andExpect(status().isCreated())).path("id").asText();
+        correct(allocationId, "2026-05", add(workerId, LocalDate.of(2026, 5, 12), slot[1], slot[0], "2", "1000", 0,
+                "5月の勤務として追加")).andExpect(status().isCreated());
+        int before = correctionCount(allocationId);
+        postReversal(adminId, orgId, allocationId, "2026-04", cancelId, reversal(2, "取消の取消"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_030"));
+        assertThat(correctionCount(allocationId)).isEqualTo(before);
+    }
+
     /** 締めイベント導入前の締めの原月次仕訳（印の無い旧締め）を作り、仕訳 ID を返す。 */
     private Long legacyJournal(Long allocationId, LocalDate date, String amount) {
         return tx.execute(s -> {

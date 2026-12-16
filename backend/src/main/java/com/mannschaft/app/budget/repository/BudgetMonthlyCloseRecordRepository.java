@@ -27,8 +27,6 @@ public interface BudgetMonthlyCloseRecordRepository extends JpaRepository<Budget
 
     List<BudgetMonthlyCloseRecordEntity> findByAllocationId(Long allocationId);
 
-    Optional<BudgetMonthlyCloseRecordEntity> findByAllocationIdAndTargetMonth(Long allocationId, String targetMonth);
-
     /**
      * 割当ごとの訂正差額合計。割当数に依らず1クエリ。
      * 戻り値は [allocationId, 仕訳ベースの差額合計（丸め済みの月合計の増減）, 丸め前の差額合計] の組。

@@ -42,10 +42,6 @@ public interface BudgetMonthlyCloseCorrectionRepository
     /** 履歴の1ページ（revision 昇順）。 */
     Page<BudgetMonthlyCloseCorrectionEntity> findByCloseRecordIdOrderByRevisionAscIdAsc(UUID closeRecordId, Pageable pageable);
 
-    /** 同じ勤務枠・同じ人で追加した明細の ADD 行（復活・追加時の重複検査用）。 */
-    List<BudgetMonthlyCloseCorrectionEntity> findByCloseRecordIdAndKindAndSlotIdAndUserId(
-            UUID closeRecordId, String kind, Long slotId, Long userId);
-
     /**
      * 各明細の最新の訂正行だけを返す（元の確定明細は消化行ID、追加明細は追加明細ID が同じ行を1明細とみなす）。
      * 訂正が何件あっても明細数にしか依存しない。

@@ -343,6 +343,20 @@ export function useShiftBudgetApi() {
     return res.data
   }
 
+  /**
+   * 割当と重なる締め期間の一覧を取得する（組織 BUDGET_VIEW。期間キーは締め日に従う。暦月とは限らない）。
+   */
+  async function listAllocationClosePeriods(
+    organizationId: number,
+    allocationId: number,
+  ): Promise<ClosePeriodListResponse> {
+    const res = await api<{ data: ClosePeriodListResponse }>(
+      `${BASE}/allocations/${allocationId}/close-periods`,
+      { headers: orgHeaders(organizationId) },
+    )
+    return res.data
+  }
+
   // ===== 月次締め後の訂正（CMP-260909-2152） =====
 
   /**
@@ -453,6 +467,7 @@ export function useShiftBudgetApi() {
     getClosingSettings,
     changeClosingSetting,
     listClosePeriods,
+    listAllocationClosePeriods,
     // 月次締め後の訂正
     listUncountedShifts,
     createMonthlyCloseCorrection,

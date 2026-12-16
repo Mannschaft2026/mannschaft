@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -47,17 +48,21 @@ public record ShiftBudgetCorrectionCommand(
      * @param closedAt         締めた日時（不明なら null）
      * @param lines            確定済み（CONFIRMED）の消化明細
      * @param plannedSlotUsers 同じ割当の生存 PLANNED 消化の「slotId:userId」
+     * @param otherCloseConfirmed 同じ割当の、この締め以外の締めで確定した消化の「slotId:userId」→ 消化行ID
+     *                            （締め期間をまたぐ二重計上の検査用。その明細の訂正後の生死は budget 側が訂正行で判定する）
      */
     public record Snapshot(
             String closeActorKind,
             Long closeActorUserId,
             Instant closedAt,
             List<ClosedLine> lines,
-            Set<String> plannedSlotUsers
+            Set<String> plannedSlotUsers,
+            Map<String, Long> otherCloseConfirmed
     ) {
         public Snapshot {
             lines = lines == null ? List.of() : List.copyOf(lines);
             plannedSlotUsers = plannedSlotUsers == null ? Set.of() : Set.copyOf(plannedSlotUsers);
+            otherCloseConfirmed = otherCloseConfirmed == null ? Map.of() : Map.copyOf(otherCloseConfirmed);
         }
     }
 

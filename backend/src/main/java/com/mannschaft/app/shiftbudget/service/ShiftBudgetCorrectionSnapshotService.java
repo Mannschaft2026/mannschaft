@@ -19,11 +19,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +44,7 @@ public class ShiftBudgetCorrectionSnapshotService {
     private final ShiftBudgetConsumptionRepository consumptionRepository;
     private final ShiftBudgetMonthlyCloseEventRepository closeEventRepository;
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
+    private final ShiftBudgetClosePeriodResolver periodResolver;
 
     /**
      * 割当と締め時点の事実。
@@ -55,11 +58,6 @@ public class ShiftBudgetCorrectionSnapshotService {
                         boolean closeEventPresent, LocalDate journalDate, Snapshot snapshot) {
     }
 
-    /** 割当の現在のキャッシュ（訂正後の消化額の計算用）。 */
-    public record AllocationAmounts(Long organizationId, Long teamId, BigDecimal allocated, BigDecimal consumed,
-                                    BigDecimal confirmed) {
-    }
-
     /**
      * 割当・締め対象月の事実を値で返す。他組織の割当・組織に加盟していないチームの割当は 404。
      */
@@ -67,13 +65,20 @@ public class ShiftBudgetCorrectionSnapshotService {
         ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
         ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
         // 締めた明細は close_event_id で特定する（複数月にまたがる割当で、他の月の締めの明細を混ぜない）。
-        List<ClosedLine> lines = consumptionRepository
+        List<ShiftBudgetConsumptionEntity> confirmed = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(allocationId,
-                        List.of(ShiftBudgetConsumptionStatus.CONFIRMED)).stream()
-                .filter(c -> belongsToClose(c, event))
-                .map(c -> new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getHours(),
-                        c.getHourlyRateSnapshot(), c.getAmount()))
-                .toList();
+                        List.of(ShiftBudgetConsumptionStatus.CONFIRMED));
+        List<ClosedLine> lines = new ArrayList<>();
+        // この締め以外の締めで確定した勤務枠×人（締め期間をまたぐ二重計上の検査用。生死は budget が訂正行で判定する）
+        Map<String, Long> otherCloseConfirmed = new HashMap<>();
+        for (ShiftBudgetConsumptionEntity c : confirmed) {
+            if (belongsToClose(c, event)) {
+                lines.add(new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getHours(),
+                        c.getHourlyRateSnapshot(), c.getAmount()));
+            } else if (c.getSlotId() != null && c.getUserId() != null) {
+                otherCloseConfirmed.put(c.getSlotId() + ":" + c.getUserId(), c.getId());
+            }
+        }
         Set<String> planned = new HashSet<>();
         for (ShiftBudgetConsumptionEntity c : consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(
                 allocationId, List.of(ShiftBudgetConsumptionStatus.PLANNED))) {
@@ -81,7 +86,7 @@ public class ShiftBudgetCorrectionSnapshotService {
         }
         Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind().name(),
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
-                lines, planned);
+                lines, planned, otherCloseConfirmed);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
                 allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null,
                 event == null ? null : event.getJournalDate(), snapshot);
@@ -109,25 +114,19 @@ public class ShiftBudgetCorrectionSnapshotService {
     }
 
     /**
-     * 指定の勤務枠×人が、この月とは別の締めで確定済みか（締め後追加の二重計上防止。同じ枠×人の確定行は割当内で1件）。
-     * この月の締めの明細（元明細の取消後の再追加は budget 側が判定する）は含めない。
+     * ADD の勤務日が、締め期間キーの締め期間（{@link ShiftBudgetClosePeriodResolver} で解決。締め日が末日でない組織では
+     * 暦月と一致しない）と割当期間の共通範囲に入っているか。範囲外は 400（別の締め期間へ計上する入口になるため）。
+     * 未計上勤務の一覧（{@link ShiftBudgetUncountedShiftService#list}）と同じ範囲で判定する。
      */
-    public boolean confirmedInOtherClose(Long organizationId, Long allocationId, YearMonth month, Long slotId,
-                                         Long userId) {
-        requireAllocation(organizationId, allocationId);
-        ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
-        return consumptionRepository.findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId,
-                        ShiftBudgetConsumptionStatus.CONFIRMED)
-                .filter(c -> allocationId.equals(c.getAllocationId()))
-                .map(c -> !belongsToClose(c, event))
-                .orElse(false);
-    }
-
-    /** 割当のキャッシュ金額（訂正後の消化額を出す土台）。 */
-    public AllocationAmounts amounts(Long organizationId, Long allocationId) {
-        ShiftBudgetAllocationEntity a = requireAllocation(organizationId, allocationId);
-        return new AllocationAmounts(a.getOrganizationId(), a.getTeamId(), a.getAllocatedAmount(),
-                a.getConsumedAmount(), a.getConfirmedAmount());
+    public void requireWorkDateInClosePeriod(Long organizationId, Long allocationId, YearMonth periodKey,
+                                             LocalDate workDate) {
+        ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod period = periodResolver.resolve(organizationId, periodKey);
+        LocalDate from = period.start().isAfter(allocation.getPeriodStart()) ? period.start() : allocation.getPeriodStart();
+        LocalDate to = period.end().isBefore(allocation.getPeriodEnd()) ? period.end() : allocation.getPeriodEnd();
+        if (workDate == null || workDate.isBefore(from) || workDate.isAfter(to)) {
+            throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_INVALID_REQUEST);
+        }
     }
 
     /**
