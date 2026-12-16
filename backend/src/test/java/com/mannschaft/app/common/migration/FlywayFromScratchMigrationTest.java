@@ -224,8 +224,15 @@ class FlywayFromScratchMigrationTest {
         }
     }
 
+    /**
+     * CMP-261008-1407: シフト4表の version を INT UNSIGNED → BIGINT へ移す migration の前後を検証する Callback。
+     * 初回 migrate（fresh DB）の証拠だけを持つ。コンテナ起動ごとに証拠を捨てる。
+     */
+    private static final ShiftVersionBigintMigrationFixture SHIFT_VERSION_FIXTURE = new ShiftVersionBigintMigrationFixture();
+
     @BeforeAll
     void startContainer() {
+        SHIFT_VERSION_FIXTURE.resetForContainer();
         MYSQL.start();
     }
 
@@ -1315,6 +1322,59 @@ class FlywayFromScratchMigrationTest {
     }
 
     @Test
+    @Order(3)
+    void シフトversionの旧UINT32既存行を全列保全してBIGINTへ移行する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect()) {
+            SHIFT_VERSION_FIXTURE.assertUpgradeVerified(connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionはBIGINT非負NOTNULLかつ省略時0である() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertDefinitionsAndConstraints(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフト4Entityは実Flywayスキーマの型validateと旧UINT32を越える更新に成功する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertHibernateUpdates(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionのLong上限更新失敗は全業務列をロールバックする() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertOverflowRollsBack(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionを旧UINT32上限から増分後に古いwriterの更新を拒否する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertStaleWriterRejected(factory, connection);
+        }
+    }
+
+    @Test
     @Order(23)
     @DisplayName("CMP1243本人設定38親の最終owner索引とusers FK撤廃、4子の同domain CASCADEを確認する")
     void personalSettingsOwnershipAndChildForeignKeys() throws SQLException {
@@ -1723,7 +1783,7 @@ class FlywayFromScratchMigrationTest {
                 .dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .locations("classpath:db/migration")
                 .outOfOrder(false)
-                .callbacks(new UnpaidDriftRepaymentFixture())
+                .callbacks(new UnpaidDriftRepaymentFixture(), SHIFT_VERSION_FIXTURE)
                 .load();
         return flyway.migrate();
     }

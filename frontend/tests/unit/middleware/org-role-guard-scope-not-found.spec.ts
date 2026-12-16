@@ -21,24 +21,27 @@ mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigate(...args))
 
 type LoadResult = { ok: true } | { ok: false, error: unknown }
 let role: Ref<string | null>
+let scopeAdmin: Ref<boolean>
 let loadResult: LoadResult
 mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: async () => loadResult,
   isAdmin: computed(() => role.value === 'ADMIN' || role.value === 'SYSTEM_ADMIN'),
+  isScopeAdmin: computed(() => scopeAdmin.value),
   isAdminOrDeputy: computed(() => ['ADMIN', 'DEPUTY_ADMIN', 'SYSTEM_ADMIN'].includes(role.value ?? '')),
 }))
 
 const path = '/organizations/no-such-org-xyz/analytics'
-function route(): RouteLocationNormalized {
+const notificationCreditsPath = '/organizations/no-such-org-xyz/settings/notification-credits'
+function route(routePath = path, meta: RouteLocationNormalized['meta'] = {}): RouteLocationNormalized {
   return {
-    path,
-    fullPath: path,
+    path: routePath,
+    fullPath: routePath,
     hash: '',
     params: { slug: 'no-such-org-xyz' },
     query: {},
     name: undefined,
     matched: [],
-    meta: {},
+    meta,
     redirectedFrom: undefined,
   }
 }
@@ -47,8 +50,10 @@ let toastAdd: ReturnType<typeof vi.fn>
 beforeEach(() => {
   navigate.mockReset()
   role = ref<string | null>(null)
+  scopeAdmin = ref(false)
   loadResult = { ok: true }
   useScopeNotFound().setRouteDenied(path, false)
+  useScopeNotFound().setRouteDenied(notificationCreditsPath, false)
   const nuxtApp = useNuxtApp()
   toastAdd = vi.fn()
   if (nuxtApp.$toast) (nuxtApp.$toast as { add: unknown }).add = toastAdd
@@ -80,6 +85,27 @@ describe('org-role-guard: 非所属・権限なし・不存在は ScopeNotFound 
     role.value = 'ADMIN'
     await orgRoleGuard(route(), route())
     expect(useScopeNotFound().isRouteDenied(path)).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('通常の管理者ページは従来どおり SYSTEM_ADMIN を通す', async () => {
+    role.value = 'SYSTEM_ADMIN'
+    useScopeNotFound().setRouteDenied(path, true)
+    await orgRoleGuard(route(), route())
+    expect(useScopeNotFound().isRouteDenied(path)).toBe(false)
+  })
+
+  it.each([
+    ['SYSTEM_ADMIN', false, true],
+    ['ADMIN', true, false],
+    ['SYSTEM_ADMIN', true, false],
+  ] as const)('通知クレジットの直URLは %s の対象組織ADMIN割当=%s に従う', async (value, assigned, denied) => {
+    role.value = value
+    scopeAdmin.value = assigned
+    useScopeNotFound().setRouteDenied(notificationCreditsPath, !denied)
+    await orgRoleGuard(route(notificationCreditsPath, { requiresOrgScopeAdmin: true }), route())
+    expect(useScopeNotFound().isRouteDenied(notificationCreditsPath)).toBe(denied)
     expect(navigate).not.toHaveBeenCalled()
     expect(toastAdd).not.toHaveBeenCalled()
   })

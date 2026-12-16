@@ -244,12 +244,15 @@ class AuthRegistrationServiceBirthDateTest {
                     .birthDate(null)
                     .build();
             given(userRepository.findById(userId)).willReturn(Optional.of(oldUser));
+            var verifiedAt = java.time.Instant.parse("2026-12-15T01:00:00Z");
+            given(clock.instant()).willReturn(verifiedAt);
 
             // when
             authRegistrationService.verifyEmail(rawToken);
 
             // then: ACTIVE に遷移（移行期の旧アカウントはそのまま通す）
             assertThat(oldUser.getStatus()).isEqualTo(UserEntity.UserStatus.ACTIVE);
+            assertThat(oldUser.getEmailVerifiedAt()).isEqualTo(verifiedAt);
         }
     }
 }
