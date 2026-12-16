@@ -3494,6 +3494,8 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | 参加申請（R-joinrequest-1・2）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 対象外 | 入口・権限管理（`exempt_direct_calls.txt` の既決どおり） |
 | FAQ 編集画面（R-faq-1） | 対象外（殿の裁定待ち） | 公開ページに載せる FAQ の編集。入口は `@accessGuard.isScopeAdmin`（PR-SA で読み取りの在籍の無いロールを拒否済み） |
 
+**PR-E2EFIX（実機 E2E #5901 の所見。2026-12-16）**: 行動メモの投稿先候補（`GET /action-memos/available-teams`）は `user_roles ∪ memberships` の所属をそのまま返していたため、在籍を失ってロールだけが残った元管理者に非公開チームの名前が出ていた。候補は投稿（書き込み）の判定と同じ区分 (b)（`findTeamIdsBeyondContentCapWithoutExemption`。SYSTEM_ADMIN の免除なし）で絞り、投稿（`publish-to-team`・`publish-daily-to-team`）も `isBeyondTeamContentCap` で非所属と同じ 404 `ACTION_MEMO_019` にする。公開側のチームは従来どおり。`ActionMemoScopeService` の構築子は D-5 凍結ストアの照合キーのため、絞り込みはトランザクションを開かない `ActionMemoPostTargetService` に置いた。固定は `ActionMemoPostTargetContentCapIT`。FE は、シェル（チーム・組織）が判定（詳細の取得）を終えて閲覧できると決まるまで `feature-display-policies` を取得しない（AC-0159-98。拒否のとき子の API は 0 本）。また、拒否・取得失敗でシェルが子ページを描かないときは、遷移の読み込み表示をシェルが終える（`useSettleNavigationWithoutChildPage`。子ページの Suspense が完了を知らせないため、全画面スピナーが残っていた）。
+
 ### 20.6 番人（ガードテスト）
 
 - `ScopeContentAccessMatrixIT`（新設）: §20.5.2 の棚卸し表（門・Resolver の行）と §20.5.3 の公開 EP 表から読み取りエンドポイントを**表駆動**で生成し、非公開チームに対して、**期待値を「既存の認可 AND 親チーム上限」**とする（MEMBER 一律 200 とはしない）。各エンドポイントの行に既存の許可ロール・所有者条件・ACL（例: `ShiftHourlyRateAuthorizer` の他人の時給は管理者のみ、回覧の受信者 ACL、チャンネルメンバー行）を記載し、権限あり側は「本戦役前に 200 だった閲覧者は 200 のまま」、権限なし側（在籍サポーター（是正前データを模したフィクスチャ）・GUEST・部外者・他チームのメンバー・他組織のメンバー）は**部外者と同一応答**を表駆動で検証する。期待値表は本戦役前の実挙動を記録して作り（スナップショット）、上限の追加で変わるのは権限なし側だけであることを確かめる。公開チーム（`SUPPORTERS_AND_ABOVE`）では従来の結果を回帰固定する。
