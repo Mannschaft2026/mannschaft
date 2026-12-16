@@ -47,9 +47,13 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
     /**
      * 孤立メディアのクリーンアップ用。
      * blog_post_id IS NULL かつ created_at が cutoff より古いレコードを返す。
+     *
+     * <p>掲載申請が固定しているキー（{@code blog_post_publication_request_media}）は除く（CMP-261207-0834）。
+     * 申請後に作者が個人側の本文から画像を外しても、審査中のスナップショットの画像を消さないため。</p>
      */
     @Query("SELECT m FROM BlogMediaUploadEntity m WHERE m.createdAt < :cutoff "
-            + "AND (m.blogPostId IS NULL OR (m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING'))")
+            + "AND (m.blogPostId IS NULL OR (m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING')) "
+            + "AND NOT EXISTS (SELECT 1 FROM BlogPostPublicationRequestMediaEntity pm WHERE pm.s3Key = m.s3Key)")
     List<BlogMediaUploadEntity> findByBlogPostIdIsNullAndCreatedAtBefore(@Param("cutoff") LocalDateTime cutoff);
 
     /**
@@ -61,11 +65,15 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
      * {@code used_bytes} が過少になるが、条件付き DELETE は行ロックで直列化されるため
      * 2 回目以降は必ず 0 行となり、この二重減算が構造的に起こらない。</p>
      *
+     * <p>選定の後・削除の直前に掲載申請が固定したキーも消さないよう、削除条件にも「固定表に無い」を含める
+     * （CMP-261207-0834）。</p>
+     *
      * @param id 対象メディアID
      * @return 実際に削除できた行数（0 なら他の実行が処理済み）
      */
     @Modifying(flushAutomatically = true)
-    @Query("DELETE FROM BlogMediaUploadEntity m WHERE m.id = :id AND m.blogPostId IS NULL")
+    @Query("DELETE FROM BlogMediaUploadEntity m WHERE m.id = :id AND m.blogPostId IS NULL "
+            + "AND NOT EXISTS (SELECT 1 FROM BlogPostPublicationRequestMediaEntity pm WHERE pm.s3Key = m.s3Key)")
     int deleteOrphanById(@Param("id") Long id);
 
     /** 完了処理との競合で READY になった未完了画像を削除しない条件付き claim。 */

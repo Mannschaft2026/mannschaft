@@ -9,6 +9,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.PrePersist;
@@ -19,9 +20,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Check;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * ブログ記事・お知らせエンティティ。
@@ -33,8 +36,17 @@ import java.time.LocalDateTime;
                 @UniqueConstraint(name = "uq_bp_slug_team_active", columnNames = {"team_id", "slug", "active_unique_key"}),
                 @UniqueConstraint(name = "uq_bp_slug_org_active",
                         columnNames = {"organization_id", "slug", "active_unique_key"}),
-                @UniqueConstraint(name = "uq_bp_slug_user_active", columnNames = {"user_id", "slug", "active_unique_key"})
-        })
+                @UniqueConstraint(name = "uq_bp_slug_user_active", columnNames = {"user_id", "slug", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_source_team_active",
+                        columnNames = {"source_post_id", "team_id", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_source_org_active",
+                        columnNames = {"source_post_id", "organization_id", "active_unique_key"})
+        },
+        indexes = @Index(name = "idx_bp_publication_request", columnList = "publication_request_id"))
+@Check(name = "chk_bp_publication_pair",
+        constraints = "(source_post_id IS NULL) = (publication_request_id IS NULL)")
+@Check(name = "chk_bp_publication_scope", constraints = "source_post_id IS NULL OR (user_id IS NULL "
+        + "AND social_profile_id IS NULL AND (team_id IS NOT NULL OR organization_id IS NOT NULL))")
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -192,6 +204,28 @@ public class BlogPostEntity extends BaseEntity {
     private Short seriesOrder;
 
     private LocalDateTime deletedAt;
+
+    /**
+     * 掲載版の行（写し）の掲載元の個人記事（{@code blog_posts.id}。CMP-261207-0834）。
+     * NULL = 直接書かれた記事（スコープの公式記事・個人記事）。{@link #publicationRequestId} と同時に非 NULL。
+     */
+    @Column(name = "source_post_id")
+    private Long sourcePostId;
+
+    /**
+     * 写しの今の中身を出した掲載申請（{@code blog_post_publication_requests.id}。CMP-261207-0834）。
+     * 再申請の承認で差し替わる。{@link #sourcePostId} と同時に非 NULL。
+     */
+    @Column(name = "publication_request_id")
+    private UUID publicationRequestId;
+
+    /**
+     * 掲載版の行（写し）か（CMP-261207-0834）。写しは誰も編集・状態変更・復元・複製・プレビュー発行・一括操作できない
+     * （書込可の者には 409 {@code CMS_008}。仕様 F06.1「5. ビジネスロジック」3a）。
+     */
+    public boolean isPublicationCopy() {
+        return sourcePostId != null;
+    }
 
     /**
      * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。
