@@ -36,22 +36,26 @@ abstract class BlogPublicationMediaSupport extends BlogPublicationItSupport {
 
     protected static final long SIZE = 1024L;
 
+    /**
+     * フィールド名は既存の多数派（{@code r2StorageService}）に揃える。型指定の override はフィールド名も構成キーに入るので、
+     * 名前を変えると構成キーが 1 つ増える（規約 31 のラチェット）。
+     */
     @MockitoBean
-    protected R2StorageService r2;
+    protected R2StorageService r2StorageService;
 
     /** R2 上に「ある」ことにしたキー。copyObject・delete で増減する。 */
     protected final Map<String, Long> objects = new HashMap<>();
 
     @BeforeEach
     void stubR2() {
-        given(r2.generateUploadUrl(anyString(), anyString(), any(Duration.class))).willAnswer(inv -> {
+        given(r2StorageService.generateUploadUrl(anyString(), anyString(), any(Duration.class))).willAnswer(inv -> {
             String key = inv.getArgument(0);
             objects.put(key, SIZE);
             return new PresignedUploadResult("https://upload.invalid/" + key, key, 600);
         });
-        given(r2.objectExists(anyString())).willAnswer(inv -> objects.containsKey((String) inv.getArgument(0)));
-        given(r2.getObjectSize(anyString())).willAnswer(inv -> objects.getOrDefault((String) inv.getArgument(0), 0L));
-        given(r2.generateDownloadUrl(anyString(), any(Duration.class)))
+        given(r2StorageService.objectExists(anyString())).willAnswer(inv -> objects.containsKey((String) inv.getArgument(0)));
+        given(r2StorageService.getObjectSize(anyString())).willAnswer(inv -> objects.getOrDefault((String) inv.getArgument(0), 0L));
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
                 .willAnswer(inv -> "https://signed.invalid/" + inv.getArgument(0));
         org.mockito.BDDMockito.willAnswer(inv -> {
             String src = inv.getArgument(0);
@@ -60,9 +64,9 @@ abstract class BlogPublicationMediaSupport extends BlogPublicationItSupport {
             }
             objects.put(inv.getArgument(1), objects.get(src));
             return null;
-        }).given(r2).copyObject(anyString(), anyString());
+        }).given(r2StorageService).copyObject(anyString(), anyString());
         org.mockito.BDDMockito.willAnswer(inv -> objects.remove((String) inv.getArgument(0)))
-                .given(r2).delete(anyString());
+                .given(r2StorageService).delete(anyString());
     }
 
     @AfterEach

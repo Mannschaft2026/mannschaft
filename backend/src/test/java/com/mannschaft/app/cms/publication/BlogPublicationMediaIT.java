@@ -81,7 +81,7 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
             }
             objects.put(inv.getArgument(1), SIZE);
             return null;
-        }).given(r2).copyObject(anyString(), anyString());
+        }).given(r2StorageService).copyObject(anyString(), anyString());
     }
 
     private List<String> copiedKeysOnR2() {
@@ -396,7 +396,7 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
             assertThat(liveCopies(postId)).isEmpty();
             assertThat(teamUsed(c.soccer)).isEqualTo(before);
             assertThat(copiedKeysOnR2()).as("補償削除").isEmpty();
-            verify(r2, atLeastOnce()).delete(anyString());
+            verify(r2StorageService, atLeastOnce()).delete(anyString());
         }
 
         @Test
