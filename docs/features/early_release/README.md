@@ -275,7 +275,14 @@
   - スコープのタブ表（両シェルの `tabs`）は `filterAvailable` で絞る（`supporters`・`reservations` などの閉鎖先。`ScopePageShell` も同じ判定で絞る）。静的番人の台帳から 3 行を消した。
   - 呼び出しは `CLOSURE_GUARDED_CALLS` に登録し（閉鎖判定の印は `useExtendedScope(` と `useExtendedScopeOpen(` のどちらでもよい）、`scope-in-screen-apis.tsv` を再生成した。巡回 IT の既知の失敗台帳から follow/supporter の 6 行を消した。
   - **抽出の過大計上の是正**: `extract_screen_api_deps.py` の関数の切り出しが、引数の型の `;`（`params?: { page?: number; size?: number }`）で打ち切られ、その関数の API 呼び出しを外側の composable 関数（`useTeamSupporters` など）に帰属させていた。そのため composable を使う全画面（supporters は 55 画面）から届くと数えていた。引数の中の `;` では打ち切らないよう直した（`test_screen_api_deps.py`）。同じ理由で過大に数えていた範囲外の GET 4 本（`/events/{eventId}/tickets`・`/matching/requests/{id}/proposals`・`/system-admin/reports`・`/users/{userId}/seals/{sealId}`。いずれも呼ぶ関数を範囲内画面が使っていない）も入力から消えたので、巡回台帳から消した（計 10 行）。範囲内 API の画面数も実態に合わせて変わった。巡回の入力から外れた範囲内の GET 5 本（`/admin/dashboard/users`・`/feedbacks/me`・`/me/circulations/created`・`/teams/{teamId}/members/contactable`・`/organizations/{orgId}/members/contactable`）も、呼ぶ関数を範囲内画面が使っていない過大計上の是正である。あわせて、式本体の矢印関数（`=> expr`）の本体を depth 0 の改行（次の行から始まる式は先頭の改行を飛ばす）で閉じるようにした。後ろの `{` まで走査して無関係な範囲（`CalendarGrid.vue` の `isMultiDay` など）を巻き込んでいたため。これで `useScheduleCrud` の一覧取得が実際に使う画面から届くようになり（1→11 画面）、名前の衝突（`create`）で `POST /me/return-stay-plans` が 2 画面に載る（POST なので巡回の対象外）。
-- **未着手（A4-2 の後続）**: LP・product・pricing の導線と文言（T7）、Playwright 巡回（T8）。
+- **LP・/product・料金の導線と文言（T7。A4-3 兼務）**: 閉鎖中・閉鎖状態が未取得のあいだ、次を隠す（SSR でも起動時プラグインが閉鎖状態を入れるので同じ。開放中は従来どおり）。
+  - `LpFeatureChips`: 範囲外機能のチップ 7 件（shift・survey（/features/forms）・billing・matching・wallet・karte・village）。`/features/{slug}` を持つものは `isRouteAvailable`、slug の無いものは `useExtendedScopeOpen()` で判定する。
+  - `LpUseCaseRow`: 閉じた用途の行 5 件（clinic・salon・gym・restaurant・mansion。`/use-cases/{key}` の閉鎖で判定）。
+  - `LpFinalCta` の「料金プランを見る」、`pages/product.vue` の料金 CTA（/pricing）と範囲外の `/features/{slug}` カード、旧テーマ `LandingFeatures` の範囲外カード。
+  - 文言の差し替え（閉鎖中だけ。6 言語）: LP の料金注記（`landing.v2.features.pricing_note_closed_segments`）、v2 FAQ 0（`landing.v2.cta.faq.0.a_closed`）、旧テーマ FAQ の有料プラン 2 問（`landing.faq.items.{0,1}.a_closed`）を「現在は基本機能を無料で提供しており、有料プランは準備中」の趣旨にする。
+  - 実機 E2E `frontend/tests/e2e/real/pricing-public-page.spec.ts` は閉鎖キー ON の環境が前提（開始時に公開フラグ API で確認し、閉のときは理由つきで失敗）。閉鎖中の 404 は A4-1 の `cmp-261201-2347-route-closure.real.spec.ts` が検証する。
+  - 台帳 `scope-in-closed-links.tsv` から `LpFinalCta.vue`・`product.vue` の `/pricing` 2 行を消した（最新 main 基点で 86 → 84 行・90 → 88 件。他の T の分とはマージ時に `--write` で再生成する）。
+- **未着手（A4-2 の後続）**: Playwright 巡回（T8）。
 
 ## 機械抽出について
 
