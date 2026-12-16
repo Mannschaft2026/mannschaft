@@ -284,6 +284,33 @@ public class AuthService {
                 resolvedRoles, factor.name());
     }
 
+    /**
+     * 2FA 回復確認（メールのリンク）でログインを完了させる（CMP-261021-1345）。
+     *
+     * <p>回復確認は 2FA を外したうえでログインを完了させる入口であり、発行はパスワード直経路・2FA ログインと同じ
+     * 共通発行器に揃える。以前は {@code Auth2faService} が ip/UA・端末指紋を持たない Refresh Token を自前で保存して
+     * いたため、そのセッションがセッション一覧で「不明なデバイス」と表示され、新端末検知・セッション上限・
+     * 同一端末の再試行救済からも漏れていた。</p>
+     *
+     * <p>2FA を通過したログインではないため LOGIN_SUCCESS の {@code mfa_factor} は載せない（{@code mfa=false}）。
+     * 入口方式は {@value #LOGIN_METHOD_MFA_RECOVERY}。</p>
+     *
+     * @param user          回復トークンの所有者
+     * @param ipAddress     回復確認要求の IP
+     * @param userAgent     回復確認要求の User-Agent
+     * @param resolvedRoles 呼び出し元がサーバ側で解決した roles（HTTP 入力は禁止）
+     * @return トークン
+     */
+    @Transactional
+    TokenResponse completeMfaRecoveryLogin(UserEntity user, String ipAddress, String userAgent,
+                                           List<String> resolvedRoles) {
+        return issueLoginSession(user, null, false, ipAddress, userAgent, LOGIN_METHOD_MFA_RECOVERY,
+                resolvedRoles, null);
+    }
+
+    /** 2FA 回復確認によるログインの入口方式（LOGIN_SUCCESS の metadata.method）。 */
+    static final String LOGIN_METHOD_MFA_RECOVERY = "MFA_RECOVERY";
+
     // ========================================
     // ログアウト / セッション（AuthSessionService へ委譲）
     // ========================================

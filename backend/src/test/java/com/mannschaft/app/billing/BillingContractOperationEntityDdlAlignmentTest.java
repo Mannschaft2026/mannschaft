@@ -71,7 +71,14 @@ class BillingContractOperationEntityDdlAlignmentTest {
     @Test
     @DisplayName("BillingOperationKind の値集合は chk_bco_kind と完全一致する")
     void kindMatchesCheckConstraint() {
-        Set<String> ddlValues = extractCheckValues(readMigrationSql(), "chk_bco_kind");
+        String sql;
+        try {
+            sql = Files.readString(Paths.get("src/main/resources/db/migration/"
+                    + "V294.20261212034852__add_plan_change_void_operation.sql"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Set<String> ddlValues = extractCheckValues(sql, "chk_bco_kind");
         Set<String> enumValues = enumNames(BillingOperationKind.class);
 
         assertThat(enumValues)

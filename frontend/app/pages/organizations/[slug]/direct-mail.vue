@@ -5,6 +5,26 @@ const route = useRoute()
 const orgSlug = String(route.params.slug)
 const { getMails } = useDirectMailApi()
 const { error: showError } = useNotification()
+const orgApi = useOrganizationApi()
+const access = useRoleAccess('organization', orgSlug)
+/**
+ * 通知クレジット残量パネル（戦役 CMP-261201-2347 陣 A3-2・マスター裁可 3）に渡す組織の数値 ID。
+ * 送信は組織の通知クレジット（無料枠 月 10,000 通）を消費するため、上限・停止の予告を出す。残高 API は組織 ADMIN 専用なので
+ * ADMIN のときだけ出す（権限の取得に失敗したら出さない）。
+ */
+const creditOrgId = ref('')
+
+async function loadCreditQuota() {
+  const permissions = await access.loadPermissions()
+  if (!permissions.ok || !access.isAdmin.value) return
+  try {
+    const res = await orgApi.getOrganization(orgSlug)
+    const numericId = Number(res.data.numericId)
+    if (Number.isSafeInteger(numericId) && numericId > 0) creditOrgId.value = String(numericId)
+  } catch (e) {
+    console.error('組織の取得に失敗しました（通知クレジット残量）', e)
+  }
+}
 const mails = ref<DirectMailResponse[]>([])
 const loading = ref(false)
 async function load() {
@@ -32,7 +52,10 @@ function getStatusClass(s: string) {
       return 'bg-surface-100'
   }
 }
-onMounted(() => load())
+onMounted(() => {
+  void load()
+  void loadCreditQuota()
+})
 </script>
 <template>
   <div>
@@ -40,6 +63,7 @@ onMounted(() => load())
       <PageHeader title="ダイレクトメール" />
       <Button label="メール作成" icon="pi pi-plus" />
     </div>
+    <NotificationCreditQuotaPanel v-if="creditOrgId" class="mb-4" :organization-id="creditOrgId" />
     <PageLoading v-if="loading" size="40px" />
     <div v-else class="flex flex-col gap-2">
       <div

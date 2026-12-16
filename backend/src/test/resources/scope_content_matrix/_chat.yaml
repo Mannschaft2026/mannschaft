@@ -1,0 +1,30 @@
+# CMP-261124-0159 PR-D4（AC-0159-21 (b)(c)）チャット。先頭が _ のため経路台帳（TEAM パスの GET のみ）との突き合わせ対象外。
+# チーム公開チャンネルに ADMIN・MEMBER・在籍サポーター（是正前データ）のチャンネルメンバー行を置く。
+# DEPUTY_ADMIN はメンバー行を持たないが、スコープの管理者としてチャンネルの存在を知り得るため既存どおり 403（CHAT_005）。
+# 権限なし（メンバー行を残したまま外されたサポーター・ゲスト・部外者・他チーム・他組織）は部外者と同一の 404（不在と同一）。
+package: _chat
+routes:
+  - id: R-chat-detail
+    method: GET
+    path: /api/v1/chat/channels/{channelId}
+    params: { channelId: "@channel" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: ALLOW
+  - id: R-chat-messages
+    method: GET
+    path: /api/v1/chat/channels/{channelId}/messages
+    params: { channelId: "@channel" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: ALLOW
+  - id: R-chat-threads
+    method: GET
+    path: /api/v1/chat/channels/{channelId}/threads
+    params: { channelId: "@channel" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: ALLOW

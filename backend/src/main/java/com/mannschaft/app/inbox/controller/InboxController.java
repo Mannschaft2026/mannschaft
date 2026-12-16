@@ -16,6 +16,7 @@ import com.mannschaft.app.inbox.dto.SnoozeInboxRequest;
 import com.mannschaft.app.inbox.dto.SuggestApplyRequest;
 import com.mannschaft.app.inbox.dto.TriageTargetRequest;
 import com.mannschaft.app.inbox.dto.UpdateLabelRequest;
+import com.mannschaft.app.inbox.service.InboxAccessGuard;
 import com.mannschaft.app.inbox.service.InboxAggregationService;
 import com.mannschaft.app.inbox.service.InboxBulkService;
 import com.mannschaft.app.inbox.service.InboxLabelService;
@@ -62,6 +63,11 @@ public class InboxController {
     private final InboxTriageService triageService;
     private final InboxLabelService labelService;
     private final InboxBulkService bulkService;
+    /**
+     * 閉鎖中の範囲外スコープ（委員会）の通知への triage・ラベル付与を 403 にする門（陣 A3-5b）。
+     * notification ドメインを照会するので、inbox の {@code @Transactional} 入口の外（ここ）で問う（D-3T）。
+     */
+    private final InboxAccessGuard inboxAccessGuard;
 
     // ─────────────────────────────────────────────
     // 一覧
@@ -107,6 +113,7 @@ public class InboxController {
     public ResponseEntity<ApiResponse<InboxItemDto>> snooze(
             @Valid @RequestBody SnoozeInboxRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         InboxItemDto item = triageService.snooze(
                 userId, request.getSourceType(), request.getSourceId(), request.getSnoozedUntil());
         return ResponseEntity.ok(ApiResponse.of(item));
@@ -120,6 +127,7 @@ public class InboxController {
     public ResponseEntity<ApiResponse<InboxItemDto>> unsnooze(
             @Valid @RequestBody TriageTargetRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         InboxItemDto item = triageService.unsnooze(
                 userId, request.getSourceType(), request.getSourceId());
         return ResponseEntity.ok(ApiResponse.of(item));
@@ -130,6 +138,7 @@ public class InboxController {
     public ResponseEntity<ApiResponse<InboxItemDto>> archive(
             @Valid @RequestBody TriageTargetRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         InboxItemDto item = triageService.archive(
                 userId, request.getSourceType(), request.getSourceId());
         return ResponseEntity.ok(ApiResponse.of(item));
@@ -143,6 +152,7 @@ public class InboxController {
     public ResponseEntity<ApiResponse<InboxItemDto>> unarchive(
             @Valid @RequestBody TriageTargetRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         InboxItemDto item = triageService.unarchive(
                 userId, request.getSourceType(), request.getSourceId());
         return ResponseEntity.ok(ApiResponse.of(item));
@@ -211,6 +221,7 @@ public class InboxController {
             @PathVariable UUID labelId,
             @Valid @RequestBody TriageTargetRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         labelService.assignLabel(userId, labelId, request.getSourceType(), request.getSourceId());
         return ResponseEntity.noContent().build();
     }
@@ -234,6 +245,7 @@ public class InboxController {
     public ResponseEntity<ApiResponse<LabelDto>> suggestApply(
             @Valid @RequestBody SuggestApplyRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
         LabelDto label = labelService.suggestApply(
                 userId, request.getName(), request.getColor(),
                 request.getSourceType(), request.getSourceId());

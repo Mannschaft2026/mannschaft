@@ -9,6 +9,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ import java.util.UUID;
  * <p>承諾 API のパスにスコープを含めているのは、HTTP 層の第一防衛で対象スコープの ADMIN 判定を行うため。
  * ドメイン層では引継要求が本当にそのスコープに属するかを再検証する（パス改竄による越境の封じ込め）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - 請求担当の引継", description = "柱③-B TEAM/ORG 契約の請求担当（payer）引継の申請・承諾")

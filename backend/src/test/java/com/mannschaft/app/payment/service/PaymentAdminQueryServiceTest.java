@@ -102,7 +102,7 @@ class PaymentAdminQueryServiceTest {
     }
 
     @Test
-    @DisplayName("preview_size>0 → ORG + StatusIn でプレビュー取得・発行者名バルク解決・detail_route は id を含む個別遷移先")
+    @DisplayName("preview_size>0 → ORG + StatusIn でプレビュー取得・発行者名バルク解決・detail_route は一覧で対象請求を開く")
     void countAndPreview() {
         given(paymentRequestRepository.countByIssuerScopeKindAndIssuerScopeIdAndStatusInAndDeletedAtIsNull(
                 eq(ScopeKind.ORG), eq(ORG_ID), anyCollection())).willReturn(1L);
@@ -122,9 +122,9 @@ class PaymentAdminQueryServiceTest {
         PendingAggregate.Item item = result.items().get(0);
         assertThat(item.title()).isEqualTo("年会費請求");
         assertThat(item.requestedBy()).isEqualTo("経理担当");
-        // id は主キー(UUID)の文字列・detail_route は id を含む個別遷移先（§3.1 / §3.3）
+        // id は主キー(UUID)の文字列。既存の請求一覧で対象請求を指定する。
         assertThat(item.id()).isEqualTo(pid.toString());
-        assertThat(item.detailRoute()).isEqualTo("/organizations/dev-org/admin/payments/" + pid);
+        assertThat(item.detailRoute()).isEqualTo("/organizations/dev-org/payment-requests?requestId=" + pid);
     }
 
     // ──────────────────────────────────────────────────────────────

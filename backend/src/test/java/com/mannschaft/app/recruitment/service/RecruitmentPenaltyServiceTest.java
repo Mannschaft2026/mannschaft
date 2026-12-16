@@ -19,11 +19,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -59,6 +64,9 @@ class RecruitmentPenaltyServiceTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Spy
+    private Clock utcClock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
 
     @InjectMocks
     private RecruitmentPenaltyService service;
@@ -119,7 +127,7 @@ class RecruitmentPenaltyServiceTest {
                     .willReturn(Optional.of(setting));
             // 件数 2 < 閾値 3
             given(noShowRepository.countConfirmedNoShowsForPenalty(
-                    eq(USER_ID), eq(180), anyBoolean(), anyString(), eq(SCOPE_ID)))
+                    eq(USER_ID), eq(180), anyBoolean(), anyString(), eq(SCOPE_ID), anyLong()))
                     .willReturn(2L);
 
             Optional<RecruitmentUserPenaltyEntity> result =
@@ -138,7 +146,7 @@ class RecruitmentPenaltyServiceTest {
             given(settingRepository.findByScopeForUpdate(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(setting));
             given(noShowRepository.countConfirmedNoShowsForPenalty(
-                    eq(USER_ID), eq(180), eq(true), eq("TEAM"), eq(SCOPE_ID)))
+                    eq(USER_ID), eq(180), eq(true), eq("TEAM"), eq(SCOPE_ID), anyLong()))
                     .willReturn(3L);
             given(penaltyRepository.saveAndFlush(any(RecruitmentUserPenaltyEntity.class)))
                     .willAnswer(invocation -> {
@@ -171,7 +179,7 @@ class RecruitmentPenaltyServiceTest {
             given(settingRepository.findByScopeForUpdate(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(setting));
             given(noShowRepository.countConfirmedNoShowsForPenalty(
-                    eq(USER_ID), eq(180), eq(true), eq("TEAM"), eq(SCOPE_ID)))
+                    eq(USER_ID), eq(180), eq(true), eq("TEAM"), eq(SCOPE_ID), anyLong()))
                     .willReturn(3L);
             given(penaltyRepository.findUnliftedPenaltyForUpdate(
                     USER_ID, RecruitmentScopeType.GLOBAL, null)).willReturn(Optional.of(existing));

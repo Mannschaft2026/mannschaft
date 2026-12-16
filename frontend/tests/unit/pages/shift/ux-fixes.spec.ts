@@ -1,3 +1,4 @@
+import { computed } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
@@ -28,6 +29,16 @@ const teamStore = {
   fetchMyTeams: vi.fn(async () => {}),
 }
 
+const canManageRole = () => ['ADMIN', 'DEPUTY_ADMIN'].includes(role)
+// 出し分けの判定本体は useShiftPermission（別 spec で検証済み）。role が ADMIN / DEPUTY_ADMIN のときだけ管理操作・閲覧ができる。
+mockNuxtImport('useShiftPermission', () => () => ({
+  canManageShift: computed(() => canManageRole()),
+  canViewShift: computed(() => canManageRole()),
+  canViewHourlyRate: computed(() => canManageRole()),
+  isDeputyWithoutManage: computed(() => false),
+  isScopeAdmin: computed(() => role === 'ADMIN'),
+  loadPermissions: async () => ({ ok: true }),
+}))
 mockNuxtImport('useRoute', () => () => ({ params: { id: '91' }, path: '/shift/91' }))
 mockNuxtImport('useTeamStore', () => () => teamStore)
 mockNuxtImport('useShiftApi', () => () => ({ getSchedule, listSchedules }))
@@ -148,8 +159,15 @@ describe('S4 失敗系', () => {
 describe('S5 期間ヘッダーの日付書式', () => {
   it('ISO 文字列のまま出さない', async () => {
     const w = await mount(ShiftDetailPage)
-    expect(w.text()).toContain('2026/10/10')
-    expect(w.text()).not.toContain('2026-10-10')
+    try {
+      await w.vm.$i18n.setLocale('ja')
+      await flushPromises()
+      expect(w.text()).toContain('2026/10/10')
+      expect(w.text()).not.toContain('2026-10-10')
+    } finally {
+      await w.vm.$i18n.setLocale('en')
+      w.unmount()
+    }
   })
 })
 

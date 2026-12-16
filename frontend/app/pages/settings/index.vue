@@ -4,6 +4,7 @@ definePageMeta({
 })
 
 const { t } = useI18n()
+const { filterAvailable } = useRouteAvailability()
 
 interface SettingsHubItem {
   label: string
@@ -31,7 +32,7 @@ const accountItem = computed<SettingsHubItem>(() => ({
   to: '/settings/account',
 }))
 
-const individualItems = computed<SettingsHubItem[]>(() => [
+const allIndividualItems = computed<SettingsHubItem[]>(() => [
   {
     // account.vue の SettingsProfileSection と同じキー（settings.profile.section_title）を再利用。
     label: t('settings.profile.section_title'),
@@ -194,6 +195,14 @@ const individualItems = computed<SettingsHubItem[]>(() => [
   },
 ])
 
+/**
+ * 表示する項目。範囲外（閉鎖中の billing・ad-preferences・seals など）の遷移先は共通部品で外す（A4-2）。
+ * 見えるものは必ず踏める状態を保つ。
+ */
+const individualItems = computed<SettingsHubItem[]>(() =>
+  filterAvailable(allIndividualItems.value, (item) => item.to),
+)
+
 const searchQuery = ref('')
 const showIndividual = useState('settings-show-individual', () => false)
 const lastClickedTo = useState('settings-last-clicked', () => '')
@@ -273,7 +282,7 @@ const searchResults = computed(() => {
           v-for="item in searchResults"
           :key="item.to"
           :to="item.to"
-          class="flex items-center gap-4 rounded-xl border-[3px] border-surface-400 bg-surface-0 p-4 transition-shadow hover:shadow-md dark:border-surface-500 dark:bg-surface-800"
+          class="flex items-center gap-4 rounded-xl field-bordered bg-surface-0 p-4 transition-shadow hover:shadow-md dark:bg-surface-800"
           @click="handleNavigate(item.to)"
         >
           <div
@@ -310,7 +319,7 @@ const searchResults = computed(() => {
 
       <!-- 個別設定一覧（アコーディオン） -->
       <button
-        class="flex w-full items-center justify-between rounded-xl border-[3px] border-surface-400 bg-surface-0 px-5 py-4 text-left transition-colors hover:bg-surface-50 dark:border-surface-500 dark:bg-surface-800 dark:hover:bg-surface-700"
+        class="flex w-full items-center justify-between rounded-xl field-bordered bg-surface-0 px-5 py-4 text-left transition-colors hover:bg-surface-50 dark:bg-surface-800 dark:hover:bg-surface-700"
         @click="showIndividual = !showIndividual"
       >
         <div class="flex items-center gap-3">
@@ -330,7 +339,7 @@ const searchResults = computed(() => {
             v-for="item in individualItems"
             :key="item.to"
             :to="item.to"
-            class="flex items-center gap-4 rounded-xl border-[3px] border-surface-400 bg-surface-0 p-4 transition-shadow hover:shadow-md dark:border-surface-500 dark:bg-surface-800"
+            class="flex items-center gap-4 rounded-xl field-bordered bg-surface-0 p-4 transition-shadow hover:shadow-md dark:bg-surface-800"
             @click="handleNavigate(item.to)"
           >
             <div

@@ -23,8 +23,10 @@ export function useAnnouncementTemplates(scopeType: AnnouncementScopeType, scope
   const templateError = ref<string | null>(null)
 
   function basePath() {
-    const scope = scopeType === 'TEAM' ? 'teams' : 'organizations'
-    return `/api/v1/${scope}/${scopeId}/announcement-templates`
+    // BE は /teams/{teamId}/announcement-templates・/organizations/{orgId}/announcement-templates（直前がリテラル）
+    return scopeType === 'TEAM'
+      ? `/api/v1/teams/${scopeId}/announcement-templates`
+      : `/api/v1/organizations/${scopeId}/announcement-templates`
   }
 
   /** テンプレート一覧を取得する。 */

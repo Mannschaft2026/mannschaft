@@ -96,6 +96,13 @@ public interface AccessControlService {
     boolean hasAdminOrPermissionInScope(
             Long userId, Long scopeId, String scopeType, String permissionName);
 
+    /**
+     * 当該スコープに、指定ユーザー以外のADMIN、または指定権限を持つDEPUTY_ADMINが1人以上いるか判定する。
+     * 数えるのはそのスコープ自身のロール・権限グループのみ（SYSTEM_ADMIN・他スコープ・親子スコープは数えない）。
+     */
+    boolean hasOtherAdminOrPermissionHolderInScope(
+            Long excludedUserId, Long scopeId, String scopeType, String permissionName);
+
     /** 当該スコープのADMIN、または指定権限を持つDEPUTY_ADMINであることを要求する。 */
     void checkAdminOrHasPermissionInScope(
             Long userId, Long scopeId, String scopeType, String permissionName);

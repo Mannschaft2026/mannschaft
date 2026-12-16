@@ -113,6 +113,7 @@
       "activeContract": "계약 중인 플랜",
       "addons": "애드온",
       "entitledFeatures": "이용 가능한 기능",
+      "noEntitledFeatures": "표시할 수 있는 이용 가능 기능이 없습니다.",
       "noContract": "계약 중인 플랜이 없습니다 (프리)",
       "noAddons": "계약 중인 애드온이 없습니다",
       "contractedAt": "계약일: {date}",
@@ -182,6 +183,18 @@
         "betaGrant": {
           "title": "베타 혜택과의 차이",
           "body": "「베타 혜택」 배지가 붙은 기능은 운영 측에서 부여한 것입니다. 직접 계약한 플랜·애드온과는 별개로 유효 기한이 설정되어 있을 수 있습니다."
+        }
+      },
+      "pendingCancellation": {
+        "target": "변경할 플랜: {plan}",
+        "action": "이 플랜 변경 취소",
+        "confirm": "{plan} 플랜으로의 변경을 취소하시겠습니까? 현재 플랜과 혜택은 유지됩니다.",
+        "status": {
+          "PROCESSING": "취소를 처리하고 있습니다. 상태가 바뀌지 않으면 페이지를 새로 고침하세요.",
+          "CANCELLED": "플랜 변경이 취소되었습니다.",
+          "PAID": "결제가 완료되었습니다. 계약의 최신 상태를 확인하세요.",
+          "EXPIRED": "플랜 변경이 만료되었습니다.",
+          "RETRY_REQUIRED": "취소를 다시 시도해 주세요."
         }
       }
     },
@@ -503,6 +516,25 @@
       "loadOptionsFailed": "상품 키와 세금 코드 선택지를 불러오지 못했습니다",
       "errorInvalidTaxRate": "세율은 0~100% 범위에서 소수점 둘째 자리까지 입력하세요",
       "taxCodeEnabled": "사용"
+    },
+    "pricing": {
+      "title": "요금제",
+      "description": "Mannschaft 요금제입니다. 월 요금은 세금 포함으로 표시되며 언제든지 해지할 수 있습니다.",
+      "heading": "요금제",
+      "scopeLabel": "대상",
+      "scopeUser": "개인",
+      "scopeTeam": "팀",
+      "scopeOrg": "조직",
+      "quoteRequired": "로그인 후 해당 팀/조직의 확정 견적이 표시됩니다",
+      "comingSoon": "준비 중",
+      "free": "무료",
+      "taxIncluded": "세금 포함",
+      "taxBreakdown": "(세금 제외 {excl} + {taxName} {tax}, 세율 {rate}%)",
+      "loadError": "요금을 불러오지 못했습니다",
+      "retry": "다시 시도",
+      "addonsHeading": "개별로 추가할 수 있는 기능(애드온)",
+      "register": "무료로 시작하기",
+      "login": "로그인"
     }
   }
 }

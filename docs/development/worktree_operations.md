@@ -31,7 +31,7 @@ git worktree list
 # 既定は dry-run（7日超）。対象・保持理由を確認する
 node scripts/worktree-cleanup.mjs --days 7
 
-# clean な agent-* / worktree-agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）
+# clean な agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）。対象は worktree-agent-* と、PR が MERGED かつ HEAD 一致の業務ブランチ
 node scripts/worktree-cleanup.mjs --days 7 --apply
 
 # 凱旋後の必須ゲート（1日超staleと総数60超は非0）
@@ -39,6 +39,8 @@ node scripts/worktree-cleanup.mjs --days 1 --check --limit 60
 ```
 
 > `/陣払い` は上記スクリプトへ委譲する。dirty/locked/index.lock/Git検査失敗、prunable登録、未登録ディレクトリ、junction は自動で消さず、理由を出して保持する。`frontend/node_modules` を含むjunctionはリンクだけを先に外し、リンク先は削除しない。
+
+> 業務ブランチ（`feature/*` 等）の worktree は、期限超過・clean・lock/index.lock/nested junction なしに加え、PR が MERGED かつ headRefOid がローカル HEAD と一致（または HEAD が `origin/main` の祖先）のときだけ撤去候補（`pr-merged-clean`）とする。PR は `gh pr list --state all` を `Mannschaft2026/mannschaft` と旧 `kenta-0420/mannschaft` で1回ずつまとめ取りして照合し、worktree ごとに API を叩かない。OPEN / 未マージ CLOSED / PR なし / HEAD 不一致 / 照合失敗は `pr-open` / `pr-closed-unmerged` / `pr-none` / `pr-head-mismatch` / `pr-lookup-failed` として温存する。出力末尾に理由別集計が出る。日本語出力が cp932 コンソールで化ける場合は `--out <file>`（BOM 付き UTF-8）を使う。
 
 ### 注意事項
 
@@ -134,7 +136,9 @@ SIGKILL・ホスト障害ではfinallyは動かない。`--check` は自分専�
 
 完了時はGit worktreeに加え、自身のWSLコピー、専用cache、配布物、起動プロセス、検証コンテナ・専用volumeを一覧と所有根拠で確認し、不要分を撤去する。共有cache・既存利用者資産は含めない。中断時に保持が必要なら、正確なパス・所有者・用途・保持理由・再確認期限・再開条件を引継書へ記録し、次回確認で解消する。無期限の全量圧縮退避にしない。
 
-参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規プロセス・途中で検査不能になったプロセス・PID世代不明は保持する。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規・途中のEACCESは同じ2秒の猶予内で全参照監査を再実行し、実際の終了または完全な検査で参照0を確認できた場合だけ撤去する。baseline例外への後付け昇格はしない。猶予後も生存EACCES・PID世代不明・参照ありなら保持して非0とする。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+
+Linux自己テストは `node --test scripts/verification-run.test.mjs` で実行する。Node.js 22以降に加え、新規・一過性EACCESと持続EACCESの実境界を検査するため `/usr/bin/python3` の標準 `ctypes` を使用する。`--check` は管理親全体の要処置があれば1を返すため、特定の稼働copyがあることだけを終了値0の根拠にしない。
 
 ### 既存コピーの孤立コード照合
 

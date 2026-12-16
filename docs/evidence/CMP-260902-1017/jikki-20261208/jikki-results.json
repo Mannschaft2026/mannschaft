@@ -1,0 +1,704 @@
+{
+ "startedAt": "2026-12-08T05:13:15.342Z",
+ "env": {
+  "be": "8081 bootJar 01518d0721 (WSL verification-run)",
+  "fe": "3011 nuxt dev (worktree agent-ab8a2ae5175d7f535 @01518d0721)"
+ },
+ "views": [
+  {
+   "type": "teams",
+   "who": "owner",
+   "scopeUrl": "http://localhost:3011/teams/j3605-o-t-mxe8ton5/admin",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/admin/receipts",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/admin/receipts",
+   "headingVisible": true,
+   "rows": {
+    "DRAFT": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "",
+      "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT",
+      "1,100円",
+      "下書き",
+      "承認 無効化"
+     ],
+     "status": "下書き",
+     "receiptNumber": "",
+     "buttons": [
+      "承認",
+      "無効化"
+     ]
+    },
+    "ISSUED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00001",
+      "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED",
+      "1,100円",
+      "発行済",
+      "無効化"
+     ],
+     "status": "発行済",
+     "receiptNumber": "J3605-00001",
+     "buttons": [
+      "無効化"
+     ]
+    },
+    "VOIDED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00002",
+      "JIKKI3605-j3605-o-t-mxe8ton5-VOIDED",
+      "1,100円",
+      "無効",
+      "再発行プレビュー"
+     ],
+     "status": "無効",
+     "receiptNumber": "J3605-00002",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   }
+  },
+  {
+   "type": "teams",
+   "who": "deputy",
+   "scopeUrl": "http://localhost:3011/teams/j3605-o-t-mxe8ton5/admin",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/admin/receipts",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/admin/receipts",
+   "headingVisible": true,
+   "rows": {
+    "DRAFT": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "",
+      "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT",
+      "1,100円",
+      "下書き",
+      "承認"
+     ],
+     "status": "下書き",
+     "receiptNumber": "",
+     "buttons": [
+      "承認"
+     ]
+    },
+    "ISSUED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00001",
+      "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED",
+      "1,100円",
+      "発行済",
+      ""
+     ],
+     "status": "発行済",
+     "receiptNumber": "J3605-00001",
+     "buttons": []
+    },
+    "VOIDED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00002",
+      "JIKKI3605-j3605-o-t-mxe8ton5-VOIDED",
+      "1,100円",
+      "無効",
+      "再発行プレビュー"
+     ],
+     "status": "無効",
+     "receiptNumber": "J3605-00002",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   }
+  },
+  {
+   "type": "teams",
+   "who": "member",
+   "scopeUrl": "http://localhost:3011/teams/j3605-o-t-mxe8ton5",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/dashboard",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/dashboard",
+   "headingVisible": false,
+   "rows": {
+    "DRAFT": {
+     "found": false
+    },
+    "ISSUED": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   }
+  },
+  {
+   "type": "teams",
+   "who": "foreign",
+   "scopeUrl": "http://localhost:3011/teams/j3605-o-t-mxe8ton5",
+   "scopeNotFound": true,
+   "listUrl": "http://localhost:3011/admin/receipts",
+   "spoof": {
+    "url": "http://localhost:3011/dashboard"
+   },
+   "finalUrl": "http://localhost:3011/dashboard",
+   "headingVisible": false,
+   "rows": {
+    "DRAFT": {
+     "found": false
+    },
+    "ISSUED": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "owner",
+   "scopeUrl": "http://localhost:3011/organizations/j3605-o-o-mxe8tqla/admin",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/admin/receipts",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/admin/receipts",
+   "headingVisible": true,
+   "rows": {
+    "DRAFT": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "",
+      "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT",
+      "1,100円",
+      "下書き",
+      "承認 無効化"
+     ],
+     "status": "下書き",
+     "receiptNumber": "",
+     "buttons": [
+      "承認",
+      "無効化"
+     ]
+    },
+    "ISSUED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00001",
+      "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED",
+      "1,100円",
+      "発行済",
+      "無効化"
+     ],
+     "status": "発行済",
+     "receiptNumber": "J3605-00001",
+     "buttons": [
+      "無効化"
+     ]
+    },
+    "VOIDED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00002",
+      "JIKKI3605-j3605-o-o-mxe8tqla-VOIDED",
+      "1,100円",
+      "無効",
+      "再発行プレビュー"
+     ],
+     "status": "無効",
+     "receiptNumber": "J3605-00002",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "deputy",
+   "scopeUrl": "http://localhost:3011/organizations/j3605-o-o-mxe8tqla/admin",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/admin/receipts",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/admin/receipts",
+   "headingVisible": true,
+   "rows": {
+    "DRAFT": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "",
+      "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT",
+      "1,100円",
+      "下書き",
+      "承認"
+     ],
+     "status": "下書き",
+     "receiptNumber": "",
+     "buttons": [
+      "承認"
+     ]
+    },
+    "ISSUED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00001",
+      "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED",
+      "1,100円",
+      "発行済",
+      ""
+     ],
+     "status": "発行済",
+     "receiptNumber": "J3605-00001",
+     "buttons": []
+    },
+    "VOIDED": {
+     "found": true,
+     "cells": [
+      "2026/12/08",
+      "J3605-00002",
+      "JIKKI3605-j3605-o-o-mxe8tqla-VOIDED",
+      "1,100円",
+      "無効",
+      "再発行プレビュー"
+     ],
+     "status": "無効",
+     "receiptNumber": "J3605-00002",
+     "buttons": [
+      "再発行プレビュー"
+     ]
+    }
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "member",
+   "scopeUrl": "http://localhost:3011/organizations/j3605-o-o-mxe8tqla",
+   "scopeNotFound": false,
+   "listUrl": "http://localhost:3011/dashboard",
+   "spoof": null,
+   "finalUrl": "http://localhost:3011/dashboard",
+   "headingVisible": false,
+   "rows": {
+    "DRAFT": {
+     "found": false
+    },
+    "ISSUED": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "foreign",
+   "scopeUrl": "http://localhost:3011/organizations/j3605-o-o-mxe8tqla",
+   "scopeNotFound": true,
+   "listUrl": "http://localhost:3011/dashboard",
+   "spoof": {
+    "url": "http://localhost:3011/dashboard"
+   },
+   "finalUrl": "http://localhost:3011/dashboard",
+   "headingVisible": false,
+   "rows": {
+    "DRAFT": {
+     "found": false
+    },
+    "ISSUED": {
+     "found": false
+    },
+    "VOIDED": {
+     "found": false
+    }
+   }
+  }
+ ],
+ "actions": [
+  {
+   "type": "teams",
+   "who": "owner",
+   "action": "void ISSUED",
+   "receiptId": 81,
+   "before": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED",
+     "1,100円",
+     "発行済",
+     "無効化"
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "無効化"
+    ]
+   },
+   "postStatus": 200,
+   "after": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED",
+     "1,100円",
+     "無効",
+     "再発行プレビュー"
+    ],
+    "status": "無効",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   },
+   "afterReload": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED",
+     "1,100円",
+     "無効",
+     "再発行プレビュー"
+    ],
+    "status": "無効",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   }
+  },
+  {
+   "type": "teams",
+   "who": "deputy",
+   "action": "approve DRAFT",
+   "receiptId": 80,
+   "before": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "",
+     "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT",
+     "1,100円",
+     "下書き",
+     "承認"
+    ],
+    "status": "下書き",
+    "receiptNumber": "",
+    "buttons": [
+     "承認"
+    ]
+   },
+   "patchStatus": 200,
+   "after": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00003",
+     "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT",
+     "1,100円",
+     "発行済",
+     ""
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00003",
+    "buttons": []
+   },
+   "afterReload": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00003",
+     "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT",
+     "1,100円",
+     "発行済",
+     ""
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00003",
+    "buttons": []
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "owner",
+   "action": "void ISSUED",
+   "receiptId": 85,
+   "before": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED",
+     "1,100円",
+     "発行済",
+     "無効化"
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "無効化"
+    ]
+   },
+   "postStatus": 200,
+   "after": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED",
+     "1,100円",
+     "無効",
+     "再発行プレビュー"
+    ],
+    "status": "無効",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   },
+   "afterReload": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00001",
+     "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED",
+     "1,100円",
+     "無効",
+     "再発行プレビュー"
+    ],
+    "status": "無効",
+    "receiptNumber": "J3605-00001",
+    "buttons": [
+     "再発行プレビュー"
+    ]
+   }
+  },
+  {
+   "type": "organizations",
+   "who": "deputy",
+   "action": "approve DRAFT",
+   "receiptId": 84,
+   "before": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "",
+     "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT",
+     "1,100円",
+     "下書き",
+     "承認"
+    ],
+    "status": "下書き",
+    "receiptNumber": "",
+    "buttons": [
+     "承認"
+    ]
+   },
+   "patchStatus": 200,
+   "after": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00003",
+     "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT",
+     "1,100円",
+     "発行済",
+     ""
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00003",
+    "buttons": []
+   },
+   "afterReload": {
+    "found": true,
+    "cells": [
+     "2026/12/08",
+     "J3605-00003",
+     "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT",
+     "1,100円",
+     "発行済",
+     ""
+    ],
+    "status": "発行済",
+    "receiptNumber": "J3605-00003",
+    "buttons": []
+   }
+  }
+ ],
+ "mobile": [
+  {
+   "type": "teams",
+   "pageHPan": false
+  },
+  {
+   "type": "organizations",
+   "pageHPan": false
+  }
+ ],
+ "http": [
+  "owner 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "member 403 GET /api/v1/admin/receipts",
+  "foreign 403 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "owner 200 POST /api/v1/admin/receipts/81/void",
+  "owner 200 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "deputy 200 PATCH /api/v1/admin/receipts/80/approve",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "member 403 GET /api/v1/admin/receipts",
+  "foreign 403 GET /api/v1/admin/receipts",
+  "foreign 403 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "owner 200 POST /api/v1/admin/receipts/85/void",
+  "owner 200 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "deputy 200 PATCH /api/v1/admin/receipts/84/approve",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "deputy 200 GET /api/v1/admin/receipts",
+  "owner 200 GET /api/v1/admin/receipts"
+ ],
+ "errors": [],
+ "finishedAt": "2026-12-08T05:20:43.710Z",
+ "verdict": "PASS",
+ "checks": {
+  "ADMIN一覧(チーム/組織)": "下書き=下書き+[承認,無効化] / 発行済=発行済+[無効化] / 無効化済=無効+[再発行プレビュー]（無効化なし）",
+  "DEPUTY_ADMIN一覧(チーム/組織)": "下書き=下書き+[承認] / 発行済=発行済+ボタンなし / 無効化済=無効+[再発行プレビュー]",
+  "一般MEMBER URL直打ち": "/admin/receipts → /dashboard へ戻される・行なし",
+  "他テナントADMIN": "所有者スコープ画面=見つかりません、currentScope 偽装で /admin/receipts 直打ち → /dashboard・行なし",
+  "ADMIN 発行済を無効化": "POST void 200 → 同じ行が即「無効」・無効化ボタン消滅・再発行プレビュー表示、リロード後も同じ（チーム/組織）",
+  "DEPUTY_ADMIN 下書きを承認": "PATCH approve 200 → 発行済・番号 J3605-00003 採番・承認ボタン消滅、リロード後も同じ（チーム/組織）",
+  "スマホ幅390": "記録のみ（既知 CMP-261208-1109）"
+ },
+ "fixture": {
+  "scopes": [
+   {
+    "type": "teams",
+    "id": 2058,
+    "slug": "j3605-o-t-mxe8ton5",
+    "name": "JIKKI3605-j3605-o-t-mxe8ton5",
+    "owner": "owner"
+   },
+   {
+    "type": "teams",
+    "id": 2059,
+    "slug": "j3605-f-t-mxe8tq00",
+    "name": "JIKKI3605-j3605-f-t-mxe8tq00",
+    "owner": "foreign"
+   },
+   {
+    "type": "organizations",
+    "id": 1119,
+    "slug": "j3605-o-o-mxe8tqla",
+    "name": "JIKKI3605-j3605-o-o-mxe8tqla",
+    "owner": "owner"
+   },
+   {
+    "type": "organizations",
+    "id": 1120,
+    "slug": "j3605-f-o-mxe8trqg",
+    "name": "JIKKI3605-j3605-f-o-mxe8trqg",
+    "owner": "foreign"
+   }
+  ],
+  "receipts": [
+   {
+    "scopeId": 2058,
+    "scopeType": "TEAM",
+    "scopeSlug": "j3605-o-t-mxe8ton5",
+    "id": 80,
+    "label": "DRAFT",
+    "recipientName": "JIKKI3605-j3605-o-t-mxe8ton5-DRAFT"
+   },
+   {
+    "scopeId": 2058,
+    "scopeType": "TEAM",
+    "scopeSlug": "j3605-o-t-mxe8ton5",
+    "id": 81,
+    "label": "ISSUED",
+    "recipientName": "JIKKI3605-j3605-o-t-mxe8ton5-ISSUED"
+   },
+   {
+    "scopeId": 2058,
+    "scopeType": "TEAM",
+    "scopeSlug": "j3605-o-t-mxe8ton5",
+    "id": 82,
+    "label": "VOIDED",
+    "recipientName": "JIKKI3605-j3605-o-t-mxe8ton5-VOIDED"
+   },
+   {
+    "scopeId": 2059,
+    "scopeType": "TEAM",
+    "scopeSlug": "j3605-f-t-mxe8tq00",
+    "id": 83,
+    "label": "FOREIGN",
+    "recipientName": "JIKKI3605-j3605-f-t-mxe8tq00-FOREIGN"
+   },
+   {
+    "scopeId": 1119,
+    "scopeType": "ORGANIZATION",
+    "scopeSlug": "j3605-o-o-mxe8tqla",
+    "id": 84,
+    "label": "DRAFT",
+    "recipientName": "JIKKI3605-j3605-o-o-mxe8tqla-DRAFT"
+   },
+   {
+    "scopeId": 1119,
+    "scopeType": "ORGANIZATION",
+    "scopeSlug": "j3605-o-o-mxe8tqla",
+    "id": 85,
+    "label": "ISSUED",
+    "recipientName": "JIKKI3605-j3605-o-o-mxe8tqla-ISSUED"
+   },
+   {
+    "scopeId": 1119,
+    "scopeType": "ORGANIZATION",
+    "scopeSlug": "j3605-o-o-mxe8tqla",
+    "id": 86,
+    "label": "VOIDED",
+    "recipientName": "JIKKI3605-j3605-o-o-mxe8tqla-VOIDED"
+   },
+   {
+    "scopeId": 1120,
+    "scopeType": "ORGANIZATION",
+    "scopeSlug": "j3605-f-o-mxe8trqg",
+    "id": 87,
+    "label": "FOREIGN",
+    "recipientName": "JIKKI3605-j3605-f-o-mxe8trqg-FOREIGN"
+   }
+  ],
+  "users": {
+   "owner": 3,
+   "deputy": 4,
+   "member": 5,
+   "foreign": 6
+  }
+ }
+}

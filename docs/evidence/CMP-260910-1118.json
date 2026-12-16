@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1118",
+  "scope": "app",
+  "implementation": {
+    "pr": 5272,
+    "sha": "eb653ab33dd03af4cb8844884071f8a3b31e97d6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "申請者がマイページから自分の参加申請を一覧し、状態（PENDING/APPROVED/REJECTED）を追えること",
+      "tests": [
+        {
+          "name": "JoinRequestScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/joinrequest/controller/JoinRequestScopeContractIT.java"
+        },
+        {
+          "name": "useMyJoinRequests.spec.ts",
+          "evidence": "frontend/tests/unit/composables/useMyJoinRequests.spec.ts"
+        },
+        {
+          "name": "my-join-requests.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/my-join-requests.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47425343035
+    },
+    {
+      "runId": 47425342998
+    },
+    {
+      "runId": 47425342787
+    },
+    {
+      "runId": 47425342849
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5272"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

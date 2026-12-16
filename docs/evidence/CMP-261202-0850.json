@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0850",
+  "scope": "app",
+  "implementation": {
+    "pr": 5100,
+    "sha": "76d326beac72c96891724653ec3ca0be68683d61"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-0850-BE",
+      "description": "AC1〜8・10・12: 会費加入・単発決済・まとめ払い・項目取得は受益者スコープの所属チェックを通らないと、不在IDと同一の404 PAYMENT_001を返す（存在オラクルなし）。成功経路は201",
+      "tests": [
+        {
+          "name": "PaymentItemPurchaseScopeContractIT（実DB、成功経路は実ConnectChargeService＋Stripe境界スタブ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentItemPurchaseScopeContractIT.java"
+        },
+        {
+          "name": "PaymentItemGetByIdScopeContractIT（項目GETの404化）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentItemGetByIdScopeContractIT.java"
+        },
+        {
+          "name": "PaymentBeneficiaryEligibilityGateTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentBeneficiaryEligibilityGateTest.java"
+        },
+        {
+          "name": "PaymentItemAccessFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/PaymentItemAccessFacadeTest.java"
+        },
+        {
+          "name": "番人 UserRolesMembershipRoleInsertGuardTest・ContextOverrideCensusGuardTest・archUnit（green）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/UserRolesMembershipRoleInsertGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-0850-FE",
+      "description": "FE: 加入・まとめ払い画面が所属スコープ拒否（404）を不在表示として扱い、文言が6言語で揃う",
+      "tests": [
+        {
+          "name": "subscribe.spec.ts SUB-013〜021",
+          "evidence": "frontend/tests/unit/pages/payments/subscribe.spec.ts"
+        },
+        {
+          "name": "bulk-payment.spec.ts",
+          "evidence": "frontend/tests/unit/pages/me/guardianship/bulk-payment.spec.ts"
+        },
+        {
+          "name": "subscribe-scope-locale-parity.spec.ts（FE 500件 green）",
+          "evidence": "frontend/tests/unit/i18n/subscribe-scope-locale-parity.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-0850-REAL",
+      "description": "実機E2E: 所属MEMBER・非所属保護者が正、非所属・他テナントはURL直打ち／API直叩きとも不在IDと同一404 PAYMENT_001、membership_subscriptions/member_paymentsは増加0",
+      "tests": [
+        {
+          "name": "実機E2E membership-subscribe-scope（全6件緑）",
+          "evidence": "frontend/tests/e2e/real/membership-subscribe-scope.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46822808814
+    },
+    {
+      "runId": 46822808821
+    },
+    {
+      "runId": 46822808719
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5100"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0850-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-0850-exploratory.md"
+    }
+  },
+  "regressions": []
+}

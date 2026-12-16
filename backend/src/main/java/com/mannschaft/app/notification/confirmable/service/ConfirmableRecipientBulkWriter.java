@@ -90,7 +90,7 @@ public class ConfirmableRecipientBulkWriter {
      * @param resolvedSecondReminderMinutes 解決済みの2回目リマインド分数（非正規化して保存する）
      * @return user_id → 確認トークン
      */
-    @PlaintextTokenDebt(cmp = "CMP-260826-1457")
+    @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     public Map<Long, String> insertRecipients(Long notificationId, List<Long> userIds,
             int resolvedFirstReminderMinutes, int resolvedSecondReminderMinutes) {
         Map<Long, String> tokens = new HashMap<>();

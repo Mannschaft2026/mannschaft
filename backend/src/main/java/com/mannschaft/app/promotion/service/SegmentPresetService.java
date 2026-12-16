@@ -1,6 +1,7 @@
 package com.mannschaft.app.promotion.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.promotion.PromotionErrorCode;
 import com.mannschaft.app.promotion.dto.CreateSegmentPresetRequest;
@@ -27,13 +28,15 @@ public class SegmentPresetService {
     private final SavedSegmentPresetRepository presetRepository;
     private final PromotionMapper promotionMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * プリセット一覧を取得する。
      * 認可根治戦役 Wave2-2B: スコープメンバーであることを要求する（非メンバーは403）。
      */
     public List<SegmentPresetResponse> list(String scopeType, Long scopeId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, scopeId, scopeType);
+        // 親チーム上限（CMP-261124-0159 PR-W7）
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType);
         List<SavedSegmentPresetEntity> entities = presetRepository.findByScopeTypeAndScopeId(scopeType, scopeId);
         return promotionMapper.toSegmentPresetResponseList(entities);
     }

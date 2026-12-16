@@ -3,6 +3,7 @@ package com.mannschaft.app.repairplan.service;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
@@ -48,6 +49,8 @@ public class RepairPlanItemService {
 
     private final RepairPlanItemRepository repository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     private final AuditLogService auditLogService;
 
     // ─────────────────────────────────────────────
@@ -59,7 +62,7 @@ public class RepairPlanItemService {
      */
     public RepairPlanItemDto get(UUID id, Long organizationId, String scopeType, Long scopeId, Long userId) {
         validateScopeType(scopeType);
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         RepairPlanItem entity = repository
                 .findByIdAndOrganizationIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(id, organizationId, scopeType, scopeId)
@@ -73,7 +76,7 @@ public class RepairPlanItemService {
     public Page<RepairPlanItemDto> list(Long scopeId, String scopeType, Long organizationId,
                                         RepairPlanItemFilter filter, Pageable pageable, Long userId) {
         validateScopeType(scopeType);
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         Integer plannedYear = filter != null ? filter.getPlannedYear() : null;
         String category = filter != null ? filter.getCategory() : null;

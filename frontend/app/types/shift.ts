@@ -4,6 +4,8 @@
  * v2 対応: 5段階 ShiftPreference / 任意勤務制約 / v1 互換 unavailableCount
  */
 
+import type { components } from '~/types/generated'
+
 // =====================================================
 // Enum 型
 // =====================================================
@@ -47,6 +49,8 @@ export type ShiftPeriodType = 'WEEKLY' | 'MONTHLY' | 'CUSTOM'
 export interface ShiftScheduleResponse {
   id: number
   teamId: number
+  /** 版を返さない旧応答は、自動割当確定には利用できない。 */
+  version?: number
   content: {
     title: string
     periodType: ShiftPeriodType | null
@@ -68,6 +72,12 @@ export interface ShiftScheduleResponse {
     updatedAt: string
   }
 }
+
+/** アーカイブ／アーカイブ解除の影響件数の照会対象（生成型）。 */
+export type ShiftStatusImpactAction = NonNullable<components['schemas']['ShiftStatusImpactResponse']['action']>
+
+/** アーカイブ／アーカイブ解除の影響件数（生成型。ToDo の取消・再開件数の見込み値）。 */
+export type ShiftStatusImpactResponse = components['schemas']['ShiftStatusImpactResponse']
 
 /** 手動の未提出者リマインド送信結果。 */
 export interface ManualRemindResponse {
@@ -135,8 +145,32 @@ export interface ShiftRequestResponse {
   preference: ShiftPreference
   note: string | null
   submittedAt: string
+  /**
+   * 誰が入力したか（CMP-261204-2259）。`ADMIN` はシフト管理者が入力・変更した希望（「管理者入力」）。
+   * 本人が更新し直すと `SELF` に戻る。
+   */
+  inputSource?: ShiftRequestInputSource
+  /** 最後に管理者入力したシフト管理者のユーザー ID（`SELF` のときは null） */
+  adminInputBy?: number | null
+  /** 最後に管理者入力した日時（`SELF` のときは null） */
+  adminInputAt?: string | null
   /** 親シフト表が削除済みでも、本人の提出履歴として返された行。 */
   scheduleDeleted?: boolean
+}
+
+/** シフト希望の入力者の区分（CMP-261204-2259） */
+export type ShiftRequestInputSource = 'SELF' | 'ADMIN'
+
+/** シフト管理者がメンバーの希望を新規入力するリクエスト（CMP-261204-2259） */
+export interface AdminShiftRequestInputRequest {
+  scheduleId: number
+  /** 希望を入力する対象メンバー */
+  userId: number
+  /** 枠 ID（日単位の希望は省略） */
+  slotId?: number
+  slotDate: string
+  preference: ShiftPreference
+  note?: string
 }
 
 /**
@@ -161,6 +195,8 @@ export interface ShiftRequestSummaryResponse {
   absoluteRestCount: number
   /** v1 互換: strongRestCount + absoluteRestCount の合計 */
   unavailableCount: number
+  /** シフト管理者が入力した希望の件数（上の5段階の件数に含まれる内訳。CMP-261204-2259） */
+  adminInputCount?: number
 }
 
 /** シフト交代リクエストレスポンス */
@@ -168,7 +204,13 @@ export interface SwapRequestResponse {
   id: number
   slotId: number
   requesterId: number
+  requesterName?: string | null
   accepterId: number | null
+  accepterName?: string | null
+  slotDate?: string | null
+  startTime?: string | null
+  endTime?: string | null
+  endsNextDay?: boolean | null
   status: SwapRequestStatus
   reason: string | null
   adminNote: string | null
@@ -276,7 +318,6 @@ export interface UpdateShiftScheduleRequest {
   periodType?: ShiftPeriodType
   startDate?: string
   endDate?: string
-  status?: ShiftScheduleStatus
   requestDeadline?: string
   note?: string
 }
@@ -522,3 +563,22 @@ export interface ReviewChangeRequestPayload {
 
 // オープンコール
 // SwapRequestStatus は上部（行28付近）で定義済み（重複削除）
+
+/** 枠間移動リクエスト（POST /shifts/slots/{slotId}/assignments/move。パスの slotId が移動元）。生成型を使う。CMP-261125-2115 */
+export type SlotAssignmentMoveRequest = components['schemas']['SlotAssignmentMoveRequest']
+
+/** 枠間移動レスポンス（両枠とも更新後）。 */
+export interface SlotAssignmentMoveResponse {
+  source: ShiftSlotResponse
+  target: ShiftSlotResponse
+}
+
+/** 409 SHIFT_042（時間が重なる割当）の details.conflicts の 1 件（生成型。BE は全項目を必ず返すので必須化）。startTime/endTime は秒付きの場合がある。 */
+export type ShiftOverlapConflict = Required<components['schemas']['ShiftAssignmentOverlapConflict']>
+
+/**
+ * 労働基準法34条の休憩不足の警告（GET /shifts/schedules/{id}/break-warnings。CMP-260909-2155）。
+ * 生成型。BE は全項目を必ず返すので必須化する。警告のみで、保存・公開は止めない。
+ * workDate は勤務日（始業日。YYYY-MM-DD）、workMinutes は実労働、breakMinutes は同じ勤務日の枠どうしの隙間の合計。
+ */
+export type ShiftBreakWarning = Required<components['schemas']['ShiftBreakWarningResponse']>

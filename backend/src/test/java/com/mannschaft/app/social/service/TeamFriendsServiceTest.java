@@ -15,8 +15,9 @@ import com.mannschaft.app.social.repository.FollowRepository;
 import com.mannschaft.app.social.repository.FriendContentForwardRepository;
 import com.mannschaft.app.social.repository.TeamFriendRepository;
 import com.mannschaft.app.team.service.TeamService;
-import com.mannschaft.app.timeline.entity.TimelinePostEntity;
-import com.mannschaft.app.timeline.repository.TimelinePostRepository;
+import com.mannschaft.app.timeline.service.TimelineFriendForwardPostService;
+import com.mannschaft.app.social.entity.TeamFriendPairStateEntity;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -33,6 +34,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,7 +65,11 @@ class TeamFriendsServiceTest {
     private FriendContentForwardRepository friendContentForwardRepository;
 
     @Mock
-    private TimelinePostRepository timelinePostRepository;
+    private TimelineFriendForwardPostService timelineFriendForwardPostService;
+
+    @Mock private TeamFriendOperations operations;
+    @Mock private TeamFriendPairStateEntity pair;
+    @Mock private EntityManager entityManager;
 
     @Mock
     private TeamService teamService;
@@ -96,6 +102,18 @@ class TeamFriendsServiceTest {
     private static final Long TEAM_ID = 10L;
     private static final Long TARGET_TEAM_ID = 20L;
 
+    @BeforeEach
+    void ペア内で処理する() {
+        lenient().when(operations.ensurePair(TEAM_ID, TARGET_TEAM_ID)).thenReturn(pair);
+        lenient().when(operations.findPair(TEAM_ID, TARGET_TEAM_ID)).thenReturn(Optional.of(pair));
+        lenient().when(pair.getTeamAId()).thenReturn(TEAM_ID);
+        lenient().when(pair.getTeamBId()).thenReturn(TARGET_TEAM_ID);
+        lenient().when(operations.withPair(eq(pair), any())).thenAnswer(invocation -> {
+            Function<TeamFriendPairStateEntity, ?> mutation = invocation.getArgument(1);
+            return mutation.apply(pair);
+        });
+    }
+
     // ========================================
     // follow
     // ========================================
@@ -110,10 +128,10 @@ class TeamFriendsServiceTest {
             FollowEntity savedFollow = buildFollow(TEAM_ID, TARGET_TEAM_ID, 100L);
 
             given(teamService.isFollowableTeam(TARGET_TEAM_ID)).willReturn(true);
-            given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID)).willReturn(false);
+            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID)).willReturn(Optional.empty());
             given(followRepository.save(any(FollowEntity.class))).willReturn(savedFollow);
-            given(followRepository.findByFollowerAndFollowedForUpdateNoWait(
+            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.TEAM, TARGET_TEAM_ID, FollowerType.TEAM, TEAM_ID))
                     .willReturn(Optional.empty());
             doNothing().when(auditLogService).record(anyString(), anyLong(), isNull(),
@@ -159,8 +177,9 @@ class TeamFriendsServiceTest {
         void 既にフォロー済み_例外() {
             // given
             given(teamService.isFollowableTeam(TARGET_TEAM_ID)).willReturn(true);
-            given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID)).willReturn(true);
+            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID))
+                    .willReturn(Optional.of(buildFollow(TEAM_ID, TARGET_TEAM_ID, 100L)));
 
             // when & then
             assertThatThrownBy(() -> teamFriendsService.follow(TEAM_ID, TARGET_TEAM_ID, USER_ID))
@@ -178,10 +197,10 @@ class TeamFriendsServiceTest {
             TeamFriendEntity savedFriend = buildTeamFriend(TEAM_ID, TARGET_TEAM_ID, 1L);
 
             given(teamService.isFollowableTeam(TARGET_TEAM_ID)).willReturn(true);
-            given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
-                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID)).willReturn(false);
+            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
+                    FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID)).willReturn(Optional.empty());
             given(followRepository.save(any(FollowEntity.class))).willReturn(savedFollow);
-            given(followRepository.findByFollowerAndFollowedForUpdateNoWait(
+            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.TEAM, TARGET_TEAM_ID, FollowerType.TEAM, TEAM_ID))
                     .willReturn(Optional.of(reverseFollow));
             given(teamFriendRepository.save(any(TeamFriendEntity.class))).willReturn(savedFriend);
@@ -260,16 +279,7 @@ class TeamFriendsServiceTest {
             FollowEntity follow = buildFollow(TEAM_ID, TARGET_TEAM_ID, 100L);
             TeamFriendEntity friend = buildTeamFriend(TEAM_ID, TARGET_TEAM_ID, 1L);
             FriendContentForwardEntity forward = buildForward(TEAM_ID, TARGET_TEAM_ID, 50L);
-            TimelinePostEntity post = TimelinePostEntity.builder()
-                    .scopeType(com.mannschaft.app.timeline.PostScopeType.FRIEND_FORWARD)
-                    .scopeId(TEAM_ID)
-                    .userId(USER_ID)
-                    .postedAsType(com.mannschaft.app.timeline.PostedAsType.TEAM)
-                    .postedAsId(TEAM_ID)
-                    .content("テスト投稿")
-                    .status(com.mannschaft.app.timeline.PostStatus.PUBLISHED)
-                    .shareWithFriends(false)
-                    .build();
+
 
             given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID))
@@ -284,9 +294,8 @@ class TeamFriendsServiceTest {
                     .findByForwardingTeamIdAndIsRevokedFalseOrderByForwardedAtDesc(
                             eq(TARGET_TEAM_ID), any(Pageable.class)))
                     .willReturn(List.of());
-            given(timelinePostRepository.findById(forward.getForwardedPostId()))
-                    .willReturn(Optional.of(post));
-            given(timelinePostRepository.save(any())).willReturn(post);
+            given(timelineFriendForwardPostService.softDeleteFriendForwardPostIfPresent(forward.getForwardedPostId()))
+                    .willReturn(true);
             given(friendContentForwardRepository.save(any())).willReturn(forward);
             doNothing().when(auditLogService).record(anyString(), anyLong(), isNull(),
                     anyLong(), isNull(), isNull(), isNull(), isNull(), anyString());
@@ -295,7 +304,7 @@ class TeamFriendsServiceTest {
             teamFriendsService.unfollow(TEAM_ID, TARGET_TEAM_ID, PastForwardHandling.SOFT_DELETE, USER_ID);
 
             // then
-            verify(timelinePostRepository, atLeastOnce()).save(any(TimelinePostEntity.class));
+            verify(timelineFriendForwardPostService).softDeleteFriendForwardPostIfPresent(forward.getForwardedPostId());
             verify(friendContentForwardRepository, atLeastOnce()).save(any(FriendContentForwardEntity.class));
             verify(followRepository).delete(follow);
         }
@@ -307,16 +316,7 @@ class TeamFriendsServiceTest {
             FollowEntity follow = buildFollow(TEAM_ID, TARGET_TEAM_ID, 100L);
             TeamFriendEntity friend = buildTeamFriend(TEAM_ID, TARGET_TEAM_ID, 1L);
             FriendContentForwardEntity forward = buildForward(TEAM_ID, TARGET_TEAM_ID, 50L);
-            TimelinePostEntity post = TimelinePostEntity.builder()
-                    .scopeType(com.mannschaft.app.timeline.PostScopeType.FRIEND_FORWARD)
-                    .scopeId(TEAM_ID)
-                    .userId(USER_ID)
-                    .postedAsType(com.mannschaft.app.timeline.PostedAsType.TEAM)
-                    .postedAsId(TEAM_ID)
-                    .content("テスト投稿")
-                    .status(com.mannschaft.app.timeline.PostStatus.PUBLISHED)
-                    .shareWithFriends(false)
-                    .build();
+
 
             given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.TEAM, TEAM_ID, FollowerType.TEAM, TARGET_TEAM_ID))
@@ -331,9 +331,7 @@ class TeamFriendsServiceTest {
                     .findByForwardingTeamIdAndIsRevokedFalseOrderByForwardedAtDesc(
                             eq(TARGET_TEAM_ID), any(Pageable.class)))
                     .willReturn(List.of());
-            given(timelinePostRepository.findById(forward.getForwardedPostId()))
-                    .willReturn(Optional.of(post));
-            given(timelinePostRepository.save(any())).willReturn(post);
+
             doNothing().when(auditLogService).record(anyString(), anyLong(), isNull(),
                     anyLong(), isNull(), isNull(), isNull(), isNull(), anyString());
 
@@ -341,7 +339,7 @@ class TeamFriendsServiceTest {
             teamFriendsService.unfollow(TEAM_ID, TARGET_TEAM_ID, PastForwardHandling.ARCHIVE, USER_ID);
 
             // then
-            verify(timelinePostRepository, atLeastOnce()).save(any(TimelinePostEntity.class));
+            verify(timelineFriendForwardPostService).archiveFriendForwardPost(forward.getForwardedPostId());
             verify(followRepository).delete(follow);
         }
     }
@@ -382,6 +380,10 @@ class TeamFriendsServiceTest {
         @Test
         @DisplayName("setVisibility は TeamFriendVisibilityService に委譲される")
         void setVisibility_委譲() {
+            given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(teamFriendRepository.findById(1L))
+                    .willReturn(Optional.of(buildTeamFriend(TEAM_ID, TARGET_TEAM_ID, 1L)));
+
             // when
             teamFriendsService.setVisibility(TEAM_ID, 1L, true, USER_ID);
 

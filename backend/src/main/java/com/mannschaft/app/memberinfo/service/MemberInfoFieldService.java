@@ -1,6 +1,7 @@
 package com.mannschaft.app.memberinfo.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.memberinfo.MemberInfoErrorCode;
 import com.mannschaft.app.memberinfo.MemberInfoMapper;
@@ -25,10 +26,11 @@ public class MemberInfoFieldService {
 
     private final TeamMemberInfoFieldRepository fieldRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberInfoMapper mapper;
 
     public List<MemberInfoFieldResponse> getFields(Long teamId, Long userId) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         return mapper.toFieldResponseList(
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId));
     }

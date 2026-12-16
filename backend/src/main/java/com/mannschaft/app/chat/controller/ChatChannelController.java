@@ -62,6 +62,7 @@ public class ChatChannelController {
     private final ChatMessageFacade messageFacade;
     private final ChatAttachmentService attachmentService;
     private final ChatGroupDmDerivedNameResolver derivedNameResolver;
+    private final com.mannschaft.app.chat.service.ChatChannelListingService channelListingService;
 
 
     /**
@@ -74,9 +75,8 @@ public class ChatChannelController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<ChannelResponse>>> listChannels() {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 名前なし GROUP_DM の導出名は、参加者（auth）の表示名が要るため tx の外で付ける（CMP-261113-0110）
-        List<ChannelResponse> channels =
-                derivedNameResolver.withDerivedNames(channelService.listMyChannels(userId), userId);
+        // 閉鎖中の範囲外種別の除外と、名前なし GROUP_DM の導出名（tx の外で付ける。CMP-261113-0110）は ChatChannelListingService が担う
+        List<ChannelResponse> channels = channelListingService.listMyChannels(userId);
         return ResponseEntity.ok(ApiResponse.of(channels));
     }
 

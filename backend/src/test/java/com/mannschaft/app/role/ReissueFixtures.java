@@ -111,6 +111,11 @@ final class ReissueFixtures {
                 "TEAM".equals(scope.type()) ? "MEMBERS_AND_ABOVE" : "PRIVATE", scope.id());
     }
 
+    /** チームを公開に戻す（非公開チームではサポーター・ゲストを付与できないため、SUPPORTER の引き継ぎ検証に使う）。 */
+    void makePublic(InviteGenerationItSupport.Scope scope) {
+        it.jdbc.update("UPDATE " + scope.table() + " SET visibility = ? WHERE id = ?", "PUBLIC", scope.id());
+    }
+
     String slug(InviteGenerationItSupport.Scope scope) {
         return it.jdbc.queryForObject("SELECT slug FROM " + scope.table() + " WHERE id = ?", String.class, scope.id());
     }

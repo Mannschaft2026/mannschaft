@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.ContractKind;
@@ -108,8 +109,31 @@ class BillingInvoiceProjectionServiceTest {
 
     private InvoiceLineView line(long amount, long discount, long tax, Integer basisPoints, String taxName) {
         return new InvoiceLineView("il_unit", "BASIC プラン", new BigDecimal("1.000"),
-                amount, discount, tax, false, basisPoints, taxName, null,
+                amount, discount, tax, false, false, basisPoints, taxName, null,
                 1_767_225_600L, 1_769_904_000L);
+    }
+
+    @Test
+    @DisplayName("上位変更の旧プラン控除だけを負額明細として受理する")
+    void 上位変更の日割り控除だけを許可する() {
+        String payload = """
+                {"id":"in_upgrade","object":"invoice","currency":"jpy","billing_reason":"subscription_update",
+                 "subtotal":22999,"total":22999,"lines":{"has_more":false,"data":[
+                   {"id":"il_credit","description":"旧プランの日割り控除","amount":-1000,"quantity":1,
+                    "parent":{"type":"subscription_item_details",
+                              "subscription_item_details":{"proration":true}}},
+                   {"id":"il_debit","description":"変更後プランの日割り請求","amount":23999,"quantity":8}]}}
+                """;
+        StripeBillingPayloadParser realParser = new StripeBillingPayloadParser(new ObjectMapper());
+        service.validate(realParser.parseInvoiceObject(payload).orElseThrow());
+
+        String renewal = payload.replace("subscription_update", "subscription_cycle");
+        String unmarkedCredit = payload.replace("\"proration\":true", "\"proration\":false");
+        for (String unsupported : List.of(renewal, unmarkedCredit)) {
+            assertThatThrownBy(() -> service.validate(realParser.parseInvoiceObject(unsupported).orElseThrow()))
+                    .isInstanceOf(BillingInvoiceProjectionRejectedException.class)
+                    .hasMessageContaining("line の金額が負");
+        }
     }
 
     @Nested

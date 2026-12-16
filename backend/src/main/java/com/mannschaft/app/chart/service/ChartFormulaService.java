@@ -7,10 +7,8 @@ import com.mannschaft.app.chart.dto.ChartFormulaResponse;
 import com.mannschaft.app.chart.dto.CreateFormulaRequest;
 import com.mannschaft.app.chart.dto.UpdateFormulaRequest;
 import com.mannschaft.app.chart.entity.ChartFormulaEntity;
-import com.mannschaft.app.chart.entity.ChartRecordEntity;
 import com.mannschaft.app.chart.repository.ChartFormulaRepository;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import lombok.RequiredArgsConstructor;
@@ -34,19 +32,17 @@ public class ChartFormulaService {
     private final ChartFormulaRepository formulaRepository;
     private final ChartRecordRepository recordRepository;
     private final ChartMapper chartMapper;
-    private final AccessControlService accessControlService;
-
-    /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
-    private static final String SCOPE_TEAM = "TEAM";
+    private final ChartAccessAuthorizer chartAccessAuthorizer;
 
     /**
      * 薬剤レシピ一覧を取得する。
      */
     public List<ChartFormulaResponse> listFormulas(Long teamId, Long chartId, Long actorUserId) {
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkMembership(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         List<ChartFormulaEntity> formulas = formulaRepository.findByChartRecordIdOrderBySortOrder(chartId);
         return chartMapper.toFormulaResponseList(formulas);
@@ -57,10 +53,11 @@ public class ChartFormulaService {
      */
     @Transactional
     public ChartFormulaResponse createFormula(Long teamId, Long chartId, Long actorUserId, CreateFormulaRequest request) {
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(chartId, teamId)
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
+        recordRepository.findByIdAndTeamId(chartId, teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         long currentCount = formulaRepository.countByChartRecordId(chartId);
         if (currentCount >= MAX_FORMULAS_PER_CHART) {
@@ -94,14 +91,15 @@ public class ChartFormulaService {
      */
     @Transactional
     public ChartFormulaResponse updateFormula(Long teamId, Long formulaId, Long actorUserId, UpdateFormulaRequest request) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartFormulaEntity entity = formulaRepository.findById(formulaId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.FORMULA_NOT_FOUND));
 
         // カルテのチーム所属確認
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
+        recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         if (request.getPatchTestResult() != null) {
             EnumInputParser.parse(PatchTestResult.class, request.getPatchTestResult(), "patchTestResult");
@@ -128,13 +126,14 @@ public class ChartFormulaService {
      */
     @Transactional
     public void deleteFormula(Long teamId, Long formulaId, Long actorUserId) {
+        // CMP-261205-2113: カルテは管理者（ADMIN / MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが扱う。
+        // 判定は対象を引く前に行う（存在の有無で 403/404 を変えない）。カルテは (id, path teamId) で引くので他チームは 404。
+        chartAccessAuthorizer.requireManage(actorUserId, teamId);
         ChartFormulaEntity entity = formulaRepository.findById(formulaId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.FORMULA_NOT_FOUND));
 
-        ChartRecordEntity record = recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
+        recordRepository.findByIdAndTeamId(entity.getChartRecordId(), teamId)
                 .orElseThrow(() -> new BusinessException(ChartErrorCode.CHART_NOT_FOUND));
-        // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         formulaRepository.delete(entity);
         log.info("薬剤レシピ削除: formulaId={}", formulaId);

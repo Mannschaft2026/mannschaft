@@ -1,0 +1,354 @@
+package com.mannschaft.app.shift.service;
+
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.shift.ChangeRequestType;
+import com.mannschaft.app.shift.ShiftErrorCode;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
+import com.mannschaft.app.team.dto.DeputyShiftViewToggles;
+import com.mannschaft.app.team.service.TeamShiftSettingsService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+
+/**
+ * CMP-260905-1630: 未公開シフト表の参照系の存在秘匿（{@link ShiftManageAccessGate#concealHiddenFromNonViewer}）と、
+ * それを使う Facade の単体テスト。
+ *
+ * <p>DB の NOT NULL 制約の外にある status=null の fail-closed、scope の解決が 1 回であること（M2）、
+ * 拒否時に tx 本体へ入らないことを固定する。HTTP 境界の応答（本文・Content-Type の一致）は
+ * {@code ShiftUnpublishedReadConcealmentContractIT} が実 DB で固定する。Gate は実物を {@link AccessControlService} の
+ * モックの上に組む。</p>
+ */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+@DisplayName("CMP-260905-1630: 未公開シフト表の参照系の存在秘匿 単体テスト")
+class ShiftUnpublishedReadConcealmentFacadeTest {
+
+    private static final Long TEAM_ID = 1L;
+    private static final Long SCHEDULE_ID = 100L;
+    private static final Long USER_ID = 10L;
+    private static final String TEAM = "TEAM";
+
+    @Mock private AccessControlService accessControlService;
+    @Mock private TeamShiftSettingsService teamShiftSettingsService;
+
+    private ShiftManageAccessGate gate;
+
+    @BeforeEach
+    void setUpGate() {
+        gate = new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
+                new ScopeContentAccessGate(accessControlService, teamIds -> Set.of()));
+        given(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID)).willReturn(DeputyShiftViewToggles.OFF);
+    }
+
+    static Stream<ShiftScheduleScope> hiddenScopes() {
+        return Stream.of(
+                scope(ShiftScheduleStatus.DRAFT, false),
+                scope(ShiftScheduleStatus.ARCHIVED, false),
+                scope(null, false),
+                scope(null, true));
+    }
+
+    static Stream<ShiftScheduleScope> visibleScopes() {
+        return Stream.of(
+                scope(ShiftScheduleStatus.COLLECTING, false),
+                scope(ShiftScheduleStatus.ADJUSTING, false),
+                scope(ShiftScheduleStatus.PUBLISHED, true),
+                scope(ShiftScheduleStatus.ARCHIVED, true));
+    }
+
+    private static ShiftScheduleScope scope(ShiftScheduleStatus status, boolean hasPublishedAt) {
+        return new ShiftScheduleScope(SCHEDULE_ID, TEAM_ID, status, hasPublishedAt);
+    }
+
+    private void givenMember() {
+        given(accessControlService.isMember(USER_ID, TEAM_ID, TEAM)).willReturn(true);
+    }
+
+    private void givenSupporter() {
+        givenMember();
+        given(accessControlService.isSupporter(USER_ID, TEAM_ID, TEAM)).willReturn(true);
+    }
+
+    private static void assertCode(Throwable thrown, ErrorCode expected) {
+        assertThat(thrown).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(expected);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 共通の入口（Gate）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("ShiftManageAccessGate#concealHiddenFromNonViewer")
+    class Helper {
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#visibleScopes")
+        @DisplayName("公開側（COLLECTING・ADJUSTING・PUBLISHED・公開済み ARCHIVED）は何もせず、認可の読み取りもしない")
+        void 公開側は何もしない(ShiftScheduleScope scope) {
+            assertThatCode(() -> gate.concealHiddenFromNonViewer(USER_ID, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND))
+                    .doesNotThrowAnyException();
+            verifyNoInteractions(accessControlService, teamShiftSettingsService);
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（status=null を含む）は在籍する一般メンバーに指定の不在コード")
+        void 未公開は一般メンバーに不在コード(ShiftScheduleScope scope) {
+            givenMember();
+            assertCode(catchThrowable(() -> gate.concealHiddenFromNonViewer(USER_ID, scope,
+                    ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND)), ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("越境（在籍もロールも無い）は不在コード、在籍の無い user_roles のみの管理者は所属者向けの 403")
+        void 越境と在籍の無い管理者() {
+            assertCode(catchThrowable(() -> gate.concealHiddenFromNonViewer(USER_ID,
+                    scope(ShiftScheduleStatus.DRAFT, false), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND)),
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, TEAM)).willReturn(true);
+            assertCode(catchThrowable(() -> gate.concealHiddenFromNonViewer(USER_ID,
+                    scope(ShiftScheduleStatus.DRAFT, false), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND)),
+                    CommonErrorCode.COMMON_002);
+        }
+
+        @Test
+        @DisplayName("SUPPORTER は既定では通す（呼び出し側の状態に依らない 403 に任せる）。false を渡すと不在コード")
+        void SUPPORTERの扱い() {
+            givenSupporter();
+            ShiftScheduleScope draft = scope(ShiftScheduleStatus.DRAFT, false);
+            assertThatCode(() -> gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND))
+                    .doesNotThrowAnyException();
+            assertCode(catchThrowable(() -> gate.concealHiddenFromNonViewer(USER_ID, draft,
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, false)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("伏せる条件は canManage ではなく canView: MANAGE_SHIFTS 無しの DEPUTY は切替 OFF で不在コード、ON なら通す")
+        void 伏せる条件はcanView() {
+            givenMember();
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, TEAM)).willReturn(true);
+            ShiftScheduleScope draft = scope(ShiftScheduleStatus.DRAFT, false);
+            assertCode(catchThrowable(() -> gate.concealHiddenFromNonViewer(USER_ID, draft,
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+
+            given(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID))
+                    .willReturn(new DeputyShiftViewToggles(true, false));
+            assertThatCode(() -> gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND))
+                    .doesNotThrowAnyException();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 評価済みの閲覧権限を後段で再評価しない（canView の二重評価の解消）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("秘匿ゲートの評価結果（ViewAccess）を後段へ渡すと、canView・canManage を再評価しない")
+    class PriorViewAccess {
+
+        private final ShiftScheduleScope draft = scope(ShiftScheduleStatus.DRAFT, false);
+
+        private void givenDeputy() {
+            givenMember();
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, TEAM)).willReturn(true);
+        }
+
+        @Test
+        @DisplayName("管理者: 秘匿ゲートは MANAGER を返し、後段の閲覧・管理の認可は認可の読み取りを 1 本も足さない")
+        void 管理者は再評価しない() {
+            givenDeputy();
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, TEAM,
+                    ShiftManageAccessGate.MANAGE_SHIFTS)).willReturn(true);
+
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.MANAGER);
+            clearInvocations(accessControlService, teamShiftSettingsService);
+
+            gate.requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
+            gate.requireManageOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
+            assertThat(gate.canView(USER_ID, TEAM_ID, access)).isTrue();
+            verifyNoInteractions(accessControlService, teamShiftSettingsService);
+        }
+
+        @Test
+        @DisplayName("閲覧切替 ON の DEPUTY: VIEWER。閲覧は再評価なしで通し、管理は所属者向けの 403")
+        void 閲覧だけのDEPUTY() {
+            givenDeputy();
+            given(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID))
+                    .willReturn(new DeputyShiftViewToggles(true, false));
+
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.VIEWER);
+            clearInvocations(accessControlService, teamShiftSettingsService);
+
+            gate.requireViewOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access);
+            assertCode(catchThrowable(() -> gate.requireManageOrConceal(USER_ID, TEAM_ID,
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access)), CommonErrorCode.COMMON_002);
+            // 拒否の作り分け（所属判定）以外の認可判定は撃たない。
+            verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
+            verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), any(), any());
+            verifyNoInteractions(teamShiftSettingsService);
+        }
+
+        @Test
+        @DisplayName("SUPPORTER（既定で通す）: NON_VIEWER。後段の閲覧認可は再評価せず所属者向けの 403")
+        void SUPPORTERは再評価せず403() {
+            givenSupporter();
+
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.NON_VIEWER);
+            clearInvocations(accessControlService, teamShiftSettingsService);
+
+            assertCode(catchThrowable(() -> gate.requireViewOrConceal(USER_ID, TEAM_ID,
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access)), CommonErrorCode.COMMON_002);
+            assertThat(gate.canView(USER_ID, TEAM_ID, access)).isFalse();
+            verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#visibleScopes")
+        @DisplayName("公開側は UNCHECKED を返し、後段は従来どおり評価する（一般メンバーは 403）")
+        void 公開側は後段で評価する(ShiftScheduleScope visible) {
+            givenMember();
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, visible, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.UNCHECKED);
+
+            assertCode(catchThrowable(() -> gate.requireViewOrConceal(USER_ID, TEAM_ID,
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access)), CommonErrorCode.COMMON_002);
+            verify(accessControlService).isAdminOrAbove(USER_ID, TEAM_ID, TEAM);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 自動割当の履歴一覧
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("ShiftAutoAssignFacade#getAssignmentRuns")
+    class AssignmentRuns {
+
+        @Mock private ShiftAutoAssignService autoAssignService;
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（null を含む）は一般メンバーに 404 SHIFT_001。scope の解決は 1 回で、履歴を読まない")
+        void 未公開は404(ShiftScheduleScope scope) {
+            givenMember();
+            given(autoAssignService.resolveScheduleScope(SCHEDULE_ID)).willReturn(scope);
+            ShiftAutoAssignFacade facade = new ShiftAutoAssignFacade(autoAssignService, gate);
+
+            assertCode(catchThrowable(() -> facade.getAssignmentRuns(SCHEDULE_ID, USER_ID)),
+                    ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            verify(autoAssignService, times(1)).resolveScheduleScope(SCHEDULE_ID);
+            verifyNoMoreInteractions(autoAssignService);
+        }
+
+        @Test
+        @DisplayName("公開側の一般メンバーは従来どおり 403 COMMON_002（scope の解決は 1 回）")
+        void 公開側は403() {
+            givenMember();
+            given(autoAssignService.resolveScheduleScope(SCHEDULE_ID))
+                    .willReturn(scope(ShiftScheduleStatus.PUBLISHED, true));
+            ShiftAutoAssignFacade facade = new ShiftAutoAssignFacade(autoAssignService, gate);
+
+            assertCode(catchThrowable(() -> facade.getAssignmentRuns(SCHEDULE_ID, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(autoAssignService, times(1)).resolveScheduleScope(SCHEDULE_ID);
+            verifyNoMoreInteractions(autoAssignService);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 変更依頼の一覧・作成
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("ShiftChangeRequestFacade#list / #create")
+    class ChangeRequests {
+
+        @Mock private ShiftChangeRequestService changeRequestService;
+        @Mock private NameResolverService nameResolverService;
+
+        private ShiftChangeRequestFacade facade() {
+            return new ShiftChangeRequestFacade(changeRequestService, gate, nameResolverService);
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（null を含む）は一般メンバー・SUPPORTER とも一覧 404 SHIFT_001。scope の解決は 1 回で、依頼を読まない")
+        void 未公開の一覧は404(ShiftScheduleScope scope) {
+            given(changeRequestService.resolveScheduleScope(SCHEDULE_ID)).willReturn(scope);
+            givenMember();
+            assertCode(catchThrowable(() -> facade().list(SCHEDULE_ID, USER_ID)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().list(SCHEDULE_ID, USER_ID)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            verify(changeRequestService, times(2)).resolveScheduleScope(SCHEDULE_ID);
+            verifyNoMoreInteractions(changeRequestService);
+            verifyNoInteractions(nameResolverService);
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（null を含む）への作成は、一般メンバーに 404 SHIFT_001、SUPPORTER に従来の 403。tx 本体に入らない")
+        void 未公開への作成(ShiftScheduleScope scope) {
+            given(changeRequestService.resolveScheduleScope(SCHEDULE_ID)).willReturn(scope);
+            CreateChangeRequestRequest request =
+                    new CreateChangeRequestRequest(SCHEDULE_ID, null, ChangeRequestType.PRE_CONFIRM_EDIT, "理由");
+            givenMember();
+            assertCode(catchThrowable(() -> facade().create(request, USER_ID)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().create(request, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(changeRequestService, never()).create(any(), anyLong());
+            verify(changeRequestService, times(2)).resolveScheduleScope(SCHEDULE_ID);
+        }
+
+        @Test
+        @DisplayName("公開側の一般メンバーは従来どおり自分の依頼だけを読む（scope の解決は 1 回）")
+        void 公開側の一覧() {
+            given(changeRequestService.resolveScheduleScope(SCHEDULE_ID))
+                    .willReturn(scope(ShiftScheduleStatus.COLLECTING, false));
+            givenMember();
+            given(changeRequestService.list(SCHEDULE_ID, USER_ID, false)).willReturn(java.util.List.of());
+            assertThat(facade().list(SCHEDULE_ID, USER_ID)).isEmpty();
+            verify(changeRequestService, times(1)).resolveScheduleScope(SCHEDULE_ID);
+            verify(changeRequestService).list(SCHEDULE_ID, USER_ID, false);
+            verifyNoMoreInteractions(changeRequestService);
+        }
+    }
+}

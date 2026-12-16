@@ -1,6 +1,6 @@
 package com.mannschaft.app.family.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.FamilyErrorCode;
@@ -31,11 +31,11 @@ public class ShoppingListService {
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private final ShoppingListRepository shoppingListRepository;
     private final ShoppingListItemRepository shoppingListItemRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public ApiResponse<List<ShoppingListResponse>> getLists(Long teamId, Long actorUserId, String status) {
         // 認可根治 Wave2-2C: お買い物リストはチーム内共有データ。非メンバーの閲覧を403で拒否する
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<ShoppingListEntity> lists;
         if (status != null) {
             ShoppingListStatus s = ShoppingListStatus.valueOf(status.toUpperCase());
@@ -49,7 +49,7 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<ShoppingListResponse> createList(Long teamId, Long userId, ShoppingListRequest request) {
         // 認可根治 Wave2-2C: 家族ユーティリティのため作成は全メンバー可（既存仕様）。非メンバーは403
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE_TEAM);
         long count = shoppingListRepository.countByTeamIdAndDeletedAtIsNull(teamId);
         if (count >= MAX_LISTS_PER_TEAM) { throw new BusinessException(FamilyErrorCode.FAMILY_012); }
         ShoppingListEntity entity = ShoppingListEntity.builder()
@@ -63,7 +63,7 @@ public class ShoppingListService {
     public ApiResponse<ShoppingListResponse> updateList(Long teamId, Long listId, Long actorUserId,
                                                          ShoppingListRequest request) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         list.rename(request.getName());
         return ApiResponse.of(toListResponse(list));
     }
@@ -71,7 +71,7 @@ public class ShoppingListService {
     @Transactional
     public void deleteList(Long teamId, Long listId, Long userId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
         if (!list.getCreatedBy().equals(userId)) { throw new BusinessException(FamilyErrorCode.FAMILY_015); }
         list.softDelete();
     }
@@ -79,7 +79,7 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<ShoppingListResponse> archiveList(Long teamId, Long listId, Long actorUserId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         list.archive();
         return ApiResponse.of(toListResponse(list));
     }
@@ -87,7 +87,7 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<List<ShoppingItemResponse>> copyFromTemplate(Long teamId, Long listId, Long templateId,
                                                                      Long userId) {
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE_TEAM);
         ShoppingListEntity templateList = findListInTeamOrThrow(teamId, templateId);
         if (!Boolean.TRUE.equals(templateList.getIsTemplate())) { throw new BusinessException(FamilyErrorCode.FAMILY_021); }
         ShoppingListEntity targetList = findListInTeamOrThrow(teamId, listId);
@@ -106,7 +106,7 @@ public class ShoppingListService {
 
     public ApiResponse<List<ShoppingItemResponse>> getItems(Long teamId, Long listId, Long actorUserId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         List<ShoppingListItemEntity> items = shoppingListItemRepository.findByListIdOrderByIsCheckedAscSortOrderAsc(listId);
         return ApiResponse.of(items.stream().map(this::toItemResponse).toList());
     }
@@ -114,7 +114,7 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<ShoppingItemResponse> addItem(Long teamId, Long listId, Long userId, ShoppingItemRequest request) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
         long count = shoppingListItemRepository.countByListId(listId);
         if (count >= MAX_ITEMS_PER_LIST) { throw new BusinessException(FamilyErrorCode.FAMILY_014); }
         ShoppingListItemEntity item = ShoppingListItemEntity.builder()
@@ -128,7 +128,7 @@ public class ShoppingListService {
     public ApiResponse<ShoppingItemResponse> updateItem(Long teamId, Long listId, Long itemId, Long actorUserId,
                                                          ShoppingItemRequest request) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         ShoppingListItemEntity item = findItemInListOrThrow(listId, itemId);
         item.update(request.getName(), request.getQuantity(), request.getNote(), request.getAssignedTo(),
                 request.getSortOrder() != null ? request.getSortOrder() : item.getSortOrder());
@@ -138,7 +138,7 @@ public class ShoppingListService {
     @Transactional
     public void deleteItem(Long teamId, Long listId, Long itemId, Long actorUserId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         ShoppingListItemEntity item = findItemInListOrThrow(listId, itemId);
         shoppingListItemRepository.delete(item);
     }
@@ -146,7 +146,7 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<ShoppingItemResponse> toggleCheck(Long teamId, Long listId, Long itemId, Long userId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(userId, list.getTeamId(), SCOPE_TYPE_TEAM);
         ShoppingListItemEntity item = findItemInListOrThrow(listId, itemId);
         item.toggleCheck(userId);
         return ApiResponse.of(toItemResponse(item));
@@ -155,14 +155,14 @@ public class ShoppingListService {
     @Transactional
     public ApiResponse<Integer> deleteCheckedItems(Long teamId, Long listId, Long actorUserId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         return ApiResponse.of(shoppingListItemRepository.deleteCheckedItems(listId));
     }
 
     @Transactional
     public ApiResponse<Integer> uncheckAll(Long teamId, Long listId, Long actorUserId) {
         ShoppingListEntity list = findListInTeamOrThrow(teamId, listId);
-        accessControlService.checkMembership(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(actorUserId, list.getTeamId(), SCOPE_TYPE_TEAM);
         return ApiResponse.of(shoppingListItemRepository.uncheckAllItems(listId));
     }
 

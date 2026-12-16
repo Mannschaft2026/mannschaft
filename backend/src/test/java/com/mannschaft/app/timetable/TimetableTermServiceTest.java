@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.timetable.entity.TimetableTermEntity;
@@ -36,6 +37,7 @@ class TimetableTermServiceTest {
     @Mock private TimetableTermRepository termRepository;
     @Mock private TimetableRepository timetableRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     @Mock private java.time.Clock clock;
     @InjectMocks private TimetableTermService service;
@@ -208,7 +210,7 @@ class TimetableTermServiceTest {
             List<TimetableTermEntity> result = service.getTeamTerms(1L, null, ACTOR_USER_ID);
 
             assertThat(result).containsExactly(teamTerm);
-            verify(accessControlService).checkMembership(ACTOR_USER_ID, 1L, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(ACTOR_USER_ID, 1L, "TEAM");
             verify(termRepository, never()).findByOrganizationIdOrderByAcademicYearDescSortOrder(any());
         }
 

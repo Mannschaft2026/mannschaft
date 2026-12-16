@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.admin;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.admin.dto.FeePolicyResponse;
 import com.mannschaft.app.payment.admin.dto.FeePolicyUpsertRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +31,7 @@ import java.util.List;
  * 認可は SecurityConfig の {@code /api/v1/system-admin/**} ルール（hasRole SYSTEM_ADMIN）と
  * メソッドガードの二重で担保する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/fee-policies")
 @Tag(name = "システム管理 - 手数料パターン管理", description = "F22.1 統一決済 手数料パターン CRUD（SYSTEM_ADMIN専用）")

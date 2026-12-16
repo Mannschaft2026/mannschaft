@@ -3,6 +3,8 @@ import ShiftReminderButton from './ShiftReminderButton.vue'
 import ShiftPublishErrorDialog from './ShiftPublishErrorDialog.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
 import { isAcceptingShiftRequests } from '~/utils/shiftStatus'
+import { canTransitionShiftSchedule } from '~/utils/shiftStatusTransition'
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 
 const props = defineProps<{
@@ -28,16 +30,16 @@ const emit = defineEmits<{
   create: []
 }>()
 
-const { t } = useI18n()
-const { formatDate } = useDatetime()
+const { t, locale } = useI18n()
 const shiftApi = useShiftApi()
 const notification = useNotification()
-const confirm = useConfirm()
+const { confirmPublish, confirmArchive } = useShiftScheduleTransitionConfirm()
 
 const schedules = ref<ShiftScheduleResponse[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 /** 公開が拒否されたときの案内（時給未設定 400 / 競合 409）。null なら非表示。 */
 const publishError = ref<ShiftPublishErrorInfo | null>(null)
 
@@ -67,43 +69,49 @@ async function load() {
     schedules.value = data
   } catch (error) {
     schedules.value = []
+    // 非在籍・権限なし（403/404）は共通の「見つかりません」へ。トーストも再試行も出さない（CMP-261010-1814）
+    if (markIfDenied(error)) return
     loadFailed.value = true
-    handleApiError(error, 'シフト表取得')
+    handleApiError(error, t('shift.scheduleList.fetchContext'))
   } finally {
     loading.value = false
   }
 }
 
+/**
+ * 公開・アーカイブの共通処理。確認（useShiftScheduleTransitionConfirm）→ 遷移 → 再読込。
+ * 失敗は握りつぶさず利用者に見せる（CMP-261203-1211 / 1212）。
+ */
 async function publish(id: number) {
-  confirm.require({
-    message: 'このシフトを公開しますか？メンバーに通知されます。',
-    header: 'シフト公開の確認',
-    icon: 'pi pi-send',
-    acceptLabel: '公開する',
-    rejectLabel: 'キャンセル',
-    accept: async () => {
-      try {
-        await shiftApi.transitionStatus(id, 'PUBLISHED')
-      } catch (error) {
-        const info = parseShiftPublishError(error)
-        if (!info) {
-          handleApiError(error, 'シフト公開')
-          return
-        }
-        publishError.value = info
-        // 競合（409）は表示が古い可能性が高いので、案内と同時に最新の状態へ読み込み直す。
-        if (info.kind === 'conflict') await load()
-        return
-      }
-      notification.success('シフトを公開しました')
-      await load()
-    },
-  })
+  if (!(await confirmPublish(id))) return
+  try {
+    await shiftApi.transitionStatus(id, 'PUBLISHED')
+  } catch (error) {
+    const info = parseShiftPublishError(error)
+    if (!info) {
+      handleApiError(error, t('shift.scheduleList.publishContext'))
+      return
+    }
+    publishError.value = info
+    // 競合（409）は表示が古い可能性が高いので、案内と同時に最新の状態へ読み込み直す。
+    if (info.kind === 'conflict') await load()
+    return
+  }
+  notification.success(t('shift.notification.publishSuccess'))
+  await load()
 }
 
 async function archive(id: number) {
-  await shiftApi.transitionStatus(id, 'ARCHIVED')
-  notification.success('アーカイブしました')
+  if (!(await confirmArchive(id))) return
+  try {
+    await shiftApi.transitionStatus(id, 'ARCHIVED')
+  } catch (error) {
+    handleApiError(error, t('shift.scheduleList.archiveContext'))
+    // 409（SHIFT_012）は表示が古い（他の管理者が先に状態を変えた）可能性が高いので読み込み直す。
+    await load()
+    return
+  }
+  notification.success(t('shift.scheduleList.archived'))
   await load()
 }
 
@@ -140,10 +148,10 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <h3 class="text-lg font-semibold">シフト表</h3>
+      <h3 class="text-lg font-semibold">{{ t('shift.page.tabSchedules') }}</h3>
       <Button
         v-if="canManage"
-        label="新規作成"
+        :label="t('shift.index.createNew')"
         icon="pi pi-plus"
         size="small"
         @click="emit('create')"
@@ -173,7 +181,7 @@ onMounted(load)
           <div>
             <p class="font-medium">{{ s.content.title }}</p>
             <p class="text-xs text-surface-500">
-              {{ formatDate(s.period.startDate) }} 〜 {{ formatDate(s.period.endDate) }}
+              {{ formatNumericLocalDate(s.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(s.period.endDate, locale) }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -184,8 +192,8 @@ onMounted(load)
             />
             <div v-if="canManage" class="flex gap-1" @click.stop>
               <Button
-                v-if="s.status.status === 'ADJUSTING'"
-                v-tooltip="'公開'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'PUBLISHED')"
+                v-tooltip="t('shift.scheduleList.tooltipPublish')"
                 icon="pi pi-send"
                 text
                 rounded
@@ -193,8 +201,8 @@ onMounted(load)
                 @click="publish(s.id)"
               />
               <Button
-                v-if="s.status.status === 'PUBLISHED'"
-                v-tooltip="'アーカイブ'"
+                v-if="canTransitionShiftSchedule(s.status.status, 'ARCHIVED')"
+                v-tooltip="t('shift.scheduleList.tooltipArchive')"
                 icon="pi pi-box"
                 text
                 rounded

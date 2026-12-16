@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 7
+- テーブル数: 9
 - ビュー数: 0
 
 ## ER 図
@@ -18,6 +18,11 @@ erDiagram
     receipt_line_items {
         bigint id PK
         bigint receipt_id FK
+    }
+    receipt_manual_requests {
+        binary id PK
+        bigint recipient_user_id "ID参照"
+        bigint receipt_id "ID参照"
     }
     receipt_number_sequences {
         binary id PK
@@ -37,6 +42,10 @@ erDiagram
         bigint preset_id FK
         bigint processed_receipt_id FK
     }
+    receipt_recipient_defaults {
+        binary id PK
+        bigint recipient_user_id "ID参照"
+    }
     receipts {
         bigint id PK
         bigint member_payment_id "ID参照"
@@ -53,12 +62,15 @@ erDiagram
     users
     users |o..o{ receipt_issuer_settings : "ID参照(FKなし) default_seal_user_id"
     receipts ||--o{ receipt_line_items : "receipt_id"
+    receipts ||..o{ receipt_manual_requests : "ID参照(FKなし) receipt_id"
+    users ||..o{ receipt_manual_requests : "ID参照(FKなし) recipient_user_id"
     receipts ||--o{ receipt_pdf_archives : "receipt_id"
     users ||..o{ receipt_presets : "ID参照(FKなし) created_by"
     member_payments ||..o| receipt_queue : "ID参照(FKなし) member_payment_id"
     receipt_presets |o--o{ receipt_queue : "preset_id"
     receipts |o--o{ receipt_queue : "processed_receipt_id"
     users ||..o{ receipt_queue : "ID参照(FKなし) recipient_user_id"
+    users ||..o{ receipt_recipient_defaults : "ID参照(FKなし) recipient_user_id"
     member_payments |o..o{ receipts : "ID参照(FKなし) member_payment_id"
     schedules |o..o{ receipts : "ID参照(FKなし) schedule_id"
     seal_stamp_logs |o..o{ receipts : "ID参照(FKなし) seal_stamp_log_id"
@@ -78,10 +90,18 @@ erDiagram
 | テーブル | 種別列 | ID列 |
 | --- | --- | --- |
 | `receipt_issuer_settings` | `scope_type` | `scope_id` |
+| `receipt_manual_requests` | `scope_type` | `scope_id` |
 | `receipt_number_sequences` | `scope_type` | `scope_id` |
 | `receipt_presets` | `scope_type` | `scope_id` |
 | `receipt_queue` | `scope_type` | `scope_id` |
+| `receipt_recipient_defaults` | `scope_type` | `scope_id` |
 | `receipts` | `scope_type` | `scope_id` |
+
+## 推定不能参照
+
+| テーブル | 列 | 理由 |
+| --- | --- | --- |
+| `receipt_manual_requests` | `request_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -125,6 +145,20 @@ erDiagram
 | `sort_order` | `int` | NO | `0` | 表示順（昇順） |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `receipt_manual_requests`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `scope_type` | `varchar(20)` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `request_id` | `varchar(36)` | NO | （なし） |  |
+| `recipient_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `receipt_id` | `bigint unsigned` | NO | （なし） |  |
+| `request_digest` | `varchar(64)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `receipt_number_sequences`
 
@@ -189,6 +223,20 @@ erDiagram
 | `processed_receipt_id` | `bigint unsigned` | YES | NULL | FK → receipts。承認後に発行された領収書 |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `receipt_recipient_defaults`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `scope_type` | `varchar(20)` | NO | （なし） |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `recipient_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `recipient_name` | `text` | NO | （なし） |  |
+| `recipient_postal_code` | `text` | YES | NULL |  |
+| `recipient_address` | `text` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `receipts`
 

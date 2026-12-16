@@ -76,6 +76,8 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
     private Long t1Id;
     private Long t2Id;
     private long ownFeedId;
+    /** 告知の元にする、アンケートと無関係の実在する通常スレッド（source_type は NULL）。 */
+    private Long threadId;
 
     @BeforeEach
     void setUp() {
@@ -89,6 +91,9 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
             t2Id = activeTeam(orgId, g2Id, "T2").getId();
             seedViewer(VIEWER_G1, orgId, t1Id);
             seedViewer(VIEWER_G2, orgId, t2Id);
+            // 告知の元は実在する通常スレッドにする。架空の ID を使うと、他テストが共有 DB に残した
+            // アンケートの専用スレッド（親アンケートが不在）と ID が衝突し、元が非公開として除外されうる
+            threadId = insertPlainThread(orgId);
             em.flush();
         });
         tx.executeWithoutResult(s -> {
@@ -106,7 +111,7 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
 
     @AfterEach
     void tearDown() {
-        if (orgId == null || t1Id == null || t2Id == null) {
+        if (orgId == null || t1Id == null || t2Id == null || threadId == null) {
             // 準備の途中で失敗した（原因は setUp の例外として既に報告されている）。消す対象が確定していない
             return;
         }
@@ -115,6 +120,7 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
                     + "(SELECT id FROM (SELECT id FROM announcement_feeds "
                     + "WHERE scope_type = 'ORGANIZATION' AND scope_id = " + orgId + ") f)");
             exec("DELETE FROM announcement_feeds WHERE scope_type = 'ORGANIZATION' AND scope_id = " + orgId);
+            exec("DELETE FROM bulletin_threads WHERE id = " + threadId);
             exec("DELETE FROM team_org_memberships WHERE organization_id = " + orgId);
             exec("DELETE FROM org_team_groups WHERE organization_id = " + orgId);
             exec("DELETE FROM memberships WHERE user_id IN (" + VIEWER_G1 + ", " + VIEWER_G2 + ")");
@@ -158,6 +164,20 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
         MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
     }
 
+    /** アンケートと無関係の掲示板スレッド（source_type = NULL）を作り、その ID を返す。 */
+    private Long insertPlainThread(Long organizationId) {
+        em.createNativeQuery(
+                "INSERT INTO bulletin_threads (scope_type, scope_id, author_id, title, body, priority, "
+                        + "read_tracking_mode, is_pinned, is_locked, is_archived, reply_count, read_count, "
+                        + "posted_as_subject_type, created_at, updated_at) "
+                        + "VALUES ('ORGANIZATION', :sid, :aid, '埋もれ試練の通常スレッド', 'body', 'INFO', 'COUNT_ONLY', "
+                        + "0, 0, 0, 0, 0, 'USER', NOW(), NOW())")
+                .setParameter("sid", organizationId)
+                .setParameter("aid", VIEWER_G1)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+    }
+
     private long insertFeed(List<UUID> groups, boolean includeUnassigned, LocalDateTime createdAt) {
         List<String> ids = new ArrayList<>();
         for (UUID g : groups) {
@@ -167,7 +187,7 @@ class AnnouncementAudienceBuriedFeedIT extends AbstractBroadcastAudienceIT {
                 .scopeType(AnnouncementScopeType.ORGANIZATION)
                 .scopeId(orgId)
                 .sourceType(AnnouncementSourceType.BULLETIN_THREAD)
-                .sourceId(createdAt.getMinute() + 1L)
+                .sourceId(threadId)
                 .titleCache("埋もれ試練の告知")
                 .visibility("MEMBERS_AND_ABOVE")
                 .targetGroupIds("[" + String.join(",", ids) + "]")

@@ -417,7 +417,11 @@ class DashboardScopeTabServiceTest {
         @Test
         @DisplayName("全件所属・sortOrder一意なら UPSERT + 監査ログ")
         void success() {
-            given(accessControlService.isMember(eq(USER_ID), anyLong(), eq("TEAM"))).willReturn(true);
+            given(membershipScopeQueryService.findCurrentMemberships(USER_ID,
+                    com.mannschaft.app.membership.domain.ScopeType.TEAM)).willReturn(List.of(
+                    new MembershipScopeQueryService.CurrentMembershipScope(7L),
+                    new MembershipScopeQueryService.CurrentMembershipScope(12L),
+                    new MembershipScopeQueryService.CurrentMembershipScope(3L)));
             given(scopeTabOrderRepository.findByUserIdAndScopeTypeAndScopeId(eq(USER_ID), eq("TEAM"), anyLong()))
                     .willReturn(Optional.empty());
 
@@ -431,8 +435,9 @@ class DashboardScopeTabServiceTest {
         @Test
         @DisplayName("非所属が1件でも混入したら全体 SCOPE_TAB_001（UPSERTしない）")
         void nonMemberRejectsAll() {
-            given(accessControlService.isMember(eq(USER_ID), eq(7L), eq("TEAM"))).willReturn(true);
-            given(accessControlService.isMember(eq(USER_ID), eq(99L), eq("TEAM"))).willReturn(false);
+            given(membershipScopeQueryService.findCurrentMemberships(USER_ID,
+                    com.mannschaft.app.membership.domain.ScopeType.TEAM)).willReturn(List.of(
+                    new MembershipScopeQueryService.CurrentMembershipScope(7L)));
 
             assertThatThrownBy(() -> service.updateOrder(req("TEAM", new long[][]{{7L, 0}, {99L, 1}})))
                     .isInstanceOf(BusinessException.class)
@@ -449,7 +454,7 @@ class DashboardScopeTabServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .hasMessageContaining("表示順");
 
-            verify(accessControlService, never()).isMember(anyLong(), anyLong(), any());
+            verify(membershipScopeQueryService, never()).findCurrentMemberships(any(), any());
             verify(scopeTabOrderRepository, never()).saveAll(any());
         }
 
