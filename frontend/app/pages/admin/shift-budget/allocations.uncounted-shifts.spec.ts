@@ -70,6 +70,7 @@ async function mountPage() {
 beforeEach(async () => {
   await useNuxtApp().$i18n.setLocale('ja')
   canManageBudget.value = true
+  canViewBudget.value = true
   listAllocations.mockReset().mockResolvedValue({
     items: [{
       id: 1, organization_id: 10, team_id: 3, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
@@ -159,8 +160,36 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     }))
   })
 
-  it('予算管理者でなければ未計上の勤務への導線を出さない', async () => {
+  // マスター御裁可（2026-12-16）: BUDGET_VIEW のみの閲覧者は一覧（人・勤務日）を見られるが、時給・時間の初期値は
+  // BE が返さず、画面も初期値欄と追加ボタンを出さない（ADD は BUDGET_ADMIN）
+  it('BUDGET_VIEW のみの閲覧者は一覧を見られるが、時給・時間の欄と追加ボタンは出ない', async () => {
     canManageBudget.value = false
+    listUncountedShifts.mockResolvedValue({
+      items: [
+        { slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06' },
+        { slot_id: 502, shift_id: 91, user_id: 7, work_date: '2026-06-08' },
+      ],
+    })
+    const wrapper = await mountPage()
+    const open = wrapper.find('[data-testid="uncounted-shifts-open-1"]')
+    expect(open.exists()).toBe(true)
+    await open.trigger('click')
+    await flushPromises()
+
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').text()).toContain('2026-06-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-add-501-6"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-502-7"]').exists()).toBe(false)
+    const i18n = useNuxtApp().$i18n
+    const headers = wrapper.findAll('th').map(th => th.text())
+    expect(headers).not.toContain(i18n.t('shiftBudget.uncounted.hours'))
+    expect(headers).not.toContain(i18n.t('shiftBudget.uncounted.rate'))
+  })
+
+  it('BUDGET_VIEW も無ければ未計上の勤務への導線を出さない', async () => {
+    canManageBudget.value = false
+    canViewBudget.value = false
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="uncounted-shifts-open-1"]').exists()).toBe(false)
     expect(listUncountedShifts).not.toHaveBeenCalled()
