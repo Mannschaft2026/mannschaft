@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3844);   // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
+                .isEqualTo(3849);   // 3849 = 3844 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
+                                    //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
+                                    //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
+                                    // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
                                     //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。
                                     // 3831 = 3823 + CMP-260929-2235 人通報の候補・受付2本とスコープ管理6本。
                                     // 3823 = 3820 + CMP-261021-1338 パスキー管理再認証の手段取得・要素確認・メールOTP発行3本。

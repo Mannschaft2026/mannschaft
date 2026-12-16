@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -68,7 +67,7 @@ class BlogPublicationScheduleIT extends BlogPublicationItSupport {
         OffsetDateTime at = OffsetDateTime.now(ZoneOffset.UTC).plusDays(3).truncatedTo(ChronoUnit.SECONDS);
         Map<String, Object> copy = approveScheduled(at);
         assertThat(copy.get("status")).isEqualTo("DRAFT");
-        assertThat(((Timestamp) copy.get("published_at")).toLocalDateTime()).isEqualTo(wall(at));
+        assertThat(dateTime(copy.get("published_at"))).isEqualTo(wall(at));
 
         runBatchAt(wall(at).plusMinutes(1));
         assertThat(postRow(((Number) copy.get("id")).longValue()).get("status")).isEqualTo("PUBLISHED");

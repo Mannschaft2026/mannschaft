@@ -439,7 +439,7 @@ class BlogPublicationRequestReviewIT extends BlogPublicationItSupport {
             Map<String, Object> after = postRow(copy.copyId());
             assertThat(after.get("title")).isEqualTo("予約中の差し替え");
             assertThat(after.get("status")).isEqualTo("DRAFT");
-            assertThat(((java.sql.Timestamp) after.get("published_at")).toLocalDateTime()).isEqualTo(reserved);
+            assertThat(dateTime(after.get("published_at"))).isEqualTo(reserved);
             assertThat(uuid(after.get("publication_request_id"))).isEqualTo(next);
         }
 

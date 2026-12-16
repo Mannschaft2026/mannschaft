@@ -475,7 +475,7 @@ class BlogPublicationRequestApplyIT extends BlogPublicationItSupport {
             assertThat(flag(r.get("auto_approved"))).isTrue();
             assertThat(r.get("reviewer_id")).isNull();
             assertThat(r.get("reviewed_at")).isNotNull();
-            assertThat(((java.sql.Timestamp) r.get("reviewed_at")).toLocalDateTime()).isAfter(before);
+            assertThat(dateTime(r.get("reviewed_at"))).isAfter(before);
             Map<String, Object> copy = liveTeamCopy(postId, c.soccer);
             assertThat(copy).isNotNull();
             assertThat(data(result).path("copyPostId").asLong()).isEqualTo(((Number) copy.get("id")).longValue());

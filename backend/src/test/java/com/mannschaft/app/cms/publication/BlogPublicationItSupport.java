@@ -9,6 +9,7 @@ import com.mannschaft.app.cms.PublicationRequestStatus;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostPublicationRequestEntity;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -461,13 +462,51 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
         if (binary == null) {
             return null;
         }
+        if (binary instanceof UUID id) {
+            return id;
+        }
         ByteBuffer buffer = ByteBuffer.wrap((byte[]) binary);
         return new UUID(buffer.getLong(), buffer.getLong());
     }
 
+    /**
+     * 生 SQL で読んだ DATETIME 列の値を、業務の壁時計（{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）の時刻に直す。
+     *
+     * <p>DB の格納基準は UTC（{@code hibernate.jdbc.time_zone=UTC}、接続は {@code serverTimezone=UTC}）なので、
+     * JdbcTemplate で読んだ値は UTC 基準の壁時計になる。Entity から見える {@code published_at}（壁時計）や
+     * {@code LocalDateTime.now()} と比べるには SERVER_ZONE の時刻へ直す必要がある（直さないと 9 時間ずれる）。</p>
+     */
+    protected static LocalDateTime dateTime(Object value) {
+        if (value == null) {
+            return null;
+        }
+        java.time.Instant stored = value instanceof java.sql.Timestamp ts
+                ? ts.toLocalDateTime().toInstant(java.time.ZoneOffset.UTC)
+                : ((LocalDateTime) value).toInstant(java.time.ZoneOffset.UTC);
+        return LocalDateTime.ofInstant(stored, UserZoneLocalDateTimeParser.SERVER_ZONE);
+    }
+
+    /**
+     * 行の BINARY(16) の値（UUID の列）を {@link UUID} に直す。{@code byte[]} のままだと {@link Map#equals} が
+     * 配列の同一性で比べてしまい、「行が変わらない」の比較が常に偽になるため。
+     */
+    protected static Map<String, Object> normalized(Map<String, Object> row) {
+        if (row == null) {
+            return null;
+        }
+        row.replaceAll((key, value) -> value instanceof byte[] bytes && bytes.length == 16 ? uuid(bytes) : value);
+        return row;
+    }
+
+    protected static List<Map<String, Object>> normalized(List<Map<String, Object>> rows) {
+        rows.forEach(BlogPublicationItSupport::normalized);
+        return rows;
+    }
+
     protected Map<String, Object> requestRow(UUID id) {
         flush();
-        return jdbc.queryForMap("SELECT * FROM blog_post_publication_requests WHERE id = ?", (Object) bin(id));
+        return normalized(jdbc.queryForMap("SELECT * FROM blog_post_publication_requests WHERE id = ?",
+                (Object) bin(id)));
     }
 
     protected String requestStatus(UUID id) {
@@ -480,9 +519,9 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
 
     protected List<Map<String, Object>> requestsOf(long sourcePostId) {
         flush();
-        return jdbc.queryForList(
+        return normalized(jdbc.queryForList(
                 "SELECT * FROM blog_post_publication_requests WHERE source_post_id = ? ORDER BY created_at, id",
-                sourcePostId);
+                sourcePostId));
     }
 
     protected long countRequests(long sourcePostId, String status) {
@@ -494,14 +533,14 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
     /** 論理削除済みも含めて読む。 */
     protected Map<String, Object> postRow(long id) {
         flush();
-        return jdbc.queryForMap("SELECT * FROM blog_posts WHERE id = ?", id);
+        return normalized(jdbc.queryForMap("SELECT * FROM blog_posts WHERE id = ?", id));
     }
 
     /** 掲載元の生存中の写し。 */
     protected List<Map<String, Object>> liveCopies(long sourcePostId) {
         flush();
-        return jdbc.queryForList(
-                "SELECT * FROM blog_posts WHERE source_post_id = ? AND deleted_at IS NULL ORDER BY id", sourcePostId);
+        return normalized(jdbc.queryForList(
+                "SELECT * FROM blog_posts WHERE source_post_id = ? AND deleted_at IS NULL ORDER BY id", sourcePostId));
     }
 
     protected Map<String, Object> liveTeamCopy(long sourcePostId, long teamId) {
@@ -509,7 +548,7 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT * FROM blog_posts WHERE source_post_id = ? AND team_id = ? AND deleted_at IS NULL",
                 sourcePostId, teamId);
-        return rows.isEmpty() ? null : rows.get(0);
+        return rows.isEmpty() ? null : normalized(rows.get(0));
     }
 
     protected long pinCount(UUID requestId) {
