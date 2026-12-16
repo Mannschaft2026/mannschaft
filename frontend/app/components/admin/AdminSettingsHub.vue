@@ -12,7 +12,7 @@ const { roleName, isScopeAdmin: isAdmin, loadPermissions } = useRoleAccess(props
 const { getAdminActionRequired } = useScopeTabApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const flags = useFeatureFlagStore()
-const { isRouteAvailable } = useRouteAvailability()
+const { isRouteAvailable, filterAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
 const confirmedScopeManager = ref(false)
@@ -20,7 +20,6 @@ const confirmedScopeManager = ref(false)
 const scopeNumericId = ref<string | null>(null)
 // 無断欠席・ペナルティ区画だけの取得失敗（ハブ全体や既存リンクは巻き込まない）
 const recruitmentLinkError = shallowRef<unknown>(null)
-const RECRUITMENT_GATE = 'FEATURE_RECRUITMENT_ENABLED'
 const recruitmentScopeType = computed(() => (props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION'))
 const scopeManagerAccess = computed(
   () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN' || confirmedScopeManager.value,
@@ -34,10 +33,8 @@ const base = computed(
 interface SettingsLink {
   /** `${base}/settings/` 配下の相対パス（absolutePath と排他） */
   path?: string
-  /** スコープ設定配下ではない絶対パス（フィーチャーゲートは gate で明示する。BE 側 checkAdminOrAbove が権限の最終防衛） */
+  /** スコープ設定配下ではない絶対パス（機能別キー・閉鎖先の判定は共通部品。BE 側 checkAdminOrAbove が権限の最終防衛） */
   absolutePath?: string
-  /** absolutePath のリンクを絞る公開フラグキー */
-  gate?: string
   title: string
   adminOnly?: boolean
   readOnly?: boolean
@@ -64,42 +61,45 @@ const links = computed(() => {
     })
   }
   // 無断欠席・ペナルティ管理は BE の checkAdminOrAbove（ADMIN/DEPUTY_ADMIN）に合わせ、システム管理者の例外では出さない
-  if (scopeManagerAccess.value && scopeNumericId.value) {
-    settings.push(
-      {
-        absolutePath: `/scopes/${recruitmentScopeType.value}/${scopeNumericId.value}/no-shows`,
-        title: 'recruitment.noShow.adminPageTitle',
-        gate: RECRUITMENT_GATE,
-      },
-      {
-        absolutePath: `/scopes/${recruitmentScopeType.value}/${scopeNumericId.value}/penalty-settings`,
-        title: 'recruitment.penalty.pageTitle',
-        gate: RECRUITMENT_GATE,
-      },
-    )
-  }
-  return settings.filter((link) => {
-    if (link.absolutePath) {
-      // /scopes/** は機能別キーの対応表（GATE_ROUTE_MAP）に無いので、募集の公開フラグを明示して絞る。閉鎖先の判定は共通部品に任せる
-      return (
-        !!link.gate &&
-        flags.publicLoaded &&
-        flags.isEnabled(link.gate) &&
-        isRouteAvailable(link.absolutePath)
-      )
-    }
+  const recruitmentLinks: SettingsLink[] =
+    scopeManagerAccess.value && scopeNumericId.value
+      ? [
+          {
+            absolutePath: `/scopes/${recruitmentScopeType.value}/${scopeNumericId.value}/no-shows`,
+            title: 'recruitment.noShow.adminPageTitle',
+          },
+          {
+            absolutePath: `/scopes/${recruitmentScopeType.value}/${scopeNumericId.value}/penalty-settings`,
+            title: 'recruitment.penalty.pageTitle',
+          },
+        ]
+      : []
+  const visibleSettings = settings.filter((link) => {
     if (!scopeManagerAccess.value) return false
-    if (link.adminOnly && !isAdmin.value) return false
-    // 閉鎖先・機能別キーが OFF の設定画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
-    return isRouteAvailable(`${base.value}/settings/${link.path ?? ''}`)
+    return !(link.adminOnly && !isAdmin.value)
   })
+  // 機能別キー（募集。GATE_ROUTE_MAP に登録済み）・閉鎖先の判定は、どちらも共通部品（filterAvailable）に任せる。
+  // 公開フラグ未取得の間は募集の導線を出さない
+  return [
+    ...filterAvailable(visibleSettings, (link) => `${base.value}/settings/${link.path ?? ''}`),
+    ...(flags.publicLoaded
+      ? filterAvailable(recruitmentLinks, (link) => link.absolutePath ?? '')
+      : []),
+  ]
 })
 
 /** 募集機能が有効なときだけ numericId を取得し、失敗はこの区画のエラーに留める */
 async function loadRecruitmentLinks(requestedSlug: string, isCurrent: () => boolean) {
   recruitmentLinkError.value = null
   scopeNumericId.value = null
-  if (!scopeManagerAccess.value || !flags.publicLoaded || !flags.isEnabled(RECRUITMENT_GATE)) return
+  // 募集機能が OFF（または閉鎖中）なら numericId の取得自体を省く。判定は共通部品（slug 部分はワイルドカード照合）
+  if (
+    !scopeManagerAccess.value ||
+    !flags.publicLoaded ||
+    !isRouteAvailable(`/scopes/${recruitmentScopeType.value}/${requestedSlug}/no-shows`)
+  ) {
+    return
+  }
   try {
     const numericId = await resolveScopeNumericId(recruitmentScopeType.value, requestedSlug)
     if (isCurrent()) scopeNumericId.value = String(numericId)
