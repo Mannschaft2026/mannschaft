@@ -22,6 +22,7 @@ import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.dto.ScopeRoleUserContact;
 import com.mannschaft.app.role.dto.ScopeUserRoleResponse;
@@ -85,6 +86,8 @@ public class RoleService {
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    /** 先行リリースの閉鎖（early_release A3-4: 閉鎖中に新しい応援者を作らない。CMP-261212-1852）。 */
+    private final ExtendedScopeGate extendedScopeGate;
     /** CMP-261124-0159 PR-N: 非公開チームの宛先の絞り込み（{@link #restrictToTeamContentAudience}）用の公開範囲の照会。 */
     private final com.mannschaft.app.common.MembersOnlyTeamQuery membersOnlyTeamQuery;
 
@@ -382,14 +385,20 @@ public class RoleService {
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
-        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）に限り、関所より先に剥奪権限を判定する
-        // （操作権限のない利用者へ TEAM_073 で公開範囲を示さない。従来どおり COMMON_002）。
-        // 関所の対象外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
-        boolean entryGated = "TEAM".equals(scopeType)
-                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName());
+        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）と閉鎖の対象（SUPPORTER への変更。チーム・組織）に限り、
+        // 関所・閉鎖より先に剥奪権限を判定する（操作権限のない利用者へ TEAM_073 で公開範囲を、FEATURE_GATE_001 で閉鎖の状態を
+        // 示さない。従来どおり COMMON_002）。それ以外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
+        boolean entryGated = ("TEAM".equals(scopeType)
+                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName()))
+                || "SUPPORTER".equals(requestedRole.getName());
         if (entryGated) {
             requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
         }
+        // CMP-261212-1852（early_release A3-4）: 閉鎖中は SUPPORTER への変更を拒否する（403 FEATURE_GATE_001）。招待の発行・承諾・
+        // 申請の承認と同じ判定（InviteRolePolicy#requireOpenFor）。PR-RC（CMP-261124-0159）で changeRole が本物のサポーター在籍を作るようになったため。
+        // 判定順: 操作者の認可（上の requireActorAdmin・ADMIN の降格は ADMIN だけ・剥奪権限）→ 閉鎖 → 公開範囲の関所（TEAM_073）。
+        // 閉鎖は全体にかかるので、非公開チームでも TEAM_073 より先に返す。対象の在籍の有無（ROLE_001）・副作用より前に置く。
+        InviteRolePolicy.requireOpenFor(requestedRole.getName(), extendedScopeGate);
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
         // PR-RC: 対象の在籍の区分を最新の行で読む（ロックつき。TEAM はチーム行の取得後）。所属だけのメンバー・サポーター
