@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const router = useRouter()
+const { isRouteAvailable } = useRouteAvailability()
 const { formatDate, fromNow } = useDatetime()
 
 /** ソース種別アイコン（PrimeIcons）のマップ */
@@ -62,7 +63,7 @@ const isAd = computed(() => props.item.isAdvertisement === true)
 const menuRef = ref()
 const menuItems = computed(() => {
   if (!isAd.value) return []
-  return [
+  const items = [
     {
       label: t('advertising.actions.report'),
       icon: 'pi pi-flag',
@@ -70,14 +71,18 @@ const menuItems = computed(() => {
         reportModalVisible.value = true
       },
     },
-    {
+  ]
+  // 広告設定は範囲外（閉鎖中は閉鎖先）なので、遷移先が出せるときだけメニューに足す（A4-2）
+  if (isRouteAvailable('/settings/ad-preferences')) {
+    items.push({
       label: t('advertising.actions.stop_ads'),
       icon: 'pi pi-ban',
       command: () => {
         router.push('/settings/ad-preferences')
       },
-    },
-  ]
+    })
+  }
+  return items
 })
 
 function toggleMenu(event: MouseEvent) {
