@@ -9,7 +9,7 @@ const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const waiverAuditAccess = useRoleAccess('team', teamSlug)
 const canViewWaiverAudit = computed(() => waiverAuditAccess.roleResolved.value && !waiverAuditAccess.roleLoadFailed.value &&
-  (waiverAuditAccess.roleName.value === 'SYSTEM_ADMIN' || waiverAuditAccess.isScopeAdmin.value ||
+  (waiverAuditAccess.isScopeAdmin.value ||
     (waiverAuditAccess.roleName.value === 'DEPUTY_ADMIN' && waiverAuditAccess.can('MANAGE_RECRUITMENT_PENALTIES'))))
 const auditLogApi = useAuditLogApi()
 const notification = useNotification()
