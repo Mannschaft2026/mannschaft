@@ -27,10 +27,12 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 // 管理メニュー化（CMP-260902-1016）で増えた依存。この spec の関心は設定 5 項目の導線・権限なので、API・ストア境界は空で固定する
 // （/admin/* 項目・モジュール取得は AdminSettingsHub.menu.spec.ts が本物の経路で検証する）。
-mockNuxtImport('useMyScopeNumericId', () => () => ({
+mockNuxtImport('useAlignedScopeNumericId', () => () => ({
   numericScopeId: ref(null),
+  alignedNumericScopeId: ref(null),
   scopeName: ref(''),
   ensureLoaded: async () => ({ ok: true }),
+  align: () => {},
 }))
 mockNuxtImport('useScopeStore', () => () => ({
   current: { type: 'personal', id: null, name: '' },

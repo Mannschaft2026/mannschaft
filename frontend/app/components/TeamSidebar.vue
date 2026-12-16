@@ -9,7 +9,10 @@ const props = defineProps<{
 
 // /admin/* の管理メニュー項目は設定ハブと共通の定義から組み立てる（CMP-260902-1016）。
 // 遷移先は数値スコープ ID で動くため、所属一覧から slug で解決する（slug を scopeId に流さない）。
-const { numericScopeId, ensureLoaded: ensureNumericScopeId } = useMyScopeNumericId('team', () => props.teamId)
+// /admin/* 画面は useScopeStore().current で動くため、数値 ID が確定・変化したら current をこのスコープへ揃え、
+// 揃っていると確認できた間だけ /admin/* 項目を出す（AC-7。ルート同期の所属取得が失敗した後に別経路の取得が
+// 成功しても、current が直前の別団体のまま /admin/* へ遷移させない）。
+const { alignedNumericScopeId, ensureLoaded: ensureNumericScopeId } = useAlignedScopeNumericId('team', () => props.teamId)
 const { handleApiError } = useErrorHandler()
 async function resolveNumericScopeId() {
   const result = await ensureNumericScopeId()
@@ -19,10 +22,10 @@ onMounted(resolveNumericScopeId)
 watch(() => props.teamId, resolveNumericScopeId)
 
 const adminMenuItems = computed(() => {
-  const scope = { scopeType: 'team' as const, slug: props.teamId, numericScopeId: numericScopeId.value }
+  const scope = { scopeType: 'team' as const, slug: props.teamId, numericScopeId: alignedNumericScopeId.value }
   return new Map(getScopeAdminMenuItems(scope).map(item => [item.key, item]))
 })
-/** 共通定義の項目（数値 ID 未確定の間は無い）。 */
+/** 共通定義の項目（数値 ID 未確定・current 未一致の間は無い）。 */
 function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {
   return keys.flatMap(key => adminMenuItems.value.get(key) ?? [])
 }

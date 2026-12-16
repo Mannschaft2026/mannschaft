@@ -19,9 +19,10 @@
  * - スコープ管理者でない利用者（SYSTEM_ADMIN 単独を含む）ではモジュール・所属一覧を取得しない。
  * - スコープ切替後に旧スコープの応答（権限・モジュール）が遅れて届いても破棄する。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { scopeRouteMountOptions, scopeRoutePath as scopePath, signInForScopeRoute, warmUpScopeRoute } from '../../../tests/unit/helpers/scopeRoute'
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => apiMock(url, ...args) }))
@@ -71,7 +72,7 @@ function installApi() {
 }
 
 async function mountHub(scopeType: Scope = 'team', slug = 'sample') {
-  const wrapper = await mountSuspended(AdminSettingsHub, { props: { scopeType, slug } })
+  const wrapper = await mountSuspended(AdminSettingsHub, { ...scopeRouteMountOptions(scopeType, slug), props: { scopeType, slug } })
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -90,6 +91,9 @@ function calls(pattern: RegExp): string[] {
   return apiMock.mock.calls.map(c => String(c[0])).filter(url => pattern.test(url))
 }
 
+// 初回のルート遷移はページ部品の読み込みで時間を食う（mountSuspended の既知の罠）。既存作法に倣いウォームアップする。
+beforeAll(warmUpScopeRoute, 30000)
+
 beforeEach(() => {
   localStorage.clear()
   apiMock.mockReset()
@@ -104,6 +108,8 @@ beforeEach(() => {
   flags.publicLoaded = true
   useTeamStore().$reset()
   useOrganizationStore().$reset()
+  // ハブは /{teams|organizations}/{slug}/** のログイン必須画面にだけ置かれる。ログイン済みでハブのスコープのルートに載せる。
+  signInForScopeRoute()
   // 直前に別団体（id=99）を見ていた状態から入る
   useScopeStore().setTeamScope(99, 'previous')
 })
@@ -263,6 +269,61 @@ describe('AC-7: 遷移先がハブのスコープで動く', () => {
   })
 })
 
+describe('AC-7: 遅延応答・所属再取得でも current とハブのスコープを食い違わせない（Codex 検分指摘）', () => {
+  it('AC-7 Codex指摘1（破棄済みハブの遅延応答）: 団体Aのハブでモジュール取得中に団体Bの画面へ移って破棄されたら、遅れて届いたAの応答で current と localStorage をAへ戻さない', async () => {
+    let releaseOld!: (slugs: string[]) => void
+    modulesBySlug.sample = new Promise<string[]>((resolve) => { releaseOld = resolve })
+    const wrapper = await mountHub('team', 'sample')
+    // 団体B（other, id=43）の別画面へ遷移し、ルート同期で current が B になった状態
+    await useRouter().push(scopePath('team', 'other'))
+    wrapper.unmount()
+    useScopeStore().setTeamScope(43, 'other')
+    releaseOld(ALL_MODULES)
+    await flushPromises()
+    await flushPromises()
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '43' })
+    expect(JSON.parse(localStorage.getItem('currentScope') ?? 'null')).toMatchObject({ type: 'team', id: '43' })
+  })
+
+  it('AC-7 Codex指摘1（ルート照合）: ハブが残っていても現在のルートが別団体へ移っていれば、遅れて届いた応答で current を書き換えない', async () => {
+    let releaseOld!: (slugs: string[]) => void
+    modulesBySlug.sample = new Promise<string[]>((resolve) => { releaseOld = resolve })
+    const wrapper = await mountHub('team', 'sample')
+    await useRouter().push(scopePath('team', 'other'))
+    useScopeStore().setTeamScope(43, 'other')
+    releaseOld(ALL_MODULES)
+    await flushPromises()
+    await flushPromises()
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '43' })
+    // current がハブのスコープ（sample=42）と一致しないので /admin/* は出さない
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+  })
+
+  it('AC-7 Codex指摘2（所属一覧の再取得）: 所属一覧の取得に失敗した後、別経路の再取得で数値 ID が確定したら current をハブのスコープへ揃えてから /admin/* を出す', async () => {
+    myScopes = new Error('offline')
+    const wrapper = await mountHub('team', 'sample')
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '99' })
+    // ScopeNavDropdown.onPopoverShow 等、ハブ以外の経路で所属一覧が取り直されて成功する
+    myScopes = [{ id: 42, slug: 'sample' }, { id: 43, slug: 'other' }]
+    await useTeamStore().fetchMyTeamsShared()
+    await flushPromises()
+    await flushPromises()
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+  })
+
+  it('AC-7 Codex指摘2（一致の確認）: current がハブのスコープ（種別＋数値 ID）と一致しない間は /admin/* を出さない', async () => {
+    const wrapper = await mountHub('team', 'sample')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions')
+    // 別の経路で current が別団体へ書き換わった
+    useScopeStore().setTeamScope(99, 'previous')
+    await flushPromises()
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+    expect(href(wrapper, 'public-settings')).toBe('/teams/sample/settings/public-settings')
+  })
+})
+
 describe('AC-8: モジュール無効・閉鎖中の項目は出ない', () => {
   it('AC-8: bulletin・payment が無効なら掲示板カテゴリ・領収書・発行者設定を出さず、他は出す', async () => {
     modulesBySlug.sample = ['repair_longterm_plan']
@@ -318,6 +379,7 @@ describe('AC-10: 取得失敗・スコープ切替', () => {
     permissionBySlug.other = { roleName: 'ADMIN', scopeAdmin: true }
     modulesBySlug.other = []
     const wrapper = await mountHub('team', 'sample')
+    await useRouter().push(scopePath('team', 'other'))
     await wrapper.setProps({ slug: 'other' })
     await flushPromises()
     await flushPromises()

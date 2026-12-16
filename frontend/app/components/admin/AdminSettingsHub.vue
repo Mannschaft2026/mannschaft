@@ -25,8 +25,13 @@ const scopeManagerAccess = computed(
 // 運営（SYSTEM_ADMIN）にはテナントの設定を出さない（戦役 Z-A PR3）。兼任のスコープ管理者だけが対象。
 const hubAccess = computed(() => scopeManagerAccess.value)
 
-const scopeStore = useScopeStore()
-const { numericScopeId, scopeName, ensureLoaded: ensureNumericScopeId } = useMyScopeNumericId(props.scopeType, slug)
+// /admin/* 画面は useScopeStore().current で動くため、current をハブのスコープへ揃える（AC-7）。
+// 書き込みは権限取得が済んでスコープ管理者と確認できたときだけ。数値 ID が後から（別経路の所属一覧再取得でも）
+// 確定・変化したら同期し、破棄後・別団体のルートへ移った後は書き込まない（useAlignedScopeNumericId）。
+const {
+  alignedNumericScopeId,
+  ensureLoaded: ensureNumericScopeId,
+} = useAlignedScopeNumericId(props.scopeType, slug, () => !loading.value && loadError.value === null && scopeManagerAccess.value)
 const { getTeamModules } = useModuleApi()
 const { getOrganizationModules } = useOrganizationModuleApi()
 const enabledModuleSlugs = ref<ReadonlySet<string>>(new Set())
@@ -36,7 +41,9 @@ const partialError = shallowRef<unknown>(null)
 const menuScope = computed(() => ({
   scopeType: props.scopeType,
   slug: props.slug,
-  numericScopeId: numericScopeId.value,
+  // current がハブのスコープ（種別＋数値 ID）と一致していると確認できた間だけ数値 ID を渡す。
+  // 未確認の間は null になり、共通定義が requiresNumericScopeId の項目（/admin/*）を返さない。
+  numericScopeId: alignedNumericScopeId.value,
 }))
 
 // 項目の定義はサイドバーと共通（useScopeAdminMenuItems）、可視判定もサイドバーと同じ関数（isSidebarItemVisible）を通す
@@ -74,16 +81,6 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
       readOnly: item.key === 'todo-status-labels' && props.scopeType === 'team' && !isAdmin.value,
     }))
 })
-
-/** 現在スコープ（/admin/* 画面が読む）をハブのスコープへ揃える。数値 ID が確定したときだけ書き換える。 */
-function alignCurrentScope() {
-  const id = numericScopeId.value
-  if (id === null) return
-  const current = scopeStore.current
-  if (current.type === props.scopeType && current.id === String(id)) return
-  if (props.scopeType === 'team') scopeStore.setTeamScope(id, scopeName.value)
-  else scopeStore.setOrganizationScope(id, scopeName.value)
-}
 
 type ModulesResult = { ok: true, slugs: ReadonlySet<string> } | { ok: false, error: unknown }
 
@@ -141,7 +138,6 @@ async function loadPage() {
       if (modulesResult.ok) enabledModuleSlugs.value = modulesResult.slugs
       const failure = !modulesResult.ok ? modulesResult.error : (!numericIdResult.ok ? numericIdResult.error : null)
       if (failure !== null) partialError.value = failure
-      alignCurrentScope()
     }
   } catch (error) {
     if (isCurrent()) loadError.value = error
@@ -152,6 +148,10 @@ async function loadPage() {
 
 onMounted(loadPage)
 watch(slug, loadPage)
+// 破棄後に届いた応答を無効化する（遅延応答が破棄済みハブの状態・現在スコープへ書き込まない）。
+onBeforeUnmount(() => {
+  loadSequence++
+})
 </script>
 
 <template>

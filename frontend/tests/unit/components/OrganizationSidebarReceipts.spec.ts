@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { scopeRouteMountOptions, warmUpScopeRoute } from '../helpers/scopeRoute'
 
 /**
  * CMP-260907-0851 組織サイドバーの領収書導線のユニットテスト。
@@ -46,8 +47,11 @@ vi.mock('~/composables/useModuleApi', () => ({
 
 const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue')).default
 
+// /admin/* 項目は current を部品のスコープへ揃えてから出す。揃える書き込みはルートがそのスコープのときだけなので、ログイン済みでスコープのページに載せる（CMP-260902-1016 AC-7）。
+beforeAll(warmUpScopeRoute, 30000)
+
 async function mountSidebar() {
-  const wrapper = await mountSuspended(OrganizationSidebar, { props: { orgId: 'my-org' } })
+  const wrapper = await mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'my-org'), props: { orgId: 'my-org' } })
   // onMounted 内のモジュール取得完了を待つ。
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()

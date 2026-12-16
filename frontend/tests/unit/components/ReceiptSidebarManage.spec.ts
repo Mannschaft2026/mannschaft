@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { useTeamStore } from '~/stores/useTeamStore'
 import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { scopeRouteMountOptions, warmUpScopeRoute } from '../helpers/scopeRoute'
 
 /**
  * CMP-261208-1107: 領収書の導線は「ADMIN と、RECEIPT_MANAGE を委譲された DEPUTY_ADMIN」だけに出す。
@@ -63,10 +64,13 @@ const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue'
 const RECEIPTS = 'href="/admin/receipts"'
 const RECEIPT_SETTINGS = 'href="/admin/receipt-settings"'
 
+// /admin/* 項目は current を部品のスコープへ揃えてから出す。揃える書き込みはルートがそのスコープのときだけなので、ログイン済みでスコープのページに載せる（CMP-260902-1016 AC-7）。
 const sidebars = [
-  { name: 'チーム', mount: () => mountSuspended(TeamSidebar, { props: { teamId: 'my-team' } }) },
-  { name: '組織', mount: () => mountSuspended(OrganizationSidebar, { props: { orgId: 'my-org' } }) },
+  { name: 'チーム', mount: () => mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'my-team'), props: { teamId: 'my-team' } }) },
+  { name: '組織', mount: () => mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'my-org'), props: { orgId: 'my-org' } }) },
 ]
+
+beforeAll(warmUpScopeRoute, 30000)
 
 async function render(mount: () => ReturnType<typeof mountSuspended>) {
   const wrapper = await mount()

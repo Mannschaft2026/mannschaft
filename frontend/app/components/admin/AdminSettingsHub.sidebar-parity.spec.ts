@@ -12,9 +12,10 @@
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { scopeRouteMountOptions, warmUpScopeRoute } from '../../../tests/unit/helpers/scopeRoute'
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => apiMock(url, ...args) }))
@@ -55,12 +56,16 @@ async function settle() {
   for (let i = 0; i < 4; i++) await flushPromises()
 }
 
+beforeAll(warmUpScopeRoute, 30000)
+
 async function adminHrefs(scope: 'team' | 'organization'): Promise<{ hub: string[], sidebar: string[] }> {
-  const hub = await mountSuspended(AdminSettingsHub, { props: { scopeType: scope, slug: 'sample' } })
+  // 両者とも /admin/* は current を自スコープへ揃えてから出す。実運用どおりログイン済みでスコープのページに載せる（AC-7）。
+  const routeOptions = scopeRouteMountOptions(scope, 'sample')
+  const hub = await mountSuspended(AdminSettingsHub, { ...routeOptions, props: { scopeType: scope, slug: 'sample' } })
   await settle()
   const sidebar = scope === 'team'
-    ? await mountSuspended(TeamSidebar, { props: { teamId: 'sample' } })
-    : await mountSuspended(OrganizationSidebar, { props: { orgId: 'sample' } })
+    ? await mountSuspended(TeamSidebar, { ...routeOptions, props: { teamId: 'sample' } })
+    : await mountSuspended(OrganizationSidebar, { ...routeOptions, props: { orgId: 'sample' } })
   await settle()
   type Found = { findAll: (selector: string) => { attributes: (name: string) => string | undefined }[] }
   const pick = (w: Found) => w.findAll('a[href^="/admin/"]').map(a => a.attributes('href')!).sort()

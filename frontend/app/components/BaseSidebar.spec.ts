@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { scopeRouteMountOptions, visitScopeRoute, warmUpScopeRoute } from '../../tests/unit/helpers/scopeRoute'
 
 const { apiMock, policyMock, handleApiErrorMock } = vi.hoisted(() => ({ apiMock: vi.fn(), policyMock: vi.fn(), handleApiErrorMock: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: handleApiErrorMock }))
@@ -11,6 +12,8 @@ const TeamSidebar = (await import('./TeamSidebar.vue')).default
 const OrganizationSidebar = (await import('./OrganizationSidebar.vue')).default
 const ScopePageShell = (await import('./scope/ScopePageShell.vue')).default
 const { useFeatureFlagStore } = await import('~/stores/featureFlags')
+
+beforeAll(warmUpScopeRoute, 30000)
 
 const categories = [{ key: 'home', labelKey: 'common.menu', icon: 'pi pi-home', items: [
   { labelKey: 'common.menu', icon: 'pi pi-home', path: 'admin', moduleSlug: null, requiredRole: 'ADMIN' as const },
@@ -389,11 +392,13 @@ describe('BaseSidebar の取得状態', () => {
         ? permissions()
         : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] })
     })
-    const wrapper = await mountSuspended(TeamSidebar, { props: { teamId: 'team-a' } })
+    // /admin/* 項目は current をサイドバーのスコープへ揃えてから出す（揃える書き込みはルートがそのスコープのときだけ。AC-7）。
+    const wrapper = await mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'team-a'), props: { teamId: 'team-a' } })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
     expect(wrapper.get('a[href="/admin/vendors?scope=teams&scopeId=11"]').isVisible()).toBe(true)
 
+    await visitScopeRoute('team', 'team-b')
     await wrapper.setProps({ teamId: 'team-b' })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
@@ -411,11 +416,12 @@ describe('BaseSidebar の取得状態', () => {
         ? permissions()
         : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] })
     })
-    const wrapper = await mountSuspended(OrganizationSidebar, { props: { orgId: 'org-a' } })
+    const wrapper = await mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'org-a'), props: { orgId: 'org-a' } })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
     expect(wrapper.get('a[href="/admin/vendors?scope=organizations&scopeId=21"]').isVisible()).toBe(true)
 
+    await visitScopeRoute('organization', 'org-b')
     await wrapper.setProps({ orgId: 'org-b' })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
