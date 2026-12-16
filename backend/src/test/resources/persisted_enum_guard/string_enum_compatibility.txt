@@ -2264,3 +2264,19 @@ com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#PENDING
 com.mannschaft.app.moduleevent.ModuleEventAttemptStatus#QUARANTINED
 com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#ORGANIZATION
 com.mannschaft.app.moduleevent.api.dto.ModuleEventNoticeScope#TEAM
+
+# CMP-260902-1454: 新設表のみ。旧バイナリに読取経路なし。配布済みの証明ではない。
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#CONTRACT
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Evidence#PORTAL
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#MANAGER
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$Ownership#ORGANIZATION
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#ADMIN_ROLE_LOST
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#ORGANIZATION_ARCHIVED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#ORGANIZATION_CONFIRMATION_REVOKED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#REGISTRATION_EXPIRED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#REMOVED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$RevocationReason#WITHDRAWAL
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#CONFIRMED
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#PENDING
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REGISTERING
+com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REVOKED

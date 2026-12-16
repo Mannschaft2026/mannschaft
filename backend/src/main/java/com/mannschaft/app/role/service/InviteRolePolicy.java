@@ -44,7 +44,8 @@ final class InviteRolePolicy {
     }
 
     /**
-     * 閉鎖中（先行リリース）は SUPPORTER ロールの発行・再発行・承諾・承認を拒否する（陣 A3-4 追補。検分 H2）。
+     * 閉鎖中（先行リリース）は SUPPORTER ロールの発行・再発行・承諾・承認、およびロール変更（{@code RoleService#changeRole}。
+     * CMP-261212-1852）を拒否する（陣 A3-4 追補。検分 H2）。
      * 応援者は範囲外機能（サポーター）で、閉鎖中に新しい応援者を作らない。MEMBER など他のロールは対象外。
      *
      * @throws BusinessException FEATURE_GATE_001（403）— 閉鎖中に SUPPORTER ロールを扱おうとした

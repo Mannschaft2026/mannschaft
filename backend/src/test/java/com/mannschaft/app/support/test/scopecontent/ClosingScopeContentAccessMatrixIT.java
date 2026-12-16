@@ -94,16 +94,16 @@ class ClosingScopeContentAccessMatrixIT extends AbstractW10ScopeContentMatrixIT 
     }
 
     @Test
-    @DisplayName("PR-Z の経路（経路台帳 R-quickmemo-1・R-public-41）が Matrix 表に載っている")
+    @DisplayName("PR-Z の経路（経路台帳 R-quickmemo-1・R-public-41・R-moderation-1・R-moderation-2）が Matrix 表に載っている")
     void 表に経路が載っている() {
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids())
-                .containsExactlyInAnyOrder("R-quickmemo-1", "R-public-41");
+                .containsExactlyInAnyOrder("R-quickmemo-1", "R-public-41", "R-moderation-1", "R-moderation-2");
     }
 
     @TestFactory
     @DisplayName("ロールだけ残った元管理者・非在籍の親組織 ADMIN は部外者と同一応答")
     Stream<DynamicTest> ロールだけ残った元管理者と親組織ADMINは部外者と同一() {
-        return roleOnlyAdminAndParentOrgAdminAreOutsiders(Set.of("R-quickmemo-1", "R-public-41"));
+        return roleOnlyAdminAndParentOrgAdminAreOutsiders(Set.of("R-quickmemo-1", "R-public-41", "R-moderation-1", "R-moderation-2"));
     }
 
     @TestFactory

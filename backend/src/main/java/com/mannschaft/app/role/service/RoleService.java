@@ -22,6 +22,7 @@ import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.dto.ScopeRoleUserContact;
 import com.mannschaft.app.role.dto.ScopeUserRoleResponse;
@@ -85,6 +86,8 @@ public class RoleService {
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    /** 先行リリースの閉鎖（early_release A3-4: 閉鎖中に新しい応援者を作らない。CMP-261212-1852）。 */
+    private final ExtendedScopeGate extendedScopeGate;
     /** CMP-261124-0159 PR-N: 非公開チームの宛先の絞り込み（{@link #restrictToTeamContentAudience}）用の公開範囲の照会。 */
     private final com.mannschaft.app.common.MembersOnlyTeamQuery membersOnlyTeamQuery;
 
@@ -100,6 +103,15 @@ public class RoleService {
 
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
+
+    /**
+     * ロール変更（{@link #changeRole}）の変更先として指定できるロール名（F01.2 03「ロール変更フロー」手順 3。
+     * CMP-261212-2146）。SYSTEM_ADMIN（スコープを持たないプラットフォームロール）や登録外の並行ロールを
+     * スコープ付きの user_roles 行にすると、有効ロールの算出がその名前と priority をそのまま採り、そのスコープで
+     * ADMIN 以上になるため、名前の完全一致で許可リストに限る。ADMIN への昇格は別途 ADMIN 限定ガードで絞る。
+     */
+    private static final Set<String> CHANGE_ROLE_TARGET_NAMES =
+            Set.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST");
 
     /**
      * 指定スコープのロール割当を持つ利用者の ID を取得する。
@@ -247,7 +259,8 @@ public class RoleService {
         // 判定順は「既存の認可 → 公開範囲」: 現職 ADMIN の上書き（降格）権限を先に確認してから関所を通す。
         // 既存ロールの読み取りはロックを取らず、チーム行のロックはロール行（管理者行）のロックより前に取る。
         Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
-        if (existingRole.isPresent() && isAdminRole(existingRole.get())) {
+        boolean existingAdmin = existingRole.map(this::isAdminRole).orElse(false);
+        if (existingAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
         }
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
@@ -255,10 +268,9 @@ public class RoleService {
         // 既存ロール存在チェック → 上書き
         // 上書き時は changeRole と同様に flush して DELETE を先に確定させる
         // （uq_user_roles_user_scope ユニーク制約の衝突回避。詳細は changeRole 参照）。
+        boolean assignedAdmin = "ADMIN".equals(assignedRole.getName());
         if (existingRole.isPresent()) {
             UserRoleEntity existing = existingRole.get();
-            boolean existingAdmin = isAdminRole(existing);
-            boolean assignedAdmin = "ADMIN".equals(assignedRole.getName());
             if (existingAdmin || assignedAdmin) {
                 requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
                 List<Long> lockedAdminUserIds =
@@ -269,7 +281,7 @@ public class RoleService {
             }
             userRoleRepository.delete(existing);
             userRoleRepository.flush();
-        } else if ("ADMIN".equals(assignedRole.getName())) {
+        } else if (assignedAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
             adminRoleMutationLockService.lockScopeAdminRowsAfterUsersLocked(scopeId, scopeType);
         }
@@ -296,9 +308,11 @@ public class RoleService {
         boolean alreadyMember = membershipService.isActiveMember(
                 targetUserId, ScopeType.valueOf(scopeType), scopeId);
         joinMembershipForRoleGrant(targetUserId, scopeId, scopeType, grantedBy, "ROLE_ASSIGN");
-        if (alreadyMember) {
+        boolean organizationAdminRevoked = "ORGANIZATION".equals(scopeType) && existingAdmin && !assignedAdmin;
+        if (alreadyMember || organizationAdminRevoked) {
             eventPublisher.publishEvent(new MembershipChangedEvent(
-                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                    targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED,
+                    false, organizationAdminRevoked));
         }
         rolePermissionCleanupService.removeMismatched(targetUserId, scopeId, scopeType, assignedRole.getName());
     }
@@ -353,8 +367,11 @@ public class RoleService {
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, changedBy);
 
-        // 新ロール存在確認
+        // 新ロール存在確認＋変更先の許可リスト（CMP-261212-2146）。操作者の認可（上の requireActorAdmin）の後、
+        // 対象の状態を読む前・副作用の前に判定する。許可リスト外（SYSTEM_ADMIN・登録外ロール）は存在しない roleId と
+        // 同じ ROLE_001 に畳む（変更できないロールの存在を教えない）。
         RoleEntity requestedRole = roleRepository.findById(req.getRoleId())
+                .filter(role -> role.getName() != null && CHANGE_ROLE_TARGET_NAMES.contains(role.getName()))
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
         boolean requestedAdmin = "ADMIN".equals(requestedRole.getName());
         if (requestedAdmin) {
@@ -380,14 +397,20 @@ public class RoleService {
         if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
             requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
         }
-        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）に限り、関所より先に剥奪権限を判定する
-        // （操作権限のない利用者へ TEAM_073 で公開範囲を示さない。従来どおり COMMON_002）。
-        // 関所の対象外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
-        boolean entryGated = "TEAM".equals(scopeType)
-                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName());
+        // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）と閉鎖の対象（SUPPORTER への変更。チーム・組織）に限り、
+        // 関所・閉鎖より先に剥奪権限を判定する（操作権限のない利用者へ TEAM_073 で公開範囲を、FEATURE_GATE_001 で閉鎖の状態を
+        // 示さない。従来どおり COMMON_002）。それ以外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
+        boolean entryGated = ("TEAM".equals(scopeType)
+                && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName()))
+                || "SUPPORTER".equals(requestedRole.getName());
         if (entryGated) {
             requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
         }
+        // CMP-261212-1852（early_release A3-4）: 閉鎖中は SUPPORTER への変更を拒否する（403 FEATURE_GATE_001）。招待の発行・承諾・
+        // 申請の承認と同じ判定（InviteRolePolicy#requireOpenFor）。PR-RC（CMP-261124-0159）で changeRole が本物のサポーター在籍を作るようになったため。
+        // 判定順: 操作者の認可（上の requireActorAdmin・ADMIN の降格は ADMIN だけ・剥奪権限）→ 閉鎖 → 公開範囲の関所（TEAM_073）。
+        // 閉鎖は全体にかかるので、非公開チームでも TEAM_073 より先に返す。対象の在籍の有無（ROLE_001）・副作用より前に置く。
+        InviteRolePolicy.requireOpenFor(requestedRole.getName(), extendedScopeGate);
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, requestedRole.getName());
 
         // PR-RC: 対象の在籍の区分を最新の行で読む（ロックつき。TEAM はチーム行の取得後）。所属だけのメンバー・サポーター
@@ -478,9 +501,10 @@ public class RoleService {
         log.info("ロール変更完了: scopeType={}, scopeId={}, userId={}, newRoleId={}, changedBy={}",
                 scopeType, scopeId, targetUserId, req.getRoleId(), changedBy);
 
-        // F02.2.1: メンバーシップ変更イベントを発火（ダッシュボードキャッシュ無効化用）
+        // F02.2.1: メンバーシップ変更と組織管理者資格の喪失を通知する。
         eventPublisher.publishEvent(new MembershipChangedEvent(
-                targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION && currentAdmin && !requestedAdmin));
 
         // 監査ログ用イベント発行
         if ("TEAM".equals(scopeType)) {
@@ -1057,7 +1081,8 @@ public class RoleService {
         eventPublisher.publishEvent(new MembershipChangedEvent(
                 targetUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
         eventPublisher.publishEvent(new MembershipChangedEvent(
-                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED));
+                currentUserId, scopeType, scopeId, MembershipChangedEvent.ChangeType.CHANGED, false,
+                membershipScope == ScopeType.ORGANIZATION));
     }
 
     // ========================================

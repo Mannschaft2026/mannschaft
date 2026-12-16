@@ -16,6 +16,7 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.freeze.FreezingArchRule;
 
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.asm.ClassReader;
 import org.springframework.asm.ClassVisitor;
@@ -87,6 +88,13 @@ class CrossDomainTransactionalTransitiveArchTest {
             "com.mannschaft.app.organization.repository.OrganizationRepository.findByIdForShare(java.lang.Long)");
     private static final String DIAGNOSTICS_PROPERTY = "archunit.d3t.diagnostics";
 
+    private static final String NOTIFICATION_PAYMENT_EXECUTION =
+            "com.mannschaft.app.notification.credit.service.NotificationCreditPaymentIntentExecution.";
+    private static final Set<String> NOTIFICATION_PAYMENT_AUTHORIZATION = Set.of(
+            "com.mannschaft.app.organization.repository.OrganizationRepository",
+            "com.mannschaft.app.role.repository.UserRoleRepository",
+            "com.mannschaft.app.role.repository.RoleRepository");
+
     /**
      * 設計書が 1 トランザクションに閉じることを定めた越境トランザクションの監査済み例外（入口メソッド → 到達してよい Repository）。
      *
@@ -121,7 +129,29 @@ class CrossDomainTransactionalTransitiveArchTest {
             // social: 既存の TeamService#updateTeam が応答に載せるフレンドチーム数
             "com.mannschaft.app.social.repository.TeamFriendRepository",
             // chat: 外したサポーターのチーム系チャンネル参加行の一括削除（退出と同じ tx。遅延すると再加入と取り違える）
-            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"));
+            "com.mannschaft.app.chat.repository.ChatChannelMemberRepository"),
+        // CMP-260902-1454 / F09.13。組織閉鎖、退会、降格、カード失効と Stripe の採番・確定を直列化する。
+        // 組織と認可先の状態はロックして読み取る。更新は既存の各ドメインが担当する。
+        "com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService.createApprovedCheckout("
+                + "java.lang.Long, com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
+                + "java.lang.Long, java.util.UUID)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        NOTIFICATION_PAYMENT_EXECUTION + "reserve(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "com.mannschaft.app.notification.credit.entity.NotificationCreditPackageEntity, "
+                + "com.mannschaft.app.notification.credit.dto.NotificationCreditPaymentIntentRequest)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        NOTIFICATION_PAYMENT_EXECUTION + "ensureIntent(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "java.lang.Long)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        NOTIFICATION_PAYMENT_EXECUTION + "confirm(java.lang.Long, java.lang.Long, java.lang.String, "
+                + "java.lang.Long)",
+        NOTIFICATION_PAYMENT_AUTHORIZATION,
+        // CMP-260929-2235: ブロック保存と同一スコープの在籍終了を同時に commit/rollback する。
+        // 正規退会窓口が在籍期間と現役役職を終了し、監査・終了イベントを発行する。
+        "com.mannschaft.app.role.service.BlockService.blockUser("
+                + "java.lang.Long, java.lang.String, com.mannschaft.app.role.dto.BlockRequest, java.lang.Long)",
+        Set.of("com.mannschaft.app.membership.repository.MembershipRepository",
+               "com.mannschaft.app.membership.repository.MemberPositionRepository"));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。
@@ -218,7 +248,7 @@ class CrossDomainTransactionalTransitiveArchTest {
             Set<String> boundaries) {
         Deque<PathNode> queue = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
-        queue.add(new PathNode(entry.method(), List.of(displayName(entry.method()))));
+        queue.add(new PathNode(entry.method(), List.of(displayName(entry.method())), false));
         visited.add(entry.method().getFullName());
 
         while (!queue.isEmpty()) {
@@ -233,7 +263,9 @@ class CrossDomainTransactionalTransitiveArchTest {
                 if (isOtherDomainRepository(targetOwner, sourceDomain, targetDomain)
                         && !isAuditedWaiverScopeReadLock(entry.logicalName(), current.codeUnit().getFullName(),
                                 call.getTarget().getFullName())
-                        && !isAuditedCrossDomainTransaction(entry.logicalName(), targetOwner.getName())) {
+                        && !isAuditedCrossDomainTransaction(entry.logicalName(), targetOwner.getName())
+                        && !(current.billingAsyncAudit()
+                                && targetOwner.getName().equals("com.mannschaft.app.auth.repository.AuditLogRepository"))) {
                     TransitiveViolation violation = new TransitiveViolation(
                         entry.logicalName(), sourceDomain, targetOwner.getName(), targetDomain,
                         String.join(" -> ", path));
@@ -246,13 +278,34 @@ class CrossDomainTransactionalTransitiveArchTest {
                     // 越境読み取り専用の認可境界（F00 §20 の門）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
                     continue;
                 }
+                boolean billingAsyncAudit = current.billingAsyncAudit()
+                        || isBillingSubscriptionAsyncAudit(entry.logicalName(), call);
                 for (JavaCodeUnit callee : implementations.resolve(call)) {
-                    if (visited.add(callee.getFullName())) {
-                        queue.addLast(new PathNode(callee, path));
+                    // 同じメソッドに到達する同期経路も独立して判定する。
+                    String visit = billingAsyncAudit ? callee.getFullName() + " [async audit]" : callee.getFullName();
+                    if (visited.add(visit)) {
+                        queue.addLast(new PathNode(callee, path, billingAsyncAudit));
                     }
                 }
             }
         }
+    }
+
+    /** Billing の既存監査はプロキシの非同期実行に渡り、Stripe 通知の業務TXと別になる。 */
+    private static boolean isBillingSubscriptionAsyncAudit(String entry, JavaCall<?> call) {
+        return entry.equals("com.mannschaft.app.billing.BillingSubscriptionWebhookService"
+                        + ".handleSubscriptionEventIfBilling(java.lang.String, java.lang.String)")
+                && call.getOrigin().getFullName().equals(
+                        "com.mannschaft.app.billing.BillingPlanChangeConfirmationService.audit("
+                                + "com.mannschaft.app.auth.AuditEventType, "
+                                + "com.mannschaft.app.billing.BillingContractChangeEntity, java.lang.String)")
+                && call instanceof JavaMethodCall methodCall
+                && methodCall.getTarget().getFullName().equals(
+                        "com.mannschaft.app.auth.service.AuditLogService.record(java.lang.String, "
+                                + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.Long, "
+                                + "java.lang.String, java.lang.String, java.lang.String, java.lang.String)")
+                && methodCall.getTarget().resolveMember()
+                        .filter(method -> method.isAnnotatedWith(Async.class)).isPresent();
     }
 
     static boolean isAuditedCrossDomainTransaction(String entry, String repository) {
@@ -517,7 +570,7 @@ class CrossDomainTransactionalTransitiveArchTest {
         }
     }
 
-    private record PathNode(JavaCodeUnit codeUnit, List<String> path) { }
+    private record PathNode(JavaCodeUnit codeUnit, List<String> path, boolean billingAsyncAudit) { }
 
     private record TransactionalEntry(JavaMethod method, String logicalName) { }
 }

@@ -343,6 +343,8 @@ HTTP|com.mannschaft.app.moderation.controller.SystemAdminModerationController|0|
 HTTP|com.mannschaft.app.moderation.controller.SystemAdminReportController|0|1
 HTTP|com.mannschaft.app.moderation.controller.UserViolationController|0|3
 HTTP|com.mannschaft.app.moderation.controller.YabaiController|0|2
+HTTP|com.mannschaft.app.moderation.person.PersonReportAdminController|0|6
+HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|2
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
@@ -362,7 +364,9 @@ HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
 HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
-HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|4
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|9
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditPaymentIntentController|0|3
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditSavedCardController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingMeController|0|3
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetAdminController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetCatalogController|0|1

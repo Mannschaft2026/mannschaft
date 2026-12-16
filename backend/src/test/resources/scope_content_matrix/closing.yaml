@@ -17,3 +17,17 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  # 人通報の管理（main で新設。現役の在籍＋管理者だけ。門 checkScopeContentAccess と isScopeAdminOrAbove を通す）
+  - id: R-moderation-2
+    method: GET
+    path: /api/v1/teams/{teamId}/person-reports
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+  - id: R-moderation-1
+    method: GET
+    path: /api/v1/teams/{teamId}/person-reports/{reportId}
+    params: { reportId: "00000000-0000-7000-8000-000000000000" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
