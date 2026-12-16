@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-1645",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5586,
+    "sha": "cbd58d2ce5194fda856393be49d4699ed0ea61b4",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48479468904,
+        "baseEvidenceRunIds": [
+          48482045282,
+          48483675712
+        ],
+        "fixPr": 5645,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。PR #5586 は .github の workflow とスクリプトだけを変え、これらの検査対象に触れない。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5645 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "(1) queue から外れたグループの merge_group run が自動で取り消され、queue 内で shard が落ちたら残り shard が止まる",
+      "tests": [{ "name": "実測記録 2026-12-15 §3（孤児 run 24 件取り消し、fail-fast 5/5）", "evidence": "docs/evidence/CMP-261108-1103-shard-context-groups-measurement-20261215.md" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "(2) 同時ビルド数・グループまとめ数・check_response_timeout を実行枠と BE CI の実測から決め直し、根拠を docs/ に記録する",
+      "tests": [{ "name": "実測記録 2026-12-16 §2・§3、merge queue 運用「設定値」", "evidence": "docs/evidence/CMP-261126-1645-merge-queue-settings-measurement-20261216.md" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "(3) 6 時間時間切れでグループが全再構築される事象が再発しないことを実測で確認する",
+      "tests": [{ "name": "実測記録 2026-12-16 §4（merge_group 1,250 run で 300 分以上 0 件、最大 170 分）", "evidence": "docs/evidence/CMP-261126-1645-merge-queue-settings-measurement-20261216.md" }]
+    }
+  ],
+  "ci": [
+    { "runId": 48479468941, "note": "PR #5586: Backend — CI (PR Check) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5586" },
+    "real": { "status": "not-applicable", "scope": "tooling", "reason": "CI の workflow とスクリプトだけの変更で画面・API の挙動を変えない。実 CI での動作は実測記録で確認した" },
+    "exploratory": { "status": "not-applicable", "scope": "tooling", "reason": "CI の workflow とスクリプトだけの変更で利用者の導線を変えない" }
+  },
+  "regressions": []
+}

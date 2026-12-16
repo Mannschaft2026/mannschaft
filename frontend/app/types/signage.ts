@@ -1,11 +1,19 @@
-export type SignageLayout = 'FULLSCREEN' | 'SPLIT_HORIZONTAL' | 'SPLIT_VERTICAL' | 'QUAD'
-export type SignageTransition = 'NONE' | 'FADE' | 'SLIDE' | 'ZOOM'
-export type SignageSlotType = 'IMAGE' | 'VIDEO' | 'URL' | 'ANNOUNCEMENT' | 'SCHEDULE' | 'WEATHER'
+import type { components } from './generated'
+
+export type SignageLayout = NonNullable<
+  components['schemas']['CreateSignageScreenRequest']['layout']
+>
+export type SignageTransition = NonNullable<
+  components['schemas']['CreateSignageScreenRequest']['transitionEffect']
+>
+export type SignageSlotType = NonNullable<
+  components['schemas']['AddSignageSlotRequest']['slotType']
+>
 
 export interface SignageScreen {
   id: number
   scopeType: string
-  scopeId: string
+  scopeId: number
   name: string
   description: string | null
   layout: SignageLayout
@@ -25,18 +33,31 @@ export interface SignageSlot {
   order: number
 }
 
+/** 一覧・参照用。サーバーにはハッシュしか無いため、平文トークンは含まない。 */
 export interface SignageToken {
   id: number
   screenId: number
-  token: string
-  label: string | null
-  lastSeenAt: string | null
+  name: string
+  isActive: boolean
+  allowedIps: string[]
+  expiredAt: string | null
   createdAt: string
+}
+
+/** 発行応答。平文トークン（token）はこの応答でだけ返る。 */
+export interface SignageTokenIssued extends SignageToken {
+  token: string
+}
+
+export interface IssueSignageTokenRequest {
+  name: string
+  allowedIps?: string[]
+  expiredAt?: string | null
 }
 
 export interface CreateSignageScreenRequest {
   scopeType: string
-  scopeId: string
+  scopeId: number
   name: string
   description?: string
   layout: SignageLayout

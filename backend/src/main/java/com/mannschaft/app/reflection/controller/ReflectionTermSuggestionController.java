@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.TermSuggestionResponse;
 import com.mannschaft.app.reflection.service.ReflectionTermSuggestionService;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>基準日から本人の個人時間割（status=ACTIVE）を照合し、
  * 学年・学期を提案する専用エンドポイント。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/term-suggestion")
 @Tag(name = "振り返り学期提案", description = "F06.5 Phase 3 学年・学期自動提案")

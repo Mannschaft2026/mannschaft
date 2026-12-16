@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261006-1551",
+  "scope": "app",
+  "implementation": {
+    "pr": 5449,
+    "sha": "c5c57b99c8800ac5432ff3a56874f6010a8ca50b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "閲覧専用会員の消化サマリと案件別集計が外側の読み取りトランザクションのコミットまで成功し、個人別数値は公開しない。",
+      "tests": [
+        {
+          "name": "閲覧専用会員の消化サマリが個人別を隠し正常コミットする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "閲覧専用会員の案件別合計が正常コミットする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "viewerOnly_byUser除外",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "残る4サービスで例外を投げない従来と同じ判定を使い、許可と拒否、別組織の扱いを維持する。",
+      "tests": [
+        {
+          "name": "割当の別組織4ケース",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetMultiTenantTest.java"
+        },
+        {
+          "name": "警告の参照と承認権限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertServiceTest.java"
+        },
+        {
+          "name": "失敗イベントの閲覧と再試行権限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetFailedEventServiceTest.java"
+        },
+        {
+          "name": "消化サマリの閲覧と管理権限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetSummaryServiceTest.java"
+        },
+        {
+          "name": "割当の閲覧権限・管理権限の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetAllocationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "廃止された旧月次締めを復活させず、新しい締めフローの権限と判定順を保持する。",
+      "tests": [
+        {
+          "name": "権限が期間より先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/MonthlyShiftBudgetCloseGateTest.java"
+        },
+        {
+          "name": "手動締めの認可契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodAuthorizationIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47953596891
+    },
+    {
+      "runId": 47953596863
+    },
+    {
+      "runId": 47953596900
+    },
+    {
+      "runId": 47953596892
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5449/files"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-1551-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-1551-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "閲覧専用会員では拒否判定の例外によって外側の読み取りトランザクションが rollback-only とされ、集計がコミットで失敗していた。",
+      "test": "ShiftBudgetViewTransactionIT の閲覧専用会員2ケース",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5449",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47953596891"
+    }
+  ]
+}

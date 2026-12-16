@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CreateReservationMenuRequest;
 import com.mannschaft.app.reservation.dto.ReservationMenuDeleteResponse;
 import com.mannschaft.app.reservation.dto.ReservationMenuResponse;
@@ -35,6 +36,7 @@ import java.util.UUID;
  * GET は {@code @PreAuthorize} を付けず Service 層で
  * {@code ReservationViewAccessGuard.assertCanView}（会員 or 公開。非許可 403 = RESERVATION_021）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-menus")
 @Tag(name = "予約メニュー管理", description = "F03.4.1 チーム予約メニューCRUD（所要時間・提供可否・料金表示のみ）")

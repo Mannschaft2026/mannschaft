@@ -66,6 +66,13 @@ export function useMemberProfileApi() {
     return res.data
   }
 
+  async function setPageSelfEdit(pageId: number, allowSelfEdit: boolean) {
+    const res = await api<{ data: TeamPage }>(`/api/v1/team/pages/${pageId}/self-edit`, {
+      method: 'PATCH', body: { allowSelfEdit },
+    })
+    return res.data
+  }
+
   async function deletePage(pageId: number) {
     await api(`/api/v1/team/pages/${pageId}`, { method: 'DELETE' })
   }
@@ -106,6 +113,23 @@ export function useMemberProfileApi() {
 
   async function getMember(id: number) {
     const res = await api<{ data: MemberProfile }>(`/api/v1/team/members/${id}`)
+    return res.data
+  }
+
+  async function getPhoto(id: number) {
+    const res = await api<{ data: { signedUrl: string | null } }>(`/api/v1/team/members/${id}/photo`)
+    return res.data
+  }
+
+  async function uploadPhoto(id: number, file: File) {
+    const body = new FormData()
+    body.append('file', file)
+    const res = await api<{ data: { signedUrl: string | null } }>(`/api/v1/team/members/${id}/photo`, { method: 'POST', body })
+    return res.data
+  }
+
+  async function selfEdit(id: number, body: { bio?: string, customFieldValues?: string }) {
+    const res = await api<{ data: MemberProfile }>(`/api/v1/team/members/${id}/self`, { method: 'PATCH', body })
     return res.data
   }
 
@@ -197,12 +221,16 @@ export function useMemberProfileApi() {
     createPage,
     getPage,
     updatePage,
+    setPageSelfEdit,
     deletePage,
     changePageStatus,
     issuePreviewToken,
     revokePreviewToken,
     listMembers,
     getMember,
+    selfEdit,
+    getPhoto,
+    uploadPhoto,
     createMember,
     updateMember,
     deleteMember,

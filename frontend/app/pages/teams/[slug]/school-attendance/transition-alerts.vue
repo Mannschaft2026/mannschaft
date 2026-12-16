@@ -1,20 +1,18 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref } from 'vue'
 
 definePageMeta({
   layout: 'team',
   middleware: 'auth',
-  key: route => String(route.params.slug),
 })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const schoolTeam = useSchoolTeamContext(teamSlug)
-const schoolTeamId = schoolTeam.teamId
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const { alerts, loading, unresolvedCount, totalCount, loadAlerts } =
-  useTransitionAlert(schoolTeamId)
+  useTransitionAlert(teamSlug)
 const { userTimezone } = useDatetime()
 const {
   loadFailed: permissionsFailed,
@@ -23,7 +21,7 @@ const {
   canView,
   canRecordDaily,
   loadPermissions,
-} = useAttendancePermissions(schoolTeamId)
+} = useAttendancePermissions(teamSlug)
 
 // 判定は BE の権限判定 API のみ。403 は握りつぶさず「権限がありません」を明示する（AC-18）
 const denied = computed(
@@ -31,7 +29,7 @@ const denied = computed(
 )
 
 // 取得・操作は「照会完了かつ閲覧権限 true」のときだけ許可する（fail-closed）
-const canQuery = computed(() => !!schoolTeamId.value && permissionsReady.value && !denied.value && canView.value)
+const canQuery = computed(() => permissionsReady.value && !denied.value && canView.value)
 
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
 const selectedDate = ref(today)
@@ -54,19 +52,22 @@ async function onResolved(_alertId: number): Promise<void> {
 }
 
 async function loadPage(): Promise<void> {
-  const requestedSlug = teamSlug.value
-  if (!await schoolTeam.load() || teamSlug.value !== requestedSlug) return
   await loadPermissions()
-  if (teamSlug.value !== requestedSlug) return
   if (!canQuery.value) return
   await loadAlerts(selectedDate.value, unresolvedOnly.value)
 }
 
-onMounted(loadPage)
-watch(teamSlug, loadPage)
+onGateOk(loadPage)
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -84,7 +85,7 @@ watch(teamSlug, loadPage)
     </header>
 
     <DashboardErrorState
-      v-if="schoolTeam.error.value || permissionsFailed"
+      v-if="permissionsFailed"
       :title="$t('school.attendance.permissionError.title')"
       :message="$t('school.attendance.permissionError.message')"
       testid="school-attendance-permission-error"
@@ -92,8 +93,6 @@ watch(teamSlug, loadPage)
     />
 
     <SchoolAttendanceForbidden v-else-if="denied" />
-
-    <PageLoading v-else-if="schoolTeam.loading.value || !permissionsReady" />
 
     <main v-else class="flex-1 p-4 max-w-2xl mx-auto w-full">
       <!-- フィルター -->
@@ -151,12 +150,14 @@ watch(teamSlug, loadPage)
         <div v-else data-testid="transition-alert-list">
           <TransitionAlertBanner
             :alerts="alerts"
-            :team-id="schoolTeamId"
+            :team-id="teamSlug"
             :can-resolve="permissionsReady && canRecordDaily"
             @resolved="onResolved"
           />
         </div>
       </template>
     </main>
+  </div>
+    </template>
   </div>
 </template>

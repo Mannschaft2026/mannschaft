@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-2116",
+  "scope": "app",
+  "implementation": {
+    "pr": 5412,
+    "sha": "fc914078f9c0a8aa56e4638c28865ca70df70aa8",
+    "note": "sha は実装 PR #5412 の head。main 上の squash commit は 2bc77b3f50f095e902b0ac87c5267330bdb6fd56"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "PUBLISHED の記事を復元しても PUBLISHED のまま、published_at・first_published_at を保ち、題名・本文が選んだ版に戻り、version が 1 進む（作者・スコープ ADMIN の双方）",
+      "tests": [
+        {
+          "name": "AC-1: PUBLISHED を復元すると 200。PUBLISHED のまま、published_at・first_published_at 不変、題名・本文は選んだ版、version +1（応答の audit.version も加算後）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionRestoreKeepStatusIT.java"
+        },
+        {
+          "name": "AC-4: 今の中身と同じ版を復元しても version は 1 進み、PUBLISHED のまま（PUT と同じく常に加算）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionRestoreKeepStatusIT.java"
+        },
+        {
+          "name": "正常系: リビジョンから題名・本文が復元され、PUBLISHED のまま（CMP-261206-2116）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "実機: 作者・チーム ADMIN による公開中記事の復元",
+          "evidence": "docs/evidence/CMP-261206-2116-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "復元前の公開版はリビジョンに残り、復元後も未ログインの公開一覧・詳細に新しい中身で出続ける",
+      "tests": [
+        {
+          "name": "AC-2: 復元前の公開版（題名・本文）が新しいリビジョンとして残り、リビジョン一覧 API にも出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionRestoreKeepStatusIT.java"
+        },
+        {
+          "name": "AC-3: 復元後も未ログインの公開 API（一覧・詳細）に出続け、新しい中身（選んだ版の題名・本文）が見える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionRestoreKeepStatusIT.java"
+        },
+        {
+          "name": "実機: 未ログインの公開ページ・公開 API・RSS・検索・sitemap への反映",
+          "evidence": "docs/evidence/CMP-261206-2116-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他の状態（DRAFT・予約中の DRAFT・PENDING_REVIEW・PENDING_SELF_REVIEW・REJECTED・ARCHIVED・UNPUBLISHED）の復元の扱いを F06.1 に定め、状態と公開日時を保つ",
+      "tests": [
+        {
+          "name": "AC-5: PUBLISHED 以外も復元で状態・公開日時を変えない。題名・本文は選んだ版、version +1、上書き前の版がリビジョンに残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionRestoreKeepStatusIT.java"
+        },
+        {
+          "name": "AC-19: UNPUBLISHED でリビジョン復元しても UNPUBLISHED のまま（公開日時も保持）で、管理者一覧に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java"
+        },
+        {
+          "name": "AC-21（CMP-261206-2116）: 予約中の DRAFT を復元しても予約は保たれ、予約時刻が来るとバッチが復元後の中身で公開する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogScheduledPublishPersistenceIntegrationTest.java"
+        },
+        {
+          "name": "AC-19（CMP-261206-2116 で改訂）: 公開中の記事をリビジョン復元しても PUBLISHED のまま公開日時を保ち、バッチを回しても変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogScheduledPublishPersistenceIntegrationTest.java"
+        },
+        {
+          "name": "仕様: F06.1 の復元の状態表",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "実機: DRAFT・UNPUBLISHED・予約中の DRAFT・ARCHIVED の復元",
+          "evidence": "docs/evidence/CMP-261206-2116-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "復元の認可（書けない者は閲覧できれば 403、閲覧できなければ 404）と、他記事のリビジョン ID による復元の拒否は従来どおり",
+      "tests": [
+        {
+          "name": "異常系(認可根治Wave3-B7・BOLA): リビジョンが他postID配下でCMS_004例外（存在秘匿）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が復元しようとすると403(COMMON_002)",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "実機: ロール別の復元（他のメンバー・部外者・他テナント ADMIN・SYSTEM_ADMIN・未ログイン）",
+          "evidence": "docs/evidence/CMP-261206-2116-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47717915535, "note": "実装PR head fc91407 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47717915454, "note": "OpenAPI Drift Check success" },
+    { "runId": 47717915517, "note": "ER Diagram Drift Check success" },
+    { "runId": 47717915499, "note": "API Drift — Check (PR) success" },
+    { "runId": 47717915536, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5412"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-2116-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-2116-real.md"
+    }
+  },
+  "regressions": []
+}

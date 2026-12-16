@@ -16,7 +16,7 @@ import java.util.Optional;
  * シフト希望リポジトリ。
  */
 public interface ShiftRequestRepository extends JpaRepository<ShiftRequestEntity, Long>,
-        JpaSpecificationExecutor<ShiftRequestEntity> {
+        JpaSpecificationExecutor<ShiftRequestEntity>, ShiftRequestRepositoryCustom {
 
     /**
      * スケジュールの全希望を取得する。
@@ -32,6 +32,31 @@ public interface ShiftRequestRepository extends JpaRepository<ShiftRequestEntity
      * スケジュールと日付で希望を取得する。
      */
     List<ShiftRequestEntity> findByScheduleIdAndSlotDate(Long scheduleId, LocalDate slotDate);
+
+    /**
+     * 親スケジュールの排他ロック後、RR の古い snapshot に依存せず生存希望の存在を調べる。
+     * 全件取得・集計はせず、先行して commit した提出も current read で確認する。
+     */
+    @Query(value = """
+            SELECT id FROM shift_requests
+            WHERE schedule_id = :scheduleId AND slot_id = :slotId AND deleted_at IS NULL
+            LIMIT 1 FOR UPDATE
+            """, nativeQuery = true)
+    Optional<Long> findLiveIdBySlotForUpdate(@Param("scheduleId") Long scheduleId,
+                                           @Param("slotId") Long slotId);
+
+    /**
+     * 親ロック下で同枠の生存希望の日付だけを一括変更する。日単位・削除済み希望は保持する。
+     * updated_at の自己代入は本番DDLの ON UPDATE CURRENT_TIMESTAMP による内容更新日時の変更を防ぐ。
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE shift_requests SET slot_date = :slotDate, updated_at = updated_at
+            WHERE schedule_id = :scheduleId AND slot_id = :slotId AND deleted_at IS NULL
+            """, nativeQuery = true)
+    int moveLiveSlotRequests(@Param("scheduleId") Long scheduleId,
+                             @Param("slotId") Long slotId,
+                             @Param("slotDate") LocalDate slotDate);
 
     /**
      * スケジュール・ユーザー・<b>枠</b>で希望を検索する（枠単位の重複チェック用。設計 §11.5.1）。
@@ -100,6 +125,39 @@ public interface ShiftRequestRepository extends JpaRepository<ShiftRequestEntity
             WHERE id = :requestId AND deleted_at IS NULL
             """, nativeQuery = true)
     int softDeleteById(@Param("requestId") Long requestId);
+
+    /**
+     * シフト管理者によるメンバーの希望の削除（CMP-261204-2259）。本人の取り下げ（{@code WITHDRAWN}）と区別するため
+     * 削除理由を {@code ADMIN_DELETED} にし、最後に操作した管理者・日時を残す。時刻列は JPA を迂回するので
+     * Java 側から束縛せず {@code UTC_TIMESTAMP()}（{@code deleted_at} と同じ瞬間の基準）で書く。
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE shift_requests
+            SET deleted_at = UTC_TIMESTAMP(), delete_reason = 'ADMIN_DELETED',
+                input_source = 'ADMIN', admin_input_by = :adminUserId, admin_input_at = UTC_TIMESTAMP(),
+                updated_at = updated_at
+            WHERE id = :requestId AND deleted_at IS NULL
+            """, nativeQuery = true)
+    int softDeleteByIdAsAdmin(@Param("requestId") Long requestId,
+                              @Param("adminUserId") Long adminUserId);
+
+    /**
+     * スケジュール単位で管理者入力の希望件数を数える（CMP-261204-2259。統計で本人入力と区別するため）。
+     */
+    @Query("SELECT COUNT(r) FROM ShiftRequestEntity r "
+            + "WHERE r.scheduleId = :scheduleId "
+            + "AND r.inputSource = com.mannschaft.app.shift.ShiftRequestInputSource.ADMIN")
+    long countAdminInputByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 退会30日後の強匿名化（CMP-261204-2259）: 完全削除された管理者への紐付けだけを断つ。
+     * 管理者入力の印（{@code input_source = 'ADMIN'}）と日時は業務記録として残す。削除済みの行も対象にする。
+     */
+    @Modifying
+    @Query(value = "UPDATE shift_requests SET admin_input_by = NULL, updated_at = updated_at "
+            + "WHERE admin_input_by = :userId", nativeQuery = true)
+    int clearAdminInputBy(@Param("userId") Long userId);
 
     /**
      * スケジュールと preference で希望件数を集計する（v2: 5 段階集計用）。

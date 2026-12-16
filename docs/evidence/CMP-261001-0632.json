@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261001-0632",
+  "scope": "app",
+  "implementation": {
+    "pr": 5447,
+    "sha": "4199ab6ba41a2a4e945c44bc14536560a7a1e4da"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "本人の出欠画面は実APIの日付・時限記録を表示し、未記録の日次出欠を表示しない",
+      "tests": [
+        { "name": "タイムライン表示の回帰試験", "evidence": "frontend/tests/unit/components/school/StudentTimelineCard.spec.ts" },
+        { "name": "本人が時限あり・なしを切り替える実ブラウザー試験", "evidence": "docs/evidence/CMP-261001-0632-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "保護者の履歴は送信日時順で表示し、理由欄は欠席・遅刻に応じて切り替わる。戻る操作でマイページへ移る",
+      "tests": [
+        { "name": "履歴順と理由欄の回帰試験", "evidence": "frontend/tests/unit/composables/useFamilyAttendanceNoticeForm.spec.ts" },
+        { "name": "保護者の戻り先の回帰試験", "evidence": "frontend/tests/unit/pages/me/attendanceNotices.spec.ts" },
+        { "name": "保護者の独立実機探索", "evidence": "docs/evidence/CMP-261001-0632-exploratory.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "先生は受信一覧から該当学級のトップへ戻れる。閉鎖時は先生・本人の対象ルートが閉鎖表示を返す",
+      "tests": [
+        { "name": "先生の戻り先の回帰試験", "evidence": "frontend/tests/unit/pages/teams/attendanceNoticesBack.spec.ts" },
+        { "name": "先生・本人の実画面と閉鎖時404の再確認", "evidence": "docs/evidence/CMP-261001-0632-real.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48905378289, "note": "Frontend — CI" },
+    { "runId": 48905378359, "note": "Frontend — E2E" },
+    { "runId": 48905378362, "note": "Backend — CI" },
+    { "runId": 48905378396, "note": "PR 軽量検査" },
+    { "runId": 48905378378, "note": "OpenAPI Drift Check" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5447" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0632-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0632-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "先生の受信一覧の戻り先が存在しない学校出欠トップを指していた",
+      "test": "通知一覧から対象学級トップへの戻り先",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5447",
+      "greenEvidence": "frontend/tests/unit/pages/teams/attendanceNoticesBack.spec.ts"
+    },
+    {
+      "description": "生徒本人の最新の時限出欠を確認しづらく、未記録の日次状態も画面に出ていた",
+      "test": "時限一覧と記録がない場合の表示",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5447",
+      "greenEvidence": "frontend/tests/unit/components/school/StudentTimelineCard.spec.ts"
+    }
+  ]
+}

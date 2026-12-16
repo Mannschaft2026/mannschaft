@@ -210,8 +210,10 @@ public class AdCampaignDeliveryDispatcher {
                 }
                 case EMAIL ->
                     emailChannelService.deliver(campaign, channel, userId) ? 1 : 0;
+                // CMP-261002-1603: プッシュは配信TXの内側では配送要求の publish だけ。
+                // 通知行・履歴・配信はコミット後に AdPushDeliveryListener が作る。
                 case PUSH ->
-                    pushChannelService.deliver(campaign, channel, userId) ? 1 : 0;
+                    pushChannelService.requestDelivery(campaign.getId(), channel.getId(), userId) ? 1 : 0;
                 case BANNER ->
                     bannerChannelService.deliver(campaign, channel, userId) ? 1 : 0;
             };

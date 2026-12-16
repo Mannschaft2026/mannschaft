@@ -54,7 +54,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>AC-19: 匿名アンケートの個別回答は ADMIN でも従来どおり遮断（非回帰）</li>
  *   <li>AC-20: {@code MANAGE_SURVEYS} を持つ DEPUTY_ADMIN が結果閲覧でフルアクセスを得る</li>
  *   <li>AC-21: 権限なし DEPUTY_ADMIN は結果閲覧不可</li>
- *   <li>AC-22: {@code DRAFT} / {@code ARCHIVED} は権限があっても貫通しない（status 軸の非貫通）</li>
+ *   <li>AC-22: {@code DRAFT} は権限があっても貫通しない（status 軸の非貫通）。{@code ARCHIVED} は戦役 Z-A PR4 の
+ *       マスター決定によりスコープの DEPUTY_ADMIN 以上が閲覧できる</li>
  *   <li>AC-23: 他スコープの ADMIN は通らない</li>
  *   <li>AC-24: 対象行 0 件のバッチで追加 SQL が 0 本</li>
  *   <li>AC-25: SQL 本数の計器（{@code SqlIntentCounter}）が実際に捕捉している（生存証明）</li>
@@ -433,7 +434,7 @@ class SurveyManageSurveysAuthzIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-22: DRAFT / ARCHIVED は権限があっても貫通しない（status 軸の非貫通）")
+    @DisplayName("AC-22: DRAFT は権限があっても貫通しない（status 軸の非貫通）。ARCHIVED はスコープの DEPUTY_ADMIN 以上が閲覧可（戦役 Z-A PR4 のマスター決定）")
     void ac22_status軸は権限で貫通しない() {
         Long draft = insertSurvey(teamId, creatorUserId, "DRAFT", "ALWAYS", null, null, false);
         Long archived = insertSurvey(teamId, creatorUserId, "ARCHIVED", "ALWAYS", null, null, false);
@@ -442,12 +443,16 @@ class SurveyManageSurveysAuthzIT extends AbstractMySqlIntegrationTest {
 
         assertThat(checker.canView(ReferenceType.SURVEY, draft, deputyWithPermissionId))
                 .as("DRAFT は MANAGE_SURVEYS があっても閲覧不可であるべき").isFalse();
+        // 戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ。
+        // 旧来は SYSTEM_ADMIN だけが見えたが、その素通しの撤去に合わせてスコープの管理者層へ開いた。
         assertThat(checker.canView(ReferenceType.SURVEY, archived, deputyWithPermissionId))
-                .as("ARCHIVED は MANAGE_SURVEYS があっても閲覧不可であるべき").isFalse();
+                .as("ARCHIVED はスコープの DEPUTY_ADMIN 以上なら閲覧可（Z-A PR4 のマスター決定）").isTrue();
         assertThat(checker.canView(ReferenceType.SURVEY, draft, adminUserId))
                 .as("陽性対照: ADMIN でも DRAFT は貫通しない").isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, archived, adminUserId))
-                .as("陽性対照: ADMIN でも ARCHIVED は貫通しない").isFalse();
+                .as("ARCHIVED はスコープの ADMIN なら閲覧可（Z-A PR4 のマスター決定）").isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, archived, otherTeamAdminId))
+                .as("他スコープの ADMIN には ARCHIVED も見えない").isFalse();
     }
 
     @Test

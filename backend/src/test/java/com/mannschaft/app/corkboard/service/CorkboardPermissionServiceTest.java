@@ -19,6 +19,15 @@ import static org.mockito.BDDMockito.given;
 @DisplayName("CorkboardPermissionService 単体テスト")
 class CorkboardPermissionServiceTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @org.junit.jupiter.api.BeforeEach
+    void delegateScopeContentAccessGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
     @Mock private AccessControlService accessControlService;
     @InjectMocks private CorkboardPermissionService service;
 

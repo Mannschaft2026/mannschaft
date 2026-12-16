@@ -1,0 +1,18 @@
+# CMP-261124-0159 PR-D4（AC-0159-23）チームダッシュボード。先頭が _ のため経路台帳（TEAM パスの GET のみ）との突き合わせ対象外。
+# 権限あり=既存の認可どおり、権限なし（在籍サポーター・ゲスト・部外者・他チーム・他組織）=部外者と同一応答（403 COMMON_002）。
+package: _dashboard
+routes:
+  - id: R-dashboard-team
+    method: GET
+    path: /api/v1/dashboard/team/{slug}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-dashboard-team-action-required
+    method: GET
+    path: /api/v1/dashboard/team/{slug}/action-required
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.seal.dto.CreateSealRequest;
 import com.mannschaft.app.seal.dto.ScopeDefaultResponse;
 import com.mannschaft.app.seal.dto.SealResponse;
@@ -34,6 +35,7 @@ import java.util.List;
  * <p>認可: 印鑑は本人専用リソースのため、全ハンドラでパスの {@code userId} と
  * ログインユーザーIDを突合する。不一致は 403（{@code COMMON_002}）、未認証は 401（{@code COMMON_000}）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/{userId}/seals")
 @Tag(name = "電子印鑑", description = "F05.3 電子印鑑管理")

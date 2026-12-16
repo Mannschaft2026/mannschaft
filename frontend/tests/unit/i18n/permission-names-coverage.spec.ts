@@ -32,7 +32,7 @@ const codes = [...new Set(catalog.map(p => p.name))].sort()
 describe('権限名 i18n 網羅番人（AC-ALIC2-07）', () => {
   it(`Flyway の TEAM/ORGANIZATION 権限を ${MIN_EXPECTED} 件以上抽出できる`, () => {
     expect(codes.length).toBeGreaterThanOrEqual(MIN_EXPECTED)
-    expect(codes).toEqual(expect.arrayContaining(['MANAGE_SCHEDULES', 'MANAGE_ORG_AFFILIATION', 'jobs.manage', 'BUDGET_VIEW']))
+    expect(codes).toEqual(expect.arrayContaining(['MANAGE_SCHEDULES', 'MANAGE_ORG_AFFILIATION', 'MANAGE_RECRUITMENT_PENALTIES', 'jobs.manage', 'BUDGET_VIEW']))
   })
 
   it('キー変換（. → _）で権限コード同士が衝突しない', () => {

@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.CreateFormSubmissionRequest;
 import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.forms.dto.FormUploadUrlRequest;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 /**
  * フォーム提出コントローラー。提出のCRUD・ステータス遷移APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-submissions")
 @Tag(name = "フォーム提出", description = "F05.7 フォーム提出CRUD・承認管理")

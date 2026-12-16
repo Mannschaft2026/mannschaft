@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
 import type { ChatChannelResponse } from '~/types/chat'
+import { resolveChannelDisplayName } from '~/utils/chat/channelDisplayName'
 import { useChatReadSync } from '~/composables/chat/useChatReadSync'
 import { useChatListSync } from '~/composables/chat/useChatListSync'
 
 const props = defineProps<{
   teamId?: string
   organizationId?: string
+  /**
+   * 読み込み後に選択するチャンネル ID（?channel= で開いたとき。CMP-261030-0648）。
+   * 一覧に無い（存在しない・見られない）なら何もしない。
+   */
+  initialChannelId?: number
 }>()
 
 const emit = defineEmits<{
@@ -42,6 +48,7 @@ async function loadChannels(options: { silent?: boolean } = {}) {
       organizationId: props.organizationId !== undefined ? Number(props.organizationId) : undefined,
     })
     channels.value = res.data
+    selectInitialChannel()
     emit('loaded', channels.value.length)
   } catch {
     showError(t('chat.channelList.loadFailed'))
@@ -56,11 +63,15 @@ function selectChannel(ch: ChatChannelResponse) {
   emit('select', ch)
 }
 
+/** まだ何も選んでいなければ、initialChannelId のチャンネルを一覧から選ぶ */
+function selectInitialChannel() {
+  if (props.initialChannelId === undefined || selectedId.value !== null) return
+  const initial = channels.value.find((c) => c.id === props.initialChannelId)
+  if (initial) selectChannel(initial)
+}
+
 function getDisplayName(ch: ChatChannelResponse): string {
-  if (ch.dmPartner) {
-    return ch.dmPartner.displayName
-  }
-  return ch.meta.name || ''
+  return resolveChannelDisplayName(ch, t('chat.unnamedChannel'))
 }
 
 function getIcon(ch: ChatChannelResponse): string {
@@ -110,7 +121,18 @@ async function refreshAndSelect(channelId: number) {
   if (ch) selectChannel(ch)
 }
 
-defineExpose({ refresh: loadChannels, refreshAndSelect })
+/**
+ * 読み込み済みの一覧から channelId のチャンネルを選ぶ（取り直さない）。
+ * 一覧に無ければ何もせず false を返す。呼び出し側が取り直しと選択の間で要求の新旧を確かめるために使う。
+ */
+function selectIfPresent(channelId: number): boolean {
+  const ch = channels.value.find((c) => c.id === channelId)
+  if (!ch) return false
+  selectChannel(ch)
+  return true
+}
+
+defineExpose({ refresh: loadChannels, refreshAndSelect, selectIfPresent })
 </script>
 
 <template>
@@ -121,6 +143,7 @@ defineExpose({ refresh: loadChannels, refreshAndSelect })
         v-tooltip.right="$t('chat.channelList.newConversation')"
         icon="pi pi-plus"
         :aria-label="$t('chat.channelList.addChannel')"
+        data-testid="chat-channel-list-create"
         class="!min-h-11 !min-w-11 shrink-0"
         text
         rounded

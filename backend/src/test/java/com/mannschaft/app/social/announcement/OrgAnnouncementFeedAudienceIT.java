@@ -69,6 +69,8 @@ class OrgAnnouncementFeedAudienceIT extends AbstractMySqlIntegrationTest {
     private com.mannschaft.app.payment.service.PaymentGateService previewPaymentGateService;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private AnnouncementPreviewSourceService previewSourceService;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
 
     @TestBean(name = "wallClock", methodName = "fixedWallClock")
     private Clock wallClock;

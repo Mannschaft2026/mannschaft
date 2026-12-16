@@ -97,10 +97,15 @@ class TransactionalTestNotificationObservationGuardTest {
      */
     // InboxScopeContractITは自ら保存した通知/overlayを読むAPI・有界SQLの契約を検証する。
     // 配送イベント/AFTER_COMMITは関与せず、SQL条件や取得上限を壊せばassertionが失敗する。
+    // ConfirmableInboxAggregationIT（CMP-261002-1602 AC1-3）は、テストが自ら投入した通知の行が、確認通知の確認と
+    // 同じトランザクションで同期に既読になることを検証する。既読化は素の @EventListener
+    // （ConfirmableNotificationConfirmedReadListener）で AFTER_COMMIT を使わない（配送ではない）ため、
+    // @Transactional でコミットが起きなくても走り、リスナーや UPDATE を壊せば assertion が失敗する。
     // 既存の検体テストが、許容前のscanSourceで検出されることも各エントリについて確認する。
     static final Set<String> ALLOWED = Set.of(
             "com.mannschaft.app.notification.NotificationSelfScopeContractIT",
-            "com.mannschaft.app.inbox.InboxScopeContractIT");
+            "com.mannschaft.app.inbox.InboxScopeContractIT",
+            "com.mannschaft.app.inbox.ConfirmableInboxAggregationIT");
 
     /** 走査対象外パッケージ（番人自身と検体）。 */
     private static final String ARCHITECTURE_PACKAGE = "com.mannschaft.app.common.architecture.";

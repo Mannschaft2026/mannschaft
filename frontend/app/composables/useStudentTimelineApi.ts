@@ -1,4 +1,6 @@
-import type { StudentTimelineResponse } from '~/types/school'
+import type { components } from '~/types/generated'
+
+type StudentTimelineResponse = components['schemas']['StudentTimelineResponse']
 
 interface ApiResponse<T> {
   data: T

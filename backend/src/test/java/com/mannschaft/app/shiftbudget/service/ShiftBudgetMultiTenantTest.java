@@ -89,6 +89,7 @@ class ShiftBudgetMultiTenantTest {
         // ユーザーは ORG_A の BUDGET_VIEW 権限保有
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_A, "ORGANIZATION")).willReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_A, "ORGANIZATION", "BUDGET_VIEW")).willReturn(true);
         // findByIdAndOrganizationIdAndDeletedAtIsNull(allocId_of_B, ORG_A) は別組織のため空を返す
         given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_OF_B, ORG_A))
                 .willReturn(Optional.empty());
@@ -105,6 +106,7 @@ class ShiftBudgetMultiTenantTest {
     void 別組織team_作成IDOR_404() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_A, "ORGANIZATION")).willReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_A, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(true);
         // team_id=TEAM_OF_B は ORG_A に所属しないため count=0
         given(rateQueryRepository.countTeamInOrganization(TEAM_OF_B, ORG_A)).willReturn(0L);
         given(rateQueryRepository.lockTeamForUpdate(TEAM_OF_B, ORG_A)).willReturn(Optional.of(TEAM_OF_B));
@@ -126,6 +128,7 @@ class ShiftBudgetMultiTenantTest {
     void 別組織更新_404() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_A, "ORGANIZATION")).willReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_A, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(true);
         given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_OF_B, ORG_A))
                 .willReturn(Optional.empty());
 
@@ -144,6 +147,7 @@ class ShiftBudgetMultiTenantTest {
     void 別組織削除_404() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_A, "ORGANIZATION")).willReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_A, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(true);
         given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_OF_B, ORG_A))
                 .willReturn(Optional.empty());
 

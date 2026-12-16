@@ -188,18 +188,16 @@ class CirculationDocumentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("SystemAdmin は recipients 未登録でも閲覧可（基底クラス §15 D-13）")
-        void system_admin_can_view_without_recipient_record() {
+        @DisplayName("SystemAdmin 単独は recipients 未登録なら閲覧できない（高速パス撤去後は recipients を照会する）")
+        void system_admin_cannot_view_without_recipient_record() {
             CirculationDocumentVisibilityProjection p = projection(1L, "TEAM", 100L, 99L,
                     CirculationStatus.ACTIVE);
             when(documentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 99_999L)).isTrue();
-            // SystemAdmin 高速パスにより recipients 照会は走らない
-            verify(recipientRepository, never()).existsByDocumentIdAndUserId(any(), any());
+            assertThat(resolver.canView(1L, 99_999L)).isFalse();
         }
 
         @Test
@@ -254,31 +252,32 @@ class CirculationDocumentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("CANCELLED は SystemAdmin のみ閲覧可（ARCHIVED 扱い）")
-        void cancelled_visible_only_to_system_admin() {
+        @DisplayName("CANCELLED は公開済みと同じ受信者 ACL（作成者は可、非あて先は不可）— CMP-261206-0222")
+        void cancelled_uses_recipient_acl() {
             CirculationDocumentVisibilityProjection p = projection(1L, "TEAM", 100L, 99L,
                     CirculationStatus.CANCELLED);
             when(documentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
+            when(recipientRepository.existsByDocumentIdAndUserId(1L, 5L)).thenReturn(false);
 
-            // 作成者本人ですら CANCELLED は閲覧不可
-            assertThat(resolver.canView(1L, 99L)).isFalse();
-            verify(recipientRepository, never()).existsByDocumentIdAndUserId(any(), any());
+            // 一覧に出る作成者は詳細も読める（従来の ARCHIVED 扱いでは作成者ですら読めず、一覧と食い違っていた）
+            assertThat(resolver.canView(1L, 99L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
 
         @Test
-        @DisplayName("CANCELLED は SystemAdmin に可視")
-        void cancelled_visible_to_system_admin() {
+        @DisplayName("CANCELLED は SystemAdmin 単独には見えない（非所属と同じ）")
+        void cancelled_invisible_to_system_admin() {
             CirculationDocumentVisibilityProjection p = projection(1L, "TEAM", 100L, 99L,
                     CirculationStatus.CANCELLED);
             when(documentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 5L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
     }
 

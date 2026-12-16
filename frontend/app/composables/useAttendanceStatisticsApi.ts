@@ -19,7 +19,7 @@ export function useAttendanceStatisticsApi() {
   }
 
   async function getTermStatistics(
-    teamId: string,
+    teamId: number,
     from: string,
     to: string,
   ): Promise<StudentTermStatisticsResponse> {
@@ -29,13 +29,9 @@ export function useAttendanceStatisticsApi() {
     return res.data
   }
 
-  function exportCsv(teamId: string, from: string, to: string): void {
-    const link = document.createElement('a')
-    link.href = `/api/v1/teams/${teamId}/attendance/export?from=${from}&to=${to}`
-    link.download = `attendance_${from}_${to}.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+  async function exportCsv(teamId: string, from: string, to: string): Promise<Blob> {
+    const params = new URLSearchParams({ from, to })
+    return api(`/api/v1/teams/${teamId}/attendance/export?${params}`, { responseType: 'blob' as const })
   }
 
   return { getMonthlyStatistics, getTermStatistics, exportCsv }

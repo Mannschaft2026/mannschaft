@@ -9,6 +9,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +32,7 @@ import java.util.UUID;
  * SYSTEM_ADMIN ガードは {@link AccessControlService#checkSystemAdmin}（DB ベース判定）で行い、
  * {@code /api/v1/system-admin/**} 一括ルールと二重に担保する（{@code SystemAdminOperationalAdCampaignController} 踏襲）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/ad-user-reports")
 @RequiredArgsConstructor

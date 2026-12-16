@@ -78,7 +78,13 @@ class FriendRequestSourceTeamPermissionContractIT extends FriendRequestContractF
     }
 
     private void grantDefault(String name, boolean enabled) {
-        rolePermissions.save(RolePermissionEntity.builder().roleId(role(name).getId()).permissionId(permission.getId()).isDefault(enabled).build());
+        // (role_id, permission_id) は一意（uq_role_permissions）。既存行があれば is_default だけを置き換える。
+        Long roleId = role(name).getId();
+        int updated = em.createQuery("UPDATE RolePermissionEntity rp SET rp.isDefault = :d WHERE rp.roleId = :r AND rp.permissionId = :p")
+            .setParameter("d", enabled).setParameter("r", roleId).setParameter("p", permission.getId()).executeUpdate();
+        if (updated == 0) {
+            rolePermissions.save(RolePermissionEntity.builder().roleId(roleId).permissionId(permission.getId()).isDefault(enabled).build());
+        }
     }
 
     private void override(String name, boolean enabled) {

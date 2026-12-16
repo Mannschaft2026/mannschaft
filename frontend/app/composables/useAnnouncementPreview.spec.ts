@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, type EffectScope } from 'vue'
 import type { AnnouncementPreviewResponse, AnnouncementPreviewTarget } from './useAnnouncementPreview'
-import { isAnnouncementSourceUrl, useAnnouncementPreview } from './useAnnouncementPreview'
+import { isAnnouncementSourceUrl, toLockedPaywall, useAnnouncementPreview } from './useAnnouncementPreview'
 
 const { api, capture, warn, notificationError } = vi.hoisted(() => ({
   api: vi.fn(), capture: vi.fn(), warn: vi.fn(), notificationError: vi.fn(),
@@ -17,11 +17,14 @@ function full(id = 12, body: string | undefined = '本文'): AnnouncementPreview
   return {
     feedId: id, scopeType: 'ORGANIZATION', scopeId: 7, accessState: 'FULL',
     sourceType: 'BLOG_POST', sourceId: 31, sourceUrl: '/blog/posts/notice?organizationId=7',
-    blogPost: { id: 31, content: { body } }, bulletinThread: null, attachments: [],
+    blogPost: { id: 31, content: { body } }, bulletinThread: null, attachments: [], paywall: null,
   }
 }
 function locked(): AnnouncementPreviewResponse {
-  return { feedId: 12, scopeType: 'ORGANIZATION', scopeId: 7, accessState: 'LOCKED', sourceType: null, sourceId: null, sourceUrl: null, blogPost: null, bulletinThread: null, attachments: [] }
+  return { feedId: 12, scopeType: 'ORGANIZATION', scopeId: 7, accessState: 'LOCKED', sourceType: null, sourceId: null, sourceUrl: null, blogPost: null, bulletinThread: null, attachments: [], paywall: null }
+}
+function lockedWithPaywall(items: NonNullable<AnnouncementPreviewResponse['paywall']>['requiredItems']): AnnouncementPreviewResponse {
+  return { ...locked(), paywall: { accessible: false, titleHidden: false, requiredItems: items } }
 }
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -251,7 +254,7 @@ describe('お知らせ本文プレビュー', () => {
       feedId: 12, scopeType: 'ORGANIZATION', scopeId: 7, accessState: 'FULL', sourceType: type, sourceId: 31, sourceUrl: null,
       blogPost: type === 'BLOG_POST' ? { id: 31, content: { body: '委任本文' } } : null,
       bulletinThread: type === 'BULLETIN_THREAD' ? { id: 31, title: '掲示板', body: '<p>委任本文</p>' } : null,
-      attachments: [],
+      attachments: [], paywall: null,
     }
   }
 
@@ -282,4 +285,90 @@ describe('お知らせ本文プレビュー', () => {
       expect(preview.state.value).toBe('ERROR')
       expect(preview.preview.value).toBeNull()
     })
+
+  describe('CMP-261205-0005: LOCKED のロック表示（paywall）', () => {
+    it('LOCKED の paywall を受け入れ、本文は持たず既読にもしない（payable は true のときだけ true）', async () => {
+      const preview = create()
+      api.mockResolvedValue({ data: lockedWithPaywall([
+        { paymentItemId: 5, name: '月会費', faceAmount: 1000, satisfied: false, payable: true },
+        { paymentItemId: 6, name: '記事購読', faceAmount: 300, satisfied: false },
+      ]) })
+      await preview.open(target)
+      await preview.markDisplayed()
+      expect(preview.state.value).toBe('LOCKED')
+      expect(preview.preview.value).toBeNull()
+      expect(preview.paywall.value).toEqual({
+        accessible: false, titleHidden: false, requiredItems: [
+          { paymentItemId: 5, name: '月会費', faceAmount: 1000, satisfied: false, payable: true },
+          { paymentItemId: 6, name: '記事購読', faceAmount: 300, satisfied: false, payable: false },
+        ],
+      })
+      expect(api).toHaveBeenCalledTimes(1)
+    })
+
+    it('paywall の無い LOCKED（旧 BE）は paywall=null で従来どおり LOCKED', async () => {
+      const preview = create()
+      api.mockResolvedValue({ data: locked() })
+      await preview.open(target)
+      expect(preview.state.value).toBe('LOCKED')
+      expect(preview.paywall.value).toBeNull()
+    })
+
+    const validItem = { paymentItemId: 5, name: '月会費', faceAmount: 1000, satisfied: false, payable: true }
+    it.each([
+      ['accessible=true', { accessible: true, titleHidden: false, requiredItems: [] }],
+      ['titleHidden=true', { accessible: false, titleHidden: true, requiredItems: [] }],
+      ['titleHidden=true（項目付き）', { accessible: false, titleHidden: true, requiredItems: [validItem] }],
+      ['requiredItems が無い', { accessible: false, titleHidden: false }],
+      ['項目の形が崩れている', { accessible: false, titleHidden: false, requiredItems: [{ paymentItemId: 5, name: '月会費' }] }],
+      ['項目が null', { accessible: false, titleHidden: false, requiredItems: [null] }],
+      ['name が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, name: undefined }] }],
+      ['faceAmount が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, faceAmount: undefined }] }],
+      ['faceAmount が数値でない', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, faceAmount: '1000' }] }],
+      ['satisfied が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, satisfied: undefined }] }],
+      ['paymentItemId が無い', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: undefined }] }],
+      ['paymentItemId=0', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 0 }] }],
+      ['paymentItemId が負', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: -1 }] }],
+      ['paymentItemId が整数でない', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 1.5 }] }],
+      ['有効な項目に不正な項目が混ざる', { accessible: false, titleHidden: false, requiredItems: [validItem, { ...validItem, paymentItemId: 0 }] }],
+    ])('LOCKED の paywall が %s なら fail-closed（ERROR・表示しない）', async (_label, paywall) => {
+      const preview = create()
+      api.mockResolvedValue({ data: { ...locked(), paywall } })
+      await preview.open(target)
+      expect(preview.state.value).toBe('ERROR')
+      expect(preview.paywall.value).toBeNull()
+      expect(preview.preview.value).toBeNull()
+    })
+
+    it('FULL なのに paywall が付いていたら fail-closed（本文を出さない）', async () => {
+      const preview = create()
+      api.mockResolvedValue({ data: { ...full(), paywall: { accessible: false, titleHidden: false, requiredItems: [] } } })
+      await preview.open(target)
+      expect(preview.state.value).toBe('ERROR')
+      expect(preview.preview.value).toBeNull()
+      expect(preview.paywall.value).toBeNull()
+    })
+
+    it('閉じると paywall も消える', async () => {
+      const preview = create()
+      api.mockResolvedValue({ data: lockedWithPaywall([{ paymentItemId: 5, name: '月会費', faceAmount: 1000, satisfied: false, payable: true }]) })
+      await preview.open(target)
+      preview.close()
+      expect(preview.paywall.value).toBeNull()
+    })
+
+    it('toLockedPaywall は null/undefined を null にする', () => {
+      expect(toLockedPaywall(null)).toBeNull()
+      expect(toLockedPaywall(undefined)).toBeNull()
+    })
+
+    it.each([
+      ['titleHidden=true', { accessible: false, titleHidden: true, requiredItems: [validItem] }],
+      ['requiredItems が無い', { accessible: false, titleHidden: false }],
+      ['項目の欠落', { accessible: false, titleHidden: false, requiredItems: [{ paymentItemId: 5, name: '月会費', satisfied: false }] }],
+      ['paymentItemId<=0', { accessible: false, titleHidden: false, requiredItems: [{ ...validItem, paymentItemId: 0 }] }],
+    ])('toLockedPaywall は %s を例外にする（呼び出し側が ERROR に倒す）', (_label, paywall) => {
+      expect(() => toLockedPaywall(paywall as unknown as Parameters<typeof toLockedPaywall>[0])).toThrow()
+    })
+  })
 })

@@ -4,12 +4,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * {@link EmailOutboxEntity#applyBackoff(Throwable)} の遅延戦略テスト。
+ * {@link EmailOutboxEntity#applyBackoff(Throwable, LocalDateTime)} の遅延戦略テスト。
  *
  * <p>設計書 §7.3 のバックオフ表を厳密に検証する:</p>
  * <pre>
@@ -21,8 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("EmailOutboxEntity#applyBackoff 単体テスト")
 class EmailOutboxBackoffTest {
 
-    /** 許容誤差秒。LocalDateTime.now() の呼び出し差分を吸収。 */
-    private static final long TOLERANCE_SECONDS = 5;
+    /**
+     * CMP-261021-1341: 呼び出し側（Service）が注入 Clock から取った基準時刻を渡す。
+     * エンティティは現在時刻を自ら取得しないため、次回試行時刻を許容誤差なしで厳密に検証できる。
+     */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
 
     private EmailOutboxEntity newPending(int initialRetryCount) {
         EmailOutboxEntity entity = EmailOutboxEntity.builder()
@@ -34,24 +36,22 @@ class EmailOutboxBackoffTest {
                 .idempotencyKey("k" + initialRetryCount)
                 .retryCount(initialRetryCount)
                 .build();
-        EmailOutboxEntity.prepareForEnqueue(entity);
+        EmailOutboxEntity.prepareForEnqueue(entity, NOW.minusMinutes(5));
         entity.markSending(); // SENDING 中に失敗するシナリオ想定
         return entity;
     }
 
     private void assertNextAttemptAround(LocalDateTime actual, long expectedSeconds) {
-        LocalDateTime expected = LocalDateTime.now().plusSeconds(expectedSeconds);
-        long diff = Math.abs(ChronoUnit.SECONDS.between(actual, expected));
-        assertThat(diff)
-                .as("nextAttemptAt should be around +%ds (diff=%ds)", expectedSeconds, diff)
-                .isLessThanOrEqualTo(TOLERANCE_SECONDS);
+        assertThat(actual)
+                .as("nextAttemptAt は基準時刻 + %ds であること", expectedSeconds)
+                .isEqualTo(NOW.plusSeconds(expectedSeconds));
     }
 
     @Test
     @DisplayName("retry=0 → 次回 +10s, status=PENDING, retry=1")
     void backoff_retry0() {
         EmailOutboxEntity e = newPending(0);
-        e.applyBackoff(new RuntimeException("transient"));
+        e.applyBackoff(new RuntimeException("transient"), NOW);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.PENDING);
         assertThat(e.getRetryCount()).isEqualTo(1);
         assertNextAttemptAround(e.getNextAttemptAt(), 10);
@@ -61,7 +61,7 @@ class EmailOutboxBackoffTest {
     @DisplayName("retry=1 → 次回 +30s")
     void backoff_retry1() {
         EmailOutboxEntity e = newPending(1);
-        e.applyBackoff(new RuntimeException("transient"));
+        e.applyBackoff(new RuntimeException("transient"), NOW);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.PENDING);
         assertThat(e.getRetryCount()).isEqualTo(2);
         assertNextAttemptAround(e.getNextAttemptAt(), 30);
@@ -71,7 +71,7 @@ class EmailOutboxBackoffTest {
     @DisplayName("retry=2 → 次回 +2分")
     void backoff_retry2() {
         EmailOutboxEntity e = newPending(2);
-        e.applyBackoff(new RuntimeException("transient"));
+        e.applyBackoff(new RuntimeException("transient"), NOW);
         assertThat(e.getRetryCount()).isEqualTo(3);
         assertNextAttemptAround(e.getNextAttemptAt(), 120);
     }
@@ -80,7 +80,7 @@ class EmailOutboxBackoffTest {
     @DisplayName("retry=3 → 次回 +10分")
     void backoff_retry3() {
         EmailOutboxEntity e = newPending(3);
-        e.applyBackoff(new RuntimeException("transient"));
+        e.applyBackoff(new RuntimeException("transient"), NOW);
         assertThat(e.getRetryCount()).isEqualTo(4);
         assertNextAttemptAround(e.getNextAttemptAt(), 600);
     }
@@ -89,7 +89,7 @@ class EmailOutboxBackoffTest {
     @DisplayName("retry=4 → まだ PENDING, 次回 +30分")
     void backoff_retry4_stillPending() {
         EmailOutboxEntity e = newPending(4);
-        e.applyBackoff(new RuntimeException("transient"));
+        e.applyBackoff(new RuntimeException("transient"), NOW);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.PENDING);
         assertThat(e.getRetryCount()).isEqualTo(5);
         assertNextAttemptAround(e.getNextAttemptAt(), 1800);
@@ -100,7 +100,7 @@ class EmailOutboxBackoffTest {
     void backoff_retry5_deadLetter() {
         EmailOutboxEntity e = newPending(5);
         LocalDateTime beforeNext = e.getNextAttemptAt();
-        e.applyBackoff(new RuntimeException("final transient"));
+        e.applyBackoff(new RuntimeException("final transient"), NOW);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.DEAD_LETTER);
         assertThat(e.getRetryCount()).isEqualTo(6);
         // DEAD_LETTER 時は nextAttemptAt を更新しない (設計書 §5.再キューの注意点に倣う)
@@ -111,7 +111,7 @@ class EmailOutboxBackoffTest {
     @DisplayName("applyBackoff は last_error にクラス名 + メッセージを記録する")
     void backoff_recordsLastError() {
         EmailOutboxEntity e = newPending(0);
-        e.applyBackoff(new RuntimeException("network timeout"));
+        e.applyBackoff(new RuntimeException("network timeout"), NOW);
         assertThat(e.getLastError())
                 .contains("RuntimeException")
                 .contains("network timeout");
@@ -132,11 +132,51 @@ class EmailOutboxBackoffTest {
     @DisplayName("markPendingForRetry は status を PENDING に戻すが retry_count はリセットしない")
     void markPendingForRetry_preservesRetryCount() {
         EmailOutboxEntity e = newPending(5);
-        e.applyBackoff(new RuntimeException("boom"));
+        e.applyBackoff(new RuntimeException("boom"), NOW);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.DEAD_LETTER);
-        e.markPendingForRetry();
+        LocalDateTime requeuedAt = NOW.plusHours(1);
+        e.markPendingForRetry(requeuedAt);
         assertThat(e.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.PENDING);
+        // CMP-261021-1341: 再キュー時の次回試行時刻は渡した基準時刻
+        assertThat(e.getNextAttemptAt()).isEqualTo(requeuedAt);
         // retry_count はリセットしない (設計書 §5)
         assertThat(e.getRetryCount()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("prepareForEnqueue は next_attempt_at 未指定なら渡した基準時刻を入れる（CMP-261021-1341）")
+    void prepareForEnqueue_setsNextAttemptAtToGivenNow() {
+        EmailOutboxEntity entity = EmailOutboxEntity.builder()
+                .templateKind("VERIFICATION")
+                .locale("ja")
+                .toAddress(new byte[]{1, 2, 3})
+                .toAddressHash(new byte[32])
+                .sourceDomain("auth")
+                .idempotencyKey("k-prepare")
+                .build();
+
+        EmailOutboxEntity.prepareForEnqueue(entity, NOW);
+
+        assertThat(entity.getStatusAsEnum()).isEqualTo(EmailOutboxStatus.PENDING);
+        assertThat(entity.getNextAttemptAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("prepareForEnqueue は指定済みの next_attempt_at を上書きしない")
+    void prepareForEnqueue_keepsExplicitNextAttemptAt() {
+        LocalDateTime explicit = NOW.plusDays(1);
+        EmailOutboxEntity entity = EmailOutboxEntity.builder()
+                .templateKind("VERIFICATION")
+                .locale("ja")
+                .toAddress(new byte[]{1, 2, 3})
+                .toAddressHash(new byte[32])
+                .sourceDomain("auth")
+                .idempotencyKey("k-explicit")
+                .nextAttemptAt(explicit)
+                .build();
+
+        EmailOutboxEntity.prepareForEnqueue(entity, NOW);
+
+        assertThat(entity.getNextAttemptAt()).isEqualTo(explicit);
     }
 }

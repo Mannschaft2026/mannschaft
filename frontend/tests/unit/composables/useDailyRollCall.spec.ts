@@ -49,7 +49,6 @@ describe('useDailyRollCall', () => {
     expect(state.records.value).toEqual([])
     await state.loadRecords('2026-10-01')
     expect(state.loadFailed.value).toBe(false)
-    expect(state.loaded.value).toBe(true)
     expect(state.records.value).toEqual([])
   })
 

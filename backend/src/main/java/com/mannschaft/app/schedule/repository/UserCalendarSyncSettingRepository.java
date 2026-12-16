@@ -57,4 +57,15 @@ public interface UserCalendarSyncSettingRepository extends JpaRepository<UserCal
     @Modifying
     @Query(value = "DELETE FROM user_calendar_sync_settings WHERE user_id = :userId", nativeQuery = true)
     int deleteByUserId(@Param("userId") Long userId);
+
+    /**
+     * CMP-261124-0159: 退会連動の無効化で、同期設定の行を {@code FOR UPDATE} で取る。再加入後の有効化（{@link #upsert}）と
+     * 直列化し、行を取った後に今の在籍を確かめてから無効化する（古い退会の後始末が再加入後の有効化を上書きしない）。
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM UserCalendarSyncSettingEntity s WHERE s.userId = :userId AND s.scopeType = :scopeType "
+            + "AND s.scopeId = :scopeId")
+    Optional<UserCalendarSyncSettingEntity> lockByUserIdAndScope(@Param("userId") Long userId,
+                                                                 @Param("scopeType") String scopeType,
+                                                                 @Param("scopeId") Long scopeId);
 }

@@ -1133,6 +1133,35 @@ class TodoServiceTest {
             assertThat(order).isNotNull();
             assertThat(order.getDirection()).isEqualTo(Sort.Direction.DESC);
         }
+
+        @Test
+        @DisplayName("CMP-261021-0661: sort=RECENT の末尾に一意な二次キー id DESC が付く（作成日時が同値でもページ間で重複・欠落しない）")
+        void listTodos_sortRecent_末尾にid降順の二次キー() {
+            ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+            given(todoRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), pageableCaptor.capture()))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            todoService.listTodos(SCOPE_TYPE, SCOPE_ID, null, 0, 20, "RECENT");
+
+            assertThat(pageableCaptor.getValue().getSort().toList())
+                    .containsExactly(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        }
+
+        @Test
+        @DisplayName("CMP-261021-0661: sort=PRIORITY の末尾に一意な二次キー id DESC が付く")
+        void listTodos_sortPriority_末尾にid降順の二次キー() {
+            ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+            given(todoRepository.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(TodoStatus.OPEN), pageableCaptor.capture()))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            todoService.listTodos(SCOPE_TYPE, SCOPE_ID, TodoStatus.OPEN, 0, 20, "PRIORITY");
+
+            assertThat(pageableCaptor.getValue().getSort().toList())
+                    .containsExactly(Sort.Order.desc("priority"), Sort.Order.asc("dueDate"),
+                            Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        }
     }
 
     // ========================================
@@ -1215,5 +1244,16 @@ class TodoServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
         }
+    }
+
+    @Test
+    @DisplayName("findActiveTitle: 未削除 TODO のタイトルを返し、無ければ empty")
+    void findActiveTitle_returnsTitleOrEmpty() {
+        TodoEntity todo = TodoEntity.builder().title("重要タスク").build();
+        given(todoRepository.findByIdAndDeletedAtIsNull(42L)).willReturn(java.util.Optional.of(todo));
+        given(todoRepository.findByIdAndDeletedAtIsNull(43L)).willReturn(java.util.Optional.empty());
+
+        assertThat(todoService.findActiveTitle(42L)).contains("重要タスク");
+        assertThat(todoService.findActiveTitle(43L)).isEmpty();
     }
 }

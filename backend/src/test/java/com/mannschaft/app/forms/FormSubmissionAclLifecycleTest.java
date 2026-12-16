@@ -43,6 +43,8 @@ class FormSubmissionAclLifecycleTest {
     @Mock private StorageService storageService;
     @Mock private StorageAclService storageAclService;
     @Mock private AccessControlService accessControlService;
+
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private FormSubmissionService service;
 
     private FormSubmissionEntity submission;

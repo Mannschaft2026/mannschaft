@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260924-0011",
+  "scope": "app",
+  "implementation": {
+    "pr": 5147,
+    "sha": "c4861b5251a0dbfbb6826c78d768ef21b90fc4ce"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "入口（システム管理クイックリンク・管理ダッシュボード）が /admin/reports を指し、旧 /admin/moderation は未対応絞り込みへ replace 転送される",
+      "tests": [
+        {
+          "name": "reports-unify.spec.ts",
+          "evidence": "frontend/app/pages/admin/reports-unify.spec.ts"
+        },
+        {
+          "name": "moderation.spec.ts（MOD-001・002）",
+          "evidence": "frontend/tests/e2e/moderation/moderation.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "不正な status クエリは全件表示、有効値は絞り込み初期値になる",
+      "tests": [
+        {
+          "name": "useAdminReports.spec.ts（parseStatusQuery）",
+          "evidence": "frontend/app/composables/useAdminReports.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "対応中は一時非表示を解除でき、解決済みは復元でき、状態別にボタンが出し分けられる。非表示は実装済み種別にのみ出る",
+      "tests": [
+        {
+          "name": "AdminReportDetailDialog.spec.ts",
+          "evidence": "frontend/app/components/admin/AdminReportDetailDialog.spec.ts"
+        },
+        {
+          "name": "ContentReportServiceTest（restoreContent が contentHidden を解除）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/service/ContentReportServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "メモ取得失敗・読み込み中・0 件を区別し、更新失敗時は状態を変えず、連打で二重送信しない",
+      "tests": [
+        {
+          "name": "useAdminReports.spec.ts",
+          "evidence": "frontend/app/composables/useAdminReports.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "両ページが system-admin 権限を要求し、権限なしは画面・API とも拒否される",
+      "tests": [
+        {
+          "name": "reports-unify.spec.ts",
+          "evidence": "frontend/app/pages/admin/reports-unify.spec.ts"
+        },
+        {
+          "name": "featureGates.spec.ts",
+          "evidence": "frontend/tests/unit/constants/featureGates.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47057943374
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5147"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260924-0011-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260924-0011-real.md"
+    }
+  },
+  "regressions": []
+}

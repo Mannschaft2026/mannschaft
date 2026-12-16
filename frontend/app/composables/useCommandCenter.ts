@@ -2,12 +2,13 @@ import type { Dayjs } from 'dayjs'
 import { parseWallClockInTz } from '~/utils/wallClock'
 import type { PersonalActionItem } from '~/composables/usePersonalActionRequired'
 import type { CirculationActionItem, SurveyActionItem, AttendanceActionItem } from '~/types/dashboard-scope'
+import { confirmationDetailPath } from '~/utils/confirmableReceiver'
 
 /**
  * ダッシュボード司令塔ウィジェット（WidgetCommandCenter）向けの合流・分類ロジック。
  *
  * ADHD-UX戦役 第四陣: 固定パネル「今やること」。
- * usePersonalActionRequired（回覧板/アンケート/出席確認・全スコープ横断）と
+ * usePersonalActionRequired（回覧板/アンケート/出席確認/確認通知・全スコープ横断）と
  * GET /api/v1/dashboard/todos（本人の期限切れTODO）を1つのリストに合流する。
  *
  * 設計思想: 「数字＋文脈＋次の行動」を1枚に集約する。
@@ -16,7 +17,7 @@ import type { CirculationActionItem, SurveyActionItem, AttendanceActionItem } fr
  */
 
 /** 司令塔アイテムの種別。 */
-export type CommandCenterItemKind = 'CIRCULATION' | 'SURVEY' | 'ATTENDANCE' | 'TODO'
+export type CommandCenterItemKind = 'CIRCULATION' | 'SURVEY' | 'ATTENDANCE' | 'CONFIRMABLE' | 'TODO'
 
 /** 期限分類。「今日締切」は当日23:59まで「期限切れ」に含めない（AC-9）。 */
 export type DeadlineLabel = 'overdue' | 'today' | 'upcoming' | 'none'
@@ -47,7 +48,7 @@ export interface CommandCenterItem {
   /** 元の期限文字列（ISO日時 or yyyy-MM-dd）。 */
   deadline: string | null
   deadlineLabel: DeadlineLabel
-  /** CIRCULATION/SURVEY/ATTENDANCE のときのみ設定。モーダルに渡す元データ。 */
+  /** CIRCULATION/SURVEY/ATTENDANCE/CONFIRMABLE のときのみ設定（前3種はモーダルに渡す元データ）。 */
   actionItem?: PersonalActionItem
   /** TODO のときのみ設定。 */
   todoId?: number
@@ -57,6 +58,8 @@ export interface CommandCenterCounts {
   circulation: number
   survey: number
   attendance: number
+  /** 確認通知（CMP-261002-1602）。 */
+  confirmable: number
   overdueTodo: number
   total: number
 }
@@ -98,6 +101,7 @@ export function computeCommandCenterCounts(items: CommandCenterItem[]): CommandC
     circulation: items.filter((i) => i.kind === 'CIRCULATION').length,
     survey: items.filter((i) => i.kind === 'SURVEY').length,
     attendance: items.filter((i) => i.kind === 'ATTENDANCE').length,
+    confirmable: items.filter((i) => i.kind === 'CONFIRMABLE').length,
     overdueTodo: items.filter((i) => i.kind === 'TODO').length,
     total: items.length,
   }
@@ -177,6 +181,14 @@ export function mergeCommandCenterData(
   }
 }
 
+/**
+ * 要対応の行を押したときにページ遷移する先。確認通知（CONFIRMABLE）は受信者の確認画面へ移る（AC2-4）。
+ * 既存3種類（回覧板・アンケート・出席確認）はモーダルで扱うので null。
+ */
+export function commandCenterItemPath(item: PersonalActionItem): string | null {
+  return item.itemType === 'CONFIRMABLE' ? confirmationDetailPath(item.itemId) : null
+}
+
 /** PersonalActionItem → CirculationConfirmModal 用の CirculationActionItem に変換する。 */
 export function toCirculationActionItem(item: PersonalActionItem): CirculationActionItem {
   return {
@@ -227,5 +239,6 @@ export function useCommandCenter() {
     toSurveyActionItem,
     toAttendanceActionItem,
     shouldShowAdminSection,
+    commandCenterItemPath,
   }
 }

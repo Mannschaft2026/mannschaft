@@ -1,23 +1,21 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref } from 'vue'
 
 definePageMeta({
   layout: 'team',
   middleware: 'auth',
-  key: route => String(route.params.slug),
 })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const schoolTeam = useSchoolTeamContext(teamSlug)
-const schoolTeamId = schoolTeam.teamId
-const { ready, canView, canRecordDaily, forbidden, loadFailed: permissionsFailed, loadPermissions } = useAttendancePermissions(schoolTeamId)
-const canQuery = computed(() => !!schoolTeamId.value && ready.value && canView.value)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
+const { ready, canView, canRecordDaily, forbidden, loadFailed: permissionsFailed, loadPermissions } = useAttendancePermissions(teamSlug)
+const canQuery = computed(() => ready.value && canView.value)
 
 const { noticeList, loading, processing, loadTeamNotices, acknowledge, apply } =
-  useFamilyAttendanceNotice(schoolTeamId)
+  useFamilyAttendanceNotice(teamSlug)
 const { userTimezone } = useDatetime()
 
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
@@ -36,16 +34,21 @@ async function onApply(noticeId: number): Promise<void> {
 }
 
 async function loadPage(): Promise<void> {
-  const requestedSlug = teamSlug.value
-  if (!await schoolTeam.load() || teamSlug.value !== requestedSlug) return
   await loadPermissions()
-  if (teamSlug.value === requestedSlug && canQuery.value) await loadTeamNotices(selectedDate.value)
+  if (canQuery.value) await loadTeamNotices(selectedDate.value)
 }
-onMounted(loadPage)
-watch(teamSlug, loadPage)
+
+onGateOk(loadPage)
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -54,9 +57,9 @@ watch(teamSlug, loadPage)
       </h1>
     </header>
 
-    <DashboardErrorState v-if="schoolTeam.error.value || permissionsFailed" :title="$t('school.attendance.permissionError.title')" testid="school-attendance-permission-error" @retry="loadPage" />
+    <DashboardErrorState v-if="permissionsFailed" :title="$t('school.attendance.permissionError.title')" testid="school-attendance-permission-error" @retry="loadPage" />
     <SchoolAttendanceForbidden v-else-if="forbidden || (ready && !canView)" />
-    <PageLoading v-else-if="schoolTeam.loading.value || !ready" />
+    <PageLoading v-else-if="!ready" />
     <main v-else class="flex-1 p-4 max-w-2xl mx-auto w-full">
       <!-- 日付選択 -->
       <div class="mb-4">
@@ -92,5 +95,7 @@ watch(teamSlug, loadPage)
         />
       </template>
     </main>
+  </div>
+    </template>
   </div>
 </template>

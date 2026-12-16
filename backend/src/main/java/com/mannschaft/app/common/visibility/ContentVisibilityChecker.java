@@ -134,6 +134,14 @@ public class ContentVisibilityChecker {
         return canView(type, contentId, userId);
     }
 
+    /** 募集免除通知だけ、作成と配信のそれぞれで現役資格と原本への導線をPRIMARYから確認する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
+    public boolean canViewWaiverNotificationSourceIsolated(ReferenceType type, Long sourceId, Long userId,
+                                                           String scopeType, Long scopeId, String actionUrl) {
+        ContentVisibilityResolver<?> resolver = resolverMap.get(type);
+        return resolver != null && resolver.canViewWaiverNotificationSource(sourceId, userId, scopeType, scopeId, actionUrl);
+    }
+
     /** {@link #canViewIsolated(ReferenceType, Long, Long)} と同じ境界を持つ UUID 主キー用の入口。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = false)
     public boolean canViewUuidIsolated(ReferenceType type, UUID contentId, Long userId) {

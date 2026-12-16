@@ -1,0 +1,129 @@
+
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+const req=createRequire('file:///C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/frontend/package.json')
+const { chromium } = req('@playwright/test')
+const API='http://localhost:8081', FE='http://localhost:3011', PW='TestPass2026!'
+const SCR='C:/Users/kenta/AppData/Local/Temp/claude/s/541930002440/scratchpad', EVID='C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/docs/evidence/CMP-260902-1017/jikki-20261208'
+mkdirSync(EVID,{recursive:true})
+const emails={owner:'e2e-dummy-1@test.mannschaft.local',deputy:'e2e-dummy-2@test.mannschaft.local',member:'e2e-dummy-3@test.mannschaft.local',foreign:'e2e-dummy-4@test.mannschaft.local'}
+const MANF=SCR+'/manifest-3605-1208.json'
+const man=existsSync(MANF)?JSON.parse(readFileSync(MANF,'utf8')):{scopes:[],receipts:[],users:{}}
+const saveMan=()=>writeFileSync(MANF,JSON.stringify(man,null,1))
+const results={startedAt:new Date().toISOString(),env:{be:'8081 bootJar 01518d0721 (WSL verification-run)',fe:'3011 nuxt dev (worktree agent-ab8a2ae5175d7f535 @01518d0721)'},views:[],actions:[],mobile:[],http:[],errors:[]}
+const mode=process.argv[2]
+const typeName=s=>s.type==='teams'?'TEAM':'ORGANIZATION'
+const q=s=>'scopeType='+typeName(s)+'&scopeId='+s.id
+async function db(){ const r=createRequire('file:///C:/Claude/mannschaft/backend/scripts/package.json'); const mysql=r('mysql2/promise')
+  const yml=readFileSync('C:/Claude/mannschaft/backend/src/main/resources/application-local.yml','utf8'); const pw=/username: mannschaft\s*\n\s*password:\s*(\S+)/.exec(yml)[1]
+  return mysql.createConnection({host:'127.0.0.1',port:3306,database:'mannschaft',user:'mannschaft',password:pw}) }
+async function login(browser,key,opts={}){
+  const context=await browser.newContext({baseURL:FE,locale:'ja-JP',viewport:opts.viewport||{width:1280,height:900},isMobile:!!opts.mobile,hasTouch:!!opts.mobile,timezoneId:'Asia/Tokyo'})
+  context.setDefaultNavigationTimeout(180000); context.setDefaultTimeout(30000)
+  const page=await context.newPage()
+  page.on('response',r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/v1/admin/receipts')) results.http.push(key+' '+r.status()+' '+r.request().method()+' '+u.pathname) })
+  const r=await page.request.post(API+'/api/v1/auth/login',{data:{email:emails[key],password:PW}})
+  if(!r.ok()) throw new Error('login '+key+' '+r.status()+' '+(await r.text()).slice(0,200))
+  const me=(await (await page.request.get(API+'/api/v1/users/me')).json()).data
+  await page.goto('/robots.txt',{waitUntil:'domcontentloaded'})
+  await page.evaluate(m=>localStorage.setItem('currentUser',JSON.stringify(m)),me)
+  return {context,page,me}
+}
+async function ok(res,exp,msg){ if(res.status()!==exp) throw new Error(msg+' '+res.status()+' '+(await res.text()).slice(0,300)); const tx=await res.text(); return tx?JSON.parse(tx).data:null }
+const br=await chromium.launch()
+const A={}; for(const k of Object.keys(emails)) A[k]=await login(br,k); for(const k in A) man.users[k]=A[k].me.id; saveMan()
+
+if(mode==='setup'){
+  const conn=await db(); const [roles]=await conn.execute("SELECT id,name FROM roles WHERE name IN ('MEMBER','DEPUTY_ADMIN')"); await conn.end()
+  const MEM=roles.find(r=>r.name==='MEMBER').id, DEP=roles.find(r=>r.name==='DEPUTY_ADMIN').id
+  async function createScope(owner,type){
+    const slug='j3605-'+owner[0]+'-'+type[0]+'-'+Date.now().toString(36), name='JIKKI3605-'+slug, p=A[owner].page
+    const d=await ok(await p.request.post(API+'/api/v1/'+type,{data:type==='teams'?{name,slug,template:'OTHER',visibility:'MEMBERS_AND_ABOVE'}:{name,slug,orgType:'OTHER',visibility:'PRIVATE'}}),201,'create '+type)
+    const s={type,id:d.numericId,slug,name,owner}; man.scopes.push(s); saveMan()
+    const cat=await ok(await p.request.get(API+'/api/v1/'+type+'/'+slug+'/modules/catalog'),200,'catalog')
+    const pay=cat.modules.find(m=>m.slug==='payment'); if(!pay.isEnabled) await ok(await p.request.patch(API+'/api/v1/'+type+'/'+slug+'/modules/'+pay.moduleId+'/toggle',{data:{moduleId:pay.moduleId,enabled:true}}),200,'toggle')
+    await ok(await p.request.patch(API+'/api/v1/admin/receipt-settings?'+q(s),{data:{issuerName:name,isQualifiedInvoicer:false,receiptNumberPrefix:'J3605-'}}),200,'settings')
+    return s }
+  async function join(s,key,toDeputy){ const o=A[s.owner].page
+    const inv=await ok(await o.request.post(API+'/api/v1/'+s.type+'/'+s.slug+'/invite-tokens',{data:{roleId:MEM,expiresIn:'1d',maxUses:1}}),201,'invite')
+    await ok(await A[key].page.request.post(API+'/api/v1/invite/'+encodeURIComponent(inv.token)+'/join',{data:{}}),200,'join')
+    await o.request.delete(API+'/api/v1/'+s.type+'/'+s.slug+'/invite-tokens/'+inv.id)
+    if(toDeputy) await ok(await o.request.patch(API+'/api/v1/'+s.type+'/'+s.slug+'/members/'+A[key].me.id+'/role',{data:{roleId:DEP}}),200,'promote')
+    const perm=await ok(await A[key].page.request.get(API+'/api/v1/'+s.type+'/'+s.slug+'/me/permissions'),200,'perm'); console.log('perm',s.slug,key,perm.roleName) }
+  async function rc(s,label,status){ const name=s.name+'-'+label
+    const d=await ok(await A[s.owner].page.request.post(API+'/api/v1/admin/receipts?'+q(s),{data:{status,recipientName:name,description:'JIKKI3605',amount:1100,taxRate:10,sealStamp:false}}),201,'receipt')
+    man.receipts.push({scopeId:s.id,scopeType:typeName(s),scopeSlug:s.slug,id:d.id,label,recipientName:name}); saveMan(); return d }
+  for(const type of (process.argv[3]||'teams').split(',')){
+    const s=await createScope('owner',type); await join(s,'deputy',true); await join(s,'member',false)
+    const f=await createScope('foreign',type)
+    await rc(s,'DRAFT','DRAFT'); await rc(s,'ISSUED','ISSUED'); const v=await rc(s,'VOIDED','ISSUED')
+    await ok(await A.owner.page.request.post(API+'/api/v1/admin/receipts/'+v.id+'/void?'+q(s),{data:{reason:'実機前提データ'}}),200,'void-pre')
+    await rc(f,'FOREIGN','ISSUED')
+  }
+  console.log(JSON.stringify(man,null,1))
+}
+else if(mode==='run'){
+  const settle=async(p,ms=6000)=>{ await p.waitForLoadState('domcontentloaded'); await p.waitForTimeout(ms) }
+  const shot=async(p,n)=>{ await p.screenshot({path:EVID+'/'+n+'.png',fullPage:true}) }
+  async function rowInfo(p,name){ const row=p.getByRole('row').filter({hasText:name}).filter({visible:true}); const n=await row.count(); if(!n) return {found:false}
+    const cells=(await row.first().locator('td').allInnerTexts()).map(c=>c.replace(/\s+/g,' ').trim())
+    const buttons=(await row.first().getByRole('button').allInnerTexts()).map(b=>b.trim()).filter(Boolean)
+    return {found:true,cells,status:cells[4],receiptNumber:cells[1],buttons} }
+  async function openList(p,s,asOwnScope=true){
+    await p.goto('/'+s.type+'/'+s.slug+'/admin'); await settle(p,8000)
+    const scopeUrl=p.url(); const scopeBody=(await p.locator('body').innerText()).replace(/\s+/g,' ')
+    await p.goto('/admin/receipts'); await settle(p,9000)
+    return {scopeUrl,scopeNotFound:/見つかりません/.test(scopeBody),listUrl:p.url()} }
+  for(const type of (process.argv[3]||'teams').split(',')){
+    const s=man.scopes.find(x=>x.type===type&&x.owner==='owner'), f=man.scopes.find(x=>x.type===type&&x.owner==='foreign')
+    const R=l=>man.receipts.find(r=>r.scopeId===s.id&&r.scopeType===typeName(s)&&r.label===l)
+    const labels=['DRAFT','ISSUED','VOIDED']
+    for(const who of ['owner','deputy','member','foreign']){
+      const p=A[who].page; const nav=await openList(p,s)
+      let spoof=null
+      if(who==='foreign'){ // 他テナント: currentScope を所有者スコープに偽装して直打ち
+        await p.evaluate(([t,id,slug,name])=>localStorage.setItem('currentScope',JSON.stringify({type:t,id,slug,name})),[type==='teams'?'team':'organization',String(s.id),s.slug,s.name])
+        await p.goto('/admin/receipts'); await settle(p,9000); spoof={url:p.url()} }
+      const rows={}; for(const l of labels) rows[l]=await rowInfo(p,R(l).recipientName)
+      const heading=await p.getByRole('heading',{name:'領収書管理'}).count()
+      const v={type,who,...nav,spoof,finalUrl:p.url(),headingVisible:heading>0,rows}
+      results.views.push(v); console.log(JSON.stringify(v)); await shot(p,type+'-'+who+'-list')
+    }
+    // ADMIN: 発行済みを UI で無効化
+    { const p=A.owner.page; await openList(p,s); const r=R('ISSUED')
+      const before=await rowInfo(p,r.recipientName)
+      const row=p.getByRole('row').filter({hasText:r.recipientName}).filter({visible:true})
+      await row.getByRole('button',{name:'無効化',exact:true}).click()
+      const dlg=p.getByRole('dialog'); await dlg.waitFor(); await dlg.locator('textarea').fill('実機E2E 差分確認 金額誤記')
+      await shot(p,type+'-owner-void-dialog')
+      const resp=p.waitForResponse(x=>x.request().method()==='POST'&&/\/void/.test(x.url()))
+      await dlg.getByRole('button',{name:'無効化する',exact:true}).click(); const st=(await resp).status(); await p.waitForTimeout(4000)
+      const after=await rowInfo(p,r.recipientName); await shot(p,type+'-owner-after-void')
+      await p.reload(); await settle(p,9000); const afterReload=await rowInfo(p,r.recipientName); await shot(p,type+'-owner-after-void-reload')
+      const a={type,who:'owner',action:'void ISSUED',receiptId:r.id,before,postStatus:st,after,afterReload}; results.actions.push(a); console.log(JSON.stringify(a)) }
+    // DEPUTY_ADMIN: 下書きを UI で承認
+    { const p=A.deputy.page; await openList(p,s); const r=R('DRAFT')
+      const before=await rowInfo(p,r.recipientName)
+      const resp=p.waitForResponse(x=>x.request().method()==='PATCH'&&/\/approve/.test(x.url()))
+      await p.getByRole('row').filter({hasText:r.recipientName}).filter({visible:true}).getByRole('button',{name:'承認',exact:true}).click()
+      let st=null; try{ st=(await resp).status() }catch(e){ st='no-response '+e }
+      await p.waitForTimeout(4000)
+      const after=await rowInfo(p,r.recipientName); await shot(p,type+'-deputy-after-approve')
+      await p.reload(); await settle(p,9000); const afterReload=await rowInfo(p,r.recipientName); await shot(p,type+'-deputy-after-approve-reload')
+      const a={type,who:'deputy',action:'approve DRAFT',receiptId:r.id,before,patchStatus:st,after,afterReload}; results.actions.push(a); console.log(JSON.stringify(a)) }
+    // スマホ幅（記録のみ、CMP-261208-1109 既知）
+    { const m=await login(br,'owner',{viewport:{width:390,height:844},mobile:true}); await openList(m.page,s); await shot(m.page,type+'-owner-mobile-390')
+      results.mobile.push({type,pageHPan:await m.page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth)}); await m.context.close() }
+  }
+  results.finishedAt=new Date().toISOString()
+  writeFileSync(SCR+'/results-3605-1208.json',JSON.stringify(results,null,1))
+}
+else if(mode==='cleanup'){
+  const conn=await db(); const out=[]
+  for(const r of man.receipts){ const [x]=await conn.execute('DELETE FROM receipts WHERE id=? AND scope_id=? AND scope_type=? AND recipient_name=?',[r.id,r.scopeId,r.scopeType,r.recipientName]); out.push('receipt '+r.id+' deleted='+x.affectedRows) }
+  for(const s of man.scopes){ const res=await A[s.owner].page.request.delete(API+'/api/v1/'+s.type+'/'+s.slug); out.push('scope '+s.type+'/'+s.slug+' id='+s.id+' -> '+res.status()) }
+  for(const s of man.scopes){ const [x]=await conn.execute('SELECT id,deleted_at FROM '+s.type+' WHERE id=?',[s.id]); out.push('check '+s.type+' '+s.id+' deleted_at='+(x[0]&&x[0].deleted_at)) }
+  const ids=man.receipts.map(r=>r.id); if(ids.length){ const [x]=await conn.execute('SELECT COUNT(*) c FROM receipts WHERE id IN ('+ids.map(()=>'?').join(',')+')',ids); out.push('remaining receipts='+x[0].c) }
+  await conn.end(); writeFileSync(SCR+'/cleanup-3605-1208.txt',out.join('\n')); console.log(out.join('\n'))
+}
+for(const k in A) await A[k].context.close(); await br.close()

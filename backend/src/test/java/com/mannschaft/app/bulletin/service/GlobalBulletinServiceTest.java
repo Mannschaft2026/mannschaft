@@ -104,6 +104,9 @@ class GlobalBulletinServiceTest {
         private BulletinCategoryRepository categoryRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinMapper bulletinMapper;
         @Mock
@@ -191,7 +194,7 @@ class GlobalBulletinServiceTest {
             service.createCategoryGlobal(ScopeType.TEAM, SCOPE_ID, null, USER_ID,
                     new CreateCategoryRequest("一般", null, null, null, null));
 
-            verify(accessGuard).checkMembership(USER_ID, ScopeType.TEAM, SCOPE_ID);
+            verify(accessGuard).checkMembershipForWrite(USER_ID, ScopeType.TEAM, SCOPE_ID);
             verify(villageBulletinAccessService, never()).checkVillageBulletinModerator(any(), any());
         }
 
@@ -236,6 +239,9 @@ class GlobalBulletinServiceTest {
         private BulletinReplyRepository replyRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinThreadService threadService;
         @Mock
@@ -379,7 +385,7 @@ class GlobalBulletinServiceTest {
 
             service.listRepliesGlobal(THREAD_ID, USER_ID, org.springframework.data.domain.PageRequest.of(0, 20));
 
-            verify(accessGuard).checkMembership(USER_ID, ScopeType.TEAM, SCOPE_ID);
+            verify(accessGuard).checkScopeContentAccess(USER_ID, ScopeType.TEAM, SCOPE_ID);
             verify(villageBulletinAccessService, never()).checkVillageBulletinViewAccess(any(), any());
         }
     }
@@ -396,6 +402,9 @@ class GlobalBulletinServiceTest {
         private BulletinReadStatusRepository readStatusRepository;
         @Mock
         private BulletinThreadRepository threadRepository;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
         @Mock
         private BulletinThreadService threadService;
         @Mock
@@ -467,7 +476,7 @@ class GlobalBulletinServiceTest {
 
             service.markAsReadGlobal(THREAD_ID, USER_ID);
 
-            verify(accessGuard).checkMembership(USER_ID, ScopeType.TEAM, SCOPE_ID);
+            verify(accessGuard).checkMembershipForWrite(USER_ID, ScopeType.TEAM, SCOPE_ID);
             verify(villageBulletinAccessService, never()).checkVillageBulletinViewAccess(any(), any());
         }
 

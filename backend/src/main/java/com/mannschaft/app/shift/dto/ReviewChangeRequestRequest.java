@@ -15,7 +15,7 @@ public record ReviewChangeRequestRequest(
         /** 審査コメント */
         @Size(max = 500) String reviewComment,
 
-        /** 楽観ロック用バージョン */
-        @NotNull Integer version
-) {
+        /** 楽観ロック用バージョン（Entity の @Version と同じ Long。2^31 以上も受け付ける） */
+        @NotNull Long version
+) implements StrictShiftRequest {
 }
