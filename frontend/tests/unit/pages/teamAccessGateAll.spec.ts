@@ -122,6 +122,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
   "parking.vue": { ui: ["parking-scope-page-stub"] },
   "recruitment-templates.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"templates\""] },
+  "settings/blog.vue": { ui: ["blog-scope-settings-panel-stub","scopeid=\"a\""] },
   "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },

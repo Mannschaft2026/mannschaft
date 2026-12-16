@@ -129092,6 +129092,38 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+      "get": {
+        "tags": [
+          "カルテ"
+        ],
+        "summary": "カルテの担当者候補取得",
+        "operationId": "listStaffCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListChartStaffCandidateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
       "get": {
         "tags": [
@@ -241598,6 +241630,29 @@
             "items": {
               "$ref": "#/components/schemas/ChartFormulaResponse"
             }
+          }
+        }
+      },
+      "ApiResponseListChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartStaffCandidateResponse"
+            }
+          }
+        }
+      },
+      "ChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

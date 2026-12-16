@@ -156,7 +156,7 @@ describe('pricing.vue ソース規約', () => {
 describe('product.vue 料金 CTA', () => {
   const src = readSource('app/pages/product.vue')
   it('PR-07: 認証状態に関係なく /pricing へ向く（authStore 依存なし）', () => {
-    expect(src).toMatch(/pricingCtaTo\s*=\s*'\/pricing'/)
+    expect(src).toMatch(/to="\/pricing"/)
     expect(src).not.toContain('useAuthStore')
   })
 })
