@@ -97,7 +97,9 @@ onBeforeUnmount(() => {
         {{ t('teamAffiliations.permission_groups.admin_only_notice') }}
       </Message>
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <!-- 割当はメンバー一覧の「権限グループ」ボタン（ADMIN 本人だけに出る）で行う。副管理者には行き止まりになるので出さない -->
         <NuxtLink
+          v-if="editable"
           :to="`/teams/${teamSlug}/members`"
           class="text-sm text-primary-600 hover:underline"
           data-testid="permission-groups-go-members"

@@ -132,6 +132,8 @@
     },
     "permissionGroups": {
       "title": "Grupos de permisos",
+      "scopeTeam": "Equipo: {name}",
+      "scopeOrganization": "Organización: {name}",
       "create": "Crear",
       "loadError": "No se pudieron cargar los grupos de permisos",
       "saved": "Grupo de permisos guardado",
@@ -143,7 +145,7 @@
       "deleteConfirm": "¿Eliminar «{name}»?",
       "assigned": "Grupo de permisos asignado al usuario",
       "assignError": "No se pudo asignar",
-      "adminOnlyNotice": "Solo el propio administrador de este equipo/organización puede crear, editar, duplicar, asignar o eliminar grupos de permisos (los subadministradores solo pueden verlos; tampoco es posible si además tiene SYSTEM_ADMIN)",
+      "adminOnlyNotice": "Solo el propio administrador de este equipo/organización puede crear, editar, duplicar, asignar o eliminar grupos de permisos (los subadministradores solo pueden verlos)",
       "empty": "No hay grupos de permisos",
       "colName": "Nombre del grupo",
       "colPermissions": "Permisos",

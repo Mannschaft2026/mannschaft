@@ -132,6 +132,8 @@
     },
     "permissionGroups": {
       "title": "权限组管理",
+      "scopeTeam": "目标团队：{name}",
+      "scopeOrganization": "目标组织：{name}",
       "create": "新建",
       "loadError": "获取权限组失败",
       "saved": "已保存权限组",
@@ -143,7 +145,7 @@
       "deleteConfirm": "确定删除“{name}”吗？",
       "assigned": "已将权限组分配给用户",
       "assignError": "分配失败",
-      "adminOnlyNotice": "只有该团队／组织的管理员本人可以创建、编辑、复制、分配或删除权限组（副管理员仅可查看；兼任 SYSTEM_ADMIN 时也不可以）",
+      "adminOnlyNotice": "只有该团队／组织的管理员本人可以创建、编辑、复制、分配或删除权限组（副管理员仅可查看）",
       "empty": "没有权限组",
       "colName": "组名",
       "colPermissions": "权限数",

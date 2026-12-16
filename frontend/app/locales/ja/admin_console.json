@@ -132,6 +132,8 @@
     },
     "permissionGroups": {
       "title": "権限グループ管理",
+      "scopeTeam": "対象チーム: {name}",
+      "scopeOrganization": "対象組織: {name}",
       "create": "新規作成",
       "loadError": "権限グループの取得に失敗しました",
       "saved": "権限グループを保存しました",
@@ -143,7 +145,7 @@
       "deleteConfirm": "「{name}」を削除しますか？",
       "assigned": "ユーザーに権限グループを割り当てました",
       "assignError": "割り当てに失敗しました",
-      "adminOnlyNotice": "権限グループの作成・編集・複製・割当・削除は、このチーム／組織の管理者本人だけができます（副管理者は閲覧のみ。SYSTEM_ADMIN を兼任している場合もできません）",
+      "adminOnlyNotice": "権限グループの作成・編集・複製・割当・削除は、このチーム／組織の管理者本人だけができます（副管理者は閲覧のみ）",
       "empty": "権限グループがありません",
       "colName": "グループ名",
       "colPermissions": "権限数",

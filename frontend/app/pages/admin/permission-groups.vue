@@ -49,6 +49,12 @@ const apiScopeId = computed(() => {
   return Number.isSafeInteger(value) && value > 0 ? value : null
 })
 const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.value !== null)
+/** どのチーム／組織のグループを表示しているか（直前に開いたスコープで変わるため見出しに出す）。 */
+const scopeLabel = computed(() => {
+  if (!hasValidScope.value) return ''
+  const key = apiScopeType.value === 'TEAM' ? 'adminConsole.permissionGroups.scopeTeam' : 'adminConsole.permissionGroups.scopeOrganization'
+  return t(key, { name: scopeStore.current.name })
+})
 const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
@@ -249,7 +255,11 @@ whenAdminGuardReady(ready, load)
 <template>
   <div v-if="ready" class="mx-auto max-w-6xl">
     <div class="mb-6 flex items-center justify-between">
-      <PageHeader :title="t('adminConsole.permissionGroups.title')" />
+      <PageHeader :title="t('adminConsole.permissionGroups.title')">
+        <template v-if="scopeLabel" #subtitle>
+          <span data-testid="permission-groups-scope-name">{{ scopeLabel }}</span>
+        </template>
+      </PageHeader>
       <Button
         v-if="editable"
         :label="t('adminConsole.permissionGroups.create')"
@@ -285,11 +295,11 @@ whenAdminGuardReady(ready, load)
         </Column>
         <Column v-if="editable" :header="t('adminConsole.permissionGroups.colActions')" style="width: 260px">
           <template #body="{ data }">
-            <div class="flex gap-1">
-              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openForm(data)" />
-              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" severity="secondary" text :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
-              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" severity="success" text :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
-              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" severity="danger" text :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
+            <div class="flex flex-wrap gap-1">
+              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openForm(data)" />
+              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
+              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
             </div>
           </template>
         </Column>

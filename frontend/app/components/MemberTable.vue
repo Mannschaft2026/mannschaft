@@ -226,6 +226,11 @@ function lockedByAssignment(member: Member): boolean {
   return props.canManageAssignedMembers === false && (member.permissionGroups?.length ?? 0) > 0
 }
 /** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
+/** 割当のために除名・ロール変更を出さない行があるか（あれば理由の全文を表の上に 1 回だけ出す）。 */
+const hasAssignmentLockedRow = computed(() =>
+  (props.canChangeRole || props.canRemove) && members.value.some(member => lockedByAssignment(member)),
+)
+
 function forbiddenReason(error: unknown): string | null {
   // 割当起因の拒否（403 ROLE_020）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
   return isAssignedMemberAdminOnlyError(error)
@@ -345,6 +350,13 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 </script>
 
 <template>
+  <Message
+    v-if="hasAssignmentLockedRow"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-assigned-admin-only-notice"
+  >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</Message>
   <DataTable
     :value="members"
     :loading="loading"
@@ -392,11 +404,12 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :data-testid="`member-role-select-${data.userId}`"
             @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
           />
+          <!-- 狭いロール列でも読めるよう短い表示だけを出す。理由の全文は表の上に 1 回だけ出す（hasAssignmentLockedRow） -->
           <span
             v-if="(canChangeRole || canRemove) && lockedByAssignment(data)"
-            class="text-xs text-surface-500"
+            class="inline-flex items-center gap-1 whitespace-nowrap text-xs text-surface-500"
             :data-testid="`member-assigned-admin-only-${data.userId}`"
-          >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</span>
+          ><i class="pi pi-lock text-[10px]" aria-hidden="true" />{{ t('teamAffiliations.member_menu.assigned_admin_only_short') }}</span>
         </div>
       </template>
     </Column>

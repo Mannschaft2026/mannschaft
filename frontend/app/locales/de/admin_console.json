@@ -132,6 +132,8 @@
     },
     "permissionGroups": {
       "title": "Berechtigungsgruppen",
+      "scopeTeam": "Team: {name}",
+      "scopeOrganization": "Organisation: {name}",
       "create": "Erstellen",
       "loadError": "Berechtigungsgruppen konnten nicht geladen werden",
       "saved": "Berechtigungsgruppe gespeichert",
@@ -143,7 +145,7 @@
       "deleteConfirm": "„{name}“ löschen?",
       "assigned": "Berechtigungsgruppe dem Benutzer zugewiesen",
       "assignError": "Zuweisen fehlgeschlagen",
-      "adminOnlyNotice": "Nur der Administrator dieses Teams/dieser Organisation selbst kann Berechtigungsgruppen erstellen, bearbeiten, duplizieren, zuweisen oder löschen (stellvertretende Administratoren können sie nur ansehen; auch nicht bei gleichzeitiger SYSTEM_ADMIN-Rolle)",
+      "adminOnlyNotice": "Nur der Administrator dieses Teams/dieser Organisation selbst kann Berechtigungsgruppen erstellen, bearbeiten, duplizieren, zuweisen oder löschen (stellvertretende Administratoren können sie nur ansehen)",
       "empty": "Keine Berechtigungsgruppen",
       "colName": "Gruppenname",
       "colPermissions": "Berechtigungen",

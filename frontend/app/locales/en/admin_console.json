@@ -132,6 +132,8 @@
     },
     "permissionGroups": {
       "title": "Permission groups",
+      "scopeTeam": "Team: {name}",
+      "scopeOrganization": "Organization: {name}",
       "create": "Create",
       "loadError": "Failed to load permission groups",
       "saved": "Permission group saved",
@@ -143,7 +145,7 @@
       "deleteConfirm": "Delete \"{name}\"?",
       "assigned": "Permission group assigned to the user",
       "assignError": "Failed to assign",
-      "adminOnlyNotice": "Only the admin of this team/organization themselves can create, edit, duplicate, assign, or delete permission groups (deputy admins can only view; not possible when also holding SYSTEM_ADMIN)",
+      "adminOnlyNotice": "Only the admin of this team/organization themselves can create, edit, duplicate, assign, or delete permission groups (deputy admins can only view)",
       "empty": "No permission groups",
       "colName": "Group name",
       "colPermissions": "Permissions",
