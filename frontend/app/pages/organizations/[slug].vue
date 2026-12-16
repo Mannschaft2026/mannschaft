@@ -481,6 +481,8 @@ useAdminSegmentGuard({
   isAdminOrDeputy: () => isAdminOrDeputy.value,
   // 権限グループ（scopeAdminOrDeputy）は組織の ADMIN・DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 単独は差し戻す。CMP-261211-1354）
   isScopeAdminOrDeputy: () => canManageScope.value,
+  // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
+  routeDenied: () => isRouteDenied(route.path),
   policy: ORG_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),

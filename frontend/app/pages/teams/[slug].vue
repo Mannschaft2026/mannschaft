@@ -584,6 +584,8 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
+  routeDenied: () => isRouteDenied(route.path),
   policy: TEAM_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),

@@ -6,6 +6,10 @@
  * 初回描画で発火しなかった（SPA 内遷移だけ差し戻された）。
  *
  * 判定は「ready（シェルと権限の読み込み完了）になった時点で一度」＋以後の変化で行う。
+ *
+ * ルートミドルウェア（org-role-guard 等）が描画前にこのルートを拒否した（`setRouteDenied`）ときは、シェルが
+ * 「見つかりません」（ScopeNotFound）を出しているので、権限不足を理由に差し戻さず、その表示を保つ（CMP-261211-1354。
+ * 例: 所属の無い SYSTEM_ADMIN が組織の権限グループへ直リンク）。管理レンズ OFF の差し戻しは従来どおり行う。
  * ready 前は roleName=null で isAdmin=false に見えるため、ここで判定すると正当な管理者を追い返す。
  */
 
@@ -50,6 +54,8 @@ export interface AdminSegmentGuardInput {
   isAdminOrDeputy: boolean
   /** スコープの ADMIN・DEPUTY_ADMIN 割当があるか（SYSTEM_ADMIN 単独は false）。scopeAdminOrDeputy のタブで使う。 */
   isScopeAdminOrDeputy?: boolean
+  /** ルートミドルウェアがこのルートを拒否済み（ScopeNotFound を表示中）か。 */
+  routeDenied?: boolean
   policy: AdminSegmentPolicy
 }
 
@@ -59,6 +65,8 @@ export function shouldLeaveAdminSegment(input: AdminSegmentGuardInput): boolean 
   const requirement = input.policy[input.tab]
   if (!requirement) return false
   if (!input.adminLens) return true
+  // 拒否済みのルートは「見つかりません」を保つ（権限不足での差し戻しで別の画面へ移さない）
+  if (input.routeDenied) return false
   if (requirement === 'scopeAdminOrDeputy') return !input.isScopeAdminOrDeputy
   return requirement === 'admin' ? !input.isAdmin : !input.isAdminOrDeputy
 }
@@ -71,6 +79,8 @@ export interface UseAdminSegmentGuardOptions {
   isAdminOrDeputy: () => boolean
   /** スコープの ADMIN・DEPUTY_ADMIN 割当があるか（scopeAdminOrDeputy のタブを使う policy では必須）。 */
   isScopeAdminOrDeputy?: () => boolean
+  /** ルートミドルウェアがこのルートを拒否済みか（`useScopeNotFound().isRouteDenied(route.path)`）。 */
+  routeDenied?: () => boolean
   policy: AdminSegmentPolicy
   /** 差し戻し（ダッシュボードへの遷移）。 */
   leave: () => void
@@ -83,9 +93,11 @@ export interface UseAdminSegmentGuardOptions {
 export function useAdminSegmentGuard(options: UseAdminSegmentGuardOptions): void {
   watch(
     [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy,
-      () => options.isScopeAdminOrDeputy?.() ?? false],
-    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy]) => {
-      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy, policy: options.policy })) {
+      () => options.isScopeAdminOrDeputy?.() ?? false, () => options.routeDenied?.() ?? false],
+    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy, routeDenied]) => {
+      if (shouldLeaveAdminSegment({
+        tab, ready, adminLens, isAdmin, isAdminOrDeputy, isScopeAdminOrDeputy, routeDenied, policy: options.policy,
+      })) {
         options.leave()
       }
     },

@@ -12,7 +12,8 @@ import { getLoadErrorHttpStatus } from '~/utils/loadError'
  * 確認の取得が通信断・5xx 等で失敗したときは権限なしに倒さず、取得失敗として理由と再試行を出し、確認できるまで操作は出さない。
  * 一覧の取得に失敗したときは空表示や切替前の一覧を出さず、表の代わりに取得失敗と再試行を出す。
  * スコープを切り替えたら、編集・割当ダイアログ・入力・対象・一覧を捨て、切替前に始めたカタログ取得の応答も捨てる
- * （切替前のグループへ保存したり、古い入力のまま切替先へ作成したりしない）。
+ * （切替前のグループへ保存したり、古い入力のまま切替先へ作成したりしない）。保存・割当・複製・削除の応答が切替後に
+ * 届いても、切替先のダイアログ・一覧・通知には触れない。
  * 選べる権限は権限カタログ API（GET /api/v1/permissions）由来で、保存は BE の PermissionGroupRequest
  * （name・targetRole・permissionIds）で送る。
  */
@@ -100,6 +101,11 @@ const roleOptions = computed(() => [
 let loadSeq = 0
 /** カタログ取得の世代。スコープ切替・取り直しで進め、古い取得の応答を捨てる。 */
 let catalogSeq = 0
+/**
+ * スコープの世代。切替で進める。保存・割当・複製・削除は開始時の世代を持ち、切替後に届いた応答では
+ * 切替先のダイアログ・一覧・通知に触れない（切替前の操作の結果で切替先の状態を変えない）。
+ */
+let scopeGen = 0
 
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
@@ -196,7 +202,9 @@ async function loadCatalog() {
 
 /** スコープ切替時に、切替前のスコープに結びついた編集・割当の状態と一覧を捨てる。 */
 function resetScopedState() {
+  scopeGen++
   catalogSeq++
+  saving.value = false
   showForm.value = false
   editingGroup.value = null
   formName.value = ''
@@ -252,6 +260,7 @@ const canSave = computed(() => formName.value.trim().length > 0 && formName.valu
 async function save() {
   if (!editable.value || !canSave.value) return
   saving.value = true
+  const gen = scopeGen
   const body = { name: formName.value.trim(), targetRole: formTargetRole.value, permissionIds: [...selected.value] }
   try {
     if (editingGroup.value) {
@@ -260,59 +269,66 @@ async function save() {
     else {
       await api('/api/v1/admin/permission-groups', { method: 'POST', query: scopeQuery.value, body })
     }
+    if (gen !== scopeGen) return
     success(t('adminConsole.permissionGroups.saved'))
     showForm.value = false
     await load()
   }
   catch {
-    showError(t('adminConsole.permissionGroups.saveError'))
+    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.saveError'))
   }
   finally {
-    saving.value = false
+    if (gen === scopeGen) saving.value = false
   }
 }
 
 async function duplicateGroup(group: PermissionGroup) {
   if (!editable.value) return
+  const gen = scopeGen
   try {
     await api(`/api/v1/admin/permission-groups/${group.id}/duplicate`, { method: 'POST' })
+    if (gen !== scopeGen) return
     success(t('adminConsole.permissionGroups.duplicated'))
     await load()
   }
   catch {
-    showError(t('adminConsole.permissionGroups.duplicateError'))
+    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.duplicateError'))
   }
 }
 
 async function deleteGroup(group: PermissionGroup) {
   if (!editable.value) return
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
+  const gen = scopeGen
   try {
     await api(`/api/v1/admin/permission-groups/${group.id}`, { method: 'DELETE' })
+    if (gen !== scopeGen) return
     success(t('adminConsole.permissionGroups.deleted'))
     await load()
   }
   catch {
-    showError(t('adminConsole.permissionGroups.deleteError'))
+    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.deleteError'))
   }
 }
 
 async function assignToUser() {
   if (!editable.value || !assignTarget.value || !assignUserId.value) return
   saving.value = true
+  const gen = scopeGen
   try {
     await api(
       `/api/v1/admin/permission-groups/${assignTarget.value.id}/assign/${assignUserId.value}`,
       { method: 'PATCH', query: scopeQuery.value },
     )
+    if (gen !== scopeGen) return
     success(t('adminConsole.permissionGroups.assigned'))
     showAssignDialog.value = false
   }
   catch {
-    showError(t('adminConsole.permissionGroups.assignError'))
+    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.assignError'))
   }
   finally {
-    saving.value = false
+    if (gen === scopeGen) saving.value = false
   }
 }
 
