@@ -17,8 +17,9 @@ import { isScopeNotFound } from '~/utils/loadError'
  *  - 取得失敗（5xx・通信断）は 503 でフルページエラーに落とす（権限なしに誤倒さず、症状を隠さない）
  *  - ADMIN は通過し、同じパスの以前の拒否を解除する
  *
- * 対象ページは全て ADMIN 専用（OrganizationSidebar.vue の該当項目 requiredRole:'ADMIN' と揃える。
- * 翻訳ページ（translations.vue）は CMP-260917-1351 課題C で MEMBER 可に変更されたため対象外）。
+ * 対象ページは管理者専用。対象組織の ADMIN 割当が必要なページは
+ * requiresOrgScopeAdmin を宣言し、組織単位の認可結果を使う。
+ * 翻訳ページ（translations.vue）は CMP-260917-1351 課題C で MEMBER 可に変更されたため対象外。
  */
 export default defineNuxtRouteMiddleware(async (to) => {
   // ロール取得は client の認証トークンに依存するため SSR ではスキップ（admin-console.ts と同じ作法）。
@@ -48,6 +49,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  // 非所属・ADMIN 以外は「見つかりません」（トースト・リダイレクトなし）
-  setRouteDenied(to.path, !access.isAdmin.value)
+  const hasRequiredRole = to.meta.requiresOrgScopeAdmin === true
+    ? access.isScopeAdmin.value
+    : access.isAdmin.value
+  setRouteDenied(to.path, !hasRequiredRole)
 })

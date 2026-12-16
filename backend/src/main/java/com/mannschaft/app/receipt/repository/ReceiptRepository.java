@@ -94,6 +94,9 @@ public interface ReceiptRepository extends JpaRepository<ReceiptEntity, Long>, J
             @Param("sourceType") ReceiptSourceType sourceType,
             @Param("sourceRef") String sourceRef);
 
+    boolean existsByScopeTypeAndSourceTypeAndSourceRef(
+            ReceiptScopeType scopeType, ReceiptSourceType sourceType, String sourceRef);
+
     /**
      * スコープ内の領収書を、無効化済みを除いて発行日降順で取得する（運営コンソールの既定）。
      */
