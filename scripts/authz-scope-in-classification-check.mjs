@@ -76,7 +76,9 @@ export function checkLedger(ledgerText, sourceKeys) {
     if (seen.has(key)) errors.push(where + ': キーが重複（行 ' + seen.get(key) + ' と同じ）: ' + key);
     else seen.set(key, no);
 
+    const handlers = handler.split(';').map((h) => h.trim());
     if (handler.trim() === '') errors.push(where + ': handler が空');
+    else if (handlers.some((h) => h === '')) errors.push(where + ': handler に空の要素がある（; の前後）: ' + handler);
     if (!CLASSIFICATIONS.includes(classification)) errors.push(where + ': 区分が不正: ' + classification);
     const sources = scopeSource.split('+');
     for (const s of sources) {
@@ -94,7 +96,7 @@ export function checkLedger(ledgerText, sourceKeys) {
     bump(stats.byDecisionMethod, decisionMethod);
     for (const s of sources) bump(stats.byScopeSource, s);
     if (classification === 'UNDETERMINED') stats.undetermined += 1;
-    if (handler.split(';').includes(UNRESOLVED)) stats.unresolved += 1;
+    if (handlers.includes(UNRESOLVED)) stats.unresolved += 1;
   }
 
   const sourceSet = new Set(sourceKeys);

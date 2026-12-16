@@ -21,12 +21,13 @@
 ### 判定の流れ
 
 1. `MARKER`: `SecurityConfig` の `permitAll()` に一致、または `@IntentionallyPublic` → `PUBLIC`。`@SelfScopedEndpoint` → `SELF`。`hasRole('SYSTEM_ADMIN')`（`SecurityConfig` または `@PreAuthorize`）→ `ADMIN`。`@PreAuthorize` の `isScopeAdmin`・`adminRoleChecker` → `ADMIN`。
-2. `CODE_READ`: 残りの行は、Controller から Service・門まで呼び出しをたどって、権限名を引数に取る判定（`hasPermission` 系）→ `DELEGATED`、ロール ADMIN（権限名なし）を要求する門 → `ADMIN`、在籍・ロール下限・資源の可視性だけの門 → `SCOPE_MEMBER`、`SecurityUtils.getCurrentUserId()` だけで自分の行に絞るもの → `SELF` とした。機械走査で候補の門を洗い出したあと、型ごとに代表の Service・門を読んで確かめた。**全行を一行ずつ人が読み切ったわけではない**ので、巡回試験で食い違いが出たら台帳側を疑うこと。
+2. `CODE_READ`: 残りの行は、Controller から Service・門まで呼び出しをたどって、権限名を引数に取る判定（`hasPermission` 系）→ `DELEGATED`、ロール ADMIN（権限名なし）を要求する門 → `ADMIN`、在籍・ロール下限・資源の可視性だけの門 → `SCOPE_MEMBER`、`SecurityUtils.getCurrentUserId()` だけで自分の行に絞るもの → `SELF` とした。機械走査で候補の門を洗い出したあと、型ごとに代表の Service・門を読んで確かめた。`SELF` かつ `CODE_READ` の111行は、ハンドラから Service・門まで呼び出しをたどって所属・在籍・ロールの検査が無いことを確かめ、根拠欄の末尾に `;VERIFIED` を付けた（確認の結果、所属検査があった7行は `SCOPE_MEMBER` に直した）。`SCOPE_MEMBER`・`ADMIN`・`DELEGATED` の `CODE_READ` 行は機械走査と代表読みまでで、`VERIFIED` は付けていない。巡回試験で食い違いが出たら台帳側を疑うこと。
 3. `MAP`: 掲示板・タイムラインは、絵図隊の対応表（`authz_entry_contract_map.md` §2）の区分をそのまま採った。
 
 ### 区分を当てはめるときの取り決め
 
 - **分岐で門が変わる行は主経路の区分**を採り、根拠欄に `BRANCH_ESCALATION` と書く（絵図隊の §3.6 に合わせた）。例: `POST /api/v1/organizations`（親組織を指定したときだけ管理）、`/users/me/blog/posts/**`（共有サービスの TEAM・ORG 分岐だけ委譲権限）、`filter=unread` だけ管理の2行（MAP）。
+- **スコープ種別によって所属を要する行**（PERSONAL は不要、TEAM・ORGANIZATION は必要）は `SCOPE_MEMBER` とし、根拠欄に PERSONAL の例外を書く（カレンダーレイヤーの更新・削除、行動メモの作成など）。
 - **`SELF` は「所属を要さず通る」ことを意味する**。自分の行だけを対象にするもの、認証だけで通るもの（`slug-available`、検索、設定の取得など）を含む。スコープの取得元が `NONE` でない `SELF` は、スコープ ID を受け取りながら所属を検査していない行である。とくに自分の設定行だけを読み書きして検証しない行は、根拠欄に `SCOPE_UNCHECKED` と書いた。
 - **`ADMIN` には2種類ある**。スコープの管理ロールを要するものと、`SYSTEM_ADMIN` を要するもの（根拠欄が `SYSTEM_ADMIN:` で始まる）。絵図隊の定義では後者は「区分外: 運営」だが、今回の値の集合に区分外が無いため `ADMIN` にして、根拠で見分けられるようにした。巡回試験は `SYSTEM_ADMIN:` を先に拾って別扱いにすること。
 - **本人または管理**の門（`checkOwnerOrAdmin` 等）は `ADMIN`、**本人または委譲権限**は `DELEGATED`（絵図隊 §1.2 の境目②）。
