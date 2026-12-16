@@ -1,4 +1,5 @@
 import { isScopeNotFound } from '~/utils/loadError'
+import { navigationSupersededChecker } from '~/utils/navigationGeneration'
 
 /**
  * 管理コンソール（`/teams|organizations/[slug]/admin` 配下）のアクセス制御ミドルウェア。
@@ -33,6 +34,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
+  // 待ち（所属一覧・権限情報の取得）の間に別の遷移が始まったら、古い応答では何もしない
+  // （リダイレクト・拒否トースト・503 が後発の遷移に干渉しない。admin-scope-query と同じ流儀）。
+  const superseded = navigationSupersededChecker(nuxtApp, to)
 
   // 数値 ID の URL（/teams/1/admin/...）: me/permissions は slug 専用（数値だと 404）なので、権限判定の前に
   // 所属一覧から slug を解決して slug 版の同じ path へ replace で寄せる（path 後半・query・hash を保持）。
@@ -42,6 +46,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (/^[1-9]\d*$/.test(slug)) {
     const scope = useMyScopeNumericId(scopeType, slug)
     const loaded = await scope.ensureLoaded()
+    if (superseded()) return
     if (!loaded.ok) {
       throw createError({
         statusCode: 503,
@@ -52,9 +57,13 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
     const resolved = scope.scopeSlug.value
     if (resolved && resolved !== slug) {
-      const rest = to.path.slice(`${basePrefix}/${slug}`.length)
+      // to.params.slug はデコード済み・to.path はエンコード済み（/teams/%31/... は slug='1'）なので、長さで
+      // slice せず、生のパスのセグメント境界（['', 'teams', <識別子>, ...]）で識別子セグメントだけを置き換える。
+      // エンコード済みの数値 ID（%31）も同じ数値 ID として解決する（別の URL は決して作らない）。
+      const segments = to.path.split('/')
+      segments[2] = encodeURIComponent(resolved)
       return navigateTo(
-        { path: `${basePrefix}/${resolved}${rest}`, query: to.query, hash: to.hash },
+        { path: segments.join('/'), query: to.query, hash: to.hash },
         { replace: true },
       )
     }
@@ -66,6 +75,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   // 所属外の数値 ID は権限情報を引かず、権限なしと同じ扱いにする（me/permissions は slug 専用）。
   const access = useRoleAccess(scopeType, slug)
   const result = numericNotMember ? { ok: true as const } : await access.loadPermissions()
+  if (superseded()) return
 
   // 取得失敗（BE 障害等）。権限なしに倒さず 503 でフルページエラーへ落とす（握りつぶさない）。
   // 取得失敗は 503 で正直に伝播。リッチな再試行画面 UX（専用 error.vue）は本フェーズ対象外。

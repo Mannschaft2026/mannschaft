@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
   loadPermissions: vi.fn(async () => ({ ok: true }) as { ok: true } | { ok: false, error: unknown }),
   ensureLoaded: vi.fn(async () => ({ ok: true }) as { ok: true } | { ok: false, error: unknown }),
+  startHooks: [] as Array<() => void>,
   scopeSlug: null as string | null,
   isAdminOrDeputy: true,
 }))
@@ -28,6 +29,7 @@ mockNuxtImport('navigateTo', () => mocks.navigateTo)
 mockNuxtImport('useNuxtApp', () => () => ({
   $i18n: { t: (key: string) => key },
   $toast: { add: mocks.toastAdd },
+  hook: (name: string, cb: () => void) => { if (name === 'page:loading:start') mocks.startHooks.push(cb) },
 }))
 mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: mocks.loadPermissions,
@@ -46,8 +48,14 @@ async function run(to: RouteLocationNormalized) {
   return await adminConsoleMiddleware(to, route('/dashboard', ''))
 }
 
+/** 後発の遷移が始まったこと（page:loading:start）を通知する。 */
+function startAnotherNavigation() {
+  for (const cb of mocks.startHooks) cb()
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.startHooks.length = 0
   mocks.scopeSlug = null
   mocks.isAdminOrDeputy = true
   mocks.ensureLoaded.mockResolvedValue({ ok: true })
@@ -93,5 +101,64 @@ describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
     await expect(run(route('/teams/my-team/admin/settings', 'my-team'))).resolves.toBeUndefined()
     expect(mocks.ensureLoaded).not.toHaveBeenCalled()
     expect(mocks.loadPermissions).toHaveBeenCalledTimes(1)
+  })
+
+  it('遷移競合: 所属一覧の取得中に別の遷移が始まったら、古い応答でリダイレクトしない', async () => {
+    mocks.scopeSlug = 'my-team'
+    mocks.ensureLoaded.mockImplementation(async () => {
+      startAnotherNavigation()
+      return { ok: true }
+    })
+    await expect(run(route('/teams/1/admin/settings', '1'))).resolves.toBeUndefined()
+    expect(mocks.navigateTo).not.toHaveBeenCalled()
+    expect(mocks.toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('遷移競合: 所属外の判定でも、古い応答で拒否トースト・誘導を出さない', async () => {
+    mocks.scopeSlug = null
+    mocks.ensureLoaded.mockImplementation(async () => {
+      startAnotherNavigation()
+      return { ok: true }
+    })
+    await expect(run(route('/teams/999/admin/settings', '999'))).resolves.toBeUndefined()
+    expect(mocks.navigateTo).not.toHaveBeenCalled()
+    expect(mocks.toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('遷移競合: 取得失敗でも、古い応答なら 503 を投げない', async () => {
+    mocks.ensureLoaded.mockImplementation(async () => {
+      startAnotherNavigation()
+      return { ok: false, error: new Error('boom') }
+    })
+    await expect(run(route('/teams/1/admin/settings', '1'))).resolves.toBeUndefined()
+  })
+
+  it('遷移競合: slug 経路の権限取得中に別の遷移が始まったら、拒否トースト・503 を出さない', async () => {
+    mocks.isAdminOrDeputy = false
+    mocks.loadPermissions.mockImplementation(async () => {
+      startAnotherNavigation()
+      return { ok: true }
+    })
+    await expect(run(route('/teams/my-team/admin/settings', 'my-team'))).resolves.toBeUndefined()
+    expect(mocks.navigateTo).not.toHaveBeenCalled()
+    expect(mocks.toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('エンコード混用: /teams/%31/... は識別子セグメントだけを置換し、別 URL を作らない', async () => {
+    mocks.scopeSlug = 'my-team'
+    await run(route('/teams/%31/admin/settings', '1', { tab: 'a' }, '#x'))
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      { path: '/teams/my-team/admin/settings', query: { tab: 'a' }, hash: '#x' },
+      { replace: true },
+    )
+  })
+
+  it('エンコード混用: 後半にエンコード済み文字があっても保持する', async () => {
+    mocks.scopeSlug = 'my-team'
+    await run(route('/teams/1/admin/a%20b', '1'))
+    expect(mocks.navigateTo).toHaveBeenCalledWith(
+      { path: '/teams/my-team/admin/a%20b', query: {}, hash: '' },
+      { replace: true },
+    )
   })
 })
