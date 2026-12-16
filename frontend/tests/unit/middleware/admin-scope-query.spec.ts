@@ -13,9 +13,10 @@
  *
  * モックは API 境界（useApi）と navigateTo だけ。ストア・所属照会は本物を通す。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
+import { shallowRef, watch } from 'vue'
 import type { NavigationHookAfter, RouteLocationNormalized } from 'vue-router'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -411,5 +412,104 @@ describe('AC-7 Codex6 P2-a: 遷移の世代は遷移の先頭で to ごとに刻
     expect(await adminScopeQuery(toA, toRoute('/dashboard'))).toBeUndefined()
     finishNavigation(toA)
     expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+  })
+})
+
+describe('AC-7 Codex8 P1: current がクエリと一致していても確定時に照合し、表示中も URL のスコープから外さない', () => {
+  /** ルーターが確定した表示中のルート（vue-router は確定時に currentRoute を to にしてから afterEach を呼ぶ）。 */
+  let displayed: ReturnType<typeof shallowRef<RouteLocationNormalized>>
+  beforeEach(() => {
+    displayed = shallowRef(toRoute('/dashboard'))
+    vi.spyOn(useNuxtApp().$router, 'currentRoute', 'get').mockImplementation(() => displayed as never)
+  })
+
+  function confirm(to: RouteLocationNormalized) {
+    displayed.value = to
+    finishNavigation(to)
+  }
+
+  it('AC-7 Codex8 P1: 所属確認の時点で current がクエリと一致していても、確定前に別系統が組織 B を書いたら確定時にチーム A へ揃え直す', async () => {
+    useScopeStore().setTeamScope(42, 'team-a')
+    const to = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    expect(await adminScopeQuery(to, toRoute('/organizations/org-b'))).toBeUndefined()
+    // ミドルウェア通過後〜確定前に、組織 B のページで始まっていたルート同期（useScopeRouteSync）が B を書く
+    useScopeStore().setOrganizationScope(8, 'org-b')
+    confirm(to)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(storedScope()).toMatchObject({ type: 'team', id: '42' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-7 Codex8 P1: 一致したまま確定しても登録を残さず、current を変えない', async () => {
+    useScopeStore().setTeamScope(42, 'team-a')
+    const to = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await adminScopeQuery(to, toRoute('/dashboard'))
+    confirm(to)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-7 Codex8 P1: 確定後の表示中に他系統が current を別スコープへ書き換えても、同期的にクエリのスコープへ戻す（別スコープで API を呼ばせない）', async () => {
+    const to = toRoute('/admin/receipts?scope=teams&scopeId=42')
+    await adminScopeQuery(to, toRoute('/dashboard'))
+    confirm(to)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    const seen: string[] = []
+    const stopSeen = watch(() => useScopeStore().current, c => seen.push(`${c.type}:${c.id}`), { flush: 'sync' })
+    useScopeStore().setOrganizationScope(8, 'org-b')
+    stopSeen()
+    // 書き換えの直後（描画・ページキーの再評価より前）にクエリのスコープへ戻っている
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(storedScope()).toMatchObject({ type: 'team', id: '42' })
+    expect(seen.at(-1)).toBe('team:42')
+  })
+
+  it('AC-7 Codex8 P1: 別の画面へ移った後の current の変更は戻さない（表示中の管理画面だけを守る）', async () => {
+    const to = toRoute('/admin/receipts?scope=teams&scopeId=42')
+    await adminScopeQuery(to, toRoute('/dashboard'))
+    confirm(to)
+    displayed.value = toRoute('/organizations/org-b')
+    useScopeStore().setOrganizationScope(8, 'org-b')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
+  })
+})
+
+describe('AC-10 Codex8 P2: 同じ画面のままのスコープ変更で所属取得に失敗したら、エラー画面にせず遷移を中断して入力を残す', () => {
+  let toastAdd: Mock<(o: unknown) => void>
+  beforeEach(() => {
+    toastAdd = vi.fn<(o: unknown) => void>()
+    vi.spyOn(useNuxtApp().$toast as { add: (o: unknown) => void }, 'add').mockImplementation(toastAdd)
+  })
+
+  it('AC-10 Codex8 P2: 発行者設定（チーム A）から同じ画面の組織へ移る際に所属一覧の取得が失敗したら、fatal を投げず中断し、再試行を促すトーストを出す', async () => {
+    myOrganizations = Object.assign(new Error('boom'), { statusCode: 503 })
+    useScopeStore().setTeamScope(42, 'team-a')
+    const from = toRoute('/admin/receipt-settings?scope=teams&scopeId=42')
+    const to = toRoute('/admin/receipt-settings?scope=organizations&scopeId=7')
+    await expect(adminScopeQuery(to, from)).resolves.toBe(false)
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'error',
+      summary: useNuxtApp().$i18n.t('adminConsole.middleware.scopeSwitchFailedTitle'),
+      detail: useNuxtApp().$i18n.t('adminConsole.middleware.scopeSwitchFailedBody'),
+    }))
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-10 Codex8 P2: ルートの一致レコードが同じ（末尾スラッシュ違い）でも同じ画面として中断する', async () => {
+    myOrganizations = new Error('boom')
+    const from = toRoute('/admin/receipt-settings/?scope=teams&scopeId=42', { matchedPath: '/admin/receipt-settings' })
+    const to = toRoute('/admin/receipt-settings?scope=organizations&scopeId=7', { matchedPath: '/admin/receipt-settings' })
+    await expect(adminScopeQuery(to, from)).resolves.toBe(false)
+  })
+
+  it('AC-10 Codex8 P2: 別の画面からの遷移・直打ちでの取得失敗は従来どおり 503 のエラー画面にする', async () => {
+    myOrganizations = new Error('boom')
+    const to = toRoute('/admin/receipt-settings?scope=organizations&scopeId=7')
+    await expect(adminScopeQuery(to, toRoute('/admin/receipts?scope=teams&scopeId=42'))).rejects.toMatchObject({ statusCode: 503, fatal: true })
+    await expect(adminScopeQuery(to, toRoute('/dashboard'))).rejects.toMatchObject({ statusCode: 503, fatal: true })
+    expect(toastAdd).not.toHaveBeenCalled()
   })
 })

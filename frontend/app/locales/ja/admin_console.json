@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "アクセスできません",
-      "accessDeniedBody": "管理者権限が必要です"
+      "accessDeniedBody": "管理者権限が必要です",
+      "scopeSwitchFailedTitle": "スコープを切り替えられませんでした",
+      "scopeSwitchFailedBody": "所属情報を取得できなかったため、画面と入力中の内容はそのままにしています。時間をおいてもう一度お試しください"
     },
     "error": {
       "fetchFailedTitle": "権限情報を取得できませんでした",

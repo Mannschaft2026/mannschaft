@@ -16,6 +16,8 @@
  * - クエリ不正（slug・0・負数・片方だけ）・所属なし（他テナントの ID への差し替えを含む）・ロール不足は、部外者と同じ
  *   拒否（エラートースト＋`/dashboard`。`useAdminScopeGuard` と同じ導線）。current は書き換えない。
  * - 所属一覧の取得失敗は権限なしに倒さず 503 のエラー画面（`admin-console` と同じ扱い）。current は書き換えない。
+ *   ただし同じ画面のままのスコープ変更（from と to のページが同じ）では、エラー画面にせず遷移を中断して入力中のフォームを
+ *   残し、再試行を促すトーストを出す（ルートミドルウェアは画面の onBeforeRouteUpdate＝未保存確認より先に走る。Codex8 P2）。
  * - SYSTEM_ADMIN を理由に素通しさせない（docs/security/03_role_authority_model.md §3.6）。スコープ内ロール
  *   （ADMIN / DEPUTY_ADMIN / MEMBER / GUEST / SUPPORTER）以外の role（SYSTEM_ADMIN 表示を含む）は、権限 API も呼ばず
  *   部外者と同じく拒否する（兼任向けの分岐は持たない。`useAdminScopeAccessCheck`。Codex5 P2）。
@@ -36,6 +38,9 @@
  *   他の遷移の正常確定でだけ行い、他の遷移のキャンセルでは解除しない（古い遷移のキャンセルが後発の遷移の反映を
  *   止めないため。Codex4 P1-a）。ページの描画（definePageMeta の key が
  *   current の種別＋ID を含む）は確定後なので、ページは揃った current で作られる。
+ * - 確定時照合（Codex8 P1）: 所属確認の時点で current がクエリと一致していても afterEach を登録し、確定時に照合する
+ *   （通過後〜確定前に useScopeRouteSync 等が別スコープを書き得る）。確定後は画面の表示中、同期 watcher で current を
+ *   クエリのスコープに保つ（ページキーが current を含むので、URL と異なるスコープで作り直されて API を呼ばせない）。
  *
  * これは UX（誤操作の早期遮断）のための表示制御で、認可の最終判断は BE が各 API で行う。
  * 対象ページは `definePageMeta({ middleware: ['auth', 'admin-scope-query'] })` を指定する
@@ -44,8 +49,16 @@
 import { findScopeAdminPageItem, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { useAdminScopeAccessCheck, type AdminScopeAccess } from '~/composables/useAdminScopeGuard'
 import { navigationSupersededChecker } from '~/utils/navigationGeneration'
+import type { RouteLocationNormalized } from 'vue-router'
 
-export default defineNuxtRouteMiddleware(async (to) => {
+/** ルートの画面（一致レコードのパス。無ければルーターと同じ規則＝英字の大小・末尾スラッシュを無視して正規化した path）。 */
+function pageOf(route: RouteLocationNormalized): string {
+  const matched = route.matched?.at(-1)?.path
+  if (matched) return matched
+  return (route.path.replace(/\/+$/, '') || '/').toLowerCase()
+}
+
+export default defineNuxtRouteMiddleware(async (to, from) => {
   // 所属一覧の取得は client の認証トークン（localStorage）に依存し、current の永続化もクライアントだけの関心事。
   // SSR では判定材料が無いので素通りし、client で確定させる（admin-console / auth と同じ作法）。
   if (import.meta.server) return
@@ -62,16 +75,15 @@ export default defineNuxtRouteMiddleware(async (to) => {
    */
   const superseded = navigationSupersededChecker(nuxtApp, to)
 
-  function deny() {
+  function showErrorToast(summaryKey: string, detailKey: string) {
     const toast = nuxtApp.$toast as
       | { add: (opts: Record<string, unknown>) => void }
       | undefined
-    toast?.add({
-      severity: 'error',
-      summary: t('adminConsole.middleware.accessDeniedTitle'),
-      detail: t('adminConsole.middleware.accessDeniedBody'),
-      life: 5000,
-    })
+    toast?.add({ severity: 'error', summary: t(summaryKey), detail: t(detailKey), life: 5000 })
+  }
+
+  function deny() {
+    showErrorToast('adminConsole.middleware.accessDeniedTitle', 'adminConsole.middleware.accessDeniedBody')
     return navigateTo('/dashboard')
   }
 
@@ -98,6 +110,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
     if (superseded()) return false
     // 取得失敗は「権限なし」と断定しない。ページ（管理 API）へも進ませない（握りつぶさず 503 で伝える）。
     console.error('[admin-scope-query] 所属一覧の取得に失敗しました', error)
+    // 同じ画面のままのスコープ変更（表示中の画面がある）なら、エラー画面に切り替えず遷移を中断する（Codex8 P2）。
+    // ルートミドルウェアは画面の onBeforeRouteUpdate（未保存確認）より先に走るので、ここで fatal にすると入力中の
+    // フォームが確認なしに失われる。中断すれば URL・current・画面（入力）はそのままで、同じリンクで再試行できる。
+    if (from && pageOf(from) === pageOf(to)) {
+      showErrorToast('adminConsole.middleware.scopeSwitchFailedTitle', 'adminConsole.middleware.scopeSwitchFailedBody')
+      return false
+    }
+    // 直打ち・別の画面からの遷移では表示中の入力が無いので、従来どおり 503 のエラー画面で伝える。
     throw createError({
       statusCode: 503,
       statusMessage: t('adminConsole.error.fetchFailedTitle'),
@@ -112,9 +132,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!access.allowed) return deny()
 
   const scopeStore = useScopeStore()
-  const current = scopeStore.current
-  if (current.type === scopeType && current.id === String(numericScopeId)) return
   const fallbackName = access.slug ?? ''
+  const matchesQuery = () => scopeStore.current.type === scopeType && scopeStore.current.id === String(numericScopeId)
   function applyScope() {
     if (scopeType === 'team') {
       const team = useTeamStore().myTeams.find(item => item.id === numericScopeId)
@@ -125,10 +144,35 @@ export default defineNuxtRouteMiddleware(async (to) => {
       scopeStore.setOrganizationScope(numericScopeId, organization ? organization.nickname1 || organization.name : fallbackName)
     }
   }
-  // 反映はこの遷移が失敗なしに確定したときだけ（一度きり）。登録の解除は、この登録の持ち主（この遷移）に関わる
-  // 終わり方でだけ行う（Codex4 P1-a）。afterEach は全登録者に配られるので、他の遷移の終わりで無条件に解除すると、
+  /**
+   * 確定した画面（to）が表示されている間、current をクエリのスコープに保つ（Codex8 P1）。
+   * current を書く他系統（`useScopeRouteSync`・`useAlignedScopeNumericId`）は書き込み直前に表示中のルートが
+   * チーム／組織のページかを照合するので、/admin/* の表示中には書かない設計だが、照合の漏れや新しい書き手が
+   * 足されても、画面が URL と異なるスコープで作り直されて管理 API を呼ぶことがないよう、ここで一か所で守る。
+   * 同期 watcher で書き換えの直後（ページキーの再評価・描画より前）に戻す。画面が切り替われば（currentRoute が
+   * to でなくなれば）監視を外し、以後の current の変更には関わらない。
+   */
+  function keepScopeWhileDisplayed() {
+    const router = nuxtApp.$router
+    if (router.currentRoute.value !== to) return
+    const stopWatch = watch(
+      [() => scopeStore.current, () => router.currentRoute.value],
+      () => {
+        if (router.currentRoute.value !== to) {
+          stopWatch()
+          return
+        }
+        if (!matchesQuery()) applyScope()
+      },
+      { flush: 'sync' },
+    )
+  }
+  // 照合と反映はこの遷移が失敗なしに確定したときだけ（一度きり）。所属確認の時点で current がクエリと一致していても
+  // 登録する: ミドルウェア通過後〜確定前に他系統（`useScopeRouteSync` 等）が別スコープを書き得るため、確定時に
+  // 照合し、異なれば揃える（Codex8 P1）。登録の解除は、この登録の持ち主（この遷移）に関わる終わり方でだけ行う
+  // （Codex4 P1-a）。afterEach は全登録者に配られるので、他の遷移の終わりで無条件に解除すると、
   // 古い遷移 A のキャンセルが後発の遷移 B の登録まで消し、B が確定しても反映されなくなる。
-  // - 自分の遷移の終わり（確定・キャンセル・中断）: 解除する。確定で、後から別の遷移が始まっていなければ反映する。
+  // - 自分の遷移の終わり（確定・キャンセル・中断）: 解除する。確定で、後から別の遷移が始まっていなければ照合・反映する。
   // - 他の遷移が失敗なしに確定: 自分の遷移はもう表示されないので、反映せずに解除する。
   // - 他の遷移の失敗（キャンセル等）: 自分には関係ないので何もしない（登録を残す）。
   const stop = nuxtApp.$router.afterEach((finishedTo, _from, failure) => {
@@ -138,6 +182,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
     stop()
     if (failure || superseded()) return
-    applyScope()
+    if (!matchesQuery()) applyScope()
+    keepScopeWhileDisplayed()
   })
 })

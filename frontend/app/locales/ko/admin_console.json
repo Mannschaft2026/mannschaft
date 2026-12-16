@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "접근할 수 없습니다",
-      "accessDeniedBody": "관리자 권한이 필요합니다"
+      "accessDeniedBody": "관리자 권한이 필요합니다",
+      "scopeSwitchFailedTitle": "범위를 전환할 수 없습니다",
+      "scopeSwitchFailedBody": "소속 정보를 가져오지 못해 화면과 입력 중인 내용은 그대로 유지했습니다. 잠시 후 다시 시도해 주세요"
     },
     "error": {
       "fetchFailedTitle": "권한 정보를 가져오지 못했습니다",

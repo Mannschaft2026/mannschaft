@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "无法访问",
-      "accessDeniedBody": "需要管理员权限"
+      "accessDeniedBody": "需要管理员权限",
+      "scopeSwitchFailedTitle": "无法切换范围",
+      "scopeSwitchFailedBody": "由于无法获取所属信息，页面和正在输入的内容已保持不变。请稍后重试"
     },
     "error": {
       "fetchFailedTitle": "无法获取权限信息",

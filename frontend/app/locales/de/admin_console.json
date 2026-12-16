@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "Zugriff verweigert",
-      "accessDeniedBody": "Administratorrechte sind erforderlich"
+      "accessDeniedBody": "Administratorrechte sind erforderlich",
+      "scopeSwitchFailedTitle": "Der Bereich konnte nicht gewechselt werden",
+      "scopeSwitchFailedBody": "Die Mitgliedschaftsinformationen konnten nicht geladen werden. Die Seite und nicht gespeicherte Eingaben bleiben erhalten. Bitte versuchen Sie es in Kürze erneut"
     },
     "error": {
       "fetchFailedTitle": "Berechtigungen konnten nicht geladen werden",

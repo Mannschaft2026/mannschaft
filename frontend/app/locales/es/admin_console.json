@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "Acceso denegado",
-      "accessDeniedBody": "Se requieren privilegios de administrador"
+      "accessDeniedBody": "Se requieren privilegios de administrador",
+      "scopeSwitchFailedTitle": "No se pudo cambiar el ámbito",
+      "scopeSwitchFailedBody": "No se pudo obtener la información de pertenencia, por lo que la página y los datos sin guardar se han conservado. Espere un momento e inténtelo de nuevo"
     },
     "error": {
       "fetchFailedTitle": "No se pudieron cargar los permisos",
