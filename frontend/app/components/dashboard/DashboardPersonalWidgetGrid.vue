@@ -8,6 +8,11 @@ const props = withDefaults(defineProps<{
 }>(), { active: true })
 
 const emit = defineEmits<{ 'toggle-collapse': [key: string] }>()
+
+// 範囲外（コルクボード・村）へのカードリンクは、遷移先が出せるときだけ付ける（閉鎖中は付けない。A4-2）
+const { filterAvailable } = useRouteAvailability()
+const corkboardTo = computed(() => filterAvailable(['/my/corkboard'], (path) => path)[0])
+const villagesTo = computed(() => filterAvailable(['/villages'], (path) => path)[0])
 function updateRanchCollapse(key: string, collapsed: boolean) {
   if (props.collapsedKeys.has(key) !== collapsed) emit('toggle-collapse', key)
 }
@@ -117,7 +122,7 @@ function linkTo(key: string): string | undefined {
             v-else-if="widget.key === 'my-corkboard'"
             :title="$t(widget.labelKey)"
             :icon="widget.icon"
-            to="/my/corkboard"
+            :to="corkboardTo"
             :scrollable="false"
             ><DashboardExtendedScopeWidget widget-key="my-corkboard"
           /></DashboardWidgetCard>
@@ -125,7 +130,7 @@ function linkTo(key: string): string | undefined {
             v-else-if="widget.key === 'village-lobby-digest'"
             :title="$t(widget.labelKey)"
             :icon="widget.icon"
-            to="/villages"
+            :to="villagesTo"
             :scrollable="false"
             ><DashboardExtendedScopeWidget widget-key="village-lobby-digest"
           /></DashboardWidgetCard>
