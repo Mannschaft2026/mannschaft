@@ -41,6 +41,7 @@ R-aud-15	AUD	listActiveMemberIds	com.mannschaft.app.tournament.roster.FixtureRos
 R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#listScopeRoleHolderIds	宛先	PR-N	TeamContentAudienceEquivalenceIT	移行済み
 R-aud-17	AUD	listActiveMemberIds	com.mannschaft.app.corkboard.ws.CorkboardStompAccess#filterPermitted	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-aud-18	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#restrictToTeamContentAudience	宛先	PR-N	TeamContentAudienceEquivalenceIT	移行済み
+R-aud-19	AUD	listActiveMemberIds	com.mannschaft.app.common.ScopeContentAccessGate#listActiveTeamStaffIds	対象外	PR-N	TeamContentAudienceCoverageTest	移行済み
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z4	BillingApiRuntimeAuthorizationTest	移行済み
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z4	BillingAuthorizationAnnotationTest	移行済み
@@ -67,6 +68,7 @@ R-chart-7	HTTP	GET /api/v1/teams/{teamId}/charts/customer/{userId}	com.mannschaf
 R-chart-8	HTTP	GET /api/v1/teams/{teamId}/charts/settings/sections	com.mannschaft.app.chart.controller.ChartSettingsController#getSectionSettings	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
 R-chart-9	HTTP	GET /api/v1/teams/{teamId}/charts/settings/custom-fields	com.mannschaft.app.chart.controller.ChartSettingsController#listCustomFields	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
 R-chart-10	HTTP	GET /api/v1/teams/{teamId}/charts/settings/record-templates	com.mannschaft.app.chart.controller.ChartSettingsController#listRecordTemplates	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
+R-chart-11	HTTP	GET /api/v1/teams/{teamId}/charts/staff-candidates	com.mannschaft.app.chart.controller.ChartRecordController#listStaffCandidates	門	PR-W6	ChartScopeContentAccessMatrixIT	移行済み
 R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getDocument	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み

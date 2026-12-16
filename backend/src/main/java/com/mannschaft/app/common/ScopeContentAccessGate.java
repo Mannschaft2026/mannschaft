@@ -52,8 +52,9 @@ import java.util.stream.Collectors;
  * {@link AccessControlService#isActiveUser} への委譲の AND で、新しい判定器は作らない。</p>
  *
  * <p>{@link #isActiveTeamStaff} も同じく対象者（カルテの担当者）を判定する（CMP-261206-1753）。上の在籍に加え、
- * MEMBER 種別であること（{@link AccessControlService#isSupporter} の否定）と
- * {@link AccessControlService#isAdminOrAbove} への委譲を AND する。</p>
+ * MEMBER 種別であること（SUPPORTER 種別の在籍が無い）とチームの ADMIN / DEPUTY_ADMIN を AND する。条件は
+ * {@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定）の 1 か所に置き、候補一覧
+ * {@link #listActiveTeamStaffIds} と共有する（CMP-261207-0105）。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -491,16 +492,15 @@ public class ScopeContentAccessGate {
     /**
      * 利用者がチームの<b>管理者として在籍する有効な利用者</b>か（CMP-261206-1753。カルテの担当者の検証用）。
      *
-     * <p>次のすべてを満たすとき true。どれも {@link AccessControlService} の既存の照会への委譲で、新しい判定器は作らない。</p>
+     * <p>次のすべてを満たすとき true。条件は {@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定）の 1 か所にあり、
+     * 本メソッドはそこへ 1 件で委譲する（候補一覧 {@link #listActiveTeamStaffIds} と定義を共有する。CMP-261207-0105）。</p>
      * <ul>
-     *   <li>{@link AccessControlService#getTeamMembershipStates}: 在籍中（{@code left_at IS NULL} かつ
-     *       {@code archived_at IS NULL}）。{@link AccessControlService#isMember} は {@code archived_at} を見ないので使わない。</li>
-     *   <li>{@link AccessControlService#isSupporter} が false: 在籍が MEMBER 種別（{@code role_kind} は MEMBER か
-     *       SUPPORTER の二値）。SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く（マスター裁可 (f)。
-     *       顧客の判定 {@link #isActiveRegularTeamMember} とは意図的に異なる）。</li>
-     *   <li>{@link AccessControlService#isActiveUser}: 本人が未削除かつ ACTIVE（退会猶予中・凍結・アーカイブ済みを除く）。</li>
-     *   <li>{@link AccessControlService#isAdminOrAbove}（TEAM）: チームの ADMIN / DEPUTY_ADMIN。DEPUTY_ADMIN の
-     *       permission（MANAGE_CHARTS 等）は問わない（裁可 (a)）。組織だけの ADMIN はチームのロールでないので除く。</li>
+     *   <li>在籍中（{@code left_at IS NULL} かつ {@code archived_at IS NULL}）の行がある。</li>
+     *   <li>在籍中の SUPPORTER 種別の行が無い（在籍が MEMBER 種別）。SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを
+     *       持つ人も除く（マスター裁可 (f)。顧客の判定 {@link #isActiveRegularTeamMember} とは意図的に異なる）。</li>
+     *   <li>本人が未削除かつ ACTIVE（退会猶予中・凍結・アーカイブ済みを除く）。</li>
+     *   <li>チームの ADMIN / DEPUTY_ADMIN（{@code user_roles}）。DEPUTY_ADMIN の permission（MANAGE_CHARTS 等）は問わない
+     *       （裁可 (a)）。組織だけの ADMIN はチームのロールでないので除く。</li>
      * </ul>
      *
      * <p>利用者 ID・チーム ID が null なら照会せずに false。SYSTEM_ADMIN を特別扱いしない。
@@ -510,20 +510,29 @@ public class ScopeContentAccessGate {
         if (userId == null || teamId == null) {
             return false;
         }
-        AccessControlService.TeamUserKey key = new AccessControlService.TeamUserKey(teamId, userId);
-        AccessControlService.TeamMembershipState state =
-                accessControlService.getTeamMembershipStates(List.of(key)).get(key);
-        if (state == null || !state.active()) {
-            return false;
+        // 条件は一括判定の 1 か所に置く（CMP-261207-0105。候補一覧 listActiveTeamStaffIds と定義がずれないように）
+        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, List.of(userId)).contains(userId);
+    }
+
+    /**
+     * チームで {@link #isActiveTeamStaff} が真になる利用者 ID の一覧（昇順。CMP-261207-0105。カルテの担当者候補）。
+     *
+     * <p>在籍者（{@link AccessControlService#listActiveMemberIds}。{@code left_at IS NULL}。担当者の在籍条件より緩い母集団）を
+     * {@link TeamRecipientAccessQuery#findActiveTeamStaff} で一括判定する。{@link #isActiveTeamStaff} も同じ一括判定を
+     * 使うので結果は完全一致し、照会の回数は候補者数に依らず一定（N+1 にしない）。</p>
+     *
+     * @param teamId チーム ID（null なら空）
+     * @return 担当者になれる利用者 ID（昇順）
+     */
+    public List<Long> listActiveTeamStaffIds(Long teamId) {
+        if (teamId == null) {
+            return List.of();
         }
-        if (accessControlService.isSupporter(userId, teamId, TEAM)) {
-            return false;
+        List<Long> members = accessControlService.listActiveMemberIds(teamId, TEAM);
+        if (members == null || members.isEmpty()) {
+            return List.of();
         }
-        // isAdminOrAbove の中でも本人の有効性を見ているが、担当者の条件（裁可 (f)）を読み手に明示するため独立の AND として残す
-        if (!accessControlService.isActiveUser(userId)) {
-            return false;
-        }
-        return accessControlService.isAdminOrAbove(userId, teamId, TEAM);
+        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, members).stream().sorted().toList();
     }
 
     /**
