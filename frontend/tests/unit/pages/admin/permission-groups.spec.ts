@@ -109,4 +109,21 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     expect(body).not.toContain('perm-create-post')
     w.unmount()
   })
+
+  it('アリシゼーション #6: 表示中のグループがどのチーム／組織のものかを見出しに出す', async () => {
+    canGrant = false
+    const w = await mountPage()
+    expect(w.get('[data-testid="permission-groups-scope-name"]').text()).toContain('Team 12')
+    scopeStoreStub.current = { type: 'organization', id: '34', name: 'Org 34' }
+    await flushPromises()
+    expect(w.get('[data-testid="permission-groups-scope-name"]').text()).toContain('Org 34')
+  })
+
+  it('アリシゼーション #5: 操作ボタンは文字の途中で折り返さない（whitespace-nowrap）', async () => {
+    canGrant = true
+    const w = await mountPage()
+    for (const op of ['edit', 'duplicate', 'assign', 'delete']) {
+      expect(w.get(`[data-testid="permission-group-${op}-5"]`).classes(), op).toContain('whitespace-nowrap')
+    }
+  })
 })

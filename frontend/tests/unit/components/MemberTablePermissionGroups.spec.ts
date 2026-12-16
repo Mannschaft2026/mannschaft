@@ -241,4 +241,21 @@ describe('MemberTable — 権限グループ', () => {
     expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(false)
     expect(w.find('[data-testid="member-assigned-admin-only-11"]').exists()).toBe(true)
   })
+
+  it('MTP-10: 狭い画面でも読めるよう、行には短い表示だけを出し、理由の全文は表の上に 1 回だけ出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    const vm = w.vm as unknown as { $t: (key: string) => string }
+    const shortLabel = vm.$t('teamAffiliations.member_menu.assigned_admin_only_short')
+    const full = vm.$t('teamAffiliations.member_menu.assigned_admin_only')
+    expect(shortLabel).not.toBe('teamAffiliations.member_menu.assigned_admin_only_short')
+    expect(w.get('[data-testid="member-assigned-admin-only-12"]').text()).toBe(shortLabel)
+    expect(w.get('[data-testid="member-assigned-admin-only-notice"]').text()).toBe(full)
+    expect(w.findAll('[data-testid="member-assigned-admin-only-notice"]')).toHaveLength(1)
+  })
+
+  it('MTP-11: 割当で操作が止まる行が無ければ、表の上の注記は出さない', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    expect(w.find('[data-testid="member-assigned-admin-only-notice"]').exists()).toBe(false)
+  })
 })
+

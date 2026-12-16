@@ -136,6 +136,14 @@ describe('pages/teams/[slug]/permission-groups.vue', () => {
     expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
     expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
     expect(w.find('[data-testid="group-form"]').exists()).toBe(false)
+    // アリシゼーション #1: 副管理者はメンバー一覧で割り当てられない（割当ボタン 0 個）ので、行き止まりの導線を出さない
+    expect(w.find('[data-testid="permission-groups-go-members"]').exists()).toBe(false)
+  })
+
+  it('TPG-11: 操作できない SYSTEM_ADMIN 兼任者にも「メンバー一覧で割り当てる」導線を出さない', async () => {
+    state.canGrant = false
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-go-members"]').exists()).toBe(false)
   })
 
   it('TPG-10: 操作できる ADMIN には注記を出さず、一覧は編集可能', async () => {
@@ -144,7 +152,7 @@ describe('pages/teams/[slug]/permission-groups.vue', () => {
     expect(w.find('[data-testid="group-list"]').attributes('data-editable')).toBe('true')
   })
 
-  it('TPG-07: メンバー一覧（割当の入口）へのリンクがある', async () => {
+  it('TPG-07: 操作できる ADMIN にはメンバー一覧（割当の入口）へのリンクがある', async () => {
     const w = await mountPage()
     expect(w.find('[data-testid="permission-groups-go-members"]').attributes('href')).toBe('/teams/team-1/members')
   })
