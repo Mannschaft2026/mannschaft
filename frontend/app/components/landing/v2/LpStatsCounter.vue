@@ -46,7 +46,7 @@ onMounted(async () => {
     animateCount(data.totalTeams, (v) => (displayTeams.value = v))
     animateCount(data.totalOrganizations, (v) => (displayOrgs.value = v))
   } catch {
-    // API未実装・取得失敗時は '-' 表示（現行 LandingStats と同じ挙動）
+    // 取得失敗時は stats が null のまま。テンプレート側でブロックごと非表示にする（「-」を並べると壊れて見えるため）
   } finally {
     loading.value = false
   }
@@ -60,8 +60,9 @@ const cells = computed(() => [
 </script>
 
 <template>
-  <div class="mx-auto max-w-md" aria-live="polite">
-    <p class="mb-2 text-center text-xs font-medium text-surface-400">
+  <!-- 読み込み中は枠だけ確保し、取得できなかったときは「-」を並べずにブロックごと出さない -->
+  <div v-if="loading || stats" class="mx-auto max-w-md" aria-live="polite">
+    <p class="mb-2 text-center text-sm font-medium text-surface-500 dark:text-surface-400">
       <LpWrapText path="landing.v2.stats.heading_segments" />
     </p>
     <div class="grid grid-cols-3 gap-2 text-center">

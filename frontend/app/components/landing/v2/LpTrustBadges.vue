@@ -21,16 +21,17 @@ const badges = [
 </script>
 
 <template>
-  <section id="lp-trust" aria-labelledby="lp-trust-heading" class="py-10 dark:bg-surface-900">
+  <section id="lp-trust" aria-labelledby="lp-trust-heading" class="scroll-mt-16 py-14 dark:bg-surface-900">
     <div class="mx-auto max-w-3xl px-4 text-center">
-      <h2 id="lp-trust-heading" class="mb-5 text-sm font-semibold tracking-wide text-surface-500 dark:text-surface-400">
+      <LpSectionEyebrow :label="t('landing.v2.sections.trust')" />
+      <h2 id="lp-trust-heading" class="mb-6 text-2xl font-bold text-surface-900 dark:text-white md:text-3xl">
         {{ t('landing.v2.trust.heading') }}
       </h2>
       <ul class="flex flex-wrap items-center justify-center gap-2.5">
         <li
           v-for="badge in badges"
           :key="badge.key"
-          class="inline-flex items-center gap-2 rounded-full border border-surface-200 bg-surface-50 px-4 py-2 text-xs font-medium text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300"
+          class="inline-flex items-center gap-2 rounded-full field-bordered bg-surface-50 px-4 py-2 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
         >
           <i :class="[badge.icon, 'text-primary']" />
           {{ t(`landing.v2.trust.badges.${badge.key}`) }}
