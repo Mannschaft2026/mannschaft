@@ -544,8 +544,12 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                     }
                 }
             }
-            return new ScopeShape(team, org, generic);
+            // パスにチーム・組織の変数があれば、それが対象の種別を決める（クエリの scopeType 等は同じ種別で埋める）
+            return new ScopeShape(team, org, generic && !team && !org);
         }
+
+        /** 直近の {@link #url} で、実在の ID・slug を入れられないスコープ変数（UUID 型など）があったか。 */
+        private boolean unrealScope;
 
         @Override
         public String url(PatrolRow row, UrlSpec spec) {
@@ -553,6 +557,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             if (handler == null) {
                 return null;
             }
+            unrealScope = false;
             Map<String, MethodParameter> pathParams = new HashMap<>();
             List<MethodParameter> queries = new ArrayList<>();
             for (MethodParameter mp : handler.getMethodParameters()) {
@@ -595,6 +600,11 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 String v = value(name, "", mp, spec, true);
                 query.append(query.length() == 0 ? '?' : '&').append(name).append('=')
                         .append(UriUtils.encodeQueryParam(v, StandardCharsets.UTF_8));
+            }
+            // 種別の取り違え（テナント C）と存在秘匿の比較（存在しない側）は、実在する ID・slug を入れられない行では
+            // 意味を持たない（実在側と同じ値になる）ので作らない
+            if (unrealScope && spec.tenant() != Tenant.A) {
+                return null;
             }
             return out + query.toString();
         }
@@ -640,6 +650,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 v = NO_SUCH_TOKEN;
             }
             // 型に合わない値は引数束縛で 400 になり認可に届かないため、型に合わせて差し替える
+            boolean scopeVar = PatrolEngine.isTeamVar(prev, name) || PatrolEngine.isOrgVar(prev, name);
+            if (scopeVar && !(isIntegral(type) || type == String.class)) {
+                unrealScope = true;
+            }
             if (type == UUID.class) {
                 return NO_SUCH_UUID;
             }

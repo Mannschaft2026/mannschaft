@@ -241,7 +241,8 @@ public final class PatrolEngine {
             }
         }
         // 正常対照（GET の対象で、対象スコープの ADMIN。SELF・PUBLIC は本人として同じ利用者）
-        if (row.isRead() && !row.sysAdminOnly()) {
+        // （UNDETERMINED は未認証で成功しないことだけを確かめる対象なので、正常対照も取らない）
+        if (row.isRead() && !row.sysAdminOnly() && !"UNDETERMINED".equals(row.classification())) {
             Obs obs = call(row, Subject.ADMIN, real, multipart);
             Kind kind = kindOf(row, obs);
             int[] r = result.reach.computeIfAbsent(row.classification(), k -> new int[2]);
