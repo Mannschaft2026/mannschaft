@@ -1,6 +1,9 @@
 package com.mannschaft.app.contact.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.contact.ContactErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.contact.dto.ContactableMemberResponse;
@@ -40,6 +43,8 @@ import java.util.List;
 public class ContactableMemberController {
 
     private final ContactableMemberService contactableMemberService;
+    /** 親チーム上限（CMP-261124-0159 PR-Z4）。Service の構築子の署名が凍結されているためコントローラで AND する。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @GetMapping("/api/v1/teams/{teamId}/members/contactable")
     @Operation(summary = "チームの連絡先申請可能メンバー一覧")
@@ -49,6 +54,12 @@ public class ContactableMemberController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159 PR-Z4: 非公開チームのメンバー一覧は正式メンバー以上だけ。既存のスコープ参照権限なしと同一の
+        // 403 CONTACT_007（コード・メッセージとも）で拒否する。既存の判定は user_roles の行の有無だけを見るため、
+        // ロールだけ残った元管理者・ゲストにも上限を AND する（免除なしの区分 (b)。新たな運用管理権限の短絡は足さない）
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(ContactErrorCode.CONTACT_007);
+        }
         List<ContactableMemberResponse> result =
                 contactableMemberService.getTeamContactableMembers(userId, teamId, q, page, size);
         return ResponseEntity.ok(ApiResponse.of(result));

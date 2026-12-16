@@ -25,8 +25,8 @@ import java.util.Objects;
  * 狭める側（fail-closed）にずれるだけで、漏洩側にはずれない（殿判断・許容）。</p>
  *
  * <p><b>作成者本人は常に可</b>（個人ブログを含む。殿判断 2026-12-07）。個人コンテンツ（所有スコープなし）には
- * 「所属者」が無いため、閉鎖中は作成者本人（と SYSTEM_ADMIN）以外には見せない。SYSTEM_ADMIN はスナップショットの
- * 規則どおり常に可。</p>
+ * 「所属者」が無いため、閉鎖中は作成者本人以外には見せない。SYSTEM_ADMIN に特権は無く、所属の実態だけで判定する
+ * （非所属なら非所属者と同じく不可。戦役 Z-A PR4・docs/security/03 §3.6）。</p>
  */
 public final class ClosedPaywallAudience {
 
@@ -53,9 +53,6 @@ public final class ClosedPaywallAudience {
         }
         if (snapshot == null) {
             return false;
-        }
-        if (snapshot.isSystemAdmin()) {
-            return true;
         }
         if (scopeType == null || scopeId == null) {
             return false;

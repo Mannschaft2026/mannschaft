@@ -27,14 +27,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>非公開チームで、閲覧者ロールごとに門（{@link ScopeContentAccessGate#canAccessScopeContent}）と
  * Resolver（{@code canView(TEAM, teamId)}＝チーム詳細の正準判定）の結果が一致することを、実 MySQL で確かめる。
- * SYSTEM_ADMIN は既存挙動どおりの差（門は在籍を見るため false・Resolver は高速パスで true）を許可リストで明示する。</p>
+ * 所属の無い SYSTEM_ADMIN も門・Resolver とも偽で一致する（docs/security/03 §3.6。Resolver の高速パスは戦役 Z-A PR4 で
+ * 撤去したため、以前の「SYSTEM_ADMIN の差だけ許可リスト」は不要になった）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 門と Resolver の等価性（非公開チーム）")
 class ScopeContentAccessGateEquivalenceTest extends AbstractMySqlIntegrationTest {
-
-    /** 既存挙動どおりの差を許す区分（理由: §20.2 規則 6・SYSTEM_ADMIN は在籍を持たず門は checkMembership と同じく拒否）。 */
-    private static final Set<Actor> KNOWN_DIFFERENCE = EnumSet.of(Actor.SYSTEM_ADMIN);
 
     @Autowired private AccessControlService accessControlService;
     @Autowired private ScopeContentAccessGate scopeContentAccessGate;
@@ -57,17 +55,12 @@ class ScopeContentAccessGateEquivalenceTest extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("V-0159-04-1 / V-0159-04-2: 非公開チームで門と Resolver が全区分一致し、MEMBER 以上だけが真（SYSTEM_ADMIN の差だけ許可リスト）")
+    @DisplayName("V-0159-04-1 / V-0159-04-2: 非公開チームで門と Resolver が全区分一致し、MEMBER 以上だけが真（所属の無い SYSTEM_ADMIN も §3.6 により偽で一致）")
     void 門とResolverが一致する() {
         for (Actor actor : Actor.values()) {
             Long userId = fixture.user(actor);
             boolean gate = scopeContentAccessGate.canAccessScopeContent(userId, fixture.teamId, "TEAM");
             boolean resolver = contentVisibilityChecker.canView(ReferenceType.TEAM, fixture.teamId, userId);
-            if (KNOWN_DIFFERENCE.contains(actor)) {
-                assertThat(gate).as("SYSTEM_ADMIN の門（在籍なし）").isFalse();
-                assertThat(resolver).as("SYSTEM_ADMIN の Resolver（高速パス）").isTrue();
-                continue;
-            }
             boolean expected = EnumSet.of(Actor.ADMIN, Actor.DEPUTY_ADMIN, Actor.MEMBER).contains(actor);
             assertThat(gate).as("門 %s", actor).isEqualTo(expected);
             assertThat(resolver).as("Resolver %s", actor).isEqualTo(gate);

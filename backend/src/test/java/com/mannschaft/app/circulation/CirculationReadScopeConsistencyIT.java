@@ -56,7 +56,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       あて先でも退団者・非公開チームのサポーターは、一覧に出ず詳細・付随 API も不在と同一（一覧と詳細の集合が一致）</li>
  *   <li>AC-8: コメント投稿は DRAFT / ACTIVE（IN_PROGRESS）のみ。COMPLETED / CANCELLED は 409（CIRCULATION_005）。
  *       読めない相手には状態より先に不在と同一応答</li>
- *   <li>AC-9: SYSTEM_ADMIN（所属あり・管理権限なし）は下書き以外を読める（現状の固定）</li>
+ *   <li>AC-9: SYSTEM_ADMIN（所属あり・管理権限なし・あて先でない）は同じ立場の一般メンバーと一覧・詳細・付随 API が完全一致する
+ *       （戦役 Z-A PR4 で回覧の SYSTEM_ADMIN 素通しを撤去。docs/security/03 §3.6）</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -493,14 +494,25 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-9: SYSTEM_ADMIN（所属あり・管理権限なし）は下書き以外を一覧・詳細で読め、他人の下書きは出ない（現状の固定）")
+        @DisplayName("AC-9: SYSTEM_ADMIN（所属あり・管理権限なし・あて先でない）は、同じ立場の一般メンバー（非あて先）と一覧・詳細・付随 API が完全一致する（戦役 Z-A PR4・§3.6）")
         void systemAdminMember() throws Exception {
-            assertThat(listIds(sysAdminMemberId, "/api/v1/teams/" + teamId + "/circulations"))
-                    .containsExactlyInAnyOrder(active, cancelled, completed);
+            String url = "/api/v1/teams/" + teamId + "/circulations";
             Function<Long, MockHttpServletRequestBuilder> detail =
                     id -> get("/api/v1/teams/{t}/circulations/{id}", teamId, id);
-            assertReadable(sysAdminMemberId, detail, active, cancelled, completed);
-            assertSameAsAbsent(sysAdminMemberId, detail, draft);
+            // 一覧: 同じ立場の一般メンバーと同一（SYSTEM_ADMIN だからといってあて先でない文書は出ない）
+            assertThat(listIds(sysAdminMemberId, url)).isEqualTo(listIds(nonRecipientId, url));
+            assertThat(listIds(sysAdminMemberId, url)).doesNotContain(active, draft, cancelled, completed);
+            for (String status : List.of("ACTIVE", "CANCELLED", "COMPLETED", "DRAFT")) {
+                assertThat(listIds(sysAdminMemberId, url + "?status=" + status))
+                        .isEqualTo(listIds(nonRecipientId, url + "?status=" + status));
+            }
+            // 詳細・付随 API: 一般メンバーと同じく不在と status・code・message まで一致
+            for (Long id : List.of(active, draft, cancelled, completed)) {
+                assertSameAsAbsent(sysAdminMemberId, detail, id);
+                assertSameAsAbsent(nonRecipientId, detail, id);
+            }
+            assertRelatedAbsent(sysAdminMemberId, active);
+            assertRelatedAbsent(sysAdminMemberId, cancelled);
         }
     }
 

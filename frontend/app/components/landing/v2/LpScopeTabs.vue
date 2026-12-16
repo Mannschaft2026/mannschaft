@@ -17,12 +17,12 @@ function featureList(scope: ScopeKey): string[] {
 </script>
 
 <template>
-  <div class="mx-auto mt-12 max-w-4xl">
+  <div class="mx-auto mt-8 max-w-4xl">
     <!-- タブ -->
     <div
       role="tablist"
       :aria-label="t('landing.v2.scope.heading')"
-      class="mx-auto flex max-w-md rounded-full border border-surface-200 bg-white p-1 dark:border-surface-700 dark:bg-surface-800"
+      class="mx-auto flex max-w-md rounded-full field-bordered bg-white p-1 dark:bg-surface-800"
     >
       <button
         v-for="s in scopes"
@@ -69,7 +69,7 @@ function featureList(scope: ScopeKey): string[] {
 
         <!-- CSSミニUIモック -->
         <div
-          class="rounded-2xl border border-surface-200 bg-surface-50 p-3 shadow-sm dark:border-surface-700 dark:bg-surface-800"
+          class="rounded-2xl field-bordered bg-surface-50 p-3 shadow-sm dark:bg-surface-800"
         >
           <!-- ウィンドウ風ヘッダー -->
           <div class="mb-3 flex items-center gap-1.5 px-1">
@@ -152,10 +152,6 @@ function featureList(scope: ScopeKey): string[] {
       </div>
     </Transition>
 
-    <!-- 登録数カウンタ（控えめに統合） -->
-    <div class="mt-10 border-t border-surface-200 pt-6 dark:border-surface-700">
-      <LpStatsCounter />
-    </div>
   </div>
 </template>
 

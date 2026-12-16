@@ -163,7 +163,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("閲覧できない記事への書込は不存在と同一の 404（AC-1〜AC-5・AC-12）")
+    @DisplayName("閲覧できない記事への書込は不存在と同一の 404（AC-1〜AC-5・AC-10・AC-12）")
     class HiddenIsMissing {
 
         @ParameterizedTest(name = "{0}")
@@ -207,14 +207,26 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity privatePost = newPost(scope, Visibility.PRIVATE, PostStatus.PUBLISHED);
             assertHiddenAsMissing(op, privatePost, memberId);
         }
+
+        /**
+         * AC-10 を docs/security/03 §3.6 に合わせて反転: 所属の無い SYSTEM_ADMIN は他人の下書きを閲覧できない
+         * （閲覧の素通しは戦役 Z-A PR4 で撤去）。部外者と同じく、書込は不在 ID と同一の 404・DB 不変になる。
+         */
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
+        @DisplayName("AC-10（§3.6）: 所属の無い SYSTEM_ADMIN は他人の下書きを閲覧できないため E は同一404・DB 不変")
+        void ac10_所属の無いシステム管理者は不在と同一404(Scope scope, Op op) throws Exception {
+            BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+            assertHiddenAsMissing(op, draft, sysAdminId);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // AC-6・AC-7・AC-10・AC-12: 閲覧できるが書込できない → 従来どおり 403
+    // AC-6・AC-7・AC-12: 閲覧できるが書込できない → 従来どおり 403（AC-10 は §3.6 により 404 側へ移した）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("閲覧できるが書込できない記事は従来どおり 403（AC-6・AC-7・AC-10・AC-12）")
+    @DisplayName("閲覧できるが書込できない記事は従来どおり 403（AC-6・AC-7・AC-12）")
     class VisibleIsForbidden {
 
         @ParameterizedTest(name = "{0} {1}")
@@ -232,14 +244,6 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity published = newPost(scope, Visibility.PUBLIC, PostStatus.PUBLISHED);
             assertForbidden(op, published, foreignAdminId);
             assertForbidden(op, published, foreignId);
-        }
-
-        @ParameterizedTest(name = "{0} {1}")
-        @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
-        @DisplayName("AC-10: SYSTEM_ADMIN は他人の下書きを閲覧できるため E は 403 COMMON_002")
-        void ac10_システム管理者は403(Scope scope, Op op) throws Exception {
-            BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-            assertForbidden(op, draft, sysAdminId);
         }
     }
 
