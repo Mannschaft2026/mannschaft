@@ -13,6 +13,8 @@ import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  *          保存は BE の PermissionGroupRequest（name・targetRole・permissionIds）で送る
  *   Codex指摘2 操作可否の確認（/me/permissions）が通信断・5xx で失敗したときは、閲覧専用（＝権限なし）に倒さず
  *          取得失敗として理由と再試行ボタンを出し、確認できるまで操作は出さない。403/404（権限なし）は閲覧専用のまま
+ *   Codex3回目2 スコープを切り替えたら編集・割当ダイアログと入力・対象を捨て、切替前に始めたカタログ取得の応答も捨てる
+ *   Codex3回目3 一覧 API が失敗したら空表示や切替前の一覧を出さず、一覧の取得失敗と再試行（load）を出す
  *   Codex指摘3 権限を 1 件も選んでいない（カタログに無い ID だけの選択を含む）ときは保存できない（BE の @NotEmpty で 400 になるため）
  */
 const apiMock = vi.fn()
@@ -21,6 +23,10 @@ const scopeStoreStub = reactive({ current: { type: 'team', id: '12', name: 'Team
 let canGrant = false
 /** /me/permissions の応答を差し替える（undefined なら canGrant に従う正常応答）。 */
 let mePermissionsFailure: (() => Promise<never>) | undefined
+/** 一覧 API の応答を差し替える（undefined なら [GROUP]）。 */
+let listFailure: (() => Promise<never>) | undefined
+/** 権限カタログ API の応答を差し替える（undefined なら CATALOG）。 */
+let catalogImpl: (() => Promise<unknown>) | undefined
 
 mockNuxtImport('useApi', () => () => apiMock)
 mockNuxtImport('useScopeStore', () => () => scopeStoreStub)
@@ -50,15 +56,17 @@ const CATALOG = [
 
 function routeApi(url: string, opts?: { method?: string }) {
   if (url === '/api/v1/admin/permission-groups' && (!opts?.method || opts.method === 'GET')) {
+    if (listFailure) return listFailure()
     return Promise.resolve({ data: [GROUP] })
   }
-  if (url.startsWith('/api/v1/teams/team-12/me/permissions')) {
+  if (url.endsWith('/me/permissions')) {
     if (mePermissionsFailure) return mePermissionsFailure()
     return Promise.resolve({
       data: { roleName: canGrant ? 'ADMIN' : 'DEPUTY_ADMIN', permissions: [], scopeAdmin: canGrant, canGrantAdminOnlyPermissions: canGrant },
     })
   }
   if (url.startsWith('/api/v1/permissions')) {
+    if (catalogImpl) return catalogImpl()
     return Promise.resolve({ data: CATALOG })
   }
   return Promise.resolve({ data: {} })
@@ -79,6 +87,8 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     notificationMock.error.mockReset()
     scopeStoreStub.current = { type: 'team', id: '12', name: 'Team 12' }
     mePermissionsFailure = undefined
+    listFailure = undefined
+    catalogImpl = undefined
   })
 
   it('AC-FE1: 副管理者には一覧だけを出し、作成・編集・複製・割当・削除の操作は出さず、閲覧専用の注記を出す', async () => {
@@ -199,5 +209,82 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     await flushPromises()
     expect(save()!.disabled).toBe(false)
     w.unmount()
+  })
+
+  it('Codex3回目2: 編集ダイアログを開いたままスコープを切り替えると、ダイアログと入力を捨て、切替前のグループへ保存しない', async () => {
+    canGrant = true
+    const w = await mountPage()
+    await w.get('[data-testid="permission-group-edit-5"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    const name = document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')
+    expect(name?.value).toBe('シフト係')
+    scopeStoreStub.current = { type: 'organization', id: '34', name: 'Org 34' }
+    await flushPromises()
+    await flushPromises()
+    await flushPromises()
+    expect(document.querySelector('[data-testid="admin-pg-name"]'), '切替後に編集ダイアログが残らない').toBeNull()
+    // 切替先で作成を開くと、切替前の入力（名前）は残っていない
+    await w.get('[data-testid="permission-group-create"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')?.value).toBe('')
+    expect(apiMock.mock.calls.some(([url, o]) => String(url) === '/api/v1/admin/permission-groups/5'
+      && (o as { method?: string } | undefined)?.method === 'PUT')).toBe(false)
+    w.unmount()
+  })
+
+  it('Codex3回目2: 切替前に始めたカタログ取得の応答が後から届いても、切替先のカタログを上書きしない', async () => {
+    canGrant = true
+    let resolveOld: (v: unknown) => void = () => {}
+    catalogImpl = () => new Promise((resolve) => { resolveOld = resolve })
+    const w = await mountPage()
+    await w.get('[data-testid="permission-group-create"]').trigger('click')
+    await flushPromises()
+    scopeStoreStub.current = { type: 'organization', id: '34', name: 'Org 34' }
+    await flushPromises()
+    await flushPromises()
+    await flushPromises()
+    catalogImpl = () => Promise.resolve({ data: [
+      { id: 201, name: 'MANAGE_CHARTS', displayName: 'カルテ管理', scope: 'ORGANIZATION', assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] },
+    ] })
+    await w.get('[data-testid="permission-group-create"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    resolveOld({ data: CATALOG })
+    await flushPromises()
+    await flushPromises()
+    const body = document.body.innerHTML
+    expect(body).toContain('data-testid="permission-option-201"')
+    expect(body).not.toContain('data-testid="permission-option-101"')
+    w.unmount()
+  })
+
+  it('Codex3回目3: 一覧 API が失敗したら空表示を出さず、一覧の取得失敗と再試行を出し、再試行で一覧を出す', async () => {
+    canGrant = true
+    listFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 500 }))
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+    expect(w.text()).not.toContain(w.vm.$t('adminConsole.permissionGroups.empty'))
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    listFailure = undefined
+    await w.get('[data-testid="permission-groups-load-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(false)
+    expect(w.text()).toContain('シフト係')
+  })
+
+  it('Codex3回目3: スコープ切替後に一覧 API が失敗したら、切替前の一覧を新しいスコープの見出しの下に出さない', async () => {
+    canGrant = true
+    const w = await mountPage()
+    expect(w.text()).toContain('シフト係')
+    listFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 503 }))
+    scopeStoreStub.current = { type: 'organization', id: '34', name: 'Org 34' }
+    await flushPromises()
+    await flushPromises()
+    await flushPromises()
+    expect(w.text()).not.toContain('シフト係')
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
   })
 })

@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -64,6 +65,10 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** ロールの上書き付与（assignRole）は HTTP の入口を持たないため、サービスを直接呼んで検査する（Codex 3 回目 1）。 */
+    @Autowired
+    private com.mannschaft.app.role.service.RoleService roleService;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -832,6 +837,36 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             assertThat(status(changeRole(f, f.admin(), f.groupedMember(), "DEPUTY_ADMIN"))).isEqualTo(200);
             assertThat(userRoleName(f, f.groupedMember())).isEqualTo("DEPUTY_ADMIN");
             assertThat(assignmentsOf(f, f.groupedMember())).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("Codex 3 回目 1: 在籍だけ（user_roles 行なし）で割当を持つメンバーへの DEPUTY_ADMIN による assignRole は ROLE_020 で、ロール・割当は変わらない")
+        void 在籍だけの割当持ちメンバーへのassignRoleはADMIN専用(Scope scope) {
+            Fx f = fx.get(scope);
+            assertThat(userRoleName(f, f.groupedMember())).as("前提: user_roles 行が無い").isNull();
+            List<String> before = assignmentsSnapshot(f);
+            for (String role : List.of("DEPUTY_ADMIN", "GUEST")) {
+                assertThatThrownBy(() -> roleService.assignRole(
+                        f.scopeId(), f.scopeType(), f.groupedMember(), roleId(role), f.deputy()))
+                        .as(role)
+                        .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                        .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode().getCode())
+                        .isEqualTo("ROLE_020");
+            }
+            em.flush();
+            assertThat(userRoleName(f, f.groupedMember())).isNull();
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("Codex 3 回目 1 の回帰: 在籍だけで割当を持たないメンバーへの assignRole は DEPUTY_ADMIN でもできる")
+        void 在籍だけの割当なしメンバーへのassignRoleは従来どおり(Scope scope) {
+            Fx f = fx.get(scope);
+            roleService.assignRole(f.scopeId(), f.scopeType(), f.member2(), roleId("DEPUTY_ADMIN"), f.deputy());
+            em.flush();
+            assertThat(userRoleName(f, f.member2())).isEqualTo("DEPUTY_ADMIN");
         }
 
         @ParameterizedTest
