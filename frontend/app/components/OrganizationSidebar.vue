@@ -13,14 +13,8 @@ const props = defineProps<{
 // /admin/* 画面は useScopeStore().current で動くため、数値 ID が確定・変化したら current をこのスコープへ揃え、
 // 揃っていると確認できた間だけ /admin/* 項目を出す（AC-7。ルート同期の所属取得が失敗した後に別経路の取得が
 // 成功しても、current が直前の別団体のまま /admin/* へ遷移させない）。
-const { alignedNumericScopeId, ensureLoaded: ensureNumericScopeId } = useAlignedScopeNumericId('organization', () => props.orgId)
-const { handleApiError } = useErrorHandler()
-async function resolveNumericScopeId() {
-  const result = await ensureNumericScopeId()
-  if (!result.ok) handleApiError(result.error)
-}
-onMounted(resolveNumericScopeId)
-watch(() => props.orgId, resolveNumericScopeId)
+// 所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして出す（AC-10。Codex6 P2-b）。
+const { alignedNumericScopeId, loadError: adminMenuLoadError, retry: retryAdminMenu } = useSidebarAdminMenuScope('organization', () => props.orgId)
 
 const adminMenuItems = computed(() => {
   const scope = { scopeType: 'organization' as const, slug: props.orgId, numericScopeId: alignedNumericScopeId.value }
@@ -207,5 +201,17 @@ const categories = computed<SidebarCategory[]>(() => [
     :scope-id="props.orgId"
     :categories="categories"
     :member-lens-active="props.memberLensActive"
-  />
+  >
+    <template #notices>
+      <DashboardErrorState
+        v-if="adminMenuLoadError !== null"
+        :error="adminMenuLoadError"
+        :title="$t('adminConsole.sidebarAdminMenu.loadError.title')"
+        :message="$t('adminConsole.sidebarAdminMenu.loadError.message')"
+        :show-retry="true"
+        testid="scope-sidebar-admin-menu-error"
+        @retry="retryAdminMenu"
+      />
+    </template>
+  </BaseSidebar>
 </template>

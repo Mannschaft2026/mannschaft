@@ -185,6 +185,12 @@
         "DISMISSED": "Desestimada",
         "WITHDRAWN": "Cerrada por baja"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "No se pueden mostrar algunos elementos del menú de administración",
+        "message": "No se pudo obtener la información de pertenencia, por lo que no se muestran los enlaces a las páginas de administración. Inténtalo de nuevo."
+      }
     }
   },
   "deletedTeams": {

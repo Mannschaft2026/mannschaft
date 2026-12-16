@@ -185,6 +185,12 @@
         "DISMISSED": "Abgelehnt",
         "WITHDRAWN": "Nach Austritt geschlossen"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
+        "message": "Die Mitgliedschaftsdaten konnten nicht geladen werden, daher werden die Links zu den Verwaltungsseiten nicht angezeigt. Bitte versuche es erneut."
+      }
     }
   },
   "deletedTeams": {

@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   permissions: vi.fn(),
   loadFlags: vi.fn(),
   probe: vi.fn(),
+  ensureNumericId: vi.fn(),
+  teamModules: vi.fn(),
 }))
 mockNuxtImport('useRoleAccess', () => () => ({
   roleName: ref(state.role),
@@ -31,7 +33,7 @@ mockNuxtImport('useAlignedScopeNumericId', () => () => ({
   numericScopeId: ref(null),
   alignedNumericScopeId: ref(null),
   scopeName: ref(''),
-  ensureLoaded: async () => ({ ok: true }),
+  ensureLoaded: state.ensureNumericId,
   align: () => {},
 }))
 mockNuxtImport('useScopeStore', () => () => ({
@@ -39,7 +41,7 @@ mockNuxtImport('useScopeStore', () => () => ({
   setTeamScope: vi.fn(),
   setOrganizationScope: vi.fn(),
 }))
-mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: async () => ({ data: [] }) }))
+mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: state.teamModules }))
 mockNuxtImport('useOrganizationModuleApi', () => () => ({ getOrganizationModules: async () => [] }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
   get closureState() {
@@ -86,6 +88,8 @@ describe('既存設定の集約ハブ', () => {
       state.loaded = true
     })
     state.probe.mockReset().mockRejectedValue({ statusCode: 403 })
+    state.ensureNumericId.mockReset().mockResolvedValue({ ok: true })
+    state.teamModules.mockReset().mockResolvedValue({ data: [] })
   })
 
   it('シフトOFFでもFAQ・公開設定・TODO設定へ到達でき、シフト直リンクは残さない', async () => {
@@ -247,5 +251,43 @@ describe('既存設定の集約ハブ', () => {
     expect(wrapper.find('a[href$="/shift"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/teams/sample/settings/public-settings"]').exists()).toBe(true)
     expect(wrapper.find('a[href="/teams/sample/settings/todo-status-labels"]').exists()).toBe(true)
+  })
+
+  describe('AC-10 Codex6 P3: 公開フラグ取得の待機中に別スコープへ移る・破棄されたら、古い loadPage は先へ進まない', () => {
+    function deferFlags() {
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = () => {
+          state.loaded = true
+          resolve()
+        }
+      })
+      state.loadFlags.mockImplementation(() => pending)
+      return () => release()
+    }
+
+    it('AC-10 Codex6 P3: 待機中に別スコープへ移ると、旧 slug のモジュール取得と所属確認を始めない', async () => {
+      state.loaded = false
+      const release = deferFlags()
+      const wrapper = await mountHub()
+      await wrapper.setProps({ slug: 'other' })
+      await flushPromises()
+      release()
+      await flushPromises()
+      // 旧 slug（sample）のモジュール取得は始めない。所属確認（数値 ID）も現 slug の loadPage の 1 回だけ。
+      expect(state.teamModules.mock.calls).toEqual([['other']])
+      expect(state.ensureNumericId).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-10 Codex6 P3: 待機中にハブが破棄されたら、モジュール取得と所属確認を始めない', async () => {
+      state.loaded = false
+      const release = deferFlags()
+      const wrapper = await mountHub()
+      wrapper.unmount()
+      release()
+      await flushPromises()
+      expect(state.teamModules).not.toHaveBeenCalled()
+      expect(state.ensureNumericId).not.toHaveBeenCalled()
+    })
   })
 })

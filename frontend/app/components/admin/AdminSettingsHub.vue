@@ -136,6 +136,8 @@ async function loadPage() {
     }
     if (scopeManagerAccess.value && props.scopeType === 'team' && !flags.publicLoaded) {
       await flags.loadPublicFlags()
+      // 待機中に別スコープへ移った・破棄されたら、旧 slug のモジュール取得・現 slug の所属確認を始めない（AC-10 Codex6 P3）。
+      if (!isCurrent()) return
     }
     if (scopeManagerAccess.value) {
       // モジュール有効状態と数値スコープ ID は各 1 回だけ取得する（項目数に比例させない）。

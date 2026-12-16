@@ -27,7 +27,10 @@
  * 所属確認の応答待ちに利用者が別の画面へ移ると、前の遷移はルーターがキャンセルしても、このミドルウェアの非同期処理は
  * 続く。遅れて返った応答で current（と localStorage）を書き換えると、B の URL のまま A の管理 API を操作できてしまう。
  * - 世代管理: Nuxt のルーターが各遷移の先頭（ミドルウェアより前）で呼ぶ `page:loading:start` ごとに世代を進め、
- *   応答が返った時点で世代が進んでいたら（＝後から別の遷移が始まった）何もせず中断する（反映・トースト・誘導をしない）。
+ *   その遷移の世代は遷移の先頭で to ごとに刻む（先頭のグローバルミドルウェア `00.admin-navigation-generation.global.ts`。
+ *   このミドルウェアは他のグローバルミドルウェアの await と動的 import を待ってから動くので、自分の実行時点で世代を
+ *   読むと後発の遷移の世代を取り違える。Codex6 P2-a。`utils/navigationGeneration.ts`）。応答が返った時点（と、
+ *   拒否する時点）で世代が進んでいたら（＝後から別の遷移が始まった）何もせず中断する（反映・トースト・誘導・503 をしない）。
  * - 確定時反映: current の書き換えは、この遷移そのもの（同じ `to`）が失敗なしに確定した afterEach でだけ行う。
  *   キャンセル・中断・別の遷移の確定では反映しない（一度きりで破棄する）。登録の解除は自分の遷移の終わりか、
  *   他の遷移の正常確定でだけ行い、他の遷移のキャンセルでは解除しない（古い遷移のキャンセルが後発の遷移の反映を
@@ -38,23 +41,9 @@
  * 対象ページは `definePageMeta({ middleware: ['auth', 'admin-scope-query'] })` を指定する
  * （番人: tests/unit/middleware/admin-scope-query.spec.ts）。
  */
-import type { NuxtApp } from '#app'
 import { findScopeAdminPageItem, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { useAdminScopeAccessCheck, type AdminScopeAccess } from '~/composables/useAdminScopeGuard'
-
-/** アプリごとの遷移世代（page:loading:start ごとに進む）。 */
-const navigationGenerations = new WeakMap<NuxtApp, { value: number }>()
-
-function navigationGeneration(nuxtApp: NuxtApp): { value: number } {
-  let generation = navigationGenerations.get(nuxtApp)
-  if (!generation) {
-    const created = { value: 0 }
-    nuxtApp.hook('page:loading:start', () => { created.value++ })
-    navigationGenerations.set(nuxtApp, created)
-    generation = created
-  }
-  return generation
-}
+import { navigationSupersededChecker } from '~/utils/navigationGeneration'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   // 所属一覧の取得は client の認証トークン（localStorage）に依存し、current の永続化もクライアントだけの関心事。
@@ -66,10 +55,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
-  const generation = navigationGeneration(nuxtApp)
-  const startedGeneration = generation.value
-  /** この遷移の後に別の遷移が始まったか（＝この遷移はもう表示されない）。 */
-  const superseded = () => generation.value !== startedGeneration
+  /**
+   * この遷移の後に別の遷移が始まったか（＝この遷移はもう表示されない）。世代は遷移の先頭（先頭のグローバル
+   * ミドルウェア）で to ごとに刻んだものを使う。このミドルウェアは動的 import 待ちの後に動くので、ここで世代を
+   * 読むと後発の遷移の世代を取り違える（Codex6 P2-a）。
+   */
+  const superseded = navigationSupersededChecker(nuxtApp, to)
 
   function deny() {
     const toast = nuxtApp.$toast as
@@ -84,7 +75,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo('/dashboard')
   }
 
-  if (requested === 'invalid') return deny()
+  // 拒否（トースト・誘導）も、後から別の遷移が始まっていたら行わない（古い遷移の結果は破棄する。Codex6 P2-a）。
+  if (requested === 'invalid') return superseded() ? false : deny()
 
   const { scopeType, numericScopeId } = requested
   // 必要ロールは管理メニューの共通定義から引く（メンバー権限は ADMIN、他は DEPUTY_ADMIN 以上）。
@@ -92,7 +84,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   // 共通定義に無いページで使われたら必要ロールが分からないので拒否する（低い権限へフォールバックしない）。
   const pagePath = to.matched?.at(-1)?.path ?? to.path
   const pageItem = findScopeAdminPageItem(scopeType, pagePath)
-  if (!pageItem) return deny()
+  if (!pageItem) return superseded() ? false : deny()
   const minRole = pageItem.requiredRole === 'ADMIN' ? 'ADMIN' : 'DEPUTY_ADMIN'
 
   // 所属とロールの確認（スコープ内ロール以外は拒否）。

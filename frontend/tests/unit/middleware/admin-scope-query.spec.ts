@@ -29,6 +29,7 @@ vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: un
 mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigateMock(...args))
 
 const adminScopeQuery = (await import('~/middleware/admin-scope-query')).default
+const stampNavigationGeneration = (await import('~/middleware/00.admin-navigation-generation.global')).default
 const { useScopeStore } = await import('~/stores/useScopeStore')
 const { useTeamStore } = await import('~/stores/useTeamStore')
 const { useOrganizationStore } = await import('~/stores/useOrganizationStore')
@@ -359,5 +360,56 @@ describe('AC-4 Codex5: 所属一覧の role が SYSTEM_ADMIN 表示のスコー�
     expect(apiMock.mock.calls.some(([url]) => String(url).includes('/me/permissions'))).toBe(false)
     expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
     expect(storedScope()).toMatchObject({ type: 'organization', id: '8' })
+  })
+})
+
+describe('AC-7 Codex6 P2-a: 遷移の世代は遷移の先頭で to ごとに刻み、named middleware の遅延実行に左右されない', () => {
+  /**
+   * Nuxt のルーターと同じ順序で遷移の先頭を起こす: page:loading:start → 先頭のグローバルミドルウェア（世代の刻印）。
+   * named middleware（admin-scope-query）はこの後、他のグローバルミドルウェアの実行と動的 import を待ってから動く。
+   */
+  async function beginNavigation(to: RouteLocationNormalized) {
+    await useNuxtApp().callHook('page:loading:start')
+    await stampNavigationGeneration(to, toRoute('/dashboard'))
+  }
+
+  it('AC-7 Codex6 P2-a: 遷移 A の admin-scope-query が遷移 B の開始後に遅れて動いても、A の拒否（トースト・/dashboard 誘導）をしない', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=999')
+    await beginNavigation(toA)
+    // A の named middleware の import を待つ間に、利用者が B へ移る
+    await beginNavigation(toRoute('/dashboard'))
+    expect(await adminScopeQuery(toA, toRoute('/dashboard'))).toBe(false)
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-7 Codex6 P2-a: 遅れて動いた遷移 A の所属一覧取得が失敗しても、B へ移った後に 503 を出さない', async () => {
+    myTeams = new Error('network')
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await beginNavigation(toA)
+    await beginNavigation(toRoute('/dashboard'))
+    await expect(adminScopeQuery(toA, toRoute('/dashboard'))).resolves.toBe(false)
+  })
+
+  it('AC-7 Codex6 P2-a: 遅れて動いた遷移 A の確認が通っても、B の確定後に A のスコープを反映しない', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await beginNavigation(toA)
+    const toB = toRoute('/admin/sns-settings?scope=organizations&scopeId=7')
+    await beginNavigation(toB)
+    expect(await adminScopeQuery(toA, toRoute('/dashboard'))).toBe(false)
+    expect(await adminScopeQuery(toB, toRoute('/dashboard'))).toBeUndefined()
+    finishNavigation(toA, { type: 8 })
+    finishNavigation(toB)
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+    expect(storedScope()).toMatchObject({ type: 'organization', id: '7' })
+    expect(afterEachHooks.size).toBe(0)
+  })
+
+  it('AC-7 Codex6 P2-a: 後から別の遷移が始まっていなければ、遅れて動いても A は通し、A の確定で反映する', async () => {
+    const toA = toRoute('/admin/line-settings?scope=teams&scopeId=42')
+    await beginNavigation(toA)
+    expect(await adminScopeQuery(toA, toRoute('/dashboard'))).toBeUndefined()
+    finishNavigation(toA)
+    expect(useScopeStore().current).toMatchObject({ type: 'team', id: '42' })
   })
 })

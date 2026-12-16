@@ -185,6 +185,12 @@
         "DISMISSED": "已驳回",
         "WITHDRAWN": "因退会关闭"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "无法显示部分管理菜单",
+        "message": "无法获取所属信息，因此无法显示管理页面的链接。请重试。"
+      }
     }
   },
   "deletedTeams": {

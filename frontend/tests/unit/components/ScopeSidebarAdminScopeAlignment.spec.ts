@@ -108,3 +108,43 @@ describe.each(['team', 'organization'] as const)('AC-7 サイドバー（%s）: 
     expect(useScopeStore().current).toMatchObject({ type: 'team', id: '43' })
   })
 })
+
+describe.each(['team', 'organization'] as const)('AC-10 Codex6 P2-b サイドバー（%s）: 所属一覧の取得失敗は再試行できるエラーとして表示する', (scope) => {
+  const ERROR = '[data-testid="scope-sidebar-admin-menu-error"]'
+  const RETRY = '[data-testid="scope-sidebar-admin-menu-error-retry"]'
+
+  it('AC-10 Codex6 P2-b: 所属一覧の取得だけが失敗したら、再試行ボタン付きのエラーを出し、再試行の成功で /admin/* 項目を出す', async () => {
+    myScopesFail = true
+    const wrapper = await mountSidebar(scope)
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+    // 権限・モジュールの取得は成功しているので、サイドバーの他の項目は出ている
+    expect(wrapper.find('nav').exists()).toBe(true)
+    expect(wrapper.find(ERROR).exists()).toBe(true)
+    expect(wrapper.find(RETRY).exists()).toBe(true)
+
+    myScopesFail = false
+    await wrapper.find(RETRY).trigger('click')
+    await settle()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(useScopeStore().current).toMatchObject({ type: scope, id: String(NUMERIC_ID[scope]) })
+    expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
+  })
+
+  it('AC-10 Codex6 P2-b: 再試行も失敗したらエラー表示を保ち、もう一度再試行できる', async () => {
+    myScopesFail = true
+    const wrapper = await mountSidebar(scope)
+    const before = apiMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/me/')).length
+    await wrapper.find(RETRY).trigger('click')
+    await settle()
+    expect(apiMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/me/')).length).toBeGreaterThan(before)
+    expect(wrapper.find(ERROR).exists()).toBe(true)
+    expect(wrapper.find(RETRY).exists()).toBe(true)
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+  })
+
+  it('AC-10 Codex6 P2-b: 取得が成功していればエラーは出さない', async () => {
+    const wrapper = await mountSidebar(scope)
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
+  })
+})

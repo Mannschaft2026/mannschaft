@@ -185,6 +185,12 @@
         "DISMISSED": "Dismissed",
         "WITHDRAWN": "Closed after withdrawal"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "Some admin menu items cannot be shown",
+        "message": "We could not load your memberships, so links to admin pages are hidden. Please try again."
+      }
     }
   },
   "deletedTeams": {

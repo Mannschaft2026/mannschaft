@@ -185,6 +185,12 @@
         "DISMISSED": "기각",
         "WITHDRAWN": "탈퇴로 종료"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "관리 메뉴의 일부를 표시할 수 없습니다",
+        "message": "소속 정보를 가져오지 못해 관리 화면 링크를 표시할 수 없습니다. 다시 시도해 주세요."
+      }
     }
   },
   "deletedTeams": {

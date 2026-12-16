@@ -185,6 +185,12 @@
         "DISMISSED": "却下",
         "WITHDRAWN": "退会により終了"
       }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "管理メニューの一部を表示できません",
+        "message": "所属情報を取得できなかったため、管理画面へのリンクを表示できません。再試行してください。"
+      }
     }
   },
   "deletedTeams": {
