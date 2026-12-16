@@ -77,7 +77,15 @@ public class AdminPermissionGroupController {
         // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ作成可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkScopeAdminOnly(userId, scopeId, scopeType);
+        try {
+            accessControlService.checkScopeAdminOnly(userId, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限を含む作成は拒否も監査する。入口で先に拒否するとサービスの課金ガード（CREATE の拒否監査）
+            // に届かないため、要求された権限 ID で判定して記録してから同じ 403 を投げ直す。
+            permissionGroupAssignmentDenialRecorder.recordCreateDenied(
+                    userId, scopeId, scopeType, request.getPermissionIds());
+            throw denied;
+        }
         ApiResponse<PermissionGroupResponse> response =
                 permissionGroupService.createPermissionGroup(scopeId, scopeType, request, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
