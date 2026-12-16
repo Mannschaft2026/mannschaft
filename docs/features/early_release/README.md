@@ -275,14 +275,21 @@
   - スコープのタブ表（両シェルの `tabs`）は `filterAvailable` で絞る（`supporters`・`reservations` などの閉鎖先。`ScopePageShell` も同じ判定で絞る）。静的番人の台帳から 3 行を消した。
   - 呼び出しは `CLOSURE_GUARDED_CALLS` に登録し（閉鎖判定の印は `useExtendedScope(` と `useExtendedScopeOpen(` のどちらでもよい）、`scope-in-screen-apis.tsv` を再生成した。巡回 IT の既知の失敗台帳から follow/supporter の 6 行を消した。
   - **抽出の過大計上の是正**: `extract_screen_api_deps.py` の関数の切り出しが、引数の型の `;`（`params?: { page?: number; size?: number }`）で打ち切られ、その関数の API 呼び出しを外側の composable 関数（`useTeamSupporters` など）に帰属させていた。そのため composable を使う全画面（supporters は 55 画面）から届くと数えていた。引数の中の `;` では打ち切らないよう直した（`test_screen_api_deps.py`）。同じ理由で過大に数えていた範囲外の GET 4 本（`/events/{eventId}/tickets`・`/matching/requests/{id}/proposals`・`/system-admin/reports`・`/users/{userId}/seals/{sealId}`。いずれも呼ぶ関数を範囲内画面が使っていない）も入力から消えたので、巡回台帳から消した（計 10 行）。範囲内 API の画面数も実態に合わせて変わった。巡回の入力から外れた範囲内の GET 5 本（`/admin/dashboard/users`・`/feedbacks/me`・`/me/circulations/created`・`/teams/{teamId}/members/contactable`・`/organizations/{orgId}/members/contactable`）も、呼ぶ関数を範囲内画面が使っていない過大計上の是正である。あわせて、式本体の矢印関数（`=> expr`）の本体を depth 0 の改行（次の行から始まる式は先頭の改行を飛ばす）で閉じるようにした。後ろの `{` まで走査して無関係な範囲（`CalendarGrid.vue` の `isMultiDay` など）を巻き込んでいたため。これで `useScheduleCrud` の一覧取得が実際に使う画面から届くようになり（1→11 画面）、名前の衝突（`create`）で `POST /me/return-stay-plans` が 2 画面に載る（POST なので巡回の対象外）。
+- **LP・/product・料金の導線と文言（T7。A4-3 兼務）**: 閉鎖中・閉鎖状態が未取得のあいだ、次を隠す（SSR でも起動時プラグインが閉鎖状態を入れるので同じ。開放中は従来どおり）。
+  - `LpFeatureChips`: 範囲外機能のチップ 7 件（shift・survey（/features/forms）・billing・matching・wallet・karte・village）。`/features/{slug}` を持つものは `isRouteAvailable`、slug の無いものは `useExtendedScopeOpen()` で判定する。
+  - `LpUseCaseRow`: 閉じた用途の行 5 件（clinic・salon・gym・restaurant・mansion。`/use-cases/{key}` の閉鎖で判定）。
+  - `LpFinalCta` の「料金プランを見る」、`pages/product.vue` の料金 CTA（/pricing）と範囲外の `/features/{slug}` カード、旧テーマ `LandingFeatures` の範囲外カード。
+  - 文言の差し替え（閉鎖中だけ。6 言語）: LP の料金注記（`landing.v2.features.pricing_note_closed_segments`）、v2 FAQ 0（`landing.v2.cta.faq.0.a_closed`）、旧テーマ FAQ の有料プラン 2 問（`landing.faq.items.{0,1}.a_closed`）を「現在は基本機能を無料で提供しており、有料プランは準備中」の趣旨にする。
+  - 実機 E2E `frontend/tests/e2e/real/pricing-public-page.spec.ts` は閉鎖キー ON の環境が前提（開始時に公開フラグ API で確認し、閉のときは理由つきで失敗）。閉鎖中の 404 は A4-1 の `cmp-261201-2347-route-closure.real.spec.ts` が検証する。
+  - 台帳 `scope-in-closed-links.tsv` から `LpFinalCta.vue`・`product.vue` の `/pricing` 2 行を消した（最新 main 基点で 86 → 84 行・90 → 88 件。他の T の分とはマージ時に `--write` で再生成する）。
 - **動的番人: Playwright 巡回（T8）**: [`frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`](../../../frontend/tests/e2e/early-release-closed-links-patrol.spec.ts)。静的番人が取りこぼす遷移先（名前付きルート・別ファイルの定数・props の基底パス・テキスト補間）を、実際に描画した DOM の `a[href]` で補う。モック E2E（BE 不要）で、`frontend-e2e-ci.yml` の smoke に載せている。
   - **代表画面（12）**: `/my`・`/settings`・`/calendar`・`/help/qa`・`/social/{handle}`・`/teams/{slug}`・`/teams/{slug}/info`・`/organizations/{slug}`・`/organizations/{slug}/info`・`/system-admin`（SYSTEM_ADMIN）・`/admin/dashboard`（SYSTEM_ADMIN）・`/dashboard`。機能別キー（`GATE_ROUTE_MAP`）は全て ON にし、隠れる原因を閉鎖キーだけにする。
   - **検証（画面ごと）**: リンクは共通ナビ（サイドバー・ヘッダー）を除き、`<main>`（画面本体）の中の `a[href]` だけを数える。共通ナビは全画面共通で、画面本体が描かれなくても残るため。(1) 閉鎖中（公開フラグ API が閉鎖キー OFF）と (3) 取得失敗（500。fail-closed）では、閉鎖先（生成定数 `EXTENDED_SCOPE_CLOSED_ROUTES` を `matchesExtendedScopeClosure` で照合。パターンは spec に写さない）を指す `a[href]` が 0 件。(2) 開放中（`mockExtendedScopeOpen`）では、従来出していた閉鎖先リンクが `<main>` に出る（`/my` の `/my/charts`・`/my/reservations`・`/my/onboarding`、設定ハブの `/my/ranch`、ヘルプ Q&A の `/my/onboarding`、ソーシャルの followers・following、チーム・組織のサポーター・予約・課金タブ、運営コンソールの通報・広告・モデレーションなど）。常に隠すだけの壊れ方を検出する。
   - **描画完了の確認（3 状態すべて）**: リンクを数える前に、画面固有の要素が見えることを待つ（`/my`・`/settings`・ヘルプ・ソーシャル・運営コンソール・管理ダッシュボードは `<main>` 内の見出し、`/calendar` は `calendar-body`、`/dashboard` は `scope-carousel`、チーム・組織は `<main>` 内のメンバータブのリンク）。あわせて範囲内の画面本体リンク（`inScope`）が出ていることも確かめる（空描画の偽の緑の防止）。
   - **開放中の閉鎖先リンクを持たない画面**: `/calendar`（振り返りへの遷移はクリックハンドラで `a[href]` が無い）、`/admin/dashboard`（通報はタブのボタン）、`/dashboard`（閉鎖先リンクを出すウィジェットが API データ依存でモックでは出せない）は AC-1・AC-4（0 件）と描画完了のみを見る。開放中の出し分けはほかの画面と単体テストが担う。
   - **対象外**: 公開チーム・公開組織ページは SSR が BE を直接叩く（`page.route` で傍受できない）うえ、閉鎖先の出し分けがリンクでなくタブ・節なので、`public-pages-closure.spec.ts`（単体）に任せる。LP は T7 の後で加える。
-  - **確認**: 判定（`isRouteAvailable`）を一時的に常に true にすると 12 画面すべてで 0 件の検査が赤になる（確認後に戻した）。
-- **未着手（A4-2 の後続）**: LP・product・pricing の導線と文言（T7。LP を巡回に加えるのも T7 のマージ後）。
+  - **確認**: 判定（`isLinkTargetOpen`）を一時的に常に true にすると、開放中の閉鎖先リンクを持つ 9 画面で 0 件の検査が赤になる。残る 3 画面（上記の開放中の閉鎖先リンクを持たない画面）は描画完了と閉鎖中・取得失敗時の 0 件だけを見るので赤にならない（確認後に戻した）。
+- **未着手（A4-2 の後続）**: LP（`/`）を巡回の代表画面に加えること（T7 は main に反映済み）。
 
 ## 機械抽出について
 
