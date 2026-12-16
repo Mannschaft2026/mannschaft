@@ -2161,6 +2161,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** チームのブログ設定取得 */
+        get: operations["getTeamBlogSettings"];
+        /** チームのブログ設定更新 */
+        put: operations["updateTeamBlogSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/billing/contracts/{contractId}": {
         parameters: {
             query?: never;
@@ -4556,6 +4574,24 @@ export interface paths {
         get: operations["getSettings_15"];
         /** 確認通知設定更新（組織） */
         put: operations["updateSettings_15"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/blog/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織のブログ設定取得 */
+        get: operations["getOrganizationBlogSettings"];
+        /** 組織のブログ設定更新 */
+        put: operations["updateOrganizationBlogSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -16746,6 +16782,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPersonReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pdf-signatures/verify": {
         parameters: {
             query?: never;
@@ -19690,6 +19742,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 法人カードの組織での継続利用を確認 */
+        post: operations["confirmNotificationCreditOrganizationCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット用カードの保存登録開始 */
+        post: operations["startNotificationCreditSavedCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups/{setupId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット用カードの保存登録完了 */
+        post: operations["completeNotificationCreditSavedCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人確認済みの通知クレジット購入を開始 */
+        post: operations["startNotificationCreditPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/{purchaseId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** カードの追加認証後に通知クレジット購入を再確認 */
+        post: operations["confirmNotificationCreditPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/notification-credits/checkout": {
         parameters: {
             query?: never;
@@ -19701,6 +19838,91 @@ export interface paths {
         put?: never;
         /** 通知クレジット購入Checkout作成 */
         post: operations["createCheckout_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の本人確認を準備する */
+        post: operations["prepareNotificationCreditApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認完了 */
+        post: operations["completeNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入のパスキー確認開始 */
+        post: operations["beginNotificationCreditApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード照合 */
+        post: operations["verifyNotificationCreditApprovalEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 通知クレジット購入の確認コード送信 */
+        post: operations["sendNotificationCreditApprovalEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22295,6 +22517,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 未確定の上位プラン変更を取り消す */
+        post: operations["cancelPendingBillingPlanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
         parameters: {
             query?: never;
@@ -22374,7 +22613,7 @@ export interface paths {
         put?: never;
         /**
          * 保護者連絡送信
-         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒のみ送信可能。
+         * @description 保護者が欠席・遅刻・早退連絡を送信する。ケアリンクが ACTIVE な生徒の現役在籍先にのみ送信可能。
          */
         post: operations["submitNotice"];
         delete?: never;
@@ -25073,6 +25312,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/webauthn/reauthenticate-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** パスキー登録・削除前の再認証（パスワード／2FA／メールOTP） */
+        post: operations["reauthenticateByFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/webauthn/reauthenticate-email-otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** パスキー登録・削除前の再認証用メールOTP送信 */
+        post: operations["sendReauthenticateEmailOtp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/webauthn/reauthenticate-complete": {
         parameters: {
             query?: never;
@@ -25082,7 +25355,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WebAuthn 再認証完了（提示モード追加保護用） */
+        /** WebAuthn 再認証完了 */
         post: operations["completeReauthenticate"];
         delete?: never;
         options?: never;
@@ -25099,7 +25372,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WebAuthn 再認証開始（提示モード追加保護用） */
+        /** WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE） */
         post: operations["beginReauthenticate"];
         delete?: never;
         options?: never;
@@ -25956,6 +26229,23 @@ export interface paths {
         put?: never;
         /** 発行前プレビュー */
         post: operations["previewReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/manual-issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登録受領者への手動発行 */
+        post: operations["manualIssue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28975,6 +29265,22 @@ export interface paths {
         patch: operations["archiveTeam"];
         trace?: never;
     };
+    "/api/v1/teams/{scope}/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordTeamPersonReportOutcome"];
+        trace?: never;
+    };
     "/api/v1/teams/{id}/payment-items/{itemId}": {
         parameters: {
             query?: never;
@@ -30588,6 +30894,22 @@ export interface paths {
         head?: never;
         /** 組織アーカイブ（ADMIN/DEPUTY のみ） */
         patch: operations["archiveOrganization"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordOrganizationPersonReportOutcome"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/visitor-reservations/{id}/reject": {
@@ -37381,6 +37703,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** カルテの担当者候補取得 */
+        get: operations["listStaffCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
         parameters: {
             query?: never;
@@ -38223,6 +38562,38 @@ export interface paths {
          * @description チームの PV 集計を返す。メンバーのみ閲覧可。
          */
         get: operations["getAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{scope}/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTeamPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{scope}/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTeamPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41868,6 +42239,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/person-reports/eligible-scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEligiblePersonReportScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permissions": {
         parameters: {
             query?: never;
@@ -42374,6 +42761,38 @@ export interface paths {
          * @description 組織の PV 集計を返す。メンバーのみ閲覧可。
          */
         get: operations["getAnalytics_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOrganizationPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{scope}/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43699,6 +44118,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 通知クレジットの保存カード一覧 */
+        get: operations["listNotificationCreditSavedCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/notification-credits/purchases": {
         parameters: {
             query?: never;
@@ -43708,6 +44144,23 @@ export interface paths {
         };
         /** 通知クレジット購入履歴 */
         get: operations["listPurchases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 通知クレジットの決済画面を確認 */
+        get: operations["getNotificationCreditPaymentConfiguration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46159,6 +46612,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/attendance/children/{studentUserId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ケア対象児童の学校出欠タイムライン
+         * @description 保護者本人が現在連携中の児童について、在籍する学校・学級と指定日の時限出欠を取得する。
+         */
+        get: operations["getChildTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/attendance-stats": {
         parameters: {
             query?: never;
@@ -48165,6 +48638,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/webauthn/reauthenticate-method": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** パスキー登録・削除前の再認証手段取得 */
+        get: operations["getReauthenticateMethod"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/webauthn/credentials": {
         parameters: {
             query?: never;
@@ -48696,6 +49186,23 @@ export interface paths {
         };
         /** 領収書PDFダウンロード */
         get: operations["downloadPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/receipts/recipient-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受領者の入力候補取得 */
+        get: operations["recipientDefaults"];
         put?: never;
         post?: never;
         delete?: never;
@@ -50524,6 +51031,23 @@ export interface paths {
         post?: never;
         /** 書類削除 */
         delete: operations["delete_64"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 通知クレジット用保存カードの削除または法人継続確認の取消 */
+        delete: operations["revokeNotificationCreditSavedCard"];
         options?: never;
         head?: never;
         patch?: never;
@@ -54995,6 +55519,19 @@ export interface components {
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
+        };
+        UpdateBlogScopeSettingsRequest: {
+            publicationAutoApprove: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        ApiResponseBlogScopeSettingsResponse: {
+            data?: components["schemas"]["BlogScopeSettingsResponse"];
+        };
+        BlogScopeSettingsResponse: {
+            publicationAutoApprove?: boolean;
+            /** Format: int32 */
+            version?: number;
         };
         /** @description F20.1 プラン変更リクエスト */
         BillingChangePlanRequest: {
@@ -67346,6 +67883,7 @@ export interface components {
         SwapRequestResponse: {
             /** Format: int64 */
             accepterId?: number;
+            accepterName?: string;
             adminNote?: string;
             /** Format: date-time */
             claimedAt?: string;
@@ -67353,18 +67891,26 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
+            /** @example 14:30:00 */
+            endTime?: string;
+            endsNextDay?: boolean;
             /** Format: int64 */
             id?: number;
             reason?: string;
             recipientMode?: string;
             /** Format: int64 */
             requesterId?: number;
+            requesterName?: string;
             /** Format: date-time */
             resolvedAt?: string;
             /** Format: int64 */
             resolvedBy?: number;
+            /** Format: date */
+            slotDate?: string;
             /** Format: int64 */
             slotId?: number;
+            /** @example 14:30:00 */
+            startTime?: string;
             status?: string;
             targetUserIds?: number[];
         };
@@ -68549,6 +69095,22 @@ export interface components {
             providerId?: string;
             providerLogoUrl?: string;
             providerMatched?: boolean;
+        };
+        Create: {
+            description?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
+            scopeId?: string;
+            scopeType?: string;
+            targetKey?: string;
+            targetType?: string;
+        };
+        ApiResponseCreated: {
+            data?: components["schemas"]["Created"];
+        };
+        Created: {
+            id?: string;
+            status?: string;
         };
         PdfSignatureVerifyRequest: {
             expectedHash?: string;
@@ -69762,9 +70324,68 @@ export interface components {
             /** Format: date-time */
             viewedAt?: string;
         };
+        ConfirmationRequest: {
+            delegated?: boolean;
+            /** @enum {string} */
+            evidence: "CONTRACT" | "PORTAL";
+            noIndividualRestriction?: boolean;
+            organizationContractHolder?: boolean;
+            successorUseApproved?: boolean;
+            uniquelyMatched?: boolean;
+        };
+        ApiResponseCard: {
+            data?: components["schemas"]["Card"];
+        };
+        Card: {
+            available?: boolean;
+            brand?: string;
+            /** Format: uuid */
+            id?: string;
+            last4?: string;
+            /** @enum {string} */
+            ownership?: "MANAGER" | "ORGANIZATION";
+            /** @enum {string} */
+            state?: "REGISTERING" | "PENDING" | "CONFIRMED" | "REVOKED";
+        };
+        SetupRequest: {
+            acceptedConsent?: boolean;
+            /** @enum {string} */
+            ownership: "MANAGER" | "ORGANIZATION";
+        };
+        ApiResponseSetup: {
+            data?: components["schemas"]["Setup"];
+        };
+        Setup: {
+            clientSecret?: string;
+            /** Format: uuid */
+            setupId?: string;
+        };
+        NotificationCreditPaymentIntentRequest: {
+            /** Format: int64 */
+            packageId: number;
+            paymentMethodId?: string;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseNotificationCreditPaymentIntentResponse: {
+            data?: components["schemas"]["NotificationCreditPaymentIntentResponse"];
+        };
+        NotificationCreditPaymentIntentResponse: {
+            clientSecret?: string;
+            /** Format: int64 */
+            purchaseId?: number;
+            /** @enum {string} */
+            status?: "requires_action" | "processing" | "succeeded" | "requires_payment_method" | "canceled";
+        };
         NotificationCreditCheckoutRequest: {
             /** Format: int64 */
             packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId?: string;
         };
         ApiResponseNotificationCreditCheckoutResponse: {
             data?: components["schemas"]["NotificationCreditCheckoutResponse"];
@@ -69772,6 +70393,81 @@ export interface components {
         NotificationCreditCheckoutResponse: {
             checkoutUrl?: string;
             sessionId?: string;
+        };
+        ApiResponsePrepared: {
+            data?: components["schemas"]["Prepared"];
+        };
+        Prepared: {
+            /** Format: int64 */
+            amount?: number;
+            /** Format: int64 */
+            credits?: number;
+            currency?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            /** Format: int64 */
+            packageId?: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            stripePriceId?: string;
+            /** Format: uuid */
+            transactionId?: string;
+        };
+        NotificationCreditApprovalPasskeyRequest: {
+            assertion: components["schemas"]["WebAuthnReauthenticateCompleteRequest"];
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        WebAuthnReauthenticateCompleteRequest: {
+            authenticatorData?: string;
+            clientDataJson?: string;
+            credentialId?: string;
+            /** Format: int64 */
+            signCount?: number;
+            signature?: string;
+        };
+        NotificationCreditApprovalRequest: {
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseWebAuthnReauthenticateBeginResponse: {
+            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
+        };
+        WebAuthnReauthenticateBeginResponse: {
+            allowCredentials?: string[];
+            challenge?: string;
+            rpId?: string;
+            /** Format: int64 */
+            timeout?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        NotificationCreditApprovalEmailRequest: {
+            code?: string;
+            /** Format: int64 */
+            packageId: number;
+            /** Format: uuid */
+            savedCardId?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseMfaEmailSendResponse: {
+            data?: components["schemas"]["MfaEmailSendResponse"];
+        };
+        MfaEmailSendResponse: {
+            /** Format: int64 */
+            expiresInSeconds?: number;
+            maskedEmail?: string;
+            /** Format: int64 */
+            resendAfterSeconds?: number;
         };
         MatchEventRequest: {
             cardReasonCode?: string;
@@ -70994,6 +71690,26 @@ export interface components {
             /** @enum {string} */
             status?: "PENDING_PAYMENT" | "REQUIRES_ACTION" | "CREATING_SCHEDULE" | "SCHEDULED" | "APPLIED" | "FAILED" | "CANCELLED";
         };
+        /** @description 解約・解約撤回リクエスト */
+        BillingCancelRequest: {
+            /**
+             * Format: int64
+             * @description 契約の version（楽観ロックの期待値）
+             * @example 0
+             */
+            version: number;
+        };
+        ApiResponseBillingPlanChangeCancellationResponse: {
+            data?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+        };
+        BillingPlanChangeCancellationResponse: {
+            /** Format: uuid */
+            changeId?: string;
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
+        };
         BillingChangePreviewRequest: {
             toProductKey?: string;
             /** @enum {string} */
@@ -71014,15 +71730,6 @@ export interface components {
             kind?: "UPGRADE" | "DOWNGRADE";
             /** Format: uuid */
             previewId?: string;
-        };
-        /** @description 解約・解約撤回リクエスト */
-        BillingCancelRequest: {
-            /**
-             * Format: int64
-             * @description 契約の version（楽観ロックの期待値）
-             * @example 0
-             */
-            version: number;
         };
         ApiResponseBillingContractCancelResponse: {
             data?: components["schemas"]["BillingContractCancelResponse"];
@@ -72882,13 +73589,11 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        WebAuthnReauthenticateCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
-            /** Format: int64 */
-            signCount?: number;
-            signature?: string;
+        PasskeyManageReauthRequest: {
+            code?: string;
+            currentPassword?: string;
+            /** @enum {string} */
+            method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
         };
         ApiResponseWebAuthnReauthenticateCompleteResponse: {
             data?: components["schemas"]["WebAuthnReauthenticateCompleteResponse"];
@@ -72898,28 +73603,21 @@ export interface components {
             verifiedUntil?: string;
         };
         WebAuthnReauthenticateBeginRequest: {
-            /** @enum {string} */
-            purpose: "POINTCARD_PRESENT";
-        };
-        ApiResponseWebAuthnReauthenticateBeginResponse: {
-            data?: components["schemas"]["WebAuthnReauthenticateBeginResponse"];
-        };
-        WebAuthnReauthenticateBeginResponse: {
-            allowCredentials?: string[];
-            challenge?: string;
-            rpId?: string;
-            /** Format: int64 */
-            timeout?: number;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
+             * @enum {string}
+             */
+            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
             authenticatorData?: string;
             clientDataJson?: string;
             credentialId?: string;
+            loginChallenge?: string;
             /** Format: int64 */
             signCount?: number;
             signature?: string;
+            userHandle?: string;
         };
         ApiResponseTokenResponse: {
             data?: components["schemas"]["TokenResponse"];
@@ -73021,16 +73719,6 @@ export interface components {
         };
         ConfirmMfaRecoveryRequest: {
             token?: string;
-        };
-        ApiResponseMfaEmailSendResponse: {
-            data?: components["schemas"]["MfaEmailSendResponse"];
-        };
-        MfaEmailSendResponse: {
-            /** Format: int64 */
-            expiresInSeconds?: number;
-            maskedEmail?: string;
-            /** Format: int64 */
-            resendAfterSeconds?: number;
         };
         MfaEmailSendRequest: {
             mfaSessionToken?: string;
@@ -73300,6 +73988,17 @@ export interface components {
             taxAmount?: number;
             taxRate?: number;
             warnings?: components["schemas"]["WarningResponse"][];
+        };
+        ManualIssueReceiptRequest: {
+            amount: number;
+            description?: string;
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
+            /** Format: int64 */
+            recipientUserId: number;
+            /** Format: uuid */
+            requestId: string;
         };
         DownloadZipRequest: {
             /** Format: date */
@@ -74914,6 +75613,31 @@ export interface components {
             label?: string;
             value?: string;
         };
+        Outcome: {
+            status?: string;
+        };
+        ApiResponseItem: {
+            data?: components["schemas"]["Item"];
+        };
+        HistoryEntry: {
+            action?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        Item: {
+            /** Format: date-time */
+            createdAt?: string;
+            description?: string;
+            history?: components["schemas"]["HistoryEntry"][];
+            id?: string;
+            reason?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            status?: string;
+            targetAlreadyBlocked?: boolean;
+            targetDisplayName?: string;
+            targetUserId?: string;
+        };
         UpdatePaymentItemRequest: {
             amount?: number;
             currency?: string;
@@ -75200,7 +75924,7 @@ export interface components {
         SlotAssignmentPatchRequest: {
             addUserIds?: number[];
             removeUserIds?: number[];
-            /** Format: int32 */
+            /** Format: int64 */
             slotVersion: number;
         };
         UpdateShiftScheduleRequest: {
@@ -75228,7 +75952,7 @@ export interface components {
             /** @enum {string} */
             decision: "OPEN" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | "EXPIRED";
             reviewComment?: string;
-            /** Format: int32 */
+            /** Format: int64 */
             version: number;
         };
         ResolveDisputeRequest: {
@@ -79424,6 +80148,8 @@ export interface components {
             featureKey?: string;
             /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
             pendingChange?: components["schemas"]["BillingPendingChange"];
+            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
@@ -79486,6 +80212,8 @@ export interface components {
         };
         /** @description F20.1 進行中のプラン変更（upgrade）の内容 */
         BillingPendingChange: {
+            /** @description 呼び出し元がこの変更を取り消せるか */
+            canCancelPendingChange?: boolean;
             /**
              * @description 変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う
              * @example 0198aaaa-bbbb-cccc-dddd-eeeeeeeeeeee
@@ -79508,6 +80236,8 @@ export interface components {
              * @example REQUIRES_ACTION
              */
             status?: string;
+            /** @description 変更先のプランキー */
+            toPlanKey?: string;
         };
         /** @description F20.1 解約予約の内容 */
         BillingScheduledCancel: {
@@ -79904,6 +80634,14 @@ export interface components {
         };
         ApiResponseListChartFormulaResponse: {
             data?: components["schemas"]["ChartFormulaResponse"][];
+        };
+        ApiResponseListChartStaffCandidateResponse: {
+            data?: components["schemas"]["ChartStaffCandidateResponse"][];
+        };
+        ChartStaffCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         ApiResponseListRecordTemplateResponse: {
             data?: components["schemas"]["RecordTemplateResponse"][];
@@ -80748,6 +81486,27 @@ export interface components {
             totalViews?: number;
             /** Format: int64 */
             uniqueVisitors?: number;
+        };
+        ApiResponsePageItem: {
+            data?: components["schemas"]["PageItem"];
+        };
+        PageItem: {
+            content?: components["schemas"]["Item"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         AnnouncementPreviewResponse: {
             /** @enum {string} */
@@ -82815,10 +83574,34 @@ export interface components {
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
         };
-        FilterProvider: Record<string, never>;
-        MappingJacksonValue: {
-            filters?: components["schemas"]["FilterProvider"];
-            value?: Record<string, never>;
+        ConsumptionSummaryResponse: {
+            alerts?: components["schemas"]["AlertResponse"][];
+            allocated_amount?: number;
+            /** Format: int64 */
+            allocation_id?: number;
+            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            by_user?: components["schemas"]["UserConsumptionDto"][];
+            confirmed_amount?: number;
+            consumed_amount?: number;
+            consumption_rate?: number;
+            flags?: string[];
+            planned_amount?: number;
+            remaining_amount?: number;
+            status?: string;
+        };
+        HourlyRateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hourly_rate_snapshot?: number;
+            hours?: number;
+        };
+        UserConsumptionDto: {
+            amount?: number;
+            currency?: string | null;
+            hours?: number;
+            rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
+            /** Format: int64 */
+            user_id?: number;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];
@@ -84087,6 +84870,32 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponsePageScopeOption: {
+            data?: components["schemas"]["PageScopeOption"];
+        };
+        PageScopeOption: {
+            content?: components["schemas"]["ScopeOption"][];
+            empty?: boolean;
+            first?: boolean;
+            last?: boolean;
+            /** Format: int32 */
+            number?: number;
+            /** Format: int32 */
+            numberOfElements?: number;
+            pageable?: components["schemas"]["PageableObject"];
+            /** Format: int32 */
+            size?: number;
+            sort?: components["schemas"]["SortObject"];
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ScopeOption: {
+            name?: string;
+            scopeId?: string;
+            scopeType?: string;
+        };
         ApiResponseListPermissionCatalogItemResponse: {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
         };
@@ -84929,6 +85738,9 @@ export interface components {
             data?: components["schemas"]["PaymentRequestResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseListCard: {
+            data?: components["schemas"]["Card"][];
+        };
         ApiResponseListNotificationCreditPurchaseResponse: {
             data?: components["schemas"]["NotificationCreditPurchaseResponse"][];
         };
@@ -84945,6 +85757,13 @@ export interface components {
             /** @enum {string} */
             paymentStatus?: "PENDING" | "PAID" | "CANCELLED" | "REFUNDED";
             priceJpy?: number;
+        };
+        ApiResponseConfiguration: {
+            data?: components["schemas"]["Configuration"];
+        };
+        Configuration: {
+            enabled?: boolean;
+            savedCardRegistrationEnabled?: boolean;
         };
         ApiResponseNotificationCreditBalanceResponse: {
             data?: components["schemas"]["NotificationCreditBalanceResponse"];
@@ -86790,6 +87609,33 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponseGuardianSchoolAttendanceTimelineResponse: {
+            data?: components["schemas"]["GuardianSchoolAttendanceTimelineResponse"];
+        };
+        GuardianSchoolAttendanceClass: {
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
+        GuardianSchoolAttendancePeriod: {
+            /** Format: int32 */
+            lateMinutes?: number;
+            /** Format: int32 */
+            periodNumber?: number;
+            /** @enum {string} */
+            status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
+            subjectName?: string;
+            /** Format: int64 */
+            teamId?: number;
+        };
+        GuardianSchoolAttendanceTimelineResponse: {
+            /** Format: date */
+            attendanceDate?: string;
+            classes?: components["schemas"]["GuardianSchoolAttendanceClass"][];
+            periods?: components["schemas"]["GuardianSchoolAttendancePeriod"][];
+            /** Format: int64 */
+            studentUserId?: number;
+        };
         PagedResponseJobApplicationResponse: {
             data?: components["schemas"]["JobApplicationResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -88219,6 +89065,16 @@ export interface components {
              */
             purchasable?: boolean;
         };
+        ApiResponsePasskeyManageReauthMethodResponse: {
+            data?: components["schemas"]["PasskeyManageReauthMethodResponse"];
+        };
+        PasskeyManageReauthMethodResponse: {
+            /**
+             * @description 再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）
+             * @enum {string}
+             */
+            method?: "PASSKEY" | "PASSWORD" | "PASSWORD_AND_EMAIL_OTP" | "PASSWORD_AND_SECOND_FACTOR" | "SECOND_FACTOR" | "EMAIL_OTP";
+        };
         ApiResponseListWebAuthnCredentialResponse: {
             data?: components["schemas"]["WebAuthnCredentialResponse"][];
         };
@@ -88483,6 +89339,14 @@ export interface components {
             receiptNumber?: string;
             recipientName?: string;
             sealStamped?: boolean;
+        };
+        ApiResponseReceiptRecipientDefaultsResponse: {
+            data?: components["schemas"]["ReceiptRecipientDefaultsResponse"];
+        };
+        ReceiptRecipientDefaultsResponse: {
+            recipientAddress?: string;
+            recipientName?: string;
+            recipientPostalCode?: string;
         };
         ApiResponseDescriptionSuggestionResponse: {
             data?: components["schemas"]["DescriptionSuggestionResponse"];
@@ -95583,6 +96447,54 @@ export interface operations {
             };
         };
     };
+    getTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateTeamBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
     changeForTeam: {
         parameters: {
             query?: never;
@@ -102356,6 +103268,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseConfirmableNotificationSettingsResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateOrganizationBlogSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBlogScopeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogScopeSettingsResponse"];
                 };
             };
         };
@@ -127221,6 +128181,30 @@ export interface operations {
             };
         };
     };
+    createPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+        };
+    };
     verify: {
         parameters: {
             query?: never;
@@ -133273,6 +134257,131 @@ export interface operations {
             };
         };
     };
+    confirmNotificationCreditOrganizationCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    startNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSetup"];
+                };
+            };
+        };
+    };
+    completeNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                setupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    startNotificationCreditPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditPaymentIntentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseNotificationCreditPaymentIntentResponse"];
+                };
+            };
+        };
+    };
+    confirmNotificationCreditPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                purchaseId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseNotificationCreditPaymentIntentResponse"];
+                };
+            };
+        };
+    };
     createCheckout_1: {
         parameters: {
             query?: never;
@@ -133295,6 +134404,136 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseNotificationCreditCheckoutResponse"];
+                };
+            };
+        };
+    };
+    prepareNotificationCreditApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    completeNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginNotificationCreditApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendNotificationCreditApprovalEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCreditApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
@@ -137923,6 +139162,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBillingContractChangeResponse"];
+                };
+            };
+        };
+    };
+    cancelPendingBillingPlanChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                contractId: string;
+                changeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPlanChangeCancellationResponse"];
                 };
             };
         };
@@ -142997,6 +144265,13 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMessageResponse"];
                 };
             };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     beginRegister: {
@@ -143015,6 +144290,61 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWebAuthnRegisterBeginResponse"];
+                };
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reauthenticateByFactor: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyManageReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description 再認証成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateCompleteResponse"];
+                };
+            };
+        };
+    };
+    sendReauthenticateEmailOtp: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 送信成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
@@ -143093,8 +144423,8 @@ export interface operations {
     };
     beginLogin: {
         parameters: {
-            query: {
-                email: string;
+            query?: {
+                email?: string;
             };
             header?: never;
             path?: never;
@@ -144395,6 +145725,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReceiptPreviewResponse"];
+                };
+            };
+        };
+    };
+    manualIssue: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualIssueReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptResponse"];
                 };
             };
         };
@@ -150553,6 +151910,33 @@ export interface operations {
             };
         };
     };
+    recordTeamPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
+                };
+            };
+        };
+    };
     deletePaymentItem: {
         parameters: {
             query?: never;
@@ -153562,6 +154946,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    recordOrganizationPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
+                };
             };
         };
     };
@@ -157501,6 +158912,13 @@ export interface operations {
         responses: {
             /** @description 削除成功 */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 再認証が必要または期限切れ（AUTH_087） */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -164933,6 +166351,28 @@ export interface operations {
             };
         };
     };
+    listStaffCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListChartStaffCandidateResponse"];
+                };
+            };
+        };
+    };
     listCustomerCharts: {
         parameters: {
             query?: {
@@ -166188,6 +167628,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageViewAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    listTeamPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getTeamPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };
@@ -168967,13 +170455,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 消化サマリ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["MappingJacksonValue"];
+                    "application/json": {
+                        data?: components["schemas"]["ConsumptionSummaryResponse"];
+                    };
                 };
             };
         };
@@ -171077,6 +172567,31 @@ export interface operations {
             };
         };
     };
+    listEligiblePersonReportScopes: {
+        parameters: {
+            query: {
+                targetType: string;
+                targetKey: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageScopeOption"];
+                };
+            };
+        };
+    };
     list_98: {
         parameters: {
             query: {
@@ -171919,6 +173434,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageViewAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    listOrganizationPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getOrganizationPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };
@@ -173774,6 +175337,28 @@ export interface operations {
             };
         };
     };
+    listNotificationCreditSavedCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListCard"];
+                };
+            };
+        };
+    };
     listPurchases: {
         parameters: {
             query?: never;
@@ -173792,6 +175377,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListNotificationCreditPurchaseResponse"];
+                };
+            };
+        };
+    };
+    getNotificationCreditPaymentConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfiguration"];
                 };
             };
         };
@@ -177111,6 +178718,30 @@ export interface operations {
             };
         };
     };
+    getChildTimeline: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                studentUserId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGuardianSchoolAttendanceTimelineResponse"];
+                };
+            };
+        };
+    };
     getMyAttendanceStats: {
         parameters: {
             query: {
@@ -179906,6 +181537,28 @@ export interface operations {
             };
         };
     };
+    getReauthenticateMethod: {
+        parameters: {
+            query?: {
+                forRegistration?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePasskeyManageReauthMethodResponse"];
+                };
+            };
+        };
+    };
     getCredentials: {
         parameters: {
             query?: never;
@@ -180671,6 +182324,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    recipientDefaults: {
+        parameters: {
+            query: {
+                scopeType: string;
+                scopeId: number;
+                recipientUserId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseReceiptRecipientDefaultsResponse"];
                 };
             };
         };
@@ -183108,6 +184785,27 @@ export interface operations {
                 orgId: number;
                 residentId: number;
                 docId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revokeNotificationCreditSavedCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                cardId: string;
             };
             cookie?: never;
         };

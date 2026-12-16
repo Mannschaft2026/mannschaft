@@ -41,6 +41,7 @@ import com.mannschaft.app.organization.teamgroup.repository.OrgTeamGroupReposito
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.MembershipService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -201,11 +203,14 @@ public class OrganizationService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    @Cacheable(value = "org-detail", key = "#slug")
+    @Cacheable(value = "org-detail", keyGenerator = "detailCacheKeyGenerator")
     public ApiResponse<OrganizationResponse> getOrganization(String slug) {
         OrganizationEntity org = findOrganizationBySlugOrThrow(slug);
         Long orgId = org.getId();
-        int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
+        List<Long> scopeIds = new ArrayList<>(1);
+        scopeIds.add(orgId);
+        int memberCount = ScopeMemberCountSql.toCountMap(
+                organizationRepository.countLiveMembersByScopeIds(scopeIds)).getOrDefault(orgId, 0L).intValue();
         return ApiResponse.of(toResponse(org, memberCount, null));
     }
 
@@ -865,6 +870,7 @@ public class OrganizationService {
      * {@link #archiveOrganization(Long)} と同じ（組織 ADMIN 経路と SYSTEM_ADMIN 経路の 2 入口を持つ）。</p>
      */
     @Transactional
+    @CacheEvict(value = "org-detail", allEntries = true)
     public void unarchiveOrganization(Long orgId) {
         OrganizationEntity org = findOrganizationOrThrow(orgId);
         org.unarchive();
@@ -885,9 +891,12 @@ public class OrganizationService {
         Page<OrganizationEntity> page = organizationRepository.searchByKeyword(
                 keyword != null ? keyword : "", pageable);
 
+        var orgIds = page.getContent().stream().map(OrganizationEntity::getId).toList();
+        var memberCounts = orgIds.isEmpty() ? Map.<Long, Long>of()
+                : ScopeMemberCountSql.toCountMap(organizationRepository.countLiveMembersByScopeIds(orgIds));
         var data = page.getContent().stream()
                 .map(org -> {
-                    int memberCount = (int) userRoleRepository.countByOrganizationId(org.getId());
+                    int memberCount = memberCounts.getOrDefault(org.getId(), 0L).intValue();
                     return new OrganizationSummaryResponse(
                             org.getSlug(), org.getSlug(), org.getName(), org.getOrgType().name(),
                             org.getVisibility().name(), memberCount);
@@ -1012,6 +1021,17 @@ public class OrganizationService {
             return null;
         }
         return organizationRepository.findById(id).map(o -> o.getSlug()).orElse(null);
+    }
+
+    /** 新しい購入を受け付ける組織を副作用の前に確認する。 */
+    public Optional<String> findActiveSlugById(Long id) {
+        return activeSlug(organizationRepository.findById(id));
+    }
+
+    private static Optional<String> activeSlug(Optional<OrganizationEntity> organization) {
+        return organization.filter(org -> org.getLifecycleStatus() == OrganizationEntity.LifecycleStatus.ACTIVE
+                        && org.getArchivedAt() == null && org.getDeletedAt() == null)
+                .map(OrganizationEntity::getSlug);
     }
 
     // ========================================

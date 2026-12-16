@@ -40,6 +40,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -936,7 +937,7 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("PAYWALL-03 ゲートなしの FULL は paywall=null。ADMIN / SYSTEM_ADMIN はお知らせゲートがあっても FULL・paywall=null")
+    @DisplayName("PAYWALL-03 ゲートなしの FULL は paywall=null。ADMIN はお知らせゲートがあっても FULL・paywall=null。非所属の SYSTEM_ADMIN は非所属者と完全に同一の応答（§3.6、戦役 Z-A PR4）")
     void paywallFULLと管理者はnull() throws Exception {
         preview(feed, memberId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessState").value("FULL"))
@@ -946,11 +947,17 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
         Long systemAdmin = saveUser("pw-system-" + UUID.randomUUID());
         MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
-        for (Long viewer : new Long[] {admin, systemAdmin}) {
-            preview(feed, viewer).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.accessState").value("FULL"))
-                    .andExpect(jsonPath("$.data.paywall").value(nullValue()));
-        }
+        preview(feed, admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.paywall").value(nullValue()));
+        // §3.6: 可視性の SYSTEM_ADMIN 短絡は撤去済み。メンバー限定のお知らせは、非所属の SYSTEM_ADMIN には
+        // 非所属者（outsider）と status・本文まで完全に同一の応答（不在と同じ 404）になり、本文も課金情報も漏れない
+        MvcResult sys = preview(feed, systemAdmin).andReturn();
+        MvcResult outsider = preview(feed, outsiderId).andReturn();
+        assertThat(sys.getResponse().getStatus()).isEqualTo(404);
+        assertThat(sys.getResponse().getStatus()).isEqualTo(outsider.getResponse().getStatus());
+        assertThat(sys.getResponse().getContentAsString()).isEqualTo(outsider.getResponse().getContentAsString())
+                .doesNotContain("最新の本文").doesNotContain("お知らせ購読");
     }
 
     @Test

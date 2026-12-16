@@ -841,6 +841,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 を持つ表がこの一覧に無い場合と、一覧に残った表が実装から消えた場合の両方を CI で失敗させる。新しい表を
 追加したら、判断と理由を添えて一覧へ1行足すこと。
 
+通知クレジットの `notification_credit_card_registrations.actor_id` はカード保存に同意した操作者の内部参照である。退会受付・即時匿名化の同じ取引内で、期限内かつカード紐付け予約前の登録を取り消し、紐付け予約済みで登録中のカードは失効・取り外しの対象にする。同意の版と Stripe SetupIntent・カード行の対応は、登録の監査と取り外しの再試行に使うため保持する。カード番号・セキュリティコード・SetupIntent のクライアントシークレットは保存しない。`actor_id` は機械照合対象の `*_user_id` に該当しないため、ここに取扱いを記録する。
+
 <!-- PERSONAL_OWNER_TABLE_LEDGER_START -->
 | 表 | 所有列 | 判断 | 理由・経路 |
 | --- | --- | --- | --- |
@@ -972,6 +974,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `monitoring_committee_visits` | `subject_user_id` / `visitor_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `my_scope_folders` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_credit_purchases` | `purchased_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `notification_credit_saved_cards` | `registered_by_user_id` / `owner_id` / `confirmed_by_user_id` / `revoked_by_user_id` | 保持 | CMP-260902-1454。登録・法人確認・失効の監査と Stripe 取り外しの再試行に必要。退会者に紐づくカードと退会者が登録中のカードは退会受付または即時匿名化と同じ取引内で失効し、Stripe からの取り外しを予約する。継続確認済みの組織名義カードは後任管理者が利用でき、確認・失効の証跡を残す |
 | `notification_labels` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_preferences` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_settings` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
@@ -1194,4 +1197,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `workflow_request_approvers` | `approver_user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `workflow_request_comments` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
 | `yabai_unflag_requests` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `receipt_recipient_defaults` | `recipient_user_id` | 弱消去 | 退会申請コミット後に次回入力用の宛名を削除し、匿名化・強消去時にも再削除。領収書原本は法定保存する |
+| `receipt_manual_requests` | `recipient_user_id` | 弱消去 | 退会申請コミット後に手動発行の再送照合記録を削除し、匿名化・強消去時にも再削除する。領収書原本は法定保存する |
+| `person_reports` | `reporter_user_id`, `target_user_id` | 匿名化 | 退会受付と同じトランザクションで双方のID・理由・補足を消し、未対応を受付終了。対応済みの結果は保持し、取消時に復元しない |
+| `person_report_history` | `actor_user_id` | 匿名化 | 退会者の対応者IDを退会受付時に消し、操作と時刻を保持する |
 <!-- PERSONAL_OWNER_TABLE_LEDGER_END -->

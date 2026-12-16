@@ -1,5 +1,6 @@
 import type {
   ReceiptResponse,
+  ReceiptSummary,
   ReceiptIssuerSettings,
   ReceiptPreset,
   MyReceiptResponse,
@@ -29,7 +30,7 @@ export interface ReceiptPageMeta {
 
 /** BE PagedResponse の実体（data + meta）。 */
 export interface PagedReceiptResponse {
-  data: ReceiptResponse[]
+  data: ReceiptSummary[]
   meta: ReceiptPageMeta
 }
 
@@ -85,6 +86,18 @@ export function useReceiptApi() {
   ) {
     const qs = buildQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts?${qs}`, { method: 'POST', body })
+  }
+
+  async function getRecipientDefaults(scopeType: ReceiptScopeType, scopeId: number, recipientUserId: number) {
+    const qs = buildQuery({ scopeType, scopeId, recipientUserId })
+    return api<{ data: { recipientName: string; recipientPostalCode: string | null; recipientAddress: string | null } }>(`/api/v1/admin/receipts/recipient-defaults?${qs}`)
+  }
+
+  async function issueManualReceipt(scopeType: ReceiptScopeType, scopeId: number, body: {
+    requestId: string; recipientUserId: number; recipientName?: string; recipientPostalCode?: string; recipientAddress?: string; description?: string; amount: number
+  }) {
+    const qs = buildQuery({ scopeType, scopeId })
+    return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/manual-issue?${qs}`, { method: 'POST', body })
   }
 
   async function bulkIssueReceipts(
@@ -297,6 +310,8 @@ export function useReceiptApi() {
     getReceipts,
     getReceipt,
     issueReceipt,
+    getRecipientDefaults,
+    issueManualReceipt,
     bulkIssueReceipts,
     previewReceipt,
     approveReceipt,

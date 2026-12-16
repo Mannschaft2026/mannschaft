@@ -22,6 +22,17 @@
 
 ### テーブル定義
 
+#### 楽観ロック列の型整合（CMP-261008-1407）
+
+`shift_assignments`・`shift_assignment_runs`・`shift_change_requests`・`shift_swap_requests` の
+`version` は Java `Long` / `@Version` と同じ `BIGINT NOT NULL DEFAULT 0` とし、
+`CHECK (version >= 0)`（制約名 `chk_<表名>_version_nonnegative`）で非負を保つ。
+作成時の migration（V3.139 / V3.140 / V3.143 / V3.144）は `INT UNSIGNED` だったため、
+V296.20261215050643 で拡張した。既存値 0〜4294967295 と業務列はそのまま保たれ、4294967295 を越える更新もできる。
+Long 上限での増分は CHECK 違反でトランザクションごと戻る。適用済みの旧 migration は変更していない。
+回帰検証は `FlywayFromScratchMigrationTest`（`ShiftVersionBigintMigrationFixture`）が、既存行の移行・型 validate・
+境界値の更新・上限失敗時の全列保全・古い writer の拒否を実 MySQL で確かめる。
+
 #### `shift_schedules`
 
 シフトスケジュールの管理単位。週次/月次のシフト表1枚に対し1レコード。
@@ -246,7 +257,7 @@ INDEX idx_shift_swap_requests_target (target_user_id, status)         -- 【v2.1
 
 #### `shift_change_requests`【v2.1 新規】
 
-確定前（`DRAFT / COLLECTING / ADJUSTING`）のスケジュールに対する割当変更依頼（A-1 パターン）。メンバーが「この日の割当を変えてほしい」「この枠を別の人に」「この日付・スロットに移してほしい」等を、スケジュール作成者（= 管理者/副管理者）に対して依頼する。
+確定前（`COLLECTING / ADJUSTING`）のスケジュールに対する割当変更依頼（A-1 パターン。未公開の `DRAFT` は CMP-260905-1630 で対象外）。メンバーが「この日の割当を変えてほしい」「この枠を別の人に」「この日付・スロットに移してほしい」等を、スケジュール作成者（= 管理者/副管理者）に対して依頼する。
 
 公開後の交代依頼は `shift_swap_requests`、確定前の変更依頼は本テーブルと完全に分離する（ライフサイクル・承認フロー・影響先が異なるため）。
 
@@ -281,8 +292,8 @@ INDEX idx_shift_change_requests_type (schedule_id, request_type, status)        
 - **CHECK 制約**:
   - `CHECK (request_type IN ('SWAP_SELF','CHANGE_DATE','CHANGE_SLOT','CANCEL_SELF','OTHER'))`
   - `CHECK (status IN ('OPEN','ACCEPTED','REJECTED','WITHDRAWN'))`
-- **受付対象ステータス**: 対象スケジュールの `status` が `DRAFT / COLLECTING / ADJUSTING` のいずれかである場合のみ新規作成可能。`PUBLISHED / ARCHIVED` は `shift_swap_requests`（交代）の管轄となるため、本テーブルでは受け付けない（Service 層で 409 Conflict）
-- **提出可能期間**: `shift_schedules.status` が `PUBLISHED` に遷移するまで提出可能。`request_deadline`（希望提出締切）とは別軸で、あくまで公開前ならいつでも変更依頼を出せる
+- **受付対象ステータス**: 対象スケジュールの `status` が `COLLECTING / ADJUSTING` のいずれかである場合のみ新規作成可能。`PUBLISHED / ARCHIVED` は `shift_swap_requests`（交代）の管轄となるため、本テーブルでは受け付けない（Service 層で 409 Conflict）。`DRAFT` は未公開のシフト表で一般メンバーには存在ごと隠すため受け付けない（CMP-260905-1630。閲覧権限の無い人には認可ファサードが不在と同じ 404 `SHIFT_001` を先に返し、閲覧権限のある管理者の形には 409）。既に未公開のシフト表に残っている依頼の扱いは [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)
+- **提出可能期間**: `shift_schedules.status` が `COLLECTING` または `ADJUSTING` の間だけ提出可能（`DRAFT` は CMP-260905-1630 で受付外、`PUBLISHED` 以降は交代の管轄）。`request_deadline`（希望提出締切）とは別軸で、この 2 状態の間なら締切後でも変更依頼を出せる
 - **ステータスライフサイクル**:
   - `OPEN` → `ACCEPTED`（管理者が実際にスロットを手動修正して受諾）
   - `OPEN` → `REJECTED`（管理者が理由付きで却下）

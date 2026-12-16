@@ -102,10 +102,49 @@ CLOSURE_GUARDED_CALLS = {
     ("pages/organizations/[slug]/settings/notification-credits.vue", "GET", "/api/v1/notification-credits/packages"):
         "閉鎖中は購入カードを出さずパッケージ一覧を呼ばない（notification-credits.spec.ts）",
     ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
+     "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare"):
+        "閉鎖中は購入ボタンを出さず購入準備を呼ばない（notification-credits.spec.ts）",
+    ("pages/organizations/[slug]/settings/notification-credits.vue", "POST",
      "/api/v1/organizations/{orgId}/notification-credits/checkout"):
         "閉鎖中は購入ボタンを出さない（notification-credits.spec.ts）",
+    ("pages/my/index.vue", "GET", "/api/v1/onboarding/progresses/me"):
+        "閉鎖中（未取得・取得失敗を含む）はオンボーディングのカードを出さず進捗を取らない（pages/my/index.spec.ts）",
+    # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
+    # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
+    # follow/status は getFollowStatus の名前がチーム・組織で同じため、両方の画面から両方の API に届く（名前の衝突）。
+    ("pages/teams/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/[slug].vue", "DELETE", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/organizations/[slug].vue", "DELETE", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
+    ("pages/teams/search.vue", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
+    ("pages/organizations/search.vue", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中は「サポーターになる」を出さず応援しない（scopeSearchFollow.closure.spec.ts）",
+    ("pages/teams/[slug]/index.vue", "GET", "/api/v1/teams/{teamId}/attendance/permissions"):
+        "閉鎖中は学校出欠の導線を出さず権限 API を呼ばない（index-school-attendance-closure.spec.ts）",
+    ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/events"):
+        "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/teams/[slug]/index.vue", "GET", "/api/v1/public/teams/{teamId}/faqs"):
+        "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/events"):
+        "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
+        "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
 }
-CLOSURE_GUARD_MARK = "useExtendedScope("
+CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
+CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
 # 範囲外ウィジェットの部品表（陣 A3-3）。範囲外の機能に属するダッシュボードウィジェットは、ここで遅延読み込み
 # （`import('~/components/...vue')`）にまとめ、`DashboardExtendedScopeWidget` 経由で、BE のウィジェット一覧
@@ -117,11 +156,12 @@ GATED_WIDGET_RE = re.compile(r"""['"]?([\w-]+)['"]?\s*:\s*defineAsyncComponent\(
 
 
 def gated_widgets():
-    """部品表の (FE ウィジェットキー, FE の絶対パス) の一覧。"""
+    """閉鎖中に遅延読み込みしない部品の (キー, FE の絶対パス) の一覧。"""
     path = os.path.join(FE, GATED_WIDGET_REGISTRY)
     if not os.path.isfile(path):
         return []
-    return [(m.group(1), os.path.join(FE, m.group(2))) for m in GATED_WIDGET_RE.finditer(rd(path))]
+    # Windows では FE（\\ 区切り）に / 区切りを足すと混在し、load_fe の正規化済みキーと一致せず部品から何も辿れなくなる
+    return [(m.group(1), os.path.normpath(os.path.join(FE, m.group(2)))) for m in GATED_WIDGET_RE.finditer(rd(path))]
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new", "else",
             "do", "try", "with", "super", "this", "constructor", "get", "set"}
@@ -238,6 +278,22 @@ def lex(text):
     return "".join(out), lits
 
 
+def expression_end(masked, start):
+    """矢印関数の式本体（start から）の終わりの位置。括弧の外（depth 0）の改行・`;`、または式を囲む括弧の閉じで終わる。"""
+    depth = 0
+    for k in range(start, len(masked)):
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif depth == 0 and ch in "\n;":
+            return k
+    return len(masked)
+
+
 def match_brace(masked, open_idx):
     depth = 0
     for k in range(open_idx, len(masked)):
@@ -264,6 +320,21 @@ def functions(masked):
             k = m.end()
             if masked[m.end() - 1] == "{":
                 body_open = m.end() - 1
+            elif masked.startswith("=>", m.end() - 2):
+                # シグネチャが `=>` で終わる（矢印関数）。`{` が続けばブロック本体、続かなければ式本体で、
+                # 式本体は depth 0 の改行で終わる（後ろの `{` まで走査すると無関係な範囲を巻き込む。陣 A4-2 T5 検分）。
+                # 式が次の行から始まる書き方（`name: (x) =>` の改行の後に式）もあるので、先頭の空白・改行は飛ばす。
+                k3 = k
+                while k3 < len(masked) and masked[k3] in " \t\r\n":
+                    k3 += 1
+                if k3 < len(masked) and masked[k3] == "{":
+                    body_open = k3
+                else:
+                    key = (name, m.start())
+                    if key not in seen:
+                        seen.add(key)
+                        fns.append((name, m.start(), expression_end(masked, k3)))
+                    continue
             else:
                 # 引数リストを飛ばして { / => を探す
                 depth, k2 = 0, (k - 1 if masked[k - 1] == "(" else k)
@@ -285,7 +356,9 @@ def functions(masked):
                         e = masked.find("\n", k3)
                         k2 = -(e if e >= 0 else len(masked))  # 式本体
                         break
-                    elif depth < 0 or ch == ";":
+                    # 引数の中の `;`（`params?: { page?: number; size?: number }` のようなオブジェクト型）では打ち切らない。
+                    # 打ち切ると本体の API 呼び出しが外側の関数に帰属し、過大に数える（陣 A4-2 T5）。
+                    elif depth < 0 or (depth <= 0 and ch == ";"):
                         k2 = None
                         break
                     k2 += 1
@@ -914,7 +987,7 @@ def analyze():
             raise SystemExit(f"OUT_SCREENS の画面が実在しない: {rel}")
     for (screen, _, _) in CLOSURE_GUARDED_CALLS:
         sp = os.path.join(FE, screen)
-        if not os.path.isfile(sp) or CLOSURE_GUARD_MARK not in rd(sp):
+        if not os.path.isfile(sp) or not any(m in rd(sp) for m in CLOSURE_GUARD_MARKS):
             raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
 
     # 範囲内画面 → API の集計
@@ -1039,7 +1112,7 @@ def emit_section(d):
              "マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（陣 A3-6 で `scope-in.txt` へ反映済みのため、本節には出ない）、"
              "それ以外 → A4（画面側の導線・要素の非表示）。")
     o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
-             "再生成漏れは PR 軽量検査（`test_screen_api_deps.py`）が赤にする。")
+             "再生成漏れは必須チェック Compile & Test の同居検査（`test_screen_api_deps.py`）が赤にする。")
     o.append("- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。"
              "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
              "届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストの"
@@ -1060,7 +1133,7 @@ def emit_section(d):
     o.append("")
     gated = d.get("gated", [])
     if gated:
-        o.append("### BE のウィジェット一覧で閉鎖中は描画しない部品（陣 A3-3）\n")
+        o.append("### 閉鎖中は描画しない遅延読み込み部品\n")
         o.append(f"部品表 [`frontend/app/{GATED_WIDGET_REGISTRY}`](../../../frontend/app/{GATED_WIDGET_REGISTRY}) の範囲外ウィジェット。"
                  "BE は閉鎖中これらをウィジェット一覧（`GET /api/v1/dashboard/widgets`）から外し（`WidgetKey#isExtendedScope`）、"
                  "FE は一覧に載ったときだけ `DashboardExtendedScopeWidget` で遅延読み込みして描画する。範囲内画面からは静的に到達しないので"
@@ -1068,8 +1141,8 @@ def emit_section(d):
                  "管理者レンズの範囲外カード（キーは BE の `WidgetKey`）も同じ部品表に載り、`useAdminLensWidgetAvailability` で一覧に従う。"
                  "「部品からだけ届く範囲内 API」は範囲内パッケージ（`dashboard` 等）にあるが範囲内画面から静的に届かない API"
                  "（管理者レンズの単品 API は閉鎖中 403 `FEATURE_GATE_001`）。"
-                 "範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
-        o.append("| ウィジェット（FE キー／管理者レンズは BE キー） | 部品 | 範囲外 API 数 | パッケージ | 部品からだけ届く範囲内 API | 範囲内画面から静的に到達 |")
+                 "プロフィールの人通報部品は閉鎖フラグが開のときだけ FE が描画する。範囲内画面から静的に到達していないことは `test_screen_api_deps.py` が確かめる。\n")
+        o.append("| 部品キー（管理者レンズは BE キー） | 部品 | 範囲外 API 数 | パッケージ | 部品からだけ届く範囲内 API | 範囲内画面から静的に到達 |")
         o.append("|---|---|---:|---|---|---|")
         for g in gated:
             pk = sorted(set(g["out"].values()))

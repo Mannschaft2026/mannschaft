@@ -3,7 +3,7 @@
 
 閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT）は、コミット済みの TSV を入力に読む。FE の画面や
 composable、BE の Controller を変えたのに TSV を再生成し忘れると、巡回は古い入力で緑のまま新しい依存を見逃す。
-ここで「抽出スクリプトの出力 == コミット済み TSV」を比べ、再生成漏れを赤にする（PR 軽量検査で実行）。
+ここで「抽出スクリプトの出力 == コミット済み TSV」を比べ、再生成漏れを赤にする（必須チェック Compile & Test の同居 step `screen_api_list`（.github/workflows/backend-ci.yml の detect ジョブ）で実行）。
 
     python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_screen_api_deps.py' -v
 """
@@ -78,6 +78,18 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
                      "/api/v1/dashboard/organization/{orgSlug}/admin-business-alert"):
             self.assertIn(("GET", path), d["api"], "範囲内画面から辿れない（抽出の盲点）: " + path)
 
+    def test_プロフィールは範囲内だが通報APIは閉鎖中に読み込まない部品に限る(self):
+        d = deps.analyze()
+        self.assertIn(("GET", "/api/v1/public/users/{userId}"), d["api"])
+        operations = {
+            ("GET", "/api/v1/person-reports/eligible-scopes"),
+            ("POST", "/api/v1/person-reports"),
+        }
+        self.assertTrue(operations.isdisjoint(d["api"]), "閉鎖中の巡回に人への通報APIが含まれる")
+        dialog = next(g for g in d["gated"] if g["key"] == "person-report-dialog")
+        self.assertFalse(dialog["static"])
+        self.assertTrue(operations.issubset(dialog["out"]))
+
     def test_パス途中の三項束縛を候補ごとに展開できる(self):
         class Fake:
             pass
@@ -94,6 +106,54 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         got = sorted(deps.normalize(c) for c in deps.expand_inner(lit, "f", alts))
         self.assertEqual(got, [("api", "v1", "dashboard", "organization", "\x00", "admin-x"),
                                ("api", "v1", "dashboard", "team", "\x00", "admin-x")])
+
+    def test_引数の型にセミコロン区切りのオブジェクト型がある関数も関数として切り出す(self):
+        # `params?: { page?: number; size?: number }` の `;` で関数の切り出しを打ち切ると、本体の API 呼び出しが
+        # 外側の composable 関数に帰属し、その composable を使う全画面から届くと過大に数えていた（陣 A4-2 T5）。
+        text = ("export function useX() {\n"
+                "  async function getSupporters(slug: string, params?: { page?: number; size?: number }) {\n"
+                "    return api(`/api/v1/teams/${slug}/supporters`)\n"
+                "  }\n"
+                "  return { getSupporters }\n"
+                "}\n")
+        masked, lits = deps.lex(text)
+        fns = deps.functions(masked)
+        self.assertIn("getSupporters", [n for n, _, _ in fns])
+
+        class Fake:
+            pass
+        src = Fake()
+        src.fns = fns
+        pos = next(st for (st, _, v) in lits if "/api/v1" in v)
+        self.assertEqual(deps.Src.owner_of(src, pos), "getSupporters")
+
+    def test_式本体の矢印関数は式の終わりで切り出し_後ろの関数を巻き込まない(self):
+        # `const f = (e) => expr` の本体は depth 0 の改行で終わる。後ろの `{` まで走査すると、無関係な範囲
+        # （下の関数の API 呼び出し）まで f の本体に含めてしまう（陣 A4-2 T5 検分）。
+        text = ("const dateOf = (dt: string) => dt.split('T')[0] ?? ''\n"
+                "const isMultiDay = (e: Item) => dateOf(e.startAt) !== dateOf(e.endAt)\n"
+                "const load = (id: string) => api(\n"
+                "  `/api/v1/x/${id}`,\n"
+                ")\n"
+                "const o = {\n"
+                "  mine: (c?: string) =>\n"
+                "    api(`/api/v1/z/me${c}`),\n"
+                "}\n"
+                "if (ready) {\n"
+                "  api(`/api/v1/y`)\n"
+                "}\n")
+        masked, lits = deps.lex(text)
+        fns = {n: (s, e) for n, s, e in deps.functions(masked)}
+        self.assertEqual(text[fns["isMultiDay"][0]:fns["isMultiDay"][1]].count("\n"), 0)
+        self.assertNotIn("api(", text[fns["isMultiDay"][0]:fns["isMultiDay"][1]])
+
+        class Fake:
+            pass
+        src = Fake()
+        src.fns = list(deps.functions(masked))
+        owners = {v.split("/")[3]: deps.Src.owner_of(src, st) for (st, _, v) in lits if "/api/v1" in v}
+        # 複数行にわたる式本体（括弧の中の改行）・次の行から始まる式本体は最後まで含める。式の外の呼び出しはどの関数にも属さない。
+        self.assertEqual(owners, {"x": "load", "z": "mine", "y": None})
 
     def test_部品表の書式を読める(self):
         sample = ("  'recruitment-feed': defineAsyncComponent(() => import('~/components/widgets/WidgetRecruitmentFeed.vue')),\n"

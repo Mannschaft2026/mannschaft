@@ -112,6 +112,7 @@
         }
       },
       "fetchFailed": "Failed to load survey details",
+      "staleSummary": "Could not refresh the response count or other details. The last loaded information is shown.",
       "back": "Back",
       "answeredBadge": "Answered",
       "deadline": "Deadline",

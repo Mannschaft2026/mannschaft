@@ -22,18 +22,26 @@ package com.mannschaft.app.role.event;
  *                   認可キャッシュ世代（1 回）・チーム系チャンネルの参加行・{@code teams.member_count} を集合演算で確定済みなので、
  *                   {@code RolePermissionCacheMembershipListener}・{@code ChatMembershipRevokeListener}・{@code TeamMemberCountListener}
  *                   は重ねて処理しない（遅れて届いても、退出後の再加入・再招待で付いた参加行や人数を取り違えない）
+ * @param organizationAdminRevoked 同じ変更で組織の ADMIN 資格を失ったか（CHANGED の場合のみ）
  */
 public record MembershipChangedEvent(
         Long userId,
         String scopeType,
         Long scopeId,
         ChangeType changeType,
-        boolean appliedInIssuingTransaction
+        boolean appliedInIssuingTransaction,
+        boolean organizationAdminRevoked
 ) {
 
     /** 通常の所属変更（認可キャッシュ世代は購読側が同じトランザクションで進める）。 */
     public MembershipChangedEvent(Long userId, String scopeType, Long scopeId, ChangeType changeType) {
-        this(userId, scopeType, scopeId, changeType, false);
+        this(userId, scopeType, scopeId, changeType, false, false);
+    }
+
+    /** 一括退出からの再発行では ADMIN 降格の情報は持たない。 */
+    public MembershipChangedEvent(Long userId, String scopeType, Long scopeId, ChangeType changeType,
+                                  boolean appliedInIssuingTransaction) {
+        this(userId, scopeType, scopeId, changeType, appliedInIssuingTransaction, false);
     }
 
     /**

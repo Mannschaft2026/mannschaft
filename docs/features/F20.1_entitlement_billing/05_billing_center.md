@@ -42,6 +42,10 @@ JST (`Asia/Tokyo`) の `[月初00:00, 翌月初00:00)` を課金期間とし、D
 
 Checkout 作成時は `session.metadata` **と** `subscription_data.metadata` の両方に `billingContractId`、`scopeKind`、`scopeId`、`billingCustomerId` を書く。これにより `invoice.paid` が `checkout.session.completed` より先に到着しても subscription metadata から scope-owned contract を解決できる。metadata 値は UUID/enum/int64 のみで PII を入れない。
 
+チームの課金・プラン管理は、所属メンバーがチームダッシュボードから開ける。非所属者と権限のない利用者には既存の「見つかりません」を表示し、取得失敗をフリー契約として扱わない。利用可能な機能が空でも、契約中のプランの表示とは区別する。変更の取消結果は対象契約の最新変更に限って表示する。
+
+上位変更の差額請求では、Stripe が日割りと明示した旧プラン控除を負額の明細として保存する。請求書全体の金額検証と、他の請求に対する負額明細の拒否は継続する。
+
 quote は10分だけ有効な確定前見積りで、Checkout Sessionとは別物である。Session の `expiresAt=min(now+23h59m,nextMonthStart-60秒)` とし、Stripe server/API遅延の60秒安全marginを確保する。残り期間が30分+60秒未満なら作成せず `ENTITLEMENT_022`(409) と `availableAt`（翌月1日00:00 JST）、`reason=MONTH_BOUNDARY` を返す。Checkout直前に価格版・人数・税・period・日割り基準日を再計算し、quote保存値と差異があればquoteを消費せず `ENTITLEMENT_023`(409, reason=QUOTE_STALE)で新quoteを要求する。UI は「月初に最新金額を再見積りしてください」と表示する。
 
 競合は contract version と idempotency により直列化する。upgrade `PENDING_PAYMENT` 中は解約/downgrade/別 change を409、解約予約中は撤回まで change を409、downgrade予約中の解約は schedule を取消してから解約予約を作る。subscription/customer を Update API で付替えない。
@@ -340,6 +344,10 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **E6' `pending_if_incomplete` の意味論を一点に集約**: Stripe の `pending_if_incomplete` は、**支払いが即座に成功すれば upgrade をそのまま即時適用し、`pending_update` が返るのは支払いが失敗（3DS 要求含む）した場合だけ**である。同期的に成功した場合と 3DS で `requires_action` になった場合のどちらでも `invoice.paid` イベントは必ず後続で飛ぶため、**upgrade の権利発行（APPLIED 確定）を判定する唯一の確定点を `invoice.paid` 一点に一本化する**。同期成功時に別経路で先行 APPLIED 化する分岐は設けない。
 
+差額請求の `invoice.payment_failed` を受けた場合は、契約と照合した Stripe の最新 Invoice・Subscription・PaymentIntent を参照する。追加認証が必要なら変更を `REQUIRES_ACTION` にし、保留更新中なら既存の操作ポインタを維持する。支払済みなら確定イベントに処理を委ね、照合不能なら再送を要求する。
+
+追加認証待ちへの更新は、DB 上の状態が `PENDING_PAYMENT` の場合だけ行う。取消確定後に追加認証イベントが届いても取消済みの状態が続き、次の契約操作を受け付けられる。
+
 **E8 upgrade 請求と契約本体の状態遷移を混ぜない**: upgrade の差額請求 invoice の成否を契約本体（`billing_contracts`）の状態遷移に流用しない。`billing_contract_changes` の `payment_failed`（`pending_update` 消滅）で契約を `PAST_DUE` にしてはならず（`PAST_DUE` は renewal invoice 専用の遷移である。§4）、`billing_contract_changes` の `paid` で契約の `current_period_end`/`valid_until` を延長してもならない（期間延長は renewal invoice の役目であり、upgrade invoice は差額請求に閉じる）。
 
 **E9' `APPLIED` を確定できるのは webhook だけ**: upgrade `PLAN_CHANGE` change の `APPLIED` 確定は、`invoice.paid`（及びそれを再確認する `customer.subscription.pending_update_applied`）webhook のハンドラだけが行う。回収 worker、同期 API レスポンスパス、他の operation（cancel/resume/migration 等）のハンドラは `APPLIED` へ CAS してはならない。
@@ -381,6 +389,20 @@ Checkout、SetupIntent、off-session subscription updateは専用 `payment_metho
 **本番に混入しない根拠**: (1) SQL は `backend/scripts/seed/` にあり、Flyway の locations（`classpath:db/migration`・`classpath:db/migration-baseline`）にも `src/main/resources` にも無い。(2) 本番イメージ（`backend/Dockerfile` は `src/` だけを COPY、`Dockerfile.deploy` は jar だけを COPY）に `scripts/` は入らない。(3) 番人 `DevPlanPriceBandSeedPlacementGuardTest` が、seed の置き場・Flyway locations が `classpath:db/` に限られること・migration/baseline に仮価格の目印（`DEV-SEED-TENTATIVE`・`price_devseed_tentative_`）が無いことを CI で固定する。
 
 **固定するテスト**: `DevPlanPriceBandSeedIT`（seed 適用前は BASIC 契約の `changeablePlanKeys` が空、適用後は USER/TEAM/ORG とも `["FULL"]`。全人数帯で band が解決でき BASIC < FULL。再実行で増えない。既存 revision がある組には入れない）、`DevPlanPriceBandSeedFlywayIT`（Flyway 適用済みスキーマへ CHECK・FK・税マスタごと通ること）。
+
+### 5.3 未確定アップグレードの取消（CMP-260916-0336）
+
+`POST /api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel` は `Idempotency-Key` と本文 `{version}` を必須とする。現在の契約管理者は、変更開始者と異なっていても `PENDING_PAYMENT` / `REQUIRES_ACTION` の UPGRADE を取り消せる。他スコープは404、同一スコープの管理権限不足は403。保存済みの冪等応答を返す前にも現行の権限を確認し、予約トランザクションではユーザー行を先にロックして権限解除と直列化する。既存3DS再開の開始者限定は維持する。
+
+取消は `billing_contract_operations.kind=PLAN_CHANGE_VOID`、`target_change_id`、`cancellation_status` に永続化する。対象変更につき取消行は一つだけとし、元の `PLAN_CHANGE` operation の契約ポインタを決着まで維持する。READ COMMITTED の予約・決着ではユーザー（予約時のみ）→元operation→契約→対象changeの順でロックし、契約・対象change・元operation・pointerの結線と契約versionを照合する。`target_change_id` は既存change→operation参照との循環FKや削除順序の追加を避けた論理参照であり、この同一契約の照合と一意制約で担保する。取消予約で元operationのversionも進め、旧recoveryはStripe照会前に保存した不変のversion/statusと、ロック後の世代およびversion CASを照合する。
+
+Stripeの照合・書き込みはDBロックの外で行う。保存済みinvoice/subscription/customerがStripe実物と一致し、対象が最新の `open` な `subscription_update` invoiceでSubscriptionにpending updateがある場合だけ、その請求書を `billing-operation-{取消operationId}` でvoidする。参照なし・不一致・状態不明・外部応答喪失では元pointerと旧権利を保持する。支払済みはvoidせず、409（既存 `ENTITLEMENT_021`）を返し、元の支払確定Webhookを待つ。
+
+成功応答は202で `{changeId, operationId, status}` を返す。`status` は `PROCESSING` / `CANCELLED` / `PAID` / `EXPIRED` / `RETRY_REQUIRED`。summaryの `pendingChangeCancellation` にも直近の取消を残し、再読込後の決着を表示する。取消APIの同一キー再送は保存済みHTTP応答を返すため、最新状態はsummaryを再取得する。
+
+取消受付（`BILLING_PLAN_CHANGE_CANCEL_REQUESTED`）と決着（`BILLING_PLAN_CHANGE_CANCEL_SETTLED`）を分け、変更開始者と取消担当者を記録する。同期void応答が確認できた場合、または保存済み対象invoiceの `invoice.voided` の `request.idempotency_key` が取消operationのキーと一致した場合だけ `USER_PLAN_CHANGE_VOID` / `CANCELLED` にする。明示の `request:null` または別リクエストによるvoidは `PROVIDER_INVOICE_VOIDED` / `EXPIRED` とし、request欄欠落など帰属不明なら再照合待ちにする。取消中の `pending_update_expired` / `invoice.payment_failed` だけでは帰属を確定しない。別invoiceのpaid/voidedは取消対象を変更しない。支払成立は `PLAN_CHANGE_PAYMENT_WON` / `PAID` とし、権利切替は既存の `invoice.paid` と保存済み変更先の照合による確定に委ねる。
+
+回収処理または `invoice.payment_failed` の処理で Stripe の現在状態を取得し、対象の差額請求が `uncollectible`、保留中の変更がなく、PaymentIntent が未作成・取消済み・支払方法待ちのいずれかと照合できた場合は `PROVIDER_INVOICE_UNCOLLECTIBLE` / `EXPIRED` とする。旧プランと旧権限を維持して操作ポインタを解放する。
 
 ## 6. legacy Customer 移行 Saga
 

@@ -47,11 +47,21 @@ useHead({
 <template>
   <div>
     <!-- pageTransition out-in の制約により template 直下はこの <div> 1ノードのみ（コメントも置くと非要素根で遷移先が空白になる） -->
+    <LpSectionNav />
     <LpHero />
+    <LpSectionDivider />
+    <LpScopeSection />
+    <LpSectionDivider />
+    <LpVision />
+    <LpSectionDivider />
     <LpFeatureChips />
+    <LpSectionDivider />
     <LpUseCaseRow />
+    <LpSectionDivider />
     <LpPwaInstall />
+    <LpSectionDivider />
     <LpTrustBadges />
+    <LpSectionDivider />
     <LpFinalCta />
   </div>
 </template>

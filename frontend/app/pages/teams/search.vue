@@ -15,8 +15,15 @@ const followingTeamIds = ref<string[]>([])
 
 const myTeamSlugs = computed(() => new Set(teamStore.myTeams.map((team) => team.slug)))
 
+/**
+ * フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中（未取得・取得失敗を含む）は「サポーターになる」を出さず、
+ * フォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
+ */
+const extendedScopeOpen = useExtendedScopeOpen()
+
 async function followTeam(teamId: string, event: Event) {
   event.stopPropagation()
+  if (!extendedScopeOpen.value) return
   followingTeamIds.value.push(teamId)
   try {
     await teamApi.followTeam(String(teamId))
@@ -199,7 +206,7 @@ onMounted(() => {
             <span><i class="pi pi-users mr-1" />{{ $t('teamHub.memberCount', { count: team.memberCount }) }}</span>
           </div>
           <div
-            v-if="team.supporterEnabled && !myTeamSlugs.has(team.slug)"
+            v-if="extendedScopeOpen && team.supporterEnabled && !myTeamSlugs.has(team.slug)"
             class="mt-3 border-t border-surface-200 pt-3 dark:border-surface-700"
           >
             <span

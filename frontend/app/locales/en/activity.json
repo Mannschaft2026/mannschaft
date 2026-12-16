@@ -1,18 +1,5 @@
 {
   "activity": {
-    "stats": {
-      "title": "Activity Statistics",
-      "period_start": "Period Start",
-      "period_end": "Period End",
-      "aggregate": "Aggregate",
-      "total_activities": "Total Activities",
-      "total_participants": "Total Participants",
-      "avg_participants": "Avg. Participants",
-      "monthly_chart_title": "Monthly Activity Count",
-      "table_month": "Month",
-      "table_count": "Activity Count",
-      "fetch_error": "Failed to fetch statistics"
-    },
     "template": {
       "page_title": "Activity Template Management",
       "create_button": "Create Template",

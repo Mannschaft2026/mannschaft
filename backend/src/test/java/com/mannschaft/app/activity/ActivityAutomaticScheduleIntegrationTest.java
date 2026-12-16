@@ -17,12 +17,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +62,7 @@ class ActivityAutomaticScheduleIntegrationTest extends AbstractMySqlIntegrationT
     @Autowired private com.mannschaft.app.common.AccessControlService accessControl;
     @Autowired private com.mannschaft.app.common.activityschedule.AutomaticScheduleCompletionFacade completion;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired @Qualifier("wallClock") private Clock wallClock;
     @PersistenceContext private EntityManager em;
     private TransactionTemplate tx;
     private Long teamId;
@@ -496,7 +500,11 @@ class ActivityAutomaticScheduleIntegrationTest extends AbstractMySqlIntegrationT
 
     @Test
     void 既に完了した予定を未来へ延期するとHTTP応答も活動も予定へ戻る() throws Exception {
-        long scheduleId = createSchedule(Map.of());
+        OffsetDateTime now = OffsetDateTime.now(wallClock).withNano(0);
+        OffsetDateTime completedEnd = now.minusDays(1);
+        OffsetDateTime postponedEnd = now.plusDays(1);
+        long scheduleId = createSchedule(Map.of("startAt", completedEnd.minusHours(2).toString(),
+                "endAt", completedEnd.toString()));
         long id = activityId(scheduleId);
         tx.executeWithoutResult(t -> {
             em.createNativeQuery("UPDATE schedules SET status='COMPLETED' WHERE id=:id")
@@ -506,12 +514,12 @@ class ActivityAutomaticScheduleIntegrationTest extends AbstractMySqlIntegrationT
         });
         var response = mvc.perform(patch("/api/v1/teams/{team}/schedules/{id}", teamId, scheduleId)
                         .with(user(Long.toString(AUTHOR))).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("endAt", "2026-12-16T01:00:34+09:00"))))
+                        .content(json.writeValueAsString(Map.of("endAt", postponedEnd.toString()))))
                 .andExpect(status().isOk()).andReturn();
         assertThat(json.readTree(response.getResponse().getContentAsString()).path("data").path("content")
                 .path("status").asText()).isEqualTo("SCHEDULED");
-        String end = tx.execute(t -> schedules.findById(scheduleId).orElseThrow().getEndAt().toString());
-        assertThat(end).isEqualTo("2026-12-16T01:00:34");
+        var end = tx.execute(t -> schedules.findById(scheduleId).orElseThrow().getEndAt());
+        assertThat(end).isEqualTo(postponedEnd.toLocalDateTime());
         assertThat(detail(id, AUTHOR).path("isPlanned").asBoolean()).isTrue();
     }
 

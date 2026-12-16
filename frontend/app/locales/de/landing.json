@@ -653,9 +653,7 @@
         "users": "Nutzer",
         "teams": "Teams",
         "organizations": "Organisationen",
-        "heading_segments": [
-          "So viele sind schon dabei"
-        ]
+        "heading_segments": ["Wer Mannschaft schon nutzt"]
       },
       "features": {
         "detail_link": "Mehr erfahren",
@@ -1091,6 +1089,11 @@
         }
       },
       "pwa": {
+        "points": [
+          "Mit einem Tippen vom Startbildschirm öffnen",
+          "Keine Downloads oder Updates im App Store",
+          "Funktioniert auf iPhone, Android und PC"
+        ],
         "heading_segments": [
           "Kein App-Store nötig. Nutze es direkt als App."
         ],
@@ -1114,6 +1117,50 @@
           "desktop_step4": "Klicke auf „Installieren“, um abzuschließen",
           "close": "Schließen"
         }
+      },
+      "sections": {
+        "top": "Start",
+        "scope": "Einstieg",
+        "nav_label": "Seitenabschnitte",
+        "features": "Was du tun kannst",
+        "usecases": "Anwendungsfälle",
+        "pwa": "Immer zur Hand",
+        "trust": "Sicherheit & Vertrauen",
+        "cta": "Loslegen"
+      },
+      "vision": {
+        "label": "Unsere Vision",
+        "heading": "Von der Wiege bis zur Bahre.",
+        "tagline_segments": [
+          "Das Leben jedes Einzelnen ",
+          "zu einem Ganzen verbinden."
+        ],
+        "lifeline_label": "Lebensabschnitte",
+        "stages": {
+          "family": "Familie",
+          "school": "Schule",
+          "club": "Vereine",
+          "work": "Beruf",
+          "community": "Gemeinde"
+        },
+        "read_more": "Die Vision von Mannschaft lesen",
+        "dialog_title": "Die Vision von Mannschaft",
+        "intro": [
+          "Im Laufe ihres Lebens gehören Menschen vielen verschiedenen Organisationen an, begegnen vielen Menschen und sammeln Erfahrungen.",
+          "Mannschaft möchte eine Plattform sein, die dich durchs Leben begleitet und deine Termine, Aktivitäten, Erfahrungen, Anstrengungen und Erinnerungen miteinander verbindet."
+        ],
+        "wishes": [
+          "Damit du dich weniger vor dem Vergessen sorgst und dich auf das konzentrieren kannst, was jetzt zu tun ist.",
+          "Damit du auf dein früheres Ich zurückblicken und dein eigenes Wachstum erkennen kannst.",
+          "Damit du – gerade im Zeitalter fortschreitender KI – die Fähigkeit stärkst, selbst zu denken und dich mit eigenen Worten auszudrücken."
+        ],
+        "outro": "Auch wenn sich die Organisationen ändern, denen du angehörst, bleibt die Aufzeichnung deines Lebens deine eigene.",
+        "closing_segments": [
+          "Das Leben jedes Einzelnen ",
+          "zu einem Ganzen verbinden."
+        ],
+        "signature": "Das ist Mannschaft.",
+        "close": "Schließen"
       },
       "trust": {
         "heading": "Unser Einsatz für Sicherheit und Schutz",

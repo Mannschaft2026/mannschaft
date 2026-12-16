@@ -530,6 +530,33 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             Pageable pageable);
 
     /**
+     * 非公開チームの fan-out の宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）を、{@link #findActiveUserIdsByScopeKeyset} と同じ
+     * user_id 昇順のキーセットで 1 チャンク返す（カーソル・件数の扱いは同一）。
+     *
+     * <p>母集団は共通の門の宛先判定（{@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}）の正式メンバー以上: 在籍中
+     * （{@code left_at IS NULL}）で、明示の ADMIN / DEPUTY_ADMIN ロールを持つ（在籍が SUPPORTER でも）か、在籍が
+     * {@code role_kind = 'MEMBER'} で明示の GUEST ロールを持たないこと（GUEST は門より狭い側に外す）。ユーザー状態
+     * （ACTIVE・未削除）は {@link #findActiveUserIdsByScopeKeyset} と同じ。門との一致は {@code TeamContentAudienceEquivalenceIT}。</p>
+     */
+    @Query(value = "SELECT CAST(m.user_id AS SIGNED), u.locale FROM memberships m "
+            + "JOIN users u ON u.id = m.user_id "
+            + "WHERE m.scope_type = 'TEAM' AND m.scope_id = :teamId "
+            + "AND m.left_at IS NULL "
+            + "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' "
+            + "AND m.user_id > :cursor "
+            + "AND ( EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id "
+            + "        WHERE ra.user_id = m.user_id AND ra.team_id = :teamId AND ra.organization_id IS NULL "
+            + "          AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) "
+            + "   OR ( m.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id "
+            + "        WHERE rg.user_id = m.user_id AND rg.team_id = :teamId AND gr.name = 'GUEST' ) ) ) "
+            + "ORDER BY m.user_id ASC",
+            nativeQuery = true)
+    List<Object[]> findTeamContentAudienceUserIdsByKeyset(
+            @Param("teamId") Long teamId,
+            @Param("cursor") Long cursor,
+            Pageable pageable);
+
+    /**
      * CMP-017c: TEAM スコープの<b>MEMBER 以上（{@code role_kind='MEMBER'}）</b>現役メンバーの user_id を、
      * 指定 2 名（変換操作者・キープ作成者）を除いて<strong>キーセットページング</strong>で 1 チャンク取得する
      * （キープ変換通知の耐久 fan-out・母集団供給用）。
@@ -685,4 +712,31 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("leaveReason") com.mannschaft.app.membership.domain.LeaveReason leaveReason,
             @Param("disposition") com.mannschaft.app.membership.domain.EffortShareDisposition disposition,
             @Param("now") LocalDateTime now);
+    interface CommonScopeRow {
+        String getScopeType();
+        Long getScopeId();
+    }
+
+    /** 双方の現役所属を種別とIDで重複排除し、公開中のスコープのみページングする。 */
+    @Query(value = "select a.scope_type as scopeType, a.scope_id as scopeId, min(a.id) as id from memberships a "
+            + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
+            + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
+            + "and b.scope_type = a.scope_type and b.scope_id = a.scope_id) "
+            + "and ((a.scope_type = 'TEAM' and exists (select 1 from teams t where t.id = a.scope_id "
+            + "and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE')) "
+            + "or (a.scope_type = 'ORGANIZATION' and exists (select 1 from organizations o where o.id = a.scope_id "
+            + "and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE'))) "
+            + "group by a.scope_type, a.scope_id order by a.scope_type, a.scope_id, id",
+            countQuery = "select count(distinct a.scope_type, a.scope_id) from memberships a "
+            + "where a.user_id = :actor and a.left_at is null and a.scope_type in ('TEAM', 'ORGANIZATION') "
+            + "and exists (select 1 from memberships b where b.user_id = :target and b.left_at is null "
+            + "and b.scope_type = a.scope_type and b.scope_id = a.scope_id) "
+            + "and ((a.scope_type = 'TEAM' and exists (select 1 from teams t where t.id = a.scope_id "
+            + "and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE')) "
+            + "or (a.scope_type = 'ORGANIZATION' and exists (select 1 from organizations o where o.id = a.scope_id "
+            + "and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE')))", nativeQuery = true)
+    Page<CommonScopeRow> findCommonActiveScopes(@Param("actor") Long actor, @Param("target") Long target, Pageable pageable);
+    @Query(value = "select case when :type = 'TEAM' then exists(select 1 from teams t where t.id = :scope and t.deleted_at is null and t.archived_at is null and t.lifecycle_status = 'ACTIVE') "
+            + "else exists(select 1 from organizations o where o.id = :scope and o.deleted_at is null and o.archived_at is null and o.lifecycle_status = 'ACTIVE') end", nativeQuery = true)
+    Long isReportScopeActive(@Param("type") String type, @Param("scope") Long scope);
 }

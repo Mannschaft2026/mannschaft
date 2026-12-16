@@ -116,6 +116,7 @@ export const GATE_ROUTE_MAP: Record<string, string[]> = {
     '/me/care-links',
     '/me/guardianship',
     '/teams/*/school-attendance',
+    '/my/school-attendance',
   ],
   FEATURE_SKILL_RESUME_ENABLED: ['/my/resume', '/teams/*/skills'],
   FEATURE_RECRUITMENT_ENABLED: [
@@ -232,6 +233,15 @@ export function matchGateKey(path: string): string | null {
   }
 
   return matchedKey
+}
+
+/** 子ども別学校出欠は家族ケアに加え、学校出欠APIのゲートも必要。 */
+export function requiredGateKeys(path: string): string[] {
+  const primaryGate = matchGateKey(path)
+  if (primaryGate === null) return []
+  return prefixCovers('/my/school-attendance', path)
+    ? [primaryGate, 'FEATURE_EXTENDED_SCOPE_ENABLED']
+    : [primaryGate]
 }
 
 /**
@@ -351,18 +361,19 @@ export function decideGate(input: {
   enabled: (gateKey: string) => boolean
 }): GateDecision {
   const closed = matchesExtendedScopeClosure(input.path)
-  const gateKey = matchGateKey(input.path)
-  if (!closed && gateKey === null) return { action: 'pass' }
+  const gateKeys = requiredGateKeys(input.path)
+  if (!closed && gateKeys.length === 0) return { action: 'pass' }
   if (closed) {
     if (input.closure === 'unknown') return { action: 'ensure-closure' }
     if (input.closure === 'closed') return { action: 'deny-closed' }
   }
-  if (gateKey === null) return { action: 'pass' }
+  if (gateKeys.length === 0) return { action: 'pass' }
   if (input.isServer) return { action: 'ssr-defer' }
   // 未認証は判定せず後段の auth ミドルウェアに委ねる（詳細は上の doc コメント参照）。
   if (!input.isAuthenticated) return { action: 'pass' }
   if (!input.publicLoaded) return { action: 'ensure' }
-  return input.enabled(gateKey) ? { action: 'pass' } : { action: 'deny', gateKey }
+  const gateKey = gateKeys.find((key) => !input.enabled(key))
+  return gateKey === undefined ? { action: 'pass' } : { action: 'deny', gateKey }
 }
 
 /**
@@ -385,6 +396,5 @@ export function isLinkTargetOpen(input: {
   enabled: (gateKey: string) => boolean
 }): boolean {
   if (matchesExtendedScopeClosure(input.path) && input.closure !== 'open') return false
-  const gateKey = matchGateKey(input.path)
-  return gateKey === null || input.enabled(gateKey)
+  return requiredGateKeys(input.path).every((key) => input.enabled(key))
 }

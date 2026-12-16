@@ -58,7 +58,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 複製・プレビュー発行／無効化・編集用取得・一括操作）・画像アップロード・お知らせの {@code BLOG_POST} チャネルは、
  * スコープの ADMIN と {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN だけが通る。MEMBER は作者本人でも 403（閲覧できる
  * 記事）、{@code MANAGE_CONTENT} の無い DEPUTY_ADMIN・SUPPORTER・SYSTEM_ADMIN 単独・他テナントも書けない
- * （閲覧できる記事は 403 COMMON_002、閲覧できない記事は不存在と同一の 404 CMS_001）。直接記事の状態遷移は表に
+ * （閲覧できる記事は 403 COMMON_002、閲覧できない記事は不存在と同一の 404。記事本体は CMS_001、
+ * 画像アップロード URL 発行は STORAGE_005）。直接記事の状態遷移は表に
  * 無ければ 409 CMS_008（役割の判定が先）。個人ブログ（作者本人）は従来どおり。</p>
  *
  * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は既定（{@code role_permissions.is_default = 1}・V70.017）で付く。
@@ -237,13 +238,21 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(Op.class)
-        @DisplayName("閲覧できる公開記事に MANAGE_CONTENT の無い DEPUTY・SYSTEM_ADMIN 単独は 403、閲覧できない SUPPORTER・他テナント ADMIN は同一 404・DB 不変")
+        @DisplayName("閲覧できる公開記事に MANAGE_CONTENT の無い DEPUTY は 403、閲覧できない SUPPORTER・他テナント ADMIN・非所属の SYSTEM_ADMIN 単独は同一 404（§3.6。SYSTEM_ADMIN は他テナント ADMIN と完全一致）・DB 不変")
         void 管理者でない者は書けない(Op op) throws Exception {
             BlogPostEntity published = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
             assertDenied(op, published, teamDeputyNoContentId, new Outcome(403, op.forbidden));
-            assertDenied(op, published, sysAdminId, new Outcome(403, op.forbidden));
             assertDenied(op, published, supporterId, new Outcome(404, "CMS_001"));
             assertDenied(op, published, foreignAdminId, new Outcome(404, "CMS_001"));
+            // 戦役 Z-A PR4（docs/security/03 §3.6）: 非所属の SYSTEM_ADMIN はメンバー限定記事を閲覧できず、
+            // 「存在しない」と同一の 404 CMS_001。非所属の他テナント ADMIN の応答とステータス・本文まで完全一致する
+            assertDenied(op, published, sysAdminId, new Outcome(404, "CMS_001"));
+            Long revision = revisionOf(published);
+            MvcResult sys = perform(op, published.getId(), revision, sysAdminId);
+            MvcResult outsider = perform(op, published.getId(), revision, foreignAdminId);
+            assertThat(sys.getResponse().getStatus()).as(op + " status").isEqualTo(outsider.getResponse().getStatus());
+            assertThat(sys.getResponse().getContentAsString()).as(op + " body")
+                    .isEqualTo(outsider.getResponse().getContentAsString());
         }
 
         @ParameterizedTest(name = "{0} {1}")
@@ -319,11 +328,12 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("表にある遷移でも役割が足りなければ 403（作者の MEMBER の PUBLISHED→ARCHIVED・PENDING_REVIEW→DRAFT）。閲覧できない記事なら 404")
+        @DisplayName("表にある遷移でも役割が足りなければ 403（作者の MEMBER の PUBLISHED→ARCHIVED・ARCHIVED→PUBLISHED・PENDING_REVIEW→DRAFT）")
         void 役割不足は403() throws Exception {
             assertTransition(PostStatus.PUBLISHED, "ARCHIVED", memberId, new Outcome(403, "COMMON_002"));
-            // ARCHIVED は BlogPostVisibilityResolver で作者にも閲覧不可（仕様: Resolver が正）なので 404 で秘匿する
-            assertTransition(PostStatus.ARCHIVED, "PUBLISHED", memberId, new Outcome(404, "CMS_001"));
+            // ARCHIVED は所属中の著者本人とスコープの DEPUTY_ADMIN 以上に閲覧可（マスター決定 2026-11-27、戦役 Z-A PR4。
+            // 以前は SYSTEM_ADMIN だけが閲覧でき作者にも 404 だった）。閲覧できるが書けないので 403
+            assertTransition(PostStatus.ARCHIVED, "PUBLISHED", memberId, new Outcome(403, "COMMON_002"));
             assertTransition(PostStatus.PENDING_REVIEW, "DRAFT", memberId, new Outcome(403, "COMMON_002"));
             assertTransition(PostStatus.DRAFT, "PENDING_REVIEW", memberId, new Outcome(403, "COMMON_002"));
         }
@@ -421,7 +431,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("画像アップロードの保存スコープ判定（BlogMediaAclService#resolveUploadScope）")
+    @DisplayName("画像アップロードの保存スコープ判定と URL 発行の拒否応答")
     class MediaUpload {
 
         @Test
@@ -449,6 +459,29 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
             assertForbidden(memberId, upload("ORGANIZATION", orgId, null));
             assertThatCode(() -> mediaAclService.resolveUploadScope(memberId, upload("PERSONAL", memberId, null)))
                     .doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("URL 発行は閲覧不可と不存在を同じストレージ 404 にし、閲覧可能な記事への書込拒否は 403")
+        void URL発行の拒否応答() throws Exception {
+            BlogPostEntity published = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+            BlogPostEntity draft = save(Scope.TEAM, teamAdminId, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+
+            MvcResult visible = requestUploadUrl(memberId, published.getId());
+            MvcResult hidden = requestUploadUrl(memberId, draft.getId());
+            MvcResult missing = requestUploadUrl(memberId, Long.MAX_VALUE);
+
+            assertThat(outcome(visible)).isEqualTo(new Outcome(403, "COMMON_002"));
+            assertThat(outcome(hidden)).isEqualTo(new Outcome(404, "STORAGE_005"));
+            assertThat(outcome(missing)).isEqualTo(new Outcome(404, "STORAGE_005"));
+            assertThat(objectMapper.readTree(hidden.getResponse().getContentAsString()))
+                    .isEqualTo(objectMapper.readTree(missing.getResponse().getContentAsString()));
+        }
+
+        private MvcResult requestUploadUrl(Long actor, Long postId) throws Exception {
+            return performPath(json(post("/api/v1/blog/media/upload-url"), Map.of(
+                    "media_type", "IMAGE", "content_type", "image/png", "file_size", 1024,
+                    "scope_type", "TEAM", "scope_id", teamId, "blog_post_id", postId)), actor);
         }
 
         private void assertForbidden(Long actor, BlogMediaUploadUrlRequest request) {

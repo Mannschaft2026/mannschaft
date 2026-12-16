@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Borrador",
-        "ISSUED": "Emitido"
+        "ISSUED": "Emitido",
+        "VOIDED": "Anulado"
       },
       "action": {
         "approve": "Aprobar",
@@ -30,6 +31,15 @@
         "sendEmail": "Enviar correo electrónico"
       },
       "dialog": {
+        "moreMembers": "Mostrar más",
+        "noMembers": "No hay destinatarios registrados",
+        "recipientSelect": "Destinatario registrado",
+        "externalRecipient": "Destinatario externo (entrada manual)",
+        "memberError": "No se pudieron cargar los miembros",
+        "defaultsError": "No se pudieron cargar los valores",
+        "retry": "Reintentar",
+        "postalCode": "Código postal",
+        "address": "Dirección",
         "issueTitle": "Emitir recibo",
         "recipientName": "Nombre del destinatario",
         "recipientNamePlaceholder": "p. ej., Taro Yamada",
@@ -67,6 +77,7 @@
         "approveFailed": "No se pudo aprobar",
         "voided": "Anulado",
         "voidFailed": "No se pudo anular",
+        "voidTargetGone": "El recibo que iba a anular ya no está en la lista actual, por lo que se cerró el diálogo. Vuelva a seleccionarlo en la lista.",
         "reissued": "Reemitido",
         "reissueFailed": "No se pudo reemitir",
         "pdfDownloaded": "Se ha iniciado el guardado del PDF",

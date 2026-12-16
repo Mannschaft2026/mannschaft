@@ -6,6 +6,7 @@ import type {
   PeriodAttendanceUpdateRequest,
   PeriodCandidatesResponse,
   StudentTimelineResponse,
+  ChildSchoolAttendanceTimeline,
   PeriodAttendanceStartCandidatesResponse,
 } from '~/types/school'
 
@@ -82,6 +83,19 @@ export function usePeriodAttendanceApi() {
     return res.data
   }
 
+  /** 保護者本人として指定したケア対象の学校出欠を取得する。 */
+  async function getChildTimeline(
+    studentUserId: number,
+    date: string,
+    signal: AbortSignal,
+  ): Promise<ChildSchoolAttendanceTimeline> {
+    const res = await api<ApiResponse<ChildSchoolAttendanceTimeline>>(
+      `/api/v1/me/attendance/children/${studentUserId}/timeline`,
+      { query: { date }, signal },
+    )
+    return res.data
+  }
+
   return {
     getPeriodAttendance,
     getPeriodCandidates,
@@ -89,5 +103,6 @@ export function usePeriodAttendanceApi() {
     submitPeriodAttendance,
     updatePeriodRecord,
     getMyTimeline,
+    getChildTimeline,
   }
 }

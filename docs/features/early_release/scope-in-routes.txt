@@ -104,6 +104,7 @@
 /organizations/*/schedule                                        # rule: スケジュール（schedule）。シフト・成績の併記は範囲外側で閉じる
 /organizations/*/schedule-attendance                             # rule: 出欠（schedule）
 /organizations/*/schedule-attendance/*                           # rule: 出欠（schedule）
+/organizations/*/settings/blog                                   # api: 機械判定
 /organizations/*/settings/confirmable-notifications              # api: 機械判定
 /organizations/*/settings/notification-credits                   # api: 機械判定
 /organizations/*/settings/public-settings                        # api: 機械判定
@@ -127,7 +128,7 @@
 /public/organizations/*/posts/*                                  # api: 機械判定
 /public/teams/*                                                  # rule: 公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）
 /public/teams/*/posts/*                                          # api: 機械判定
-/public/users/*                                                  # api: 機械判定
+/public/users/*                                                  # rule: 公開プロフィール（publicview）。人への通報の入口は画面内で閉じる
 /quick-memos                                                     # api: 機械判定
 /quick-memos/settings                                            # api: 機械判定
 /quick-memos/trash                                               # api: 機械判定
@@ -215,6 +216,7 @@
 /teams/*/schedule-attendance                                     # rule: 出欠（schedule）
 /teams/*/schedule-attendance/*                                   # rule: 出欠（schedule）
 /teams/*/schedule-keeps                                          # api: 機械判定
+/teams/*/settings/blog                                           # api: 機械判定
 /teams/*/settings/care-overrides                                 # rule: マスター裁可5（2026-12-06）: 保護者の見守り・切替・代理は範囲内。チーム別ケア通知上書きは同じ CareLink 機能の一部（殿判断）
 /teams/*/settings/confirmable-notifications                      # api: 機械判定
 /teams/*/settings/member-info                                    # api: 機械判定

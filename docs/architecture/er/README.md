@@ -46,7 +46,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [chart](chart.md) | 10 | 0 |
 | [chat](chat.md) | 6 | 0 |
 | [circulation](circulation.md) | 6 | 0 |
-| [cms](cms.md) | 13 | 0 |
+| [cms](cms.md) | 14 | 0 |
 | [committee](committee.md) | 4 | 0 |
 | [common](common.md) | 7 | 0 |
 | [contact](contact.md) | 3 | 0 |
@@ -86,10 +86,10 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [memberinfo](memberinfo.md) | 2 | 0 |
 | [membership](membership.md) | 7 | 0 |
 | [mention](mention.md) | 1 | 0 |
-| [moderation](moderation.md) | 10 | 0 |
+| [moderation](moderation.md) | 12 | 0 |
 | [moduleevent](moduleevent.md) | 4 | 0 |
 | [navsettings](navsettings.md) | 2 | 0 |
-| [notification](notification.md) | 21 | 0 |
+| [notification](notification.md) | 23 | 0 |
 | [onboarding](onboarding.md) | 5 | 0 |
 | [organization](organization.md) | 6 | 0 |
 | [parking](parking.md) | 14 | 0 |
@@ -105,7 +105,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [queue](queue.md) | 6 | 0 |
 | [quickmemo](quickmemo.md) | 9 | 0 |
 | [ranch](ranch.md) | 18 | 0 |
-| [receipt](receipt.md) | 7 | 0 |
+| [receipt](receipt.md) | 9 | 0 |
 | [recruitment](recruitment.md) | 19 | 0 |
 | [reflection](reflection.md) | 10 | 0 |
 | [repairplan](repairplan.md) | 9 | 0 |
@@ -147,9 +147,9 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [weather](weather.md) | 4 | 0 |
 | [webhook](webhook.md) | 5 | 0 |
 | [workflow](workflow.md) | 8 | 0 |
-| [_unmapped](_unmapped.md) | 11 | 8 |
+| [_unmapped](_unmapped.md) | 12 | 8 |
 
 - ドメイン数（`_unmapped` を除く）: 114
-- テーブル合計: 859（`flyway_schema_history` を除く）
+- テーブル合計: 867（`flyway_schema_history` を除く）
 - ビュー合計: 8
-- Entity 未紐付け（`_unmapped.md`）: テーブル 11 件 / ビュー 8 件
+- Entity 未紐付け（`_unmapped.md`）: テーブル 12 件 / ビュー 8 件
