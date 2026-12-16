@@ -15,6 +15,7 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingSubscripti
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -80,6 +81,7 @@ public class BillingSubscriptionWebhookService {
      *
      * @return billing が処理したら {@code true}（呼び出し側はフォールバックしない）。billing 非所有なら {@code false}。
      */
+    @Transactional
     public boolean handleCheckoutCompletedIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (!CHECKOUT_COMPLETED.equals(event.type()) || event.billingContractId() == null) {
@@ -116,6 +118,7 @@ public class BillingSubscriptionWebhookService {
     /**
      * {@code checkout.session.expired} を処理する（billing 所有＝metadata に billingContractId あり）。
      */
+    @Transactional
     public boolean handleCheckoutExpiredIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (!CHECKOUT_EXPIRED.equals(event.type()) || event.billingContractId() == null) {
@@ -151,6 +154,7 @@ public class BillingSubscriptionWebhookService {
      *
      * @return billing の subscription なら処理して {@code true}。無関係（F08.9 会費 等）なら {@code false}。
      */
+    @Transactional
     public boolean handleSubscriptionEventIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (event.type() != null && event.type().startsWith(INVOICE_EVENT_PREFIX)) {
