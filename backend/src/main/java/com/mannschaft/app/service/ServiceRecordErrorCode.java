@@ -75,7 +75,13 @@ public enum ServiceRecordErrorCode implements ErrorCode {
     SETTINGS_NOT_FOUND("SERVICE_RECORD_021", "サービス記録設定が見つかりません", Severity.WARN),
 
     /** カスタムフィールド値のバリデーションエラー */
-    FIELD_VALUE_INVALID("SERVICE_RECORD_022", "カスタムフィールドの値が不正です", Severity.WARN);
+    FIELD_VALUE_INVALID("SERVICE_RECORD_022", "カスタムフィールドの値が不正です", Severity.WARN),
+
+    /**
+     * 担当者（staff_user_id）がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない（CMP-261216-1048。422）。
+     * 判定はカルテの担当者（CHART_022）と同じ {@code ScopeContentAccessGate#isActiveTeamStaff}。
+     */
+    STAFF_NOT_IN_TEAM("SERVICE_RECORD_023", "この利用者はこのチームのサービス記録の担当者に指定できません", Severity.WARN);
 
     private final String code;
     private final String message;

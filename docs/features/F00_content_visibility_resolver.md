@@ -3222,6 +3222,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `boolean isActiveRegularTeamMember(Long userId, Long teamId)` | CMP-261205-2114。**閲覧者ではなく対象者**（カルテの顧客）がチームに在籍する有効な正式メンバーかの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし・`role_kind=MEMBER` または明示の ADMIN / DEPUTY_ADMIN）と `isActiveUser`（未削除かつ ACTIVE。退会猶予中・凍結・アーカイブ済みを除く）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireCustomerInTeam` が使う |
 | `boolean isActiveTeamStaff(Long userId, Long teamId)` | CMP-261206-1753。**閲覧者ではなく対象者**（カルテの担当者）がチームの管理者として在籍する有効な利用者かの照会。条件（在籍中・在籍のアーカイブなし／在籍中の SUPPORTER 種別の行が無い（SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く）／未削除かつ ACTIVE／TEAM の ADMIN / DEPUTY_ADMIN。permission は問わない）の AND。CMP-261207-0105 で条件を `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定。native クエリ 1 本）の 1 か所に移し、本メソッドはそこへ 1 件で委譲する。null は照会せず false。`ChartAccessAuthorizer#requireStaffInTeam` が使う（作成・コピー、更新は null でなければ毎回。CMP-261207-0105） |
 | `List<Long> listActiveTeamStaffIds(Long teamId)` | CMP-261207-0105。カルテの担当者候補（`GET /api/v1/teams/{teamId}/charts/staff-candidates`）。`isActiveTeamStaff` が真の利用者 ID の昇順一覧。在籍者（`listActiveMemberIds`）を `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定。native クエリ 1 本で件数に依らず一定）に 1 回で渡す。`isActiveTeamStaff` も同じ一括判定へ 1 件で委譲するので、条件は 1 か所で結果は完全一致する。null は照会せず空 |
+| `Set<Long> filterActiveTeamStaff(Long teamId, Collection<Long> userIds)` | CMP-261216-1048。施術記録（F07.1）の一括作成で、行ごとの担当者を 1 回で判定する。渡した利用者 ID のうち `isActiveTeamStaff` が真の人の集合。null と重複を除いて `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定）へ 1 回で委譲し、定義は `isActiveTeamStaff`・`listActiveTeamStaffIds` と共有する（N+1 にしない）。チーム ID が null、利用者 ID が空（null だけを含む）なら照会せず空。施術記録の作成・更新・複製は単件の `isActiveTeamStaff` を使う |
 
 - `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
 - GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。
@@ -3492,6 +3493,8 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | ブログ設定（R-cms-1）・公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
 | 参加申請（R-joinrequest-1・2）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 対象外 | 入口・権限管理（`exempt_direct_calls.txt` の既決どおり） |
 | FAQ 編集画面（R-faq-1） | 対象外（殿の裁定待ち） | 公開ページに載せる FAQ の編集。入口は `@accessGuard.isScopeAdmin`（PR-SA で読み取りの在籍の無いロールを拒否済み） |
+
+**PR-E2EFIX（実機 E2E #5901 の所見。2026-12-16）**: 行動メモの投稿先候補（`GET /action-memos/available-teams`）は `user_roles ∪ memberships` の所属をそのまま返していたため、在籍を失ってロールだけが残った元管理者に非公開チームの名前が出ていた。候補は投稿（書き込み）の判定と同じ区分 (b)（`findTeamIdsBeyondContentCapWithoutExemption`。SYSTEM_ADMIN の免除なし）で絞り、投稿（`publish-to-team`・`publish-daily-to-team`）も `isBeyondTeamContentCap` で非所属と同じ 404 `ACTION_MEMO_019` にする。公開側のチームは従来どおり。`ActionMemoScopeService` の構築子は D-5 凍結ストアの照合キーのため、絞り込みはトランザクションを開かない `ActionMemoPostTargetService` に置いた。固定は `ActionMemoPostTargetContentCapIT`。FE は、シェル（チーム・組織）が判定（詳細の取得）を終えて閲覧できると決まるまで `feature-display-policies` を取得しない（AC-0159-98。拒否のとき子の API は 0 本）。また、拒否・取得失敗でシェルが子ページを描かないときは、遷移の読み込み表示をシェルが終える（`useSettleNavigationWithoutChildPage`。子ページの Suspense が完了を知らせないため、全画面スピナーが残っていた）。
 
 ### 20.6 番人（ガードテスト）
 
