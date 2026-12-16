@@ -16,8 +16,12 @@
  * - クエリ不正（slug・0・負数・片方だけ）・所属なし（他テナントの ID への差し替えを含む）・ロール不足は、部外者と同じ
  *   拒否（エラートースト＋`/dashboard`。`useAdminScopeGuard` と同じ導線）。current は書き換えない。
  * - 所属一覧の取得失敗は権限なしに倒さず 503 のエラー画面（`admin-console` と同じ扱い）。current は書き換えない。
- *   ただし同じ画面のままのスコープ変更（from と to のページが同じ）では、エラー画面にせず遷移を中断して入力中のフォームを
- *   残し、再試行を促すトーストを出す（ルートミドルウェアは画面の onBeforeRouteUpdate＝未保存確認より先に走る。Codex8 P2）。
+ *   ただしアプリ初期化完了後の同じ画面のままのスコープ変更（from と to のページが同じ）では、エラー画面にせず遷移を
+ *   中断して入力中のフォームを残し、再試行を促すトーストを出す（ルートミドルウェアは画面の onBeforeRouteUpdate＝未保存確認
+ *   より先に走る。Codex8 P2）。初回表示（Nuxt が app:created で同じ URL へ force の replace をする。isHydrating 中・
+ *   from が START_LOCATION）は同じ画面に見えても 503 にする（Codex9 P1）。
+ * - クエリは共通パーサー `parseAdminScopeQuery` で読み、配列形式（単要素を含む）は不正として拒否する。8 画面のスコープ解釈も
+ *   同じパーサーの結果（または、このミドルウェアが揃えた current）に統一する（Codex9 P2）。
  * - SYSTEM_ADMIN を理由に素通しさせない（docs/security/03_role_authority_model.md §3.6）。スコープ内ロール
  *   （ADMIN / DEPUTY_ADMIN / MEMBER / GUEST / SUPPORTER）以外の role（SYSTEM_ADMIN 表示を含む）は、権限 API も呼ばず
  *   部外者と同じく拒否する（兼任向けの分岐は持たない。`useAdminScopeAccessCheck`。Codex5 P2）。
@@ -49,7 +53,7 @@
 import { findScopeAdminPageItem, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { useAdminScopeAccessCheck, type AdminScopeAccess } from '~/composables/useAdminScopeGuard'
 import { navigationSupersededChecker } from '~/utils/navigationGeneration'
-import type { RouteLocationNormalized } from 'vue-router'
+import { START_LOCATION, type RouteLocationNormalized } from 'vue-router'
 
 /** ルートの画面（一致レコードのパス。無ければルーターと同じ規則＝英字の大小・末尾スラッシュを無視して正規化した path）。 */
 function pageOf(route: RouteLocationNormalized): string {
@@ -68,6 +72,16 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
 
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
+  /**
+   * アプリ初期化中の遷移（初回表示）か。await より前に読む（応答待ちの間に初期化が終わっても初回表示として扱う）。
+   * Nuxt 3.21 の router プラグインは、ルーター準備後に app:created で現在ルートへ `force: true` の replace を行う。
+   * client のミドルウェアはこの replace で初めて走り（SSR hydration では準備時の初回遷移の後に beforeEach を登録するため
+   * ここだけ）、from は初期ルート＝同じ画面になる。このとき nuxtApp.isHydrating は true（client では初期値 true で、
+   * ページの Suspense 解決＝app:suspense:resolve で false になる。SPA 初期化でも同じ）。ルーター自体の初回遷移
+   * （from が START_LOCATION）も初回表示として扱う。初回表示には保護すべき入力が無く、ここで中断（false）すると
+   * SPA 初期化では Nuxt が 404 に、hydration では対象スコープ未確定のまま既存ルートが残るので、503 にする（Codex9 P1）。
+   */
+  const initialNavigation = nuxtApp.isHydrating || from === START_LOCATION
   /**
    * この遷移の後に別の遷移が始まったか（＝この遷移はもう表示されない）。世代は遷移の先頭（先頭のグローバル
    * ミドルウェア）で to ごとに刻んだものを使う。このミドルウェアは動的 import 待ちの後に動くので、ここで世代を
@@ -110,14 +124,15 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
     if (superseded()) return false
     // 取得失敗は「権限なし」と断定しない。ページ（管理 API）へも進ませない（握りつぶさず 503 で伝える）。
     console.error('[admin-scope-query] 所属一覧の取得に失敗しました', error)
-    // 同じ画面のままのスコープ変更（表示中の画面がある）なら、エラー画面に切り替えず遷移を中断する（Codex8 P2）。
-    // ルートミドルウェアは画面の onBeforeRouteUpdate（未保存確認）より先に走るので、ここで fatal にすると入力中の
-    // フォームが確認なしに失われる。中断すれば URL・current・画面（入力）はそのままで、同じリンクで再試行できる。
-    if (from && pageOf(from) === pageOf(to)) {
+    // アプリ初期化完了後の同じ画面のままのスコープ変更（表示中の画面がある）なら、エラー画面に切り替えず遷移を
+    // 中断する（Codex8 P2）。ルートミドルウェアは画面の onBeforeRouteUpdate（未保存確認）より先に走るので、ここで
+    // fatal にすると入力中のフォームが確認なしに失われる。中断すれば URL・current・画面（入力）はそのままで、
+    // 同じリンクで再試行できる。初回表示（直打ち・新しいタブ・再読み込み）は対象外（Codex9 P1）。
+    if (!initialNavigation && pageOf(from) === pageOf(to)) {
       showErrorToast('adminConsole.middleware.scopeSwitchFailedTitle', 'adminConsole.middleware.scopeSwitchFailedBody')
       return false
     }
-    // 直打ち・別の画面からの遷移では表示中の入力が無いので、従来どおり 503 のエラー画面で伝える。
+    // 初回表示（直打ち・新しいタブ）・別の画面からの遷移では表示中の入力が無いので、従来どおり 503 のエラー画面で伝える。
     throw createError({
       statusCode: 503,
       statusMessage: t('adminConsole.error.fetchFailedTitle'),

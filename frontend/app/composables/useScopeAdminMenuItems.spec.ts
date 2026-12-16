@@ -214,3 +214,15 @@ describe('AC-6 Codex3 P2-a: findScopeAdminPageItem はルーターと同じ正�
     expect(findScopeAdminPageItem('team', '/admin/member-permissions/extra')).toBeNull()
   })
 })
+
+describe('AC-7 Codex9 P2: parseAdminScopeQuery は配列形式（単要素を含む）を不正値として扱う', () => {
+  it.each([
+    [{ scope: ['organizations'], scopeId: '7' }],
+    [{ scope: 'teams', scopeId: ['42'] }],
+    [{ scope: ['teams'], scopeId: ['42'] }],
+    [{ scope: ['teams', 'organizations'], scopeId: '42' }],
+    [{ scope: [], scopeId: '42' }],
+  ])('AC-7 Codex9 P2: %o は invalid', (query) => {
+    expect(parseAdminScopeQuery(query)).toBe('invalid')
+  })
+})

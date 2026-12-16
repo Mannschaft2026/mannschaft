@@ -125,14 +125,15 @@ export interface AdminScopeQuery {
 
 /**
  * クエリの 1 キーを読む。キーが無い（または値が undefined）なら undefined（＝指定なし）。
- * 値なしのキー（`?scope`。Vue Router は null を渡す）・空文字・複数指定・文字列以外は null（＝不正値）。
+ * 値なしのキー（`?scope`。Vue Router は null を渡す）・空文字・配列（単要素を含む）・文字列以外は null（＝不正値）。
  * 「値なし」を指定なしに倒すと、拒否されずに復元済みの別団体で開いてしまう（AC-7 Codex3 P2-b）。
+ * 配列は単要素でも受理しない: 画面側の解釈と食い違うと、所属確認したスコープと別のスコープの API を呼ぶため
+ * （`{ scope: ['organizations'] }` を組織として確認し、画面がチームとして扱った。AC-7 Codex9 P2）。
  */
 function singleQueryValue(query: Record<string, unknown>, key: string): string | null | undefined {
   if (!Object.prototype.hasOwnProperty.call(query, key)) return undefined
   const value = query[key]
   if (value === undefined) return undefined
-  if (Array.isArray(value)) return value.length === 1 && typeof value[0] === 'string' && value[0] !== '' ? value[0] : null
   return typeof value === 'string' && value !== '' ? value : null
 }
 

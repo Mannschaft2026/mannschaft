@@ -13,7 +13,7 @@
  *
  * モックは API 境界（useApi）と navigateTo だけ。ストア・所属照会は本物を通す。
  */
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
 import { shallowRef, watch } from 'vue'
@@ -511,5 +511,80 @@ describe('AC-10 Codex8 P2: 同じ画面のままのスコープ変更で所属�
     await expect(adminScopeQuery(to, toRoute('/admin/receipts?scope=teams&scopeId=42'))).rejects.toMatchObject({ statusCode: 503, fatal: true })
     await expect(adminScopeQuery(to, toRoute('/dashboard'))).rejects.toMatchObject({ statusCode: 503, fatal: true })
     expect(toastAdd).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-10 Codex9 P1: 初回表示（アプリ初期化中の同じ画面への replace）の所属取得失敗は従来どおり 503 にする', () => {
+  // Nuxt 3.21 の router プラグインは、ルーター準備後に app:created で現在ルートへ force: true の replace を行う
+  // （SSR hydration では初回のミドルウェアはこの replace でだけ走る）。from は初期ルート＝同じ画面になるが、
+  // アプリ初期化中（nuxtApp.isHydrating）なので表示中の入力は無い。中断（false）すると SPA 初期化では 404、
+  // hydration では対象スコープ未確定のまま既存ルートが残るため、503 のエラー画面で伝える。
+  let toastAdd: Mock<(o: unknown) => void>
+  let originalHydrating: boolean
+  beforeEach(() => {
+    toastAdd = vi.fn<(o: unknown) => void>()
+    vi.spyOn(useNuxtApp().$toast as { add: (o: unknown) => void }, 'add').mockImplementation(toastAdd)
+    originalHydrating = useNuxtApp().isHydrating ?? false
+  })
+  afterEach(() => {
+    useNuxtApp().isHydrating = originalHydrating
+  })
+
+  it('AC-10 Codex9 P1: 直打ち・新しいタブの初期化中（isHydrating）に同じ画面へ replace した際の取得失敗は fatal の 503 で、中断しない', async () => {
+    myOrganizations = new Error('boom')
+    useNuxtApp().isHydrating = true
+    const url = '/admin/receipt-settings?scope=organizations&scopeId=7'
+    const from = toRoute(url, { matchedPath: '/admin/receipt-settings' })
+    const to = toRoute(url, { matchedPath: '/admin/receipt-settings' })
+    await expect(adminScopeQuery(to, from)).rejects.toMatchObject({ statusCode: 503, fatal: true })
+    expect(toastAdd).not.toHaveBeenCalled()
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
+  })
+
+  it('AC-10 Codex9 P1: 初期化中に始まった遷移は、応答待ちの間に初期化が終わっても初回表示として 503 にする', async () => {
+    let rejectPending!: (e: unknown) => void
+    const failing = new Promise<never>((_, reject) => { rejectPending = reject })
+    apiMock.mockImplementation((url: string) => (url === '/api/v1/me/organizations' ? failing : Promise.resolve({ data: [] })))
+    useNuxtApp().isHydrating = true
+    const url = '/admin/receipt-settings?scope=organizations&scopeId=7'
+    const result = adminScopeQuery(toRoute(url), toRoute(url))
+    await Promise.resolve()
+    useNuxtApp().isHydrating = false
+    rejectPending(new Error('boom'))
+    await expect(result).rejects.toMatchObject({ statusCode: 503, fatal: true })
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('AC-10 Codex9 P1: ルーターの初回遷移（from が START_LOCATION）は同じ画面とみなさず 503 にする', async () => {
+    myOrganizations = new Error('boom')
+    const { START_LOCATION } = await import('vue-router')
+    const to = toRoute('/', { query: { scope: 'organizations', scopeId: '7' }, matchedPath: '/admin/receipt-settings' })
+    Object.assign(to, { path: '/admin/receipt-settings', fullPath: '/admin/receipt-settings?scope=organizations&scopeId=7' })
+    await expect(adminScopeQuery(to, START_LOCATION)).rejects.toMatchObject({ statusCode: 503, fatal: true })
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
+  it('AC-10 Codex9 P1: 初期化完了後の同じ画面のスコープ変更は従来どおり中断して入力を残す（Codex8 P2 を弱めない）', async () => {
+    myOrganizations = new Error('boom')
+    useNuxtApp().isHydrating = false
+    const from = toRoute('/admin/receipt-settings?scope=teams&scopeId=42', { matchedPath: '/admin/receipt-settings' })
+    const to = toRoute('/admin/receipt-settings?scope=organizations&scopeId=7', { matchedPath: '/admin/receipt-settings' })
+    await expect(adminScopeQuery(to, from)).resolves.toBe(false)
+    expect(toastAdd).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-7 Codex9 P2: 配列形式のクエリ（単要素を含む）はミドルウェア入口で不正として拒否する', () => {
+  it.each([
+    [{ scope: ['organizations'], scopeId: '7' }],
+    [{ scope: 'organizations', scopeId: ['7'] }],
+    [{ scope: ['organizations'], scopeId: ['7'] }],
+    [{ scope: ['organizations', 'teams'], scopeId: '7' }],
+  ])('AC-7 Codex9 P2: %o は拒否（所属確認もしない・current を書き換えない）', async (query) => {
+    const to = toRoute('/admin/vendors', { query })
+    expect(await runRoute(to)).toBe('redirect')
+    expect(navigateMock).toHaveBeenCalledWith('/dashboard')
+    expect(affiliationCalls()).toEqual([])
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
   })
 })
