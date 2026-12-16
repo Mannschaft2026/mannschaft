@@ -29,7 +29,7 @@ mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: vi.fn().m
 
 // --- admin/dashboard ---
 mockNuxtImport('useAdminScopeGuard', () => () => ({ ready: ref(true) }))
-mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'team', id: 't1' } }))
+mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'team', id: 't1' }, loadFromStorage: vi.fn() }))
 
 // --- system-admin/index ---
 const empty = { data: [] }
@@ -39,6 +39,23 @@ mockNuxtImport('useSystemAdminApi', () => () => ({
   getBatchLogs: vi.fn().mockResolvedValue(empty),
   getWarningReReviews: vi.fn().mockResolvedValue(empty),
   getUnflagRequests: vi.fn().mockResolvedValue(empty),
+}))
+
+// 子コンポーネント（SystemAdminSecurityScanCard / SystemAdminBatchSummary）と起動プラグイン
+// （extended-scope-closure / feature-flags）が実 API（localhost:8080）へ fetch しないよう、API 層をモックする。
+// 未モックだと失敗ログがテストファイル終了後に出て EnvironmentTeardownError の原因になる。
+mockNuxtImport('useSecurityScanApi', () => () => ({
+  fetchStatus: vi.fn().mockResolvedValue({ data: { conclusion: 'SUCCESS', runUrl: null, runAt: null } }),
+}))
+mockNuxtImport('useSystemAdminBatchApi', () => () => ({
+  listBatches: vi.fn().mockResolvedValue({ data: [] }),
+  getStatus: vi.fn().mockResolvedValue({ data: null }),
+  getHistory: vi.fn().mockResolvedValue({ data: [], meta: { total: 0, page: 0, size: 10, totalPages: 0 } }),
+  trigger: vi.fn(),
+}))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({
+  getPublicFlags: vi.fn().mockResolvedValue([]),
+  getAnonymousFlags: vi.fn().mockResolvedValue([]),
 }))
 
 const PLANS = 'a[href^="/billing/plans"]'

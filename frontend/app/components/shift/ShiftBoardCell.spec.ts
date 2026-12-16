@@ -14,8 +14,8 @@ describe('ShiftBoardCell canAssign', () => {
     const wrapper = await mountSuspended(ShiftBoardCell, { props: { slotId: 1, assignments, requiredCount: 2, canAssign: true } })
     expect(wrapper.find('[data-testid="shift-cell-add"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label]').exists()).toBe(true)
-    await wrapper.trigger('drop', { dataTransfer: { getData: () => '9' } })
-    expect(wrapper.emitted('drop')).toEqual([[9]])
+    await wrapper.trigger('drop', { dataTransfer: { types: ['text/plain'], getData: () => '9' } })
+    expect(wrapper.emitted('drop')).toEqual([[{ fromSlotId: null, userId: 9 }]])
   })
 
   it('canAssign=false では追加・解除の導線が出ず、ドロップも無視する（割当の表示は残る）', async () => {
@@ -23,7 +23,7 @@ describe('ShiftBoardCell canAssign', () => {
     expect(wrapper.text()).toContain('テスト太郎')
     expect(wrapper.find('[data-testid="shift-cell-add"]').exists()).toBe(false)
     expect(wrapper.find('button[aria-label]').exists()).toBe(false)
-    await wrapper.trigger('drop', { dataTransfer: { getData: () => '9' } })
+    await wrapper.trigger('drop', { dataTransfer: { types: ['text/plain'], getData: () => '9' } })
     expect(wrapper.emitted('drop')).toBeUndefined()
   })
 })
