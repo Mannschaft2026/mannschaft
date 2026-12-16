@@ -3,6 +3,7 @@ package com.mannschaft.app.chart.controller;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.chart.dto.ChartRecordResponse;
 import com.mannschaft.app.chart.dto.ChartRecordSummaryResponse;
+import com.mannschaft.app.chart.dto.ChartStaffCandidateResponse;
 import com.mannschaft.app.chart.dto.CopyChartRequest;
 import com.mannschaft.app.chart.dto.CreateChartRecordRequest;
 import com.mannschaft.app.chart.dto.PinChartRequest;
@@ -13,6 +14,7 @@ import com.mannschaft.app.chart.dto.UpdateChartRecordRequest;
 import com.mannschaft.app.chart.service.ChartAccessAuthorizer;
 import com.mannschaft.app.chart.service.ChartRecordService;
 import com.mannschaft.app.chart.service.ChartSettingsService;
+import com.mannschaft.app.chart.service.ChartStaffCandidateFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.PagedResponse;
@@ -59,6 +61,7 @@ public class ChartRecordController {
     private final ChartRecordService chartRecordService;
     private final ChartAccessAuthorizer chartAccessAuthorizer;
     private final ChartSettingsService chartSettingsService;
+    private final ChartStaffCandidateFacade chartStaffCandidateFacade;
     private final PdfGeneratorService pdfGeneratorService;
 
     /**
@@ -105,6 +108,23 @@ public class ChartRecordController {
             @Valid @RequestBody CreateChartRecordRequest request) {
         ChartRecordResponse response = chartRecordService.createChart(teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+    }
+
+    /**
+     * カルテの担当者候補取得（CMP-261207-0105）
+     * GET /api/v1/teams/{teamId}/charts/staff-candidates
+     *
+     * <p>カルテの管理者（ADMIN、または MANAGE_CHARTS を持つ DEPUTY_ADMIN）だけが呼べる。管理者でなければカルテ一覧と同じ答え
+     * （403 COMMON_002 等）。候補は作成・更新・コピーで担当者に指定できる人と完全一致する。</p>
+     */
+    @GetMapping("/staff-candidates")
+    @Operation(summary = "カルテの担当者候補取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    public ResponseEntity<ApiResponse<List<ChartStaffCandidateResponse>>> listStaffCandidates(
+            @PathVariable Long teamId) {
+        List<ChartStaffCandidateResponse> response =
+                chartStaffCandidateFacade.listStaffCandidates(teamId, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**

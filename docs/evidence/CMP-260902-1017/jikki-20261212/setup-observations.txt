@@ -1,0 +1,221 @@
+perm teams owner {"roleName":"ADMIN","scopeAdmin":true,"hasRM":true}
+perm teams deputy {"roleName":"DEPUTY_ADMIN","scopeAdmin":false,"hasRM":true}
+perm teams deputy2 {"roleName":"DEPUTY_ADMIN","scopeAdmin":false,"hasRM":false}
+perm teams member {"roleName":"MEMBER","scopeAdmin":false,"hasRM":false}
+perm organizations owner {"roleName":"ADMIN","scopeAdmin":true,"hasRM":true}
+perm organizations deputy {"roleName":"DEPUTY_ADMIN","scopeAdmin":false,"hasRM":true}
+perm organizations deputy2 {"roleName":"DEPUTY_ADMIN","scopeAdmin":false,"hasRM":false}
+perm organizations member {"roleName":"MEMBER","scopeAdmin":false,"hasRM":false}
+{
+ "scopes": [
+  {
+   "type": "teams",
+   "id": 2060,
+   "slug": "j3605c-o-t-mxoaknx4",
+   "name": "JIKKI3605-j3605c-o-t-mxoaknx4",
+   "owner": "owner"
+  },
+  {
+   "type": "teams",
+   "id": 2061,
+   "slug": "j3605c-f-t-mxoakt66",
+   "name": "JIKKI3605-j3605c-f-t-mxoakt66",
+   "owner": "foreign"
+  },
+  {
+   "type": "organizations",
+   "id": 1121,
+   "slug": "j3605c-o-o-mxoakuwn",
+   "name": "JIKKI3605-j3605c-o-o-mxoakuwn",
+   "owner": "owner"
+  },
+  {
+   "type": "organizations",
+   "id": 1122,
+   "slug": "j3605c-f-o-mxoakyqa",
+   "name": "JIKKI3605-j3605c-f-o-mxoakyqa",
+   "owner": "foreign"
+  }
+ ],
+ "receipts": [
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 88,
+   "label": "DRAFT_A",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-DRAFT_A"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 89,
+   "label": "DRAFT_D",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-DRAFT_D"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 90,
+   "label": "DRAFT_CLICK",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-DRAFT_CLICK"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 91,
+   "label": "DRAFT_API",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-DRAFT_API"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 92,
+   "label": "DRAFT_ALIC",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-DRAFT_ALIC"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 93,
+   "label": "ISSUED_A",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-ISSUED_A"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 94,
+   "label": "ISSUED_D",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-ISSUED_D"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 95,
+   "label": "ISSUED_ALIC",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-ISSUED_ALIC"
+  },
+  {
+   "scopeId": 2060,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-o-t-mxoaknx4",
+   "id": 96,
+   "label": "VOIDED",
+   "recipientName": "JIKKI3605-j3605c-o-t-mxoaknx4-VOIDED"
+  },
+  {
+   "scopeId": 2061,
+   "scopeType": "TEAM",
+   "scopeSlug": "j3605c-f-t-mxoakt66",
+   "id": 97,
+   "label": "FOREIGN",
+   "recipientName": "JIKKI3605-j3605c-f-t-mxoakt66-FOREIGN"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 98,
+   "label": "DRAFT_A",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-DRAFT_A"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 99,
+   "label": "DRAFT_D",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-DRAFT_D"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 100,
+   "label": "DRAFT_CLICK",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-DRAFT_CLICK"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 101,
+   "label": "DRAFT_API",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-DRAFT_API"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 102,
+   "label": "DRAFT_ALIC",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-DRAFT_ALIC"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 103,
+   "label": "ISSUED_A",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-ISSUED_A"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 104,
+   "label": "ISSUED_D",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-ISSUED_D"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 105,
+   "label": "ISSUED_ALIC",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-ISSUED_ALIC"
+  },
+  {
+   "scopeId": 1121,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-o-o-mxoakuwn",
+   "id": 106,
+   "label": "VOIDED",
+   "recipientName": "JIKKI3605-j3605c-o-o-mxoakuwn-VOIDED"
+  },
+  {
+   "scopeId": 1122,
+   "scopeType": "ORGANIZATION",
+   "scopeSlug": "j3605c-f-o-mxoakyqa",
+   "id": 107,
+   "label": "FOREIGN",
+   "recipientName": "JIKKI3605-j3605c-f-o-mxoakyqa-FOREIGN"
+  }
+ ],
+ "groups": [
+  {
+   "scopeType": "teams",
+   "slug": "j3605c-o-t-mxoaknx4",
+   "id": 44
+  },
+  {
+   "scopeType": "organizations",
+   "slug": "j3605c-o-o-mxoakuwn",
+   "id": 45
+  }
+ ],
+ "users": {
+  "owner": 3,
+  "deputy": 4,
+  "member": 5,
+  "foreign": 6,
+  "deputy2": 7
+ }
+}
