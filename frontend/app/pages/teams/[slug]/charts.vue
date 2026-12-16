@@ -3,6 +3,7 @@ import type {
   ChartRecordSummary as Chart,
   ChartRecordDetail,
   ChartPhotoType,
+  ChartStaffCandidate,
   CreateChartRecordRequest,
   UpdateChartRecordRequest,
 } from '~/types/chart'
@@ -43,6 +44,7 @@ const showDetailDialog = ref(false)
 const editingChart = ref<ChartRecordDetail | undefined>()
 const selectedChart = ref<ChartRecordDetail | null>(null)
 const members = ref<MemberResponse[] | null>(null)
+const staffCandidates = ref<ChartStaffCandidate[]>([])
 const formKey = ref(0)
 // ALIC-1: 連打による二重送信の防止。送信中は入口で弾き、ボタンを loading 兼 disabled にする（失敗時も finally で戻す）
 const saving = ref(false)
@@ -79,7 +81,7 @@ async function loadData(page = 0) {
   }
 }
 
-/** 顧客・担当の候補（チームの全メンバー）。一度だけ取得する。失敗は握りつぶさず通知し、フォームを開かない */
+/** 顧客の候補（チームの全メンバー）。一度だけ取得する。失敗は握りつぶさず通知し、フォームを開かない */
 async function ensureMembers(): Promise<boolean> {
   if (members.value) return true
   try {
@@ -91,8 +93,33 @@ async function ensureMembers(): Promise<boolean> {
   }
 }
 
+/**
+ * 担当者候補（CMP-261207-0105）。在籍・ロールは変わりうるので、フォームを開くたびに取り直す。
+ * 取得の成否だけを返し、反映は呼び出し側（openForm）が最新の起動要求かを確かめてから行う
+ */
+async function fetchStaffCandidates(): Promise<{ ok: true; data: ChartStaffCandidate[] } | { ok: false; error: unknown }> {
+  try {
+    return { ok: true, data: (await chartApi.listStaffCandidates(teamSlug.value)).data ?? [] }
+  } catch (error) {
+    return { ok: false, error }
+  }
+}
+
+// 起動要求の番号。作成・編集を連打すると候補の取得が並行するため、最新の要求の結果だけを反映する
+// （遅れて届いた古い応答でフォームを作り直すと、後から開いたフォームの入力が消える）
+let openFormSeq = 0
+
 async function openForm(chart: ChartRecordDetail | undefined) {
+  const seq = ++openFormSeq
   if (!(await ensureMembers())) return
+  const candidates = await fetchStaffCandidates()
+  if (seq !== openFormSeq) return
+  if (!candidates.ok) {
+    // 失敗は握りつぶさず通知し、フォームを開かない
+    handleApiError(candidates.error)
+    return
+  }
+  staffCandidates.value = candidates.data
   editingChart.value = chart
   formKey.value++
   showDetailDialog.value = false
@@ -285,6 +312,7 @@ onGateOk(loadData)
             :key="formKey"
             :chart="editingChart"
             :members="members ?? []"
+            :staff-candidates="staffCandidates"
             :default-staff-user-id="authStore.user?.id"
             :submitting="saving"
             @create="handleCreate"
