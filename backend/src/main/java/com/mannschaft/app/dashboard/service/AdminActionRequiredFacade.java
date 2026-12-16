@@ -3,11 +3,13 @@ package com.mannschaft.app.dashboard.service;
 import com.mannschaft.app.auth.service.PendingInviteAdminQueryService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.PendingAggregate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.dashboard.dto.AdminActionRequiredResponse;
 import com.mannschaft.app.matching.service.MatchingAdminQueryService;
 import com.mannschaft.app.payment.service.PaymentAdminQueryService;
 import com.mannschaft.app.reservation.service.ReservationAdminQueryService;
 import com.mannschaft.app.role.service.InviteIssuerPolicy;
+import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.shift.service.ShiftRequestAdminQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +48,10 @@ import java.util.function.Supplier;
  * <p><b>原則 5 遵守</b>: 読み取り集約のため {@code @Transactional} をドメイン跨ぎに張らない。
  * SQL は発行せず、各 Query Service の戻り値（{@link PendingAggregate}）をメモリ合成するのみ。</p>
  *
+ * <p><b>先行リリース（戦役 CMP-261201-2347 陣 A3-3）</b>: 予約・シフト・マッチング・支払は範囲外の機能。
+ * 範囲外が閉じている間（{@link ExtendedScopeGate#isClosed()}）はそれらの Query Service を呼ばず、
+ * 欄そのものを応答から外す（0 件の欄で埋めない）。範囲内の再招待依頼（INVITE_REISSUE）だけが残る。</p>
+ *
  * <p>設計書: docs/features/F10.1.1_team_org_admin_console/03_admin_action_required_api.md §4</p>
  */
 @Slf4j
@@ -56,10 +62,12 @@ public class AdminActionRequiredFacade {
     private final AccessControlService accessControlService;
     private final ReservationAdminQueryService reservationAdminQueryService;
     private final ShiftRequestAdminQueryService shiftRequestAdminQueryService;
+    private final ShiftManageAccessGate shiftManageAccessGate;
     private final MatchingAdminQueryService matchingAdminQueryService;
     private final PaymentAdminQueryService paymentAdminQueryService;
     private final PendingInviteAdminQueryService pendingInviteAdminQueryService;
     private final InviteIssuerPolicy inviteIssuerPolicy;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 指定スコープの管理者向け横断「承認待ち」集約を取得する。
@@ -110,7 +118,14 @@ public class AdminActionRequiredFacade {
 
     private List<DomainTask> buildTasks(Long userId, String scopeType, Long scopeId, String scopeSlug,
                                         int previewSize) {
-        List<DomainTask> tasks = new ArrayList<>(scopeTasks(scopeType, scopeId, scopeSlug, previewSize));
+        List<DomainTask> tasks = new ArrayList<>();
+        if (extendedScopeGate.isOpen()) {
+            tasks.addAll(scopeTasks(userId, scopeType, scopeId, scopeSlug, previewSize));
+        } else {
+            // 範囲外（予約・シフト・マッチング・支払）が閉じている間は Query Service を呼ばず、欄も出さない（陣 A3-3）。
+            // スコープ種別の妥当性検査（未対応は IllegalArgumentException）だけは開いているときと揃える。
+            requireSupportedScope(scopeType);
+        }
         // 再招待依頼（INVITE_REISSUE）は招待権限者（ADMIN、または INVITE_MEMBERS を持つ DEPUTY_ADMIN）にだけ含める
         // （CMP-261107-1833 PR3 設計 b・i）。権限の無い DEPUTY には欄も件数も出さない。
         if (inviteIssuerPolicy.canIssue(userId, scopeId, scopeType)) {
@@ -121,28 +136,40 @@ public class AdminActionRequiredFacade {
         return tasks;
     }
 
-    private List<DomainTask> scopeTasks(String scopeType, Long scopeId, String scopeSlug, int previewSize) {
+    private List<DomainTask> scopeTasks(Long userId, String scopeType, Long scopeId, String scopeSlug,
+                                        int previewSize) {
         if ("TEAM".equals(scopeType)) {
-            return List.of(
-                    new DomainTask("RESERVATION",
-                            "/teams/" + scopeSlug + "/admin/reservations?status=PENDING",
-                            () -> reservationAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)),
-                    new DomainTask("SHIFT_REQUEST",
-                            "/teams/" + scopeSlug + "/shifts",
-                            () -> shiftRequestAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)),
-                    new DomainTask("MATCHING",
-                            "/teams/" + scopeSlug + "/admin/matching?tab=received",
-                            () -> matchingAdminQueryService.pendingReceivedForTeam(scopeId, scopeSlug, previewSize))
-            );
+            List<DomainTask> teamTasks = new ArrayList<>();
+            teamTasks.add(new DomainTask("RESERVATION",
+                    "/teams/" + scopeSlug + "/admin/reservations?status=PENDING",
+                    () -> reservationAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)));
+            // シフト希望の欄・件数は、シフトの閲覧を許された人（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN、
+            // または閲覧切替 ON の DEPUTY_ADMIN）にだけ出す。許されない DEPUTY には欄も件数も出さない
+            // （CMP-261125-2114。ダッシュボードそのものは入口認可どおり見られる）。
+            if (shiftManageAccessGate.canView(userId, scopeId)) {
+                teamTasks.add(new DomainTask("SHIFT_REQUEST",
+                        "/teams/" + scopeSlug + "/shifts",
+                        () -> shiftRequestAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)));
+            }
+            teamTasks.add(new DomainTask("MATCHING",
+                    "/teams/" + scopeSlug + "/admin/matching?tab=received",
+                    () -> matchingAdminQueryService.pendingReceivedForTeam(scopeId, scopeSlug, previewSize)));
+            return teamTasks;
         }
         if ("ORGANIZATION".equals(scopeType)) {
             return List.of(
                     new DomainTask("PAYMENT",
-                            "/organizations/" + scopeSlug + "/admin/payments?status=UNSETTLED",
+                            "/organizations/" + scopeSlug + "/payment-requests?status=UNSETTLED",
                             () -> paymentAdminQueryService.unsettledForOrg(scopeId, scopeSlug, previewSize))
             );
         }
         throw new IllegalArgumentException("未対応のスコープ種別です: " + scopeType);
+    }
+
+    private static void requireSupportedScope(String scopeType) {
+        if (!"TEAM".equals(scopeType) && !"ORGANIZATION".equals(scopeType)) {
+            throw new IllegalArgumentException("未対応のスコープ種別です: " + scopeType);
+        }
     }
 
     private AdminActionRequiredResponse.DomainSection buildSection(DomainTask task) {

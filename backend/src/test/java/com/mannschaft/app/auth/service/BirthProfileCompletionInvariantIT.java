@@ -9,7 +9,7 @@ import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
-import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -32,11 +32,19 @@ class BirthProfileCompletionInvariantIT extends AbstractMySqlIntegrationTest {
     @Autowired private EncryptionService encryption;
     @Autowired private PlatformTransactionManager transactions;
 
+    /** fixture 利用者の users.timezone。年齢・未来日判定の「今日」はこの TZ の暦日（CMP-261122-2356）。 */
+    private static final String USER_TIMEZONE = "Asia/Tokyo";
+
+    /** 判定対象本人の TZ の今日。文脈 TZ（テストでは UTC）で取ると JST 0〜9 時台に1日ずれる。 */
+    private static LocalDate today() {
+        return LocalDate.now(UserZoneLocalDateTimeParser.userZoneOrDefault(USER_TIMEZONE));
+    }
+
     private Long user(String date) {
         return users.saveAndFlush(UserEntity.builder().email(UUID.randomUUID() + "@completion.invalid")
                 .lastName("元姓").firstName("元名").lastNameKana("モト").firstNameKana("ナマエ")
                 .birthDate(date).birthYear(date == null ? null : LocalDate.parse(date).getYear())
-                .displayName("保持する表示名").locale("ja").timezone("Asia/Tokyo").isSearchable(false)
+                .displayName("保持する表示名").locale("ja").timezone(USER_TIMEZONE).isSearchable(false)
                 .status(UserEntity.UserStatus.ACTIVE).build()).getId();
     }
     private UserEntity actual(Long id) {
@@ -46,7 +54,7 @@ class BirthProfileCompletionInvariantIT extends AbstractMySqlIntegrationTest {
         return new BirthProfileUpdateRequest("更新姓", "更新名", "コウシン", "ナマエ", date.toString(), 0);
     }
     private Long approval(Long child) {
-        Long parent = user(LocalDate.now(TimezoneContextHolder.get()).minusYears(30).toString());
+        Long parent = user(today().minusYears(30).toString());
         String token = UUID.randomUUID().toString().replace("-", "");
         links.saveAndFlush(ParentalConsentLinkEntity.builder().childUserId(child).parentUserId(parent)
                 .parentEmail(UUID.randomUUID() + "@guardian.invalid").tokenHash(token + token)
@@ -70,14 +78,14 @@ class BirthProfileCompletionInvariantIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test void futureAndOverHundredYearInputsLeaveProfileAndCommandUnchanged() {
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        LocalDate today = today();
         Long id = user(today.minusYears(30).toString()); UserEntity before = actual(id);
         for (LocalDate date : new LocalDate[]{today.plusDays(1), today.minusYears(100).minusDays(1)}) {
             rejected(id, UUID.randomUUID(), input(date), "BIRTHPROFILE_001"); unchanged(before, actual(id));
         }
     }
     @Test void nullAndAdultToMinorWithoutApprovalLeaveAllFiveFieldsYearAndRevisionUnchanged() {
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        LocalDate today = today();
         for (String oldDate : new String[]{null, today.minusYears(30).toString()}) {
             Long id = user(oldDate); UserEntity before = actual(id);
             rejected(id, UUID.randomUUID(), input(today.minusYears(10)), "BIRTHPROFILE_009");
@@ -85,7 +93,7 @@ class BirthProfileCompletionInvariantIT extends AbstractMySqlIntegrationTest {
         }
     }
     @Test void approvedMinorCorrectionPreservesOtherProfileAndSynchronizesHashesYearAndOneRevision() {
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        LocalDate today = today();
         Long id = user(today.minusYears(10).toString()); approval(id);
         LocalDate corrected = today.minusYears(11); UUID key = UUID.randomUUID();
         assertThat(profiles.update(id, key, input(corrected)).revision()).isEqualTo("1");
@@ -98,12 +106,12 @@ class BirthProfileCompletionInvariantIT extends AbstractMySqlIntegrationTest {
         assertThat(after.getBirthDateHash()).isEqualTo(encryption.hmac(corrected.toString()));
         assertThat(after.getBirthProfileVersion()).isEqualTo(1); assertThat(after.getStatus()).isEqualTo(UserEntity.UserStatus.ACTIVE);
         assertThat(after.getDisplayName()).isEqualTo("保持する表示名"); assertThat(after.getLocale()).isEqualTo("ja");
-        assertThat(after.getTimezone()).isEqualTo("Asia/Tokyo"); assertThat(after.getIsSearchable()).isFalse();
+        assertThat(after.getTimezone()).isEqualTo(USER_TIMEZONE); assertThat(after.getIsSearchable()).isFalse();
         assertThat(commands.findByUserIdAndCommandId(id, key).orElseThrow().getResponseSnapshot())
                 .doesNotContain("更新姓", "更新名", "コウシン", corrected.toString());
     }
     @Test void successfulAckReplaysBeforeCurrentConsentAndNewCommandRequiresConsent() {
-        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        LocalDate today = today();
         Long id = user(today.minusYears(10).toString()); Long parent = approval(id); UUID key = UUID.randomUUID();
         var input = input(today.minusYears(11)); var saved = profiles.update(id, key, input);
         // 本番解除APIの最終保護者ルールは変えない。fixture状態を変えて再送優先順位だけを検証する。

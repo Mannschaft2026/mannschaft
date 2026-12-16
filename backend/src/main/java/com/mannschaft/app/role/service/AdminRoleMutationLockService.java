@@ -1,6 +1,7 @@
 package com.mannschaft.app.role.service;
 
 import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.OrganizationAdminLock;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
@@ -9,15 +10,32 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
-/** ADMIN を変更する書込み経路のロック順序を users → roles.ADMIN → user_roles に固定する。 */
+/** ADMIN の変更と ADMIN 権限を使う決済を、users と user_roles の行ロックで直列化する。 */
 @Service
 @RequiredArgsConstructor
-public class AdminRoleMutationLockService {
+public class AdminRoleMutationLockService implements OrganizationAdminLock {
 
     private final UserRowLockService userRowLockService;
     private final RoleRepository roleRepository;
     private final UserRoleRepository userRoleRepository;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockOrganizationAdmin(Long userId, Long organizationId) {
+        if (userRoleRepository.lockActiveUserId(userId).isEmpty()) {
+            return false;
+        }
+        return userRoleRepository.findByUserIdAndOrganizationIdForUpdate(userId, organizationId)
+                .flatMap(userRole -> roleRepository.findById(userRole.getRoleId()))
+                .map(RoleEntity::getName)
+                .filter("ADMIN"::equals)
+                .isPresent();
+    }
 
     public List<Long> lockScopeAdminRows(Long scopeId, String scopeType, Long... userIds) {
         userRowLockService.lockAll(userIds);
@@ -58,6 +76,8 @@ public class AdminRoleMutationLockService {
      * @param organizationId 組織スコープの場合の organization ID（チームスコープなら null）
      */
     public void grantAdminRole(Long userId, Long roleId, Long teamId, Long organizationId) {
+        // 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（戦役 Z-A PR2）。
+        platformAccountAffiliationPolicy.assertAffiliatable(userId);
         UserRoleEntity userRole = UserRoleEntity.builder()
                 .userId(userId)
                 .roleId(roleId)

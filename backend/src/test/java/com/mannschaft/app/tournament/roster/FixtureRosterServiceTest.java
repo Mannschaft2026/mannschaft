@@ -1,12 +1,11 @@
 package com.mannschaft.app.tournament.roster;
 
 import com.mannschaft.app.auth.AuditEventType;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.team.entity.TeamUniformSetEntity;
-import com.mannschaft.app.team.repository.TeamUniformSetRepository;
+import com.mannschaft.app.team.service.TeamUniformSetLookupService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.entity.TournamentDivisionEntity;
 import com.mannschaft.app.tournament.entity.TournamentEntity;
@@ -35,10 +34,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.mockito.quality.Strictness;
 
 import java.time.LocalDateTime;
@@ -77,12 +76,14 @@ class FixtureRosterServiceTest {
     @Mock private TournamentEntryTemplateRepository templateRepository;
     @Mock private TournamentEntryTemplateMemberRepository templateMemberRepository;
     @Mock private TournamentEntryTemplateStaffRepository templateStaffRepository;
-    @Mock private TeamUniformSetRepository uniformSetRepository;
+    @Mock private TeamUniformSetLookupService uniformSetLookupService;
     @Mock private AccessControlService accessControlService;
-    @Mock private UserRepository userRepository;
+    /** 在籍の判定（親チーム上限つき）の共通の門。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    @Mock private UserStatusLookupService userStatusLookupService;
     @Mock private AuditLogService auditLogService;
 
-    @InjectMocks private FixtureRosterService service;
+    private FixtureRosterService service;
 
     private static final Long TID = 100L;
     private static final Long DIV_ID = 200L;
@@ -159,6 +160,14 @@ class FixtureRosterServiceTest {
 
     @BeforeEach
     void setUpChain() {
+        // 検証・認可解決は FixtureRosterPlayerFacade（実体）に委譲する。判定の元になる Repository / AccessControl はモックのまま
+        FixtureRosterPlayerFacade playerFacade = new FixtureRosterPlayerFacade(matchRepository, matchdayRepository,
+                divisionRepository, participantRepository, rosterRepository, staffRepository,
+                accessControlService, scopeContentAccessGate, userStatusLookupService);
+        service = new FixtureRosterService(tournamentRepository, matchRepository, matchdayRepository,
+                participantRepository, rosterRepository, staffRepository, templateRepository,
+                templateMemberRepository, templateStaffRepository, uniformSetLookupService,
+                accessControlService, scopeContentAccessGate, playerFacade, auditLogService);
         TournamentFixtureEntity m = match(null);
         setId(m, MATCH_ID);
         given(matchRepository.findById(MATCH_ID)).willReturn(Optional.of(m));
@@ -172,6 +181,14 @@ class FixtureRosterServiceTest {
                 .willReturn(List.of());
         given(rosterRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
         given(staffRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        // 選手・役員 userId の検証（CMP-261201-2239）。既定では全員が割当可能メンバー（詳細は FixtureRosterPlayerValidationIT）
+        // 全員が正式メンバー（MEMBER 在籍）として返る
+        given(accessControlService.listActiveRegularMemberIds(anyLong(), eq("TEAM")))
+                .willReturn(List.of(HOME_MEMBER, HOME_REP, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 21L, 22L, 23L));
+        given(accessControlService.listActiveMemberIds(anyLong(), eq("TEAM")))
+                .willReturn(List.of(HOME_MEMBER, HOME_REP, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 21L, 22L, 23L));
+        given(userStatusLookupService.filterActive(any()))
+                .willAnswer(inv -> new java.util.HashSet<Long>(inv.<java.util.Collection<Long>>getArgument(0)));
     }
 
     /** deadline 付きの match を findById に差し替える。 */
@@ -192,7 +209,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("対戦当事者チームのメンバーは自チーム分を取得できる")
         void memberCanGet() {
-            given(accessControlService.isMember(HOME_MEMBER, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_MEMBER, HOME_TEAM, "TEAM")).willReturn(true);
 
             FixtureRosterResponse res = service.getMyRoster(TID, MATCH_ID, HOME_MEMBER);
 
@@ -204,7 +221,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("どちらの対戦当事者チームにも属さないユーザーは 403（ROSTER_TEAM_NOT_IN_MATCH）")
         void outsiderForbidden() {
-            given(accessControlService.isMember(eq(OUTSIDER), anyLong(), eq("TEAM"))).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(eq(OUTSIDER), anyLong(), eq("TEAM"))).willReturn(false);
 
             assertThatThrownBy(() -> service.getMyRoster(TID, MATCH_ID, OUTSIDER))
                     .isInstanceOf(BusinessException.class)
@@ -247,7 +264,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("自チーム ADMIN/DEPUTY は提出でき、選手・ベンチ役員が全置換保存され監査ログが残る")
         void repCanSubmit() {
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
 
             service.submitMyRoster(TID, MATCH_ID, HOME_REP, req());
@@ -275,7 +292,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("自チームの一般メンバー（ADMIN/DEPUTY でない）は提出できず 403（ROSTER_EDIT_FORBIDDEN）")
         void memberCannotSubmit() {
-            given(accessControlService.isMember(HOME_MEMBER, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_MEMBER, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_MEMBER, HOME_TEAM, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.submitMyRoster(TID, MATCH_ID, HOME_MEMBER, req()))
@@ -287,7 +304,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("対戦当事者でないチームの代表は他チーム roster を編集できず 403（ROSTER_TEAM_NOT_IN_MATCH）")
         void outsiderCannotSubmit() {
-            given(accessControlService.isMember(eq(OUTSIDER), anyLong(), eq("TEAM"))).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(eq(OUTSIDER), anyLong(), eq("TEAM"))).willReturn(false);
 
             assertThatThrownBy(() -> service.submitMyRoster(TID, MATCH_ID, OUTSIDER, req()))
                     .isInstanceOf(BusinessException.class)
@@ -299,7 +316,7 @@ class FixtureRosterServiceTest {
         @DisplayName("締切（roster_deadline）超過の試合への提出は 409（ROSTER_DEADLINE_PASSED）でロック")
         void deadlinePassedLocks() {
             matchWithDeadline(LocalDateTime.now().minusMinutes(1));
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> service.submitMyRoster(TID, MATCH_ID, HOME_REP, req()))
@@ -312,7 +329,7 @@ class FixtureRosterServiceTest {
         @DisplayName("締切前（未来の締切）なら提出できる")
         void beforeDeadlineOk() {
             matchWithDeadline(LocalDateTime.now().plusDays(1));
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
 
             service.submitMyRoster(TID, MATCH_ID, HOME_REP, req());
@@ -323,9 +340,9 @@ class FixtureRosterServiceTest {
         @DisplayName("他チームのユニフォームセットを指定すると 404（UNIFORM_SET_NOT_FOUND）")
         void foreignUniformSetRejected() {
             UUID foreignSet = UUID.randomUUID();
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
-            given(uniformSetRepository.findByIdAndTeamId(foreignSet, HOME_TEAM)).willReturn(Optional.empty());
+            given(uniformSetLookupService.existsOwnedByTeam(foreignSet, HOME_TEAM)).willReturn(false);
 
             SubmitRosterRequest r = req();
             r.getPlayers().get(0).setUniformSetId(foreignSet);
@@ -336,13 +353,40 @@ class FixtureRosterServiceTest {
         }
 
         @Test
+        @DisplayName("競合保険: INSERT が uq_tmr_match_user に当たったら 409 TOUR_064 に変換して即 throw する")
+        void uniqueViolationOnMatchUserBecomesConflict() {
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(rosterRepository.saveAll(any())).willThrow(new DataIntegrityViolationException(
+                    "could not execute statement",
+                    new RuntimeException("Duplicate entry '400-21' for key 'tournament_match_rosters.uq_tmr_match_user'")));
+
+            assertThatThrownBy(() -> service.submitMyRoster(TID, MATCH_ID, HOME_REP, req()))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", TournamentErrorCode.ROSTER_PLAYER_ALREADY_REGISTERED);
+            verify(staffRepository, never()).saveAll(any());
+        }
+
+        @Test
+        @DisplayName("競合保険: uq_tmr_match_user 以外の制約違反は変換せずそのまま投げる")
+        void otherIntegrityViolationIsNotConverted() {
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(rosterRepository.saveAll(any())).willThrow(new DataIntegrityViolationException(
+                    "could not execute statement",
+                    new RuntimeException("Column 'user_id' cannot be null")));
+
+            assertThatThrownBy(() -> service.submitMyRoster(TID, MATCH_ID, HOME_REP, req()))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+
+        @Test
         @DisplayName("自チームのユニフォームセットは受理される")
         void ownUniformSetAccepted() {
             UUID ownSet = UUID.randomUUID();
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
-            TeamUniformSetEntity set = TeamUniformSetEntity.builder().teamId(HOME_TEAM).build();
-            given(uniformSetRepository.findByIdAndTeamId(ownSet, HOME_TEAM)).willReturn(Optional.of(set));
+            given(uniformSetLookupService.existsOwnedByTeam(ownSet, HOME_TEAM)).willReturn(true);
 
             SubmitRosterRequest r = req();
             r.getPlayers().get(0).setUniformSetId(ownSet);
@@ -394,7 +438,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("自チーム ADMIN は登録番号・ベンチ役員を含めてテンプレを roster へ複製できる")
         void applyCopiesRegistrationAndStaff() {
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, HOME_TEAM))
                     .willReturn(Optional.of(template(HOME_TEAM)));
@@ -422,7 +466,7 @@ class FixtureRosterServiceTest {
         @DisplayName("既定ユニフォームセットが自チームのものなら roster の uniform_set_id に複製される")
         void applyCopiesDefaultUniform() {
             UUID set = UUID.randomUUID();
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, HOME_TEAM))
                     .willReturn(Optional.of(template(HOME_TEAM)));
@@ -430,8 +474,7 @@ class FixtureRosterServiceTest {
                     .willReturn(List.of(templateMember()));
             given(templateStaffRepository.findByTemplateIdOrderBySortOrderAsc(templateId)).willReturn(List.of());
             given(rosterRepository.findByMatchIdAndParticipantId(MATCH_ID, HOME_PID)).willReturn(List.of());
-            given(uniformSetRepository.findByIdAndTeamId(set, HOME_TEAM))
-                    .willReturn(Optional.of(TeamUniformSetEntity.builder().teamId(HOME_TEAM).build()));
+            given(uniformSetLookupService.existsOwnedByTeam(set, HOME_TEAM)).willReturn(true);
 
             service.applyTemplate(TID, MATCH_ID, HOME_REP, req(false, set));
 
@@ -443,7 +486,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("他チームのテンプレ（自チーム所有でない）を適用しようとすると 404（ENTRY_TEMPLATE_NOT_FOUND・IDOR）")
         void foreignTemplate404() {
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, HOME_TEAM))
                     .willReturn(Optional.empty());
@@ -457,7 +500,7 @@ class FixtureRosterServiceTest {
         @Test
         @DisplayName("既存 roster があり overwriteExisting=false なら現状維持（複製しない）")
         void existingNoOverwriteKeeps() {
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, HOME_TEAM))
                     .willReturn(Optional.of(template(HOME_TEAM)));
@@ -475,7 +518,7 @@ class FixtureRosterServiceTest {
         @DisplayName("締切超過の試合へのテンプレ適用は 409（ROSTER_DEADLINE_PASSED）")
         void deadlinePassedRejectsApply() {
             matchWithDeadline(LocalDateTime.now().minusMinutes(1));
-            given(accessControlService.isMember(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
             given(accessControlService.isAdminOrAbove(HOME_REP, HOME_TEAM, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> service.applyTemplate(TID, MATCH_ID, HOME_REP, req(false, null)))

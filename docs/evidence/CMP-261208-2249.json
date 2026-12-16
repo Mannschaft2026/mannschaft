@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-2249",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5805,
+    "sha": "30bff2f7670e91077ea0df80275154ed534d128d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "必須一覧にcspreportを1行追加し、既存契約試験・Modulith・凍結5分類を検証した。",
+      "tests": [
+        {
+          "name": "ModuleRegistrationListTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/report/ModuleRegistrationListTest.java"
+        },
+        {
+          "name": "Modulithと凍結",
+          "evidence": "docs/evidence/CMP-261208-2249-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "隔離実機、独立住民3人の探索、基準との実測OpenAPI比較を完了した。",
+      "tests": [
+        {
+          "name": "隔離実機と探索",
+          "evidence": "docs/evidence/CMP-261208-2249-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49286319526
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5805"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-2249-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-2249-verification.md"
+    }
+  },
+  "regressions": []
+}

@@ -60,6 +60,7 @@
 | [07_file_and_storage_security.md](07_file_and_storage_security.md) | Presigned URL ライフサイクル・MIME 検証・TTL 上限強制・大容量ファイル暗号化方針 | 🟡 設計確定（実装未着手）|
 | [08_incident_response.md](08_incident_response.md) | インシデント対応フロー・GDPR Article 33 通知・SecurityIncidentLog エンティティ設計 | 🟡 設計確定（手順整備未完了）|
 | [09_key_management_and_rotation.md](09_key_management_and_rotation.md) | 秘密鍵全リスト・ローテーション手順（JWT/AES/HMAC）・Valkey 冗長化要件 | 🟡 設計確定（手順整備未完了）|
+| [authz_entry_contract_map.md](authz_entry_contract_map.md) | **認可の入口契約 対応表**（CMP-261216-0851）。API の5区分（公開・本人スコープ・スコープ所属・管理・委譲権限つき）の機械判定の定義と、掲示板・タイムライン全83 EP のスコープ取得元・必要資格・本人性・資源状態・拒否応答・規約との食い違い・根拠のコード位置 | 🟡 第一陣（掲示板・タイムライン）作成済み。範囲内624行の分類は未着手 |
 
 ### 機能別セキュリティ文書（参照）
 
@@ -161,6 +162,7 @@ ArchUnit 認可番人（`AuthzControllerGuardArchTest`）は、公開エンド�
 - [ ] SES 通知 SQS: `SES_NOTIFICATION_QUEUE_NAME` を設定し、SES Identity/Configuration Set の Bounce/Complaint 通知先が SNS Topic に結線されていることを確認（F09.6 Phase 8a）
 - [ ] CSP 違反がブラウザコンソールに出ないことを主要画面で確認
 - [ ] HTTPS/HSTS が有効（アプリ層 or Cloudflare/LB 層、[03](03_security_headers_and_csp.md) §TLS）
+- [ ] `MANNSCHAFT_TRUSTED_PROXIES` に LB のサブネットと Cloudflare の公開 IP 範囲を設定（IP 許可リストの送信元判定。[06](06_business_logic_and_abuse_prevention.md) §4.4.1）
 
 ---
 

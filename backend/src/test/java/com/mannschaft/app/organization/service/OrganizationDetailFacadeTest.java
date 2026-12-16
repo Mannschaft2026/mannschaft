@@ -1,5 +1,6 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
@@ -34,6 +35,7 @@ class OrganizationDetailFacadeTest {
 
     @Mock private OrganizationService organizationService;
     @Mock private MembershipService membershipService;
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private OrganizationDetailFacade facade;
@@ -160,5 +162,29 @@ class OrganizationDetailFacadeTest {
 
         assertThatThrownBy(() -> facade.updateOrganization(ORG_ID, req))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("閉鎖中: getOrganization は membership を数えず supporterCount を 0 にする")
+    void 閉鎖中の詳細は0() {
+        given(extendedScopeGate.isClosed()).willReturn(true);
+        given(organizationService.getOrganization(ORG_SLUG)).willReturn(ApiResponse.of(orgWithoutSocial()));
+
+        assertThat(facade.getOrganization(ORG_SLUG).getData().getSocial().supporterCount()).isZero();
+        verify(membershipService, never()).countActiveSupporters(ScopeType.ORGANIZATION, ORG_ID);
+    }
+
+    @Test
+    @DisplayName("閉鎖中: updateOrganization・renameSlug も supporterCount は 0")
+    void 閉鎖中の更新とリネームは0() {
+        given(extendedScopeGate.isClosed()).willReturn(true);
+        UpdateOrganizationRequest req = new UpdateOrganizationRequest(
+                "更新", null, null, null, null, null, null, null, null, 0L);
+        given(organizationService.updateOrganization(ORG_ID, req)).willReturn(ApiResponse.of(orgWithoutSocial()));
+        given(organizationService.renameSlug(ORG_ID, "new-slug")).willReturn(ApiResponse.of(orgWithoutSocial()));
+
+        assertThat(facade.updateOrganization(ORG_ID, req).getData().getSocial().supporterCount()).isZero();
+        assertThat(facade.renameSlug(ORG_ID, "new-slug").getData().getSocial().supporterCount()).isZero();
+        verify(membershipService, never()).countActiveSupporters(ScopeType.ORGANIZATION, ORG_ID);
     }
 }

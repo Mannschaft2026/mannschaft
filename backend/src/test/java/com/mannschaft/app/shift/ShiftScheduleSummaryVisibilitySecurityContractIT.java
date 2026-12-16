@@ -84,14 +84,13 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     /** 許可主体と拒否主体を、所属とuser_rolesの両経路で区別する。 */
     enum Actor { ADMIN, DEPUTY, SYSTEM_ADMIN, USER_ROLES_ONLY_ADMIN, MEMBER, SUPPORTER, OTHER_ADMIN, OUTSIDER }
 
-    /** 公開履歴なしPUBLISHEDも許可状態として扱う（publishedAtを必須化しない）。 */
+    /** PUBLISHED は publishedAt 必須（CMP-260903-0659 の CHECK 制約）。公開履歴なしは ARCHIVED_UNPUBLISHED だけ。 */
     enum Fixture {
         DRAFT(ShiftScheduleStatus.DRAFT, false),
         ARCHIVED_UNPUBLISHED(ShiftScheduleStatus.ARCHIVED, false),
         COLLECTING(ShiftScheduleStatus.COLLECTING, false),
         ADJUSTING(ShiftScheduleStatus.ADJUSTING, false),
         PUBLISHED(ShiftScheduleStatus.PUBLISHED, true),
-        PUBLISHED_WITHOUT_TIMESTAMP(ShiftScheduleStatus.PUBLISHED, false),
         ARCHIVED_PUBLISHED(ShiftScheduleStatus.ARCHIVED, true);
 
         final ShiftScheduleStatus status;
@@ -120,6 +119,8 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
         MembershipTestHelper.insertMembership(em, actors.get(Actor.OTHER_ADMIN), ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, actors.get(Actor.ADMIN), "ADMIN", teamId, null);
         MembershipTestHelper.insertUserRole(em, actors.get(Actor.DEPUTY), "DEPUTY_ADMIN", teamId, null);
+        // CMP-261125-2114: サマリは閲覧扱い。MANAGE_SHIFTS を持つ DEPUTY_ADMIN は管理者の形で見られる。
+        MembershipTestHelper.grantTeamDeputyPermission(em, actors.get(Actor.DEPUTY), teamId, "MANAGE_SHIFTS");
         MembershipTestHelper.insertUserRole(em, actors.get(Actor.USER_ROLES_ONLY_ADMIN), "ADMIN", teamId, null);
         MembershipTestHelper.insertUserRole(em, actors.get(Actor.OTHER_ADMIN), "ADMIN", otherTeamId, null);
         MembershipTestHelper.insertUserRole(em, actors.get(Actor.SYSTEM_ADMIN), "SYSTEM_ADMIN", null, null);
@@ -153,7 +154,7 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     }
 
     @ParameterizedTest
-    @EnumSource(value = Fixture.class, names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "PUBLISHED_WITHOUT_TIMESTAMP", "ARCHIVED_PUBLISHED"})
+    @EnumSource(value = Fixture.class, names = {"COLLECTING", "ADJUSTING", "PUBLISHED", "ARCHIVED_PUBLISHED"})
     void MEMBERの閲覧可能状態でもサマリは従来どおり403(Fixture fixture) throws Exception {
         assertError(summary(Actor.MEMBER, schedules.get(fixture)), 403, "COMMON_002");
     }
@@ -168,7 +169,8 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     }
 
     static Stream<Arguments> crossBorderCases() {
-        return Stream.of(Actor.OTHER_ADMIN, Actor.OUTSIDER)
+        // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN も他の部外者と同じ（短絡しない）。
+        return Stream.of(Actor.OTHER_ADMIN, Actor.OUTSIDER, Actor.SYSTEM_ADMIN)
                 .flatMap(actor -> Stream.of(Fixture.values()).map(fixture -> Arguments.of(actor, fixture)));
     }
 
@@ -183,7 +185,7 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
     }
 
     static Stream<Arguments> privilegedCases() {
-        return Stream.of(Actor.ADMIN, Actor.DEPUTY, Actor.SYSTEM_ADMIN, Actor.USER_ROLES_ONLY_ADMIN)
+        return Stream.of(Actor.ADMIN, Actor.DEPUTY)
                 .flatMap(actor -> Stream.of(Fixture.values()).map(fixture -> Arguments.of(actor, fixture)));
     }
 
@@ -195,6 +197,14 @@ class ShiftScheduleSummaryVisibilitySecurityContractIT extends AbstractMySqlInte
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scheduleId").value(schedules.get(fixture)))
                 .andExpect(jsonPath("$.data.summaryByDate").isEmpty());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Fixture.class)
+    void 退会済みで在籍の無いuser_rolesのみのADMINは管理者として取得できず所属者向けの403(Fixture fixture) throws Exception {
+        // CMP-261125-2114: ADMIN の判定は在籍を問わないため、シフトでは在籍を追加で要求する。越境の 404 には化けない。
+        MvcResult actual = summary(Actor.USER_ROLES_ONLY_ADMIN, schedules.get(fixture));
+        assertError(actual, 403, "COMMON_002");
     }
 
     @Test

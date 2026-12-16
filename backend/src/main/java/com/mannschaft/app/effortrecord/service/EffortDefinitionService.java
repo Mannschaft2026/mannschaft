@@ -73,7 +73,8 @@ public class EffortDefinitionService {
      * 親組織の有無・一致は判定にも token にも使わない（2026-11-18 マスター裁定）。</p>
      */
     public EffortDefinitionTokenResponse registerTeamSnapshot(Long userId, CreateDefinitionSnapshotRequest request) {
-        teamAccess.requireMember(userId, request.teamId());
+        // CMP-261124-0159: 応答にチームの定義 snapshot（チームの中身）を含むため共通の門で読み取りを要求する
+        teamAccess.requireContentAccess(userId, request.teamId());
         EffortTeamDefinitionTxService.Current current = teamDefinitions.sync(request.teamId(), request.teamTemplateId());
         EffortDefinitionTokenCodec.Issued issued = tokens.issue(userId, request.teamId(), current.definitionUuid(),
                 current.revision(), current.definitionHash());

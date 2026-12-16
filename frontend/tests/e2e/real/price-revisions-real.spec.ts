@@ -7,7 +7,7 @@
  * DB への直接投入は行いません。
  *
  * ロール:
- *   - 権限あり      : e2e-admin@test.mannschaft.local（SYSTEM_ADMIN）
+ *   - 権限あり      : e2e-operator@test.mannschaft.local（SYSTEM_ADMIN）
  *   - 権限なし      : e2e-user@test.mannschaft.local（一般。システム権限なし）
  *                     ※ 同アカウントは組織「e2e」（id=71）の作成者・ADMIN でもあるため、
  *                        テナント ADMIN の検証にも用いる
@@ -47,7 +47,7 @@ const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const PR_API = `${BE}/api/v1/system-admin/billing/price-revisions`
 const TAX_API = `${BE}/api/v1/system-admin/billing/tax-codes`
 
-const ADMIN = { email: 'e2e-admin@test.mannschaft.local', password: 'TestPass2026!' }
+const ADMIN = { email: 'e2e-operator@test.mannschaft.local', password: 'TestPass2026!' }
 const USER = { email: 'e2e-user@test.mannschaft.local', password: 'TestPass2026!' }
 const OTHER_TENANT_ADMIN = { email: 'e2e-dummy-1@test.mannschaft.local', password: 'TestPass2026!' }
 /** USER が作成者・ADMIN の組織（テナント ADMIN 検証用） */
@@ -155,17 +155,17 @@ function jstLocalToEpoch(local: string): number {
   return Date.parse(`${local}:00+09:00`)
 }
 
-async function selectDropdown(page: Page, id: string, option: string): Promise<void> {
+async function selectDropdown(page: Page, id: string, option: string | RegExp): Promise<void> {
   await page.locator(`#${id}`).click()
-  await page.getByRole('option', { name: option, exact: true }).click()
+  await page.getByRole('option', { name: option, ...(typeof option === 'string' ? { exact: true } : {}) }).click()
 }
 
 async function fillCreateDialog(page: Page, effectiveLocal: string): Promise<void> {
   await page.getByRole('button', { name: 'create-price-revision' }).click()
   const dialog = page.getByRole('dialog', { name: '価格改定を作成' })
   await expect(dialog).toBeVisible()
-  // 商品種別は既定 PLAN。商品キーは自由入力欄（プラン選択ではない）
-  await dialog.locator('#pr-product-key').fill(PRODUCT_KEY)
+  // 商品種別は既定 PLAN。商品キーはプラン一覧（BE マスタ）から選ぶ Dropdown（#4742 以降）
+  await selectDropdown(page, 'pr-product-key', PRODUCT_KEY)
   await selectDropdown(page, 'pr-scope-kind', SCOPE_KIND)
   await dialog.locator('#pr-effective-from').fill(effectiveLocal)
   await selectDropdown(page, 'pr-tax-mode', 'EXCLUSIVE')
@@ -173,7 +173,8 @@ async function fillCreateDialog(page: Page, effectiveLocal: string): Promise<voi
   await amount.click()
   await amount.pressSequentially(String(NEW_AMOUNT))
   await amount.press('Tab')
-  await dialog.locator('#pr-tax-code').fill(TAX_CODE)
+  // 税コードは適用開始日時に有効なものだけが選べる Dropdown（表示名は「コード + 税率」）。適用開始日時の入力後に選ぶ
+  await selectDropdown(page, 'pr-tax-code', new RegExp(`^${TAX_CODE}\\b`))
 }
 
 async function submitCreate(page: Page): Promise<Response> {
@@ -182,6 +183,17 @@ async function submitCreate(page: Page): Promise<Response> {
     page.getByRole('button', { name: 'submit-create-price-revision' }).click(),
   ])
   return res
+}
+
+/**
+ * SYSTEM_ADMIN 以外が /system-admin 配下を直打ちしたときの拒否を検証する。
+ * system-admin ミドルウェア（CMP-260930-1933）はページを描画せず /dashboard へ戻して
+ * 「アクセスできません／管理者権限が必要です」のトーストを出す（以前の画面内「権限がありません」表示ではない）。
+ */
+async function expectSystemAdminDenied(page: Page, url: string): Promise<void> {
+  await gotoAndSettle(page, url)
+  await expect(page, `${url} は /dashboard へ戻される`).toHaveURL(/\/dashboard(\?|$)/, { timeout: 15_000 })
+  await expect(page.locator('.p-toast-message').getByText('管理者権限が必要です')).toBeVisible({ timeout: 10_000 })
 }
 
 async function detailStatus(page: Page): Promise<string> {
@@ -580,6 +592,9 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
     expect(catalog.status(), 'カタログ API は 200 で応答する').toBe(200)
     expect(targetPlan, `カタログに対象プラン ${PRODUCT_KEY} が存在する`).toBeTruthy()
     expect(fullTeam?.find((b) => b.bandNo === 1), `カタログに対象バンド（${SCOPE_KIND} bandNo=1）が存在する`).toBeTruthy()
+    // CMP-260930-1931 で解消: カタログ API（GET /api/v1/billing/plans）は新価格表（ACTIVE 版）を読む。
+    // ACTIVATE した改定 B の新価格（税込 3630）が出る。旧 plan_price_bands の値のままなら回帰として落とす。
+    expect(fullTeam?.find((b) => b.bandNo === 1)?.monthlyPriceJpy, 'カタログのバンド1に新価格（税込 3630）が出る').toBe(3630)
 
     await gotoAndSettle(page, `/organizations/${USER_ORG_SLUG}/settings/billing`)
     await page.waitForTimeout(2_000)
@@ -597,7 +612,11 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
   }
 })
 
-// 既知の欠陥（CMP-260930-1931）に直接・必然的に依存する検証のみをここに置く。マスター裁可により
+// カタログ API の新価格（税込 3630）は CMP-260930-1931 で解消し、PR-06a が通常テストとして検証する。
+// 以下の画面側（プラン変更ダイアログのプレビュー）は、組織 e2e に契約中プランが無い（seed に billing_contracts が
+// 無く、契約は Stripe Checkout の完了＝Webhook でしか作れない）ため「プラン変更」ボタンが出ず、現状は価格とは
+// 無関係にここで落ちる。契約を用意できる環境（Webhook 受信可）が整うまで test.fail を維持する。
+// （元の注記）既知の欠陥（CMP-260930-1931）に直接・必然的に依存する検証のみをここに置く。マスター裁可により
 // 別戦役として切り出し済みのため、test.fail() で「失敗する」ことを明示する
 // （直った場合は逆に緑→赤の反転で気付ける。skip にはしない）。
 test.fail('PR-06b 下流: Billing Center のプラン変更プレビューに新価格が出る（既知の欠陥 CMP-260930-1931）', async ({ browser }, testInfo) => {
@@ -648,20 +667,16 @@ test('PR-09a 一般ユーザー: メニューに価格改定・税コードの�
     await expect(page.locator('a[href="/system-admin"], a[href*="/system-admin/price-revisions"]')).toHaveCount(0)
     await shot(page, testInfo, 'user-dashboard-nav')
 
-    await gotoAndSettle(page, '/system-admin/price-revisions')
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, '/system-admin/price-revisions')
     await shot(page, testInfo, 'user-direct-list')
-    await note(testInfo, '一覧直打ち URL', page.url())
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
+    await note(testInfo, '一覧直打ち後の URL', page.url())
     await expect(page.getByRole('button', { name: 'tax-codes' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'create-price-revision' })).toHaveCount(0)
 
-    await gotoAndSettle(page, `/system-admin/price-revisions/${targetId}`)
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, `/system-admin/price-revisions/${targetId}`)
     await shot(page, testInfo, 'user-direct-detail')
     const toasts = await page.locator('.p-toast-message').allInnerTexts()
-    await note(testInfo, '詳細直打ち URL・トースト・発生した admin API', { url: page.url(), toasts, apiStatuses })
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
+    await note(testInfo, '詳細直打ち後の URL・トースト・発生した admin API', { url: page.url(), toasts, apiStatuses })
     await expect(page.getByRole('button', { name: 'provision-price-revision', exact: true })).toHaveCount(0)
     for (const s of apiStatuses) expect(s.status, `${s.url} は 401/403`).toBeGreaterThanOrEqual(401)
   } finally {
@@ -702,20 +717,16 @@ test('PR-09b 一般ユーザー（組織 e2e の ADMIN でもある）・他テ�
   }
 })
 
-test('PR-09c 他テナント ADMIN: メニュー導線が無く、直打ちは権限なし表示になる', async ({ browser }, testInfo) => {
+test('PR-09c 他テナント ADMIN: メニュー導線が無く、直打ちは /dashboard へ戻され拒否トーストが出る', async ({ browser }, testInfo) => {
   const state = readState()
   const targetId = state.revisionBId ?? state.draftAId
   const { context, page } = await newLoggedInPage(browser, OTHER_TENANT_ADMIN)
   try {
-    await gotoAndSettle(page, '/system-admin/price-revisions')
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, '/system-admin/price-revisions')
     await shot(page, testInfo, 'tenant-admin-direct-list')
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
     if (targetId) {
-      await gotoAndSettle(page, `/system-admin/price-revisions/${targetId}`)
-      await page.waitForTimeout(1_500)
+      await expectSystemAdminDenied(page, `/system-admin/price-revisions/${targetId}`)
       await shot(page, testInfo, 'tenant-admin-direct-detail')
-      await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
     }
   } finally {
     await context.close()

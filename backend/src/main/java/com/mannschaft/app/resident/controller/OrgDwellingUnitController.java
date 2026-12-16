@@ -2,6 +2,7 @@ package com.mannschaft.app.resident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.resident.dto.BatchCreateDwellingUnitRequest;
 import com.mannschaft.app.resident.dto.CreateDwellingUnitRequest;
 import com.mannschaft.app.resident.dto.DwellingUnitResponse;
@@ -29,6 +30,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織居室管理コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "居室管理（組織）", description = "F09.1 組織居室CRUD")
 @RequiredArgsConstructor

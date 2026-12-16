@@ -45,6 +45,9 @@ class BulletinReadStatusServiceTest {
     private BulletinThreadRepository threadRepository;
 
     @Mock
+    private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
+
+    @Mock
     private BulletinThreadService threadService;
 
     @Mock
@@ -217,7 +220,8 @@ class BulletinReadStatusServiceTest {
             bulletinReadStatusService.markAsReadGlobal(THREAD_ID, USER_ID);
 
             verify(readStatusRepository).save(any());
-            verify(accessGuard, never()).checkMembership(any(), any(), any());
+            verify(accessGuard, never()).checkScopeContentAccess(any(), any(), any());
+            verify(accessGuard, never()).checkMembershipForWrite(any(), any(), any());
         }
 
         @Test
@@ -242,7 +246,8 @@ class BulletinReadStatusServiceTest {
             bulletinReadStatusService.listTournamentReadUsers(THREAD_ID, false, null);
 
             verify(readStatusRepository).findByThreadIdOrderByReadAtDesc(THREAD_ID);
-            verify(accessGuard, never()).checkMembership(any(), any(), any());
+            verify(accessGuard, never()).checkScopeContentAccess(any(), any(), any());
+            verify(accessGuard, never()).checkMembershipForWrite(any(), any(), any());
         }
 
         @Test
@@ -297,6 +302,40 @@ class BulletinReadStatusServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(BulletinErrorCode.THREAD_NOT_FOUND));
+        }
+    }
+
+    // ========================================
+    // markAllAsReadGlobal（親チーム上限・CMP-261124-0159）
+    // ========================================
+
+    @Nested
+    @DisplayName("markAllAsReadGlobal 親チーム上限")
+    class MarkAllAsReadGlobalContentCap {
+
+        @Test
+        @DisplayName("閲覧できないスコープは拒否され、既読の更新も件数の返却も行わない")
+        void 閲覧不可スコープは更新も件数も返さない() {
+            org.mockito.Mockito.doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .when(accessGuard).checkScopeContentAccess(USER_ID, SCOPE_TYPE, SCOPE_ID);
+
+            assertThatThrownBy(() -> bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID))
+                    .isInstanceOf(BusinessException.class);
+
+            verify(threadRepository, never()).findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any());
+            verify(readStatusRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("閲覧できるスコープは未読だった件数を返す")
+        void 閲覧可スコープは件数を返す() {
+            given(threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any())).willReturn(List.of(1L, 2L));
+            given(readStatusRepository.findReadThreadIds(List.of(1L, 2L), USER_ID)).willReturn(List.of(1L));
+
+            int marked = bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID);
+
+            assertThat(marked).isEqualTo(1);
+            verify(accessGuard).checkScopeContentAccess(USER_ID, SCOPE_TYPE, SCOPE_ID);
         }
     }
 }

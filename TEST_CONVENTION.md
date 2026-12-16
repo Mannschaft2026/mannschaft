@@ -519,8 +519,12 @@ Spring のテストコンテキストを使わない。通常の `test` はタ�
   1 回だけ全クラス分を実行する。
 - `archUnitTest`（archunit エンジン・`@AnalyzeClasses`）は専用ジョブではなく、通常の `test` タスクの
   依存タスク（`tasks.named<Test>("test") { dependsOn(archUnitTest, ...) }`）として、各 shard の
-  `test` 実行の一部として shard の絞り込み（タグ/クラスフィルタ）を継承したまま、Spring とは別の
-  `Test` タスク＝別 JVM で実行される。
+  `test` 実行の一部として shard 分割せず全ルールを、Spring とは別の `Test` タスク＝別 JVM で実解析する。
+  各 runner の XML を `scripts/verify_archunit_execution.py` で現 Java source の行頭 `@ArchTest` から
+  導出したクラス別件数に照合する。件数欠落、重複 case、failure/error/skip は失敗となる。
+  store のバイト同値だけを実行の証明とせず、実行後の Integrity 2 case と合わせて確認する。
+  `archUnitTest` は heap 4g・forkEvery=0・maxParallelForks=1 とし、全 compiled class の選別を
+  1 JVM にまとめる。通常 `test` の180 class毎のfork・parallelは維持し、mainと同じ8 shardに割り当てる。
 
 - `@Tag(ArchUnitTestTag.ARCHUNIT)` を付けた **junit-jupiter** のテストクラスは `archTest`（heap 3g・
   1 JVM）が走らせる。
@@ -916,6 +920,20 @@ public void dispatch() { ... }
 適法な例外は同クラスの `ALLOWED` に理由付きで列挙し、
 検体テスト側で「その例外が実際に判定へ引っかかること（＝効いていない例外を残さないこと）」まで検証する。
 通知を `AFTER_COMMIT` へ移設する手順は `backend/.claudecode.md` §6.1 を参照。
+
+---
+
+## 9.7a テストが `roles` へ書くときは `RoleSeedSupport` 経由のみ — 番人あり
+
+test プロファイルは Flyway seed（`V2.014__seed_roles.sql`）が入らず、各 IT が `roles` 行を自作する。`roles` は**コミットされるとクラスをまたいで残る**ため、あるテストが本物と異なる priority（例: `ADMIN=100`・`MEMBER=5`・全ロール `99`）を commit したままにすると、同じ JVM で後から走る IT の実効ロール解決（`AccessControlService.hasRoleOrAbove`）が崩れ、**順序依存で落ちる**（CMP-261125-0612 / CMP-261126-0906）。
+
+- `roles` 行は `RoleSeedSupport.ensureCanonical(em | jdbc, name)` で用意する。seed と同じ priority（`RolePriority`）で upsert し、**既存の誤った行も正準値へ直す**（`INSERT IGNORE` や「あれば何もしない」は誤った行を温存するので不可）。
+- JPA で作る場合も priority は `RolePriority.priority(...)` か `RoleSeedSupport.priorityOf(...)` で渡す。数値直書き・変数は不可。
+- `roleRepository.deleteAll()` のように他クラスの `roles` 行を消さない。自分が作った行だけ後始末する。
+
+番人 `RolesPriorityLiteralGuardTest` が `src/test` を走査し、`RoleSeedSupport` 以外の `INSERT [IGNORE] INTO roles` / `REPLACE INTO roles` / `UPDATE roles`（文字列連結・テキストブロック含む）と、DB を使うテストでの非正準 priority の `RoleEntity` 生成を拒否する（Mockito だけの単体テストは対象外）。
+
+**`KNOWN_VIOLATIONS`**: 未移行の既存違反を理由付きで登録する負債の一覧。新規テストは登録で逃げず `ensureCanonical` を使うこと。登録できるのは「クラスに `@Transactional` が付き、ロールバックされて `roles` が残らない」もの（`R_ROLLBACK`。クラスレベル `@Transactional` の有無を番人が検証する）と、汚染の再現を意図したもの（`R_POLLUTE`）に限る。移行したら必ず登録を外す（存在しない・違反していない登録は番人が拒否する）。commit される書き込みは登録せず移行すること。
 
 ---
 

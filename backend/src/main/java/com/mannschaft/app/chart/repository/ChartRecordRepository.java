@@ -34,6 +34,12 @@ public interface ChartRecordRepository extends JpaRepository<ChartRecordEntity, 
     Optional<ChartRecordEntity> findByIdAndTeamId(Long id, Long teamId);
 
     /**
+     * 顧客本人に共有済みのカルテを1件引く（マイカルテ詳細。CMP-261205-2113 AC-15）。
+     * 他人のカルテ・共有されていないカルテ・論理削除済みカルテは空。
+     */
+    Optional<ChartRecordEntity> findByIdAndCustomerUserIdAndIsSharedToCustomerTrue(Long id, Long customerUserId);
+
+    /**
      * 顧客に共有されたカルテ一覧を取得する。
      */
     Page<ChartRecordEntity> findByCustomerUserIdAndIsSharedToCustomerTrueOrderByVisitDateDesc(

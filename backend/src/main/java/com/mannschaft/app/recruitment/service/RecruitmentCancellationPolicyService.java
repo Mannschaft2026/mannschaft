@@ -20,6 +20,8 @@ import com.mannschaft.app.recruitment.repository.RecruitmentCancellationPolicyTi
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -60,9 +63,20 @@ public class RecruitmentCancellationPolicyService {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
         List<RecruitmentCancellationPolicyEntity> policies =
                 policyRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(scopeType, scopeId);
+        if (policies.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, List<RecruitmentCancellationPolicyTierEntity>> tiersByPolicy = tierRepository
+                .findByPolicyScope(scopeType, scopeId).stream()
+                .collect(Collectors.groupingBy(RecruitmentCancellationPolicyTierEntity::getPolicyId));
+        Set<Long> usedPolicyIds = policyRepository.findUsedPolicyIdsByScope(scopeType.name(), scopeId).stream()
+                .map(Number::longValue)
+                .collect(Collectors.toSet());
         return policies.stream()
-                .map(this::buildPolicyResponse)
-                .collect(Collectors.toList());
+                .map(policy -> buildPolicyResponse(policy, tiersByPolicy.getOrDefault(policy.getId(), List.of()),
+                        usedPolicyIds.contains(policy.getId())))
+                .toList();
     }
 
     /**
@@ -139,23 +153,34 @@ public class RecruitmentCancellationPolicyService {
      * 認可の後にポリシーを読み直し、不在なら {@code LISTING_NOT_FOUND}(404) で DB 不変。
      * テンプレートでないポリシーの 400 は認可の後（状態を越境者に見せない）。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CancellationPolicyResponse updatePolicy(Long policyId, UpdateCancellationPolicyRequest request) {
-        RecruitmentCancellationPolicyEntity policy = policyRepository.findById(policyId)
+        RecruitmentCancellationPolicyEntity policy = policyRepository.findByIdForUpdate(policyId)
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
+        requireUnused(policyId);
         // テンプレートポリシーのみ編集可
         if (!Boolean.TRUE.equals(policy.getIsTemplatePolicy())) {
             throw new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY);
         }
 
-        if (request.getFreeUntilHoursBefore() != null || request.getPolicyName() != null) {
-            policy.updateForTemplate(request.getPolicyName(), request.getFreeUntilHoursBefore());
+        Integer freeUntil = request.getFreeUntilHoursBefore();
+        int effectiveFreeUntil = freeUntil != null ? freeUntil : policy.getFreeUntilHoursBefore();
+        List<RecruitmentCancellationPolicyTierEntity> retainedTiers = request.getTiers() == null
+                ? tierRepository.findByPolicyIdOrderByTierOrderAsc(policyId)
+                : List.of();
+        if (freeUntil != null && retainedTiers.stream()
+                .anyMatch(tier -> tier.getAppliesAtOrBeforeHours() >= effectiveFreeUntil)) {
+            throw new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY);
+        }
+        validateTierRequests(request.getTiers(), effectiveFreeUntil);
+
+        if (freeUntil != null || request.getPolicyName() != null) {
+            policy.updateForTemplate(request.getPolicyName(), freeUntil);
             policyRepository.save(policy);
         }
 
         if (request.getTiers() != null) {
-            validateTierRequests(request.getTiers(), policy.getFreeUntilHoursBefore());
             tierRepository.deleteByPolicyId(policyId);
             for (CancellationPolicyTierRequest tierReq : request.getTiers()) {
                 tierRepository.save(RecruitmentCancellationPolicyTierEntity.builder()
@@ -169,21 +194,106 @@ public class RecruitmentCancellationPolicyService {
         }
 
         log.info("F03.11 キャンセルポリシー更新: id={}", policyId);
-        return buildPolicyResponse(policy);
+        List<RecruitmentCancellationPolicyTierEntity> tiers = request.getTiers() == null
+                ? retainedTiers
+                : tierRepository.findByPolicyIdOrderByTierOrderAsc(policyId);
+        return buildPolicyResponse(policy, tiers, false);
     }
 
     /**
      * ポリシーを論理削除する（<b>tx 本体</b>。認可は {@link RecruitmentMoneyFacade#archivePolicy} が tx の外で済ませる）。
      * 認可の後にポリシーを読み直し、不在（先に論理削除された）なら {@code LISTING_NOT_FOUND}(404)。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void archivePolicy(Long policyId) {
-        RecruitmentCancellationPolicyEntity policy = policyRepository.findById(policyId)
+        RecruitmentCancellationPolicyEntity policy = policyRepository.findByIdForUpdate(policyId)
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
+        requireUnused(policyId);
         policy.softDelete();
         policyRepository.save(policy);
         log.info("F03.11 キャンセルポリシー削除: id={}", policyId);
+    }
+
+    /**
+     * テンプレートの新規参照を検証する。参照登録とポリシーの保守は同じ行ロックで直列化する。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void validateTemplatePolicyForUpdate(Long policyId, RecruitmentScopeType scopeType, Long scopeId) {
+        requireTemplatePolicyForUpdate(policyId, scopeType, scopeId);
+    }
+
+    private RecruitmentCancellationPolicyEntity requireTemplatePolicyForUpdate(
+            Long policyId, RecruitmentScopeType scopeType, Long scopeId) {
+        RecruitmentCancellationPolicyEntity policy = requireScopedPolicyForUpdate(policyId, scopeType, scopeId);
+        if (!Boolean.TRUE.equals(policy.getIsTemplatePolicy())) {
+            throw new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY);
+        }
+        return policy;
+    }
+
+    /** テンプレート適用時に、有効な参照から募集所有のポリシーと段階を作成する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    Long snapshotTemplatePolicy(Long policyId, RecruitmentScopeType scopeType, Long scopeId, Long userId) {
+        if (policyId == null) {
+            return null;
+        }
+        return copyForListing(requireTemplatePolicyForUpdate(policyId, scopeType, scopeId), userId);
+    }
+
+    /**
+     * 通常の募集保存は既存の指定 ID を保持する。募集用ポリシーは同時に複数の募集へ割り当てない。
+     * 既存募集が現在の ID を再送した場合は同じ条件を使う。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void validateListingPolicyAssignment(Long policyId, Long currentPolicyId,
+            RecruitmentScopeType scopeType, Long scopeId) {
+        RecruitmentCancellationPolicyEntity policy = requireScopedPolicyForUpdate(policyId, scopeType, scopeId);
+        if (!Boolean.TRUE.equals(policy.getIsTemplatePolicy()) && !policyId.equals(currentPolicyId)
+                && isInUse(policyId)) {
+            throw new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY);
+        }
+    }
+
+    private RecruitmentCancellationPolicyEntity requireScopedPolicyForUpdate(
+            Long policyId, RecruitmentScopeType scopeType, Long scopeId) {
+        return policyRepository.findByIdAndScopeTypeAndScopeId(policyId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.INVALID_CANCELLATION_POLICY));
+    }
+
+    private Long copyForListing(RecruitmentCancellationPolicyEntity original, Long userId) {
+        RecruitmentCancellationPolicyEntity copied = policyRepository.save(RecruitmentCancellationPolicyEntity.builder()
+                .scopeType(original.getScopeType())
+                .scopeId(original.getScopeId())
+                .policyName(original.getPolicyName())
+                .freeUntilHoursBefore(original.getFreeUntilHoursBefore())
+                .isTemplatePolicy(false)
+                .createdBy(userId)
+                .build());
+        List<RecruitmentCancellationPolicyTierEntity> tiers =
+                tierRepository.findByPolicyIdOrderByTierOrderAsc(original.getId());
+        for (RecruitmentCancellationPolicyTierEntity tier : tiers) {
+            tierRepository.save(RecruitmentCancellationPolicyTierEntity.builder()
+                    .policyId(copied.getId())
+                    .tierOrder(tier.getTierOrder())
+                    .appliesAtOrBeforeHours(tier.getAppliesAtOrBeforeHours())
+                    .feeType(tier.getFeeType())
+                    .feeValue(tier.getFeeValue())
+                    .build());
+        }
+        log.info("F03.11 キャンセルポリシー複製: original={}, copied={}", original.getId(), copied.getId());
+        return copied.getId();
+    }
+
+    private void requireUnused(Long policyId) {
+        // 行ロックの取得後、READ_COMMITTED で直前に確定した参照を確認する。
+        if (isInUse(policyId)) {
+            throw new BusinessException(RecruitmentErrorCode.CANCELLATION_POLICY_IN_USE);
+        }
+    }
+
+    private boolean isInUse(Long policyId) {
+        return policyRepository.countUsedPolicyById(policyId) > 0;
     }
 
     // ===========================================
@@ -291,14 +401,14 @@ public class RecruitmentCancellationPolicyService {
     // ===========================================
 
     private CancellationPolicyResponse buildPolicyResponse(RecruitmentCancellationPolicyEntity policy) {
-        List<CancellationPolicyTierResponse> tiers = mapper.toCancellationPolicyTierResponseList(
-                tierRepository.findByPolicyIdOrderByTierOrderAsc(policy.getId()));
-        CancellationPolicyResponse base = mapper.toCancellationPolicyResponse(policy);
-        return new CancellationPolicyResponse(
-                base.getId(), base.getScopeType(), base.getScopeId(), base.getPolicyName(),
-                base.getFreeUntilHoursBefore(), base.getIsTemplatePolicy(),
-                base.getCreatedBy(), base.getCreatedAt(), base.getUpdatedAt(),
-                tiers);
+        return buildPolicyResponse(policy, tierRepository.findByPolicyIdOrderByTierOrderAsc(policy.getId()),
+                isInUse(policy.getId()));
+    }
+
+    private CancellationPolicyResponse buildPolicyResponse(RecruitmentCancellationPolicyEntity policy,
+            List<RecruitmentCancellationPolicyTierEntity> tierEntities, boolean inUse) {
+        List<CancellationPolicyTierResponse> tiers = mapper.toCancellationPolicyTierResponseList(tierEntities);
+        return mapper.toCancellationPolicyResponse(policy, tiers, inUse);
     }
 
     private void validateTierRequests(List<CancellationPolicyTierRequest> tiers, Integer freeUntilHoursBefore) {

@@ -1,6 +1,7 @@
 package com.mannschaft.app.line.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.EnumInputParser;
@@ -38,6 +39,7 @@ public class SnsFeedConfigService {
     private final EncryptionService encryptionService;
     private final SnsFeedApiClient snsFeedApiClient;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * フィード設定一覧を取得する。
@@ -45,7 +47,8 @@ public class SnsFeedConfigService {
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     public List<SnsFeedConfigResponse> findAll(ScopeType scopeType, Long scopeId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, scopeId, scopeType.name());
+        // 親チーム上限（CMP-261124-0159 PR-W7）: 非公開チームの SNS フィード設定は在籍の正規メンバー以上にだけ返す。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType.name());
         return snsFeedConfigRepository.findByScopeTypeAndScopeId(scopeType, scopeId).stream()
                 .map(lineMapper::toSnsFeedConfigResponse)
                 .toList();
@@ -121,9 +124,16 @@ public class SnsFeedConfigService {
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     public SnsFeedPreviewResponse preview(Long id, ScopeType scopeType, Long scopeId, Long actorUserId) {
+        // TEAM は上限の判定を存在確認より先に行う（不在 ID と同一応答にする）。ORGANIZATION は従来の判定順
+        // （検索 → 在籍判定。不在・越境は 404 LINE_007）を維持する。取得は findByIdAndScope が URL のスコープと一致を検証する。
+        boolean team = scopeType == ScopeType.TEAM;
+        if (team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, scopeType.name());
+        }
         SnsFeedConfigEntity entity = findByIdAndScope(id, scopeType, scopeId);
-        // entity 由来 scope で認可（findByIdAndScope で path scope との一致検証済み = BOLA は 404 秘匿済み）
-        accessControlService.checkMembership(actorUserId, entity.getScopeId(), entity.getScopeType().name());
+        if (!team) {
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getScopeId(), entity.getScopeType().name());
+        }
 
         List<SnsFeedPreviewResponse.FeedItem> items;
         if (entity.getProvider() == SnsProvider.INSTAGRAM && entity.getAccessTokenEnc() != null) {

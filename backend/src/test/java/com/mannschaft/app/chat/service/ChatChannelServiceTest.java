@@ -60,6 +60,14 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ChatChannelService 単体テスト")
 class ChatChannelServiceTest {
 
+    /** CMP-261124-0159: 親チーム上限の一括除外は本テストの関心外のため、受け取ったチャンネル群をそのまま返す。 */
+    @org.junit.jupiter.api.BeforeEach
+    void passThroughContentCapFilter() {
+        org.mockito.Mockito.lenient().when(channelAccessGuard.filterContentReadable(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
     @Mock
     private ChatChannelRepository channelRepository;
 
@@ -109,6 +117,11 @@ class ChatChannelServiceTest {
     @Mock
     private ChatChannelAccessGuard channelAccessGuard;
 
+    @Mock
+
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
+
+
     @InjectMocks
     private ChatChannelService chatChannelService;
 
@@ -153,6 +166,7 @@ class ChatChannelServiceTest {
         @DisplayName("正常系: チャンネルを作成できる")
         void チャンネルを作成できる() {
             // given
+            given(membershipService.isActiveMemberForUpdate(USER_ID, ScopeType.TEAM, TEAM_ID)).willReturn(true);
             CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
                     "新チャンネル", "説明", null, false, null);
             ChatChannelEntity saved = createChannel();
@@ -187,6 +201,7 @@ class ChatChannelServiceTest {
             Long member2 = 300L;
             given(membershipService.isActiveMemberForUpdate(member1, ScopeType.TEAM, TEAM_ID)).willReturn(true);
             given(membershipService.isActiveMemberForUpdate(member2, ScopeType.TEAM, TEAM_ID)).willReturn(true);
+            given(membershipService.isActiveMemberForUpdate(USER_ID, ScopeType.TEAM, TEAM_ID)).willReturn(true);
             CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
                     "新チャンネル", null, null, false, List.of(member1, member2));
             ChatChannelEntity saved = createChannel();
@@ -234,6 +249,7 @@ class ChatChannelServiceTest {
         @DisplayName("異常系: 同名チャンネルが存在する場合はエラー")
         void 同名チャンネルが存在する場合はエラー() {
             // given
+            given(membershipService.isActiveMemberForUpdate(USER_ID, ScopeType.TEAM, TEAM_ID)).willReturn(true);
             CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
                     "既存チャンネル", null, null, false, null);
             given(channelRepository.existsByTeamIdAndNameAndDeletedAtIsNull(TEAM_ID, "既存チャンネル"))
@@ -244,6 +260,42 @@ class ChatChannelServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ChatErrorCode.CHANNEL_NAME_DUPLICATE));
+        }
+
+        @Test
+        @DisplayName("CMP-261124-0159: 在籍で作る TEAM_PUBLIC の作成者も在籍行をロックして再確認し、在籍が終わっていれば保存前に拒否する")
+        void creatorWhoseMembershipEndedIsRejectedBeforeChannelSave() {
+            given(membershipService.isActiveMemberForUpdate(USER_ID, ScopeType.TEAM, TEAM_ID)).willReturn(false);
+            CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
+                    "終了した在籍", null, null, false, null);
+
+            assertThatThrownBy(() -> chatChannelService.createChannel(req, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(channelRepository, never()).save(any(ChatChannelEntity.class));
+            verify(memberRepository, never()).save(any(ChatChannelMemberEntity.class));
+        }
+
+        @Test
+        @DisplayName("CMP-261124-0159: 作成者と指定メンバーの在籍行は重複を除き利用者 ID の昇順で 1 回ずつロックする（相互指定の同時作成で循環待ちを作らない）")
+        void creatorAndMembersAreLockedInAscendingIdOrder() {
+            Long creator = 500L;
+            Long member = 100L;
+            given(membershipService.isActiveMemberForUpdate(any(), eq(ScopeType.TEAM), eq(TEAM_ID))).willReturn(false);
+            given(membershipService.isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID)).willReturn(true);
+            CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
+                    "相互指定", null, null, false, List.of(creator, member, member));
+
+            assertThatThrownBy(() -> chatChannelService.createChannel(req, creator))
+                    .isInstanceOf(BusinessException.class);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membershipService);
+            // 在籍行より先にチーム行を FOR SHARE で取る（非公開化と同じ teams → memberships の順）
+            order.verify(membershipService).lockTeamRowBeforeMembershipCheck(TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(creator, ScopeType.TEAM, TEAM_ID);
+            verify(membershipService, times(1)).isActiveMemberForUpdate(member, ScopeType.TEAM, TEAM_ID);
         }
 
         @Test

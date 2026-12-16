@@ -278,13 +278,16 @@ public class ReservationPendingExpireService {
         // 毎周期リトライさせず、経過時間の条件で通常どおり失効させる。生きている枠だけ予約数を戻す。
         var orphanSlotRows = rows.stream()
                 .filter(row -> !slotsById.containsKey(row.getReservationSlotId())).toList();
+        // 論理削除済み枠（再開時の下限の判定にだけ使う。枠の復帰・通知文面には使わない）。
+        Map<Long, ReservationSlotEntity> deletedSlotsById = Map.of();
         if (!orphanSlotRows.isEmpty()) {
             // 論理削除（行は存在し deleted_at 非NULL）だけを終状態へ送る。枠行が物理的に無いのは整合性破損で、
             // 黙って閉じず従来どおり失敗（rollback・retry保持）にする（#4248）。
-            var existingIncludingDeleted = slotRepository.findAllByIdIncludingDeletedForHistory(
+            deletedSlotsById = slotRepository.findAllByIdIncludingDeletedForHistory(
                     orphanSlotRows.stream().map(ReservationEntity::getReservationSlotId)
                             .collect(Collectors.toSet())).stream()
-                    .map(ReservationSlotEntity::getId).collect(Collectors.toSet());
+                    .collect(Collectors.toMap(ReservationSlotEntity::getId, slot -> slot));
+            var existingIncludingDeleted = deletedSlotsById.keySet();
             if (orphanSlotRows.stream().anyMatch(
                     row -> !existingIncludingDeleted.contains(row.getReservationSlotId()))) {
                 throw new IllegalStateException("仮押さえ失効に必要な最新枠がありません: reservationId=" + primary.getId());
@@ -308,7 +311,18 @@ public class ReservationPendingExpireService {
             var rowSlot = slotsById.get(row.getReservationSlotId());
             if (rowSlot != null) slotService.decrementAndReopen(rowSlot);
         }
-        notifyApplicant(primary, primarySlot, unit.teamSlug());
+        // 再開時の下限（陣 A2b AC9）: 遷移（CANCELLED・枠復帰）は従来どおり追いつかせるが、申込者への失効通知は
+        // 枠開始がまだ未来の単位に限る。開始を過ぎた枠の仮押さえは、停止明けに溜まった分も含めて黙って失効させる
+        // （「○月○日の予約が期限切れ」を開始後に知らせる意味は無い）。キャンセル待ちの空き通知は
+        // ReservationWaitlistNotifyRunner#findTargets が同じ境界で止める。
+        var boundarySlot = primarySlot != null ? primarySlot : deletedSlotsById.get(primary.getReservationSlotId());
+        if (boundarySlot != null && ReservationSlotStartBoundary.startsAfter(timezoneResolver,
+                boundarySlot.getSlotDate(), boundarySlot.getStartTime(), zone, clock.instant())) {
+            notifyApplicant(primary, primarySlot, unit.teamSlug());
+        } else {
+            log.info("仮押さえ自動失効: 枠開始を過ぎているため申込者へ通知しない reservationId={}, slotId={}",
+                    primary.getId(), primary.getReservationSlotId());
+        }
         progress.completeUnit(epoch, primary.getId(), completedPrefix);
         log.info("仮押さえ自動失効: teamId={}, reservationId={}, groupId={}, {}行",
                 primary.getTeamId(), primary.getId(), primary.getGroupId(), rows.size());

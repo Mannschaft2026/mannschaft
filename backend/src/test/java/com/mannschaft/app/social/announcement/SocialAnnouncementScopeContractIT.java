@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.social.entity.TeamFriendFolderEntity;
@@ -902,27 +903,17 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
         Long permissionId = resolveOrInsertPermissionId(permissionName);
         em.createNativeQuery(
                         "INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                                + "VALUES (:rid, :pid, 1, NOW())")
+                                + "VALUES (:rid, :pid, 1, NOW()) ON DUPLICATE KEY UPDATE is_default = 1")
                 .setParameter("rid", roleId)
                 .setParameter("pid", permissionId)
                 .executeUpdate();
     }
 
     private Long resolveOrInsertRoleId(String roleName) {
-        try {
-            return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
-                    .setParameter("name", roleName)
-                    .getSingleResult()).longValue();
-        } catch (NoResultException e) {
-            em.createNativeQuery(
-                            "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                    + "VALUES (:name, :name, 99, 0, NOW(), NOW())")
-                    .setParameter("name", roleName)
-                    .executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
-                    .setParameter("name", roleName)
-                    .getSingleResult()).longValue();
-        }
+        RoleSeedSupport.ensureCanonical(em, roleName);
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
+                .setParameter("name", roleName)
+                .getSingleResult()).longValue();
     }
 
     private Long resolveOrInsertPermissionId(String permissionName) {

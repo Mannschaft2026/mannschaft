@@ -1,5 +1,8 @@
 package com.mannschaft.app.mail.outbox;
 
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneDeserializer;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.EmailTemplateRenderer;
 import com.mannschaft.app.common.EncryptionService;
@@ -47,6 +50,14 @@ class EmailOutboxProcessOneTest {
     @Spy private io.micrometer.core.instrument.MeterRegistry meterRegistry = new SimpleMeterRegistry();
     @Mock private EmailOutboxMicrometerMetrics metrics;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
+
+    /** CMP-261021-1341: next_attempt_at の基準時刻を固定する壁時計（実時刻から離した値）。 */
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
+
+    @Spy
+    private Clock wallClock = Clock.fixed(
+            FIXED_NOW.atZone(LocalDateTimeTimezoneDeserializer.SERVER_ZONE).toInstant(),
+            LocalDateTimeTimezoneDeserializer.SERVER_ZONE);
 
     @InjectMocks private EmailOutboxServiceImpl service;
 
@@ -150,6 +161,9 @@ class EmailOutboxProcessOneTest {
         assertThat(entity.getRetryCount())
                 .as("一時失敗後にリトライカウントが増えること")
                 .isGreaterThan(0);
+
+        // CMP-261021-1341: 次回試行時刻は注入した wallClock の現在時刻 + 初回バックオフ 10 秒
+        assertThat(entity.getNextAttemptAt()).isEqualTo(FIXED_NOW.plusSeconds(10));
     }
 
     // -----------------------------------------------------------------------
@@ -185,10 +199,10 @@ class EmailOutboxProcessOneTest {
                 .sourceEventId("register:999")
                 .idempotencyKey("test-idempotency-key-" + id)
                 .retryCount(0)
-                .nextAttemptAt(java.time.LocalDateTime.now().minusSeconds(1))
+                .nextAttemptAt(FIXED_NOW.minusSeconds(1))
                 .build();
         entity.setId(id);
-        EmailOutboxEntity.prepareForEnqueue(entity);
+        EmailOutboxEntity.prepareForEnqueue(entity, FIXED_NOW);
         return entity;
     }
 }

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  isAcceptedDatePickerManualInput,
+  keepInvalidDatePickerText,
+  normalizeManualDateInput,
+} from '~/utils/primevueDatePickerManualInput'
 import type {
   ShiftScheduleResponse,
   ShiftScheduleStatus,
@@ -6,6 +11,7 @@ import type {
   CreateShiftScheduleRequest,
 } from '~/types/shift'
 import { toLocalDateTimeString } from '~/utils/localDate'
+import { filterShiftReadableTeams } from '~/utils/shiftTeamRole'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -23,9 +29,6 @@ const showGuide = ref(false)
 // =====================================================
 const selectedTeamId = ref<number | null>(null)
 
-/** シフトを参照できない所属ロール（BE が 403 にする側）。 */
-const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
-
 /**
  * チーム選択セレクトの選択肢＝「自分が所属し、かつシフトを参照できるチーム」。
  *
@@ -39,28 +42,23 @@ const SHIFT_UNREADABLE_ROLES = ['SUPPORTER', 'GUEST']
  * BE の ShiftScheduleService#checkTeamReadAccess が持ち、
  *   - membership が無い（純 GUEST は user_roles 由来で membership を持たない）→ isMember false で 403
  *   - membership の role_kind が SUPPORTER → isSupporter true で 403
- * となる。よって SUPPORTER / GUEST を除いた集合が BE の許可境界と一致する
- * （memberships.role_kind は MEMBER / SUPPORTER の2値。GUEST は user_roles 側の権限ロール）。
+ * となる。そこで SUPPORTER / GUEST を除く（memberships.role_kind は MEMBER / SUPPORTER の2値。
+ * GUEST は user_roles 側の権限ロール）。ただし /me/teams の role は強い方の一つだけを返すため、
+ * BE の判定と完全には一致せず、緩い方向にずれる残差がある（詳細は utils/shiftTeamRole.ts）。
  *
  * 絞らないと「選択肢には出るのに、選ぶと一覧取得が 403 で失敗する」組み合わせが生じる。
  * 同じ集合のズレは CalendarLayerService の Javadoc にも
  * 「GET /me/teams の一覧には出るのに色を設定すると 403」という前例として記録されている。
  */
-const selectableTeams = computed(() =>
-  teamStore.myTeams.filter((t) => !SHIFT_UNREADABLE_ROLES.includes(t.role)),
-)
+const selectableTeams = computed(() => filterShiftReadableTeams(teamStore.myTeams))
 
-/** ADMIN / SYSTEM_ADMIN / DEPUTY_ADMIN のチーム（シフト表の作成・編集権限あり。canManage 専用） */
-const manageableTeams = computed(() =>
-  teamStore.myTeams.filter(
-    (t) => t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN',
-  ),
+// CMP-261125-2114: 作成・編集の権限は、選択中のチームでの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ
+// （BE: ShiftManageAccessGate）。希望サマリー（提出状況）の閲覧は、これに加えて閲覧切替が ON の副管理者にも許される。
+// 判定は useShiftPermission に集約する。一覧の ADMIN 系ロール（myTeams の role）では判定しない。
+const selectedTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === selectedTeamId.value)?.slug ?? null,
 )
-
-const canManage = computed(() => {
-  if (!selectedTeamId.value) return false
-  return manageableTeams.value.some((t) => t.id === selectedTeamId.value)
-})
+const { canManageShift: canManage, canViewShift, isDeputyWithoutManage, isScopeAdmin, loadPermissions } = useShiftPermission(selectedTeamSlug, { autoLoad: false })
 
 // =====================================================
 // フィルタ
@@ -94,12 +92,15 @@ async function load() {
   loading.value = true
   try {
     schedules.value = await listSchedules(
-      String(selectedTeamId.value),
+      selectedTeamId.value,
       fromDate.value || undefined,
       toDate.value || undefined,
     )
-    // サマリー（提出状況）は BE が管理者専用のため、管理者のときだけ取得する（会員で 403 を出さない）
-    const summaryEntries = canManage.value
+    // サマリー（提出状況）は BE が管理者の閲覧専用のため、閲覧できる人のときだけ取得する（会員で 403 を出さない）。
+    // 権限の取得失敗は「権限なし」に倒して握りつぶさず、通知する。
+    const perm = await loadPermissions()
+    if (!perm.ok) handleApiError(perm.error)
+    const summaryEntries = perm.ok && canViewShift.value
       ? await Promise.allSettled(
         schedules.value.map(async (s) => {
           const summary = await getRequestSummary(s.id)
@@ -157,37 +158,20 @@ const createForm = ref<CreateForm>({
 const deadlineInvalid = ref(false)
 // カレンダー選択直前の値（日付だけ選んだ初回かを判定する）
 let deadlineBeforeSelect: Date | null = null
-const DEADLINE_TEXT = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/
-
-/** 手入力文字列が実在する日時なら true（空は「締切なし」で有効）。 */
-function isValidDeadlineText(text: string): boolean {
-  const trimmed = text.trim()
-  if (trimmed === '') return true
-  const m = DEADLINE_TEXT.exec(trimmed)
-  if (!m) return false
-  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4] ?? '0', m[5] ?? '0'].map(Number) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-  ]
-  if (h > 23 || mi > 59) return false
-  const date = new Date(y, mo - 1, d, h, mi)
-  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d
-}
-
-function onDeadlineTextInput(text: string) {
-  deadlineInvalid.value = !isValidDeadlineText(text)
-}
+const DEADLINE_TEXT = /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}$/
 
 function onDeadlineInput(event: Event) {
-  onDeadlineTextInput((event.target as HTMLInputElement | null)?.value ?? '')
+  const text = (event.target as HTMLInputElement).value
+  deadlineInvalid.value = !isAcceptedDatePickerManualInput(event)
+    || (text !== '' && !DEADLINE_TEXT.test(normalizeManualDateInput(text, 'yy/mm/dd').trim()))
 }
 
-function onDeadlineBlur(event: { value?: string }) {
-  onDeadlineTextInput(event.value ?? '')
-}
+watch(showCreateDialog, (visible) => {
+  if (!visible && deadlineInvalid.value) {
+    createForm.value.requestDeadline = null
+    deadlineInvalid.value = false
+  }
+})
 
 function onDeadlineUpdate(value: Date | Date[] | (Date | null)[] | null | undefined) {
   deadlineBeforeSelect = createForm.value.requestDeadline
@@ -225,7 +209,7 @@ async function handleCreate() {
         : undefined,
       note: createForm.value.note.trim() || undefined,
     }
-    await createSchedule(String(selectedTeamId.value), payload)
+    await createSchedule(selectedTeamId.value, payload)
     success(t('shift.index.createSuccess'))
     showCreateDialog.value = false
     createForm.value = { title: '', startDate: '', endDate: '', requestDeadline: null, note: '' }
@@ -257,6 +241,11 @@ function openDetail(scheduleId: number) {
         />
       </template>
     </PageHeader>
+
+    <!-- MANAGE_SHIFTS を持たない副管理者には、操作できない理由を示す -->
+    <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy" />
+    <!-- 管理者が最初に開く画面。副管理者への権限付与の手順を告知する（閉じられる） -->
+    <ShiftManageNotice v-else-if="isScopeAdmin" variant="admin" :team-slug="selectedTeamSlug" />
 
     <!-- フィルタバー -->
     <div class="mb-6 flex flex-wrap items-center gap-3">
@@ -371,7 +360,7 @@ function openDetail(scheduleId: number) {
             @update:model-value="onDeadlineUpdate"
             @date-select="onDeadlineDateSelect"
             @input="onDeadlineInput"
-            @blur="onDeadlineBlur"
+            @blur="keepInvalidDatePickerText($event, deadlineInvalid)"
           />
           <small v-if="deadlineInvalid" class="mt-1 block text-sm text-red-600" role="alert">{{
             t('shift.index.formDeadlineInvalid')

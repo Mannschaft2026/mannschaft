@@ -16,13 +16,13 @@ import java.io.File
 //  - 注意: 本走査が取りこぼしても安全側に倒してある。集合に入らないクラスも ShardAssignment が FQCN ハッシュで
 //    ちょうど 1 つの shard へ入れるため、全 shard で重複実行されることはない（重み表上は未掲載扱いになるだけ）。
 //    コンパイル対象外（ライブラリ）で宣言された独自メタ注釈は読めない。
-//  - jupiter の @Tag("perf" / "archunit" / "er-diagram") を持つクラス（通常 test では実行されず、専用タスクが
+//  - jupiter の @Tag("perf" / "archunit" / "er-diagram" / "authz-patrol") を持つクラス（通常 test では実行されず、専用タスクが
 //    実行する）は、通常の shard 割り当て対象から外す。@AnalyzeClasses を持つクラスは ArchUnit エンジンで
 //    実行されるため、この除外の対象にしない。
 // =============================================================================
 object CompiledTestClassScanner {
     /** 通常の test タスクが excludeTags している JUnit タグ。 */
-    val EXCLUDED_TAGS: Set<String> = setOf("perf", "archunit", "er-diagram")
+    val EXCLUDED_TAGS: Set<String> = setOf("perf", "archunit", "er-diagram", "authz-patrol")
 
     private val TEST_ANNOTATIONS = setOf(
         "Lorg/junit/jupiter/api/Test;",

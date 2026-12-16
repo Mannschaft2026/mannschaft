@@ -45,7 +45,7 @@ describe('無断欠席管理画面（CMP-261005-2103）', () => {
     api.getNoShowsByScope.mockResolvedValue({ data: [], meta: { total: 0 } })
     const wrapper = await mountPage()
     try {
-      expect(api.getNoShowsByScope).toHaveBeenCalledWith('TEAM', '42', 0, 20)
+      expect(api.getNoShowsByScope).toHaveBeenCalledWith('TEAM', 42, 0, 20)
       expect(wrapper.text()).toContain('recruitment.noShow.empty')
       expect(wrapper.text()).not.toContain('recruitment.label.noListings')
     }

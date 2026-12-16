@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { LoyaltySettings, LoyaltyAudience, SelfAwardMode } from '~/types/team-loyalty'
 definePageMeta({ middleware: ['auth'], key: (route) => route.path })
+const route = useRoute()
+const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const context = useTeamLoyaltyContext()
 const { t } = useI18n()
 const api = useTeamLoyaltyApi()
 const confirm = useConfirm()
 const { handleApiError } = useErrorHandler()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const settings = ref<LoyaltySettings | null>(null)
 const enabled = ref(false)
 const audience = ref<LoyaltyAudience>('MEMBERS_AND_ABOVE')
@@ -25,6 +29,8 @@ async function load() {
     audience.value = settings.value.targetAudience
     mode.value = settings.value.selfAwardMode
   } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     error.value = e
     handleApiError(e, 'team-loyalty')
   } finally {
@@ -61,78 +67,87 @@ function submit() {
   else void save()
 }
 useHead({ title: () => t('loyalty.settings.title') })
-onMounted(load)
+onGateOk(load)
 </script>
 <template>
-  <main class="mx-auto max-w-2xl space-y-4 p-4">
-    <PageHeader :title="t('loyalty.settings.title')" />
-    <PageLoading v-if="loading && !settings" />
-    <DashboardErrorState v-else-if="error" :error="error" @retry="load" />
-    <template v-else-if="settings">
-      <NuxtLink
-        :to="`/teams/${context.slug.value}/loyalty`"
-        class="inline-flex min-h-11 items-center"
-        >{{ t('loyalty.scan.title') }}</NuxtLink
-      >
-      <SectionCard :title="context.teamName.value">
-        <form class="space-y-4" @submit.prevent="submit">
-          <label class="flex min-h-11 items-center gap-3"
-            ><Checkbox v-model="enabled" binary />{{ t('loyalty.settings.enabled') }}</label
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <main class="mx-auto max-w-2xl space-y-4 p-4">
+        <PageHeader :title="t('loyalty.settings.title')" />
+        <PageLoading v-if="loading && !settings" />
+        <DashboardErrorState v-else-if="error" :error="error" @retry="load" />
+        <template v-else-if="settings">
+          <NuxtLink
+            :to="`/teams/${context.slug.value}/loyalty`"
+            class="inline-flex min-h-11 items-center"
+            >{{ t('loyalty.scan.title') }}</NuxtLink
           >
-          <label class="block"
-            >{{ t('loyalty.audience.title')
-            }}<Select
-              v-model="audience"
-              class="mt-1 min-h-11 w-full"
-              :options="[
-                { label: t('loyalty.audience.allAuthenticated'), value: 'ALL_AUTHENTICATED' },
-                { label: t('loyalty.audience.supportersAndAbove'), value: 'SUPPORTERS_AND_ABOVE' },
-                { label: t('loyalty.audience.membersAndAbove'), value: 'MEMBERS_AND_ABOVE' },
-              ]"
-              option-label="label"
-              option-value="value"
-          /></label>
-          <label class="block"
-            >{{ t('loyalty.mode.title')
-            }}<Select
-              v-model="mode"
-              class="mt-1 min-h-11 w-full"
-              :options="[
-                { label: t('loyalty.mode.staffApproval'), value: 'STAFF_APPROVAL' },
-                { label: t('loyalty.mode.auto'), value: 'AUTO' },
-              ]"
-              option-label="label"
-              option-value="value"
-          /></label>
-          <p v-if="mode === 'AUTO'" role="alert">{{ t('loyalty.mode.autoWarning') }}</p>
-          <Button type="submit" class="min-h-11" :label="t('loyalty.save')" :loading="saving" />
-        </form>
-      </SectionCard>
-      <template v-if="settings.id">
-        <LoyaltyRuleEditor
-          :key="settings.rules[0]?.version ?? 'new'"
-          :team-id="settings.teamId"
-          :rule="settings.rules[0]"
-          @saved="load"
-        />
-        <LoyaltyRewardEditor
-          v-for="reward in settings.rewards"
-          :key="`${reward.id}-${reward.version}`"
-          :team-id="settings.teamId"
-          :reward="reward"
-          @saved="load"
-        />
-        <LoyaltyRewardEditor
-          v-if="settings.rewards.length < 20"
-          :team-id="settings.teamId"
-          @saved="load"
-        />
-        <LoyaltyReceptionSettings
-          :team-id="settings.teamId"
-          :team-name="context.teamName.value"
-          :mode="settings.selfAwardMode"
-        />
-      </template>
+          <SectionCard :title="context.teamName.value">
+            <form class="space-y-4" @submit.prevent="submit">
+              <label class="flex min-h-11 items-center gap-3"
+                ><Checkbox v-model="enabled" binary />{{ t('loyalty.settings.enabled') }}</label
+              >
+              <label class="block"
+                >{{ t('loyalty.audience.title')
+                }}<Select
+                  v-model="audience"
+                  class="mt-1 min-h-11 w-full"
+                  :options="[
+                    { label: t('loyalty.audience.allAuthenticated'), value: 'ALL_AUTHENTICATED' },
+                    { label: t('loyalty.audience.supportersAndAbove'), value: 'SUPPORTERS_AND_ABOVE' },
+                    { label: t('loyalty.audience.membersAndAbove'), value: 'MEMBERS_AND_ABOVE' },
+                  ]"
+                  option-label="label"
+                  option-value="value"
+              /></label>
+              <label class="block"
+                >{{ t('loyalty.mode.title')
+                }}<Select
+                  v-model="mode"
+                  class="mt-1 min-h-11 w-full"
+                  :options="[
+                    { label: t('loyalty.mode.staffApproval'), value: 'STAFF_APPROVAL' },
+                    { label: t('loyalty.mode.auto'), value: 'AUTO' },
+                  ]"
+                  option-label="label"
+                  option-value="value"
+              /></label>
+              <p v-if="mode === 'AUTO'" role="alert">{{ t('loyalty.mode.autoWarning') }}</p>
+              <Button type="submit" class="min-h-11" :label="t('loyalty.save')" :loading="saving" />
+            </form>
+          </SectionCard>
+          <template v-if="settings.id">
+            <LoyaltyRuleEditor
+              :key="settings.rules[0]?.version ?? 'new'"
+              :team-id="settings.teamId"
+              :rule="settings.rules[0]"
+              @saved="load"
+            />
+            <LoyaltyRewardEditor
+              v-for="reward in settings.rewards"
+              :key="`${reward.id}-${reward.version}`"
+              :team-id="settings.teamId"
+              :reward="reward"
+              @saved="load"
+            />
+            <LoyaltyRewardEditor
+              v-if="settings.rewards.length < 20"
+              :team-id="settings.teamId"
+              @saved="load"
+            />
+            <LoyaltyReceptionSettings
+              :team-id="settings.teamId"
+              :team-name="context.teamName.value"
+              :mode="settings.selfAwardMode"
+            />
+          </template>
+        </template>
+      </main>
     </template>
-  </main>
+  </div>
 </template>

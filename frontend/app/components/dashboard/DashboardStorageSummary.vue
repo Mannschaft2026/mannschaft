@@ -3,6 +3,7 @@ import type { StorageScopeUsage } from '~/types/storage'
 import { formatBytes } from '~/utils/formatBytes'
 
 const { t } = useI18n()
+const { isRouteAvailable } = useRouteAvailability()
 const dashboardStore = useScopeDashboardStore()
 const storageApi = useStorageUsageApi()
 const { handleApiError } = useErrorHandler()
@@ -67,7 +68,20 @@ function openUsage(usage: StorageScopeUsage | null): void {
     warningVisible.value = true
     return
   }
-  void navigateTo('/settings/storage')
+  void navigateTo(usageDestination(usage))
+}
+
+/**
+ * カードの遷移先。チーム・組織のカードはその名前を見て押されるので、そのスコープの画面へ遷移する
+ * （CMP-261006-0903。以前はどのカードも /settings/storage へ飛び、チーム名を押してもチームへ行けなかった）。
+ * 個人のカードと、スコープ未選択（使用量なし）のカードはストレージ設定へ。
+ */
+function usageDestination(usage: StorageScopeUsage | null): string {
+  if (!usage) return '/settings/storage'
+  const key = encodeURIComponent(usage.slug ?? String(usage.scopeId))
+  if (usage.scopeType === 'TEAM') return `/teams/${key}`
+  if (usage.scopeType === 'ORGANIZATION') return `/organizations/${key}`
+  return '/settings/storage'
 }
 
 function requestWarningClose(): void {
@@ -135,7 +149,7 @@ function clearWarningAfterLeave(): void {
       <div class="flex flex-wrap justify-end gap-2">
         <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.cancel')" @click="requestWarningClose" />
         <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.checkStorage')" @click="requestWarningClose(); navigateTo('/settings/storage')" />
-        <Button class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.viewPlans')" @click="requestWarningClose(); navigateTo('/billing/plans')" />
+        <Button v-if="isRouteAvailable('/billing/plans')" class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.viewPlans')" @click="requestWarningClose(); navigateTo('/billing/plans')" />
       </div>
       </template>
     </Dialog>

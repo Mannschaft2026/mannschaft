@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia'
+import type { ClosureState } from '~/constants/featureGates'
+import { EXTENDED_SCOPE_FLAG_KEY } from '~/composables/useExtendedScope'
 
 export const useFeatureFlagStore = defineStore('featureFlags', () => {
   const flags = ref<Record<string, boolean>>({})
@@ -70,9 +72,51 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     }
   }
 
+  /**
+   * 先行リリースの閉鎖キー（`FEATURE_EXTENDED_SCOPE_ENABLED`）の状態（先行リリース A4-1。CMP-261201-2347）。
+   *
+   * 範囲外ルートの閉鎖判定（feature-gate ミドルウェア）専用。未ログイン・SSR でも読める公開 API
+   * （GET /api/v1/public/feature-flags）から取り、認証必須の {@link loadPublicFlags} とは独立に持つ。
+   * ref なので pinia の SSR state としてクライアントへ引き継がれ、ハイドレーション後に取り直さない。
+   */
+  const closureState = ref<ClosureState>('unknown')
+  let closureInFlight: Promise<void> | null = null
+
+  /**
+   * 閉鎖状態を取得する。取得済み（SSR からの引き継ぎを含む）なら API を叩かない（1 セッション 1 回）。
+   * 同時呼び出しは 1 本に束ねる。応答に閉鎖キーが無ければ BE と同じ向きで閉鎖に倒す（fail-closed）。
+   * 失敗は `unknown` のまま呼び出し元へ伝える（閉鎖にも開にも誤変換しない。次回の再試行も封じない）。
+   */
+  async function loadClosureState(): Promise<void> {
+    if (closureState.value !== 'unknown') return
+    if (closureInFlight) return closureInFlight
+
+    closureInFlight = (async () => {
+      const { getAnonymousFlags } = useFeatureFlagsApi()
+      const anonymousFlags = await getAnonymousFlags()
+      const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
+      closureState.value = entry?.enabled === true ? 'open' : 'closed'
+    })()
+
+    try {
+      await closureInFlight
+    } finally {
+      closureInFlight = null
+    }
+  }
+
   function isEnabled(flagKey: string): boolean {
     return flags.value[flagKey] ?? false
   }
 
-  return { flags, loaded, publicLoaded, loadFlags, loadPublicFlags, isEnabled }
+  return {
+    flags,
+    loaded,
+    publicLoaded,
+    closureState,
+    loadFlags,
+    loadPublicFlags,
+    loadClosureState,
+    isEnabled,
+  }
 })

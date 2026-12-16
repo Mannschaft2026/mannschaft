@@ -125,6 +125,20 @@ public class RepairPlanQuoteKanbanService {
     }
 
     /**
+     * カンバンが URL のスコープに属することを要求する（属さなければ不在と同一の {@code KANBAN_NOT_FOUND}）。
+     *
+     * <p>Controller が URL のスコープで閲覧を認可した結果を、別スコープ（非公開チーム等）のカンバンへ流用させないための照合。
+     * 自ドメインの Repository だけを引き、ロール照会（他ドメイン）には届かない。{@link #getKanban} の署名は変えない
+     * （D-3T の凍結キーが引数型を含むため）。</p>
+     */
+    public void requireKanbanInScope(UUID kanbanId, Long organizationId, String scopeType, Long scopeId) {
+        RepairQuoteKanban kanban = findKanbanForOrg(kanbanId, organizationId);
+        if (!scopeType.equals(kanban.getScopeType()) || !scopeId.equals(kanban.getScopeId())) {
+            throw new BusinessException(RepairPlanErrorCode.KANBAN_NOT_FOUND);
+        }
+    }
+
+    /**
      * カンバンを作成する（ADMIN/DEPUTY_ADMIN 以上）。
      */
     @Transactional

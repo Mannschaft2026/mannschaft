@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.parking.AllocationMethod;
@@ -65,12 +66,14 @@ public class ParkingSpaceService {
     private final ParkingMapper parkingMapper;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * 区画一覧をページング取得する。
      */
     public Page<SpaceResponse> list(String scopeType, Long scopeId, String status,
                                      String spaceType, String floor, Pageable pageable, Long currentUserId) {
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
         Page<ParkingSpaceEntity> page;
         if (status != null) {
             page = spaceRepository.findByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SpaceStatus.valueOf(status), pageable);
@@ -88,7 +91,7 @@ public class ParkingSpaceService {
      * 空き区画一覧を取得する。
      */
     public List<SpaceResponse> listVacant(String scopeType, Long scopeId, Long currentUserId) {
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
         List<ParkingSpaceEntity> spaces = spaceRepository.findByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SpaceStatus.VACANT);
         return parkingMapper.toSpaceResponseList(spaces);
     }
@@ -98,7 +101,7 @@ public class ParkingSpaceService {
      */
     public SpaceDetailResponse getDetail(String scopeType, Long scopeId, Long id, Long currentUserId) {
         ParkingSpaceEntity space = findScopeSpaceOrThrow(scopeType, scopeId, id);
-        accessControlService.checkMembership(currentUserId, space.getScopeId(), space.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, space.getScopeId(), space.getScopeType());
         ParkingAssignmentEntity assignment = assignmentRepository.findBySpaceIdAndReleasedAtIsNull(id).orElse(null);
         AssignmentResponse assignmentResponse = assignment != null ? parkingMapper.toAssignmentResponse(assignment) : null;
         return new SpaceDetailResponse(
@@ -241,7 +244,7 @@ public class ParkingSpaceService {
      */
     public Page<AssignmentResponse> getHistory(String scopeType, Long scopeId, Long spaceId, Pageable pageable, Long currentUserId) {
         ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, spaceId);
-        accessControlService.checkMembership(currentUserId, entity.getScopeId(), entity.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, entity.getScopeId(), entity.getScopeType());
         Page<ParkingAssignmentEntity> page = assignmentRepository.findBySpaceId(spaceId, pageable);
         return page.map(parkingMapper::toAssignmentResponse);
     }
@@ -293,7 +296,7 @@ public class ParkingSpaceService {
      */
     public Page<PriceHistoryResponse> getPriceHistory(String scopeType, Long scopeId, Long spaceId, Pageable pageable, Long currentUserId) {
         ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, spaceId);
-        accessControlService.checkMembership(currentUserId, entity.getScopeId(), entity.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, entity.getScopeId(), entity.getScopeType());
         Page<ParkingSpacePriceHistoryEntity> page = priceHistoryRepository.findBySpaceId(spaceId, pageable);
         return page.map(parkingMapper::toPriceHistoryResponse);
     }
@@ -302,7 +305,7 @@ public class ParkingSpaceService {
      * 統計を取得する。
      */
     public ParkingStatsResponse getStats(String scopeType, Long scopeId, Long currentUserId) {
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
         long total = spaceRepository.countByScopeTypeAndScopeId(scopeType, scopeId);
         long vacant = spaceRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SpaceStatus.VACANT);
         long occupied = spaceRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, SpaceStatus.OCCUPIED);

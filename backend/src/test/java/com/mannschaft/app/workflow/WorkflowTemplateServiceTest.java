@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.workflow.dto.CreateWorkflowTemplateRequest;
 import com.mannschaft.app.workflow.dto.TemplateFieldRequest;
@@ -56,6 +57,9 @@ class WorkflowTemplateServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private WorkflowTemplateService workflowTemplateService;

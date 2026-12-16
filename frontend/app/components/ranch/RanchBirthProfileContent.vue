@@ -10,6 +10,8 @@ const profileApi = useBirthProfile(); const diagnosis = useDiagnosisApi(); const
 const profile = ref<BirthProfile | null>(null); const confirmation = ref<BirthConfirmation | null>(null)
 const loading = ref(false); const failed = ref(false); const confirmed = ref(false)
 const profileIssue = ref<'rotated' | 'consent' | null>(null)
+const { invalid: birthDateInvalid, listeners: birthDateListeners, reset: resetBirthDateInput } = useDatePickerManualValidation('yy/mm/dd')
+const birthDatePt = { pcInputText: { root: { 'aria-describedby': 'birth-profile-date-error' } } }
 function classifyProfileError(error: unknown) {
  const code = (error as { data?: { error?: { code?: string } } }).data?.error?.code
  if (code === 'BIRTHPROFILE_008') { profileIssue.value = 'rotated'; return true }
@@ -20,23 +22,31 @@ async function reloadProfile() {
  if (!profileApi.isCurrent()) return
  profileApi.command.discardRejected(); profileIssue.value = null
  profile.value = null; confirmation.value = null; result.value = null; confirmed.value = false; resetForm()
+ resetBirthDateInput()
  await load()
 }
 const assignmentAvailable = computed(() => resultHasSavedMapping(result.value) && approvedRanchVisualsEnabled(ranch.state.value?.approvedVisualsAvailable, !ranch.loading.value && !ranch.failed.value) && ranch.state.value?.assignment?.selectionConfirmed === false && ranch.state.value?.dinosaur?.stage === 'EGG' && (ranch.state.value?.assignment?.availableMethods.includes('BIRTH_STYLE') ?? false))
 const { defineField, handleSubmit, resetForm, errors } = useForm({ validationSchema: toTypedSchema(z.object({ lastName: z.string().trim().min(1, t('ranch.birth.required')), firstName: z.string().trim().min(1, t('ranch.birth.required')), lastNameKana: z.string().trim().min(1, t('ranch.birth.required')), firstNameKana: z.string().trim().min(1, t('ranch.birth.required')), birthDate: z.date({ error: t('ranch.birth.required') }) })) })
 const [lastName] = defineField('lastName'); const [firstName] = defineField('firstName'); const [lastNameKana] = defineField('lastNameKana'); const [firstNameKana] = defineField('firstNameKana'); const [birthDate] = defineField('birthDate')
-function apply(value: BirthProfile) { profile.value = value; result.value = null; resetForm({ values: { lastName: value.lastName ?? '', firstName: value.firstName ?? '', lastNameKana: value.lastNameKana ?? '', firstNameKana: value.firstNameKana ?? '', birthDate: value.birthDate ? new Date(`${value.birthDate}T12:00:00`) : undefined } }); confirmation.value = null; confirmed.value = false }
+function apply(value: BirthProfile) {
+ profile.value = value; result.value = null; resetForm({ values: { lastName: value.lastName ?? '', firstName: value.firstName ?? '', lastNameKana: value.lastNameKana ?? '', firstNameKana: value.firstNameKana ?? '', birthDate: value.birthDate ? new Date(`${value.birthDate}T12:00:00`) : undefined } }); confirmation.value = null; confirmed.value = false
+ resetBirthDateInput()
+}
 async function load() {
  loading.value = true; failed.value = false
  try { const value = await profileApi.get(); if (profileApi.isCurrent()) apply(value) } catch (error) {
   if (profileApi.isCurrent()) { failed.value = true; handleApiError(error, 'BirthProfileLoad') }
  } finally { if (profileApi.isCurrent()) loading.value = false }
 }
-const save = handleSubmit(async values => {
- if (!profile.value || profileIssue.value === 'rotated') return; loading.value = true; failed.value = false; profileIssue.value = null
+const saveValidated = handleSubmit(async values => {
+ if (!profile.value || profileIssue.value === 'rotated' || birthDateInvalid.value) return; loading.value = true; failed.value = false; profileIssue.value = null
  const d = values.birthDate; const isoDate = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
  try { const value = await profileApi.save({ ...values, birthDate: isoDate, revision: profile.value.revision }); if (profileApi.isCurrent()) apply(value) } catch(error) { if (!profileApi.isCurrent()) return; if (classifyProfileError(error)) return; failed.value = true; handleApiError(error, 'BirthProfileSave'); if ((error as {statusCode?:number;status?:number}).statusCode === 409 || (error as {status?:number}).status === 409) { profileApi.command.discardRejected(); await load() } } finally { if (profileApi.isCurrent()) loading.value = false }
 })
+function save(event: Event) {
+ if (birthDateInvalid.value) return
+ return saveValidated(event)
+}
 async function create() {
  if (!profile.value || !confirmed.value) return; loading.value = true; failed.value = false
  try {
@@ -93,7 +103,19 @@ onMounted(load)
     <label>{{ t('ranch.birth.firstName') }}<InputText v-model="firstName" class="w-full text-base" :disabled="!!profileApi.command.pending.value" /><span role="alert">{{ errors.firstName }}</span></label>
     <label>{{ t('ranch.birth.lastNameKana') }}<InputText v-model="lastNameKana" class="w-full text-base" :disabled="!!profileApi.command.pending.value" /><span role="alert">{{ errors.lastNameKana }}</span></label>
     <label>{{ t('ranch.birth.firstNameKana') }}<InputText v-model="firstNameKana" class="w-full text-base" :disabled="!!profileApi.command.pending.value" /><span role="alert">{{ errors.firstNameKana }}</span></label>
-    <label>{{ t('ranch.birth.birthDate') }}<DatePicker v-model="birthDate" date-format="yy/mm/dd" class="w-full" :disabled="!!profileApi.command.pending.value" /><span role="alert">{{ errors.birthDate }}</span></label>
+    <label>
+     {{ t('ranch.birth.birthDate') }}
+     <DatePicker
+      v-model="birthDate"
+      date-format="yy/mm/dd"
+      class="w-full"
+      :disabled="!!profileApi.command.pending.value"
+      :invalid="birthDateInvalid || !!errors.birthDate"
+      :pt="birthDatePt"
+      v-on="birthDateListeners"
+     />
+     <span id="birth-profile-date-error" role="alert">{{ birthDateInvalid ? t('common.dateInputInvalid') : errors.birthDate }}</span>
+    </label>
     <Button type="submit" class="min-h-11" :label="t('ranch.birth.save')" :disabled="!!profileApi.command.pending.value || !!diagnosis.command.pending.value" />
    </form>
    <div class="mt-5 space-y-3">

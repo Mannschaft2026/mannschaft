@@ -1,6 +1,5 @@
 package com.mannschaft.app.receipt.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.receipt.ReceiptErrorCode;
@@ -39,11 +38,11 @@ public class ReceiptQueueService {
     private final ReceiptQueueRepository queueRepository;
     private final ReceiptMapper receiptMapper;
     private final ReceiptService receiptService;
-    private final AccessControlService accessControlService;
+    private final ReceiptManageAccessGuard receiptManageAccessGuard;
 
     /**
      * 発行待ちキュー一覧を取得する。
-     * 認可: 指定スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（発行前の受領者PII・金額を含む内部ワークリストのため）。
+     * 認可: 指定スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）閲覧可能（発行前の受領者PII・金額を含む内部ワークリストのため）。
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -56,7 +55,7 @@ public class ReceiptQueueService {
     public PagedResponse<QueueItemResponse> listQueue(ReceiptScopeType scopeType, Long scopeId,
                                                        ReceiptQueueStatus status, int page, int size,
                                                        Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
+        receiptManageAccessGuard.requireManage(actorUserId, scopeType, scopeId);
 
         Pageable pageable = PageRequest.of(page, size);
         Page<ReceiptQueueEntity> queuePage;
@@ -78,7 +77,7 @@ public class ReceiptQueueService {
 
     /**
      * キューアイテムを承認して領収書を発行する。
-     * 認可: キューアイテムが実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ承認可能。
+     * 認可: キューアイテムが実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）承認可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -91,7 +90,7 @@ public class ReceiptQueueService {
     public ReceiptResponse approveQueueItem(ReceiptScopeType scopeType, Long scopeId,
                                              Long queueId, Long userId, ApproveQueueRequest request) {
         ReceiptQueueEntity queueItem = findQueueItemOrThrow(scopeType, scopeId, queueId);
-        accessControlService.checkAdminOrAbove(userId, queueItem.getScopeId(), queueItem.getScopeType().name());
+        receiptManageAccessGuard.requireManage(userId, queueItem.getScopeType(), queueItem.getScopeId());
 
         if (queueItem.getStatus() != ReceiptQueueStatus.PENDING) {
             throw new BusinessException(ReceiptErrorCode.QUEUE_NOT_PENDING);
@@ -109,7 +108,7 @@ public class ReceiptQueueService {
 
     /**
      * キューアイテムを一括承認する。
-     * 認可: 指定スコープの ADMIN/DEPUTY_ADMIN のみ承認可能。
+     * 認可: 指定スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）承認可能。
      *
      * <p><b>BOLA根治（根治治療）</b>: 旧実装は {@code queueRepository.findByIdIn(...)} で
      * スコープを一切考慮せずキューアイテムを取得していたため、あるスコープの ADMIN が
@@ -127,7 +126,7 @@ public class ReceiptQueueService {
     @Transactional
     public BulkResultResponse bulkApproveQueue(ReceiptScopeType scopeType, Long scopeId,
                                                 Long userId, BulkApproveQueueRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        receiptManageAccessGuard.requireManage(userId, scopeType, scopeId);
 
         if (request.getQueueIds().size() > 50) {
             throw new BusinessException(ReceiptErrorCode.BULK_LIMIT_EXCEEDED);
@@ -170,7 +169,7 @@ public class ReceiptQueueService {
 
     /**
      * キューアイテムをスキップする。
-     * 認可: キューアイテムが実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ可能。
+     * 認可: キューアイテムが実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）可能。
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -180,7 +179,7 @@ public class ReceiptQueueService {
     @Transactional
     public void skipQueueItem(ReceiptScopeType scopeType, Long scopeId, Long queueId, Long actorUserId) {
         ReceiptQueueEntity queueItem = findQueueItemOrThrow(scopeType, scopeId, queueId);
-        accessControlService.checkAdminOrAbove(actorUserId, queueItem.getScopeId(), queueItem.getScopeType().name());
+        receiptManageAccessGuard.requireManage(actorUserId, queueItem.getScopeType(), queueItem.getScopeId());
 
         if (queueItem.getStatus() != ReceiptQueueStatus.PENDING) {
             throw new BusinessException(ReceiptErrorCode.QUEUE_NOT_PENDING);

@@ -37,6 +37,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: state.permissions,
 }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  // 閉鎖状態の取得済み（open）。共通部品 useRouteAvailability が参照する
+  closureState: 'open',
   publicLoaded: true,
   isEnabled: (key: string) => key === 'FEATURE_RECRUITMENT_ENABLED' && state.recruitmentEnabled,
   loadPublicFlags: vi.fn(),

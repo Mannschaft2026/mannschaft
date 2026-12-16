@@ -1,8 +1,10 @@
 package com.mannschaft.app.organization.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.dto.SlugAvailabilityResponse;
 import com.mannschaft.app.organization.service.OrgTeamListService;
 import com.mannschaft.app.organization.service.OrganizationDetailFacade;
+import com.mannschaft.app.organization.service.OrganizationRestoreService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -28,6 +30,7 @@ import com.mannschaft.app.role.service.InviteService;
 import com.mannschaft.app.role.service.PermissionGroupService;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.role.dto.BlockRequest;
 import com.mannschaft.app.role.dto.BlockResponse;
 import com.mannschaft.app.role.dto.CreateInviteTokenRequest;
@@ -86,6 +89,7 @@ public class OrganizationController {
     private static final String SCOPE_TYPE = "ORGANIZATION";
 
     private final OrganizationService organizationService;
+    private final OrganizationRestoreService organizationRestoreService;
     /** 組織詳細（サポーター数の合成込み。CMP-261004-1942）。トランザクションの外で各ドメインを順に呼ぶ。 */
     private final OrganizationDetailFacade organizationDetailFacade;
     private final RoleService roleService;
@@ -95,6 +99,8 @@ public class OrganizationController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    /** 運営アカウントの所属禁止の判定を取引の外で済ませる（organization / supporter の取引を role へ越境させない。D-3T）。 */
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
 
@@ -139,7 +145,9 @@ public class OrganizationController {
             accessControlService.checkAdminOrAbove(userId, parentOrgId, SCOPE_TYPE);
         }
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(organizationService.createOrganization(userId, req));
+                .body(PlatformAccountAffiliationPolicy.callJudged(
+                        platformAccountAffiliationPolicy.judge(List.of(userId)),
+                        () -> organizationService.createOrganization(userId, req)));
     }
 
     /**
@@ -241,15 +249,30 @@ public class OrganizationController {
     public ResponseEntity<PagedResponse<MemberResponse>> getMembers(
             @PathVariable String slug, Pageable pageable) {
         Long id = organizationService.resolveOrgId(slug);
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
         // F00 正準: メンバー一覧は組織本体と同じ visibility ラダーで保護する。
         // 非メンバーがメンバー情報を列挙する漏洩を塞ぐ。
         contentVisibilityChecker.assertCanView(
-                ReferenceType.ORGANIZATION, id, SecurityUtils.getCurrentUserIdOrNull());
+                ReferenceType.ORGANIZATION, id, viewerId);
         // CMP-260919-1140 Phase 1: メンバー統合画面「一覧」サブタブの外側の門（管理者が設定した min_role）。
         // 既定値（MEMBER）の場合は非メンバーが 403 になる現状挙動と等価。
         memberSubtabVisibilityService.assertViewable(
-                SecurityUtils.getCurrentUserIdOrNull(), ScopeType.ORGANIZATION, id, MemberSubtabKey.MEMBER_LIST);
-        return ResponseEntity.ok(organizationService.getMembers(id, pageable));
+                viewerId, ScopeType.ORGANIZATION, id, MemberSubtabKey.MEMBER_LIST);
+        var page = organizationService.getMembers(id, pageable);
+        if (viewerId == null || page.getData().isEmpty()
+                || !accessControlService.isAdminOrAbove(viewerId, id, SCOPE_TYPE)) {
+            return ResponseEntity.ok(page);
+        }
+
+        var groupsByUser = permissionGroupService.findAssignedGroupsByUser(
+                id, SCOPE_TYPE, page.getData().stream().map(MemberResponse::getUserId).toList());
+        var members = page.getData().stream()
+                .map(member -> member.withPermissionGroups(
+                        "DEPUTY_ADMIN".equals(member.getRoleName()) || "MEMBER".equals(member.getRoleName())
+                                ? groupsByUser.getOrDefault(member.getUserId(), List.of())
+                                : List.of()))
+                .toList();
+        return ResponseEntity.ok(PagedResponse.of(members, page.getMeta()));
     }
 
     @PatchMapping("/{slug}/members/{userId}/role")
@@ -316,6 +339,7 @@ public class OrganizationController {
     // フォロー（SUPPORTER）
     // ========================================
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PostMapping("/{slug}/follow")
     @Operation(summary = "組織サポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "申請/承認成功")
@@ -332,11 +356,14 @@ public class OrganizationController {
         // 運営者が受け入れを無効化している組織への自己登録は拒否する。
         organizationService.assertSupporterEnabled(id);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(supporterService.follow(userId, SCOPE_TYPE, id));
+                .body(PlatformAccountAffiliationPolicy.callJudged(
+                        platformAccountAffiliationPolicy.judge(List.of(userId)),
+                        () -> supporterService.follow(userId, SCOPE_TYPE, id)));
     }
 
     // SupporterService#unfollow が SecurityUtils.getCurrentUserId() のみを対象ユーザーとして
     // (userId, scopeType, scopeId) 複合キーで解除する（他ユーザーのフォロー状態には到達不能）。
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#unfollow が呼び出し元の userId のみを対象にフォロー解除する")
     @DeleteMapping("/{slug}/follow")
     @Operation(summary = "組織サポーター解除・申請取消（APPROVED/PENDING どちらも取消可）")
@@ -349,6 +376,7 @@ public class OrganizationController {
 
     // SupporterService#getFollowStatus が SecurityUtils.getCurrentUserId() のみを対象ユーザーとして
     // (userId, scopeType, scopeId) 複合キーで自身のフォロー状態のみを引く。
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @SelfScopedEndpoint("SupporterService#getFollowStatus が呼び出し元の userId 自身のフォロー状態のみを返す")
     @GetMapping("/{slug}/follow/status")
     @Operation(summary = "組織サポーター申請状態取得")
@@ -368,6 +396,7 @@ public class OrganizationController {
     // checkAdminOrAbove で保護する（非会員/一般メンバーの無防備アクセスを根治。SupporterService 側は既に
     // applicationId ↔ scope の不一致を SUPPORTER_003 として存在秘匿する実装済み・BOLA対策は温存）。
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @GetMapping("/{slug}/supporters")
     @Operation(summary = "承認済みサポーター一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -378,6 +407,7 @@ public class OrganizationController {
         return ResponseEntity.ok(supporterService.getSupporters(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @GetMapping("/{slug}/supporter-applications")
     @Operation(summary = "サポーター申請一覧（全ステータス）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -388,6 +418,7 @@ public class OrganizationController {
         return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/approve")
     @Operation(summary = "サポーター申請を個別承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "承認成功")
@@ -395,10 +426,13 @@ public class OrganizationController {
             @PathVariable String slug, @PathVariable Long applicationId) {
         Long id = organizationService.resolveOrgId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        supporterService.approve(applicationId, SCOPE_TYPE, id);
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
+                () -> supporterService.approve(applicationId, SCOPE_TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/{applicationId}/reject")
     @Operation(summary = "サポーター申請を個別却下")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "却下成功")
@@ -410,6 +444,7 @@ public class OrganizationController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PostMapping("/{slug}/supporter-applications/bulk-approve")
     @Operation(summary = "サポーター申請を一括承認")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "一括承認成功")
@@ -417,10 +452,14 @@ public class OrganizationController {
             @PathVariable String slug, @Valid @RequestBody BulkApproveRequest request) {
         Long id = organizationService.resolveOrgId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        supporterService.bulkApprove(request, SCOPE_TYPE, id);
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(
+                        supporterService.findApplicantUserIds(request.getApplicationIds())),
+                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @GetMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定取得（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -430,6 +469,7 @@ public class OrganizationController {
         return ResponseEntity.ok(ApiResponse.of(supporterService.getSettings(SCOPE_TYPE, id)));
     }
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PutMapping("/{slug}/supporter-settings")
     @Operation(summary = "サポーター設定更新（自動承認ON/OFF）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
@@ -583,8 +623,9 @@ public class OrganizationController {
         String roleName = accessControlService.getRoleName(userId, id, SCOPE_TYPE);
         boolean scopeAdmin = accessControlService.isAdmin(userId, id, SCOPE_TYPE);
         boolean canGrantAdminOnly = accessControlService.canActAsScopeAdminOnly(userId, id, SCOPE_TYPE);
+        boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
-                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly)));
+                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly, scopeAdminOrDeputy)));
     }
 
     /**
@@ -742,11 +783,11 @@ public class OrganizationController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "SYSTEM_ADMIN でない（当該組織の ADMIN であっても不可）")
     public ResponseEntity<Void> restoreOrganization(@PathVariable String slug) {
-        Long id = organizationService.resolveOrgId(slug);
         // 本 EP は SYSTEM_ADMIN 専用（Service 側 Javadoc・@Operation の宣言どおり）。
         // 組織 ADMIN に開放すると自組織を任意に復活させられるため checkAdminOrAbove では緩すぎる。
         accessControlService.checkSystemAdmin(SecurityUtils.getCurrentUserId());
-        organizationService.restoreOrganization(id);
+        Long id = organizationService.resolveOrgIdForRestore(slug);
+        organizationRestoreService.restoreOrganization(id);
         return ResponseEntity.noContent().build();
     }
 }

@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
@@ -8,6 +9,7 @@ import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.AlertResponse;
 import com.mannschaft.app.shiftbudget.dto.ConsumptionSummaryResponse;
+import com.mannschaft.app.shiftbudget.dto.HourlyRateConsumptionDto;
 import com.mannschaft.app.shiftbudget.dto.UserConsumptionDto;
 import com.mannschaft.app.shiftbudget.entity.BudgetThresholdAlertEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
@@ -24,9 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * F08.7 シフト予算消化サマリ サービス（API #5 / Phase 9-δ 第3段で正規化完了）。
@@ -67,24 +70,30 @@ public class ShiftBudgetSummaryService {
     private final BudgetThresholdAlertRepository alertRepository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 指定 allocation の消化サマリを返す。
      *
-     * <p>権限: {@code BUDGET_VIEW} 必須（無いと 403）。
-     * {@code BUDGET_ADMIN} 保有時のみ {@code by_user} の実データを返す。</p>
+     * <p>Facadeでfeature・所属・VIEWを確認済み。budgetAdminはPolicyが導いた値のみを受け取る。
+     * package-privateにしてControllerからの未認可の直接呼出を公開しない。</p>
      */
-    public ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId) {
-        featureService.requireEnabled(organizationId);
-        boolean budgetAdmin = requireBudgetViewAndDetectAdmin(organizationId);
-
+    ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId, boolean budgetAdmin) {
         ShiftBudgetAllocationEntity allocation = allocationRepository
                 .findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND));
 
         BigDecimal allocated = allocation.getAllocatedAmount();
         BigDecimal consumed = allocation.getConsumedAmount();
-        BigDecimal confirmed = allocation.getConfirmedAmount();
+        // 確定額は割当削除の可否判定と同じ「生存 CONFIRMED 消化の合計」から導く（CMP-260910-1558）。
+        // 集計列 confirmed_amount は写しで、月次締めの部分適用（CMP-260910-1556）で 0 のまま
+        // ずれた実例がある。写しを出すと「確定額 0 円なのに確定済みだから消せない」矛盾が画面に出る。
+        Long allocationKey = allocation.getId() != null ? allocation.getId() : allocationId;
+        BigDecimal confirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationKey)).stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
         // planned = consumed - confirmed（CHECK で負数禁止）。負値防止のため max(0)
         BigDecimal planned = consumed.subtract(confirmed).max(BigDecimal.ZERO);
         BigDecimal remaining = allocated.subtract(consumed);
@@ -128,9 +137,12 @@ public class ShiftBudgetSummaryService {
      * user_id 別の消化額・勤務時間集計を返す（{@code BUDGET_ADMIN} 保有時のみ呼ばれる）。
      *
      * <p>集計対象: {@code allocation_id} 配下の status PLANNED/CONFIRMED かつ生存レコード。
-     * group by user_id、SUM(amount) と SUM(hours) を採る。</p>
+     * user_id・消化記録の通貨・保存済み時給ごとに SUM(amount) と SUM(hours) を採る。
+     * 現在の時給の検索や金額の再計算は行わない。通貨は割当ではなく消化記録に保存された値を使う
+     * （割当の通貨と消化記録の通貨は別の列で、消化記録は記録時の通貨で保存される）。</p>
      *
-     * <p>並び順は user_id 昇順（決定論的、テスト容易性向上）。</p>
+     * <p>並び順は user_id 昇順、各人の内訳は通貨の昇順・記録時給の昇順。
+     * 人の通貨は内訳の通貨が1種類のときだけ入れ、複数混在するときは null にする（異なる通貨の和に通貨を付けない）。</p>
      */
     private List<UserConsumptionDto> aggregateByUser(Long allocationId) {
         List<ShiftBudgetConsumptionEntity> consumptions = consumptionRepository
@@ -139,23 +151,40 @@ public class ShiftBudgetSummaryService {
                         List.of(ShiftBudgetConsumptionStatus.PLANNED,
                                 ShiftBudgetConsumptionStatus.CONFIRMED));
 
-        // user_id 昇順を維持するため LinkedHashMap + ソート済 List で構築
-        Map<Long, BigDecimal[]> grouped = new LinkedHashMap<>();
-        consumptions.stream()
-                .sorted((a, b) -> Long.compare(a.getUserId(), b.getUserId()))
-                .forEach(c -> {
-                    BigDecimal[] sums = grouped.computeIfAbsent(
-                            c.getUserId(), k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-                    sums[0] = sums[0].add(c.getAmount());
-                    sums[1] = sums[1].add(c.getHours());
-                });
+        // TreeMapはBigDecimalを数値で比較するため、1200.0と1200.00も同じ内訳にまとまる。
+        // 取得は従来どおり1回。配列は [保存済み金額の和, 保存済み時間の和]。
+        Map<Long, Map<String, Map<BigDecimal, BigDecimal[]>>> grouped = new TreeMap<>();
+        for (ShiftBudgetConsumptionEntity consumption : consumptions) {
+            Map<BigDecimal, BigDecimal[]> rates = grouped
+                    .computeIfAbsent(consumption.getUserId(), key -> new TreeMap<>())
+                    .computeIfAbsent(consumption.getCurrency(), key -> new TreeMap<>());
+            BigDecimal[] sums = rates.computeIfAbsent(consumption.getHourlyRateSnapshot(),
+                    key -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            sums[0] = sums[0].add(consumption.getAmount());
+            sums[1] = sums[1].add(consumption.getHours());
+        }
 
         return grouped.entrySet().stream()
-                .map(e -> UserConsumptionDto.builder()
-                        .userId(e.getKey())
-                        .amount(e.getValue()[0])
-                        .hours(e.getValue()[1])
-                        .build())
+                .map(user -> {
+                    List<HourlyRateConsumptionDto> breakdown = user.getValue().entrySet().stream()
+                            .flatMap(currency -> currency.getValue().entrySet().stream()
+                                    .map(rate -> HourlyRateConsumptionDto.builder()
+                                            .currency(currency.getKey())
+                                            .hourlyRateSnapshot(rate.getKey())
+                                            .amount(rate.getValue()[0])
+                                            .hours(rate.getValue()[1])
+                                            .build()))
+                            .toList();
+                    return UserConsumptionDto.builder()
+                            .userId(user.getKey())
+                            .currency(user.getValue().size() == 1 ? user.getValue().keySet().iterator().next() : null)
+                            .amount(breakdown.stream().map(HourlyRateConsumptionDto::amount)
+                                    .reduce(BigDecimal.ZERO, BigDecimal::add))
+                            .hours(breakdown.stream().map(HourlyRateConsumptionDto::hours)
+                                    .reduce(BigDecimal.ZERO, BigDecimal::add))
+                            .rateBreakdown(breakdown)
+                            .build();
+                })
                 .toList();
     }
 
@@ -236,7 +265,7 @@ public class ShiftBudgetSummaryService {
     }
 
     /**
-     * {@code BUDGET_VIEW} 権限を要求しつつ、同時に {@code BUDGET_ADMIN} 保有も判定する。
+     * プロジェクト集計向けの既存判定。{@code BUDGET_VIEW} と {@code BUDGET_ADMIN} 保有を判定する。
      *
      * <p>Phase 9-δ 第3段クリーンカット: 権限階層は BUDGET_VIEW ⊂ BUDGET_ADMIN として扱う
      * （V11.034 マイグレーションで BUDGET_ADMIN 保有者には自動付与済の前提）。
@@ -257,14 +286,9 @@ public class ShiftBudgetSummaryService {
     }
 
     private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
-        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 }

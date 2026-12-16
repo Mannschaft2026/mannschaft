@@ -71,13 +71,6 @@ public class ShiftRequestService {
     private final Clock wallClock;
 
     /**
-     * シフト希望の所属スケジュールの scope（所属チーム ID）。Entity は返さない。
-     *
-     * @param teamId 所属チーム ID
-     */
-    public record ScheduleScope(Long teamId) { }
-
-    /**
      * シフト希望の scope（所属チーム ID と提出者 ID）。Entity は返さない。
      *
      * @param teamId      親スケジュール経由の所属チーム ID
@@ -86,14 +79,20 @@ public class ShiftRequestService {
     public record RequestScope(Long teamId, Long ownerUserId) { }
 
     /**
-     * scheduleId から scope を解決する（一覧・サマリー・提出用。Facade が認可の前に呼ぶ readOnly の読み取り）。
-     * 不在・論理削除済みは {@code SHIFT_001}（404）。
+     * scheduleId から scope（所属チーム ID・公開状態）を解決する（一覧・サマリー・提出用。Facade が認可の前に呼ぶ
+     * readOnly の読み取り）。不在・論理削除済みは {@code SHIFT_001}（404）。
+     *
+     * <p>CMP-260905-1630: 未公開の存在秘匿（{@link ShiftManageAccessGate#concealHiddenFromNonViewer}）に公開状態が要るので、
+     * チーム ID だけでなく {@link ShiftScheduleScope} を返す。Facade は本メソッドを 1 回だけ呼び、認可と秘匿の両方に使う
+     * （scope を 2 回解決しない）。</p>
      *
      * @param scheduleId スケジュールID
      * @return scope
      */
-    public ScheduleScope resolveScheduleScope(Long scheduleId) {
-        return new ScheduleScope(scheduleService.findScheduleOrThrow(scheduleId).getTeamId());
+    public ShiftScheduleScope resolveScheduleScope(Long scheduleId) {
+        ShiftScheduleEntity schedule = scheduleService.findScheduleOrThrow(scheduleId);
+        return new ShiftScheduleScope(schedule.getId(), schedule.getTeamId(), schedule.getStatus(),
+                schedule.getPublishedAt() != null);
     }
 
     /**
@@ -235,6 +234,8 @@ public class ShiftRequestService {
         validateRequestDeadline(schedule);
 
         entity.updatePreference(EnumInputParser.parse(ShiftPreference.class, req.getPreference(), "preference"), req.getNote());
+        // 本人が入力し直したので管理者入力の印を外す（CMP-261204-2259。統計で本人入力として数える）。
+        entity.markSelfInput();
         entity = requestRepository.save(entity);
 
         log.info("シフト希望更新: id={}", requestId);
@@ -281,6 +282,8 @@ public class ShiftRequestService {
         long pendingCount = Math.max(0, totalMembers - submittedCount);
 
         Map<ShiftPreference, Long> preferenceCounts = aggregatePreferenceCounts(scheduleId);
+        // 管理者入力（CMP-261204-2259）の件数。5 段階の件数はこれを含み、統計で本人入力と区別するための内訳。
+        long adminInputCount = requestRepository.countAdminInputByScheduleId(scheduleId);
 
         return new ShiftRequestSummaryResponse(
                 scheduleId,
@@ -291,7 +294,8 @@ public class ShiftRequestService {
                 preferenceCounts.getOrDefault(ShiftPreference.AVAILABLE, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.WEAK_REST, 0L),
                 preferenceCounts.getOrDefault(ShiftPreference.STRONG_REST, 0L),
-                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L));
+                preferenceCounts.getOrDefault(ShiftPreference.ABSOLUTE_REST, 0L),
+                adminInputCount);
     }
 
     /**

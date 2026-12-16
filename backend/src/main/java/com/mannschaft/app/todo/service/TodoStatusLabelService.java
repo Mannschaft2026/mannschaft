@@ -3,6 +3,7 @@ package com.mannschaft.app.todo.service;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -51,6 +52,7 @@ public class TodoStatusLabelService {
 
     private final TodoStatusLabelRepository labelRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
 
     /**
@@ -380,7 +382,7 @@ public class TodoStatusLabelService {
                     requireAdminStrict(actorId, scopeId, "TEAM");
                 } else {
                     // 参照は当該チームのメンバーに限定する（非メンバーは 403）。
-                    accessControlService.checkMembership(actorId, scopeId, "TEAM");
+                    scopeContentAccessGate.checkScopeContentAccess(actorId, scopeId, "TEAM");
                 }
                 return;
             case ORGANIZATION:
@@ -388,7 +390,7 @@ public class TodoStatusLabelService {
                     requireAdminStrict(actorId, scopeId, "ORGANIZATION");
                 } else {
                     // 参照は当該組織のメンバーに限定する（非メンバーは 403）。
-                    accessControlService.checkMembership(actorId, scopeId, "ORGANIZATION");
+                    scopeContentAccessGate.checkScopeContentAccess(actorId, scopeId, "ORGANIZATION");
                 }
                 return;
             default:

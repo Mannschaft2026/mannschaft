@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RecruitmentDistributionTargetType, RecruitmentVisibility } from '~/types/recruitment'
+import { isRecruitmentTargetAllowed, RECRUITMENT_TARGET_TYPES } from '~/utils/recruitmentDistribution'
 
 const props = defineProps<{
   modelValue: RecruitmentDistributionTargetType[]
@@ -13,13 +14,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const ALL_TYPES: RecruitmentDistributionTargetType[] = ['MEMBERS', 'SUPPORTERS', 'FOLLOWERS', 'PUBLIC_FEED']
+const visibleTypes = computed(() => RECRUITMENT_TARGET_TYPES.filter(type =>
+  isRecruitmentTargetAllowed(props.visibility, type) || props.modelValue.includes(type),
+))
 
 function isChecked(type: RecruitmentDistributionTargetType): boolean {
   return props.modelValue.includes(type)
 }
 
 function toggle(type: RecruitmentDistributionTargetType) {
+  if (!isChecked(type) && !isRecruitmentTargetAllowed(props.visibility, type)) return
   const next = isChecked(type)
     ? props.modelValue.filter((t) => t !== type)
     : [...props.modelValue, type]
@@ -33,6 +37,9 @@ function toggle(type: RecruitmentDistributionTargetType) {
  */
 const warnings = computed<string[]>(() => {
   const msgs: string[] = []
+  if (props.modelValue.some(target => !isRecruitmentTargetAllowed(props.visibility, target))) {
+    msgs.push(t('recruitment.management.removeIncompatibleTargets'))
+  }
   if (props.visibility === 'PUBLIC' && !isChecked('PUBLIC_FEED')) {
     msgs.push(t('recruitment.distribution.warnPublicNeedsFeed'))
   }
@@ -65,21 +72,22 @@ const typeDescriptions: Record<RecruitmentDistributionTargetType, string> = {
 
     <div class="space-y-2">
       <div
-        v-for="type in ALL_TYPES"
+        v-for="type in visibleTypes"
         :key="type"
         class="flex items-start gap-3 rounded-lg border border-surface-200 p-3 dark:border-surface-700"
         :class="{ 'opacity-60': disabled }"
       >
         <Checkbox
+          :input-id="`recruitment-target-${type}`"
           :model-value="isChecked(type)"
           :disabled="disabled"
           binary
           @update:model-value="toggle(type)"
         />
         <div>
-          <p class="text-sm font-medium">
+          <label :for="`recruitment-target-${type}`" class="block text-sm font-medium">
             {{ typeLabels[type] }}
-          </p>
+          </label>
           <p class="text-xs text-surface-500">
             {{ typeDescriptions[type] }}
           </p>

@@ -139,4 +139,41 @@ class SqlIntentCounterTest {
         assertThat(SqlIntentCounter.intentCount("blog_posts")).isEqualTo(1);
         assertThat(SqlIntentCounter.intentCount("user_roles")).isEqualTo(1);
     }
+    @Test
+    @DisplayName("観測callbackの待機中も別スレッドはSQLを捕捉でき、scope終了後は呼ばれない")
+    void callbackDoesNotHoldGlobalMonitor() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var callbacks = new java.util.concurrent.atomic.AtomicInteger();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> {
+                try (var scope = SqlIntentCounter.captureCurrentThread(sql -> {
+                    callbacks.incrementAndGet();
+                    entered.countDown();
+                    try {
+                        if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("待機期限");
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                })) {
+                    assertThat(counter.inspect("SELECT 1")).isEqualTo("SELECT 1");
+                }
+                counter.inspect("SELECT 3");
+            });
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.submit(() -> counter.inspect("SELECT 2"))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("SELECT 2");
+            release.countDown();
+            first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(SqlIntentCounter.capturedSqls()).containsExactly("SELECT 1", "SELECT 2", "SELECT 3");
+            assertThat(callbacks.get()).isEqualTo(1);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
 }

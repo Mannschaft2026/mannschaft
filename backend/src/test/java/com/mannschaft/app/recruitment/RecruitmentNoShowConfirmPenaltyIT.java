@@ -16,7 +16,9 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -31,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +56,12 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbcTemplate;
     @PersistenceContext private EntityManager entityManager;
+
+    private TransactionTemplate readCommitted() {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return template;
+    }
 
     private Long userId;
     private Long teamId;
@@ -105,7 +114,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         prepareNoShow();
         RecruitmentNoShowConfirmBatch target = AopTestUtils.getUltimateTargetObject(batch);
 
-        transactionTemplate.executeWithoutResult(status -> target.confirmNoShows());
+        readCommitted().executeWithoutResult(status -> target.confirmNoShows());
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT confirmed FROM recruitment_no_show_records WHERE id = ?", Boolean.class, recordId)).isTrue();
@@ -122,7 +131,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
 
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(countConfirmableNotifications()).isEqualTo(1));
-        transactionTemplate.executeWithoutResult(status -> target.confirmNoShows());
+        readCommitted().executeWithoutResult(status -> target.confirmNoShows());
         assertThat(penaltyRepository.findByUserIdOrderByCreatedAtDesc(userId)).hasSize(1);
         assertThat(countConfirmableNotifications()).isEqualTo(1);
     }
@@ -140,11 +149,11 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         jdbcTemplate.update(
                 "UPDATE recruitment_no_show_records SET dispute_resolution = 'REVOKED' WHERE id = ?", recordId);
         assertThat(noShowRepository.countConfirmedNoShowsForPenalty(
-                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId)).isZero();
+                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId, ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))).isZero();
         jdbcTemplate.update(
                 "UPDATE recruitment_no_show_records SET dispute_resolution = NULL WHERE id = ?", recordId);
         assertThat(noShowRepository.countConfirmedNoShowsForPenalty(
-                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId)).isEqualTo(1);
+                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId, ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))).isEqualTo(1);
 
         TransactionTemplate firstTransaction = new TransactionTemplate(transactionManager);
         TransactionTemplate secondTransaction = new TransactionTemplate(transactionManager);
@@ -191,7 +200,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         prepareNoShow();
         RecruitmentNoShowConfirmBatch target = AopTestUtils.getUltimateTargetObject(batch);
 
-        transactionTemplate.executeWithoutResult(status -> {
+        readCommitted().executeWithoutResult(status -> {
             target.confirmNoShows();
             status.setRollbackOnly();
         });

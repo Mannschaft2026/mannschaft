@@ -69,7 +69,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -132,6 +131,10 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @MockitoSpyBean
     @SuppressWarnings("unused")
     private ScopeConcealingAccessGate gate;
+    /** 同上（CMP-261125-2114）: 他の W2 系 IT が足した {@code ShiftManageAccessGate} の spy も揃えて、コンテキストを共有する。 */
+    @MockitoSpyBean
+    @SuppressWarnings("unused")
+    private com.mannschaft.app.shift.service.ShiftManageAccessGate manageGate;
 
     @PersistenceContext
     private EntityManager em;
@@ -329,6 +332,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
             return result;
         };
         Mockito.doAnswer(afterReal).when(accessControlService).isAdminOrAbove(any(), any(), any());
+        // CMP-261125-2114: 管理操作の判定は hasAdminOrPermissionInScope（ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN）。
+        Mockito.doAnswer(afterReal).when(accessControlService)
+                .hasAdminOrPermissionInScope(any(), any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).isMember(any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).isSupporter(any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).checkAdminOrAbove(any(), any(), any());
@@ -456,8 +462,11 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "K6: {0}")
     // remind は是正前から FOR UPDATE を使わず Valkey のロックで直列化している（殿の判断 2026-10-03）ので対象外。
-    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = "REMIND")
-    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind は対象外）")
+    // DELETE_SCHEDULE は親行を FOR UPDATE NOWAIT で取り、取れなければトランザクション外で 50ms 眠って再試行する
+    // （1 秒で 409 SHIFT_018）。要求スレッドの大半が sleep 中で「*ForUpdate の中にいる」瞬間が確定しないため
+    // 待機前提のこのテストから外し、下の「スケジュール削除は親行ロック中に NOWAIT で 409」で確定的に検証する。
+    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
+    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
@@ -489,6 +498,44 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         } finally {
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("K6: スケジュール削除は親行を別 tx が握っていると NOWAIT で待たず 409 SHIFT_018、解放後は 204")
+    void スケジュール削除は親行ロック中にNOWAITで409() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLocks(scheduleId, false, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            SqlIntentCounter.reset();
+            // 取れなければトランザクション外で再試行し 1 秒で打ち切る。行ロックを待ち続けるなら 8 秒以内に返らない。
+            MvcResult result = assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+                setAuth(adminId);
+                try {
+                    return mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            String content = result.getResponse().getContentAsString();
+            assertThat(result.getResponse().getStatus()).as(content).isEqualTo(409);
+            assertThat((String) JsonPath.read(content, "$.error.code"))
+                    .isEqualTo(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT.getCode());
+            assertThat(SqlIntentCounter.capturedSqls().stream()
+                    .filter(q -> isSelectFrom(q, "shift_schedules") && q.toLowerCase().contains(" for update nowait"))
+                    .count()).as("親スケジュールを FOR UPDATE NOWAIT で取りに行く").isGreaterThanOrEqualTo(1);
+        } finally {
+            release.countDown();
+            holder.get(60, TimeUnit.SECONDS);
+        }
+        setAuth(adminId);
+        try {
+            assertThat(mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn().getResponse().getStatus())
+                    .as("ロック解放後の削除").isEqualTo(204);
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 
@@ -569,9 +616,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
             m.print(w.name());
         }
         assertThat(m.status).isEqualTo(w.status);
-        assertThat(m.authzSql).as("認可のクエリ数は是正前（isSystemAdmin＋isAdminOrAbove 単体）と同じ").isEqualTo(baseline);
-        // 在籍判定は拒否経路だけ（許可経路では足さない）。
-        Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
+        assertThat(m.authzSql).as("認可のクエリ数は管理判定（hasAdminOrPermissionInScope＋在籍 isMember）と同じ").isEqualTo(baseline);
         assertThat(m.beforeAuthz().stream().filter(ShiftScheduleSlotFacadeRaceAndQueryIT::isForUpdate).toList())
                 .as("認可の前に FOR UPDATE を発行しない").isEmpty();
         for (String table : w.scopeTables) {
@@ -617,11 +662,14 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         }
     }
 
-    /** 是正前の管理者判定（isSystemAdmin＋isAdminOrAbove の単体）のクエリ数。初回コストを外すため 1 度流してから測る。 */
+    /**
+     * 管理判定（hasAdminOrPermissionInScope＋在籍 isMember。CMP-261125-2114 で是正前の isSystemAdmin＋isAdminOrAbove から置換、
+     * ADMIN にも在籍を要求）のクエリ数。初回コストを外すため 1 度流してから測る。
+     */
     private long adminCheckBaseline() {
         Runnable check = () -> {
-            accessControlService.isSystemAdmin(adminId);
-            accessControlService.isAdminOrAbove(adminId, teamId, "TEAM");
+            accessControlService.hasAdminOrPermissionInScope(adminId, teamId, "TEAM", "MANAGE_SHIFTS");
+            accessControlService.isMember(adminId, teamId, "TEAM");
         };
         long baseline = countSql(check);
         assertThat(baseline).as("SQL 記録が有効であること").isPositive();
@@ -718,6 +766,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         };
         Mockito.doAnswer(wrap).when(accessControlService).isSystemAdmin(any());
         Mockito.doAnswer(wrap).when(accessControlService).isAdminOrAbove(any(), any(), any());
+        Mockito.doAnswer(wrap).when(accessControlService).hasAdminOrPermissionInScope(any(), any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).isMember(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).isSupporter(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).checkAdminOrAbove(any(), any(), any());

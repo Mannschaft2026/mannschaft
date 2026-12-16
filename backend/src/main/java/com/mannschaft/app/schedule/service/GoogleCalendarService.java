@@ -412,6 +412,31 @@ public class GoogleCalendarService {
     }
 
     /**
+     * 退会連動の無効化の、再加入と直列化する版（CMP-261124-0159）。
+     *
+     * <p>同期設定の行を {@code FOR UPDATE} で取ってから {@code rejoined} で今の在籍を確かめ、退出の後に再加入していれば
+     * 何もしない（再加入後に有効化した同期を、遅れて届いた古い退会の後始末が {@code upsert(false)} で上書きしない）。
+     * 再加入後の有効化はこの行のロックを待つので、確認から無効化までの間に割り込まない。</p>
+     *
+     * @param rejoined 行を取った後に呼ぶ「今も在籍しているか」の判定
+     */
+    @Transactional
+    public void handleMembershipEndedUnlessRejoined(Long userId, String scopeType, Long scopeId,
+                                                    java.util.function.BooleanSupplier rejoined) {
+        java.util.Optional<com.mannschaft.app.schedule.entity.UserCalendarSyncSettingEntity> setting =
+                syncSettingRepository.lockByUserIdAndScope(userId, scopeType, scopeId);
+        if (rejoined.getAsBoolean()) {
+            log.info("退会連動 カレンダー同期無効化を見送る（退出後に再加入済み）: userId={}, scopeType={}, scopeId={}",
+                    userId, scopeType, scopeId);
+            return;
+        }
+        setting.ifPresent(s -> syncSettingRepository.upsert(userId, scopeType, scopeId, false));
+        deleteScopeGoogleEvents(userId, scopeType, scopeId);
+        log.info("退会連動 カレンダー同期無効化＋Google削除: userId={}, scopeType={}, scopeId={}",
+                userId, scopeType, scopeId);
+    }
+
+    /**
      * 手動再同期を実行する。
      */
     @Transactional

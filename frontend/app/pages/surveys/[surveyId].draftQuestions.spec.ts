@@ -46,7 +46,7 @@ const mocks = vi.hoisted(() => ({
 mockNuxtImport('definePageMeta', () => () => undefined)
 mockNuxtImport('useRoute', () => () => ({
   params: { surveyId: '42' },
-  query: { scope: 'TEAM', scopeId: '5' },
+  query: { scope: 'TEAM', scopeSlug: '5' },
 }))
 mockNuxtImport('navigateTo', () => mocks.navigateTo)
 mockNuxtImport('useSurveyApi', () => () => ({

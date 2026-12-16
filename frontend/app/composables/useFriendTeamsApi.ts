@@ -3,6 +3,8 @@ import type {
   IncomingTeamFollowListResponse,
   FollowTeamRequest,
   FollowTeamResponse,
+  FollowTeamTarget,
+  FriendFollowOperation,
   SetVisibilityRequest,
   TeamFriendListResponse,
   PendingTeamFollowListResponse,
@@ -13,6 +15,7 @@ import type {
  * F01.5 チーム間フォロー・フレンド関係管理 composable。
  *
  * 提供するエンドポイント（設計書 §5）:
+ * - POST   /api/v1/teams/{id}/friends/follow-operations — 操作発行
  * - POST   /api/v1/teams/{id}/friends/follow — フォロー
  * - DELETE /api/v1/teams/{id}/friends/follow/{targetTeamId} — フォロー解除
  * - GET    /api/v1/teams/{id}/friends — フレンドチーム一覧
@@ -30,6 +33,14 @@ export function useFriendTeamsApi() {
     }
     const s = qs.toString()
     return s ? `?${s}` : ''
+  }
+
+  async function issueFollowOperation(teamId: string, target: FollowTeamTarget): Promise<FriendFollowOperation> {
+    const result = await api<{ data: FriendFollowOperation }>(
+      `/api/v1/teams/${teamId}/friends/follow-operations`,
+      { method: 'POST', body: target },
+    )
+    return result.data
   }
 
   /**
@@ -123,6 +134,7 @@ export function useFriendTeamsApi() {
   return {
     listSourceTeams,
     listIncomingFollows,
+    issueFollowOperation,
     follow,
     unfollow,
     listFriends,

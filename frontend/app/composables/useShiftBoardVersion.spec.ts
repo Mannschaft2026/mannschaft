@@ -4,7 +4,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import type { ShiftSlotResponse } from '~/types/shift'
 
 const { api } = vi.hoisted(() => ({
-  api: { getShiftSlots: vi.fn(), patchSlotAssignments: vi.fn() },
+  api: { getShiftSlots: vi.fn(), patchSlotAssignments: vi.fn(), moveSlotAssignment: vi.fn() },
 }))
 mockNuxtImport('useShiftApi', () => () => api)
 const { useShiftBoard } = await import('~/composables/useShiftBoard')
@@ -50,42 +50,43 @@ describe('CMP-261008-1253 ボードの実版契約', () => {
     expect(state.localAssignments.value[1]).toEqual([4])
   })
 
-  it('移動は両方の実版を送り、それぞれの確定応答を保存する', async () => {
+  it('移動は move API を 1 回だけ呼び、両方の実版を送って、それぞれの確定応答を保存する', async () => {
     const slots = ref([slot(1, 3, [4]), slot(2, 8)])
     const state = useShiftBoard(ref(1), slots)
-    api.patchSlotAssignments.mockResolvedValueOnce({ data: slot(1, 4) })
-      .mockResolvedValueOnce({ data: slot(2, 9, [4]) })
+    api.moveSlotAssignment.mockResolvedValueOnce({ data: { source: slot(1, 4), target: slot(2, 9, [4]) } })
     await state.moveUser(1, 2, 4)
-    expect(api.patchSlotAssignments.mock.calls).toEqual([
-      [1, { removeUserIds: [4], slotVersion: 3 }],
-      [2, { addUserIds: [4], slotVersion: 8 }],
+    expect(api.moveSlotAssignment.mock.calls).toEqual([
+      [1, { targetSlotId: 2, userId: 4, sourceSlotVersion: 3, targetSlotVersion: 8 }],
     ])
+    expect(api.patchSlotAssignments).not.toHaveBeenCalled()
     expect(slots.value).toEqual([slot(1, 4), slot(2, 9, [4])])
+    expect(state.localAssignments.value[2]).toEqual([4])
   })
 
-  it('第2 PATCH と再取得が失敗しても第1成功を保持し、元409を返す', async () => {
+  it('移動が 409 で失敗しても移動元の割当は消えず、再取得が失敗しても元 409 を返す', async () => {
     const slots = ref([slot(1, 3, [4]), slot(2, 8)])
     const state = useShiftBoard(ref(1), slots)
-    const conflict = { data: { error: { code: 'SHIFT_018' } } }
-    api.patchSlotAssignments.mockResolvedValueOnce({ data: slot(1, 4) })
-      .mockRejectedValueOnce(conflict)
+    state.localAssignments.value = { 1: [4], 2: [] }
+    const conflict = { data: { error: { code: 'SHIFT_042' } } }
+    api.moveSlotAssignment.mockRejectedValueOnce(conflict)
     api.getShiftSlots.mockRejectedValue(new Error('再取得失敗'))
     await expect(state.moveUser(1, 2, 4)).rejects.toBe(conflict)
-    expect(slots.value).toEqual([slot(1, 4), slot(2, 8)])
-    expect(state.localAssignments.value[1]).toEqual([])
-    expect(api.patchSlotAssignments).toHaveBeenCalledTimes(2)
+    expect(slots.value).toEqual([slot(1, 3, [4]), slot(2, 8)])
+    expect(state.localAssignments.value[1]).toEqual([4])
+    expect(api.moveSlotAssignment).toHaveBeenCalledTimes(1)
+    expect(api.patchSlotAssignments).not.toHaveBeenCalled()
   })
 
-  it('途中失敗後の GET は実状態へ同期し、元エラーを維持する', async () => {
+  it('移動の失敗後の GET は実状態へ同期し、元エラーを維持する', async () => {
     const slots = ref([slot(1, 3, [4]), slot(2, 8)])
     const state = useShiftBoard(ref(1), slots)
-    const conflict = { data: { error: { code: 'SHIFT_018' } } }
-    api.patchSlotAssignments.mockResolvedValueOnce({ data: slot(1, 4) })
-      .mockRejectedValueOnce(conflict)
-    api.getShiftSlots.mockResolvedValue({ data: [slot(1, 4), slot(2, 9, [5])] })
+    const conflict = { data: { error: { code: 'SHIFT_042' } } }
+    api.moveSlotAssignment.mockRejectedValueOnce(conflict)
+    api.getShiftSlots.mockResolvedValue({ data: [slot(1, 4, [4]), slot(2, 9, [5])] })
     await expect(state.moveUser(1, 2, 4)).rejects.toBe(conflict)
+    expect(slots.value[0]).toEqual(slot(1, 4, [4]))
     expect(slots.value[1]).toEqual(slot(2, 9, [5]))
-    expect(state.localAssignments.value[2]).toEqual([5])
+    expect(state.localAssignments.value[1]).toEqual([4])
   })
 
   it.each([undefined, null, NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
@@ -97,6 +98,7 @@ describe('CMP-261008-1253 ボードの実版契約', () => {
       await expect(state.removeUser(2, 4)).rejects.toThrow()
       await expect(state.moveUser(1, 2, 4)).rejects.toThrow()
       expect(api.patchSlotAssignments).not.toHaveBeenCalled()
+      expect(api.moveSlotAssignment).not.toHaveBeenCalled()
     },
   )
 
@@ -105,6 +107,7 @@ describe('CMP-261008-1253 ボードの実版契約', () => {
     await expect(state.addUser(2, 4)).rejects.toThrow()
     await state.moveUser(1, 1, 4)
     expect(api.patchSlotAssignments).not.toHaveBeenCalled()
+    expect(api.moveSlotAssignment).not.toHaveBeenCalled()
   })
 
   it('追加の409は状態と元例外を保持し、自動再送しない', async () => {

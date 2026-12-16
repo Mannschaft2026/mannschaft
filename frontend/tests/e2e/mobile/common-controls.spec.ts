@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FEATURE_DISPLAY_CATALOG } from '../../../app/constants/featureDisplay'
 import { waitForHydration as waitForNuxtHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import desktopBaselines from './fixtures/common-controls-desktop.json' with { type: 'json' }
 
 // 実Nuxt/PrimeVue/CSSを使い、外部API境界だけをstubする。実ログインは行わない。
 test.use({ storageState: { cookies: [], origins: [] } })
+const passkeyLoginBeginPath = '/api/v1/auth/webauthn/login/begin'
 const actor = { id: 1, email: 'ui-fixture@example.invalid', fullName: 'UI Fixture', profileImageUrl: null, systemRole: null, timezone: 'Asia/Tokyo' }
 
 function defaultFeatureDisplayPolicies(scope: 'T' | 'O') {
@@ -61,7 +63,11 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/notification-settings': { priorityAutoDelivery: true },
       '/api/v1/notification-type-preferences': [{ notificationType: 'URGENT', label: 'Urgent', isLocked: true, isEnabled: true, channelOverride: false, inAppEnabled: true, pushEnabled: true }],
       '/api/v1/auth/2fa/status': { enabled: false, backupCodesRemaining: 0 },
-      '/api/v1/auth/sessions': [], '/api/v1/auth/webauthn/credentials': [],
+      '/api/v1/auth/sessions': [],
+      // GET /reauthenticate-method は ApiResponse<PasskeyManageReauthMethodResponse>。
+      // 有効な enum を返し、設定画面の再認証導線が実際に選ぶ契約を維持する。
+      '/api/v1/auth/webauthn/reauthenticate-method': { method: 'PASSWORD' },
+      '/api/v1/auth/webauthn/credentials': [],
       '/api/v1/users/me/oauth': [], '/api/v1/users/me/line/status': { linked: false },
       '/api/v1/member-cards/my': [], '/api/v1/social/profiles/me': null,
       '/api/v1/users/1/seals': [], '/api/v1/users/1/seals/scope-defaults': [],
@@ -73,6 +79,10 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/organizations/ui-fixture/me/permissions': { roleName: 'ADMIN', permissions: [], scopeAdmin: true },
       '/api/v1/teams/ui-fixture/feature-display-policies': defaultFeatureDisplayPolicies('T'),
       '/api/v1/organizations/ui-fixture/feature-display-policies': defaultFeatureDisplayPolicies('O'),
+      '/api/v1/organizations/ui-fixture/member-subtab-visibility': { subtabs: [
+        { subtabKey: 'member_list', minRole: 'MEMBER' },
+        { subtabKey: 'member_profiles', minRole: 'MEMBER' },
+      ] },
       '/api/v1/dashboard/team/ui-fixture/widget-visibility': { widgets: [] },
       '/api/v1/dashboard/organization/ui-fixture/widget-visibility': { widgets: [] },
       '/api/v1/teams/ui-fixture/modules': [],
@@ -92,7 +102,9 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/organizations/ui-fixture/permission-groups': [],
       '/api/v1/organizations/ui-fixture/ancestors': [],
     }
-    if (method === 'GET' && path === '/api/v1/admin/receipts') {
+    if (!authenticated && method === 'POST' && path === passkeyLoginBeginPath && url.search === '') {
+      await route.fulfill({ json: { data: { challenge: 'AQID', rpId: url.hostname, allowCredentials: [], timeout: 60_000 } } })
+    } else if (method === 'GET' && path === '/api/v1/admin/receipts') {
       const number = Number(url.searchParams.get('page') ?? '0')
       await route.fulfill({ json: { data: emptyReceipts ? [] : [{ id: number + 1, receiptNumber: 'UI-1', status: 'ISSUED', recipientName: 'UI Fixture', issuerName: 'UI Fixture', isQualifiedInvoice: false, description: 'UI Fixture', amount: 100, taxRate: 10, taxAmount: 9, amountExclTax: 91, issuedAt: '2026-10-17T12:00:00', createdAt: '2026-10-17T12:00:00', updatedAt: '2026-10-17T12:00:00' }], meta: { total: emptyReceipts ? 0 : 120, page: number, size: 20, totalPages: emptyReceipts ? 0 : 6 } } })
     } else if (method === 'GET' && path === '/api/v1/users/1/stamps') {
@@ -113,6 +125,8 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       await route.fulfill({ status: 500, json: { error: { code: 'TEST_UNHANDLED_BOUNDARY', message: 'Unstubbed external boundary' } } })
     }
   })
+  // 範囲外ルート（閉鎖表）の閉鎖状態は「開」で返す（先行リリース A4-1。catch-all より後に登録して優先させる）。
+  await mockExtendedScopeOpen(page)
   return { requests, unhandled }
 }
 
@@ -189,7 +203,10 @@ for (const width of [360, 390]) {
     await page.locator('.p-password-toggle-mask-icon').click()
     await expect(page.locator('#password')).toHaveAttribute('type', 'text')
     await noPagePan(page)
-    expect(boundary.requests.filter(r => r.method === 'POST')).toEqual([])
+    // 初期表示の匿名チャレンジだけを許し、入力・表示切替で認証が送られないことを確認する。
+    const posts = boundary.requests.filter(r => r.method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toEqual({ method: 'POST', path: passkeyLoginBeginPath, search: '' })
     expect(boundary.unhandled).toEqual([])
   })
 

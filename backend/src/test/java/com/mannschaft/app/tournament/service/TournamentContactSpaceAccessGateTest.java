@@ -208,6 +208,55 @@ class TournamentContactSpaceAccessGateTest {
     }
 
     // ====================================================================
+    // canView（requireView と同一述語の真偽値版。STOMP の購読認可が使う・CMP-261205-1531）
+    // ====================================================================
+
+    @Nested
+    @DisplayName("canView — requireView と同じ述語を例外なしで返す")
+    class CanView {
+
+        @Test
+        @DisplayName("公開スペースは未ログインでも true")
+        void 公開は真() {
+            givenSpace(T, TOURNAMENT_ID, CHAT, true);
+            assertThat(gate.canView(T, TOURNAMENT_ID, CHAT, null)).isTrue();
+        }
+
+        @Test
+        @DisplayName("非公開スペースに未ログイン・スペース不在は false")
+        void 未ログインと不在は偽() {
+            givenSpace(T, TOURNAMENT_ID, CHAT, false);
+            assertThat(gate.canView(T, TOURNAMENT_ID, CHAT, null)).isFalse();
+            givenNoSpace(D, DIVISION_ID, CHAT);
+            assertThat(gate.canView(D, DIVISION_ID, CHAT, USER_ID)).isFalse();
+        }
+
+        @Test
+        @DisplayName("参加チームの active member は true、部外者は false")
+        void 参加者と部外者() {
+            givenSpace(T, TOURNAMENT_ID, CHAT, false);
+            given(participantRepository.countActiveMemberOfAnyParticipantTeam(TOURNAMENT_ID, USER_ID)).willReturn(1);
+            assertThat(gate.canView(T, TOURNAMENT_ID, CHAT, USER_ID)).isTrue();
+
+            givenTournamentExists();
+            assertThat(gate.canView(T, TOURNAMENT_ID, CHAT, 99L)).isFalse();
+        }
+
+        @Test
+        @DisplayName("主催組織 ADMIN は true。大会が論理削除済みなら（例外ではなく）false")
+        void 主催ADMINと大会不在() {
+            givenSpace(D, DIVISION_ID, CHAT, false);
+            given(divisionRepository.findById(DIVISION_ID)).willReturn(Optional.of(division()));
+            givenTournamentExists();
+            given(accessControlService.isAdmin(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            assertThat(gate.canView(D, DIVISION_ID, CHAT, USER_ID)).isTrue();
+
+            given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.empty());
+            assertThat(gate.canView(D, DIVISION_ID, CHAT, USER_ID)).isFalse();
+        }
+    }
+
+    // ====================================================================
     // requirePost
     // ====================================================================
 

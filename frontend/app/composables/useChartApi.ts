@@ -1,7 +1,16 @@
 import type {
-  Chart,
+  ChartRecordPage,
+  ChartRecordDetailResponse,
+  ChartPhotoUploadResponse,
+  ChartPhotoType,
+  ChartPinResponse,
+  ChartShareResponse,
+  ChartStaffCandidatesResponse,
+  CopyChartRequest,
+  PinChartRequest,
+  CreateChartRecordRequest,
+  UpdateChartRecordRequest,
   ChartTemplate,
-  CreateChartRequest,
   ChartListParams,
   ChartFormula,
   ChartIntakeForm,
@@ -10,6 +19,7 @@ import type {
   ChartRecordTemplate,
   ChartSectionSettings,
   ChartCustomerProgress,
+  MyChartDetailApiResponse,
 } from '~/types/chart'
 
 export function useChartApi() {
@@ -20,33 +30,35 @@ export function useChartApi() {
     const query = new URLSearchParams()
     if (params?.page != null) query.set('page', String(params.page))
     if (params?.size != null) query.set('size', String(params.size))
-    if (params?.staffId != null) query.set('staffId', String(params.staffId))
-    if (params?.clientName) query.set('clientName', params.clientName)
-    if (params?.dateFrom) query.set('dateFrom', params.dateFrom)
-    if (params?.dateTo) query.set('dateTo', params.dateTo)
+    if (params?.customerUserId != null) query.set('customerUserId', String(params.customerUserId))
+    if (params?.staffUserId != null) query.set('staffUserId', String(params.staffUserId))
+    if (params?.visitDateFrom) query.set('visitDateFrom', params.visitDateFrom)
+    if (params?.visitDateTo) query.set('visitDateTo', params.visitDateTo)
+    if (params?.isSharedToCustomer != null) query.set('isSharedToCustomer', String(params.isSharedToCustomer))
+    if (params?.keyword) query.set('keyword', params.keyword)
     const qs = query.toString()
-    return api<{ data: Chart[]; meta: { total: number } }>(
-      `/api/v1/teams/${teamId}/charts${qs ? `?${qs}` : ''}`,
-    )
+    return api<ChartRecordPage>(`/api/v1/teams/${teamId}/charts${qs ? `?${qs}` : ''}`)
   }
 
   async function get(teamId: string, chartId: number) {
-    return api<{ data: Chart }>(`/api/v1/teams/${teamId}/charts/${chartId}`)
+    return api<ChartRecordDetailResponse>(`/api/v1/teams/${teamId}/charts/${chartId}`)
   }
 
-  async function create(teamId: string, body: CreateChartRequest) {
-    return api<{ data: Chart }>(`/api/v1/teams/${teamId}/charts`, { method: 'POST', body })
+  async function create(teamId: string, body: CreateChartRecordRequest) {
+    return api<ChartRecordDetailResponse>(`/api/v1/teams/${teamId}/charts`, { method: 'POST', body })
   }
 
-  async function update(
-    teamId: string,
-    chartId: number,
-    body: Partial<CreateChartRequest> & { version: number },
-  ) {
-    return api<{ data: Chart }>(`/api/v1/teams/${teamId}/charts/${chartId}`, {
+  /** 更新。BE は未送信の項目を null で上書きするため、呼び出し側は既存値をすべて持ち回すこと */
+  async function update(teamId: string, chartId: number, body: UpdateChartRecordRequest) {
+    return api<ChartRecordDetailResponse>(`/api/v1/teams/${teamId}/charts/${chartId}`, {
       method: 'PUT',
       body,
     })
+  }
+
+  /** 担当者候補（CMP-261207-0105）。作成・更新・コピーで担当者に指定できる人と完全一致する。カルテの管理者専用 */
+  async function listStaffCandidates(teamId: string) {
+    return api<ChartStaffCandidatesResponse>(`/api/v1/teams/${teamId}/charts/staff-candidates`)
   }
 
   async function remove(teamId: string, chartId: number) {
@@ -59,9 +71,15 @@ export function useChartApi() {
     if (params?.page != null) query.set('page', String(params.page))
     if (params?.size != null) query.set('size', String(params.size))
     const qs = query.toString()
-    return api<{ data: Chart[]; meta: { total: number } }>(
-      `/api/v1/charts/me${qs ? `?${qs}` : ''}`,
-    )
+    return api<ChartRecordPage>(`/api/v1/charts/me${qs ? `?${qs}` : ''}`)
+  }
+
+  /**
+   * マイカルテ詳細（顧客本人・共有済みのみ。CMP-261205-2113 AC-15）。
+   * チームのカルテ詳細 API は管理者専用なので、顧客本人はこちらを使う（チームへの在籍は問わない）
+   */
+  async function getMyChart(chartId: number) {
+    return api<MyChartDetailApiResponse>(`/api/v1/charts/me/${chartId}`)
   }
 
   // === Customer Charts ===
@@ -74,9 +92,7 @@ export function useChartApi() {
     if (params?.page != null) query.set('page', String(params.page))
     if (params?.size != null) query.set('size', String(params.size))
     const qs = query.toString()
-    return api<{ data: Chart[]; meta: { total: number } }>(
-      `/api/v1/teams/${teamId}/charts/customer/${userId}${qs ? `?${qs}` : ''}`,
-    )
+    return api<ChartRecordPage>(`/api/v1/teams/${teamId}/charts/customer/${userId}${qs ? `?${qs}` : ''}`)
   }
 
   async function getCustomerProgress(
@@ -104,8 +120,8 @@ export function useChartApi() {
   }
 
   // === Copy ===
-  async function copyChart(teamId: string, chartId: number, body?: Record<string, unknown>) {
-    return api<{ data: Chart }>(`/api/v1/teams/${teamId}/charts/${chartId}/copy`, {
+  async function copyChart(teamId: string, chartId: number, body: CopyChartRequest = {}) {
+    return api<ChartRecordDetailResponse>(`/api/v1/teams/${teamId}/charts/${chartId}/copy`, {
       method: 'POST',
       body,
     })
@@ -146,11 +162,12 @@ export function useChartApi() {
   }
 
   // === Photos ===
-  async function uploadPhoto(teamId: string, chartId: number, file: File, photoType: string) {
+  /** 写真の追加。BE は multipart の @RequestParam("photo_type") で受ける（photoType では 400） */
+  async function uploadPhoto(teamId: string, chartId: number, file: File, photoType: ChartPhotoType) {
     const formData = new FormData()
     formData.append('file', file)
-    formData.append('photoType', photoType)
-    return api<{ data: { photoUrl: string } }>(`/api/v1/teams/${teamId}/charts/${chartId}/photos`, {
+    formData.append('photo_type', photoType)
+    return api<ChartPhotoUploadResponse>(`/api/v1/teams/${teamId}/charts/${chartId}/photos`, {
       method: 'POST',
       body: formData,
     })
@@ -161,12 +178,21 @@ export function useChartApi() {
   }
 
   // === Pin & Share ===
-  async function togglePin(teamId: string, chartId: number, body?: Record<string, unknown>) {
-    return api(`/api/v1/teams/${teamId}/charts/${chartId}/pin`, { method: 'PATCH', body })
+  /** ピン留めの設定。BE は PinChartRequest（isPinned が @NotNull）を要求するため、反転後の値を明示して送る */
+  async function togglePin(teamId: string, chartId: number, isPinned: PinChartRequest['isPinned']) {
+    const body: PinChartRequest = { isPinned }
+    return api<ChartPinResponse>(`/api/v1/teams/${teamId}/charts/${chartId}/pin`, {
+      method: 'PATCH',
+      body,
+    })
   }
 
-  async function share(teamId: string, chartId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/teams/${teamId}/charts/${chartId}/share`, { method: 'PATCH', body })
+  /** 顧客への共有設定（PUT の UpdateChartRecordRequest には含まれないため別に呼ぶ） */
+  async function share(teamId: string, chartId: number, isSharedToCustomer: boolean) {
+    return api<ChartShareResponse>(`/api/v1/teams/${teamId}/charts/${chartId}/share`, {
+      method: 'PATCH',
+      body: { isSharedToCustomer },
+    })
   }
 
   // === Templates (legacy) ===
@@ -248,10 +274,12 @@ export function useChartApi() {
     update,
     remove,
     listMyCharts,
+    getMyChart,
     getCustomerCharts,
     getCustomerProgress,
     updateBodyMarks,
     copyChart,
+    listStaffCandidates,
     getFormulas,
     createFormula,
     updateFormula,

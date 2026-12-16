@@ -55,47 +55,57 @@ export interface TeamFriendListResponse {
   pagination: FriendsPagination
 }
 
-/** 他チームフォロー用リクエストの共通部 */
-interface FollowTeamRequestBase {
+/** フォロー先はチーム ID と slug のどちらか一方を指定する。 */
+export type FollowTeamTarget =
+  | { targetTeamId: number, targetTeamSlug?: never }
+  | { targetTeamSlug: string, targetTeamId?: never }
+
+/** 操作発行 API が返す、サーバーで管理する操作情報。 */
+export interface FriendFollowOperation {
+  operationId: string
+  expiresAt: string
+  targetTeamId: number
+}
+
+export type FollowTeamRequest = FollowTeamTarget & {
   /** 挨拶コメント（任意、最大 300 文字） */
   comment?: string
+  /** 操作発行 API から受け取った ID */
+  operationId: string
 }
 
-/**
- * 他チームフォロー用リクエスト。
- * フォロー先は targetTeamId（数値 ID）か targetTeamSlug（URL 名）の **ちょうど一方だけ** を指定する
- * （両方・どちらも無しは BE が 400 を返す）。UI は利用者が数値 ID を知り得ないため slug を使う。
- */
-export type FollowTeamRequest =
-  | (FollowTeamRequestBase & { targetTeamId: number, targetTeamSlug?: never })
-  | (FollowTeamRequestBase & { targetTeamSlug: string, targetTeamId?: never })
-
-/** チーム間フォローのレスポンス */
-export interface FollowTeamResponse {
-  /** 新規に生成された follows.id（未確定時は null の場合もある。retryAfterSeconds で判定） */
-  followId: number | null
-  /** フォロー元チーム ID（自チーム） */
+interface FollowPair {
   followerTeamId: number
-  /** フォロー先チーム ID */
   followedTeamId: number
-  /** 相互フォロー成立フラグ（true でフレンド関係成立） */
-  mutual: boolean
-  /** フレンド関係 ID（相互成立時のみ） */
-  teamFriendId?: number | null
-  /** フレンド関係成立日時（相互成立時のみ） */
-  establishedAt?: string | null
-  /** フレンド関係の公開フラグ（相互成立時のみ） */
-  isPublic?: boolean | null
-  /** follows レコード作成日時 */
-  createdAt: string
-  /** NOWAIT 競合で 202 Accepted 時の再試行秒数（通常は null） */
-  retryAfterSeconds?: number | null
 }
+
+/** 201 確定応答。 */
+export interface FollowTeamSuccess extends FollowPair {
+  followId: number
+  mutual: boolean
+  teamFriendId?: number | null
+  establishedAt?: string | null
+  isPublic?: boolean | null
+  createdAt: string
+  retryAfterSeconds?: null
+}
+
+/** 202 待機応答。フォロー行は未確定。 */
+export interface FollowTeamPending extends FollowPair {
+  followId: null
+  createdAt: null
+  mutual: false
+  retryAfterSeconds: number
+}
+
+export type FollowTeamResponse = FollowTeamSuccess | FollowTeamPending
 
 /** フォロー解除リクエスト */
 export interface UnfollowRequest {
   /** 過去転送投稿の扱い */
   pastForwardHandling: PastForwardHandling
+  /** 待機中の指定操作だけを取り消す場合に送る */
+  operationId?: string
 }
 
 /** フレンド関係の公開設定変更リクエスト */

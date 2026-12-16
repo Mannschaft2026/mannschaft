@@ -47,7 +47,7 @@ public class PaymentAdminQueryService {
      * 指定組織が発行した未収請求（SENT/VIEWED/OVERDUE）の件数とプレビューを返す。
      *
      * @param orgId       組織 ID（issuer_scope_id・WHERE 必須・IDOR 防止）
-     * @param orgSlug     組織 slug（プレビュー要素の個別遷移先ルート組み立てに使用）
+     * @param orgSlug     組織 slug（プレビュー要素の請求一覧ルート組み立てに使用）
      * @param previewSize プレビュー件数（0 なら件数のみ）
      * @return 件数とプレビューの集計結果
      */
@@ -76,8 +76,8 @@ public class PaymentAdminQueryService {
                         p.getTitle(),
                         names.getOrDefault(p.getCreatedBy(), "不明なユーザー"),
                         p.getCreatedAt(),
-                        // その 1 件の個別遷移先（list_route の status 付き一覧とは別物・§3.1）
-                        "/organizations/" + orgSlug + "/admin/payments/" + p.getId()))
+                        // 既存の請求一覧で対象のプレビューを開く。
+                        "/organizations/" + orgSlug + "/payment-requests?requestId=" + p.getId()))
                 .toList();
 
         return new PendingAggregate(count, items);

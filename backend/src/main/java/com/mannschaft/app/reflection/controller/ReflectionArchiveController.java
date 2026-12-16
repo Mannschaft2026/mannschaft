@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.ArchiveFolderResponse;
 import com.mannschaft.app.reflection.dto.BulkArchiveRequest;
@@ -28,6 +29,7 @@ import java.util.List;
  *
  * <p>EP #19（archive）・EP #20（restore）は {@link ReflectionThemeController} に追加（{@code {id}} がテーマID）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/archive")
 @Tag(name = "振り返りアーカイブ", description = "F06.5 Phase 3 アーカイブ＆分類機能")

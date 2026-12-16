@@ -3,6 +3,8 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.CreateFolderRequest;
 import com.mannschaft.app.social.dto.TeamFriendFolderView;
@@ -54,6 +56,9 @@ class TeamFriendFolderServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private TeamFriendFolderService teamFriendFolderService;
 
@@ -87,7 +92,25 @@ class TeamFriendFolderServiceTest {
             assertThat(result).hasSize(2);
             assertThat(result.get(0).getName()).isEqualTo("系列校");
             assertThat(result.get(1).getName()).isEqualTo("練習試合候補");
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService, never()).checkMembership(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261124-0159: 共通の門が拒否したらフォルダを読まずに部外者と同一の 403 COMMON_002")
+        void 門の拒否ではフォルダを読まない() {
+            willThrowCommon002();
+
+            assertThatThrownBy(() -> teamFriendFolderService.listFolders(TEAM_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verify(folderRepository, never()).findByOwnerTeamIdAndDeletedAtIsNullOrderByFolderOrder(any());
+        }
+
+        private void willThrowCommon002() {
+            doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         }
     }
 

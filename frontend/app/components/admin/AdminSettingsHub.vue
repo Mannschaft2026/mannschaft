@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { matchGateKey } from '~/constants/featureGates'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 const props = defineProps<{
@@ -11,9 +10,9 @@ const { t } = useI18n()
 const slug = computed(() => props.slug)
 const { roleName, isScopeAdmin: isAdmin, loadPermissions } = useRoleAccess(props.scopeType, slug)
 const { getAdminActionRequired } = useScopeTabApi()
-const { getTeam } = useTeamApi()
-const { getOrganization } = useOrganizationApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const flags = useFeatureFlagStore()
+const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
 const confirmedScopeManager = ref(false)
@@ -23,11 +22,11 @@ const scopeNumericId = ref<string | null>(null)
 const recruitmentLinkError = shallowRef<unknown>(null)
 const RECRUITMENT_GATE = 'FEATURE_RECRUITMENT_ENABLED'
 const recruitmentScopeType = computed(() => (props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION'))
-const isSystemAdmin = computed(() => roleName.value === 'SYSTEM_ADMIN')
 const scopeManagerAccess = computed(
   () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN' || confirmedScopeManager.value,
 )
-const hubAccess = computed(() => scopeManagerAccess.value || isSystemAdmin.value)
+// 運営（SYSTEM_ADMIN）にはテナントの設定を出さない（戦役 Z-A PR3）。兼任のスコープ管理者だけが対象。
+const hubAccess = computed(() => scopeManagerAccess.value)
 const base = computed(
   () => `/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.slug}`,
 )
@@ -41,14 +40,13 @@ interface SettingsLink {
   gate?: string
   title: string
   adminOnly?: boolean
-  sysAllowed?: boolean
   readOnly?: boolean
 }
 
 const links = computed(() => {
   const settings: SettingsLink[] = [
-    { path: 'faq-settings', title: 'faq.settings.title', adminOnly: true, sysAllowed: true },
-    { path: 'public-settings', title: 'public.publicSettings.title', sysAllowed: true },
+    { path: 'faq-settings', title: 'faq.settings.title', adminOnly: true },
+    { path: 'public-settings', title: 'public.publicSettings.title' },
     {
       path: 'todo-status-labels',
       title: 'todo.statusLabel.management.title',
@@ -82,28 +80,20 @@ const links = computed(() => {
   }
   return settings.filter((link) => {
     if (link.absolutePath) {
-      return !link.gate || (flags.publicLoaded && flags.isEnabled(link.gate))
+      // /scopes/** は機能別キーの対応表（GATE_ROUTE_MAP）に無いので、募集の公開フラグを明示して絞る。閉鎖先の判定は共通部品に任せる
+      return (
+        !!link.gate &&
+        flags.publicLoaded &&
+        flags.isEnabled(link.gate) &&
+        isRouteAvailable(link.absolutePath)
+      )
     }
-    const systemException = isSystemAdmin.value && link.sysAllowed
-    if (!scopeManagerAccess.value && !systemException) return false
-    if (link.adminOnly && !isAdmin.value && !systemException) return false
-    const gate = matchGateKey(`${base.value}/settings/${link.path ?? ''}`)
-    return gate === null || (flags.publicLoaded && flags.isEnabled(gate))
+    if (!scopeManagerAccess.value) return false
+    if (link.adminOnly && !isAdmin.value) return false
+    // 閉鎖先・機能別キーが OFF の設定画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
+    return isRouteAvailable(`${base.value}/settings/${link.path ?? ''}`)
   })
 })
-
-/** 詳細 API の numericId を解決する（slug は URL 用で、/scopes/ 配下へは渡せない） */
-async function resolveScopeNumericId(requestedSlug: string): Promise<string> {
-  const result =
-    props.scopeType === 'team'
-      ? await getTeam(requestedSlug)
-      : await getOrganization(requestedSlug)
-  const numericId = result.data.numericId
-  if (!Number.isInteger(numericId) || Number(numericId) <= 0) {
-    throw new Error(`Scope numeric ID is unavailable: ${requestedSlug}`)
-  }
-  return String(numericId)
-}
 
 /** 募集機能が有効なときだけ numericId を取得し、失敗はこの区画のエラーに留める */
 async function loadRecruitmentLinks(requestedSlug: string, isCurrent: () => boolean) {
@@ -111,8 +101,8 @@ async function loadRecruitmentLinks(requestedSlug: string, isCurrent: () => bool
   scopeNumericId.value = null
   if (!scopeManagerAccess.value || !flags.publicLoaded || !flags.isEnabled(RECRUITMENT_GATE)) return
   try {
-    const numericId = await resolveScopeNumericId(requestedSlug)
-    if (isCurrent()) scopeNumericId.value = numericId
+    const numericId = await resolveScopeNumericId(recruitmentScopeType.value, requestedSlug)
+    if (isCurrent()) scopeNumericId.value = String(numericId)
   } catch (error) {
     if (isCurrent()) recruitmentLinkError.value = error
   }

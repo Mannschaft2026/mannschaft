@@ -3,6 +3,7 @@ package com.mannschaft.app.equipment;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.equipment.dto.AssignEquipmentRequest;
 import com.mannschaft.app.equipment.dto.ConsumeEquipmentRequest;
@@ -41,6 +42,7 @@ class EquipmentAssignmentServiceTest {
     @Mock private StorageService storageService;
     @Mock private DomainEventPublisher eventPublisher;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     private EquipmentItemService itemService;
     private EquipmentAssignmentService service;
@@ -53,9 +55,9 @@ class EquipmentAssignmentServiceTest {
     void setUp() {
         itemService = new EquipmentItemService(
                 itemRepository, assignmentRepository, equipmentMapper,
-                qrCodeGenerator, storageService, eventPublisher, accessControlService);
+                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate);
         service = new EquipmentAssignmentService(
-                itemRepository, assignmentRepository, itemService, equipmentMapper, accessControlService);
+                itemRepository, assignmentRepository, itemService, equipmentMapper, accessControlService, scopeContentAccessGate);
     }
 
     private EquipmentItemEntity createItem(EquipmentStatus status, int quantity, int assigned) {
@@ -144,6 +146,34 @@ class EquipmentAssignmentServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("EQUIPMENT_005"));
+        }
+    }
+
+    @Nested
+    @DisplayName("非公開チームの閲覧上限（CMP-261124-0159 PR-W2）: 門が拒否したら貸出記録を読まない")
+    class ScopeContentGateDenied {
+        @Test
+        @DisplayName("getOverdueForTeam: 門が拒否したら遅延一覧を引かない")
+        void 遅延一覧_門拒否_リポジトリ未参照() {
+            org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getOverdueForTeam(TEAM_ID, USER_ID,
+                    org.springframework.data.domain.PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(assignmentRepository);
+        }
+
+        @Test
+        @DisplayName("getHistoryForTeam: 門が拒否したら貸出履歴を引かない")
+        void 履歴_門拒否_リポジトリ未参照() {
+            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID))
+                    .willReturn(java.util.Optional.of(createItem(EquipmentStatus.AVAILABLE, 1, 0)));
+            org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getHistoryForTeam(TEAM_ID, ITEM_ID, USER_ID,
+                    org.springframework.data.domain.PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(assignmentRepository);
         }
     }
 }
