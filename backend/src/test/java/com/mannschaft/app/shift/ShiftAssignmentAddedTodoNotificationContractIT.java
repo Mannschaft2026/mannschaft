@@ -371,7 +371,7 @@ class ShiftAssignmentAddedTodoNotificationContractIT extends AbstractMySqlIntegr
 
     private void patch(Long slotId, List<Long> add, List<Long> remove) {
         transactionTemplate.executeWithoutResult(tx -> slotService.patchSlotAssignments(slotId,
-                new SlotAssignmentPatchRequest(add, remove, version(slotId).intValue()), adminId));
+                new SlotAssignmentPatchRequest(add, remove, version(slotId)), adminId));
     }
 
     private Long version(Long slotId) {

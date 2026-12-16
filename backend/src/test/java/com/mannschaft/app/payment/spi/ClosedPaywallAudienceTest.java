@@ -64,10 +64,21 @@ class ClosedPaywallAudienceTest {
     }
 
     @Test
-    @DisplayName("個人コンテンツ・スナップショットなしは不可、SYSTEM_ADMIN は可")
+    @DisplayName("個人コンテンツ・スナップショットなしは不可")
     void 判定できないものは不可() {
         assertThat(free(roles(Map.of(TEAM_1, "MEMBER")), null, null)).isFalse();
         assertThat(free(null, "TEAM", 1L)).isFalse();
-        assertThat(free(UserScopeRoleSnapshot.forSystemAdmin(), "TEAM", 1L)).isTrue();
+    }
+
+    @Test
+    @DisplayName("戦役 Z-A PR4・§3.6: SYSTEM_ADMIN に特権は無い。非所属なら非所属者と同じく不可、所属していれば所属者として可")
+    void システム管理者は所属の実態だけで判定する() {
+        UserScopeRoleSnapshot sysAdminOutsider = new UserScopeRoleSnapshot(true, Map.of(), Map.of(), Set.of(), Set.of());
+        assertThat(free(sysAdminOutsider, "TEAM", 1L)).isFalse();
+        assertThat(free(sysAdminOutsider, "ORGANIZATION", 9L)).isFalse();
+        assertThat(free(sysAdminOutsider, null, null)).isFalse();
+        UserScopeRoleSnapshot sysAdminMember =
+                new UserScopeRoleSnapshot(true, Map.of(TEAM_1, "MEMBER"), Map.of(), Set.of(), Set.of());
+        assertThat(free(sysAdminMember, "TEAM", 1L)).isTrue();
     }
 }

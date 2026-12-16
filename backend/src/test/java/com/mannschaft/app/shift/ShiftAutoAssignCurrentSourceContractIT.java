@@ -102,7 +102,7 @@ class ShiftAutoAssignCurrentSourceContractIT extends AbstractMySqlIntegrationTes
         Long proposedB = assignment(b, ShiftAssignmentStatus.PROPOSED, runId);
         reload();
 
-        int version = slots.findById(slotId).orElseThrow().getVersion().intValue();
+        long version = slots.findById(slotId).orElseThrow().getVersion();
         slotService.patchSlotAssignments(slotId,
                 new SlotAssignmentPatchRequest(List.of(a), List.of(), version), admin);
         reload();

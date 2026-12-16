@@ -34,7 +34,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("BlogPostPublicListReader（CMP-261125-2120 ALIC-1 公開ページ記事一覧の有料ゲート）")
@@ -68,7 +67,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(VIEWER_ID), anyMap()))
                 .willReturn(Map.of(1L, OPEN, 2L, HIDDEN, 3L, LOCKED));
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).extracting(BlogPostEntity::getId).containsExactly(1L, 3L);
         assertThat(result.getTotalElements()).isEqualTo(2);
@@ -85,7 +84,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(null),
                 eq(expectedTargets))).willReturn(Map.of(5L, HIDDEN));
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByOrganization(ORG_ID, null, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByOrganization(ORG_ID, null, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
@@ -101,7 +100,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(VIEWER_ID), anyMap()))
                 .willReturn(new HashMap<>());
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
@@ -117,23 +116,10 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(VIEWER_ID), anyMap()))
                 .willThrow(new IllegalStateException("判定不能"));
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
-    }
-
-    @Test
-    @DisplayName("SYSTEM_ADMIN（迂回あり）は課金判定をせず、リポジトリのページをそのまま返す")
-    void システム管理者は迂回() {
-        Pageable pageable = PageRequest.of(0, 20);
-        Page<BlogPostEntity> page = new PageImpl<>(List.of(post(1L, TEAM_ID, null)), pageable, 1);
-        given(postRepository.findPublicPostsByTeamId(TEAM_ID, pageable)).willReturn(page);
-
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, true, pageable);
-
-        assertThat(result).isSameAs(page);
-        verifyNoInteractions(paymentGateService);
     }
 
     @Test
@@ -163,7 +149,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), eq(ids(second)), eq(VIEWER_ID), anyMap()))
                 .willReturn(secondGates);
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, false, PageRequest.of(1, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, PageRequest.of(1, 20));
 
         // 見える並び: 1,3,5,...,99（50件）, 101..110（10件）= 60件。2ページ目は 21件目(41)〜40件目(79)
         assertThat(result.getTotalElements()).isEqualTo(60);
@@ -183,7 +169,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, TEAM_ID, null)).willReturn(false);
         given(postRepository.findPublicPostsByTeamId(TEAM_ID, pageable)).willReturn(page);
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, null, false, pageable);
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, null, pageable);
 
         assertThat(result).isSameAs(page);
         verify(postRepository, never()).scanPublicPostsByTeamId(any(), any());
@@ -198,7 +184,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, null, ORG_ID)).willReturn(false);
         given(postRepository.findPublicPostsByOrganizationId(ORG_ID, pageable)).willReturn(page);
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByOrganization(ORG_ID, VIEWER_ID, false, pageable);
+        Page<BlogPostEntity> result = reader.findPublicPostsByOrganization(ORG_ID, VIEWER_ID, pageable);
 
         assertThat(result).isSameAs(page);
         verify(postRepository, never()).scanPublicPostsByOrganizationId(any(), any());
@@ -215,7 +201,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(null), anyMap()))
                 .willReturn(Map.of(1L, OPEN, 2L, HIDDEN));
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, null, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, null, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).extracting(BlogPostEntity::getId).containsExactly(1L);
         assertThat(result.getTotalElements()).isEqualTo(1);
@@ -232,7 +218,7 @@ class BlogPostPublicListReaderTest {
         given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), anyCollection(), eq(VIEWER_ID), anyMap()))
                 .willReturn(Map.of(2L, HIDDEN));
 
-        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, false, PageRequest.of(0, 20));
+        Page<BlogPostEntity> result = reader.findPublicPostsByTeam(TEAM_ID, VIEWER_ID, PageRequest.of(0, 20));
 
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();

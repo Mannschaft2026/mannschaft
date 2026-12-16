@@ -139,7 +139,7 @@ authorizePayment(payerUserId, beneficiaryUserId, paymentItemId):
 
 - **受益者キー判定**：`existsValidPaidPayment(viewerBeneficiaryUserId, itemId)` は閲覧者自身の支払い状態のみ評価。他人の支払いで解錠されない。
 - **F00 経由徹底**：ペイウォール判定は独自述語を作らず `evaluateCustom` 経由で `PaymentGateService` を呼ぶ（[[feedback_visibility_bypass_f00_audit]]：独自 visibility 述語は漏洩源）。可視性 AND ペイウォールの二条件。
-- **スコープの存在秘匿（CMP-261125-2120）**：gate-check はコンテンツ本体の F00 だけでなく、**所有スコープ（チーム／組織）の状態・可視性**も判定する。不在・論理削除・PROVISIONED・アーカイブ済み（SYSTEM_ADMIN 以外）・公開範囲外（非公開チーム `MEMBERS_AND_ABOVE` の SUPPORTER、`SUPPORTERS_AND_ABOVE` の非所属、PRIVATE 組織の非所属など）のスコープに属する記事・お知らせは、不在 ID と完全一致（status・`error.code`・`error.message`）の 404 `PAYMENT_015` にする。
+- **スコープの存在秘匿（CMP-261125-2120）**：gate-check はコンテンツ本体の F00 だけでなく、**所有スコープ（チーム／組織）の状態・可視性**も判定する。不在・論理削除・PROVISIONED・アーカイブ済み（スコープの DEPUTY_ADMIN 以上以外。所属の無い SYSTEM_ADMIN は非所属者と同一の応答＝戦役 Z-A PR4・§3.6）・公開範囲外（非公開チーム `MEMBERS_AND_ABOVE` の SUPPORTER、`SUPPORTERS_AND_ABOVE` の非所属、PRIVATE 組織の非所属など）のスコープに属する記事・お知らせは、不在 ID と完全一致（status・`error.code`・`error.message`）の 404 `PAYMENT_015` にする。
   - 判定順：種別の明示表（POST→`BLOG_POST`、ANNOUNCEMENT→`ANNOUNCEMENT_FEED`。表外は 404）→ Resolver（実在・所有スコープ）→ スコープの門 `ContentGateScopeGate`（`assertActiveTeamExists`／`assertActiveOrganizationExists` → `ContentVisibilityChecker#canView(TEAM|ORGANIZATION)`。`@Transactional` なし）→ F00（コンテンツ）→ SYSTEM_ADMIN／スコープ ADMIN の素通し → 課金判定。門は素通しより前に置く（管理者でも消えたスコープの存在は返さない）。
   - Resolver：POST は PROVISIONED スコープの記事を不在扱い（記事 API の `assertScopeNotProvisioned` と同じ判定）。ANNOUNCEMENT は表示開始前（`startsAt` が未来）と期限切れ（`expiresAt` が過去）を不在扱い（`startsAt` ちょうどは表示中）。
   - fail-closed：Resolver・門・F00 の例外は、別ドメインのエラーコード（例 `TEAM_001`・`ORG_001`）を含めすべて `PAYMENT_015` に畳む（コードの違いで実在を漏らさない）。
