@@ -1,0 +1,2 @@
+# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md
+# 列（タブ区切り）: method	path	subject	invariant	reason
