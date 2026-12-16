@@ -285,7 +285,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
       throw new Error(`check ${name} はマージ時点で実行中で、まだ完了していません。完了後にゲートを再実行すれば最終結果で判定します（started_at=${check?.started_at}）`);
     } else {
       // マージ前に開始しマージ後に完了したcheckは、最終結果（conclusion）をそのまま判定に加える。失敗なら呼び出し側が拒否する。
-      inFlightChecks.push({ name, conclusion: conclusionOf(check) });
+      inFlightChecks.push({ name, conclusion: conclusionOf(check), appId: check.app?.id, started, id: check.id });
     }
   }
   const latestStatuses = new Map();
@@ -297,9 +297,38 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
       latestStatuses.set(status.context, { created, id: status.id, state: status.state });
     }
   }
+  // マージ時点で実行中だった Task-List PR Gate の cancelled は、次の両方を満たすときだけ判定から除く（CMP-261215-0523）。
+  //  1. 同じ head SHA・同じ名前・同じ app で、マージ前に完了した最新の1件が success（別 app の同名 check は選ばない）。
+  //  2. 同じ名前・同じ app で、その cancelled の直後に開始した起動（取り消しの原因になった後続の起動。マージ後でもよい）が success で完了している。
+  //     後続の起動のうち最も早いものだけを見る（後で同じ head SHA から開かれた別PRの success で代えさせない）。
+  // Task-List PR Gate は concurrency（cancel-in-progress。グループは PR 番号、取れなければ head SHA）で、同じ PR の新しい起動が実行中の起動を取り消す
+  // （現行は受付 workflow が pull_request の edited・synchronize などを受け、その完了で検査が起動する）。
+  // 取り消された起動は結果を出しておらず、失敗の証拠ではない。後続の起動も success なので、取り消しで隠れた失敗も無い（実例: #3838）。
+  // failure・timed_out や他の check の cancelled は対象にしない（根拠は docs/development/completion-evidence.md）。
+  const sameGateApp = (check, appId) => check?.name === TASK_LIST_GATE_CHECK && Number.isSafeInteger(check.app?.id) && check.app.id === appId;
+  const isGateCancelledAfterSuccess = (check) => {
+    if (check.name !== TASK_LIST_GATE_CHECK || check.conclusion !== 'cancelled' || !Number.isSafeInteger(check.appId)) return false;
+    let basis = null;
+    for (const candidate of checkRuns) {
+      if (!sameGateApp(candidate, check.appId)) continue;
+      const completed = parseTimestamp(candidate.completed_at, `check ${candidate.name}`);
+      if (completed === null || completed > mergedTime) continue;
+      if (isNewerCompletedCheck(basis, completed, candidate.id)) basis = { completed, id: candidate.id, conclusion: candidate.conclusion };
+    }
+    if (basis?.conclusion !== 'success') return false;
+    // 直後の起動（cancelled より後に開始したもののうち最も早いもの）だけを見る。後で開かれた別PRの起動は、それより後に開始するので選ばれない。
+    let successor = null;
+    for (const candidate of checkRuns) {
+      if (!sameGateApp(candidate, check.appId) || candidate.id === check.id) continue;
+      const started = parseTimestamp(candidate.started_at, `check ${candidate.name}`);
+      if (started === null || started <= check.started) continue;
+      if (!successor || started < successor.started || (started === successor.started && candidate.id < successor.check.id)) successor = { started, check: candidate };
+    }
+    return successor?.check.status === 'completed' && successor.check.conclusion === 'success';
+  };
   const summary = [
     ...[...latestChecks.values()].map(check => String(check.conclusion)),
-    ...inFlightChecks.map(check => String(check.conclusion)),
+    ...inFlightChecks.filter(check => !isGateCancelledAfterSuccess(check)).map(check => String(check.conclusion)),
     ...[...latestStatuses.values()].map(status => status.state === 'success' ? 'success' : String(status.state)),
   ];
   if (summary.length === 0) throw new Error('実装PRのマージ時点の世代のcheck/statusがありません');

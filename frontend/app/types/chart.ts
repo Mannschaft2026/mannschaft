@@ -12,6 +12,7 @@
  *   POST   /api/v1/teams/{teamId}/charts                 createChart
  *   GET    /api/v1/teams/{teamId}/charts/{id}            getChart（ChartRecordResponse）
  *   PUT    /api/v1/teams/{teamId}/charts/{id}            updateChart（visitDate・version 必須）
+ *   GET    /api/v1/teams/{teamId}/charts/staff-candidates listStaffCandidates（担当者候補。CMP-261207-0105）
  *   PATCH  /api/v1/teams/{teamId}/charts/{id}/pin        { isPinned }
  *   PATCH  /api/v1/teams/{teamId}/charts/{id}/share      { isSharedToCustomer }
  *   POST   /api/v1/teams/{teamId}/charts/{id}/photos     multipart（file・photo_type・note・is_shared_to_customer）
@@ -56,6 +57,10 @@ export type ChartRecordDetailResponse = Schemas['ApiResponseChartRecordResponse'
 export type ChartPhotoUploadResponse = Schemas['ApiResponseChartPhotoResponse']
 /** 共有設定の応答本体 */
 export type ChartShareResponse = Schemas['ApiResponseShareResponse']
+/** カルテの担当者候補（userId・displayName。BE の担当者の検証と同じ判定で真の人。CMP-261207-0105） */
+export type ChartStaffCandidate = Schemas['ChartStaffCandidateResponse']
+/** 担当者候補の応答本体 */
+export type ChartStaffCandidatesResponse = Schemas['ApiResponseListChartStaffCandidateResponse']
 
 /**
  * ピン留めの応答本体（BE: ApiResponse<chart.dto.PinResponse>）。

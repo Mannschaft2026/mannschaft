@@ -213,8 +213,8 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
     }
 
     @Test
-    @DisplayName("DRAFT は作成者本人および SystemAdmin のみ閲覧可")
-    void draft_visible_to_author_or_sysadmin_only() {
+    @DisplayName("DRAFT は作成者本人のみ閲覧可（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void draft_visible_to_author_only() {
         Long eventId = insertEvent("ev-draft", memberUserId, "DRAFT", "PUBLIC");
         em.flush();
         em.clear();
@@ -222,20 +222,20 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
         assertThat(checker.canView(ReferenceType.EVENT, eventId, null)).isFalse();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, nonMemberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).as("所属の無い SYSTEM_ADMIN は §3.6 により不可視").isFalse();
     }
 
     @Test
-    @DisplayName("CANCELLED は SystemAdmin のみ閲覧可（ARCHIVED 扱い）")
-    void cancelled_visible_to_sysadmin_only() {
+    @DisplayName("CANCELLED は ARCHIVED 扱いで、所属中の著者は閲覧可・所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void cancelled_visible_to_author_in_scope_not_sysadmin() {
         Long eventId = insertEvent("ev-cancelled", memberUserId, "CANCELLED", "PUBLIC");
         em.flush();
         em.clear();
 
         assertThat(checker.canView(ReferenceType.EVENT, eventId, null)).isFalse();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).as("所属中の著者は ARCHIVED 扱いでも閲覧可").isTrue();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, nonMemberUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).as("所属の無い SYSTEM_ADMIN は §3.6 により不可視").isFalse();
     }
 
     @Test
@@ -264,7 +264,8 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
 
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.EVENT, List.of(ev1, ev2, ev3), sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(ev1, ev2, ev3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（PUBLIC だけ）。
+        assertThat(sysAdmin).containsExactly(ev1);
     }
 
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {
