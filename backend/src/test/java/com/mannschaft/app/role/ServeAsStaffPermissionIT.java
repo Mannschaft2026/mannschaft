@@ -186,7 +186,7 @@ class ServeAsStaffPermissionIT extends AbstractMySqlIntegrationTest {
         em.clear();
 
         assertThat(gate.listActiveTeamStaffIds(teamId)).containsExactly(admin, member);
-        assertThat(gate.findActiveTeamStaff(teamId, List.of(member, member, admin)))
+        assertThat(gate.filterActiveTeamStaff(teamId, List.of(member, member, admin)))
                 .containsExactlyInAnyOrder(admin, member);
     }
 

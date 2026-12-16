@@ -44,7 +44,7 @@ public interface TeamRecipientAccessQuery {
      * 条件が加わる・組織のグループは数えない）。実効ロールが ADMIN / DEPUTY_ADMIN の人は既に前者の腕で真なので、後者の腕は
      * 実効ロールが MEMBER の人にだけ意味を持つ（MEMBER 向けグループの権限が実効権限に入るのと同じ範囲）。
      * 担当者の条件の定義はここ 1 か所に置き、単件の {@link ScopeContentAccessGate#isActiveTeamStaff}・候補一覧
-     * {@link ScopeContentAccessGate#listActiveTeamStaffIds}・一括の {@link ScopeContentAccessGate#findActiveTeamStaff} がこれを使う。</p>
+     * {@link ScopeContentAccessGate#listActiveTeamStaffIds}・一括の {@link ScopeContentAccessGate#filterActiveTeamStaff} がこれを使う。</p>
      */
     Set<Long> findActiveTeamStaff(Long teamId, Collection<Long> userIds);
 

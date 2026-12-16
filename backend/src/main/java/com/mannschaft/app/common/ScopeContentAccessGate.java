@@ -55,7 +55,7 @@ import java.util.stream.Collectors;
  * MEMBER 種別であること（SUPPORTER 種別の在籍が無い）と「チームの ADMIN / DEPUTY_ADMIN、またはチームの MEMBER 向け
  * 権限グループで SERVE_AS_STAFF を持つ」を AND する（CMP-261216-1048）。条件は
  * {@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定）の 1 か所に置き、候補一覧
- * {@link #listActiveTeamStaffIds}・一括の {@link #findActiveTeamStaff} と共有する（CMP-261207-0105）。</p>
+ * {@link #listActiveTeamStaffIds}・一括の {@link #filterActiveTeamStaff} と共有する（CMP-261207-0105）。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -517,6 +517,27 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 利用者 ID のうち、チームで {@link #isActiveTeamStaff} が真になる人の集合（CMP-261216-1048。施術記録の一括作成の担当者検証用）。
+     *
+     * <p>{@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定。native クエリ 1 本）へ 1 回で委譲し、
+     * {@link #isActiveTeamStaff} と定義を共有する（件数に依らず照会は一定で、N+1 にしない）。null の利用者 ID は無視する。</p>
+     *
+     * @param teamId  チーム ID（null なら照会せず空）
+     * @param userIds 判定する利用者 ID（null・空なら照会せず空）
+     * @return 担当者になれる利用者 ID
+     */
+    public Set<Long> filterActiveTeamStaff(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, ids);
+    }
+
+    /**
      * チームで {@link #isActiveTeamStaff} が真になる利用者 ID の一覧（昇順。CMP-261207-0105。カルテの担当者候補）。
      *
      * <p>在籍者（{@link AccessControlService#listActiveMemberIds}。{@code left_at IS NULL}。担当者の在籍条件より緩い母集団）を
@@ -538,22 +559,9 @@ public class ScopeContentAccessGate {
     }
 
     /**
-     * 指定した利用者のうち、チームで {@link #isActiveTeamStaff} が真になる人（CMP-261216-1048。一括判定）。
-     *
-     * <p>{@link TeamRecipientAccessQuery#findActiveTeamStaff} へ 1 回で委譲するだけで、判定を門の側に書かない。
-     * チーム ID が null・利用者が空なら照会せずに空集合。トランザクションを開かない（D-3T の境界）。</p>
-     */
-    public Set<Long> findActiveTeamStaff(Long teamId, Collection<Long> userIds) {
-        if (teamId == null || userIds == null || userIds.isEmpty()) {
-            return Set.of();
-        }
-        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, userIds);
-    }
-
-    /**
      * 指定した利用者のうち、チームに MEMBER 種別で在籍する有効な人（CMP-261216-1048。通知の宛先の在籍確認用）。
      *
-     * <p>条件は {@link #findActiveTeamStaff} からロール・権限の腕を除いたもの（在籍中・在籍のアーカイブなし・SUPPORTER 行なし・
+     * <p>条件は {@link #filterActiveTeamStaff} からロール・権限の腕を除いたもの（在籍中・在籍のアーカイブなし・SUPPORTER 行なし・
      * 未削除かつ ACTIVE）。{@link TeamRecipientAccessQuery#findActiveMemberKindMembers} へ 1 回で委譲する。
      * チーム ID が null・利用者が空なら照会せずに空集合。トランザクションを開かない。</p>
      */
