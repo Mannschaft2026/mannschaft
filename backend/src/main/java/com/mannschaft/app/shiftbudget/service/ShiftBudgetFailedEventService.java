@@ -45,7 +45,7 @@ import java.util.Map;
  * <p>権限:</p>
  * <ul>
  *   <li>list: {@code BUDGET_VIEW}</li>
- *   <li>retry（{@link ShiftBudgetFailedEventRetryCoordinator}）: {@code BUDGET_ADMIN}（{@link #requireRetryPermission}）</li>
+ *   <li>retry（{@link ShiftBudgetFailedEventRetryCoordinator}）: {@code BUDGET_ADMIN}（{@link #requireBudgetAdmin}）</li>
  *   <li>markManualResolved: {@code BUDGET_ADMIN}</li>
  *   <li>recordFailure: 既存 hook 内部から呼ばれる（権限チェック不要、システム経路）</li>
  * </ul>
@@ -152,15 +152,6 @@ public class ShiftBudgetFailedEventService {
         log.info("F08.7 失敗イベント記録: id={}, orgId={}, eventType={}, sourceId={}",
                 saved.getId(), organizationId, eventType, sourceId);
         return saved;
-    }
-
-    /**
-     * 手動再試行（管理 API）の入口検査: 機能フラグと {@code BUDGET_ADMIN}（既存の認可規則のまま。SYSTEM_ADMIN の扱いも従来どおり）。
-     * 段取り役 {@link ShiftBudgetFailedEventRetryCoordinator} が着手の前に呼ぶ。
-     */
-    public void requireRetryPermission(Long organizationId) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
     }
 
     /** 1 件を管理 API の形で読む（手動再試行の結果応答用。他組織・不在は 404）。 */
@@ -329,7 +320,13 @@ public class ShiftBudgetFailedEventService {
         }
     }
 
-    private void requireBudgetAdmin(Long organizationId) {
+    /**
+     * BUDGET_ADMIN（既存の管理 API の認可規則: SYSTEM_ADMIN または組織の BUDGET_ADMIN）。
+     *
+     * <p>CMP-260909-2152 β2: 手動再試行の段取り役 {@link ShiftBudgetFailedEventRetryCoordinator}（同じパッケージ）が
+     * 着手の前に呼ぶため package-private にしている（再試行の入口を TX の外へ出しても認可規則は変えない）。</p>
+     */
+    void requireBudgetAdmin(Long organizationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_ADMIN")) {

@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Component;
  * 失敗イベントの手動再試行（管理 API）の段取り役（CMP-260909-2152 確定設計 r3(2)）。<b>{@code @Transactional} を付けない</b>。
  *
  * <ol>
- *   <li>認可・機能フラグ（既存の手動 API の認可規則のまま。{@link ShiftBudgetFailedEventService#requireRetryPermission}）</li>
+ *   <li>機能フラグ・認可（既存の手動 API の認可規則のまま。{@link ShiftBudgetFailedEventService#requireBudgetAdmin}）</li>
  *   <li>着手（claim）: 自 TX で RETRYING＋retry_count++ をコミット。他組織・不在は 404、対象外・終端・実行中リース内は 409</li>
  *   <li>TX の外で再実行（{@link ShiftBudgetRetryExecutor#run}）</li>
  *   <li>結果の記録: 自 TX の条件付き記録（{@code status='RETRYING' AND retry_count=試行番号}）。後から着手した実行や手動補正があれば捨てる</li>
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ShiftBudgetFailedEventRetryCoordinator {
 
+    private final ShiftBudgetFeatureService featureService;
     private final ShiftBudgetFailedEventService failedEventService;
     private final ShiftBudgetRetryExecutor retryExecutor;
     private final AuditLogService auditLogService;
@@ -37,7 +39,8 @@ public class ShiftBudgetFailedEventRetryCoordinator {
      * 実行中（RETRYING でリース内）は、状態を変更せず {@code FAILED_EVENT_NOT_RETRIABLE} (409) を返す。</p>
      */
     public FailedEventResponse retry(Long organizationId, Long failedEventId) {
-        failedEventService.requireRetryPermission(organizationId);
+        featureService.requireEnabled(organizationId);
+        failedEventService.requireBudgetAdmin(organizationId);
         Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
 
         ShiftBudgetRetryClaim claim = failedEventService.claimForManualRetry(organizationId, failedEventId);

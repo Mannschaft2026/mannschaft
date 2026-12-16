@@ -44,7 +44,7 @@ import static org.mockito.Mockito.verify;
  *   <li>recordFailure: PENDING で永続化される</li>
  *   <li>claim（CMP-260909-2152 β2）: 着手・終端 409・リース・別組織 404・世代違い 409</li>
  *   <li>recordResult: 条件付き記録（初回診断の保持・古い試行の破棄）</li>
- *   <li>requireRetryPermission: BUDGET_ADMIN なし → 403</li>
+ *   <li>requireBudgetAdmin（手動再試行の認可）: BUDGET_ADMIN なし → 403</li>
  *   <li>markManualResolved: ステータス遷移 + 監査ログ</li>
  *   <li>list: status 絞り込み有 / 無</li>
  *   <li>list: BUDGET_VIEW 権限なし → 403</li>
@@ -250,14 +250,14 @@ class ShiftBudgetFailedEventServiceTest {
     }
 
     @Test
-    @DisplayName("requireRetryPermission: BUDGET_ADMIN 権限なし → BUDGET_ADMIN_REQUIRED (403)")
+    @DisplayName("requireBudgetAdmin（手動再試行の認可）: BUDGET_ADMIN 権限なし → BUDGET_ADMIN_REQUIRED (403)")
     void retry権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
 
-        assertThatThrownBy(() -> service.requireRetryPermission(ORG_ID))
+        assertThatThrownBy(() -> service.requireBudgetAdmin(ORG_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED));
     }
