@@ -3,8 +3,6 @@ package com.mannschaft.app.shiftbudget;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetRetryBatchJob;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import com.mannschaft.app.shiftbudget.service.ShiftBudgetNotificationResendService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryClaim;
 import org.junit.jupiter.api.DisplayName;
@@ -44,11 +42,6 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
 
     @Autowired private ShiftBudgetFailedEventService failedEventService;
     @Autowired private ShiftBudgetRetryExecutor retryExecutor;
-    /**
-     * 通知再送の実行中に止めるための差し込み口（既定は実体へ委譲）。手動再試行は HTTP 経由で context の実行器を通るため、
-     * context の Bean を spy する必要がある。このクラスだけ構成キーが 1 つ増える（規約 31 のラチェット。要判断として上申）。
-     */
-    @MockitoSpyBean private ShiftBudgetNotificationResendService notificationResendService;
 
     // ═══════════════════════════ 試練32 ═══════════════════════════
 
@@ -107,12 +100,12 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         Long allocationId = seedAllocation("10000", "8000", "0");
         Long eventId = seedNotificationEvent(allocationId);
         failedEventService.claim(eventId); // バッチ側が着手中の状態を作る
-        AtomicInteger resendCalls = countResendFor(allocationId);
+        java.util.function.IntSupplier resendCalls = () -> resendCount(allocationId);
 
         int status = manualRetry(eventId);
 
         assertThat(status).as("実行中の行を手動で二重実行させない").isEqualTo(409);
-        assertThat(resendCalls.get()).as("409 なら再送そのものが走ってはならない").isZero();
+        assertThat(resendCalls.getAsInt()).as("409 なら再送そのものが走ってはならない").isZero();
         assertThat(failedEventRetryCount(eventId)).isEqualTo(1);
         assertThat(failedEventStatus(eventId)).isEqualTo("RETRYING");
     }
@@ -123,19 +116,24 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         Long allocationId = seedAllocation("10000", "8000", "0");
         Long eventId = seedNotificationEvent(allocationId);
 
-        CountDownLatch manualInside = new CountDownLatch(1);
+        // 手動再試行を「通知の再送（通知行の INSERT）」の途中で止める。BeanOverride を増やさない（規約 31 の構成キー）ため、
+        // 試練06 と同じく実 DB の一時トリガで、この割当の通知行の INSERT に受信者の users 行の FOR UPDATE を取らせ、
+        // 別トランザクションがその行を握っている間だけ待たせる。
+        String trigger = "trg_test_cmp2152_hold_resend_" + allocationId;
+        jdbc.execute("CREATE TRIGGER " + trigger + " BEFORE INSERT ON notifications FOR EACH ROW "
+                + "BEGIN IF NEW.source_type = 'SHIFT_BUDGET_ALLOCATION' AND NEW.source_id = " + allocationId + " THEN "
+                + "SELECT id INTO @cmp2152_hold FROM users WHERE id = " + budgetAdminId + " FOR UPDATE; END IF; END");
+        CountDownLatch holding = new CountDownLatch(1);
         CountDownLatch releaseManual = new CountDownLatch(1);
-        AtomicInteger resendCalls = new AtomicInteger();
-        doAnswer(inv -> {
-            if (resendCalls.getAndIncrement() == 0) {
-                manualInside.countDown();
-                releaseManual.await(30, TimeUnit.SECONDS);
+        Thread holder = new Thread(() -> transactionTemplate.executeWithoutResult(st -> {
+            jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, budgetAdminId);
+            holding.countDown();
+            try {
+                releaseManual.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-            return null;
-        }).when(notificationResendService).resend(anyList(), anyString(), nullable(String.class), nullable(String.class),
-                any(), nullable(String.class), nullable(String.class), nullable(String.class),
-                eq(allocationId), nullable(Long.class), nullable(String.class));
-
+        }), "cmp2152-resend-holder");
         AtomicReference<Integer> manualStatus = new AtomicReference<>();
         Thread manual = new Thread(() -> {
             try {
@@ -144,28 +142,37 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
                 manualStatus.set(-1);
             }
         }, "cmp2152-manual");
-        manual.start();
-        assertThat(manualInside.await(30, TimeUnit.SECONDS)).as("手動再試行が実行段に入れないと競合を作れない").isTrue();
+        try {
+            holder.start();
+            assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+            manual.start();
+            assertThat(awaitLockWait(30)).as("手動再試行が実行段（通知の再送）に入れないと競合を作れない").isTrue();
 
-        CountDownLatch batchDone = new CountDownLatch(1);
-        Thread batch = new Thread(() -> {
-            try {
-                new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
-            } finally {
-                batchDone.countDown();
-            }
-        }, "cmp2152-batch");
-        batch.start();
-        boolean batchFinishedWhileManualRunning = batchDone.await(10, TimeUnit.SECONDS);
+            CountDownLatch batchDone = new CountDownLatch(1);
+            Thread batch = new Thread(() -> {
+                try {
+                    new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
+                } finally {
+                    batchDone.countDown();
+                }
+            }, "cmp2152-batch");
+            batch.start();
+            boolean batchFinishedWhileManualRunning = batchDone.await(10, TimeUnit.SECONDS);
 
-        releaseManual.countDown();
-        manual.join(60_000);
-        batch.join(60_000);
+            releaseManual.countDown();
+            holder.join(60_000);
+            manual.join(60_000);
+            batch.join(60_000);
 
-        assertThat(batchFinishedWhileManualRunning)
-                .as("claim を TX 外で確定させていないと、バッチは手動側の行ロックで待たされる（実行中に TX を張りっぱなし）")
-                .isTrue();
-        assertThat(resendCalls.get()).as("同じ失敗イベントの再送が 2 回走ってはならない").isEqualTo(1);
+            assertThat(batchFinishedWhileManualRunning)
+                    .as("claim を TX 外で確定させていないと、バッチは手動側の行ロックで待たされる（実行中に TX を張りっぱなし）")
+                    .isTrue();
+        } finally {
+            releaseManual.countDown();
+            jdbc.execute("DROP TRIGGER IF EXISTS " + trigger);
+        }
+        assertThat(resendCount(allocationId)).as("同じ失敗イベントの再送が 2 回走ってはならない").isEqualTo(1);
+
         assertThat(manualStatus.get()).isEqualTo(200);
         assertThat(failedEventRetryCount(eventId)).isEqualTo(1);
         assertThat(failedEventStatus(eventId)).isEqualTo("SUCCEEDED");
@@ -221,14 +228,24 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         return seedFailedEvent(ShiftBudgetFailedEventType.NOTIFICATION_SEND, allocationId, payload);
     }
 
-    private AtomicInteger countResendFor(Long allocationId) {
-        AtomicInteger calls = new AtomicInteger();
-        doAnswer(inv -> {
-            calls.incrementAndGet();
-            return null;
-        }).when(notificationResendService).resend(anyList(), anyString(), nullable(String.class), nullable(String.class),
-                any(), nullable(String.class), nullable(String.class), nullable(String.class),
-                eq(allocationId), nullable(Long.class), nullable(String.class));
-        return calls;
+    /** この割当を発生源とする通知行の数（再送が実行された回数。受信者は 1 名）。 */
+    private int resendCount(Long allocationId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE source_type = 'SHIFT_BUDGET_ALLOCATION' "
+                + "AND source_id = ?", Integer.class, allocationId);
+        return n == null ? 0 : n;
+    }
+
+    /** 行ロック待ちのトランザクションが現れるまで待つ（手動再試行が通知行の INSERT で止まったことの確認）。 */
+    private boolean awaitLockWait(int seconds) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'", Integer.class);
+            if (waiting != null && waiting > 0) {
+                return true;
+            }
+            Thread.sleep(100);
+        }
+        return false;
     }
 }
