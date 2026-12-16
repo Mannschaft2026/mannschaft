@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   markIfDenied: vi.fn((e: unknown) => [403, 404].includes((e as { statusCode?: number })?.statusCode ?? 0)),
   resolveSlug: vi.fn(),
+  handleApiError: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('useTimelineDigestApi', () => () => ({
@@ -26,6 +27,7 @@ mockNuxtImport('useTimelineDigestApi', () => () => ({
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied }))
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolveSlug }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (value: string) => value }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.teamDetail }))
@@ -103,7 +105,7 @@ beforeEach(() => {
   mocks.list.mockReset()
   mocks.list.mockResolvedValue(empty())
   // 既存のshell遅延解決試験では、詳細APIは未settleのままにしてshell側の更新を観測する。
-  mocks.teamDetail.mockReset().mockImplementation(() => new Promise(() => {}))
+  mocks.teamDetail.mockReset()
   mocks.orgDetail.mockReset().mockImplementation(() => new Promise(() => {}))
   route = reactive({ params: { slug: 'public-a' } })
   entity = ref({ id: 'public-a', slug: 'public-a', numericId: 101 })
@@ -115,8 +117,155 @@ afterEach(() => {
   wrapper = undefined
 })
 
+// チームは useTeamAccessGate（チーム配下画面の共通ゲート）が返すチーム詳細の数値IDを使う。
+// 親シェルの有無に依らず、ゲートが ok になるまで一覧 API を呼ばない。
+describe('TEAM ダイジェストの画面結線（useTeamAccessGate）', () => {
+  function render() {
+    wrapper = mount(TeamDigest, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs: {
+          DataTable: Table,
+          DigestGenerateDialog: Generate,
+          DigestConfigForm: Config,
+          Dialog,
+          Button: true,
+          Column: true,
+          LoadingBounce: Loading,
+          DashboardErrorState: LoadError,
+          PageHeader: true,
+          ScopeNotFound: ScopeNotFoundStub,
+        },
+      },
+    })
+    return wrapper
+  }
+
+  it('ゲートが返した数値IDを一覧・設定・生成Dialogへ渡す（公開slugは渡さない）', async () => {
+    mocks.teamDetail.mockResolvedValue({ data: { id: 'public-a', numericId: 101 } })
+    const view = render()
+    await flushPromises()
+
+    expect(mocks.teamDetail).toHaveBeenCalledWith('public-a')
+    expect(mocks.list.mock.calls[0]?.slice(0, 2)).toEqual(['TEAM', 101])
+    expect(view.findComponent(Config).props()).toMatchObject({ scopeType: 'TEAM', scopeId: 101 })
+    expect(view.findComponent(Generate).props()).toMatchObject({ scopeType: 'TEAM', scopeId: 101 })
+  })
+
+  it('判定中は一覧APIを呼ばず、ok になってから取得する', async () => {
+    const detail = detailDeferred()
+    mocks.teamDetail.mockReturnValueOnce(detail.promise)
+    const view = render()
+    await flushPromises()
+
+    expect(mocks.list).not.toHaveBeenCalled()
+    expect(view.findComponent(Loading).exists()).toBe(true)
+    expect(view.findComponent(Table).exists()).toBe(false)
+
+    detail.resolve({ data: { numericId: 101 } })
+    await flushPromises()
+    expect(mocks.list).toHaveBeenCalledExactlyOnceWith('TEAM', 101)
+    expect(view.findComponent(Loading).exists()).toBe(false)
+  })
+
+  it('slug切替中は前IDを使わず、切替先の数値IDで取得し直す。切替前の遅延応答は表示しない', async () => {
+    const old = deferred()
+    mocks.list.mockReturnValueOnce(old.promise)
+    mocks.teamDetail.mockResolvedValueOnce({ data: { numericId: 101 } })
+    const view = render()
+    await flushPromises()
+    const oldConfig = view.findComponent(Config).vm
+
+    const next = detailDeferred()
+    mocks.teamDetail.mockReturnValueOnce(next.promise)
+    route.params.slug = 'public-b'
+    await flushPromises()
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+    expect(view.findComponent(Table).exists()).toBe(false)
+
+    mocks.list.mockResolvedValueOnce({ ...empty(), data: [{ id: 2020 }] })
+    next.resolve({ data: { numericId: 202 } })
+    await flushPromises()
+    expect(mocks.list.mock.calls[1]?.slice(0, 2)).toEqual(['TEAM', 202])
+    expect(view.findComponent(Table).props('value')).toEqual([{ id: 2020 }])
+    expect(view.findComponent(Config).vm).not.toBe(oldConfig)
+
+    old.resolve({ ...empty(), data: [{ id: 1010 }] })
+    await flushPromises()
+    expect(view.findComponent(Table).props('value')).toEqual([{ id: 2020 }])
+  })
+
+  it('切替前リクエストの遅延失敗は切替先へエラー通知しない', async () => {
+    const old = deferred()
+    mocks.list.mockReturnValueOnce(old.promise)
+    mocks.teamDetail.mockResolvedValueOnce({ data: { numericId: 101 } })
+    render()
+    await flushPromises()
+
+    mocks.teamDetail.mockResolvedValueOnce({ data: { numericId: 202 } })
+    route.params.slug = 'public-b'
+    await flushPromises()
+    old.reject({ statusCode: 500 })
+    await flushPromises()
+
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('一覧が403/404なら共通の見つかりません判定へ渡し、トーストを出さない', async () => {
+    mocks.teamDetail.mockResolvedValue({ data: { numericId: 101 } })
+    mocks.list.mockRejectedValueOnce({ statusCode: 403 })
+    render()
+    await flushPromises()
+
+    expect(mocks.markIfDenied).toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('詳細が403なら見つかりません面を出し一覧APIを呼ばない', async () => {
+    mocks.teamDetail.mockRejectedValueOnce({ statusCode: 403 })
+    const view = render()
+    await flushPromises()
+
+    expect(view.findComponent(ScopeNotFoundStub).exists()).toBe(true)
+    expect(view.findComponent(LoadError).exists()).toBe(false)
+    expect(mocks.list).not.toHaveBeenCalled()
+  })
+
+  it('詳細取得失敗をerror面へ出し、再試行で一覧へ復帰する', async () => {
+    mocks.teamDetail.mockRejectedValueOnce({ statusCode: 503 })
+    const view = render()
+    await flushPromises()
+
+    expect(view.findComponent(LoadError).exists()).toBe(true)
+    expect(view.findComponent(Table).exists()).toBe(false)
+    expect(mocks.list).not.toHaveBeenCalled()
+    mocks.teamDetail.mockResolvedValueOnce({ data: { numericId: 101 } })
+    await view.findComponent(LoadError).trigger('click')
+    await flushPromises()
+    expect(mocks.teamDetail.mock.calls.map((call) => call[0])).toEqual(['public-a', 'public-a'])
+    expect(mocks.list).toHaveBeenCalledExactlyOnceWith('TEAM', 101)
+    expect(view.findComponent(LoadError).exists()).toBe(false)
+    expect(view.findComponent(Table).exists()).toBe(true)
+  })
+
+  it.each([
+    { label: 'null', numericId: null },
+    { label: '0', numericId: 0 },
+    { label: 'out-of-safe', numericId: Number.MAX_SAFE_INTEGER + 1 },
+  ])('詳細の不正ID $label では一覧APIを呼ばず、設定・生成Dialogも出さない', async ({ numericId }) => {
+    mocks.teamDetail.mockResolvedValueOnce({ data: { numericId } })
+    const view = render()
+    await flushPromises()
+
+    expect(view.findComponent(LoadError).exists()).toBe(true)
+    expect(view.findComponent(Table).exists()).toBe(false)
+    expect(view.findComponent(Config).exists()).toBe(false)
+    expect(view.findComponent(Generate).exists()).toBe(false)
+    expect(mocks.list).not.toHaveBeenCalled()
+  })
+})
+
 describe.each([
-  { scopeType: 'TEAM', component: TeamDigest },
   { scopeType: 'ORGANIZATION', component: OrgDigest },
 ])('$scopeType ダイジェストの画面結線', ({ scopeType, component }) => {
   function render() {
@@ -204,7 +353,7 @@ describe.each([
     expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 
-  const detailApi = () => (scopeType === 'TEAM' ? mocks.teamDetail : mocks.orgDetail)
+  const detailApi = () => mocks.orgDetail
 
   it('非shell: fresh mountとremountはshellが永久nullでもslugから数値IDを取得する', async () => {
     entity.value = null
@@ -250,17 +399,6 @@ describe.each([
 
     expect(mocks.markIfDenied).toHaveBeenCalled()
     expect(mocks.notifyError).not.toHaveBeenCalled()
-  })
-
-  it.runIf(scopeType === 'TEAM')('非shell: 詳細が403なら見つかりません面を出し一覧APIを呼ばない', async () => {
-    entity.value = null
-    detailApi().mockRejectedValueOnce({ statusCode: 403 })
-    const view = render()
-    await flushPromises()
-
-    expect(view.findComponent(ScopeNotFoundStub).exists()).toBe(true)
-    expect(view.findComponent(LoadError).exists()).toBe(false)
-    expect(mocks.list).not.toHaveBeenCalled()
   })
 
   it('非shell: 詳細取得失敗をerror面へ出し再試行で一覧へ復帰する', async () => {

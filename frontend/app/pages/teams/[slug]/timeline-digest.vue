@@ -1,73 +1,16 @@
 <script setup lang="ts">
 import type { DigestSummaryResponse } from '~/types/timeline-digest'
-import { useTeamShellContext } from '~/composables/useTeamShellContext'
-import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
-import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const { team } = useTeamShellContext()
-// URLと一致したシェルの内部IDだけを送る。未解決時に前スコープのIDを使わない。
-const shellScopeId = computed(() => {
+const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+// ダイジェスト API は slug ではなく内部の数値 ID を要求する。ゲートが 200 を返したチーム詳細の numericId を使う。
+const numericScopeId = computed(() => {
   const id = team.value?.numericId
-  return team.value?.id === teamSlug.value && id != null && Number.isSafeInteger(id) && id > 0
-    ? id
-    : null
+  return gateState.value === 'ok' && id != null && Number.isSafeInteger(id) && id > 0 ? id : null
 })
-const teamApi = useTeamApi()
-const resolvedScope = ref<{ slug: string; id: number } | null>(null)
-const scopeResolveFailed = ref(false)
-const scopeNotFound = ref(false)
-const scopeResolveError = shallowRef<unknown>(null)
-let scopeResolveSeq = 0
-const numericScopeId = computed(
-  () =>
-    shellScopeId.value ??
-    (resolvedScope.value?.slug === teamSlug.value ? resolvedScope.value.id : null),
-)
-
-// 非shellルートでは親が詳細を取得しないため、ページ自身でslugから内部IDを解決する。
-async function resolveScopeId() {
-  const seq = ++scopeResolveSeq
-  const requestedSlug = teamSlug.value
-  const isCurrent = () => seq === scopeResolveSeq && requestedSlug === teamSlug.value
-  resolvedScope.value = null
-  scopeResolveFailed.value = false
-  scopeNotFound.value = false
-  scopeResolveError.value = null
-  if (shellScopeId.value !== null) return
-  try {
-    const response = await teamApi.getTeam(requestedSlug)
-    if (!isCurrent()) return
-    const id = response.data.numericId
-    if (id == null || !Number.isSafeInteger(id) || id <= 0)
-      throw new Error('team_numeric_id_missing')
-    resolvedScope.value = { slug: requestedSlug, id }
-  } catch (error) {
-    if (!isCurrent()) return
-    // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）。404 は slug 移転を先に解決する。
-    if (isScopeNotFound(error)) {
-      if (getLoadErrorHttpStatus(error) !== 403) {
-        const { resolveSlug } = useSlugRedirect()
-        const target = await resolveSlugRedirectPath(route.path, resolveSlug)
-        if (!isCurrent()) return
-        if (target) {
-          await navigateTo(
-            { path: target, query: route.query, hash: route.hash },
-            { redirectCode: 301, replace: true },
-          )
-          return
-        }
-      }
-      scopeNotFound.value = true
-      return
-    }
-    scopeResolveError.value = error
-    scopeResolveFailed.value = true
-  }
-}
 const { listDigests, deleteDigest, publishDigest, regenerateDigest } = useTimelineDigestApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
@@ -95,7 +38,11 @@ async function loadDigests() {
   const scopeId = numericScopeId.value
   loading.value = true
   loadFailed.value = false
-  if (scopeId == null) return
+  if (scopeId == null) {
+    loading.value = false
+    loadFailed.value = true
+    return
+  }
   try {
     const res = await listDigests('TEAM', scopeId)
     if (seq !== requestSeq || numericScopeId.value !== scopeId) return
@@ -145,37 +92,25 @@ function onGenerated() {
   loadDigests()
 }
 
-watch(
-  [teamSlug, shellScopeId],
-  () => {
-    void resolveScopeId()
-  },
-  { immediate: true, flush: 'sync' },
-)
-watch(
-  [teamSlug, numericScopeId],
-  () => {
-    digests.value = []
-    showGenerateDialog.value = false
-    showConfigDialog.value = false
-    void loadDigests()
-  },
-  { immediate: true, flush: 'sync' },
-)
+// slug が変わったら前スコープの一覧・ダイアログを捨てる（読み込みはゲートが ok に戻ったときに onOk で行う）。
+watch(teamSlug, () => {
+  digests.value = []
+  showGenerateDialog.value = false
+  showConfigDialog.value = false
+  requestSeq++
+})
+onGateOk(loadDigests)
 onBeforeUnmount(() => {
-  scopeResolveSeq++
   requestSeq++
 })
 </script>
 
 <template>
-  <ScopeNotFound v-if="scopeNotFound" />
-  <DashboardErrorState
-    v-else-if="scopeResolveFailed"
-    :error="scopeResolveError"
-    @retry="resolveScopeId"
-  />
-  <PageLoading v-else-if="!numericScopeId" />
+  <ScopeNotFound v-if="gateState === 'notFound'" />
+  <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+    <LoadingBounce />
+  </div>
+  <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
   <div v-else class="min-w-0">
     <PageHeader
       :title="$t('timeline_digest.title')"
@@ -200,7 +135,10 @@ onBeforeUnmount(() => {
       </template>
     </PageHeader>
 
-    <DashboardErrorState v-if="loadFailed" @retry="loadDigests" />
+    <DashboardErrorState
+      v-if="loadFailed"
+      @retry="numericScopeId ? loadDigests() : reloadGate()"
+    />
     <DataTable
       v-else
       :value="digests"
@@ -281,6 +219,7 @@ onBeforeUnmount(() => {
     </DataTable>
 
     <DigestGenerateDialog
+      v-if="numericScopeId"
       :key="numericScopeId"
       v-model:visible="showGenerateDialog"
       scope-type="TEAM"
@@ -289,6 +228,7 @@ onBeforeUnmount(() => {
     />
 
     <Dialog
+      v-if="numericScopeId"
       v-model:visible="showConfigDialog"
       modal
       :header="$t('timeline_digest.dialog_config_title')"
