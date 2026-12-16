@@ -207,4 +207,38 @@ describe('MemberTable — 権限グループ', () => {
     expect(notificationMocks.error).not.toHaveBeenCalledWith(reason)
     vi.unstubAllGlobals()
   })
+  /** 表示中は割当の無かった 11 に、別の管理者が割当を付けたあとの一覧。 */
+  const membersAfterAssign = [{ ...members[0], permissionGroups: [{ id: 7, name: '会計' }] }, members[1]]
+  function staleThenAssigned(method: 'DELETE' | 'PATCH') {
+    apiMock.mockReset()
+    apiMock.mockImplementation(async (_url: string, options?: { method?: string }) => {
+      if (options?.method === method) throw { statusCode: 403, data: { error: { code: 'ROLE_020' } } }
+      return { data: membersAfterAssign, meta: { page: 0, size: 20, total: 2, totalPages: 1 } }
+    })
+  }
+
+  it('MTP-08: DEPUTY の除名が 403 ROLE_020（表示後に割当が付いた）なら一覧を取り直し、その行の除名・ロール変更を消して理由を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(true)
+    staleThenAssigned('DELETE')
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await w.get('[data-testid="member-remove-11"]').trigger('click')
+    await flushPromises()
+    expect(apiMock.mock.calls.some(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-11"]').exists()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('MTP-09: DEPUTY のロール変更が 403 ROLE_020 なら一覧を取り直し、その行の操作を消す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(true)
+    staleThenAssigned('PATCH')
+    await (w.vm as unknown as { changeRole: (userId: number, roleId: number) => Promise<void> }).changeRole(11, 3)
+    await flushPromises()
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-11"]').exists()).toBe(true)
+  })
 })
