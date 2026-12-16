@@ -139,6 +139,7 @@ const WORKFLOWS = [
       { label: 'backend-java', files: ['backend/src/main/java/B.java'], expect: { backend_changed: 'true', migrations_changed: 'false', sidebar_changed: 'false' } },
       { label: 'migration', files: ['backend/src/main/resources/db/migration/V2__x.sql'], expect: { backend_changed: 'true', migrations_changed: 'true', sidebar_changed: 'false' } },
       { label: 'sidebar-fe-only', files: ['frontend/app/components/TeamSidebar.vue'], expect: { backend_changed: 'false', migrations_changed: 'false', sidebar_changed: 'true' } },
+      { label: 'sidebar-visibility-composable', files: ['frontend/app/composables/useSidebarItemVisibility.ts'], expect: { backend_changed: 'false', migrations_changed: 'false', sidebar_changed: 'true' } },
       { label: 'sidebar-guard', files: ['backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java'], expect: { backend_changed: 'true', migrations_changed: 'false', sidebar_changed: 'true' } },
       { label: 'backend-ci-workflow', files: ['.github/workflows/backend-ci.yml'], expect: { backend_changed: 'true', migrations_changed: 'true', sidebar_changed: 'true' } },
       { label: 'docs-only', files: ['docs/guide.md'], expect: { backend_changed: 'false', migrations_changed: 'false', sidebar_changed: 'false' } },

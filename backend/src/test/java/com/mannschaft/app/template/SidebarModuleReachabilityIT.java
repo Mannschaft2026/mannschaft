@@ -65,7 +65,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             assertThat(items).as(scope + " の項目").isNotEmpty();
             if (items.stream().anyMatch(item -> "shift-budget-view".equals(item.access()))) {
                 Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
-                assertThat(Files.readString(root.resolve("frontend/app/components/BaseSidebar.vue")))
+                assertThat(Files.readString(root.resolve(VISIBILITY_SOURCE)))
                         .contains("item.access === 'shift-budget-view'");
             }
             assertThat(items.stream().filter(i -> i.module() != null).count()).isPositive();
@@ -78,15 +78,27 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String source = Files.readString(root.resolve("frontend/app/components/TeamSidebar.vue"));
         String mutated = source.replaceFirst("moduleSlug: 'chat'", "moduleSlug: 'unknown_guard_slug'");
         assertThat(mutated).isNotEqualTo(source);
+        // モジュール有効状態の取得は BaseSidebar、項目の表示判定は useSidebarItemVisibility（CMP-260902-1016）に実体がある。
         String base = Files.readString(root.resolve("frontend/app/components/BaseSidebar.vue"));
         verifyModuleLoading(base);
         String inverted = base.replace("filter(module => module.isEnabled)", "filter(module => !module.isEnabled)");
         assertThat(inverted).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyModuleLoading(inverted)).isInstanceOf(AssertionError.class);
-        verifyModuleVisibility(base);
-        String reversedCheck = base.replace("!enabledSlugs.value.has(item.moduleSlug)", "enabledSlugs.value.has(item.moduleSlug)");
-        assertThat(reversedCheck).isNotEqualTo(base);
+        verifyBaseSidebarDelegation(base);
+        String bypassDropped = base.replace("operatorBypass: roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive", "operatorBypass: true");
+        assertThat(bypassDropped).isNotEqualTo(base);
+        assertThatThrownBy(() -> verifyBaseSidebarDelegation(bypassDropped)).isInstanceOf(AssertionError.class);
+        String visibility = Files.readString(root.resolve(VISIBILITY_SOURCE));
+        verifyModuleVisibility(visibility);
+        String reversedCheck = visibility.replace("!ctx.enabledModuleSlugs.has(item.moduleSlug)", "ctx.enabledModuleSlugs.has(item.moduleSlug)");
+        assertThat(reversedCheck).isNotEqualTo(visibility);
         assertThatThrownBy(() -> verifyModuleVisibility(reversedCheck)).isInstanceOf(AssertionError.class);
+        // 分岐の順序の変異（機能ゲートを後ろへ動かす）も検出できること
+        String gate = "  if (!ctx.isFeatureVisible(feature)) return false\n";
+        assertThat(visibility).contains(gate);
+        String reordered = visibility.replace(gate, "").replace("  if (item.access === 'scope-admin')", gate + "  if (item.access === 'scope-admin')");
+        assertThat(reordered).isNotEqualTo(visibility);
+        assertThatThrownBy(() -> verifyVisibilityOrder(reordered)).isInstanceOf(AssertionError.class);
         assertThat(problems("TEAM", parseItems("fixture", mutated), definitions, teamDefaults))
                 .anyMatch(message -> message.contains("chat") && message.contains("unknown_guard_slug"));
     }
@@ -145,31 +157,38 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         return errors;
     }
 
+    /** 項目の表示判定の実体（BaseSidebar と管理メニューが共有する純関数。CMP-260902-1016）。 */
+    private static final String VISIBILITY_SOURCE = "frontend/app/composables/useSidebarItemVisibility.ts";
+    private static final String VISIBILITY_FUNCTION = "export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibilityContext): boolean {";
+
     /**
-     * 機能ゲート・範囲外の閉鎖の分岐（先行リリース A4-2・CMP-261201-2347）。項目に手書きしていた gate_key（item.gateKey）を廃止し、
-     * リンク項目はスコープの絶対パス（itemLinkTo）を組み立てて共通部品 isRouteAvailable で判定する。
+     * 機能ゲート・範囲外の閉鎖の分岐（先行リリース A4-2・CMP-261201-2347）。リンク項目はスコープの絶対パス（ctx.linkTo）を
+     * 組み立てて共通部品 isRouteAvailable で判定する（タブ遷移項目は linkTo が null）。
      * 否定形で return false する分岐であること（ゲートが閉なら以降の分岐に進まず隠す）まで含めて固定する。
      */
-    private static final String ROUTE_GATE_BRANCH = "if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false";
+    private static final String ROUTE_GATE_BRANCH = "if (to !== null && !ctx.isRouteAvailable(to)) return false";
 
-    /** 本番の分岐順序と access 種別がモデルの前提と一致すること。 */
-    private void verifyVisibilityContract() throws Exception {
-        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
-        String source = Files.readString(root.resolve("frontend/app/components/BaseSidebar.vue"));
-        String[] start = source.split(Pattern.quote("function isItemVisible(item: SidebarItem): boolean {"), -1);
-        assertThat(start).hasSize(2);
-        String[] end = start[1].split(Pattern.quote("// カテゴリ表示判定"), -1);
-        assertThat(end).hasSize(2);
-        String body = end[0];
-        // 機能ゲート・範囲外の閉鎖（リンク先のパスから共通部品 isRouteAvailable で判定。先行リリース A4-2・CMP-261201-2347）は
+    /** 表示判定の関数本体（isSidebarItemVisible の波括弧が閉じるまで）を取り出す。 */
+    private String visibilityBody(String source) {
+        String[] start = source.split(Pattern.quote(VISIBILITY_FUNCTION), -1);
+        assertThat(start).as("isSidebarItemVisible の定義").hasSize(2);
+        int close = start[1].indexOf("\n}\n");
+        assertThat(close).as("isSidebarItemVisible の終端").isPositive();
+        return start[1].substring(0, close);
+    }
+
+    /** 分岐の評価順序（同一の順序契約。BaseSidebar から useSidebarItemVisibility へ移設しても弱めない）。 */
+    private void verifyVisibilityOrder(String source) {
+        String body = visibilityBody(source);
+        // 機能ゲート・範囲外の閉鎖（リンク先のパスから共通部品 isRouteAvailable で判定）は
         // access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
-        List<String> orderedBranches = List.of("featureVisibility.isVisible(feature)",
+        List<String> orderedBranches = List.of("!ctx.isFeatureVisible(feature)",
                 ROUTE_GATE_BRANCH,
                 "item.access === 'scope-admin'", "item.access === 'shift-manage'",
                 "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
-                "roleName.value === 'SYSTEM_ADMIN'",
-                "!isMember.value", "item.moduleSlug !== null", "props.memberLensActive",
+                "ctx.operatorBypass && !ctx.memberLensActive",
+                "!isMember", "item.moduleSlug !== null", "ctx.memberLensActive",
                 "item.requiredRole === 'DEPUTY_ADMIN'", "item.requiredRole === 'ADMIN'");
         int position = 0;
         for (String branch : orderedBranches) {
@@ -177,6 +196,25 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             assertThat(next).as("表示分岐の順序: " + branch).isGreaterThanOrEqualTo(position);
             position = next + branch.length();
         }
+    }
+
+    /** BaseSidebar が共有判定へ委譲し、運営の素通しを「SYSTEM_ADMIN かつメンバーレンズでない」でだけ入力すること。 */
+    private void verifyBaseSidebarDelegation(String base) {
+        String compact = base.replaceAll("\\s+", " ");
+        assertThat(compact).contains("return isSidebarItemVisible(item, {",
+                "operatorBypass: roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive",
+                "isFeatureVisible: featureVisibility.isVisible",
+                "linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null)",
+                "enabledModuleSlugs: enabledSlugs.value");
+    }
+
+    /** 本番の分岐順序と access 種別がモデルの前提と一致すること。 */
+    private void verifyVisibilityContract() throws Exception {
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String source = Files.readString(root.resolve(VISIBILITY_SOURCE));
+        String base = Files.readString(root.resolve("frontend/app/components/BaseSidebar.vue"));
+        verifyVisibilityOrder(source);
+        String body = visibilityBody(source);
         Matcher access = Pattern.compile("item\\.access\\s*===\\s*'([^']+)'").matcher(body);
         Set<String> branches = new HashSet<>();
         while (access.find()) branches.add(access.group(1));
@@ -185,10 +223,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                         RECEIPT_MANAGE_ACCESS).contains(branch));
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
         if (branches.contains("shift-budget-view")) {
-            assertThat(body).contains("props.scopeType !== 'organization'", "can('BUDGET_VIEW')");
+            assertThat(body).contains("ctx.scopeType !== 'organization'", "ctx.can('BUDGET_VIEW')");
             assertThat(body.indexOf("item.access === 'shift-budget-view'")).isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
         }
-        verifyModuleLoading(source);
+        verifyBaseSidebarDelegation(base);
+        verifyModuleLoading(base);
         verifyModuleVisibility(source);
     }
 
@@ -202,12 +241,12 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         int branch = body.indexOf(marker);
         assertThat(branch).as("領収書の access 分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
         assertThat(branch).as("領収書の access 分岐は SYSTEM_ADMIN の素通しより前")
-                .isLessThan(body.indexOf("roleName.value === 'SYSTEM_ADMIN'"));
+                .isLessThan(body.indexOf("ctx.operatorBypass && !ctx.memberLensActive"));
         String block = body.substring(branch, body.indexOf("\n  }", branch)).replaceAll("\\s+", " ");
-        assertThat(block).contains("if (props.memberLensActive) return false",
-                "if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false",
-                "resolveReceiptManage(", "isScopeAdmin: isScopeAdmin.value", "roleName: roleName.value",
-                "can(RECEIPT_MANAGE_PERMISSION)");
+        assertThat(block).contains("if (ctx.memberLensActive) return false",
+                "if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false",
+                "resolveReceiptManage(", "isScopeAdmin: ctx.isScopeAdmin", "roleName: ctx.roleName",
+                "ctx.can(RECEIPT_MANAGE_PERMISSION)");
         Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
         String access = Files.readString(root.resolve("frontend/app/utils/receiptAccess.ts"));
         assertThat(access).as("FE の権限名は BE の ReceiptManageAccessGuard.RECEIPT_MANAGE と一致する")
@@ -219,7 +258,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
 
     private void verifyModuleVisibility(String source) {
         assertThat(source.replaceAll("\\s+", " ")).contains(
-                "if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false");
+                "if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false");
     }
 
     private void verifyModuleLoading(String source) {
