@@ -3,6 +3,7 @@ import type {
   ChartRecordSummary as Chart,
   ChartRecordDetail,
   ChartPhotoType,
+  ChartStaffCandidate,
   CreateChartRecordRequest,
   UpdateChartRecordRequest,
 } from '~/types/chart'
@@ -43,6 +44,7 @@ const showDetailDialog = ref(false)
 const editingChart = ref<ChartRecordDetail | undefined>()
 const selectedChart = ref<ChartRecordDetail | null>(null)
 const members = ref<MemberResponse[] | null>(null)
+const staffCandidates = ref<ChartStaffCandidate[]>([])
 const formKey = ref(0)
 // ALIC-1: 連打による二重送信の防止。送信中は入口で弾き、ボタンを loading 兼 disabled にする（失敗時も finally で戻す）
 const saving = ref(false)
@@ -79,7 +81,7 @@ async function loadData(page = 0) {
   }
 }
 
-/** 顧客・担当の候補（チームの全メンバー）。一度だけ取得する。失敗は握りつぶさず通知し、フォームを開かない */
+/** 顧客の候補（チームの全メンバー）。一度だけ取得する。失敗は握りつぶさず通知し、フォームを開かない */
 async function ensureMembers(): Promise<boolean> {
   if (members.value) return true
   try {
@@ -91,8 +93,23 @@ async function ensureMembers(): Promise<boolean> {
   }
 }
 
+/**
+ * 担当者候補（CMP-261207-0105）。在籍・ロールは変わりうるので、フォームを開くたびに取り直す。
+ * 失敗は握りつぶさず通知し、フォームを開かない
+ */
+async function loadStaffCandidates(): Promise<boolean> {
+  try {
+    staffCandidates.value = (await chartApi.listStaffCandidates(teamSlug.value)).data ?? []
+    return true
+  } catch (e) {
+    handleApiError(e)
+    return false
+  }
+}
+
 async function openForm(chart: ChartRecordDetail | undefined) {
   if (!(await ensureMembers())) return
+  if (!(await loadStaffCandidates())) return
   editingChart.value = chart
   formKey.value++
   showDetailDialog.value = false
@@ -285,6 +302,7 @@ onGateOk(loadData)
             :key="formKey"
             :chart="editingChart"
             :members="members ?? []"
+            :staff-candidates="staffCandidates"
             :default-staff-user-id="authStore.user?.id"
             :submitting="saving"
             @create="handleCreate"

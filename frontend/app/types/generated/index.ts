@@ -37703,6 +37703,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** カルテの担当者候補取得 */
+        get: operations["listStaffCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
         parameters: {
             query?: never;
@@ -80617,6 +80634,14 @@ export interface components {
         };
         ApiResponseListChartFormulaResponse: {
             data?: components["schemas"]["ChartFormulaResponse"][];
+        };
+        ApiResponseListChartStaffCandidateResponse: {
+            data?: components["schemas"]["ChartStaffCandidateResponse"][];
+        };
+        ChartStaffCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         ApiResponseListRecordTemplateResponse: {
             data?: components["schemas"]["RecordTemplateResponse"][];
@@ -166322,6 +166347,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    listStaffCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListChartStaffCandidateResponse"];
                 };
             };
         };

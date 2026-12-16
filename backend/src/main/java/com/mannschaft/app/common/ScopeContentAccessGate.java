@@ -520,6 +520,41 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * チームで {@link #isActiveTeamStaff} が真になる利用者 ID の一覧（昇順。CMP-261207-0105。カルテの担当者候補）。
+     *
+     * <p>結果は {@link #isActiveTeamStaff} と完全一致させるため、最後の判定は同メソッドそのものに委ね、判定を二重に実装しない。
+     * その前の 2 段は照会の件数を抑えるための<b>必要条件による絞り込み</b>で、真になる人を落とさない:</p>
+     * <ol>
+     *   <li>{@link AccessControlService#listActiveMemberIds}（TEAM。{@code left_at IS NULL} の在籍者）:
+     *       {@link #isActiveTeamStaff} の在籍条件（{@code left_at IS NULL} かつ {@code archived_at IS NULL}）より緩い。</li>
+     *   <li>{@link AccessControlService#resolveEffectiveRoleNames}（TEAM）の最強ロールが DEPUTY_ADMIN 以上:
+     *       {@link AccessControlService#isAdminOrAbove} が真なら、チームの {@code user_roles} に ADMIN / DEPUTY_ADMIN があり、
+     *       一括解決の最強ロールはそれ以上になる。</li>
+     * </ol>
+     *
+     * @param teamId チーム ID（null なら空）
+     * @return 担当者になれる利用者 ID（昇順）
+     */
+    public List<Long> listActiveTeamStaffIds(Long teamId) {
+        if (teamId == null) {
+            return List.of();
+        }
+        List<Long> members = accessControlService.listActiveMemberIds(teamId, TEAM);
+        if (members == null || members.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, String> roles = accessControlService.resolveEffectiveRoleNames(members, teamId, TEAM);
+        return members.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .filter(userId -> com.mannschaft.app.common.visibility.RolePriority.isAtLeast(
+                        roles.get(userId), "DEPUTY_ADMIN"))
+                .filter(userId -> isActiveTeamStaff(userId, teamId))
+                .sorted()
+                .toList();
+    }
+
+    /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。
      * TEAM 以外・公開側のチームでは false（teams の主キーの問い合わせ 1 本だけ）。
