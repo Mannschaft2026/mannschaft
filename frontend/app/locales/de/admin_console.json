@@ -146,6 +146,8 @@
       "assigned": "Berechtigungsgruppe dem Benutzer zugewiesen",
       "assignError": "Zuweisen fehlgeschlagen",
       "adminOnlyNotice": "Nur der Administrator dieses Teams/dieser Organisation selbst kann Berechtigungsgruppen erstellen, bearbeiten, duplizieren, zuweisen oder löschen (stellvertretende Administratoren können sie nur ansehen)",
+      "editableLoadError": "Es konnte nicht bestätigt werden, ob Sie Berechtigungsgruppen verwalten dürfen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut (Erstellen, Bearbeiten und andere Aktionen bleiben bis zur Bestätigung ausgeblendet)",
+      "editableRetry": "Erneut versuchen",
       "empty": "Keine Berechtigungsgruppen",
       "colName": "Gruppenname",
       "colPermissions": "Berechtigungen",

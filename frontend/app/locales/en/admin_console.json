@@ -146,6 +146,8 @@
       "assigned": "Permission group assigned to the user",
       "assignError": "Failed to assign",
       "adminOnlyNotice": "Only the admin of this team/organization themselves can create, edit, duplicate, assign, or delete permission groups (deputy admins can only view)",
+      "editableLoadError": "We could not confirm whether you can manage permission groups. Check your connection and try again (create, edit and other actions stay hidden until this is confirmed)",
+      "editableRetry": "Retry",
       "empty": "No permission groups",
       "colName": "Group name",
       "colPermissions": "Permissions",

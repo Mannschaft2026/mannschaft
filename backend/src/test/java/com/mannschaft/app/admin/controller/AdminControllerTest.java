@@ -485,6 +485,10 @@ public class AdminControllerTest {
         @MockitoBean
         private com.mannschaft.app.common.AccessControlService accessControlService;
 
+        // Codex指摘1: 入口の拒否を課金権限グループの拒否監査へ回す記録係
+        @MockitoBean
+        private com.mannschaft.app.role.service.PermissionGroupAssignmentDenialRecorder denialRecorder;
+
         @MockitoBean
         private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
 
@@ -639,7 +643,7 @@ public class AdminControllerTest {
                             .param("scopeId", "10"))
                     .andExpect(status().isForbidden());
 
-            org.mockito.Mockito.verify(permissionGroupService).recordAssignmentDenied(
+            org.mockito.Mockito.verify(denialRecorder).recordAssignmentDenied(
                     1L, 5L, 10L, "TEAM", List.of(), List.of(7L));
             org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
                     .assignUserPermissionGroups(anyLong(), anyLong(), anyString(), any(), anyLong());
@@ -657,7 +661,7 @@ public class AdminControllerTest {
                             .param("scopeId", "10"))
                     .andExpect(status().isForbidden());
 
-            org.mockito.Mockito.verify(permissionGroupService).recordAssignmentDenied(
+            org.mockito.Mockito.verify(denialRecorder).recordAssignmentDenied(
                     1L, 5L, 10L, "ORGANIZATION", List.of(7L), List.of());
             org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
                     .assignUserPermissionGroups(anyLong(), anyLong(), anyString(), any(), anyLong());

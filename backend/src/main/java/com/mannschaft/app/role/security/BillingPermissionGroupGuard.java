@@ -122,6 +122,34 @@ public class BillingPermissionGroupGuard {
         return true;
     }
 
+    /**
+     * スコープ管理権限の確認（スコープ ADMIN 本人限定）で割当・解除が先に拒否されたときの拒否監査（F20.1 §2）。
+     * 拒否の応答（403）は呼び出し側がそのまま投げ直す。ここは課金権限を含む要求なら記録するだけで、例外は投げない。
+     *
+     * <p>判定に使うのは要求されたグループ ID（割当なら追加分、管理画面の解除なら解除指定分）だけで、対象ユーザーの
+     * 既存割当・存在・所属は読まない。認可前に対象の状態を読むと、記録内容が対象の状態で変わり、存在や他テナント所属の
+     * 手掛かりを残すため。受領者は要求された userId をそのまま記録する（存在の有無で分岐しない）。</p>
+     */
+    public void recordAssignmentDenied(
+            Long actorUserId,
+            Long recipientUserId,
+            Long scopeId,
+            String scopeType,
+            Collection<Long> removedGroupIds,
+            Collection<Long> requestedGroupIds) {
+        List<Long> oldPermissionIds = permissionIdsOfGroups(removedGroupIds);
+        List<Long> newPermissionIds = permissionIdsOfGroups(requestedGroupIds);
+        List<Long> permissionIds = Stream.concat(oldPermissionIds.stream(), newPermissionIds.stream())
+                .distinct()
+                .toList();
+        if (!containsBillingPermission(permissionIds)) {
+            return;
+        }
+        audit(DENIED_EVENT, Operation.ASSIGN, actorUserId, recipientUserId,
+                scopeId, scopeType, null,
+                permissionNames(oldPermissionIds), permissionNames(newPermissionIds));
+    }
+
     private List<Long> permissionIdsOfGroups(Collection<Long> groupIds) {
         return safe(groupIds).stream()
                 .filter(Objects::nonNull)

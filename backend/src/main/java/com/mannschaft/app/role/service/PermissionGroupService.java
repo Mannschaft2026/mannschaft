@@ -352,7 +352,17 @@ public class PermissionGroupService {
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(assignedBy, userId);
         // CMP-261211-1354: 割当（追加・外し・差し替え）は当該スコープの ADMIN だけ（権限名を問わない。
         // DEPUTY_ADMIN の自己割当・他人への割当・委譲済み DEPUTY_ADMIN の再委譲を封じる）。
-        requireMutationAuthority(assignedBy, scopeId, scopeType);
+        try {
+            requireMutationAuthority(assignedBy, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの割当は拒否も監査する。この拒否は課金ガードより前で起きるため、ここで記録してから
+            // 同じ 403 を投げ直す。要求された groupIds だけで判定し、対象の既存割当は読まない（全解除の要求＝空配列は
+            // 対象の旧割当を読まないと課金を含むか分からないが、認可前に対象の状態を読むと記録内容が対象の存在・
+            // 所属で変わるため読まない）。応答は対象の状態によらず同じ。
+            billingPermissionGroupGuard.recordAssignmentDenied(
+                    assignedBy, userId, scopeId, scopeType, List.of(), groupIds);
+            throw denied;
+        }
 
         // 既存の割当を削除
         UserRowLockService.UserState userState = lockedUsers

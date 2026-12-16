@@ -146,6 +146,8 @@
       "assigned": "Grupo de permisos asignado al usuario",
       "assignError": "No se pudo asignar",
       "adminOnlyNotice": "Solo el propio administrador de este equipo/organización puede crear, editar, duplicar, asignar o eliminar grupos de permisos (los subadministradores solo pueden verlos)",
+      "editableLoadError": "No pudimos confirmar si puede gestionar los grupos de permisos. Compruebe su conexión e inténtelo de nuevo (crear, editar y las demás acciones permanecen ocultas hasta confirmarlo)",
+      "editableRetry": "Reintentar",
       "empty": "No hay grupos de permisos",
       "colName": "Nombre del grupo",
       "colPermissions": "Permisos",

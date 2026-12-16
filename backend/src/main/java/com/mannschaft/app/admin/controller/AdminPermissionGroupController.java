@@ -1,11 +1,13 @@
 package com.mannschaft.app.admin.controller;
 
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.role.dto.PermissionGroupRequest;
 import com.mannschaft.app.role.dto.PermissionGroupResponse;
 import com.mannschaft.app.role.dto.UserPermissionGroupAssignRequest;
+import com.mannschaft.app.role.service.PermissionGroupAssignmentDenialRecorder;
 import com.mannschaft.app.role.service.PermissionGroupService;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +41,7 @@ public class AdminPermissionGroupController {
 
     private final PermissionGroupService permissionGroupService;
     private final AccessControlService accessControlService;
+    private final PermissionGroupAssignmentDenialRecorder permissionGroupAssignmentDenialRecorder;
 
     /**
      * 権限グループ一覧を取得する。
@@ -134,7 +137,13 @@ public class AdminPermissionGroupController {
         // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ割当可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
+        try {
+            accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの割当は拒否も監査する（指定グループだけで判定し、対象の状態は読まない）。
+            permissionGroupAssignmentDenialRecorder.recordAssignmentDenied(currentUserId, userId, scopeId, scopeType, List.of(), List.of(id));
+            throw denied;
+        }
         var request = new UserPermissionGroupAssignRequest(List.of(id));
         permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);
         return ResponseEntity.ok(ApiResponse.of(null));
@@ -155,7 +164,13 @@ public class AdminPermissionGroupController {
         // 束1 権限昇格根治（入口二重防御）: 対象スコープの ADMIN のみ解除可（CMP-261211-1354。DEPUTY_ADMIN は 403）。
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
+        try {
+            accessControlService.checkScopeAdminOnly(currentUserId, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの解除は拒否も監査する（指定グループだけで判定し、対象の状態は読まない）。
+            permissionGroupAssignmentDenialRecorder.recordAssignmentDenied(currentUserId, userId, scopeId, scopeType, List.of(id), List.of());
+            throw denied;
+        }
         // 空リストで割当を解除（既存の割当を全削除して空に）
         var request = new UserPermissionGroupAssignRequest(List.of());
         permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);

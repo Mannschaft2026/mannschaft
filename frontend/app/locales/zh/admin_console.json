@@ -146,6 +146,8 @@
       "assigned": "已将权限组分配给用户",
       "assignError": "分配失败",
       "adminOnlyNotice": "只有该团队／组织的管理员本人可以创建、编辑、复制、分配或删除权限组（副管理员仅可查看）",
+      "editableLoadError": "无法确认您是否可以操作权限组。请检查网络连接后重试（确认之前不会显示创建、编辑等操作）",
+      "editableRetry": "重试",
       "empty": "没有权限组",
       "colName": "组名",
       "colPermissions": "权限数",

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { permissionLabel } from '~/utils/permissionLabel'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
  * 管理画面「権限グループ管理」（/admin/permission-groups）。対象はスコープ切替で選んだチーム／組織。
  *
  * 一覧は ADMIN・DEPUTY_ADMIN が閲覧できる（BE の GET は checkAdminOrAbove）。作成・編集・複製・割当・削除は、
  * 権限名を問わずスコープの ADMIN 本人（SYSTEM_ADMIN 不可）だけ（CMP-261211-1354。BE は checkScopeAdminOnly）。
- * 判定は BE の /me/permissions の canGrantAdminOnlyPermissions を使い、確認できないときは操作を出さない（閲覧専用）。
+ * 判定は BE の /me/permissions の canGrantAdminOnlyPermissions を使う。未所属・403/404（権限なし）は閲覧専用。
+ * 確認の取得が通信断・5xx 等で失敗したときは権限なしに倒さず、取得失敗として理由と再試行を出し、確認できるまで操作は出さない。
  * 選べる権限は権限カタログ API（GET /api/v1/permissions）由来で、保存は BE の PermissionGroupRequest
  * （name・targetRole・permissionIds）で送る。
  */
@@ -62,8 +64,15 @@ const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 const groups = ref<PermissionGroup[]>([])
 const loading = ref(false)
-/** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人。確認できるまで false）。 */
-const editable = ref(false)
+/**
+ * 操作可否の確認状態。editable: スコープの ADMIN 本人／readonly: 未所属・権限なし／failed: 確認の取得に失敗／
+ * checking: 確認中。操作は editable のときだけ出す。
+ */
+type EditableState = 'checking' | 'editable' | 'readonly' | 'failed'
+const editableState = ref<EditableState>('checking')
+/** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
+const editable = computed(() => editableState.value === 'editable')
+const retryingEditable = ref(false)
 
 const showForm = ref(false)
 const editingGroup = ref<PermissionGroup | null>(null)
@@ -85,20 +94,40 @@ const roleOptions = computed(() => [
 
 let loadSeq = 0
 
-/** 操作者が権限グループを操作できるかを BE に問い合わせる（失敗・未所属は閲覧専用）。 */
-async function resolveEditable(seq: number) {
+/**
+ * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
+ * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
+ */
+async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
   const type = apiScopeType.value === 'TEAM' ? 'team' : 'organization'
   try {
     const affiliation = await findMyAffiliation(type, String(apiScopeId.value))
-    if (!affiliation) return false
+    if (!affiliation) return 'readonly'
     const base = type === 'team' ? 'teams' : 'organizations'
     const res = await api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
       `/api/v1/${base}/${affiliation.slug}/me/permissions`,
     )
-    return seq === loadSeq && res.data.canGrantAdminOnlyPermissions === true
+    return res.data.canGrantAdminOnlyPermissions === true ? 'editable' : 'readonly'
   }
-  catch {
-    return false
+  catch (e: unknown) {
+    const status = getLoadErrorHttpStatus(e)
+    if (status === 403 || status === 404) return 'readonly'
+    return 'failed'
+  }
+}
+
+/** 操作可否の確認だけを取り直す（取得失敗の表示の再試行ボタン）。 */
+async function retryEditable() {
+  if (!hasValidScope.value) return
+  const seq = loadSeq
+  // 再試行中も取得失敗の表示（と再試行ボタンの読み込み中表示）を残し、確認できるまで操作は出さない。
+  retryingEditable.value = true
+  try {
+    const state = await resolveEditable()
+    if (seq === loadSeq) editableState.value = state
+  }
+  finally {
+    retryingEditable.value = false
   }
 }
 
@@ -107,11 +136,11 @@ async function load() {
   if (!ready.value || !hasValidScope.value) return
   const seq = ++loadSeq
   loading.value = true
-  editable.value = false
+  editableState.value = 'checking'
   try {
-    const [res, canEdit] = await Promise.all([
+    const [res, state] = await Promise.all([
       api<{ data: PermissionGroupWire[] }>('/api/v1/admin/permission-groups', { query: scopeQuery.value }),
-      resolveEditable(seq),
+      resolveEditable(),
     ])
     if (seq !== loadSeq) return
     groups.value = res.data.map(g => ({
@@ -121,7 +150,7 @@ async function load() {
       permissions: g.permissions ?? [],
       createdAt: g.createdAt,
     }))
-    editable.value = canEdit
+    editableState.value = state
   }
   catch {
     if (seq === loadSeq) showError(t('adminConsole.permissionGroups.loadError'))
@@ -177,9 +206,14 @@ function toggle(id: number, checked: boolean) {
   selected.value = next
 }
 
+/** 選択中でカタログにある権限（BE の permissionIds は @NotEmpty のため 1 件以上必要）。 */
+const selectedCatalogItems = computed(() => catalog.value.filter(i => selected.value.has(i.id)))
+
 const canSave = computed(() => formName.value.trim().length > 0 && formName.value.length <= 100
   && !catalogFailed.value && !catalogLoading.value
-  && catalog.value.filter(i => selected.value.has(i.id)).every(roleAllows))
+  && selected.value.size > 0
+  && selectedCatalogItems.value.length > 0
+  && selectedCatalogItems.value.every(roleAllows))
 
 async function save() {
   if (!editable.value || !canSave.value) return
@@ -275,7 +309,32 @@ whenAdminGuardReady(ready, load)
     <PageLoading v-else-if="loading" />
 
     <template v-else>
-      <Message v-if="!editable" severity="info" class="mb-4" data-testid="permission-groups-admin-only-notice">
+      <Message
+        v-if="editableState === 'failed'"
+        severity="error"
+        class="mb-4"
+        data-testid="permission-groups-editable-error"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>{{ t('adminConsole.permissionGroups.editableLoadError') }}</span>
+          <Button
+            :label="t('adminConsole.permissionGroups.editableRetry')"
+            icon="pi pi-refresh"
+            size="small"
+            severity="secondary"
+            class="shrink-0 whitespace-nowrap"
+            :loading="retryingEditable"
+            data-testid="permission-groups-editable-retry"
+            @click="retryEditable"
+          />
+        </div>
+      </Message>
+      <Message
+        v-else-if="editableState === 'readonly'"
+        severity="info"
+        class="mb-4"
+        data-testid="permission-groups-admin-only-notice"
+      >
         {{ t('adminConsole.permissionGroups.adminOnlyNotice') }}
       </Message>
       <DataTable :value="groups" striped-rows data-key="id">
