@@ -1,5 +1,8 @@
 package com.mannschaft.app.auth.service;
 
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
+import com.mannschaft.app.support.test.SwitchableSqlObservation;
 import com.mannschaft.app.auth.dto.LoginRequest;
 import com.mannschaft.app.auth.dto.LoginResponse;
 import com.mannschaft.app.auth.entity.RefreshTokenEntity;
@@ -11,7 +14,9 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.awaitility.core.ConditionTimeoutException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
@@ -19,26 +24,11 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.lang.reflect.InvocationTargetException;
@@ -92,24 +82,11 @@ import static org.mockito.Mockito.mock;
  * 旧sourceではSQLState40001/error1213に由来するlogin成功assertの失敗を期待するが未実走である。
  * 本クラスの追加だけではHTTP 500→200の実機確認を代替しない。</p>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none",
-        "spring.docker.compose.enabled=false",
-        "app.datasource.replica.enabled=false",
-        "mannschaft.email.simulate=true",
-        "spring.datasource.hikari.maximum-pool-size=6",
-        "spring.datasource.hikari.minimum-idle=0",
-        "logging.level.com.mannschaft.app.auth.service.AuthConcurrentLoginFlywayIT=INFO"
-})
-@ActiveProfiles("test")
 @Tag("integration")
-@Testcontainers
-@Import(AuthConcurrentLoginFlywayIT.JdbcObservationConfiguration.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Execution(ExecutionMode.SAME_THREAD)
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("CMP0514 同一ユーザー近接ログイン（実Flyway・実commit）")
-class AuthConcurrentLoginFlywayIT {
+class AuthConcurrentLoginFlywayIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final Logger log = LoggerFactory.getLogger(AuthConcurrentLoginFlywayIT.class);
 
@@ -127,27 +104,6 @@ class AuthConcurrentLoginFlywayIT {
     private static final ThreadLocal<Integer> WORKER = new ThreadLocal<>();
     private static final AtomicReference<InsertGate> ACTIVE_GATE = new AtomicReference<>();
 
-    /** このクラスだけが所有するDB。既存runtime DBへfallbackしない。Docker不在は起動エラー。 */
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_cmp0514_login")
-            .withUsername("test")
-            .withPassword("test")
-            .withReuse(false)
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1", "--performance-schema=ON",
-                    "--innodb-lock-wait-timeout=15", "--default-time-zone=+00:00");
-
-    @DynamicPropertySource
-    static void ownDatabase(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.flyway.url", MYSQL::getJdbcUrl);
-        registry.add("spring.flyway.user", MYSQL::getUsername);
-        registry.add("spring.flyway.password", MYSQL::getPassword);
-    }
-
     @Autowired private AuthService authService;
     @Autowired private AuthTokenService authTokenService;
     @Autowired private UserRepository userRepository;
@@ -156,9 +112,10 @@ class AuthConcurrentLoginFlywayIT {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private DataSource dataSource;
 
-    /** 外部Valkeyへ接続しない。認証DB保存やサービス本体は差し替えない。 */
-    @MockitoBean
-    private StringRedisTemplate redisTemplate;
+    @AfterEach
+    void removeSqlObserver() {
+        SwitchableSqlObservation.uninstall(OBSERVER);
+    }
 
     @BeforeEach
     void verifyFixtureAndExternalBoundary() throws SQLException {
@@ -169,9 +126,9 @@ class AuthConcurrentLoginFlywayIT {
             throw new FixtureException("本番TimeZoneConfigのSERVER_ZONEとJVM既定TZが不一致");
         }
         assertThat(AopUtils.isAopProxy(authService)).as("本番AuthServiceのSpring proxy").isTrue();
-        assertThat(dataSource).isInstanceOf(ObservedDataSource.class);
-        assertThat(((ObservedDataSource) dataSource).pool.getJdbcUrl())
+        assertThat(dataSource.unwrap(HikariDataSource.class).getJdbcUrl())
                 .as("本番/既存runtimeへの接続にfallbackしない").isEqualTo(MYSQL.getJdbcUrl());
+        SwitchableSqlObservation.install(OBSERVER);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
         given(redisTemplate.opsForValue()).willReturn(values);
@@ -419,7 +376,10 @@ class AuthConcurrentLoginFlywayIT {
                 + "AND r.LOCK_DATA=? AND r.LOCK_STATUS='WAITING' AND r.LOCK_MODE LIKE 'X%' "
                 + "AND b.OBJECT_SCHEMA=DATABASE() AND b.OBJECT_NAME='users' AND b.INDEX_NAME='PRIMARY' "
                 + "AND b.LOCK_DATA=? AND b.LOCK_STATUS='GRANTED' AND b.LOCK_MODE LIKE 'X%'";
-        try (Connection admin = ownObservationConnection(); PreparedStatement statement = admin.prepareStatement(sql)) {
+        try (Connection admin = ownObservationConnection()) {
+            // LOCK_DATAはページがバッファプールに無いとNULLになる。観測の直前に対象行を載せ直す（CMP-261212-0237）。
+            LockDataPageResidency.touch(admin, "users", userId);
+            try (PreparedStatement statement = admin.prepareStatement(sql)) {
             statement.setQueryTimeout(OBSERVATION_QUERY_TIMEOUT_SECONDS);
             statement.setLong(1, second);
             statement.setLong(2, first);
@@ -430,6 +390,7 @@ class AuthConcurrentLoginFlywayIT {
                     throw new FixtureException("P_S wait graphのCOUNTが行を返さなかった");
                 }
                 return rows.getInt(1) > 0;
+            }
             }
         } catch (SQLException error) {
             throw fixtureSql("P_S wait graph取得不能/観測timeout（deadlock REDに数えない）", error);
@@ -553,36 +514,17 @@ class AuthConcurrentLoginFlywayIT {
         }
     }
 
-    /** 既存RoutingContractITと同じJDBC委譲方式。SQL実行・戻り値・例外・commitを置換しない。 */
-    @TestConfiguration(proxyBeanMethods = false)
-    static class JdbcObservationConfiguration {
-        @Bean
-        static BeanPostProcessor loginInsertObserver() {
-            return new BeanPostProcessor() {
-                @Override
-                public Object postProcessAfterInitialization(Object bean, String beanName) {
-                    return bean instanceof HikariDataSource pool && "dataSource".equals(beanName)
-                            ? new ObservedDataSource(pool) : bean;
-                }
-            };
-        }
-    }
+    private static final SwitchableSqlObservation.Observer OBSERVER = SqlObserver::observe;
 
-    /** 実JDBCの成功後だけ観測する、所有Hikari用の薄いwrapper。bind値やSQL本文はログへ出さない。 */
-    static final class ObservedDataSource extends DelegatingDataSource implements AutoCloseable {
-        private final HikariDataSource pool;
+    /**
+     * 実JDBCの成功後だけ観測する薄い接続wrapper。SQL実行・戻り値・例外・commitを置換しない。
+     * 構成キーを増やさないため、DataSourceの差替えは共通基底のSwitchableSqlObservationへ寄せ、観測者だけを試験ごとに入れる。
+     * bind値やSQL本文はログへ出さない。
+     */
+    static final class SqlObserver {
+        private SqlObserver() { }
 
-        ObservedDataSource(HikariDataSource pool) { super(pool); this.pool = pool; }
-
-        @Override
-        public Connection getConnection() throws SQLException { return observe(pool.getConnection()); }
-
-        @Override
-        public Connection getConnection(String username, String password) throws SQLException {
-            return observe(pool.getConnection(username, password));
-        }
-
-        private Connection observe(Connection connection) throws SQLException {
+        static Connection observe(Connection connection) throws SQLException {
             InsertGate gate = ACTIVE_GATE.get();
             Integer worker = WORKER.get();
             if (gate != null && worker != null) {
@@ -606,7 +548,7 @@ class AuthConcurrentLoginFlywayIT {
                     });
         }
 
-        private PreparedStatement observeStatement(PreparedStatement statement, String sql) {
+        private static PreparedStatement observeStatement(PreparedStatement statement, String sql) {
             String normalized = sql.replace("`", "").stripLeading().toLowerCase(Locale.ROOT);
             boolean tokenInsert = normalized.startsWith("insert into refresh_tokens");
             return (PreparedStatement) Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
@@ -626,6 +568,5 @@ class AuthConcurrentLoginFlywayIT {
             catch (InvocationTargetException error) { throw error.getCause(); }
         }
 
-        @Override public void close() { pool.close(); }
     }
 }

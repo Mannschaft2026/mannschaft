@@ -2,53 +2,40 @@ package com.mannschaft.app.auth.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
+import com.mannschaft.app.support.test.SwitchableSqlObservation;
 import com.mannschaft.app.auth.entity.RefreshTokenEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.zaxxer.hikari.HikariDataSource;
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.filter.OncePerRequestFilter;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -84,53 +71,24 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 /**
- * CMP0514追加control。実Tomcat/Security/MVC/HTTP/Cookieと実Flyway/実FKを同時に通す。
- * RANDOM_PORTはHTTP応答・Set-Cookieをcommit後に検証するため必要で、共有MOCK基底を継承しない。
- * 専用TC以外に接続せず、外部Redisだけstubする。元のService版RED3/probeは変更しない。
+ * CMP0514追加control。実Security/MVC/HTTP応答/Cookieと実Flyway/実FKを同時に通す。
+ * 構成キーを増やさないため共通Flyway基底（MOCK・MockMvc・実Security filter chain）を継承し、Servlet境界はMockMvcで通す。
+ * Set-Cookie・HTTP statusはcommit後の応答で検証する。外部Redisだけ基底のmockでstubする。元のService版RED3/probeは変更しない。
  * SQL gateは対象userの実SQL成功後だけ保持し、認証・Cookie・SQL結果・TXを置換しない。
  * 観測不能/権限/timeoutはFixtureExceptionであり、契約違反のREDと区別する。
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none",
-        "spring.docker.compose.enabled=false", "app.datasource.replica.enabled=false",
-        "mannschaft.email.simulate=true", "mannschaft.cookie.secure=false",
-        "spring.datasource.hikari.data-source-properties.useCursorFetch=false",
-        "spring.datasource.hikari.maximum-pool-size=6", "spring.datasource.hikari.minimum-idle=0"
-})
-@ActiveProfiles("test")
 @Tag("integration")
-@Testcontainers
-@Import(AuthConcurrentLoginHttpFlywayIT.HttpObservationConfiguration.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Execution(ExecutionMode.SAME_THREAD)
-@DisplayName("CMP0514 実HTTP loginのread-viewと通常refresh競合")
-class AuthConcurrentLoginHttpFlywayIT {
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
+@DisplayName("CMP0514 HTTP loginのread-viewと通常refresh競合（実Flyway・MockMvc）")
+class AuthConcurrentLoginHttpFlywayIT extends AbstractFlywaySchemaIntegrationTest {
     private static final Duration WAIT = Duration.ofSeconds(20);
-    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(45);
     private static final String USER_AGENT = "CMP0514 owned HTTP control";
     private static final String PASSWORD = UUID.randomUUID() + "Aa1!";
-    private static final String ROLE_HEADER = "X-CMP0514-Test-Role";
     private static final ThreadLocal<String> ROLE = new ThreadLocal<>();
     private static final AtomicReference<Gate> ACTIVE = new AtomicReference<>();
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_cmp0514_http").withUsername("test").withPassword("test")
-            .withReuse(false).withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1", "--performance-schema=ON",
-                    "--innodb-lock-wait-timeout=40", "--default-time-zone=+00:00");
-
-    @DynamicPropertySource
-    static void ownDatabase(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.flyway.url", MYSQL::getJdbcUrl);
-        registry.add("spring.flyway.user", MYSQL::getUsername);
-        registry.add("spring.flyway.password", MYSQL::getPassword);
-    }
-
-    @LocalServerPort private int port;
+    @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository users;
     @Autowired private RefreshTokenRepository tokens;
     @Autowired private PasswordEncoder encoder;
@@ -138,22 +96,25 @@ class AuthConcurrentLoginHttpFlywayIT {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private ObjectMapper mapper;
     @Autowired private javax.sql.DataSource dataSource;
-    @MockitoBean private StringRedisTemplate redis;
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT)
-            .version(HttpClient.Version.HTTP_1_1).build();
+    private static final SwitchableSqlObservation.Observer OBSERVER = SqlObserver::observe;
+
+    @AfterEach
+    void removeSqlObserver() {
+        SwitchableSqlObservation.uninstall(OBSERVER);
+    }
 
     @BeforeEach
     void verifyOwnedFixtureAndObservationPermissions() throws SQLException {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new FixtureException("fixtureを包むtest-managed TXは禁止");
         }
-        assertThat(dataSource).isInstanceOf(ObservedDataSource.class);
-        assertThat(((ObservedDataSource) dataSource).pool.getJdbcUrl()).isEqualTo(MYSQL.getJdbcUrl());
+        assertThat(dataSource.unwrap(HikariDataSource.class).getJdbcUrl()).isEqualTo(MYSQL.getJdbcUrl());
+        SwitchableSqlObservation.install(OBSERVER);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
-        given(redis.opsForValue()).willReturn(values);
+        given(redisTemplate.opsForValue()).willReturn(values);
         given(values.increment(anyString())).willReturn(1L);
-        given(redis.hasKey(anyString())).willReturn(false);
+        given(redisTemplate.hasKey(anyString())).willReturn(false);
         try (Connection connection = ownConnection()) {
             require(count(connection, "SELECT COUNT(*) FROM flyway_schema_history WHERE success=1") > 0,
                     "実Flyway履歴がない");
@@ -292,37 +253,42 @@ class AuthConcurrentLoginHttpFlywayIT {
     private HttpOutcome loginHttp(Fixture fixture, String role) {
         try {
             String body = mapper.writeValueAsString(Map.of("email", fixture.email, "password", PASSWORD, "rememberMe", false));
-            return send(HttpRequest.newBuilder(uri("/login")).header(ROLE_HEADER, role)
-                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)));
+            return send(role, post("/login").contentType(MediaType.APPLICATION_JSON).content(body));
         } catch (IOException error) {
             throw new FixtureException("HTTP request JSON生成失敗");
         }
     }
 
     private HttpOutcome refreshHttp(Fixture fixture) {
-        return send(HttpRequest.newBuilder(uri("/refresh")).header(ROLE_HEADER, "REFRESH")
-                .header("Cookie", "refresh_token=" + fixture.rawOldest).POST(HttpRequest.BodyPublishers.noBody()));
+        return send("REFRESH", post("/refresh").cookie(new Cookie("refresh_token", fixture.rawOldest)));
     }
 
-    private URI uri(String path) { return URI.create("http://127.0.0.1:" + port + "/api/v1/auth" + path); }
+    private static MockHttpServletRequestBuilder post(String path) {
+        return MockMvcRequestBuilders.post("/api/v1/auth" + path);
+    }
 
-    private HttpOutcome send(HttpRequest.Builder request) {
+    /** MockMvcは呼出しスレッドで処理する。そのスレッドへrole印を付け、必ず解除する（SQL観測の接続とgateの対応付け用）。 */
+    private HttpOutcome send(String role, MockHttpServletRequestBuilder request) {
+        if (ACTIVE.get() != null && List.of("FIRST", "SECOND", "LOGIN", "REFRESH").contains(role)) ROLE.set(role);
         try {
-            HttpResponse<String> response = client.send(request.timeout(HTTP_TIMEOUT).header("User-Agent", USER_AGENT).build(),
-                    HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                return new HttpOutcome(response.statusCode(), "", "", List.of());
+            MockHttpServletResponse response = mockMvc.perform(request.header("User-Agent", USER_AGENT))
+                    .andReturn().getResponse();
+            if (response.getStatus() != 200) {
+                return new HttpOutcome(response.getStatus(), "", "", List.of());
             }
-            JsonNode data = mapper.readTree(response.body()).path("data");
+            JsonNode data = mapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("data");
             String access = data.path("accessToken").asText(), refresh = data.path("refreshToken").asText();
             assertThat(!access.isBlank() && !refresh.isBlank()).as("HTTP bodyに両tokenがある").isTrue();
-            List<CookieInfo> cookies = response.headers().allValues("Set-Cookie").stream().map(this::cookieInfo).toList();
+            List<CookieInfo> cookies = response.getHeaders("Set-Cookie").stream().map(this::cookieInfo).toList();
             return new HttpOutcome(200, tokenService.hashToken(access), tokenService.hashToken(refresh), cookies);
         } catch (IOException error) {
-            throw new FixtureException("HTTP接続/応答JSON失敗（秘密のbodyは出力しない）");
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new FixtureException("HTTP worker中断");
+            throw new FixtureException("HTTP応答JSON失敗（秘密のbodyは出力しない）");
+        } catch (FixtureException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new FixtureException("MockMvc処理失敗 " + error.getClass().getSimpleName());
+        } finally {
+            ROLE.remove();
         }
     }
 
@@ -341,11 +307,11 @@ class AuthConcurrentLoginHttpFlywayIT {
     }
 
     private void assertHttpContract(HttpOutcome outcome) {
-        assertThat(outcome.status).as("実HTTP login/refreshが成功する").isEqualTo(200);
+        assertThat(outcome.status).as("MockMvc経由の実Security/MVC login/refreshが成功する").isEqualTo(200);
         assertThat(outcome.cookies).extracting(CookieInfo::name).containsExactlyInAnyOrder("access_token", "refresh_token");
         for (CookieInfo cookie : outcome.cookies) {
             assertThat(cookie.httpOnly).isTrue();
-            assertThat(cookie.secure).as("owned loopback HTTPの既存Cookie設定").isFalse();
+            assertThat(cookie.secure).as("test profileの既存Cookie設定（mannschaft.cookie.secure=false）").isFalse();
             assertThat(cookie.path).isEqualTo("/");
             assertThat(cookie.sameSite).isEqualTo("Strict");
             boolean access = cookie.name.equals("access_token");
@@ -411,13 +377,17 @@ class AuthConcurrentLoginHttpFlywayIT {
                 + "AND r.LOCK_DATA=? AND r.LOCK_STATUS='WAITING' AND r.LOCK_MODE LIKE 'S%' "
                 + "AND b.OBJECT_SCHEMA=DATABASE() AND b.OBJECT_NAME='users' AND b.INDEX_NAME='PRIMARY' "
                 + "AND b.LOCK_DATA=? AND b.LOCK_STATUS='GRANTED' AND b.LOCK_MODE LIKE 'X%'";
-        try (Connection connection = observationConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (Connection connection = observationConnection()) {
+            // LOCK_DATAはページがバッファプールに無いとNULLになる。観測の直前に対象行を載せ直す（CMP-261212-0237）。
+            LockDataPageResidency.touch(connection, "users", gate.userId);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setQueryTimeout(2);
             statement.setLong(1, second); statement.setLong(2, first);
             statement.setString(3, Long.toString(gate.userId)); statement.setString(4, Long.toString(gate.userId));
             try (ResultSet row = statement.executeQuery()) {
                 require(row.next(), "P_S COUNT行がない");
                 return row.getInt(1) > 0;
+            }
             }
         } catch (SQLException error) {
             throw observationFailure(error);
@@ -515,43 +485,10 @@ class AuthConcurrentLoginHttpFlywayIT {
         FixtureException(String message) { super(message); }
     }
 
-    @TestConfiguration(proxyBeanMethods = false)
-    static class HttpObservationConfiguration {
-        /** role印だけ。認証・CSRF・Cookie・HTTP statusを変更せず、必ず解除する。 */
-        @Bean
-        OncePerRequestFilter httpWorkerRole() {
-            return new OncePerRequestFilter() {
-                @Override
-                protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-                        throws ServletException, IOException {
-                    String role = request.getHeader(ROLE_HEADER);
-                    if (ACTIVE.get() != null && role != null && List.of("FIRST", "SECOND", "LOGIN", "REFRESH").contains(role)
-                            && List.of("/api/v1/auth/login", "/api/v1/auth/refresh").contains(request.getRequestURI())) ROLE.set(role);
-                    try { chain.doFilter(request, response); }
-                    finally { ROLE.remove(); }
-                }
-            };
-        }
-
-        @Bean
-        static BeanPostProcessor ownedHttpSqlObserver() {
-            return new BeanPostProcessor() {
-                @Override public Object postProcessAfterInitialization(Object bean, String name) {
-                    return bean instanceof HikariDataSource pool && "dataSource".equals(name) ? new ObservedDataSource(pool) : bean;
-                }
-            };
-        }
-    }
-
     /** 対象userのnumeric bindだけを保持する薄い委譲。秘密値/SQL本文は記録・出力しない。 */
-    static final class ObservedDataSource extends DelegatingDataSource implements AutoCloseable {
-        private final HikariDataSource pool;
-        ObservedDataSource(HikariDataSource pool) { super(pool); this.pool = pool; }
-        @Override public Connection getConnection() throws SQLException { return observe(pool.getConnection()); }
-        @Override public Connection getConnection(String username, String password) throws SQLException {
-            return observe(pool.getConnection(username, password));
-        }
-        private Connection observe(Connection connection) throws SQLException {
+    static final class SqlObserver {
+        private SqlObserver() { }
+        static Connection observe(Connection connection) throws SQLException {
             Gate gate = ACTIVE.get(); String role = ROLE.get();
             if (gate != null && role != null) {
                 try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery("SELECT CONNECTION_ID(),@@foreign_key_checks")) {
@@ -568,7 +505,7 @@ class AuthConcurrentLoginHttpFlywayIT {
                     });
         }
 
-        private PreparedStatement observeStatement(PreparedStatement statement, String sql) {
+        private static PreparedStatement observeStatement(PreparedStatement statement, String sql) {
             String normalized = sql.replace("`", "").replaceAll("\\s+", " ").strip().toLowerCase(Locale.ROOT);
             Map<Integer, Long> numeric = new HashMap<>();
             List<Map<Integer, Long>> batches = new ArrayList<>();
@@ -639,6 +576,5 @@ class AuthConcurrentLoginHttpFlywayIT {
             try { return method.invoke(target, args); }
             catch (InvocationTargetException error) { throw error.getCause(); }
         }
-        @Override public void close() { pool.close(); }
     }
 }
