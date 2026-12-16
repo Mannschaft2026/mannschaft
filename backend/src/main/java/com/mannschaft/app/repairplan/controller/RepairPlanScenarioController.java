@@ -3,6 +3,7 @@ package com.mannschaft.app.repairplan.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.PinToCorkboardRequest;
 import com.mannschaft.app.repairplan.dto.PinToCorkboardResponse;
@@ -54,6 +55,7 @@ import java.util.UUID;
  * </ul>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan/scenarios")
 @Tag(name = "修繕シミュレーションシナリオ", description = "F08.8 Phase 2 — 積立金枯渇シミュレーション・シナリオ管理")

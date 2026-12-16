@@ -72,15 +72,18 @@ class AnnouncementPreviewSchemaTest {
         fields.put("sourceUrl", new Schema().type("string"));
         fields.put("blogPost", new Schema().$ref("#/components/schemas/BlogPostResponse"));
         fields.put("bulletinThread", new Schema().$ref("#/components/schemas/BulletinThreadResponse"));
+        fields.put("paywall", new Schema().$ref("#/components/schemas/GateCheckResponse"));
         response.setProperties(fields);
-        response.setRequired(List.of("scopeType", "sourceType", "sourceId", "sourceUrl", "blogPost", "bulletinThread"));
+        response.setRequired(List.of("scopeType", "sourceType", "sourceId", "sourceUrl", "blogPost", "bulletinThread",
+                "paywall"));
         OpenAPI api = new OpenAPI().openapi("3.1.0").components(new Components().addSchemas("AnnouncementPreviewResponse", response));
         new OpenApiConfig().announcementPreviewSchemaCustomizer().customise(api);
         new OpenApiConfig().announcementPreviewSchemaCustomizer().customise(api);
         JsonNode schema = Json31.mapper().readTree(Json31.mapper().writeValueAsString(api))
                 .path("components").path("schemas").path("AnnouncementPreviewResponse");
-        JsonNode locked = Json31.mapper().readTree("{\"scopeType\":\"TEAM\",\"sourceType\":null,\"sourceId\":null,\"sourceUrl\":null,\"blogPost\":null,\"bulletinThread\":null}");
-        for (String field : List.of("sourceType", "sourceId", "sourceUrl", "blogPost", "bulletinThread")) {
+        JsonNode locked = Json31.mapper().readTree("{\"scopeType\":\"TEAM\",\"sourceType\":null,\"sourceId\":null,\"sourceUrl\":null,\"blogPost\":null,\"bulletinThread\":null,\"paywall\":null}");
+        // LOCKED は参照・本文を null、FULL はロック表示 paywall を null にする（CMP-261205-0005）
+        for (String field : List.of("sourceType", "sourceId", "sourceUrl", "blogPost", "bulletinThread", "paywall")) {
             assertThat(locked.has(field) && locked.get(field).isNull()).isTrue();
             JsonNode branches = schema.path("properties").path(field).path("anyOf");
             assertThat(branches.size()).isEqualTo(2);
@@ -94,6 +97,8 @@ class AnnouncementPreviewSchemaTest {
                 .isEqualTo("#/components/schemas/BulletinThreadResponse");
         assertThat(schema.path("properties").path("sourceType").path("anyOf").get(0).path("enum").toString())
                 .isEqualTo("[\"BLOG_POST\",\"BULLETIN_THREAD\"]");
-        assertThat(schema.path("required").size()).isEqualTo(6);
+        assertThat(schema.path("properties").path("paywall").path("anyOf").get(0).path("$ref").asText())
+                .isEqualTo("#/components/schemas/GateCheckResponse");
+        assertThat(schema.path("required").size()).isEqualTo(7);
     }
 }

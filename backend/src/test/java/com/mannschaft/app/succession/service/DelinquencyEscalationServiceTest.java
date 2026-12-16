@@ -1,6 +1,7 @@
 package com.mannschaft.app.succession.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.service.ResidentRegistryService;
 import com.mannschaft.app.succession.SuccessionErrorCode;
@@ -48,6 +49,9 @@ class DelinquencyEscalationServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private DelinquencyEscalationService service;

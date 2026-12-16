@@ -1,6 +1,9 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.membership.ScopeType;
@@ -58,6 +61,14 @@ class TeamConfirmableNotificationControllerTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    /** 親チーム上限（CMP-261124-0159 PR-W7）の門は、公開側のチームの挙動（従来の所属判定）へ委譲する。 */
+    @BeforeEach
+    void delegateScopeContentGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
     /** CMP-260923-0954 W3b: ID 付き EP の認可（越境は NOT_FOUND に畳む）。拒否の作り分けは IT が持つ。 */
     @Mock
     private ConfirmableScopeAuthorizer scopeAuthorizer;

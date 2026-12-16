@@ -152,6 +152,31 @@ public interface ShiftBudgetAllocationRepository
             @Param("teamId") Long teamId, @Param("date") LocalDate date);
 
     /**
+     * 閉区間 {@code [from, to]} に重なる予算割当候補を一括で返す（CMP-261115-1821 公開時給ガードの公開 TX 外の取得）。
+     *
+     * <p>{@link #findOrganizationIdsWithTeamAllocationContaining}（チーム個別）と
+     * {@link #findOrganizationIdsWithOrgWideAllocationContaining}（組織全体）の和集合を、日付ごとではなく期間で
+     * 1 回に引く。いずれもチームが ACTIVE 加盟している組織の生存割当に限る。日付ごとの採否（チーム個別優先・
+     * 組織全体へのフォールバック）は呼び出し側が値で判定する。</p>
+     *
+     * <p>列は {@code organization_id, team_id(NULL=組織全体), period_start, period_end}。ネイティブのスカラー投影の
+     * DATE は JDBC 既定型（{@code java.sql.Date}）で戻りうるため、呼び出し側で {@code LocalDate} へ変換する。</p>
+     */
+    @Query(value =
+            "SELECT a.organization_id, a.team_id, a.period_start, a.period_end "
+                    + "FROM shift_budget_allocations a "
+                    + "INNER JOIN team_org_memberships tom "
+                    + "   ON tom.organization_id = a.organization_id AND tom.team_id = :teamId "
+                    + "  AND tom.status = 'ACTIVE' "
+                    + "WHERE (a.team_id = :teamId OR a.team_id IS NULL) "
+                    + "  AND a.period_start <= :to AND a.period_end >= :from "
+                    + "  AND a.deleted_at IS NULL "
+                    + "ORDER BY a.organization_id, a.period_start, a.id",
+            nativeQuery = true)
+    List<Object[]> findPublicationCandidatesOverlapping(
+            @Param("teamId") Long teamId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
      * {@code consumed_amount} をアトミックに加算する（マスター御裁可 Q4 採用方針）。
      *
      * <p>{@code @Version} を介さない直接 UPDATE のため、楽観ロック競合を発生させずに
@@ -198,26 +223,35 @@ public interface ShiftBudgetAllocationRepository
                                  @Param("delta") BigDecimal delta);
 
     /**
-     * 指定月（{@code period_start} と {@code period_end} が指定月内に完全包含される）の
-     * 全組織横断の生存割当を取得する（Phase 9-δ 月次締めバッチ用）。
+     * CMP-260910-1558: {@code confirmed_amount} を指定値で上書きする（確定済み消化の解除後の再計算用）。
      *
-     * <p>cron バッチが「全組織を横断して前月分を締める」ユースケースで使用。
-     * 多テナント分離は呼び出し側で考慮不要（バッチは横断的に処理）。</p>
+     * <p>呼び出し側は割当行を {@link #findByIdForUpdate} で排他ロックした上で、生存 CONFIRMED 消化の合計を
+     * 求めてから渡すこと。加減算ではなく上書きにするのは、解除の対象が「集計列が実態からずれた」割当であり、
+     * ずれた値へ差分を足し引きしても正しい値に戻らないため。</p>
+     *
+     * @return 更新行数
      */
-    @Query("SELECT a FROM ShiftBudgetAllocationEntity a "
-            + "WHERE a.periodStart >= :monthStart "
-            + "  AND a.periodEnd <= :monthEnd "
-            + "  AND a.deletedAt IS NULL")
-    List<ShiftBudgetAllocationEntity> findLiveByPeriodRange(
-            @Param("monthStart") LocalDate monthStart,
-            @Param("monthEnd") LocalDate monthEnd);
+    @Modifying
+    @Query("UPDATE ShiftBudgetAllocationEntity a "
+            + "SET a.confirmedAmount = :amount "
+            + "WHERE a.id = :allocationId")
+    int overwriteConfirmedAmount(@Param("allocationId") Long allocationId,
+                                 @Param("amount") BigDecimal amount);
 
     /**
-     * 指定組織×指定月の生存割当一覧を取得（Phase 9-δ 月次締め API #11 用）。
+     * CMP-260910-1558: 割当の生存する月次集計仕訳（会計へ計上済みの確定額）の金額合計を返す。仕訳が無ければ 0。
      *
-     * <p>{@code period_start ≥ monthStart かつ period_end ≤ monthEnd} の生存レコードを返す。
-     * 多テナント分離のため {@code organization_id} を強制条件に含める。</p>
+     * <p><b>ドメイン越境について</b>: budget ドメインの {@code budget_transactions} を read-only で参照する。
+     * 確定済み消化の解除可否は「消化の確定（shiftbudget）」と「会計の計上（budget）」のずれそのものを見る判定で、
+     * 片側だけでは表現できない（{@code ShiftBudgetConsumptionRepository} が shift ドメインの表を
+     * 整合検出のために読む前例に倣う）。書き込みは行わない。</p>
      */
+    @Query(value = "SELECT COALESCE(SUM(t.amount), 0) FROM budget_transactions t "
+            + "WHERE t.source_type = 'SHIFT_BUDGET_MONTHLY' AND t.source_id = :allocationId "
+            + "AND t.deleted_at IS NULL",
+            nativeQuery = true)
+    BigDecimal sumLiveMonthlyJournalAmount(@Param("allocationId") Long allocationId);
+
     /**
      * 月次締めのために割当 1 件を<b>排他ロック付きで</b>取得する（CMP-260910-1556）。
      *
@@ -240,13 +274,35 @@ public interface ShiftBudgetAllocationRepository
     @Query("SELECT a FROM ShiftBudgetAllocationEntity a WHERE a.id = :allocationId")
     Optional<ShiftBudgetAllocationEntity> findByIdForUpdate(@Param("allocationId") Long allocationId);
 
-    @Query("SELECT a FROM ShiftBudgetAllocationEntity a "
-            + "WHERE a.organizationId = :organizationId "
-            + "  AND a.periodStart >= :monthStart "
-            + "  AND a.periodEnd <= :monthEnd "
-            + "  AND a.deletedAt IS NULL")
-    List<ShiftBudgetAllocationEntity> findLiveByOrgAndPeriodRange(
-            @Param("organizationId") Long organizationId,
-            @Param("monthStart") LocalDate monthStart,
-            @Param("monthEnd") LocalDate monthEnd);
+    /**
+     * 組織の、開始が指定日以前の生存割当（CMP-260909-2152 締めの追いつき・手動締めの対象）。終了済みキーの絞り込みは呼び出し側が
+     * 期間表で行う。
+     */
+    @Query("SELECT a FROM ShiftBudgetAllocationEntity a WHERE a.organizationId = :organizationId "
+            + "AND a.periodStart <= :date AND a.deletedAt IS NULL ORDER BY a.id")
+    List<ShiftBudgetAllocationEntity> findLiveByOrgStartingOnOrBefore(@Param("organizationId") Long organizationId,
+                                                                      @Param("date") LocalDate date);
+
+    /** 組織の生存割当のうち、期間が [from, to] と重なるもの（締め期間と重なる割当・期間一覧）。 */
+    @Query("SELECT a FROM ShiftBudgetAllocationEntity a WHERE a.organizationId = :organizationId "
+            + "AND a.periodStart <= :to AND a.periodEnd >= :from AND a.deletedAt IS NULL ORDER BY a.id")
+    List<ShiftBudgetAllocationEntity> findLiveByOrgOverlapping(@Param("organizationId") Long organizationId,
+                                                               @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
+     * CMP-260909-2152: 割当の PREPARED／CLOSED の締めイベントを共有ロック付きで読む（割当の変更・削除の可否判定）。
+     * 通常 SELECT の古いスナップショットで見落とさない。割当ドメインの Repository から自ドメインの表を読むだけ
+     * （Service のコンストラクタを変えない）。
+     */
+    @Query(value = "SELECT e.id FROM shift_budget_monthly_close_events e WHERE e.allocation_id = :allocationId "
+            + "AND e.state IN ('PREPARED', 'CLOSED') FOR SHARE", nativeQuery = true)
+    List<byte[]> lockLiveCloseEventIds(@Param("allocationId") Long allocationId);
+
+    /**
+     * CMP-260910-1558 × CMP-260909-2152: 割当の PREPARED／CLOSED の締めイベントの件数（ロックなし。確定済み消化の一覧の解除可否表示用）。
+     * 解除そのものは割当行ロックの下で {@link #lockLiveCloseEventIds} を使って判定し直す。
+     */
+    @Query(value = "SELECT COUNT(*) FROM shift_budget_monthly_close_events e WHERE e.allocation_id = :allocationId "
+            + "AND e.state IN ('PREPARED', 'CLOSED')", nativeQuery = true)
+    long countLiveCloseEvents(@Param("allocationId") Long allocationId);
 }

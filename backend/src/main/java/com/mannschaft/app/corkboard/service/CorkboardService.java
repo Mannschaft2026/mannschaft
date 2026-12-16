@@ -1,6 +1,7 @@
 package com.mannschaft.app.corkboard.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.corkboard.CorkboardErrorCode;
 import com.mannschaft.app.corkboard.CorkboardMapper;
@@ -41,6 +42,11 @@ public class CorkboardService {
     private final CorkboardMapper corkboardMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    /**
+     * CMP-261124-0159: ボード読み取りの共通の門（親チーム上限）。非公開チームのボードは正式メンバー以上だけが読める。
+     * 拒否は従来の所属検証と同一の応答（一覧は CORKBOARD_009、詳細は不在と同一の CORKBOARD_001）。
+     */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final CorkboardPermissionService corkboardPermissionService;
     private final CorkboardAccessGuard corkboardAccessGuard;
 
@@ -64,7 +70,7 @@ public class CorkboardService {
      * @param userId    操作ユーザーID
      */
     public List<CorkboardResponse> listScopedBoards(String scopeType, Long scopeId, Long userId) {
-        if (!accessControlService.isMember(userId, scopeId, scopeType)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
             log.warn("コルクボード一覧閲覧権限なし: userId={}, scope={}, scopeId={}", userId, scopeType, scopeId);
             throw new BusinessException(CorkboardErrorCode.INSUFFICIENT_PERMISSION);
         }
@@ -163,7 +169,7 @@ public class CorkboardService {
     public CorkboardDetailResponse getScopedBoard(String scopeType, Long scopeId, Long boardId, Long userId) {
         CorkboardEntity board = corkboardRepository.findByIdAndScopeTypeAndScopeId(boardId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(CorkboardErrorCode.BOARD_NOT_FOUND));
-        if (!accessControlService.isMember(userId, board.getScopeId(), board.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, board.getScopeId(), board.getScopeType())) {
             log.warn("コルクボード詳細閲覧権限なし: boardId={}, userId={}, scope={}, scopeId={}",
                     boardId, userId, board.getScopeType(), board.getScopeId());
             // CMP-260820-1422: 非メンバーには不在と同一の 404 を返し boardId の実在を秘匿する
@@ -184,7 +190,7 @@ public class CorkboardService {
         CorkboardEntity board = corkboardRepository
                 .findByIdAndScopeTypeAndScopeId(boardId, "ORGANIZATION", orgId)
                 .orElseThrow(() -> new BusinessException(CorkboardErrorCode.BOARD_NOT_FOUND));
-        if (!accessControlService.isMember(userId, orgId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, orgId, "ORGANIZATION")) {
             log.warn("組織コルクボード閲覧権限なし: boardId={}, userId={}, orgId={}", boardId, userId, orgId);
             // CMP-260820-1422: 非所属者には不在と同一の 404 を返し boardId の実在を秘匿する
             throw new BusinessException(CorkboardErrorCode.BOARD_NOT_FOUND);
@@ -223,7 +229,7 @@ public class CorkboardService {
             }
             case "TEAM", "ORGANIZATION" -> {
                 Long scopeId = board.getScopeId();
-                if (scopeId == null || !accessControlService.isMember(userId, scopeId, scopeType)) {
+                if (scopeId == null || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
                     log.warn("共有コルクボード閲覧権限なし: boardId={}, userId={}, scope={}, scopeId={}",
                             boardId, userId, scopeType, scopeId);
                     throw new BusinessException(CorkboardErrorCode.BOARD_NOT_FOUND);

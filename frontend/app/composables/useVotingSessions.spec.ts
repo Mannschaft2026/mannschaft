@@ -23,6 +23,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error }))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 
 const slug = ref('alpha-slug')

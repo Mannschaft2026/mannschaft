@@ -2,9 +2,6 @@ package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.cms.PostStatus;
-import com.mannschaft.app.cms.Visibility;
-import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
@@ -159,12 +156,8 @@ public class PublicPostCommentService {
      */
     private void validatePublicPost(Long postId) {
         // TODO: publicview → cms クロスドメイン参照
-        BlogPostEntity post = blogPostRepository.findById(postId)
-                .orElseThrow(() -> new BusinessException(PublicViewErrorCode.PUBLIC_008));
-
-        if (post.getVisibility() != Visibility.PUBLIC
-                || post.getStatus() != PostStatus.PUBLISHED
-                || !post.isPublicVisible()) {
+        // CMP-261124-0159: 公開条件と「非公開チームの記事ではないこと」（不在の記事と同一応答）を cms 側の 1 本の判定に委ねる。
+        if (!blogPostRepository.isPubliclyCommentable(postId)) {
             throw new BusinessException(PublicViewErrorCode.PUBLIC_008);
         }
     }

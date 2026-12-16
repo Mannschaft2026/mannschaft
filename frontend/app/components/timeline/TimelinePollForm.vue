@@ -8,6 +8,9 @@ const emit = defineEmits<{
 const question = ref('')
 const options = ref(['', ''])
 const expiresAt = ref<Date | null>(null)
+const { invalid: expiryInvalid, listeners: expiryListeners, reset: resetExpiryValidation }
+  = useDatePickerManualValidation('mm/dd/yy', { showTime: true })
+defineExpose({ hasInvalidDateInput: () => expiryInvalid.value })
 
 function addOption() {
   if (options.value.length < 4) {
@@ -22,7 +25,7 @@ function removeOption(index: number) {
 }
 
 const isValid = computed(() => {
-  return question.value.trim().length > 0
+  return !expiryInvalid.value && question.value.trim().length > 0
     && options.value.filter(o => o.trim().length > 0).length >= 2
 })
 
@@ -41,6 +44,7 @@ function onSubmit() {
 }
 
 function resetForm() {
+  resetExpiryValidation()
   question.value = ''
   options.value = ['', '']
   expiresAt.value = null
@@ -87,7 +91,8 @@ function resetForm() {
 
       <div>
         <label class="mb-1 block text-sm font-medium">締切日時（任意）</label>
-        <DatePicker v-model="expiresAt" show-time class="w-full" placeholder="締切なし" />
+        <DatePicker v-model="expiresAt" show-time class="w-full" placeholder="締切なし" :invalid="expiryInvalid" v-on="expiryListeners" />
+        <small v-if="expiryInvalid" class="text-sm text-red-600" role="alert">{{ $t('common.dateTimeInputInvalid') }}</small>
       </div>
     </div>
 

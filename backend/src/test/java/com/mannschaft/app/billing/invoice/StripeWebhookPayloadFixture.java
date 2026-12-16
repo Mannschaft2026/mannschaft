@@ -19,13 +19,13 @@ import java.nio.charset.StandardCharsets;
  * {@code EventDataObjectDeserializer#getObject()} が空になり、実装が Stripe API へ
  * retrieve しに行って（ネットワーク不在で）テストの意図と無関係に落ちるため。</p>
  */
-final class StripeWebhookPayloadFixture {
+public final class StripeWebhookPayloadFixture {
 
     private StripeWebhookPayloadFixture() {
     }
 
     /** {@code Stripe-Signature} ヘッダ（{@code t=<epoch>,v1=<hex hmac-sha256>}）を組み立てる。 */
-    static String signature(String payload, String secret) {
+    public static String signature(String payload, String secret) {
         return signature(payload, secret, System.currentTimeMillis() / 1000L);
     }
 
@@ -45,7 +45,7 @@ final class StripeWebhookPayloadFixture {
     }
 
     /** Stripe Event 封筒を組み立てる（{@code created} は現在時刻）。 */
-    static String event(String eventId, String type, String dataObjectJson) {
+    public static String event(String eventId, String type, String dataObjectJson) {
         return event(eventId, type, dataObjectJson, System.currentTimeMillis() / 1000L);
     }
 
@@ -63,7 +63,7 @@ final class StripeWebhookPayloadFixture {
      *
      * @param linesJson {@code lines.data} の要素をカンマ区切りで並べた JSON 断片
      */
-    static String invoiceObject(String invoiceId, String customerRef, String subscriptionRef, String status,
+    public static String invoiceObject(String invoiceId, String customerRef, String subscriptionRef, String status,
                                 String currency, long subtotal, long discount, long tax, long total,
                                 String linesJson) {
         return invoiceObject(invoiceId, customerRef, subscriptionRef, status, currency,
@@ -96,7 +96,7 @@ final class StripeWebhookPayloadFixture {
     }
 
     /** Stripe Invoice line（{@code line_item}）を組み立てる。 */
-    static String lineObject(String lineId, String description, long quantity, long amount,
+    public static String lineObject(String lineId, String description, long quantity, long amount,
                              long discountAmount, long taxAmount, boolean taxInclusive,
                              Integer taxRateBasisPoints) {
         String taxRates = taxRateBasisPoints == null

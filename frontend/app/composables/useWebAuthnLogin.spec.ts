@@ -10,6 +10,7 @@ class TestPublicKeyCredential {
   type = 'public-key'
   rawId = new Uint8Array([255, 1]).buffer
   response = {
+    userHandle: null as ArrayBuffer | null,
     authenticatorData: new Uint8Array(37).buffer,
     clientDataJSON: new Uint8Array([1, 2]).buffer,
     signature: new Uint8Array([3, 4]).buffer,
@@ -40,6 +41,32 @@ describe('useWebAuthnLogin', () => {
       allowCredentials: [{ type: 'public-key', id: new Uint8Array([255, 1]).buffer }],
     } })
     expect(tokens?.accessToken).toBe('access')
+  })
+
+  it('メール未入力では事前取得したチャレンジで直ちに認証器を呼び出す', async () => {
+    const credential = new TestPublicKeyCredential()
+    credential.response.userHandle = new Uint8Array([42, 0, 0, 0, 0, 0, 0, 0]).buffer
+    mocks.get.mockResolvedValue(credential)
+    mocks.begin.mockResolvedValue({ data: { challenge: 'AQI', rpId: 'localhost', timeout: 300000, allowCredentials: [] } })
+    const { loginWithPasskey, prefetchPasskeyLogin } = useWebAuthnLogin()
+    prefetchPasskeyLogin()
+    await Promise.resolve()
+
+    const login = loginWithPasskey()
+    expect(mocks.get).toHaveBeenCalledWith({ publicKey: {
+      challenge: new Uint8Array([1, 2]).buffer,
+      rpId: 'localhost', timeout: 300000, userVerification: 'required',
+    } })
+    expect((await login)?.accessToken).toBe('access')
+    expect(mocks.begin).toHaveBeenCalledExactlyOnceWith()
+    expect(mocks.complete).toHaveBeenCalledWith(expect.objectContaining({
+      credentialId: '_wE', loginChallenge: 'AQI', userHandle: 'KgAAAAAAAAA',
+    }))
+  })
+
+  it('メール未入力でユーザーハンドルの無い応答は送信しない', async () => {
+    await expect(useWebAuthnLogin().loginWithPasskey()).rejects.toThrow('unregistered')
+    expect(mocks.complete).not.toHaveBeenCalled()
   })
 
   it('署名と認証器のsignCountをbase64urlで完了APIに渡す', async () => {

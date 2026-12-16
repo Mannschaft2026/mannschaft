@@ -182,7 +182,7 @@ onMounted(() => access())
             {{ t('file_sharing.publicLink.errors.downloadNotAllowed') }}
           </Message>
 
-          <!-- ダウンロード（C 禁止ファイルはボタンを出さない） -->
+          <!-- ダウンロード（閲覧専用リンク・C 禁止ファイルはボタンを出さない。downloadDisabled は BE が両方を合成済み） -->
           <Button
             v-if="!meta?.downloadDisabled"
             :label="t('file_sharing.sharedPage.downloadButton')"

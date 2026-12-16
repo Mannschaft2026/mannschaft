@@ -10,6 +10,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Version;
@@ -21,13 +22,19 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
-import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * ブログ記事・お知らせエンティティ。
  */
 @Entity
-@Table(name = "blog_posts")
+@Table(
+        name = "blog_posts",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uq_bp_slug_team_active", columnNames = {"team_id", "slug", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_slug_org_active",
+                        columnNames = {"organization_id", "slug", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_slug_user_active", columnNames = {"user_id", "slug", "active_unique_key"})
+        })
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -50,7 +57,18 @@ public class BlogPostEntity extends BaseEntity {
     @Column(nullable = false, length = 200)
     private String slug;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    /**
+     * 生存行（{@code deleted_at IS NULL}）だけ 1、論理削除済みは NULL になる生成列（V267）。DB が算出し、Java からは書かない。
+     *
+     * <p>slug の生存行一意制約 {@code uq_bp_slug_*_active} の一部。マッピングしておくことで、Flyway を使わない
+     * 統合テスト（{@code ddl-auto=create}）のスキーマにも本番と同じ一意制約が入る。</p>
+     */
+    @Column(name = "active_unique_key", insertable = false, updatable = false,
+            columnDefinition = "TINYINT GENERATED ALWAYS AS (IF(deleted_at IS NULL, 1, NULL)) VIRTUAL")
+    private Integer activeUniqueKey;
+
+    /** 本文。入力上限 50000 字を和文（3 バイト/字）でも収めるため MEDIUMTEXT（CMP-261208-0559）。 */
+    @Column(nullable = false, columnDefinition = "MEDIUMTEXT")
     private String body;
 
     @Column(length = 500)
@@ -163,9 +181,9 @@ public class BlogPostEntity extends BaseEntity {
     @Builder.Default
     private boolean publicVisible = true;
 
-    @PlaintextTokenDebt(cmp = "CMP-260826-1457")
-    @Column(length = 64)
-    private String previewToken;
+    /** プレビュートークンの SHA-256 ハッシュ(hex64)。平文は保存せず、発行応答の1回だけ返す（CMP-261202-1736）。 */
+    @Column(name = "preview_token_hash", length = 64, unique = true)
+    private String previewTokenHash;
 
     private LocalDateTime previewTokenExpiresAt;
 
@@ -174,6 +192,14 @@ public class BlogPostEntity extends BaseEntity {
     private Short seriesOrder;
 
     private LocalDateTime deletedAt;
+
+    /**
+     * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。
+     * 記事を書き換える PUT は、結果が同じ内容でも version を進めて並行する更新を検知できるようにする。
+     */
+    public void forceVersionIncrement() {
+        markUpdated();
+    }
 
     /**
      * 記事のタイトル・本文・要約を更新する。
@@ -252,6 +278,18 @@ public class BlogPostEntity extends BaseEntity {
     }
 
     /**
+     * 旧ワークフローの残り（{@code PENDING_REVIEW}・{@code REJECTED}・{@code PENDING_SELF_REVIEW}）の直接記事を
+     * 下書きへ戻す（CMP-261207-0832）。
+     *
+     * <p>{@link #unpublish} と違い、未来の公開日時も必ず NULL に消す。旧申請に付いていた予約を残すと、
+     * 下書きへ戻しただけで予約公開バッチに公開され、管理者の公開判断を迂回できてしまうため。</p>
+     */
+    public void returnToDraftClearingSchedule() {
+        this.status = PostStatus.DRAFT;
+        this.publishedAt = null;
+    }
+
+    /**
      * 公開日時を設定する（予約公開の判定を含む・issue #2616 / F06.1 §2210-2226）。
      *
      * <p><b>公開日時が未来なら「予約」であり、即時公開してはならない。</b>
@@ -284,7 +322,38 @@ public class BlogPostEntity extends BaseEntity {
         }
 
         this.status = PostStatus.PUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
+        this.previewTokenExpiresAt = null;
+    }
+
+    /**
+     * 公開中の記事を非公開（{@link PostStatus#UNPUBLISHED}）にする（CMP-261202-1047）。
+     *
+     * <p>{@code published_at}・{@code first_published_at} は公開の履歴として保持する（下書きへ戻す
+     * {@link #unpublish} と違い NULL にしない。予約公開バッチは {@code status = DRAFT} しか走査しないため
+     * 勝手に再公開されることはない）。公開面から下げる操作なので、発行済みのプレビュートークンは消す。
+     * 遷移元の検証（PUBLISHED からのみ）は呼び出し側の規則が行う。</p>
+     */
+    public void markUnpublished() {
+        this.status = PostStatus.UNPUBLISHED;
+        this.previewTokenHash = null;
+        this.previewTokenExpiresAt = null;
+    }
+
+    /**
+     * 非公開の記事を再公開する（CMP-261202-1047）。即時公開で、予約はしない。
+     *
+     * <p>{@code published_at} は元の値のまま。元の値が無いときだけ基準時刻を公開日時にする。
+     * 基準時刻は引数で受け取る（エンティティは現在時刻を自ら取得しない）。</p>
+     *
+     * @param baseTime {@code published_at} が無いときに公開日時とする基準時刻
+     */
+    public void republish(LocalDateTime baseTime) {
+        if (this.publishedAt == null) {
+            this.publishedAt = baseTime;
+        }
+        this.status = PostStatus.PUBLISHED;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -296,7 +365,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void completeScheduledPublish() {
         this.status = PostStatus.PUBLISHED;
-        this.previewToken = null;
+        this.previewTokenHash = null;
         this.previewTokenExpiresAt = null;
     }
 
@@ -324,11 +393,18 @@ public class BlogPostEntity extends BaseEntity {
     }
 
     /**
-     * プレビュートークンを設定する。
+     * プレビュートークンのハッシュと期限を設定する（再発行は上書きなので旧トークンは失効する）。
+     * 無効化は {@link #clearPreviewToken()}。
      */
-    public void setPreviewToken(String token, LocalDateTime expiresAt) {
-        this.previewToken = token;
+    public void issuePreviewToken(String tokenHash, LocalDateTime expiresAt) {
+        this.previewTokenHash = tokenHash;
         this.previewTokenExpiresAt = expiresAt;
+    }
+
+    /** プレビュートークンを無効化する（ハッシュと期限を消す）。 */
+    public void clearPreviewToken() {
+        this.previewTokenHash = null;
+        this.previewTokenExpiresAt = null;
     }
 
     /**
@@ -347,6 +423,7 @@ public class BlogPostEntity extends BaseEntity {
      */
     public void softDelete() {
         this.deletedAt = LocalDateTime.now();
+        clearPreviewToken(); // 論理削除後に有効なプレビュートークンを残さない（CMP-261202-1736）
     }
     /** 新rowだけに既知履歴の開始を宣言する。Entity内の時計・配送・Service呼出はない。 */
     @PrePersist

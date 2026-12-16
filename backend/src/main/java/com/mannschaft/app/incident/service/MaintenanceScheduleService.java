@@ -1,6 +1,8 @@
 package com.mannschaft.app.incident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.incident.IncidentErrorCode;
@@ -38,6 +40,9 @@ public class MaintenanceScheduleService {
 
     /** 認可根治戦役 Wave3-B3: メンテナンススケジュール管理への認可敷設で使用する。 */
     private final AccessControlService accessControlService;
+
+    /** 在籍確認の入口。非公開チームの上限（F00 §20）を含む共通の門。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // DTOクラス定義
@@ -142,6 +147,10 @@ public class MaintenanceScheduleService {
      */
     public List<MaintenanceScheduleResponse> listSchedules(String scopeType, Long scopeId, Long userId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        // ロールだけで通る経路（在籍を失って user_roles に ADMIN だけ残った人）にも親チーム上限を掛ける。拒否は同じ 403 COMMON_002。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return scheduleRepository
                 .findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId)
@@ -279,7 +288,7 @@ public class MaintenanceScheduleService {
      * 通常の {@code checkMembership}（403）ではなく entity の NOT_FOUND コード（404）を投げる。
      */
     private void requireMemberOrConceal(MaintenanceScheduleEntity schedule, Long userId) {
-        if (!accessControlService.isMember(userId, schedule.getScopeId(), schedule.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, schedule.getScopeId(), schedule.getScopeType())) {
             throw new BusinessException(IncidentErrorCode.INCIDENT_009);
         }
     }

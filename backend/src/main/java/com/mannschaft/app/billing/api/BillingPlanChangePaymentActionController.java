@@ -6,6 +6,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ import java.util.UUID;
  * <p>Idempotency-Key は要求しない（副作用として権利や課金状態を進めない読み取り専用の都度取得であり、
  * PR6a/第7隊の耐久冪等台帳の対象外）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/billing/contracts")
 @Tag(name = "課金 - プラン変更", description = "Billing Center PR6b-1 3DS payment-action")

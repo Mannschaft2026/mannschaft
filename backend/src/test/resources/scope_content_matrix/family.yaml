@@ -1,0 +1,98 @@
+# CMP-261124-0159 PR-W3（家族: family）。権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前どおり 2xx、
+# 在籍サポーター・GUEST・部外者・他チーム・他組織は部外者と同一応答（403 COMMON_002。status・error.code・error.message 完全一致）。
+# R-family-13（チームケア通知上書き）は当事者本人の設定でチームの中身ではないため対象外（経路台帳・FamilyScopeContentAccessMatrixIT 参照）。
+# プレゼンス統計（R-family-7）は管理者専用: MEMBER は既存の追加認可どおり 403 のまま。
+package: family
+routes:
+  - id: R-family-1
+    method: GET
+    path: /api/v1/teams/{teamId}/anniversaries
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-2
+    method: GET
+    path: /api/v1/teams/{teamId}/anniversaries/upcoming
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-3
+    method: GET
+    path: /api/v1/teams/{teamId}/coin-toss/history
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-4
+    method: GET
+    path: /api/v1/teams/{teamId}/duties
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-5
+    method: GET
+    path: /api/v1/teams/{teamId}/duties/today
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-6
+    method: GET
+    path: /api/v1/teams/{teamId}/presence/history
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-7
+    method: GET
+    path: /api/v1/teams/{teamId}/presence/stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-family-8
+    method: GET
+    path: /api/v1/teams/{teamId}/presence/status
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-9
+    method: GET
+    path: /api/v1/teams/{teamId}/presence/icons
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-10
+    method: GET
+    path: /api/v1/teams/{teamId}/role-aliases
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-11
+    method: GET
+    path: /api/v1/teams/{teamId}/shopping-lists/{listId}/items
+    params: { listId: "@list" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-12
+    method: GET
+    path: /api/v1/teams/{teamId}/shopping-lists
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-family-14
+    method: GET
+    path: /api/v1/teams/{teamId}/wallpapers
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -1,0 +1,174 @@
+# CMP-261124-0159 PR-W2（掃討 運営・備品）reservation の GET 23 本。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前どおり。権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答。
+#  - 会員向け閲覧（営業時間・予約設定・ブロック時間・メニュー・ライン・グリッド・スロット）: 非会員・上限超過は 403 RESERVATION_021。
+#  - 予約詳細・グループ詳細: 本人（MEMBER）または管理者。それ以外は 404（存在秘匿）。
+#  - 管理者限定（@PreAuthorize isScopeAdmin）: MEMBER は 403 のまま。
+package: reservation
+routes:
+  - id: R-reservation-1
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-settings/blocked-times/impact?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-2
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-settings/business-hours
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-3
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-4
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-settings/blocked-times?from=2026-04-01&to=2026-04-30
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-5
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-groups/{groupId}
+    params: { groupId: "@group" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-6
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-menus
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-7
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-notification-recipients
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-8
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-recurring-blocked-times/impact?dayOfWeek=MON&startTime=10:00&endTime=11:00
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-9
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-recurring-blocked-times
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-10
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slot-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-11
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slots/{slotId}/waitlist/count
+    params: { slotId: "@slot" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-12
+    method: GET
+    path: /api/v1/teams/{teamId}/emergency-closures/{closureId}/confirmations
+    params: { closureId: "@closure" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-13
+    method: GET
+    path: /api/v1/teams/{teamId}/emergency-closures
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-14
+    method: GET
+    path: /api/v1/teams/{teamId}/emergency-closures/preview?startDate=2026-04-10&endDate=2026-04-11
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-15
+    method: GET
+    path: /api/v1/teams/{teamId}/reservations/{reservationId}
+    params: { reservationId: "@reservation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-16
+    method: GET
+    path: /api/v1/teams/{teamId}/reservations/stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-17
+    method: GET
+    path: /api/v1/teams/{teamId}/reservations/{reservationId}/reminders
+    params: { reservationId: "@reservation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-18
+    method: GET
+    path: /api/v1/teams/{teamId}/reservations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-reservation-19
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-lines
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-20
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slots/grid?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-21
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slots/{slotId}
+    params: { slotId: "@slot" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-22
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slots/available?from=2026-04-01&to=2026-04-30
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-reservation-23
+    method: GET
+    path: /api/v1/teams/{teamId}/reservation-slots?from=2026-04-01&to=2026-04-30
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

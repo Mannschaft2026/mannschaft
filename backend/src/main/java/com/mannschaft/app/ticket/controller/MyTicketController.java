@@ -3,6 +3,7 @@ package com.mannschaft.app.ticket.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfFileNameBuilder;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.pdf.PdfResponseHelper;
@@ -46,6 +47,7 @@ import java.util.Map;
  * {@code TicketAccessGuard#requireBookOwner} による所有者一致を必須とし、
  * 不一致・チーム不一致はいずれも 404（{@code TICKET_002}）で存在秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/my-tickets")
 @Tag(name = "マイチケット", description = "F08.5 顧客向けチケット閲覧")
@@ -149,8 +151,9 @@ public class MyTicketController {
         // テンプレートが期待する変数名にマッピング
         Map<String, Object> paymentMap = new HashMap<>();
         paymentMap.put("buyerName", nameResolverService.resolveUserDisplayName(payment.getUserId()));
+        // テンプレートは #temporals.format(...) で整形するため、文字列ではなく LocalDate を渡す（文字列だと描画が失敗して 500）
         paymentMap.put("purchaseDate", payment.getPaidAt() != null
-                ? payment.getPaidAt().toLocalDate().toString() : LocalDate.now().toString());
+                ? payment.getPaidAt().toLocalDate() : LocalDate.now());
         paymentMap.put("amount", payment.getAmount());
         paymentMap.put("eventName", productName);
         paymentMap.put("ticketType", productName);

@@ -13,6 +13,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { getAlbums } = useGalleryApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { showError } = useNotification()
 
 const albums = ref<GalleryAlbum[]>([])
@@ -25,7 +26,7 @@ const selectedVideo = ref<GalleryPhoto | null>(null)
 async function loadAlbums() {
   loading.value = true
   try {
-    const res = await getAlbums(props.scopeType, props.scopeId)
+    const res = await getAlbums(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     albums.value = res.data
   } catch {
     showError(t('gallery.albumLoadError'))

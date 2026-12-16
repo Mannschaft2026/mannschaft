@@ -277,6 +277,7 @@
       "titlePlaceholder": "예: 여름 합숙",
       "memoLabel": "메모(선택)",
       "candidateDatesLabel": "후보일(선택)",
+      "candidateDatesInvalid": "올바른 후보일을 입력해 주세요.",
       "submit": "킵하기"
     },
     "action": {
@@ -284,6 +285,7 @@
       "convertFromCandidate": "이 날로 정하기",
       "pickDate": "날짜 선택",
       "specifyTime": "시각 지정하기",
+      "invalidTime": "올바른 시간을 입력해 주세요.",
       "archive": "보류하기",
       "restore": "되돌리기",
       "revert": "일정 취소하기",

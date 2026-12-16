@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1328",
+  "scope": "app",
+  "implementation": { "pr": 5249, "sha": "ddb50691c5cab3759724177aa0a3b49931e3586d" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "NOWAIT 競合、既存の片側コミット、相互成立と取消の競合でも関係の整合性と副作用の一度限りの確定を保つ。",
+      "tests": [
+        { "name": "実DBの申請と取消の並行契約・片側復旧", "evidence": "backend/src/test/java/com/mannschaft/app/social/TeamFriendFollowOperationContractIT.java" },
+        { "name": "実コミット後の通知と監査", "evidence": "backend/src/test/java/com/mannschaft/app/social/TeamFriendFollowOperationCommitIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実機で競合に伴う再試行と、取消・再申請ができる。",
+      "tests": [
+        { "name": "実ブラウザーでの申請・取消・再試行と権限境界", "evidence": "frontend/tests/e2e/real/team-friend-request-flow.spec.ts" },
+        { "name": "実画面の競合と独立探索の実行・候補別記録", "evidence": "docs/evidence/CMP-261021-1328-validation.md" }
+      ]
+    }
+  ],
+  "ci": [ { "runId": 47590634259 }, { "runId": 47590634245 }, { "runId": 47590634254 }, { "runId": 47590634269 } ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5249" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261021-1328-validation.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261021-1328-validation.md" }
+  },
+  "regressions": []
+}

@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
@@ -52,6 +53,7 @@ public class ShiftBudgetCalcService {
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
     private final HourlyRateAggregationService aggregationService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 必要シフト枠数を逆算する。
@@ -155,6 +157,9 @@ public class ShiftBudgetCalcService {
         // 権限チェック: MANAGE_SHIFTS (TEAM スコープ)
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkPermission(currentUserId, teamId, "TEAM", "MANAGE_SHIFTS");
+        // 在籍を失って user_roles に権限だけ残った人・非公開チームで MEMBER 未満の人には、時給の集計を返さない
+        // （既存の権限判定に、在籍と親チーム上限を AND する。拒否は権限不足と同一の 403 COMMON_002。CMP-261124-0159 PR-W5）。
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, "TEAM");
     }
 
     // ----------------------------------------------------------------

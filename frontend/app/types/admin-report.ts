@@ -10,6 +10,8 @@ export interface ReportResponse {
   reason: string
   description: string
   contentSnapshot: string | null
+  /** 一時非表示中か。BE が返す。古い BE 応答では未設定 */
+  contentHidden?: boolean
   status: string
   reviewedBy: number | null
   reviewedAt: string | null

@@ -16,6 +16,7 @@ export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>) {
     scopeType === 'TEAM' ? 'team' : 'organization', slug, { watchScope: false },
   )
   const { handleApiError } = useErrorHandler()
+  const { markIfDenied } = useScopeNotFound()
   const notification = useNotification()
   const { t } = useI18n()
   const sessions = ref<SessionListItem[]>([])
@@ -77,6 +78,8 @@ export function useVotingSessions(scopeType: ScopeType, slug: Ref<string>) {
       if (!current()) return
       error.value = cause
       showCreateDialog.value = false
+      // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+      if (markIfDenied(cause)) return
       handleApiError(cause)
     }
     finally {

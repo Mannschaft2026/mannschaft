@@ -59,6 +59,7 @@ const content = ref('')
 const images = ref<File[]>([])
 const videoUrl = ref('')
 const showPollDialog = ref(false)
+const pollFormRef = ref<{ hasInvalidDateInput?: () => boolean } | null>(null)
 const poll = ref<{ question: string; options: string[]; expiresAt?: string } | null>(null)
 const submitting = ref(false)
 
@@ -80,6 +81,7 @@ const canSubmit = computed(() => {
   return content.value.trim().length > 0
     && content.value.length <= maxLength.value
     && !submitting.value
+    && !(showPollDialog.value && pollFormRef.value?.hasInvalidDateInput?.())
 })
 
 function onFileSelect(event: Event) {
@@ -200,6 +202,8 @@ async function onSubmit() {
       ...(poll.value ? { poll: poll.value } : {}),
     }
 
+    // 添付の準備を待つ間に投票期限が編集されても、旧値のまま確定しない。
+    if (showPollDialog.value && pollFormRef.value?.hasInvalidDateInput?.()) return
     const res = await createPost(body)
     // お知らせウィジェットに表示する場合、投稿後に登録（VILLAGE スコープは非対応）
     if (displayInAnnouncement.value && isTeamOrOrgScope.value && res?.data?.id && props.scopeId != null) {
@@ -346,6 +350,6 @@ async function onSubmit() {
       <AnnouncementToggle v-model="displayInAnnouncement" :disabled="submitting" />
     </div>
 
-    <TimelinePollForm v-model:visible="showPollDialog" @created="onPollCreated" />
+    <TimelinePollForm ref="pollFormRef" v-model:visible="showPollDialog" @created="onPollCreated" />
   </div>
 </template>

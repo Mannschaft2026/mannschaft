@@ -1,8 +1,12 @@
 package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.service.TournamentViewAccessGate;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.dto.IndividualRankingResponse;
@@ -15,6 +19,7 @@ import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.tournament.service.RankingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsQueryService;
+import com.mannschaft.app.tournament.service.TeamTournamentHistoryFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +51,7 @@ import java.util.List;
  * チーム横断集計 {@code getTeamHistory}/{@code getTeamStats}（大会単位 tId を持たない）は、
  * {@code StandingsQueryService} 側で per-tournament 可視性フィルタを掛けて非公開大会の成績漏洩を防ぐ（B-2b）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "順位表・ランキング", description = "F08.7 順位表・ランキング参照")
 @RequiredArgsConstructor
@@ -56,6 +62,9 @@ public class StandingsController {
     private final RankingsCalculationService rankingsCalculationService;
     private final TournamentViewAccessGate tournamentViewAccessGate;
     private final TeamService teamService;
+    private final TeamTournamentHistoryFacade teamTournamentHistoryFacade;
+    /** チーム単位の成績・履歴に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 大会 visibility ガード。URL の組織配下の大会であることを確認した上で、認証ユーザー
@@ -129,7 +138,9 @@ public class StandingsController {
         // slug（URL識別子）を内部 BIGINT に解決してからサービスへ渡す（survey resolveScopeId 流儀）。
         // FE ダッシュボードは slug を渡すため Long のままだと型変換で 400 になりウィジェットが空表示になる。
         Long resolvedTeamId = teamService.resolveTeamId(teamId);
-        return ResponseEntity.ok(ApiResponse.of(standingsQueryService.getTeamHistory(resolvedTeamId)));
+        requireWithinTeamContentCap(resolvedTeamId);
+        return ResponseEntity.ok(ApiResponse.of(teamTournamentHistoryFacade.attachOrganizationSlugs(
+                standingsQueryService.getTeamHistory(resolvedTeamId))));
     }
 
     @GetMapping("/api/v1/teams/{teamId}/tournament-stats")
@@ -138,6 +149,20 @@ public class StandingsController {
             @PathVariable String teamId) {
         // slug（URL識別子）を内部 BIGINT に解決してからサービスへ渡す（survey resolveScopeId 流儀）。
         Long resolvedTeamId = teamService.resolveTeamId(teamId);
+        requireWithinTeamContentCap(resolvedTeamId);
         return ResponseEntity.ok(ApiResponse.of(standingsQueryService.getTeamStats(resolvedTeamId)));
+    }
+
+    /**
+     * チームの大会履歴・通算成績は、公開側のチームでは従来どおり全認証ユーザーに見せ、非公開チーム
+     * （{@code MEMBERS_AND_ABOVE}）では正式メンバー未満（在籍サポーター・部外者・他チーム・他組織）に見せない
+     * （CMP-261124-0159 PR-W9）。拒否は部外者と同一の 403 COMMON_002。SYSTEM_ADMIN は従来どおり（結果を変えない）。
+     */
+    private void requireWithinTeamContentCap(Long teamId) {
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        if (!scopeContentAccessGate.isSystemAdmin(viewerId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(viewerId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

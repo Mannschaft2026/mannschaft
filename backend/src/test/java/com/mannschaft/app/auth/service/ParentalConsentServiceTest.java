@@ -51,6 +51,18 @@ class ParentalConsentServiceTest {
     private StringRedisTemplate redisTemplate;
     @Mock
     private EmailOutboxService emailOutboxService;
+    // CMP-261107-1833: 未確認掃除・保護者全員拒否で招待付き登録の保留を破棄する
+    @Mock
+    private com.mannschaft.app.auth.service.PendingInviteStore pendingInviteStore;
+
+    /** 承認者の年齢判定の現在時刻（境界は ParentalConsentApproverAgeZoneTest で固定）。 */
+    @Mock
+    private java.time.Clock clock;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubClock() {
+        lenient().when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
+    }
 
     // ========================================
     // テストヘルパー
@@ -346,9 +358,11 @@ class ParentalConsentServiceTest {
             // 子ユーザーを返す（拒否通知メール用）
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
             given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(childUser));
+            // 拒否できるのは招待先メールの確認済みアカウントだけ（CMP-261123-1124）
+            given(userRepository.findById(2L)).willReturn(Optional.of(buildAdultParentUser(2L, "parent1@example.com")));
 
             // when
-            parentalConsentService.rejectParentalConsent("rawToken", "127.0.0.1");
+            parentalConsentService.rejectParentalConsent("rawToken", 2L, "127.0.0.1");
 
             // then: 子ユーザーの論理削除は実行されないこと
             verify(userRepository, never()).save(argThat(u -> u.getDeletedAt() != null));
@@ -376,9 +390,10 @@ class ParentalConsentServiceTest {
 
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
             given(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).willReturn(Optional.of(childUser));
+            given(userRepository.findById(2L)).willReturn(Optional.of(buildAdultParentUser(2L, "parent@example.com")));
 
             // when
-            parentalConsentService.rejectParentalConsent("rawToken", "127.0.0.1");
+            parentalConsentService.rejectParentalConsent("rawToken", 2L, "127.0.0.1");
 
             // then: 子ユーザーが論理削除されること
             verify(userRepository).save(argThat(u -> u.getDeletedAt() != null));

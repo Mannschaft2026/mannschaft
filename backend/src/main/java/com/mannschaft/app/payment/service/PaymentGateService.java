@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.entity.ContentPaymentGateEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
@@ -55,6 +56,14 @@ import java.util.stream.Collectors;
  * 本サービスは「閲覧者自身の支払い状態」のみを判定する。
  * 可視性(visibility)との AND 連結（F00 {@code evaluateCustom} 経由）は後段 P4b の責務であり、
  * ここでは独自 visibility 述語を一切作らない（[[feedback_visibility_bypass_f00_audit]]）。
+ *
+ * <h3>決済無効（範囲外の閉鎖中）は無料扱い（戦役 CMP-261201-2347 陣 A3-2）</h3>
+ * 先行リリースの決定事項 2「決済が無効な間、有料設定のコンテンツは無料扱いにする」。決済（{@code payment}）は範囲外で、
+ * 閉鎖キーが閉じている間は購入できない。そのため閉鎖中は全入口が<b>ゲートが 1 件も無いときと同じ結果</b>
+ * （accessible=true・titleHidden=false・requiredItems=[]）を返し、ゲート設定・支払い状況を読まない。
+ * 判定は {@link ExtendedScopeGate#isClosed()}（閉鎖キーの判定を範囲内へ公開する唯一の入口）に委ねる。
+ * 呼び出し側の契約違反（ID・scope の欠落、POST/ANNOUNCEMENT の旧 batch 入口）を HIDDEN に倒す守りは課金と無関係なので、
+ * 閉鎖中も変えない。可視性（F00）・実在の判定は呼び出し側の責務のまま（無料扱いは課金軸だけを外す）。
  */
 @Slf4j
 @Service
@@ -76,6 +85,13 @@ public class PaymentGateService {
     private final ContentPaymentGateRepository contentPaymentGateRepository;
     private final MemberPaymentRepository memberPaymentRepository;
     private final PaymentItemRepository paymentItemRepository;
+    /** 範囲外（決済を含む）の閉鎖判定。閉鎖中は課金ゲートを無いものとして扱う（陣 A3-2）。 */
+    private final ExtendedScopeGate extendedScopeGate;
+
+    /** 閉鎖中（決済無効）の判定結果＝ゲートが無いコンテンツと同じ（誰でも閲覧可・購入導線なし）。 */
+    private static GateCheckResponse free() {
+        return new GateCheckResponse(true, false, List.of());
+    }
 
     /**
      * 本文 preview の読取専用入口。明示 HIDDEN と判定障害を区別し、null/例外は呼び出し側へ伝播する。
@@ -85,6 +101,9 @@ public class PaymentGateService {
                                                   ContentGateTarget target) {
         if (contentId == null || target == null || (!target.hasExactlyOneScope() && !target.isPersonal())) {
             return new GateCheckResponse(false, true, List.of());
+        }
+        if (extendedScopeGate.isClosed()) {
+            return free();
         }
         List<ContentPaymentGateEntity> gates = java.util.Objects.requireNonNull(
                 contentPaymentGateRepository.findByContentTypeAndContentIdIn(contentType, List.of(contentId)),
@@ -134,6 +153,9 @@ public class PaymentGateService {
      * @return ペイウォール判定結果（accessible / titleHidden / requiredItems）
      */
     public GateCheckResponse checkAccess(String contentType, Long contentId, Long viewerUserId) {
+        if (extendedScopeGate.isClosed()) {
+            return free();
+        }
         List<ContentPaymentGateEntity> gates =
                 contentPaymentGateRepository.findByContentTypeAndContentId(contentType, contentId);
 
@@ -218,6 +240,9 @@ public class PaymentGateService {
             return ids.stream().collect(Collectors.toMap(Function.identity(),
                     ignored -> new GateCheckResponse(false, true, List.of())));
         }
+        if (extendedScopeGate.isClosed()) {
+            return ids.stream().collect(Collectors.toMap(Function.identity(), ignored -> free()));
+        }
         List<ContentPaymentGateEntity> gates =
                 contentPaymentGateRepository.findByContentTypeAndContentIdIn(contentType, ids);
         Map<Long, List<ContentPaymentGateEntity>> byContent = gates.stream()
@@ -283,6 +308,16 @@ public class PaymentGateService {
         List<Long> ids = contentIds == null ? List.of() : contentIds.stream()
                 .filter(java.util.Objects::nonNull).distinct().toList();
         if (ids.isEmpty()) return Map.of();
+        if (extendedScopeGate.isClosed()) {
+            // 閉鎖中はゲートを読まない。target の欠落・scope 不正（呼び出し側の契約違反）だけは従来どおり HIDDEN。
+            Map<Long, GateCheckResponse> closed = new HashMap<>();
+            for (Long id : ids) {
+                ContentGateTarget target = targetsById == null ? null : targetsById.get(id);
+                boolean invalid = target == null || (!target.hasExactlyOneScope() && !target.isPersonal());
+                closed.put(id, invalid ? new GateCheckResponse(false, true, List.of()) : free());
+            }
+            return closed;
+        }
         List<ContentPaymentGateEntity> gates;
         try {
             gates = contentPaymentGateRepository.findByContentTypeAndContentIdIn(contentType, ids);
@@ -356,6 +391,49 @@ public class PaymentGateService {
     }
 
     /**
+     * 指定種別でペイウォールゲートが 1 件以上設定されているコンテンツ ID の集合を返す（支払い状態は評価しない）。
+     *
+     * <p>グローバル検索（F04.6 ARTICLE）は本メソッドを直接使わず、
+     * {@link ContentGateAccessService#findUnsatisfiedGatedContentIds} が本メソッドの集合を起点に閲覧者ごとの充足を
+     * {@link #checkAccessBatch(String, Collection, Long, Map)} で一括判定し、満たさない ID だけを除外条件にする。</p>
+     *
+     * @param contentType コンテンツ種別（{@link ContentGateType}）
+     * @return ゲート付きコンテンツ ID の集合（無ければ空）
+     */
+    public Set<Long> findGatedContentIds(String contentType) {
+        if (contentType == null || extendedScopeGate.isClosed()) {
+            return Set.of();
+        }
+        return Set.copyOf(contentPaymentGateRepository.findDistinctContentIdsByContentType(contentType));
+    }
+
+    /**
+     * 指定スコープ（チームか組織のどちらか一方）に、未課金者からコンテンツを隠しうるゲートが 1 件でもあるかを返す
+     * （支払い状態は評価しない。1 本の問い合わせ）。
+     *
+     * <p>隠しうるゲートとは {@code is_title_hidden=true} のゲートと、{@link #checkAccessBatch(String, Collection, Long, Map)}
+     * が不整合として HIDDEN にする論理削除済み・寄付の課金項目を指すゲートである。これが無いスコープでは、
+     * 一括判定はどのコンテンツも HIDDEN にしない（ゲートの課金項目は作成時にコンテンツと同じスコープに限られ
+     * {@code PAYMENT_ITEM_SCOPE_MISMATCH}、課金項目は物理削除できない {@code fk_cpg_payment_item ON DELETE RESTRICT}）。
+     * 公開一覧（cms {@code BlogPostPublicListReader}）が、隠す記事の無いスコープで記事の走査と一括判定を省くための早期判定に使う。</p>
+     *
+     * @param contentType    コンテンツ種別（{@link ContentGateType}）
+     * @param teamId         チーム ID（組織を指定するときは null）
+     * @param organizationId 組織 ID（チームを指定するときは null）
+     * @return 隠しうるゲートが 1 件以上あれば true
+     * @throws IllegalArgumentException チームと組織のどちらか一方だけを指定していない場合
+     */
+    public boolean hasHidingGateInScope(String contentType, Long teamId, Long organizationId) {
+        if ((teamId == null) == (organizationId == null)) {
+            throw new IllegalArgumentException("teamId と organizationId のどちらか一方だけを指定すること");
+        }
+        long count = teamId != null
+                ? contentPaymentGateRepository.countHidingGatesOfTeam(contentType, teamId)
+                : contentPaymentGateRepository.countHidingGatesOfOrganization(contentType, organizationId);
+        return count > 0;
+    }
+
+    /**
      * 指定コンテンツにペイウォールゲートが 1 件以上設定されているかを返す。
      *
      * <p>{@link #checkAccess} が予期せぬ例外で判定不能に陥った際の <b>fail-closed 判定</b>
@@ -368,6 +446,9 @@ public class PaymentGateService {
      * @return ゲートが 1 件以上設定されていれば true
      */
     public boolean hasGate(String contentType, Long contentId) {
+        if (extendedScopeGate.isClosed()) {
+            return false;
+        }
         return !contentPaymentGateRepository
                 .findByContentTypeAndContentId(contentType, contentId).isEmpty();
     }

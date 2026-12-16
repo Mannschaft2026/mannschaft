@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import OrganizationShell from '../organizations/[slug].vue'
 import TeamShell from './[slug].vue'
@@ -17,6 +17,12 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/components/OrganizationSidebar.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('~/components/TeamSidebar.vue', () => ({ default: { template: '<div />' } }))
 mockNuxtImport('useRoute', () => () => mocks.route.current)
+// happy-dom 環境は Nuxt アプリが無いので、useScopeNotFound が使う useState をキー単位の ref で代替する
+const nuxtStates = vi.hoisted(() => new Map<string, unknown>())
+mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
+  if (!nuxtStates.has(key)) nuxtStates.set(key, ref(init?.()))
+  return nuxtStates.get(key)
+})
 mockNuxtImport('navigateTo', () => mocks.navigate)
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getDetail }))
@@ -38,6 +44,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isScopeAdmin: ref(false),
   canGrantAdminOnlyPermissions: ref(false),
   isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
   loadPermissions: async () => ({ ok: true }),
 }))
 mockNuxtImport('useDashboardWidgetVisibility', () => () => ({
@@ -47,6 +55,13 @@ mockNuxtImport('useDashboardWidgetVisibility', () => () => ({
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   error: ref(null),
   isVisible: () => true,
+}))
+// 先行リリースの閉鎖は開（フォロー・サポーターは範囲外機能。陣 A4-2 T5）。本 spec はシェルの取得・出し分けを見るので、
+// 閉鎖判定と導線の絞り込みは従来どおり全て通す（閉鎖中の挙動は useScopeFollowWiring.closure.spec.ts ほか）。
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => true))
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 mockNuxtImport('useScopeFollowWiring', () => () => ({
   followStatus: ref('NONE'),

@@ -125,10 +125,15 @@ class TeamFriendPendingFollowContractIT extends AbstractMySqlIntegrationTest {
                 .orElseGet(() -> permissions.save(PermissionEntity.builder().name(PERMISSION)
                         .displayName("フレンド管理").scope(PermissionEntity.Scope.TEAM).build()));
         RoleEntity adminRole = role("ADMIN");
-        if (rolePermissions.findByRoleId(adminRole.getId()).stream()
-                .noneMatch(row -> row.getPermissionId().equals(permission.getId()) && row.getIsDefault())) {
+        // (role_id, permission_id) は一意（uq_role_permissions）。既存行が is_default=false なら既定化し、無ければ足す。
+        var existingCeiling = rolePermissions.findByRoleId(adminRole.getId()).stream()
+                .filter(row -> row.getPermissionId().equals(permission.getId())).findFirst();
+        if (existingCeiling.isEmpty()) {
             rolePermissions.save(RolePermissionEntity.builder().roleId(adminRole.getId())
                     .permissionId(permission.getId()).isDefault(true).build());
+        } else if (!Boolean.TRUE.equals(existingCeiling.get().getIsDefault())) {
+            em.createQuery("UPDATE RolePermissionEntity rp SET rp.isDefault = true WHERE rp.id = :id")
+                    .setParameter("id", existingCeiling.get().getId()).executeUpdate();
         }
         admin = actor("ADMIN", own.getId(), false);
         em.flush();
@@ -166,10 +171,24 @@ class TeamFriendPendingFollowContractIT extends AbstractMySqlIntegrationTest {
         assertThat(row.path("nameHidden").asBoolean()).isEqualTo(invalid);
         unfollow(admin, own, target);
         assertThat(pending(admin, own, 0, 20).path("data").isEmpty()).isTrue();
-        MvcResult result = sendFollow(admin, own, target, false);
-        assertThat(result.getResponse().getStatus()).isEqualTo(invalid ? 404 : 201);
-        if (invalid) { assertThat(json(result).path("error").path("code").asText()).isEqualTo("SOCIAL_104"); }
-        else { assertThat(json(result).path("data").path("mutual").asBoolean()).isTrue(); }
+        var prepared = mvc.perform(auth(post(BASE + "/follow-operations", own.getSlug())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("targetTeamId", target.getId()))), admin)).andReturn();
+        assertThat(prepared.getResponse().getStatus()).isEqualTo(invalid ? 404 : 201);
+        if (invalid) {
+            assertThat(json(prepared).path("error").path("code").asText()).isEqualTo("SOCIAL_104");
+            return;
+        }
+        var legacy = sendFollow(admin, own, target, false);
+        assertThat(legacy.getResponse().getStatus()).isEqualTo(409);
+        assertThat(json(legacy).path("error").path("code").asText()).isEqualTo("SOCIAL_114");
+
+        var result = mvc.perform(auth(post(BASE + "/follow", own.getSlug())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("targetTeamId", target.getId(), "operationId",
+                        json(prepared).path("data").path("operationId").asText()))), admin)).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json(result).path("data").path("mutual").asBoolean()).isTrue();
     }
 
     @Test
