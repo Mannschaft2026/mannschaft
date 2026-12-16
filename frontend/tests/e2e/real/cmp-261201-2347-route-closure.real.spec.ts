@@ -351,11 +351,38 @@ test.beforeAll(async ({ browser, request }) => {
   await waitForSsrClosure(request, 404)
 })
 
+/**
+ * 後始末の各手順を最後まで走らせる。1 つが失敗してもほかの手順（とくに閉鎖キーの復元）を止めず、
+ * 失敗はすべて集めて最後にまとめて投げる（握りつぶさず、テストとしては赤にする）。
+ */
+async function runCleanupSteps(steps: { name: string; run: () => Promise<void> }[]): Promise<void> {
+  const failures: string[] = []
+  for (const step of steps) {
+    try {
+      await step.run()
+    } catch (error) {
+      failures.push(`${step.name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`後始末に失敗した手順があります（${failures.length} 件）:\n${failures.join('\n')}`)
+  }
+}
+
 test.afterAll(async ({ browser, request }) => {
-  if (originalMatching !== null) await writeFlag(browser, MATCHING_KEY, originalMatching)
-  if (originalClosure !== null) {
-    await writeFlag(browser, CLOSURE_KEY, originalClosure)
-    await waitForSsrClosure(request, originalClosure ? 200 : 404)
+  // 機能別キーの復元が失敗しても閉鎖キーは必ず戻す（finally）。失敗は集めて最後に投げる。
+  const original = originalClosure
+  try {
+    await runCleanupSteps(
+      originalMatching === null
+        ? []
+        : [{ name: `${MATCHING_KEY} を開始前へ戻す`, run: () => writeFlag(browser, MATCHING_KEY, originalMatching!) }],
+    )
+  } finally {
+    if (original !== null) {
+      await writeFlag(browser, CLOSURE_KEY, original)
+      await waitForSsrClosure(request, original ? 200 : 404)
+    }
   }
 })
 

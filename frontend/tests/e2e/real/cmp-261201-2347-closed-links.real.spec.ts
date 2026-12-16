@@ -355,39 +355,86 @@ test.beforeAll(async ({ browser, request }) => {
   await setClosure(browser, request, false)
 })
 
+/**
+ * 後始末の各手順を最後まで走らせる。1 つが失敗してもほかの手順（とくに閉鎖キーの復元）を止めず、
+ * 失敗はすべて集めて最後にまとめて投げる（握りつぶさず、テストとしては赤にする）。
+ */
+async function runCleanupSteps(steps: { name: string; run: () => Promise<void> }[]): Promise<void> {
+  const failures: string[] = []
+  for (const step of steps) {
+    try {
+      await step.run()
+    } catch (error) {
+      failures.push(`${step.name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`後始末に失敗した手順があります（${failures.length} 件）:\n${failures.join('\n')}`)
+  }
+}
+
 test.afterAll(async ({ browser, request }) => {
   // 対照で用意した FAQ・公開設定を開始前へ戻す（FAQ の更新 API は閉鎖中は 403 なので、戻す間だけ開く）。
+  // 閉鎖キーの復元は、ほかの手順の成否にかかわらず必ず最後に行う（finally）。
+  const steps: { name: string; run: () => Promise<void> }[] = []
   if (originalFaqs.size > 0 || originalPublicSettings.size > 0) {
-    await writeClosureFlag(browser, true)
-    await withApi(browser, ADMIN, async (req) => {
-      for (const { kind, slug } of FAQ_TARGETS) {
-        const faq = originalFaqs.get(`${kind}/${slug}`)
-        if (faq) await putFaq(req, kind, slug, faq)
-        const settings = originalPublicSettings.get(`${kind}/${slug}`)
-        if (settings) await patchPublicSettings(req, kind, slug, settings)
+    steps.push({ name: '閉鎖キーを一時的に開く（FAQ の復元のため）', run: () => writeClosureFlag(browser, true) })
+    for (const { kind, slug } of FAQ_TARGETS) {
+      const faq = originalFaqs.get(`${kind}/${slug}`)
+      if (faq) {
+        steps.push({
+          name: `${kind}/${slug} の FAQ を開始前へ戻す`,
+          run: () => withApi(browser, ADMIN, (req) => putFaq(req, kind, slug, faq)),
+        })
       }
-    })
+      const settings = originalPublicSettings.get(`${kind}/${slug}`)
+      if (settings) {
+        steps.push({
+          name: `${kind}/${slug} の公開設定を開始前へ戻す`,
+          run: () => withApi(browser, ADMIN, (req) => patchPublicSettings(req, kind, slug, settings)),
+        })
+      }
+    }
   }
-  if (originalClosure !== null) await setClosure(browser, request, originalClosure)
+  try {
+    await runCleanupSteps(steps)
+  } finally {
+    if (originalClosure !== null) await setClosure(browser, request, originalClosure)
+  }
 })
 
 // ---------------------------------------------------------------------------
 test.describe('前提', () => {
   test('ロールと所属（ラベルだけを信じない）', async ({ browser }) => {
-    const roleOf = async (account: Account, kind: ScopeKind, slug: string) =>
+    // GET /{kind}/{slug}/me/permissions は所属の有無にかかわらず 200 を返す。roleName は
+    // DefaultAccessControlService#getRoleName（resolveEffectiveRoleName）の値で、user_roles と memberships の
+    // どちらにも行が無ければ null（非所属）。障害・認証エラーを「非所属」と取り違えないよう、200 を確かめてから読む。
+    interface MyPermissions {
+      roleName: string | null
+      scopeAdminOrDeputy: boolean
+    }
+    const permsOf = async (account: Account, kind: ScopeKind, slug: string): Promise<MyPermissions> =>
       withApi(browser, account, async (req) => {
         const res = await req.get(`${API}/api/v1/${kind}/${slug}/me/permissions`)
-        if (res.status() !== 200) return `HTTP ${res.status()}`
-        return ((await res.json()) as { data?: { roleName?: string | null } }).data?.roleName ?? 'なし'
+        expect(res.status(), `${account.label} の ${kind}/${slug} の権限取得は 200`).toBe(200)
+        const data = ((await res.json()) as { data: MyPermissions }).data
+        return { roleName: data.roleName ?? null, scopeAdminOrDeputy: data.scopeAdminOrDeputy }
       })
-    expect(await roleOf(ADMIN, 'teams', OWN_TEAM)).toBe('ADMIN')
-    expect(await roleOf(ADMIN, 'organizations', ADMIN_ORG)).toBe('ADMIN')
-    expect(await roleOf(MEMBER, 'teams', OWN_TEAM)).toBe('MEMBER')
-    expect(await roleOf(ORG_MEMBER, 'organizations', MEMBER_ORG)).toBe('MEMBER')
-    expect(await roleOf(OTHER, 'teams', OTHER_TEAM)).toBe('MEMBER')
-    // 他テナント: e2e-dummy-11 は fc-u-18・JFA に所属しない
-    expect(await roleOf(OTHER, 'teams', OWN_TEAM)).not.toMatch(/^(ADMIN|DEPUTY_ADMIN|MEMBER)$/)
-    expect(await roleOf(OTHER, 'organizations', ADMIN_ORG)).not.toMatch(/^(ADMIN|DEPUTY_ADMIN|MEMBER)$/)
+    expect((await permsOf(ADMIN, 'teams', OWN_TEAM)).roleName).toBe('ADMIN')
+    expect((await permsOf(ADMIN, 'organizations', ADMIN_ORG)).roleName).toBe('ADMIN')
+    expect((await permsOf(MEMBER, 'teams', OWN_TEAM)).roleName).toBe('MEMBER')
+    expect((await permsOf(ORG_MEMBER, 'organizations', MEMBER_ORG)).roleName).toBe('MEMBER')
+    expect((await permsOf(OTHER, 'teams', OTHER_TEAM)).roleName).toBe('MEMBER')
+    // 他テナント: e2e-dummy-11 は fc-u-18・JFA のどちらにも所属しない（ロール名 null。SUPPORTER・GUEST も無い）
+    for (const [kind, slug] of [
+      ['teams', OWN_TEAM],
+      ['organizations', ADMIN_ORG],
+    ] as const) {
+      expect(await permsOf(OTHER, kind, slug), `${OTHER.label} は ${kind}/${slug} に非所属`).toEqual({
+        roleName: null,
+        scopeAdminOrDeputy: false,
+      })
+    }
     // 直打ちに使う閉鎖先が閉鎖表に当たる（閉鎖表が変わったら気づけるように）
     for (const p of ['/my/onboarding', `/teams/${OWN_TEAM}/supporters`, `/organizations/${ADMIN_ORG}/supporters`, '/pricing']) {
       expect(matchesExtendedScopeClosure(p), `${p} は閉鎖表に当たる`).toBe(true)
