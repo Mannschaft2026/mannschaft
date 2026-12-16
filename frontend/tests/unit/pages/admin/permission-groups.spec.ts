@@ -15,6 +15,7 @@ import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  *          取得失敗として理由と再試行ボタンを出し、確認できるまで操作は出さない。403/404（権限なし）は閲覧専用のまま
  *   Codex3回目2 スコープを切り替えたら編集・割当ダイアログと入力・対象を捨て、切替前に始めたカタログ取得の応答も捨てる
  *   Codex3回目3 一覧 API が失敗したら空表示や切替前の一覧を出さず、一覧の取得失敗と再試行（load）を出す
+ *   Codex4回目2 保存・割当・複製・削除の応答待ちにスコープを切り替えたら、切替前の応答で切替先のダイアログ・一覧に触れない
  *   Codex指摘3 権限を 1 件も選んでいない（カタログに無い ID だけの選択を含む）ときは保存できない（BE の @NotEmpty で 400 になるため）
  */
 const apiMock = vi.fn()
@@ -54,7 +55,13 @@ const CATALOG = [
   { id: 102, name: 'MANAGE_CHARTS', displayName: 'カルテ管理', scope: 'TEAM', assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] },
 ]
 
+/** 変更系（POST・PUT・PATCH・DELETE）の応答を差し替える（undefined なら成功）。 */
+let mutationImpl: ((url: string, method: string) => Promise<unknown>) | undefined
+
 function routeApi(url: string, opts?: { method?: string }) {
+  if (mutationImpl && opts?.method && opts.method !== 'GET') {
+    return mutationImpl(url, opts.method)
+  }
   if (url === '/api/v1/admin/permission-groups' && (!opts?.method || opts.method === 'GET')) {
     if (listFailure) return listFailure()
     return Promise.resolve({ data: [GROUP] })
@@ -89,6 +96,7 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     mePermissionsFailure = undefined
     listFailure = undefined
     catalogImpl = undefined
+    mutationImpl = undefined
   })
 
   it('AC-FE1: 副管理者には一覧だけを出し、作成・編集・複製・割当・削除の操作は出さず、閲覧専用の注記を出す', async () => {
@@ -286,5 +294,87 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     await flushPromises()
     expect(w.text()).not.toContain('シフト係')
     expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+  })
+
+  const listCalls = () => apiMock.mock.calls.filter(([url, o]) => url === '/api/v1/admin/permission-groups'
+    && (!(o as { method?: string } | undefined)?.method || (o as { method?: string }).method === 'GET')).length
+
+  async function switchToOrg() {
+    scopeStoreStub.current = { type: 'organization', id: '34', name: 'Org 34' }
+    await flushPromises()
+    await flushPromises()
+    await flushPromises()
+  }
+
+  it('Codex4回目2: 保存の応答待ちにスコープを切り替えたら、切替前の応答で切替先の作成フォームを閉じず一覧も取り直さない', async () => {
+    canGrant = true
+    let resolveSave: (v: unknown) => void = () => {}
+    const w = await mountPage()
+    await w.get('[data-testid="permission-group-edit-5"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    mutationImpl = () => new Promise((resolve) => { resolveSave = resolve })
+    document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
+    await flushPromises()
+    await switchToOrg()
+    await w.get('[data-testid="permission-group-create"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    const name = document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')!
+    name.value = '切替先の入力'
+    name.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const listsBefore = listCalls()
+    resolveSave({ data: GROUP })
+    await flushPromises()
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')?.value, '切替先のフォームが開いたまま').toBe('切替先の入力')
+    expect(listCalls(), '切替前の応答で一覧を取り直さない').toBe(listsBefore)
+    expect(notificationMock.success).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('Codex4回目2: 割当の応答待ちにスコープを切り替えたら、切替前の応答で切替先の割当ダイアログを閉じない', async () => {
+    canGrant = true
+    let resolveAssign: (v: unknown) => void = () => {}
+    const w = await mountPage()
+    const vm = w.vm as unknown as { assignUserId: number | null }
+    await w.get('[data-testid="permission-group-assign-5"]').trigger('click')
+    await flushPromises()
+    vm.assignUserId = 7
+    await flushPromises()
+    mutationImpl = () => new Promise((resolve) => { resolveAssign = resolve })
+    const assignButton = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find(b => b.textContent?.trim() === w.vm.$t('adminConsole.permissionGroups.assign') && !b.closest('[data-testid]'))
+    assignButton()!.click()
+    await flushPromises()
+    await switchToOrg()
+    await w.get('[data-testid="permission-group-assign-5"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('#admin-pg-assign-user'), '前提: 切替先の割当ダイアログが開いている').not.toBeNull()
+    resolveAssign({})
+    await flushPromises()
+    await flushPromises()
+    expect(document.querySelector('#admin-pg-assign-user'), '切替先の割当ダイアログが開いたまま').not.toBeNull()
+    expect(notificationMock.success).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it.each(['duplicate', 'delete'] as const)('Codex4回目2: %s の応答待ちにスコープを切り替えたら、切替前の応答で切替先の一覧を取り直さない', async (op) => {
+    canGrant = true
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    let resolveOp: (v: unknown) => void = () => {}
+    const w = await mountPage()
+    mutationImpl = () => new Promise((resolve) => { resolveOp = resolve })
+    await w.get(`[data-testid="permission-group-${op}-5"]`).trigger('click')
+    await flushPromises()
+    await switchToOrg()
+    const listsBefore = listCalls()
+    resolveOp({})
+    await flushPromises()
+    await flushPromises()
+    expect(listCalls()).toBe(listsBefore)
+    expect(notificationMock.success).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

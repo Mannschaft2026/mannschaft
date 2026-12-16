@@ -72,6 +72,28 @@ describe('shouldLeaveAdminSegment', () => {
     expect(src).toMatch(/isScopeAdminOrDeputy:\s*\(\)\s*=>/)
   })
 
+  it('ASG-12 ミドルウェアがルートを拒否済み（ScopeNotFound 表示中）なら、権限が無くても差し戻さず表示を保つ（Codex 4 回目 1）', () => {
+    // 所属の無い SYSTEM_ADMIN が組織の権限グループへ直リンク: org-role-guard が setRouteDenied 済み
+    expect(shouldLeaveAdminSegment({ ...systemAdminOnly, tab: 'permission-groups', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...member, tab: 'modules', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...member, tab: 'invites', ready: true, routeDenied: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(false)
+    // 拒否されていなければ従来どおり差し戻す
+    expect(shouldLeaveAdminSegment({ ...systemAdminOnly, tab: 'permission-groups', ready: true, routeDenied: false, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+  })
+
+  it('ASG-12 レンズ OFF の差し戻しはルート拒否の有無に関係なく従来どおり（両者を区別する）', () => {
+    expect(shouldLeaveAdminSegment({ ...admin, adminLens: false, tab: 'permission-groups', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+    expect(shouldLeaveAdminSegment({ ...admin, adminLens: false, tab: 'invites', ready: true, routeDenied: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(true)
+  })
+
+  it('ASG-12 組織・チームの両シェルがルート拒否の状態（isRouteDenied）をガードへ渡す', () => {
+    for (const shell of ['organizations', 'teams']) {
+      const src = readFileSync(resolve(__dirname, `../../../app/pages/${shell}/[slug].vue`), 'utf8')
+      const guard = src.slice(src.indexOf('useAdminSegmentGuard({'), src.indexOf('useAdminSegmentGuard({') + 1200)
+      expect(guard, shell).toMatch(/routeDenied:\s*\(\)\s*=>\s*isRouteDenied\(route\.path\)/)
+    }
+  })
+
   it('ASG-04 管理者・レンズ ON は留まる', () => {
     for (const tab of Object.keys(ORG_ADMIN_SEGMENT_POLICY)) {
       expect(shouldLeaveAdminSegment({ ...admin, tab, ready: true, policy: ORG_ADMIN_SEGMENT_POLICY }), tab).toBe(false)
