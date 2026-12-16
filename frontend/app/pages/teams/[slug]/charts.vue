@@ -95,21 +95,31 @@ async function ensureMembers(): Promise<boolean> {
 
 /**
  * 担当者候補（CMP-261207-0105）。在籍・ロールは変わりうるので、フォームを開くたびに取り直す。
- * 失敗は握りつぶさず通知し、フォームを開かない
+ * 取得の成否だけを返し、反映は呼び出し側（openForm）が最新の起動要求かを確かめてから行う
  */
-async function loadStaffCandidates(): Promise<boolean> {
+async function fetchStaffCandidates(): Promise<{ ok: true; data: ChartStaffCandidate[] } | { ok: false; error: unknown }> {
   try {
-    staffCandidates.value = (await chartApi.listStaffCandidates(teamSlug.value)).data ?? []
-    return true
-  } catch (e) {
-    handleApiError(e)
-    return false
+    return { ok: true, data: (await chartApi.listStaffCandidates(teamSlug.value)).data ?? [] }
+  } catch (error) {
+    return { ok: false, error }
   }
 }
 
+// 起動要求の番号。作成・編集を連打すると候補の取得が並行するため、最新の要求の結果だけを反映する
+// （遅れて届いた古い応答でフォームを作り直すと、後から開いたフォームの入力が消える）
+let openFormSeq = 0
+
 async function openForm(chart: ChartRecordDetail | undefined) {
+  const seq = ++openFormSeq
   if (!(await ensureMembers())) return
-  if (!(await loadStaffCandidates())) return
+  const candidates = await fetchStaffCandidates()
+  if (seq !== openFormSeq) return
+  if (!candidates.ok) {
+    // 失敗は握りつぶさず通知し、フォームを開かない
+    handleApiError(candidates.error)
+    return
+  }
+  staffCandidates.value = candidates.data
   editingChart.value = chart
   formKey.value++
   showDetailDialog.value = false

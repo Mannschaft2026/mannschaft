@@ -258,6 +258,48 @@ describe('編集（AC-5・AC-5b・AC-18）', () => {
     expect(wrapper.findComponent({ name: 'ChartForm' }).props('staffCandidates')).toEqual(changed)
   })
 
+  it('CMP-261207-0105: 遅れて届いた先の起動要求の応答は捨て、後の起動で開いたフォームの入力を消さない', async () => {
+    let resolveFirst!: (value: { data: typeof STAFF_CANDIDATES }) => void
+    mocks.listStaffCandidates.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    const edit = wrapper.get('[data-testid="chart-detail-edit"]')
+    // 1 回目（応答が遅い）→ 2 回目（すぐ応答）の順に起動する
+    await edit.trigger('click')
+    await edit.trigger('click')
+    await flush()
+    expect(mocks.listStaffCandidates).toHaveBeenCalledTimes(2)
+    const form = wrapper.findComponent({ name: 'ChartForm' })
+    expect(form.exists()).toBe(true)
+    await wrapper.get('[data-testid="chart-form-treatment-note"]').setValue('入力中のメモ')
+    const formKeyBefore = form.vm.$.vnode.key
+
+    // 遅れて 1 回目の応答が届いても、フォームを作り直さない・候補を古い結果で上書きしない
+    resolveFirst({ data: [{ userId: 99, displayName: '古い候補' }] as unknown as typeof STAFF_CANDIDATES })
+    await flush()
+    await flush()
+    const after = wrapper.findComponent({ name: 'ChartForm' })
+    expect(after.vm.$.vnode.key).toBe(formKeyBefore)
+    expect((wrapper.get('[data-testid="chart-form-treatment-note"]').element as HTMLTextAreaElement).value)
+      .toBe('入力中のメモ')
+    expect(after.props('staffCandidates')).toEqual(STAFF_CANDIDATES)
+  })
+
+  it('CMP-261207-0105: 遅れて届いた先の起動要求の失敗は通知しない（最新の起動だけを反映する）', async () => {
+    let rejectFirst!: (e: unknown) => void
+    mocks.listStaffCandidates.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+    const wrapper = await mountPage()
+    await openDetail(wrapper)
+    const edit = wrapper.get('[data-testid="chart-detail-edit"]')
+    await edit.trigger('click')
+    await edit.trigger('click')
+    await flush()
+    rejectFirst(businessError(500, 'COMMON_999', 'late'))
+    await flush()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'ChartForm' }).exists()).toBe(true)
+  })
+
   it('CMP-261207-0105: 担当者候補の取得に失敗したら handleApiError に渡し、フォームを開かない', async () => {
     const err = businessError(403, 'COMMON_002', 'forbidden')
     mocks.listStaffCandidates.mockRejectedValue(err)
