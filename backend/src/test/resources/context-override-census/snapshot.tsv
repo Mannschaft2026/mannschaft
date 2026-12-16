@@ -1,7 +1,7 @@
 # CMP-261111-0508 追撃①: テストコンテキストの BeanOverride 棚卸し（凍結スナップショット）。手で編集しない。
 # 再生成: docs/conventions/backend/31-ci-shard-weighting.md の「構成キーの棚卸しと認可 override の番人」節。
-# summary classes=9783 nonSpring=6560 zero=25 overrides=3198 failed=0 distinctKeys=337 authzOverrides=1123
-!distinctKeysBaseline=337
+# summary classes=9814 nonSpring=6578 zero=25 overrides=3211 failed=0 distinctKeys=343 authzOverrides=1123
+!distinctKeysBaseline=343
 !authzOverrideBaseline=1123
 com.mannschaft.app.MannschaftApplicationTests	SPRING
 com.mannschaft.app.actionmemo.ActionMemoDailyPostIT	SPRING
@@ -253,11 +253,17 @@ com.mannschaft.app.billing.BillingContractOperationSystemPathIT$QuarantineBypass
 com.mannschaft.app.billing.BillingContractOperationTx1AtomicityIT	SPRING
 com.mannschaft.app.billing.BillingContractPayerHandoverJpaTest	SPRING
 com.mannschaft.app.billing.BillingDomainStartupSmokeTest	SPRING
+com.mannschaft.app.billing.BillingLegacyContractAuthorizationIT	SPRING
+com.mannschaft.app.billing.BillingLegacyContractHandoffIT	SPRING
+com.mannschaft.app.billing.BillingLegacyPlanPriceReadIT	SPRING
+com.mannschaft.app.billing.BillingLegacyPlanPromotionIT	SPRING
+com.mannschaft.app.billing.BillingLegacyPlanRoutingIT	SPRING
 com.mannschaft.app.billing.BillingOperationAuthorizerConcurrencyIT	SPRING
 com.mannschaft.app.billing.BillingPayerHandoverRequestEntityJpaTest	SPRING
 com.mannschaft.app.billing.BillingPayerHandoverStateMachineIT	SPRING
 com.mannschaft.app.billing.BillingPricePromotionConcurrencyIT	SPRING
 com.mannschaft.app.billing.BillingPriceVersionRepositoryIntegrationTest	SPRING
+com.mannschaft.app.billing.BillingSingleConnectionPoolIT	SPRING
 com.mannschaft.app.billing.PriceRevisionSingleFutureConstraintIT	SPRING
 com.mannschaft.app.billing.WithdrawalPayerHandoverAuthzIT	SPRING
 com.mannschaft.app.billing.api.BillingApiIdempotencyRepositoryDataJpaTest	SPRING
@@ -1228,6 +1234,7 @@ com.mannschaft.app.moderation.ContentReportDerivationContractIT$Underivable	SPRI
 com.mannschaft.app.moderation.ModerationScopeContractIT	SPRING
 com.mannschaft.app.moderation.ModerationScopeContractIT$ReReview	SPRING
 com.mannschaft.app.moderation.ModerationScopeContractIT$SelfCorrect	SPRING
+com.mannschaft.app.moderation.PersonReportHttpContractIT	SPRING
 com.mannschaft.app.moduleevent.ModuleEventAdminApiIT	SPRING
 com.mannschaft.app.moduleevent.ModuleEventExecutionAppIT	SPRING
 com.mannschaft.app.moduleevent.ModuleEventImpactBindingIT	SPRING
@@ -1342,6 +1349,10 @@ com.mannschaft.app.notification.confirmable.service.ConfirmableUnconfirmedScopeQ
 com.mannschaft.app.notification.credit.NotificationCreditFreeQuotaAlertTransactionIT	SPRING	spy:com.mannschaft.app.role.repository.UserRoleRepository
 com.mannschaft.app.notification.credit.batch.NotificationCreditExpiryTransactionIT	SPRING	spy:com.mannschaft.app.role.repository.UserRoleRepository
 com.mannschaft.app.notification.credit.batch.NotificationCreditMonthlyResetBatchIntegrationTest	SPRING
+com.mannschaft.app.notification.credit.entity.SavedCardMembershipTransactionIT	SPRING
+com.mannschaft.app.notification.credit.entity.SavedCardPersistenceIT	SPRING
+com.mannschaft.app.notification.credit.service.NotificationCreditCustomerServiceMySqlIT	SPRING
+com.mannschaft.app.notification.credit.service.NotificationCreditPurchaseReservationMySqlIT	SPRING
 com.mannschaft.app.notification.fanout.NotificationArchiveBatchIT	SPRING
 com.mannschaft.app.notification.fanout.NotificationFanoutEnqueueCommandIT	SPRING
 com.mannschaft.app.notification.fanout.NotificationFanoutJobRedIT	SPRING
@@ -2258,6 +2269,7 @@ com.mannschaft.app.search.GlobalSearchThreadVisibilityIT$EscapingUrlAndTime	SPRI
 com.mannschaft.app.search.GlobalSearchThreadVisibilityIT$ScopeBoundary	SPRING
 com.mannschaft.app.search.GlobalSearchThreadVisibilityIT$ThreadSpecific	SPRING
 com.mannschaft.app.search.InviteJoinRoleKindIT	SPRING
+com.mannschaft.app.search.RoleChangeSupporterGateIT	SPRING
 com.mannschaft.app.search.SearchHistoryContractIT	SPRING
 com.mannschaft.app.search.SearchHistoryContractIT$ConcurrentHistory	SPRING
 com.mannschaft.app.search.SearchHistoryContractIT$History	SPRING
@@ -2335,6 +2347,7 @@ com.mannschaft.app.shift.ShiftChangeRequestScopeContractIT$ListChangeRequests	SP
 com.mannschaft.app.shift.ShiftChangeRequestScopeContractIT$OracleCompletion	SPRING
 com.mannschaft.app.shift.ShiftChangeRequestScopeContractIT$ReviewChangeRequest	SPRING
 com.mannschaft.app.shift.ShiftChangeRequestScopeContractIT$WithdrawChangeRequest	SPRING
+com.mannschaft.app.shift.ShiftChangeRequestVersionContractIT	SPRING
 com.mannschaft.app.shift.ShiftDeletedParentConcealmentContractIT	SPRING
 com.mannschaft.app.shift.ShiftErrorHandlingContractIT	SPRING
 com.mannschaft.app.shift.ShiftHourlyRateDeleteAuthzIT	SPRING
