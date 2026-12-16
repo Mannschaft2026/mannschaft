@@ -1,10 +1,31 @@
 <script setup lang="ts">
-import type { SidebarCategory } from '~/types/sidebar'
+import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { getScopeAdminMenuItems, type ScopeAdminMenuKey } from '~/composables/useScopeAdminMenuItems'
 
 const props = defineProps<{
   teamId: string
   memberLensActive?: boolean
 }>()
+
+// /admin/* の管理メニュー項目は設定ハブと共通の定義から組み立てる（CMP-260902-1016）。
+// 遷移先は数値スコープ ID で動くため、所属一覧から slug で解決する（slug を scopeId に流さない）。
+const { numericScopeId, ensureLoaded: ensureNumericScopeId } = useMyScopeNumericId('team', () => props.teamId)
+const { handleApiError } = useErrorHandler()
+async function resolveNumericScopeId() {
+  const result = await ensureNumericScopeId()
+  if (!result.ok) handleApiError(result.error)
+}
+onMounted(resolveNumericScopeId)
+watch(() => props.teamId, resolveNumericScopeId)
+
+const adminMenuItems = computed(() => {
+  const scope = { scopeType: 'team' as const, slug: props.teamId, numericScopeId: numericScopeId.value }
+  return new Map(getScopeAdminMenuItems(scope).map(item => [item.key, item]))
+})
+/** 共通定義の項目（数値 ID 未確定の間は無い）。 */
+function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {
+  return keys.flatMap(key => adminMenuItems.value.get(key) ?? [])
+}
 
 const categories = computed<SidebarCategory[]>(() => [
   {
@@ -89,8 +110,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // CMP-260907-0851: 領収書はチームスコープでも発行できる（BE ReceiptScopeType に TEAM がある）ため、
       // 組織サイドバーと同じ条件（payment モジュール有効・DEPUTY_ADMIN 以上）でチームにも導線を置く。
       // CMP-261208-1107: 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（発行者設定は従来どおり DEPUTY_ADMIN 以上）。
-      { labelKey: 'teamSidebar.item.receipts', icon: 'pi pi-receipt', path: '', absolutePath: '/admin/receipts', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN', access: 'receipt-manage' },
-      { labelKey: 'teamSidebar.item.receiptSettings', icon: 'pi pi-id-card', path: '', absolutePath: '/admin/receipt-settings', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('receipts'),
+      ...adminItems('receipt-settings'),
       // F09.17 Phase 11-d-4: チーム広告主機能（チーム ADMIN のみ表示。
       // moduleSlug は組織版と同じ 'ad_display' を流用し、有効化判定を統一する）。
       { labelKey: 'teamSidebar.item.advertiser', icon: 'pi pi-megaphone', path: 'advertiser', moduleSlug: 'ad_display', requiredRole: 'ADMIN' },
@@ -113,7 +134,7 @@ const categories = computed<SidebarCategory[]>(() => [
       // モジュールが持つ相見積もりカンバンで使う業者台帳。スコープをクエリで受け取る実装のため
       // absolutePath にクエリを付けて渡す（BaseSidebar が itemLinkTo() でそのまま使う）。
       // 閲覧は checkMembership・作成/更新/削除は checkAdminOrAbove（VendorController 参照）のため DEPUTY_ADMIN。
-      { labelKey: 'teamSidebar.item.vendors', icon: 'pi pi-briefcase', path: '', absolutePath: `/admin/vendors?scope=teams&scopeId=${props.teamId}`, moduleSlug: 'repair_longterm_plan', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('vendors'),
     ],
   },
   {
@@ -136,7 +157,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'teamSidebar.item.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'teamSidebar.item.memberPermissions', icon: 'pi pi-user-edit', path: '', absolutePath: '/admin/member-permissions', moduleSlug: null, requiredRole: 'ADMIN' },
+      ...adminItems('member-permissions'),
       { labelKey: 'teamSidebar.item.shiftSettings', icon: 'pi pi-sliders-h', path: 'settings/shift', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-manage' },
       // CMP-260910-1555: 時給を登録する入口が画面に無く、シフトを公開しても予算の消化額が
       // 0 円のままになっていたため新設。金銭情報なので閲覧は ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・
@@ -154,16 +175,16 @@ const categories = computed<SidebarCategory[]>(() => [
       // absolutePath の素のパスで足りる（vendors のようなクエリ受け取りは不要）。
       // LINE 連携・SNS フィード連携はモジュール定義に対応スラッグが無い（module_definitions に存在しない）ため moduleSlug: null。
       // 権限は LineBotConfigService/SnsFeedConfigService の checkAdminOrAbove（作成/更新/削除）に合わせ DEPUTY_ADMIN。
-      { labelKey: 'teamSidebar.item.lineSettings', icon: 'pi pi-comment', path: '', absolutePath: '/admin/line-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'teamSidebar.item.snsSettings', icon: 'pi pi-share-alt', path: '', absolutePath: '/admin/sns-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('line-settings'),
+      ...adminItems('sns-settings'),
       // EventCategoryCommonController.checkCategoryScopeAdminAccess は checkAdminOrAbove。schedule モジュールは
       // 全レベル常時有効（V2.024/CLAUDE.md）のため moduleSlug: 'schedule' を付けても実害はないが、
       // カテゴリ管理自体はモジュール可否と無関係の設定画面なので他の設定項目と同じく null とする。
-      { labelKey: 'teamSidebar.item.scheduleSettings', icon: 'pi pi-calendar-times', path: '', absolutePath: '/admin/schedule-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('schedule-settings'),
       // BulletinCategoryService はカテゴリの作成・更新・削除で checkMembership に加えて
       // requireManageContent を呼ぶ（BulletinAccessGuard:150）。この権限は DEPUTY_ADMIN 付与判定に
       // 使われるものなので、一般 MEMBER に項目を出しても操作は 403 になる。
-      { labelKey: 'teamSidebar.item.bulletinCategories', icon: 'pi pi-tags', path: '', absolutePath: '/admin/bulletin-categories', moduleSlug: 'bulletin', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('bulletin-categories'),
     ],
   },
 ])

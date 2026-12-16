@@ -128,7 +128,15 @@
       }
     },
     "settingsHub": {
-      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다."
+      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다.",
+      "empty": "표시할 수 있는 관리 메뉴가 없습니다.",
+      "groups": {
+        "operations": "운영·설정",
+        "communication": "연락·공개",
+        "members": "멤버",
+        "money": "금전",
+        "facility": "시설"
+      }
     },
     "personReports": {
       "title": "사람 신고",

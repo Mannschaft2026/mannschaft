@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { getScopeAdminMenuItems, resolveScopeAdminMenuLink, type ScopeAdminMenuItem } from '~/composables/useScopeAdminMenuItems'
+import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
+import type { SidebarItem } from '~/types/sidebar'
+import type { AdminMenuCardItem } from '~/components/admin/AdminMenuCardGroups.vue'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -8,7 +12,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const slug = computed(() => props.slug)
-const { roleName, isScopeAdmin: isAdmin, loadPermissions } = useRoleAccess(props.scopeType, slug)
+const { roleName, isScopeAdmin: isAdmin, can, loadPermissions } = useRoleAccess(props.scopeType, slug)
 const { getAdminActionRequired } = useScopeTabApi()
 const flags = useFeatureFlagStore()
 const { isRouteAvailable } = useRouteAvailability()
@@ -20,44 +24,80 @@ const scopeManagerAccess = computed(
 )
 // 運営（SYSTEM_ADMIN）にはテナントの設定を出さない（戦役 Z-A PR3）。兼任のスコープ管理者だけが対象。
 const hubAccess = computed(() => scopeManagerAccess.value)
-const base = computed(
-  () => `/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.slug}`,
-)
 
-interface SettingsLink {
-  path: string
-  title: string
-  adminOnly?: boolean
-  readOnly?: boolean
+const scopeStore = useScopeStore()
+const { numericScopeId, scopeName, ensureLoaded: ensureNumericScopeId } = useMyScopeNumericId(props.scopeType, slug)
+const { getTeamModules } = useModuleApi()
+const { getOrganizationModules } = useOrganizationModuleApi()
+const enabledModuleSlugs = ref<ReadonlySet<string>>(new Set())
+// モジュール・所属一覧の取得失敗。権限取得の失敗（loadError）と違い、取得できた範囲の項目は出し続けて再試行を促す。
+const partialError = shallowRef<unknown>(null)
+
+const menuScope = computed(() => ({
+  scopeType: props.scopeType,
+  slug: props.slug,
+  numericScopeId: numericScopeId.value,
+}))
+
+// 項目の定義はサイドバーと共通（useScopeAdminMenuItems）、可視判定もサイドバーと同じ関数（isSidebarItemVisible）を通す
+// （CMP-260902-1016）。運営（SYSTEM_ADMIN）の素通しは持たない（operatorBypass は常に false。
+// docs/security/03_role_authority_model.md §3.6）。要求ロールは「スコープの ADMIN / DEPUTY_ADMIN」で判定する。
+const menuItems = computed<AdminMenuCardItem[]>(() => {
+  if (!scopeManagerAccess.value) return []
+  const scope = menuScope.value
+  const visibilityContext = {
+    scopeType: props.scopeType,
+    roleName: roleName.value,
+    isScopeAdmin: isAdmin.value,
+    isAdmin: isAdmin.value,
+    isAdminOrDeputy: scopeManagerAccess.value,
+    can,
+    enabledModuleSlugs: enabledModuleSlugs.value,
+    memberLensActive: false,
+    operatorBypass: false,
+    deputyHourlyRateViewEnabled: false,
+    loyaltyAllowed: false,
+    isFeatureVisible: () => true,
+    // 閉鎖先・機能別キーが OFF の画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
+    isRouteAvailable: (to: string) => isRouteAvailable(to),
+    linkTo: (item: SidebarItem) => resolveScopeAdminMenuLink(item as ScopeAdminMenuItem, scope),
+  }
+  return getScopeAdminMenuItems(scope)
+    .filter(item => isSidebarItemVisible(item, visibilityContext))
+    .map(item => ({
+      key: item.key,
+      labelKey: item.labelKey,
+      icon: item.icon,
+      group: item.group,
+      to: resolveScopeAdminMenuLink(item, scope),
+      // チームの TODO ラベルは副管理者にも出すが、編集は ADMIN だけなので閲覧のみと明示する。
+      readOnly: item.key === 'todo-status-labels' && props.scopeType === 'team' && !isAdmin.value,
+    }))
+})
+
+/** 現在スコープ（/admin/* 画面が読む）をハブのスコープへ揃える。数値 ID が確定したときだけ書き換える。 */
+function alignCurrentScope() {
+  const id = numericScopeId.value
+  if (id === null) return
+  const current = scopeStore.current
+  if (current.type === props.scopeType && current.id === String(id)) return
+  if (props.scopeType === 'team') scopeStore.setTeamScope(id, scopeName.value)
+  else scopeStore.setOrganizationScope(id, scopeName.value)
 }
 
-const links = computed(() => {
-  const settings: SettingsLink[] = [
-    { path: 'faq-settings', title: 'faq.settings.title', adminOnly: true },
-    { path: 'public-settings', title: 'public.publicSettings.title' },
-    {
-      path: 'todo-status-labels',
-      title: 'todo.statusLabel.management.title',
-      adminOnly: props.scopeType === 'organization',
-      readOnly: props.scopeType === 'team' && !isAdmin.value,
-    },
-  ]
-  if (props.scopeType === 'team') {
-    settings.unshift({ path: 'shift', title: 'teamShiftSettings.title' })
-  } else {
-    settings.push({
-      path: 'notification-credits',
-      title: 'notificationCredit.title',
-      adminOnly: true,
-    })
+type ModulesResult = { ok: true, slugs: ReadonlySet<string> } | { ok: false, error: unknown }
+
+async function fetchEnabledModules(requestedSlug: string): Promise<ModulesResult> {
+  try {
+    const modules = props.scopeType === 'organization'
+      ? await getOrganizationModules(requestedSlug)
+      : (await getTeamModules(requestedSlug)).data
+    return { ok: true, slugs: new Set(modules.filter(module => module.isEnabled).map(module => module.moduleSlug)) }
   }
-  return settings.filter((link) => {
-    if (!scopeManagerAccess.value) return false
-    if (link.adminOnly && !isAdmin.value) return false
-    // 閉鎖先・機能別キーが OFF の設定画面は案内しない（先行リリース A4-2。判定は共通部品に一本化）。
-    return isRouteAvailable(`${base.value}/settings/${link.path}`)
-  })
-})
+  catch (error) {
+    return { ok: false, error }
+  }
+}
 
 let loadSequence = 0
 async function loadPage() {
@@ -67,6 +107,8 @@ async function loadPage() {
   loading.value = true
   loadError.value = null
   confirmedScopeManager.value = false
+  enabledModuleSlugs.value = new Set()
+  partialError.value = null
   try {
     const result = await loadPermissions()
     if (!isCurrent()) return
@@ -89,6 +131,18 @@ async function loadPage() {
     if (scopeManagerAccess.value && props.scopeType === 'team' && !flags.publicLoaded) {
       await flags.loadPublicFlags()
     }
+    if (scopeManagerAccess.value) {
+      // モジュール有効状態と数値スコープ ID は各 1 回だけ取得する（項目数に比例させない）。
+      const [modulesResult, numericIdResult] = await Promise.all([
+        fetchEnabledModules(requestedSlug),
+        ensureNumericScopeId(),
+      ])
+      if (!isCurrent()) return
+      if (modulesResult.ok) enabledModuleSlugs.value = modulesResult.slugs
+      const failure = !modulesResult.ok ? modulesResult.error : (!numericIdResult.ok ? numericIdResult.error : null)
+      if (failure !== null) partialError.value = failure
+      alignCurrentScope()
+    }
   } catch (error) {
     if (isCurrent()) loadError.value = error
   } finally {
@@ -110,19 +164,9 @@ watch(slug, loadPage)
       icon="pi pi-lock"
       :message="t('adminConsole.middleware.accessDeniedBody')"
     />
-    <div v-else class="grid gap-4 sm:grid-cols-2">
-      <SectionCard v-for="link in links" :key="link.path">
-        <NuxtLink
-          :to="`${base}/settings/${link.path}`"
-          class="flex min-h-11 min-w-0 items-center justify-between gap-3 text-primary-600 hover:underline dark:text-primary-400"
-        >
-          <span>{{ t(link.title) }}</span>
-          <i class="pi pi-arrow-right shrink-0" aria-hidden="true" />
-        </NuxtLink>
-        <p v-if="link.readOnly" class="mt-2 text-sm text-surface-500">
-          {{ t('adminConsole.settingsHub.readOnly') }}
-        </p>
-      </SectionCard>
-    </div>
+    <template v-else>
+      <DashboardErrorState v-if="partialError" :error="partialError" @retry="loadPage" />
+      <AdminMenuCardGroups :items="menuItems" />
+    </template>
   </div>
 </template>

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { useTeamStore } from '~/stores/useTeamStore'
+import { useOrganizationStore } from '~/stores/useOrganizationStore'
 
 /**
  * CMP-261208-1107: 領収書の導線は「ADMIN と、RECEIPT_MANAGE を委譲された DEPUTY_ADMIN」だけに出す。
@@ -77,6 +79,9 @@ describe.each(sidebars)('$name サイドバーの領収書導線（CMP-261208-11
   beforeEach(() => {
     // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
     useFeatureFlagStore().closureState = 'open'
+    // /admin/* 項目は数値スコープ ID（所属一覧から slug で解決）が確定してから出る（CMP-260902-1016）。
+    useTeamStore().myTeams = [{ id: 101, slug: 'my-team', name: 'T', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
+    useOrganizationStore().myOrganizations = [{ id: 201, slug: 'my-org', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 }]
     vi.clearAllMocks()
     roleName.value = 'ADMIN'
     permissions.value = []

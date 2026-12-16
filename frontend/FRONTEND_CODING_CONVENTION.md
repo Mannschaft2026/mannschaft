@@ -56,6 +56,10 @@
 | トースト通知 | `useNotification()` | `useToast()` の直接呼び出し |
 | ページネーション状態 | `usePagination()`（未実装なら作って共通化） | `page`, `rows`, `totalRecords` を各ページで個別管理 |
 
+### スコープ管理者向け `/admin/*` 画面を新設したら管理メニューへ載せる **【必須】**（CMP-260902-1016）
+
+チーム・組織の管理者（ADMIN / DEPUTY_ADMIN）が使う `app/pages/admin/` 配下の画面を新設したら、`composables/useScopeAdminMenuItems.ts` の `getScopeAdminMenuItems` に項目を足す（設定ハブとサイドバーの両方に出る。TeamSidebar / OrganizationSidebar に `/admin/*` の絶対パスを直書きしない）。載せない画面（運営専用・スコープ外・別の入口を持つ画面）は、`tests/unit/guards/fixtures/admin-menu-page-exclusions.json` へ**理由付き**で載せる。どちらにも無いと番人 `admin-menu-coverage-guard.spec.ts` が CI で赤になる。可視判定は `isSidebarItemVisible`（`composables/useSidebarItemVisibility.ts`）を通し、画面側で権限・モジュールの判定を組み直さない。遷移先が数値スコープ ID を要るときは、所属一覧から `useMyScopeNumericId` で解決する（slug を `scopeId` に流さない）。i18n キーは 6 言語に入れる（`admin-menu-locale-parity.spec.ts`）。
+
 ### 範囲外・未公開機能への導線は共通部品を通す **【必須】**（CMP-261201-2347 A4-2）
 
 先行リリースの閉鎖表（`constants/extendedScopeRoutes.generated.ts`）や機能別キー（`GATE_ROUTE_MAP`）の対象へ向く可能性があるリンク・タブ・カード・ナビ項目は、次の共通部品を通して出し分ける。閉鎖中・閉鎖状態が未取得（取得失敗を含む）・機能別キーが OFF の先には導線を出さない（押すと閉鎖表示・ダッシュボードへ戻される導線を作らない）。

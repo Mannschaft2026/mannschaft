@@ -128,7 +128,15 @@
       }
     },
     "settingsHub": {
-      "readOnly": "View only. Only an administrator can edit these labels."
+      "readOnly": "View only. Only an administrator can edit these labels.",
+      "empty": "There are no admin menu items available to you.",
+      "groups": {
+        "operations": "Operations",
+        "communication": "Communication & public",
+        "members": "Members",
+        "money": "Payments",
+        "facility": "Facilities"
+      }
     },
     "personReports": {
       "title": "Person reports",

@@ -128,7 +128,15 @@
       }
     },
     "settingsHub": {
-      "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas."
+      "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas.",
+      "empty": "No hay elementos de menú de administración disponibles.",
+      "groups": {
+        "operations": "Operación y ajustes",
+        "communication": "Comunicación y publicación",
+        "members": "Miembros",
+        "money": "Pagos",
+        "facility": "Instalaciones"
+      }
     },
     "personReports": {
       "title": "Denuncias de personas",

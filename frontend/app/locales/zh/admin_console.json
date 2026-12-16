@@ -128,7 +128,15 @@
       }
     },
     "settingsHub": {
-      "readOnly": "仅供查看。只有管理员可以编辑这些标签。"
+      "readOnly": "仅供查看。只有管理员可以编辑这些标签。",
+      "empty": "没有可显示的管理菜单。",
+      "groups": {
+        "operations": "运营与设置",
+        "communication": "联络与公开",
+        "members": "成员",
+        "money": "资金",
+        "facility": "设施"
+      }
     },
     "personReports": {
       "title": "人员举报",

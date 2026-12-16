@@ -128,7 +128,15 @@
       }
     },
     "settingsHub": {
-      "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。"
+      "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。",
+      "empty": "表示できる管理メニューはありません。",
+      "groups": {
+        "operations": "運営・設定",
+        "communication": "連絡・公開",
+        "members": "メンバー",
+        "money": "お金",
+        "facility": "施設"
+      }
     },
     "personReports": {
       "title": "人への通報",

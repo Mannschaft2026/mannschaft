@@ -135,15 +135,25 @@
 
 | 設定 | チーム | 組織 | 既存ページに合わせた導線条件 |
 |---|---|---|---|
-| シフト通知 | `settings/shift` | なし | ADMIN/DEPUTY_ADMIN、`FEATURE_SHIFT_ENABLED` 公開時のみ |
-| FAQ | `settings/faq-settings` | 同左 | ADMIN または既存例外の SYSTEM_ADMIN（組織は既存 `org-role-guard` も維持） |
-| 公開設定 | `settings/public-settings` | 同左 | ADMIN/DEPUTY_ADMIN または既存例外の SYSTEM_ADMIN |
-| TODOラベル | `settings/todo-status-labels` | 同左 | チームはADMIN編集・DEPUTY_ADMIN閲覧、組織は既存ADMIN限定 |
-| 通知クレジット | なし | `settings/notification-credits` | 既存ADMIN限定 |
+| シフト通知 | `settings/shift` | なし | スコープの ADMIN/DEPUTY_ADMIN、シフト機能の公開時のみ（サイドバーの「シフト設定」は MANAGE_SHIFTS 必須でより厳しい。ハブが DEPUTY_ADMIN にも出すのは従来挙動の維持で、定義側コメントに明記） |
+| FAQ | `settings/faq-settings` | 同左 | スコープの ADMIN のみ |
+| 公開設定 | `settings/public-settings` | 同左 | スコープの ADMIN/DEPUTY_ADMIN |
+| TODOラベル | `settings/todo-status-labels` | 同左 | チームは ADMIN 編集・DEPUTY_ADMIN 閲覧のみ（「閲覧のみ」注記）、組織は ADMIN 限定 |
+| 通知クレジット | なし | `settings/notification-credits` | スコープの ADMIN のみ |
 
-`settings/care-overrides` は本人の見守り関係に対する個別設定であり、管理者向け設定集約には含めない。ハブの権限は `auth`・`admin-console` と本体表示の二重で確認する。権限・公開フラグの取得失敗は空一覧へ倒さず再試行可能なエラー表示とし、公開済み設定だけを案内する。新しい権限名やAPIは追加しない。
+`settings/care-overrides` は本人の見守り関係に対する個別設定であり、管理者向け設定集約には含めない。ハブの権限は `auth`・`admin-console` と本体表示の二重で確認する。権限の取得失敗は空一覧へ倒さず再試行可能なエラー表示とする。新しい権限名やAPIは追加しない。
 
-SYSTEM_ADMIN兼任者は表示用 `roleName` だけで許可・拒否を決めず、既存 `isScopeAdmin` と、必要時だけプレビュー0件の既存管理APIでスコープ管理権限を確認する（[04](./04_security_authorization.md) §2.1）。通常のADMIN/DEPUTYにはこの追加確認を行わない。 FAQ・公開設定は既存BE/FEのSYSTEM_ADMIN例外を維持し、スコープ管理権限がなくてもこの2リンクだけを表示する。シフト・TODO・通知クレジットへ例外を広げず、スコープ管理権限のないSYSTEM_ADMINではシフト公開フラグの追加取得も行わない。
+#### 管理メニューへの格上げ（CMP-260902-1016）
+
+設定ハブを、スコープ管理者（ADMIN / DEPUTY_ADMIN）向けの**管理メニュー**として、サイドバーと同じ項目・同じ可視判定で提供する。
+
+- **項目の共通定義**: `frontend/app/composables/useScopeAdminMenuItems.ts`（`getScopeAdminMenuItems`）。上表の 5 項目に加え、サイドバーが持っていた `/admin/*` 設定 8 種（LINE 連携 `/admin/line-settings`・SNS フィード `/admin/sns-settings`・予定カテゴリ `/admin/schedule-settings`・掲示板カテゴリ `/admin/bulletin-categories`・領収書 `/admin/receipts`・領収書の発行者設定 `/admin/receipt-settings`・メンバー権限 `/admin/member-permissions`・業者マスタ `/admin/vendors`）を載せる。TeamSidebar / OrganizationSidebar もこの定義から `/admin/*` 項目を組み立てる。
+- **グループ**: 運営・設定 / 連絡・公開 / メンバー / お金 / 施設の 5 区画（`SCOPE_ADMIN_MENU_GROUPS`）。表示は `AdminMenuCardGroups.vue`（項目 0 件の区画は見出しごと出さず、全体 0 件は空状態）。
+- **可視判定**: `useSidebarItemVisibility.ts` の `isSidebarItemVisible`（BaseSidebar から抽出した純関数）をサイドバーとハブが共有する。ロール・モジュール有効状態・領収書の個別権限（`receipt-manage`）・閉鎖/機能ゲートを同じ順序で判定する。運営の素通し（`operatorBypass`）はサイドバーの既存挙動だけで、ハブは常に false。
+- **数値スコープ ID**: `/admin/*` 画面は現在スコープの数値 ID で動く。ハブは所属一覧（`/api/v1/me/teams`・`/me/organizations`）から slug で数値 ID を解決し、解決できたときだけ現在スコープ（`useScopeStore`）をハブのスコープへ揃えて `/admin/*` 項目を出す。未解決・解決失敗の間は `/admin/*` を出さず（slug を scopeId に流さない）、失敗は再試行可能なエラーで示す。業者マスタの `scopeId` も数値（従来サイドバーは slug を流していた不具合を是正）。
+- **API 呼び出し**: 権限・モジュール・所属一覧は各 1 回で、項目数に比例しない。スコープ切替後に旧スコープの応答が遅れて届いても破棄する。
+- **番人**: `frontend/tests/unit/guards/admin-menu-coverage-guard.spec.ts`。共通定義の全リンク先が `app/pages` に実在すること、`app/pages/admin` 配下の全ページが「共通定義に掲載」か「理由付き除外リスト（`tests/unit/guards/fixtures/admin-menu-page-exclusions.json`。運営専用・スコープ外の画面など）」のどちらかにあることを検査する。i18n は `tests/unit/i18n/admin-menu-locale-parity.spec.ts`。
+- シフト予算（`/admin/shift-budget/*`）は別戦役の担当で、本メニューには載せていない（除外リスト参照）。
 
 ---
 

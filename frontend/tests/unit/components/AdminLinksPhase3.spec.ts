@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { useTeamStore } from '~/stores/useTeamStore'
+import { useOrganizationStore } from '~/stores/useOrganizationStore'
 
 /**
  * CMP-260909-1141 Phase 3 のユニットテスト。
@@ -77,6 +79,9 @@ describe('Phase 3 運営管理ページ導線', () => {
     // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
     useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
+    // 業者マスタの scopeId は数値 ID。所属一覧（ストア）から slug で解決する（slug を scopeId に流さない。CMP-260902-1016）。
+    useTeamStore().myTeams = [{ id: 101, slug: 'team-1', name: 'T', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
+    useOrganizationStore().myOrganizations = [{ id: 201, slug: 'org-1', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 }]
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }]
   })
@@ -84,7 +89,7 @@ describe('Phase 3 運営管理ページ導線', () => {
   it('P3-TEAM-001: DEPUTY_ADMIN + repair_longterm_plan 有効なら vendors がクエリ付きで出る', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     const wrapper = await mountTeamSidebar()
-    expect(wrapper.html()).toContain('href="/admin/vendors?scope=teams&amp;scopeId=team-1"')
+    expect(wrapper.html()).toContain('href="/admin/vendors?scope=teams&amp;scopeId=101"')
   })
 
   it('P3-TEAM-002: repair_longterm_plan 無効なら vendors は出ない', async () => {
@@ -123,7 +128,7 @@ describe('Phase 3 運営管理ページ導線', () => {
   it('P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     const wrapper = await mountOrgSidebar()
-    expect(wrapper.html()).toContain('href="/admin/vendors?scope=organizations&amp;scopeId=org-1"')
+    expect(wrapper.html()).toContain('href="/admin/vendors?scope=organizations&amp;scopeId=201"')
   })
 })
 
