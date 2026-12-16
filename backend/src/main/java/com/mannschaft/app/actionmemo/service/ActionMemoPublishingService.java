@@ -224,8 +224,14 @@ public class ActionMemoPublishingService {
         // 4. team_id 解決（リクエスト → settings.defaultPostTeamId → 400）
         Long teamId = resolveTeamId(request.getTeamId(), userId);
 
-        // 5. チームメンバーシップ検証（IDOR 対策: 非メンバーは 404。非公開チームは正式メンバー以上だけ）
-        requirePostableTeam(userId, teamId);
+        // 5. チームメンバーシップ検証（IDOR 対策: 非メンバーは 404）
+        // 非公開チームは正式メンバー以上だけ（共通の門の区分 (b)。SYSTEM_ADMIN の免除なし。CMP-261124-0159 PR-E2EFIX）。
+        // 在籍を失ってロールだけが残った元管理者は非所属と同じ 404。投稿先の候補（ActionMemoPostTargetService）も同じ区分で絞る。
+        // 判定は private メソッドに切り出さない（クラス単位の @Transactional のため、切り出すと新しい入口として D-3T に数えられる）
+        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)
+                || scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TEAM_NOT_FOUND);
+        }
 
         // 6. 本文フォーマット生成
         String content = buildPublishToTeamContent(memo, request.getExtraComment());
@@ -267,8 +273,14 @@ public class ActionMemoPublishingService {
         // team_id 解決
         Long teamId = resolveTeamId(request.getTeamId(), userId);
 
-        // チームメンバーシップ検証（非公開チームは正式メンバー以上だけ）
-        requirePostableTeam(userId, teamId);
+        // チームメンバーシップ検証
+        // 非公開チームは正式メンバー以上だけ（共通の門の区分 (b)。SYSTEM_ADMIN の免除なし。CMP-261124-0159 PR-E2EFIX）。
+        // 在籍を失ってロールだけが残った元管理者は非所属と同じ 404。投稿先の候補（ActionMemoPostTargetService）も同じ区分で絞る。
+        // 判定は private メソッドに切り出さない（クラス単位の @Transactional のため、切り出すと新しい入口として D-3T に数えられる）
+        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)
+                || scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TEAM_NOT_FOUND);
+        }
 
         // 当日の WORK かつ未投稿のメモを取得
         List<ActionMemoEntity> workMemos = memoRepository
@@ -294,21 +306,6 @@ public class ActionMemoPublishingService {
                 .teamId(teamId)
                 .postedCount(postedCount)
                 .build();
-    }
-
-    /**
-     * 投稿先チームへ書き込めるかを確かめ、書き込めなければ非所属と同じ 404（{@code ACTION_MEMO_019}）で拒否する。
-     *
-     * <p>所属（{@code user_roles}）に加え、共通の門の区分 (b)（{@link ScopeContentAccessGate#isBeyondTeamContentCap}。
-     * SYSTEM_ADMIN の免除なし）で、非公開チームでは正式メンバー以上であることを要する（CMP-261124-0159 PR-E2EFIX）。
-     * 在籍を失ってロールだけが残った元管理者は、非公開チームでは非所属と同じ結果になる。公開側のチームは従来どおり。
-     * 投稿先の候補（{@link ActionMemoPostTargetService#getAvailableTeams}）も同じ区分で絞る。</p>
-     */
-    private void requirePostableTeam(Long userId, Long teamId) {
-        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)
-                || scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
-            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TEAM_NOT_FOUND);
-        }
     }
 
     /**
