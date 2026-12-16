@@ -67,6 +67,7 @@ import java.util.UUID;
  *   <li>GET /api/v1/resumes/{id}/preview — プレビュー表示</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/resumes")
 @Tag(name = "履歴書・職務経歴書", description = "F01.10 履歴書バージョン CRUD・複製・出力")

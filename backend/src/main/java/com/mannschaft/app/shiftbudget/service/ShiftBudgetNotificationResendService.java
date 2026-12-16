@@ -21,7 +21,7 @@ import java.util.Map;
  * <h2>監査済み例外である理由</h2>
  * <p>本クラスは「業務処理に<b>付随</b>する通知」ではなく、<b>通知を出すこと自体がユースケースの本体</b>である
  * （運用者が管理 API / リトライバッチから「あの通知をもう一度送れ」と命じる経路）。したがって
- * 番人 {@code NotificationTransactionBoundaryGuardTest} の {@code AUDITED_EXCEPTIONS} に登録し、
+ * 番人 {@code NotificationTransactionBoundaryGuardTest} の {@code AUDITED_EXCEPTION_METHODS}（メソッド粒度）に登録し、
  * 「業務コミット後に配送せよ」という契約の適用対象から外す。
  * リトライ結果は同期 API {@code ShiftBudgetFailedEventService#retry} の応答
  * （success / 新ステータス）としてそのまま返す契約なので、{@code AFTER_COMMIT} へ移すと

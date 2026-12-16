@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.parking.dto.AssignRequest;
@@ -46,6 +47,9 @@ class ParkingAssignmentServiceTest {
     // 認可根治 Wave6: assign/release/bulkAssign に checkAdminOrAbove を敷設したため
     // 本 UT でも AccessControlService の注入が必須（未注入だと NPE で全滅する）。
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ParkingAssignmentService service;
 
     private static final String SCOPE_TYPE = "TEAM";

@@ -63,8 +63,8 @@ public class PerformanceMetricService {
      * @return 指標レスポンスリスト
      */
     public List<MetricResponse> listMetrics(Long teamId, Long actorUserId) {
-        // 閲覧系: checkMembership。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系の認可（読み取りの共通の門。親チーム上限を含む）は、コンストラクタ署名が凍結ストア（D-5）の照合キーに
+        // 載っていて本クラスへ門を注入できないため、呼び出し元の PerformanceMetricController で行う（唯一の呼び出し元）。
         List<PerformanceMetricEntity> metrics = metricRepository.findByTeamIdOrderBySortOrderAsc(teamId);
         return performanceMapper.toMetricResponseList(metrics);
     }
@@ -290,8 +290,7 @@ public class PerformanceMetricService {
      * @return 連携可能フィールドリスト
      */
     public List<LinkableFieldResponse> listLinkableFields(Long teamId, Long actorUserId) {
-        // 閲覧系: checkMembership。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系の認可（読み取りの共通の門）は呼び出し元の PerformanceMetricController で行う（listMetrics と同じ理由）。
 
         // チームの活動テンプレートから NUMBER 型フィールドを取得
         List<ActivityTemplateFieldEntity> numberFields =

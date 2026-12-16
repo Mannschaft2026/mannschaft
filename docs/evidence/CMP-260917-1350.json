@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-1350",
+  "scope": "app",
+  "implementation": { "pr": 4350, "sha": "24867e1f954141e89c94af34caf0d61d9873e6f2" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予算・領収書・ダイレクトメール・業者マスタ・サイネージ・分析の管理者向けGETを MEMBER・他組織ADMIN・非会員が取得すると403（分析は404 TEAMANALYTICS_001）、未認証は401",
+      "tests": [
+        { "name": "既実装_一般会員は分析404その他403", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "既実装_別組織管理者は分析404その他403", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "未認証は401", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ADMIN では6群とも200が返る（DEPUTY_ADMIN の領収書は委譲なしで403）",
+      "tests": [
+        { "name": "既実装_組織管理者は一覧集計200", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "既実装_組織副管理者は一覧集計200_領収書だけは委譲なしで403", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "領収書の他人宛詳細・PDF、サイネージ画面詳細の迂回経路で MEMBER が閲覧できない",
+      "tests": [
+        { "name": "red_組織会員は他人の管理領収書詳細を閲覧できない", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "red_組織会員は他人の管理領収書PDFを取得できない", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "red_組織会員は管理画面詳細を閲覧できない", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "管理者は兄弟詳細とPDFを取得でき副管理者は画面詳細だけ取得できる", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "本人用 /api/v1/my/receipts などメンバー本人用の経路と TEAM の既存契約は200のまま壊れていない",
+      "tests": [
+        { "name": "本人領収書一覧とPDFは維持し他人PDFは404", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "TEAM会員の公開済み閲覧契約を維持する", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" },
+        { "name": "画面の非所属403と不在404の既存契約を維持する", "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationAdminReadScopeContractIT.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 44998031736 },
+    { "runId": 44998031738 },
+    { "runId": 44998031786 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4350" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260917-1350/real-e2e-20261216.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260917-1350/exploratory-20261216.md" }
+  },
+  "regressions": []
+}

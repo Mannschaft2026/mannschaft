@@ -1,5 +1,6 @@
 package com.mannschaft.app.inbox.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.inbox.InboxPriority;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.InboxState;
@@ -23,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +55,8 @@ public class InboxAggregationService {
     private final InboxLabelLinkRepository labelLinkRepository;
     private final NotificationLabelRepository labelRepository;
     private final InboxLabelSuggestionRules suggestionRules;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中は範囲外スコープ（委員会）の項目を受信箱から外す。 */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
 
     /**
      * インボックス一覧を集約取得する（フィルタ・ページング）。
@@ -74,8 +78,7 @@ public class InboxAggregationService {
         // フィルタ（state → sourceType → priority → label）
         List<InboxItemDto> filtered = merged.stream()
                 .filter(it -> matchesState(it, stateFilter))
-                .filter(it -> sourceTypes == null || sourceTypes.isEmpty()
-                        || sourceTypes.contains(it.sourceType()))
+                .filter(it -> matchesSourceTypes(it, sourceTypes))
                 .filter(it -> priorities == null || priorities.isEmpty()
                         || priorities.contains(it.priority()))
                 .filter(it -> labelId == null || hasLabel(it, labelId))
@@ -105,7 +108,11 @@ public class InboxAggregationService {
         for (InboxItemDto it : merged) {
             byState.merge(it.state().name(), 1L, Long::sum);
             byPriority.merge(it.priority().name(), 1L, Long::sum);
-            bySourceType.merge(it.sourceType().name(), 1L, Long::sum);
+            // 種類別は、一覧の種類フィルタ（matchesSourceTypes）と同じく畳んだカードの中の種類で数える
+            // （CMP-261002-1602: 代表の行の種類だけで数えると、代表が通知の行になった確認通知が 0 件になる）。
+            for (InboxSourceType type : sourceTypesOf(it)) {
+                bySourceType.merge(type.name(), 1L, Long::sum);
+            }
         }
         return new InboxSummaryResponse(byState, byPriority, bySourceType);
     }
@@ -142,6 +149,45 @@ public class InboxAggregationService {
                             Comparator.nullsLast(Comparator.naturalOrder()));  // タイブレーク2: sourceId（昇順）
 
     /**
+     * 名寄せの代表の選び方（CMP-261002-1602 AC1-9）: actionUrl が空（null・空白のみ）でない行を先に、
+     * 同じ側の中では {@link #ITEM_ORDER}。
+     */
+    private static final Comparator<InboxItemDto> REPRESENTATIVE_ORDER =
+            Comparator.<InboxItemDto>comparingInt(it -> hasActionUrl(it) ? 0 : 1)
+                    .thenComparing(ITEM_ORDER);
+
+    private static boolean hasActionUrl(InboxItemDto item) {
+        return item.actionUrl() != null && !item.actionUrl().isBlank();
+    }
+
+    /**
+     * 種類フィルタ（CMP-261002-1602）。畳んだカードは、構成メンバーの中に指定の種類の行が 1 つでもあれば出す
+     * （代表の行の種類だけで判定すると、代表を actionUrl で選んだ結果、確認必須などの種類で絞ったときに
+     * カードが消える）。
+     */
+    private static boolean matchesSourceTypes(InboxItemDto item, List<InboxSourceType> sourceTypes) {
+        if (sourceTypes == null || sourceTypes.isEmpty()) {
+            return true;
+        }
+        if (sourceTypes.contains(item.sourceType())) {
+            return true;
+        }
+        return item.groupMembers() != null
+                && item.groupMembers().stream().anyMatch(ref -> sourceTypes.contains(ref.sourceType()));
+    }
+
+    /** カードに含まれる種類（代表の種類＋構成メンバーの種類・重複なし）。{@link #matchesSourceTypes} と同じ範囲。 */
+    private static Set<InboxSourceType> sourceTypesOf(InboxItemDto item) {
+        Set<InboxSourceType> types = EnumSet.of(item.sourceType());
+        if (item.groupMembers() != null) {
+            for (InboxItemRef ref : item.groupMembers()) {
+                types.add(ref.sourceType());
+            }
+        }
+        return types;
+    }
+
+    /**
      * 当該ページまでに必要な取得ウィンドウ件数を算出する（Phase3 ③）。
      *
      * <p>{@code (page+1)*size} が「当該ページ末尾までに表示しうる上位件数」。これに {@link #SAFETY_MARGIN} を
@@ -163,6 +209,10 @@ public class InboxAggregationService {
         List<InboxItemDto> raw = new ArrayList<>();
         for (InboxSourceAdapter adapter : sourceAdapters) {
             raw.addAll(adapter.fetch(userId, window));
+        }
+        // 1-b. 閉鎖中は範囲外スコープ（委員会）の項目を除く（拒否ではなく除外。名寄せの前に外す。陣 A3-5b）
+        if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            raw.removeIf(r -> r.scope() != null && ExtendedScopeTypeGuard.isOutOfScopeType(r.scope().type()));
         }
 
         // 2-a. 出現した通知だけの状態を取得し、無関係な過去のtriage履歴を読まない。
@@ -289,7 +339,8 @@ public class InboxAggregationService {
      * canonicalRef に詰めているため、決して他項目と同一グループにならない（設計書 §8）。</p>
      *
      * <ul>
-     *   <li><b>代表</b>: グループ内で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。</li>
+     *   <li><b>代表</b>: actionUrl が空でない行を優先し、その中で {@link #ITEM_ORDER} 最上位（priority 最優先・新着）。
+     *       全員が空なら従来どおり {@link #ITEM_ORDER} 最上位（CMP-261002-1602）。</li>
      *   <li><b>groupCount</b>: 構成メンバー件数（単一は 1）。</li>
      *   <li><b>groupMembers</b>: 全構成メンバーの {@code (sourceType, sourceId)}（FE が bulk triage で一括適用）。</li>
      *   <li><b>state</b>: 最も未処理側（UNREAD &gt; READ &gt; SNOOZED &gt; ARCHIVED を優先）。</li>
@@ -312,8 +363,9 @@ public class InboxAggregationService {
                 continue;
             }
 
-            // 代表＝ITEM_ORDER 最上位。
-            InboxItemDto representative = group.stream().min(ITEM_ORDER).orElse(group.get(0));
+            // 代表＝行き先（actionUrl）が空でない行を優先し、その中で ITEM_ORDER 最上位（CMP-261002-1602 AC1-9:
+            // 畳んだカードのリンクが空になり、押しても行き先が無い事故を防ぐ）。
+            InboxItemDto representative = group.stream().min(REPRESENTATIVE_ORDER).orElse(group.get(0));
 
             // groupMembers＝全メンバーの参照（重複排除・出現順）。
             List<InboxItemRef> members = group.stream()

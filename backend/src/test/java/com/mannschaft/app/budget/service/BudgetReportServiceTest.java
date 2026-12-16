@@ -39,6 +39,7 @@ class BudgetReportServiceTest {
     @Mock private BudgetSummaryService summaryService;
     @Mock private BudgetMapper budgetMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private StorageService storageService;
     @Mock private StorageAclService storageAclService;
     @Mock private StorageAccessService storageAccessService;
@@ -49,7 +50,7 @@ class BudgetReportServiceTest {
     void getDownloadUrl_usesExactClaimedReportAcl() {
         BudgetReportEntity report = completedReport();
         given(reportRepository.findById(41L)).willReturn(Optional.of(report));
-        given(accessControlService.isMember(10L, 7L, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(10L, 7L, "TEAM")).willReturn(true);
         given(storageAccessService.generateDownloadUrl(anyString(), any(), any(), any(), any()))
                 .willReturn("https://storage.example/signed");
 
@@ -67,7 +68,7 @@ class BudgetReportServiceTest {
     void getDownloadUrl_whenClaimDoesNotMatch_failsClosed() {
         BudgetReportEntity report = completedReport();
         given(reportRepository.findById(41L)).willReturn(Optional.of(report));
-        given(accessControlService.isMember(10L, 7L, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(10L, 7L, "TEAM")).willReturn(true);
         given(storageAccessService.generateDownloadUrl(anyString(), any(), any(), any(), any()))
                 .willThrow(new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
 

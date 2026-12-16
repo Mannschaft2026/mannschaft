@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 11
+- テーブル数: 13
 - ビュー数: 0
 
 ## ER 図
@@ -55,6 +55,14 @@ erDiagram
         bigint id PK
         bigint team_id "ID参照"
     }
+    team_friend_follow_operations {
+        binary id PK
+        bigint actor_user_id "ID参照"
+        bigint applied_follow_id "ID参照"
+    }
+    team_friend_pair_states {
+        binary id PK
+    }
     team_friends {
         bigint id PK
         bigint a_follow_id FK
@@ -85,6 +93,8 @@ erDiagram
     team_friends ||--o{ team_friend_folder_members : "team_friend_id"
     users |o..o{ team_friend_folder_members : "ID参照(FKなし) added_by"
     teams ||..o{ team_friend_folders : "ID参照(FKなし) team_id"
+    follows |o..o{ team_friend_follow_operations : "ID参照(FKなし) applied_follow_id"
+    users ||..o{ team_friend_follow_operations : "ID参照(FKなし) actor_user_id"
     follows ||--o{ team_friends : "a_follow_id"
     follows ||--o{ team_friends : "b_follow_id"
     users ||..o{ user_social_profiles : "ID参照(FKなし) user_id"
@@ -116,6 +126,9 @@ erDiagram
 | `announcement_feeds` | `author_id` | 参照先テーブルを特定できない |
 | `friend_content_forwards` | `forwarded_post_id` | 参照先テーブルを特定できない |
 | `friend_content_forwards` | `source_post_id` | 参照先テーブルを特定できない |
+| `team_friend_follow_operations` | `pair_state_id` | 参照先テーブルを特定できない |
+| `team_friend_pair_states` | `team_a_id` | 参照先テーブルを特定できない |
+| `team_friend_pair_states` | `team_b_id` | 参照先テーブルを特定できない |
 | `team_friends` | `team_a_id` | 参照先テーブルを特定できない |
 | `team_friends` | `team_b_id` | 参照先テーブルを特定できない |
 
@@ -264,6 +277,33 @@ erDiagram
 | `deleted_at` | `datetime(6)` | YES | NULL | 論理削除日時 |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `team_friend_follow_operations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `pair_state_id` | `binary(16)` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `a_to_b` | `tinyint(1)` | NO | （なし） |  |
+| `cancel_generation` | `bigint unsigned` | NO | （なし） |  |
+| `applied_follow_id` | `bigint unsigned` | YES | NULL |  |
+| `created_follow` | `tinyint(1)` | NO | `0` |  |
+| `expires_at` | `datetime(6)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+
+### `team_friend_pair_states`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `team_a_id` | `bigint unsigned` | NO | （なし） |  |
+| `team_b_id` | `bigint unsigned` | NO | （なし） |  |
+| `a_to_b_generation` | `bigint unsigned` | NO | `0` |  |
+| `b_to_a_generation` | `bigint unsigned` | NO | `0` |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `team_friends`
 

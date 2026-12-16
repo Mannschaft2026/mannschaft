@@ -1,6 +1,8 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -18,7 +20,6 @@ import com.mannschaft.app.todo.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,7 @@ public class TodoCommentService {
     private final TodoCommentRepository commentRepository;
     private final TodoRepository todoRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
 
     /**
@@ -62,7 +64,7 @@ public class TodoCommentService {
                                                        Long userId, int page, int size) {
         verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
         Page<TodoCommentEntity> pageResult = commentRepository
-                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequest.of(page, size));
+                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequests.of(page, size));
 
         List<CommentResponse> responses = pageResult.getContent().stream()
                 .map(this::toCommentResponse)
@@ -193,7 +195,7 @@ public class TodoCommentService {
             // IDOR 秘匿: 他 scope の TODO id を推測して叩くケースを 404 にまとめる。
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
     }
 
     /**

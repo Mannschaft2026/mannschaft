@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
@@ -73,6 +74,9 @@ class WorkflowRequestServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private WorkflowRequestService workflowRequestService;
@@ -347,6 +351,83 @@ class WorkflowRequestServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.REQUEST_NOT_FOUND));
         }
+
+        @Test
+        @DisplayName("申請詳細取得_スコープのメンバー_上限内なら参照できる")
+        void 申請詳細取得_スコープのメンバー_参照できる() {
+            Long member = 11L;
+            WorkflowRequestEntity entity = createDraftRequest();
+            given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.canAccessScopeContent(member, SCOPE_ID, "TEAM")).willReturn(true);
+            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
+            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(
+                    new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT",
+                            USER_ID, null, null, null, null, null, null, null, null, List.of()));
+
+            assertThat(workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, member).getTitle())
+                    .isEqualTo("休暇申請");
+        }
+
+        @Test
+        @DisplayName("申請詳細取得_申請者本人でも親チーム上限を越えるなら不在と同一の 404")
+        void 申請詳細取得_申請者本人_上限を越える_404() {
+            WorkflowRequestEntity entity = createDraftRequest();
+            given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(WorkflowErrorCode.REQUEST_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("申請詳細取得_在籍なしでロールだけ残った ADMIN は上限を越えるなら 404（公開チームでは従来どおり参照できる）")
+        void 申請詳細取得_在籍なしADMIN_上限を越える_404() {
+            Long staleAdmin = 99L;
+            WorkflowRequestEntity entity = createDraftRequest();
+            given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.isScopeAdminOrAbove(staleAdmin, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(staleAdmin, SCOPE_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, staleAdmin))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(WorkflowErrorCode.REQUEST_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("申請詳細取得_公開チームの在籍なし ADMIN は従来どおり参照できる")
+        void 申請詳細取得_公開チームの在籍なしADMIN_従来どおり() {
+            Long staleAdmin = 99L;
+            WorkflowRequestEntity entity = createDraftRequest();
+            given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.isScopeAdminOrAbove(staleAdmin, SCOPE_ID, "TEAM")).willReturn(true);
+            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
+            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(
+                    new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT",
+                            USER_ID, null, null, null, null, null, null, null, null, List.of()));
+
+            assertThat(workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, staleAdmin).getTitle())
+                    .isEqualTo("休暇申請");
+        }
+
+        @Test
+        @DisplayName("申請一覧・作成_門を通す（上限を越えると例外）")
+        void 申請一覧と作成は門を通す() {
+            org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
+
+            assertThatThrownBy(() -> workflowRequestService.listRequests(SCOPE_TYPE, SCOPE_ID, USER_ID, null,
+                    PageRequest.of(0, 20))).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> workflowRequestService.createRequestAsUser(SCOPE_TYPE, SCOPE_ID, USER_ID,
+                    new CreateWorkflowRequestRequest(TEMPLATE_ID, "休暇申請", null, null, null)))
+                    .isInstanceOf(BusinessException.class);
+        }
     }
 
     @Nested
@@ -480,7 +561,9 @@ class WorkflowRequestServiceTest {
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT", USER_ID, null, null,
                     null, null, null, null, null, null, List.of());
 
-            given(requestRepository.findByRequestedByOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class)))
+            given(requestRepository.findTeamScopeIdsByRequestedBy(USER_ID)).willReturn(List.of(SCOPE_ID));
+            given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(SCOPE_ID))).willReturn(java.util.Set.of());
+            given(requestRepository.findMineExcludingTeams(eq(USER_ID), eq(java.util.Set.of(-1L)), any(PageRequest.class)))
                     .willReturn(page);
             given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
             given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
@@ -492,11 +575,11 @@ class WorkflowRequestServiceTest {
             // Then
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getTitle()).isEqualTo("休暇申請");
-            verify(requestRepository).findByRequestedByOrderByCreatedAtDesc(eq(USER_ID), any(PageRequest.class));
+            verify(requestRepository).findMineExcludingTeams(eq(USER_ID), eq(java.util.Set.of(-1L)), any(PageRequest.class));
         }
 
         @Test
-        @DisplayName("自分の申請一覧_status指定_フィルタ取得")
+        @DisplayName("自分の申請一覧_status指定_親チーム上限を越えるチームを除いて取得（一括判定）")
         void 自分の申請一覧_status指定_フィルタ取得() {
             // Given
             WorkflowRequestEntity entity = createDraftRequest();
@@ -505,8 +588,11 @@ class WorkflowRequestServiceTest {
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "PENDING", USER_ID, null, null,
                     null, null, null, null, null, null, List.of());
 
-            given(requestRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(
-                    eq(USER_ID), eq(WorkflowStatus.PENDING), any(PageRequest.class)))
+            given(requestRepository.findTeamScopeIdsByRequestedBy(USER_ID)).willReturn(List.of(SCOPE_ID));
+            given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(SCOPE_ID)))
+                    .willReturn(java.util.Set.of(SCOPE_ID));
+            given(requestRepository.findMineByStatusExcludingTeams(
+                    eq(USER_ID), eq(WorkflowStatus.PENDING), eq(java.util.Set.of(SCOPE_ID)), any(PageRequest.class)))
                     .willReturn(page);
             given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
             given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
@@ -517,8 +603,30 @@ class WorkflowRequestServiceTest {
 
             // Then
             assertThat(result.getContent()).hasSize(1);
-            verify(requestRepository).findByRequestedByAndStatusOrderByCreatedAtDesc(
-                    eq(USER_ID), eq(WorkflowStatus.PENDING), any(PageRequest.class));
+            verify(requestRepository).findMineByStatusExcludingTeams(
+                    eq(USER_ID), eq(WorkflowStatus.PENDING), eq(java.util.Set.of(SCOPE_ID)), any(PageRequest.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("中身を返す書き込みの親チーム上限")
+    class WriteCap {
+
+        @Test
+        @DisplayName("更新・提出・取り下げ_上限を越える利用者は状態変更の前に 403")
+        void 上限を越えると状態変更の前に拒否() {
+            WorkflowRequestEntity entity = createDraftRequest();
+            given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> workflowRequestService.updateRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, USER_ID,
+                    new UpdateWorkflowRequestRequest("t", null, null))).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> workflowRequestService.submitRequestAsUser(SCOPE_TYPE, SCOPE_ID, REQUEST_ID,
+                    USER_ID)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> workflowRequestService.withdrawRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID,
+                    USER_ID)).isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verify(requestRepository, org.mockito.Mockito.never()).save(any());
         }
     }
 }

@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.CreateReflectionThemeRequest;
 import com.mannschaft.app.reflection.dto.ReflectionThemeResponse;
@@ -32,6 +33,7 @@ import java.util.UUID;
  *
  * <p>認可は全エンドポイント「認証必須＋本人所有のみ」（theme.user_id==currentUserId・他人は 403）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/themes")
 @Tag(name = "振り返りテーマ", description = "F06.5 アクティブリコール学習機能 — メインテーマ")

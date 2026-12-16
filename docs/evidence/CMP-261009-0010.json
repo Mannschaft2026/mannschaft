@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261009-0010",
+  "scope": "app",
+  "implementation": {
+    "pr": 4915,
+    "sha": "7e38b57a1050ec1c186350352d7cbaa1ae672e4d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-D1",
+      "description": "runDelivery は外側transactionを持たず、候補SELECT FOR UPDATEだけを実Spring transactionで取得し、transactionを配信ループへ持ち越さない。",
+      "tests": [
+        {
+          "name": "D1: 実Springコンテキストで runDelivery が TransactionRequiredException を出さず配信まで到達する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D1: 候補取得TXは候補解決の前に閉じ、配信ループへ持ち越さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D1: runDelivery 自体には @Transactional を付けない（配信は user 単位 REQUIRES_NEW に委ねる方針の固定）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-D2",
+      "description": "候補取得は現在配信対象の有効なDELIVERINGキャンペーンを選び、SELECT FOR UPDATEを使用する。",
+      "tests": [
+        {
+          "name": "D2: DELIVERING 以外・期間外・論理削除済みのキャンペーンは候補に取らない（回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "loadActiveCampaigns: status=DELIVERING で FOR UPDATE クエリを呼ぶ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-D3",
+      "description": "予約commit失敗を配信側で捕捉し、claimとFreqCapを返却する。部分確定・再試行・他キャンペーン継続を保つ。",
+      "tests": [
+        {
+          "name": "D3: BANNER予約のcommit失敗はclaimとFreqCapを返却し、別受信者と再試行を阻害しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        },
+        {
+          "name": "D3: 先行ANNOUNCEMENT成功後のBANNER予約commit失敗はclaimと枠を保持し再送しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        },
+        {
+          "name": "D3: BANNER予約確定後に親TXがcommit失敗しても予約・claim・FreqCapを部分確定し重複させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        },
+        {
+          "name": "D3: 個別キャンペーンの失敗で全体が止まらず、他キャンペーンの配信は続く（回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-D4",
+      "description": "既claim受信者の再配信とShedLock競合によるworkerの重複実行を防止し、並行dispatcherでも同一campaign/userのclaim・予約・FreqCapを一意に保つ。",
+      "tests": [
+        {
+          "name": "D4: 今週 claim 済みのユーザーには配信せず、未 claim のユーザーにだけ配信する（Claim による二重配信防止の回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D4: @SchedulerLock の宣言（name=adCampaignDelivery / lockAtMostFor=5m / lockAtLeastFor=30s）が不変（多重起動防止の回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D4: 同一実DBの2 ShedLock proxyが競合すると、実worker本体に到達するのは片方だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D3: 同一campaign/userの並行dispatcherはBANNER予約・claim・FreqCapを各1件に保つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-D5",
+      "description": "workerのtransactional self-invocationを番人で拒否し、対象クラスの凍結台帳整合性を維持する。",
+      "tests": [
+        {
+          "name": "D5: AdCampaignDeliveryWorker に @Transactional の自己呼出しが無い（是正前は runDelivery -> loadActiveCampaigns で red）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TransactionalSelfInvocationGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46825211221
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4915"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261009-0010.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261009-0010.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前に意図的なDB fault-injection triggerでBANNER予約commitを month_key NOT NULL 制約により失敗させると、commit例外が補償境界の外へ遅れて現れD3が失敗した。修正後は同じD3 rollback条件をgreenで確認した。",
+      "test": "D3: BANNER予約のcommit失敗はclaimとFreqCapを返却し、別受信者と再試行を阻害しない",
+      "redEvidence": "docs/evidence/CMP-261009-0010.md",
+      "greenEvidence": "docs/evidence/CMP-261009-0010.md"
+    }
+  ]
+}

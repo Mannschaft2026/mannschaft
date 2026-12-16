@@ -153,7 +153,8 @@
       "org-tournament-summary": "主催大会サマリ",
       "team-match-summary": "試合サマリ",
       "projects": "プロジェクト",
-      "my-timeline": "集約タイムライン"
+      "my-timeline": "集約タイムライン",
+      "personal-effort": "頑張り記録"
     },
     "widget_descriptions": {
       "event-dismissal-reminder": "解散通知が未送信のイベントへのリマインダー",
@@ -167,7 +168,7 @@
       "quick-memo": "未整理メモ最新5件",
       "reflection-today": "今日の振り返り入力導線",
       "unread-threads": "未読のチャットスレッド",
-      "team-announcements": "所属チームからの掲示板・お知らせ",
+      "team-announcements": "所属チームからのお知らせ",
       "org-announcements": "所属組織からの掲示板・お知らせ",
       "my-blog": "自分のブログ記事",
       "my-teams": "参加中のチーム一覧",
@@ -197,7 +198,8 @@
       "org-tournament-summary": "主催する各大会×各部の首位・参加数・状態",
       "team-match-summary": "直近の試合成績と進行中試合の記録再開",
       "projects": "プロジェクトの進捗状況と一覧",
-      "my-timeline": "所属チーム・組織の投稿を横断表示"
+      "my-timeline": "所属チーム・組織の投稿を横断表示",
+      "personal-effort": "今日の記録件数と最近の記録"
     },
     "notices": {
       "actionRequiredTab": "要対応",
@@ -211,6 +213,7 @@
       "chipCirculation": "回覧",
       "chipSurvey": "アンケート",
       "chipAttendance": "出欠",
+      "chipConfirmable": "確認通知",
       "chipOverdueTodo": "期限切れTODO",
       "deadlineOverdue": "期限切れ",
       "deadlineToday": "今日",
@@ -329,7 +332,8 @@
         "status": {
           "draft": "下書き",
           "published": "公開",
-          "scheduled": "予約"
+          "scheduled": "予約",
+          "unpublished": "非公開"
         }
       },
       "myCalendar": {
@@ -404,6 +408,16 @@
         "chatTitle": "チャット",
         "chatDesc": "未読メッセージ",
         "empty": "未読はありません"
+      },
+      "personalEffort": {
+        "title": "頑張り記録",
+        "todayCount": "今日の記録: {count}件",
+        "todayCountAtLeast": "今日の記録: {count}件以上",
+        "recent": "最近の記録",
+        "empty": "まだ記録がありません",
+        "error": "頑張り記録を読み込めませんでした",
+        "record": "記録する",
+        "review": "振り返る"
       }
     }
   },
@@ -444,6 +458,8 @@
       "circulation": "回覧板",
       "survey": "アンケート",
       "attendance": "出席確認",
+      "confirmable": "確認通知",
+      "confirmableViewAll": "確認通知をすべて見る",
       "unconfirmed": "{count}件未確認",
       "unanswered": "{count}件未回答",
       "empty": "対応が必要な項目はありません",

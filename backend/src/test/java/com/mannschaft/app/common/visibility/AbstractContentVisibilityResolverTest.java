@@ -106,6 +106,17 @@ class AbstractContentVisibilityResolverTest {
             assertThat(result).isEmpty();
             verifyNoInteractions(membershipBatchQueryService);
         }
+
+        @Test
+        @DisplayName("assertCanViewDelegated は委任ロールが null・空白なら判定前に拒否し DB アクセスしない")
+        void assertCanViewDelegated_blankRole_rejectedBeforeEvaluation() {
+            for (String role : new String[] {null, "", "   "}) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> resolver.assertCanViewDelegated(1L, 1L, role))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+            verifyNoInteractions(membershipBatchQueryService);
+        }
     }
 
     // ========================================================================
@@ -113,19 +124,19 @@ class AbstractContentVisibilityResolverTest {
     // ========================================================================
 
     @Nested
-    @DisplayName("SystemAdmin 高速パス（§15 D-13）")
+    @DisplayName("SystemAdmin 高速パスの撤去（§15 D-13・戦役 Z-A PR4）")
     class SystemAdminFastPath {
 
         @Test
-        @DisplayName("SystemAdmin は PUBLISHED なら全 visibility で可視")
-        void sysAdmin_published_all_allowed() {
+        @DisplayName("SystemAdmin 単独は PUBLISHED でも非所属と同じ（PRIVATE は不可視）")
+        void sysAdmin_published_private_denied() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PRIVATE);
             resolver.projections = List.of(p);
             when(membershipBatchQueryService.snapshotForUser(eq(1L), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
             Set<Long> result = resolver.filterAccessible(List.of(1L), 1L);
-            assertThat(result).containsExactly(1L);
+            assertThat(result).isEmpty();
         }
 
         @Test
@@ -135,21 +146,21 @@ class AbstractContentVisibilityResolverTest {
             resolver.projections = List.of(p);
             resolver.statusOverride = ContentStatus.DELETED;
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
             assertThat(resolver.filterAccessible(List.of(1L), 1L)).isEmpty();
         }
 
         @Test
-        @DisplayName("SystemAdmin は ARCHIVED も可視")
-        void sysAdmin_archived_allowed() {
+        @DisplayName("SystemAdmin 単独は ARCHIVED も見られない（著者でも所属中でも DEPUTY_ADMIN 以上でもない）")
+        void sysAdmin_archived_denied() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC);
             resolver.projections = List.of(p);
             resolver.statusOverride = ContentStatus.ARCHIVED;
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.filterAccessible(List.of(1L), 1L)).containsExactly(1L);
+            assertThat(resolver.filterAccessible(List.of(1L), 1L)).isEmpty();
         }
     }
 
@@ -162,7 +173,7 @@ class AbstractContentVisibilityResolverTest {
     class StatusGuard {
 
         @Test
-        @DisplayName("ARCHIVED は SystemAdmin 以外不可視")
+        @DisplayName("ARCHIVED は著者（所属中）と DEPUTY_ADMIN 以上以外には不可視")
         void archived_blocked_for_non_admin() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC);
             resolver.projections = List.of(p);
@@ -187,8 +198,8 @@ class AbstractContentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("SCHEDULED は作成者本人または SystemAdmin のみ可視")
-        void scheduled_author_or_sysadmin() {
+        @DisplayName("SCHEDULED は作成者本人のみ可視（SystemAdmin に特権は無い）")
+        void scheduled_author_only_sysadmin_denied() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC);
             resolver.projections = List.of(p);
             resolver.statusOverride = ContentStatus.SCHEDULED;
@@ -309,13 +320,13 @@ class AbstractContentVisibilityResolverTest {
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(new UserScopeRoleSnapshot(false,
                             Map.of(scope, "MEMBER"), Map.of(), Set.of(), Set.of()));
-            // SystemAdmin は高速パスで可視（参考）
+            // SystemAdmin 単独は高速パスが無いので不可視（戦役 Z-A PR4）
             when(membershipBatchQueryService.snapshotForUser(eq(1L), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
             assertThat(resolver.filterAccessible(List.of(1L), 2L)).containsExactly(1L);
             assertThat(resolver.filterAccessible(List.of(1L), 5L)).isEmpty();
-            assertThat(resolver.filterAccessible(List.of(1L), 1L)).containsExactly(1L);
+            assertThat(resolver.filterAccessible(List.of(1L), 1L)).isEmpty();
         }
 
         @Test
@@ -354,15 +365,15 @@ class AbstractContentVisibilityResolverTest {
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(new UserScopeRoleSnapshot(false,
                             Map.of(scope, "SUPPORTER"), Map.of(), Set.of(), Set.of()));
-            // SystemAdmin は高速パスで可視
+            // SystemAdmin 単独は高速パスが無いので不可視（戦役 Z-A PR4）
             when(membershipBatchQueryService.snapshotForUser(eq(1L), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
             assertThat(resolver.filterAccessible(List.of(1L), 2L)).containsExactly(1L);
             assertThat(resolver.filterAccessible(List.of(1L), 3L)).containsExactly(1L);
             assertThat(resolver.filterAccessible(List.of(1L), 4L)).isEmpty();
             assertThat(resolver.filterAccessible(List.of(1L), 5L)).isEmpty();
-            assertThat(resolver.filterAccessible(List.of(1L), 1L)).containsExactly(1L);
+            assertThat(resolver.filterAccessible(List.of(1L), 1L)).isEmpty();
         }
 
         @Test
@@ -540,7 +551,7 @@ class AbstractContentVisibilityResolverTest {
     class ParentOrgChain {
 
         @Test
-        @DisplayName("親 ORG が SUSPENDED/DELETED の TEAM コンテンツは SystemAdmin 以外不可視")
+        @DisplayName("親 ORG が SUSPENDED/DELETED の TEAM コンテンツは全員不可視")
         void inactiveParentOrg_blocked() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC);
             resolver.projections = List.of(p);
@@ -553,14 +564,17 @@ class AbstractContentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("親 ORG が SUSPENDED でも SystemAdmin は可視")
-        void inactiveParentOrg_sysadmin_allowed() {
+        @DisplayName("親 ORG が SUSPENDED のとき SystemAdmin 単独も不可視（非所属と同じ）")
+        void inactiveParentOrg_sysadmin_denied() {
             FakeProjection p = projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC);
             resolver.projections = List.of(p);
+            // 早期 return 撤去後の実サービスは SystemAdmin でも親 ORG の停止情報を解決する（systemAdmin 値だけ true）
+            ScopeKey teamScope = new ScopeKey("TEAM", 100L);
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, Map.of(),
+                            Map.of(teamScope, Set.of(10L)), Set.of(), Set.of(10L)));
 
-            assertThat(resolver.filterAccessible(List.of(1L), 5L)).containsExactly(1L);
+            assertThat(resolver.filterAccessible(List.of(1L), 5L)).isEmpty();
         }
     }
 
@@ -867,6 +881,39 @@ class AbstractContentVisibilityResolverTest {
         }
     }
 
+    @Nested
+    @DisplayName("追加軸の先読みフック")
+    class AdditionalAxisPrefetch {
+
+        @Test
+        @DisplayName("filterAccessible は snapshot 構築後の 3 引数版を 1 回呼び、既定は 2 引数版へ委譲する")
+        void filterAccessible_calls_three_arg_with_snapshot_and_delegates() {
+            resolver.projections = List.of(projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC));
+            UserScopeRoleSnapshot snapshot = UserScopeRoleSnapshot.empty(); // 先読みフックへ渡る snapshot の同一性だけを見る（forSystemAdmin は戦役 Z-A PR4 で廃止）
+            when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
+                    .thenReturn(snapshot);
+
+            resolver.filterAccessible(List.of(1L), 5L);
+
+            assertThat(resolver.threeArgSnapshot).isSameAs(snapshot);
+            assertThat(resolver.twoArgPrepareCalls).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("decide / canView（単票経路）でも snapshot 付きで 3 引数版が呼ばれる")
+        void decide_calls_three_arg_with_snapshot() {
+            resolver.projections = List.of(projection(1L, "TEAM", 100L, 999L, FakeVisibility.PUBLIC));
+            UserScopeRoleSnapshot snapshot = UserScopeRoleSnapshot.empty();
+            when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
+                    .thenReturn(snapshot);
+
+            resolver.decide(1L, 5L);
+
+            assertThat(resolver.threeArgSnapshot).isSameAs(snapshot);
+            assertThat(resolver.twoArgPrepareCalls).isEqualTo(1);
+        }
+    }
+
     // ========================================================================
     // ヘルパ
     // ========================================================================
@@ -916,6 +963,10 @@ class AbstractContentVisibilityResolverTest {
         List<FakeProjection> projections = List.of();
         ContentStatus statusOverride = ContentStatus.PUBLISHED;
         boolean customResult = false;
+        /** 2 引数版の先読みが呼ばれた回数（3 引数版の既定委譲の検証用）。 */
+        int twoArgPrepareCalls = 0;
+        /** 3 引数版が受け取った snapshot（null なら未呼び出し）。 */
+        UserScopeRoleSnapshot threeArgSnapshot;
 
         FakeResolver(MembershipBatchQueryService membershipBatchQueryService,
                      VisibilityTemplateEvaluator templateEvaluator,
@@ -929,6 +980,19 @@ class AbstractContentVisibilityResolverTest {
         @Override
         public ReferenceType referenceType() {
             return REF_TYPE;
+        }
+
+        @Override
+        protected Object prepareAdditionalAxisContext(List<FakeProjection> rows, Long viewerUserId) {
+            twoArgPrepareCalls++;
+            return null;
+        }
+
+        @Override
+        protected Object prepareAdditionalAxisContext(
+                List<FakeProjection> rows, Long viewerUserId, UserScopeRoleSnapshot snapshot) {
+            threeArgSnapshot = snapshot;
+            return super.prepareAdditionalAxisContext(rows, viewerUserId, snapshot);
         }
 
         @Override

@@ -19,7 +19,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
 import com.mannschaft.app.gdpr.GdprErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.auth.dto.ChangePasswordRequest;
 import com.mannschaft.app.auth.dto.MessageResponse;
 import com.mannschaft.app.auth.dto.RequestEmailChangeRequest;
@@ -44,7 +43,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -95,9 +97,6 @@ class UserServiceTest {
     private EncryptionService encryptionService;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
-
-    @Mock
     private ParentalConsentService parentalConsentService;
 
     @Mock
@@ -130,6 +129,11 @@ class UserServiceTest {
 
     // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
     @Mock private UserRowLockService userRowLockService;
+
+    private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
+
+    @Spy
+    private Clock clock = Clock.fixed(EMAIL_CONFIRMED_AT, ZoneOffset.UTC);
 
     @InjectMocks
     private UserService userService;
@@ -405,6 +409,10 @@ class UserServiceTest {
 
             // Then
             assertThat(user.getDeletedAt()).isNotNull();
+            var lockOrder = org.mockito.Mockito.inOrder(userRowLockService, userRepository, eventPublisher);
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+            lockOrder.verify(userRepository).findById(USER_ID);
+            lockOrder.verify(eventPublisher).publish(any());
             verify(userRepository).save(user);
             verify(authTokenService).setUserInvalidationTimestamp(USER_ID);
             verify(eventPublisher).publish(any());
@@ -618,6 +626,8 @@ class UserServiceTest {
 
             // Then
             assertThat(response.getData().getMessage()).contains("メールアドレスを変更しました");
+            assertThat(user.getEmail()).isEqualTo("new@example.com");
+            assertThat(user.getEmailVerifiedAt()).isEqualTo(EMAIL_CONFIRMED_AT);
             verify(userRepository).save(any(UserEntity.class));
             verify(authTokenService).setUserInvalidationTimestamp(any());
             verify(eventPublisher).publish(any());
@@ -747,12 +757,47 @@ class UserServiceTest {
             }
         }
 
+        // ============================================================
+        // CMP-261120-0200: PUT /users/me の avatarUrl は無視され既存値が保持される（実 JSON から生成）
+        // ============================================================
+
+        private UpdateProfileRequest fromJson(String json) throws Exception {
+            return com.fasterxml.jackson.databind.json.JsonMapper.builder().findAndAddModules()
+                    .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
+                    .readValue(json, UpdateProfileRequest.class);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "avatarUrl={0}")
+        @org.junit.jupiter.params.provider.ValueSource(strings = {
+                "\"https://h/bucket/user/1/icon/new.png?X-Amz-Signature=a\"",
+                "\"user/1/icon/new.png\"",
+                "\"user/999/icon/other.png\"",
+                "null",
+                "\"\""})
+        @DisplayName("CMP-261120-0200 AC2: avatarUrl が http(s)/キー/他人キー/null/空文字で来ても既存の avatarUrl は変わらない")
+        void updateProfile_avatarUrlは無視され既存値保持(String avatarJson) throws Exception {
+            UserEntity user = createActiveUser();
+            user.updateAvatarUrl("user/1/icon/current.png");
+            given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+            given(encryptionService.hmac(anyString())).willReturn("hashed-value");
+            given(userRepository.save(any(UserEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            given(twoFactorAuthRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
+            given(webauthnCredentialRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(oauthAccountRepository.findByUserId(USER_ID)).willReturn(List.of());
+
+            UpdateProfileRequest req = fromJson("{\"locale\":\"en\",\"avatarUrl\":" + avatarJson + "}");
+            userService.updateProfile(USER_ID, req);
+
+            assertThat(user.getAvatarUrl()).isEqualTo("user/1/icon/current.png");
+            assertThat(user.getLocale()).isEqualTo("en");
+        }
+
         @Test
         @DisplayName("#2487: timezone 変更時、evict はコミット前には走らず afterCommit で初めて走る")
         void updateProfile_timezone変更_evictはコミット後() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, "America/Los_Angeles",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -772,7 +817,7 @@ class UserServiceTest {
         void updateProfile_locale変更_evictはコミット後() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "en", null, null,
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -788,7 +833,7 @@ class UserServiceTest {
         void updateProfile_ロールバック時はevictしない() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "en", null, "America/Los_Angeles",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             // afterCommit を発火させない ＝ ロールバックされた世界線
             updateProfileWithinTransaction(req);
@@ -803,7 +848,7 @@ class UserServiceTest {
             // createActiveUser と同値（locale=ja / timezone=Asia/Tokyo）＝実質未変更
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "ja", null, "Asia/Tokyo",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -819,7 +864,7 @@ class UserServiceTest {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", "次郎", "サトウ", "ジロウ",
                     "sato-jiro", null, "ja", null, "Asia/Tokyo",
-                    false, null, "090-1234-5678", null, null);
+                    false, "090-1234-5678", null, null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -843,7 +888,7 @@ class UserServiceTest {
         void updateProfile_郵便番号フォーマット不正_AUTH072例外() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "111", null);
+                    null, null, "111", null);
             UserEntity user = createActiveUser(); // locale=ja → JP（対応国）
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
@@ -860,7 +905,7 @@ class UserServiceTest {
         void updateProfile_正値ハイフンあり_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "123-4567", null);
+                    null, null, "123-4567", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -881,7 +926,7 @@ class UserServiceTest {
         void updateProfile_正値ハイフンなし_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "1234567", null);
+                    null, null, "1234567", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -902,7 +947,7 @@ class UserServiceTest {
         void updateProfile_郵便番号空文字クリア_AUTH071例外() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "", null);
+                    null, null, "", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
@@ -919,7 +964,7 @@ class UserServiceTest {
         void updateProfile_郵便番号null据置_検証スキップ_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", null, null, null, null, null, null, null, null,
-                    null, null, null, null, null);
+                    null, null, null, null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -1236,7 +1281,7 @@ class UserServiceTest {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", "次郎", "サトウ", "ジロウ",
                     "sato-jiro", null, "ja", null, "Asia/Tokyo",
-                    false, null, "090-1234-5678", null, null);
+                    false, "090-1234-5678", null, null);
             UserEntity user = createActiveUser();
             setId(user, EXISTING_ID);
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));

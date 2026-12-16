@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1822",
+  "scope": "app",
+  "implementation": {
+    "pr": 4198,
+    "sha": "0ed5573bf69a33ed5f10f267a4084df4dac9a41b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "1822-01",
+      "description": "実membership lock取得済みの承諾を先行し、承諾200・取消409 TEAM_071、ACTIVE1行、成功は1操作分だけ",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-02",
+      "description": "実membership lock取得済みの取消を先行し、取消204・承諾404 TEAM_070、行0、成功は1操作分だけ",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-03",
+      "description": "不在ID/slug/取消後0行は404 TEAM_070、ACTIVE/逆向きは409 TEAM_071。PENDING1行から開始し二重成功/500を拒否",
+      "tests": [
+        {
+          "name": "TeamOrgInviteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-04",
+      "description": "匿名401、チーム権限なし403、組織ADMIN以外403、越境存在秘匿を維持。状態/outbox/監査/制限を変更しない",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-05",
+      "description": "承諾outbox失敗・取消制限書込失敗は業務TX rollback、PENDING1行、失敗操作のoutbox/制限/成功監査0",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-06",
+      "description": "非期待応答時に両status/code、実delegate例外chain最大8、SQLState/vendor code、実DML行数、Command TX完了、同期監査stage、fresh最終状態を限定記録",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-07",
+      "description": "2順序各1fresh fixture＋同時start10試行を1回ずつ、await最大10秒・Future最大60秒・起動除外全体15分以内",
+      "tests": [
+        {
+          "name": "TeamOrgInviteCommittedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamOrgInviteCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "1822-08",
+      "description": "専用source/BE/FE/DBで招待→受信→承諾と別fresh招待→取消→両一覧再表示。権限あり/なし/別テナント・URL直打ち",
+      "tests": [
+        {
+          "name": "送受信側の実機12ケース",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    },
+    {
+      "id": "1822-09",
+      "description": "実機後、独立した3住民が目的だけで招待機能を探索し疑義をrootが再現・裏取り",
+      "tests": [
+        {
+          "name": "3ロールの独立探索と再確認",
+          "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46213667569
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-cmp-h2-cloud-20261130.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "試験DBの一意制約を本番スキーマに合わせ、2順序と10回の同時実行を固定",
+      "test": "TeamOrgInviteCommittedIT",
+      "redEvidence": "docs/evidence/CMP-261004-1822-plan.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46213667569"
+    }
+  ]
+}

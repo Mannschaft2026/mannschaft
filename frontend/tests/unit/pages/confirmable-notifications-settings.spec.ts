@@ -70,10 +70,10 @@ vi.mock('~/composables/useTeamApi', () => ({
 }))
 
 const orgNumericId = ref(456)
-vi.mock('~/composables/useOrgShellContext', () => ({
-  useOrgShellContext: () => ({
-    org: computed(() => ({ numericId: orgNumericId.value })),
-  }),
+// 組織ページは親シェルの org に依存せず、slug から getOrganization で数値IDを自前解決する（CMP-261115-1635）
+const getOrganization = vi.fn(async () => ({ data: { numericId: orgNumericId.value } }))
+vi.mock('~/composables/useOrganizationApi', () => ({
+  useOrganizationApi: () => ({ getOrganization }),
 }))
 
 async function mountTeamSidebar() {
@@ -99,7 +99,7 @@ describe('クイック確認ページへの日常導線（サイドバー）', (
 
   it('CN-SIDEBAR-001: TeamSidebar で回覧板の直後から到達できる（DEPUTY_ADMIN）', async () => {
     roleName.value = 'DEPUTY_ADMIN'
-    enabledModules.value = [{ moduleSlug: 'circulation', isEnabled: true }]
+    enabledModules.value = [{ moduleSlug: 'circular', isEnabled: true }]
     const wrapper = await mountTeamSidebar()
     const circulation = wrapper.get('a[href="/teams/team-1/circulation"]')
     const quickConfirm = wrapper.get('a[href="/teams/team-1/settings/confirmable-notifications"]')

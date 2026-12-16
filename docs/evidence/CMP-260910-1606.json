@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1606",
+  "scope": "app",
+  "implementation": {
+    "pr": 5140,
+    "sha": "694464b1e460a2f9a7233264447aca74f116cd6a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "B1",
+      "description": "対応と状態に従う再実行可否、空一覧、3回上限と対応種別の実作用を確認する",
+      "tests": [
+        {
+          "name": "実MySQLと実機における対応種別・上限・承認起動",
+          "evidence": "docs/evidence/CMP-260910-1606-validation.md"
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "description": "再実行で元診断を保持し、回数・時刻・結果を確定後のAPIと永続値で確認する",
+      "tests": [
+        {
+          "name": "実MySQLの保存契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetFailedEventRetryContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "description": "ロールと組織の境界を守り、同じ試行の競合で副作用を一度だけ保存する",
+      "tests": [
+        {
+          "name": "ロール横断と2種の並行再実行",
+          "evidence": "docs/evidence/CMP-260910-1606-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46832609022
+    },
+    {
+      "runId": 46832608915
+    },
+    {
+      "runId": 46832609024
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1606-validation.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1606-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1606-validation.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "手動同士と手動対バッチで同じイベントを重複処理した",
+      "test": "実MySQLでの同期・通知永続化試験",
+      "redEvidence": "docs/evidence/CMP-260910-1606-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1606-validation.md"
+    },
+    {
+      "description": "先行失敗で同じ状態に戻ると後続も同じ試行を実行した",
+      "test": "同世代の拒否と意図的な次の再試行",
+      "redEvidence": "docs/evidence/CMP-260910-1606-validation.md",
+      "greenEvidence": "docs/evidence/CMP-260910-1606-validation.md"
+    }
+  ]
+}

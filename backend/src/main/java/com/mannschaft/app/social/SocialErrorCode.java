@@ -81,7 +81,10 @@ public enum SocialErrorCode implements ErrorCode {
     FRIEND_VISIBILITY_ADMIN_ONLY("SOCIAL_107", "公開設定の変更には ADMIN 権限が必要です", Severity.WARN),
 
     /** フレンド関係の競合状態（NOWAIT タイムアウト） — 再試行要求（202） */
-    FRIEND_NOWAIT_TIMEOUT("SOCIAL_108", "フレンド関係の処理が競合しました。再試行してください", Severity.WARN),
+    FRIEND_NOWAIT_TIMEOUT("SOCIAL_108", "フレンド関係の処理が競合しました。一覧を更新してください", Severity.WARN),
+
+    /** フレンド操作の期限切れ、取消済み、識別子の不一致。 */
+    FRIEND_FOLLOW_OPERATION_INVALID("SOCIAL_114", "申請を続行できません。画面を更新してから、もう一度操作してください", Severity.WARN),
 
     /** プラットフォーム機能無効化中（403） */
     FRIEND_FEATURE_DISABLED("SOCIAL_109", "フレンドチーム機能は現在無効化されています", Severity.WARN),

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2159",
+  "scope": "app",
+  "implementation": {
+    "pr": 4898,
+    "sha": "a5d0461c2024e1fcd10b6f8df04152ebe528f885"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ブログ記事の同時作成で MySQL がデッドロックを返しても、再試行して作成できる（500 にならない）",
+      "tests": [
+        {
+          "name": "実デッドロック: 競合相手が blog_post_tags を範囲ロックしたまま同 slug を INSERT すると MySQL がデッドロックを検知し、作成側が被害者でも再試行で -2 作成できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostSlugConflictRetryIT.java"
+        },
+        {
+          "name": "デッドロックは（トランザクション全体がロールバック済みなので）呼び直して成功する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogSlugConflictRetryAspectTest.java"
+        },
+        {
+          "name": "MySQL の 1213（CannotAcquireLockException に翻訳される）もデッドロックとして再試行する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogSlugConflictRetryAspectTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "デッドロックが上限回数（3 回）続いたら 503 CMS_028 にし、ロック待ちタイムアウトや呼び出し元トランザクション内では再試行しない",
+      "tests": [
+        {
+          "name": "デッドロックが続いたら上限回数で 503（CMS_028）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogSlugConflictRetryAspectTest.java"
+        },
+        {
+          "name": "ロック待ちタイムアウト(1205)はデッドロックではないので再試行せずそのまま伝播する（待ち時間の増幅を避ける）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogSlugConflictRetryAspectTest.java"
+        },
+        {
+          "name": "呼び出し元のトランザクション内のデッドロックは再試行せず 503（CMS_028）にして呼び出し元ごとロールバックさせる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogSlugConflictRetryAspectTest.java"
+        },
+        {
+          "name": "正常系: CMS_028（記事保存のデッドロック再試行超過）で503 Service Unavailableが返り、CMS_027は409のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/GlobalExceptionHandlerTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45606721944,
+      "note": "実装PR head a5d0461 に対する Backend — CI (PR Check) が success（attempt 2）"
+    },
+    {
+      "runId": 45606722203,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 45606722295,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 45606722188,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 45606721948,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 45606713440,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4898"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2159-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2159-real.md"
+    }
+  },
+  "regressions": []
+}

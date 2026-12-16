@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.CreateFormPresetRequest;
 import com.mannschaft.app.forms.dto.FormPresetResponse;
 import com.mannschaft.app.forms.dto.UpdateFormPresetRequest;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * {@code SecurityConfig} の SYSTEM_ADMIN requestMatcher に登録し、
  * {@link AccessControlService#checkSystemAdmin} で認可を適用する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/form-presets")
 @Tag(name = "フォームプリセット", description = "F05.7 システム管理者向けプリセット管理")

@@ -12,7 +12,7 @@ import java.time.LocalDate;
  *
  * <p>認可を業務トランザクションの外で済ませてから {@link FamilyAttendanceNoticeService}（TX）を呼ぶ
  * （D-3T。先例: shift の ShiftRequestFacade）。本クラスは {@code @Transactional} を付けない。
- * 保護者の送信（{@code submitNotice}）と自分の履歴は本クラスを通さない。</p>
+ * 保護者の送信は {@link GuardianSchoolAttendanceFacade} を通り、自分の履歴は本クラスを通さない。</p>
  */
 @Component
 @RequiredArgsConstructor

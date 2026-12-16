@@ -1,0 +1,32 @@
+
+import { createRequire } from 'node:module'
+const req=createRequire('file:///C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/frontend/package.json')
+const { chromium } = req('@playwright/test')
+import { readFileSync } from 'node:fs'
+const man=JSON.parse(readFileSync('C:/Users/kenta/AppData/Local/Temp/claude/s/541930002440/scratchpad/manifest-3605-1212.json','utf8'))
+const API='http://localhost:8081', FE='http://localhost:3001'
+const br=await chromium.launch()
+const out=[]
+for(const [email,label] of [['e2e-dummy-2@test.mannschaft.local','deputy'],['e2e-dummy-1@test.mannschaft.local','owner']]){
+ const ctx=await br.newContext({baseURL:FE,locale:'ja-JP',viewport:{width:1280,height:900}}); const p=await ctx.newPage()
+ await p.request.post(API+'/api/v1/auth/login',{data:{email,password:'TestPass2026!'}}); const me=(await (await p.request.get(API+'/api/v1/users/me')).json()).data
+ await p.goto('/robots.txt'); await p.evaluate(m=>localStorage.setItem('currentUser',JSON.stringify(m)),me)
+ const s=man.scopes.find(x=>x.type==='teams'&&x.owner==='owner')
+ await p.goto('/teams/'+s.slug); await p.waitForTimeout(12000)
+ const later=p.getByRole('button',{name:'あとで決める'}); if(await later.count()) { await later.click(); await p.waitForTimeout(1000) }
+ const hits=await p.evaluate(()=>[...document.querySelectorAll('body *')].filter(e=>e.children.length===0 && /領収書/.test(e.textContent||'')).map(e=>{ const a=e.closest('a,button'); const r=e.getBoundingClientRect(); return {tag:e.tagName,text:e.textContent.trim().slice(0,30),href:a&&a.getAttribute('href'),visible:r.width>0&&r.height>0} }))
+ out.push(label+' scope-top 領収書要素='+JSON.stringify(hits))
+ const rail=await p.evaluate(()=>[...document.querySelectorAll('[title],[aria-label]')].filter(e=>{const r=e.getBoundingClientRect(); return r.left<80&&r.width>0}).map(e=>(e.getAttribute('title')||e.getAttribute('aria-label')).slice(0,20)))
+ out.push(label+' 左レールの title/aria='+JSON.stringify(rail))
+ await p.screenshot({path:'C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/docs/evidence/CMP-260902-1017/jikki-20261212/alic2-'+label+'-teams-top-after-modal.png'})
+ // 発行者設定ページの要求数
+ const counts={}; p.on('request',r=>{ const u=new URL(r.url()); const k=r.method()+' '+u.pathname; counts[k]=(counts[k]||0)+1 })
+ const errs=[]; p.on('console',m=>{ if(m.type()==='error') errs.push(m.text().slice(0,100)) })
+ await p.goto('/admin/receipt-settings'); await p.waitForTimeout(20000)
+ out.push(label+' receipt-settings 20秒 要求上位='+JSON.stringify(Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,6))+' console.error数='+errs.length+' 例='+JSON.stringify(errs.slice(0,2)))
+ for(const k in counts) delete counts[k]; errs.length=0
+ await p.goto('/admin/receipts'); await p.waitForTimeout(20000)
+ out.push(label+' receipts 20秒 要求上位='+JSON.stringify(Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,6))+' console.error数='+errs.length)
+ await ctx.close()
+}
+console.log(out.join('\n')); await br.close()

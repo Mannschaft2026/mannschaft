@@ -1,7 +1,7 @@
 package com.mannschaft.app.equipment.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.equipment.EquipmentErrorCode;
 import com.mannschaft.app.equipment.entity.EquipmentAssignmentEntity;
 import com.mannschaft.app.equipment.entity.EquipmentItemEntity;
@@ -38,7 +38,7 @@ public class EquipmentAssignmentViewAccessGuard {
 
     private final EquipmentItemRepository itemRepository;
     private final EquipmentAssignmentRepository assignmentRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * チーム備品の返却対象の貸出記録が、パスの備品の貸出として見えることを確かめる。
@@ -75,8 +75,9 @@ public class EquipmentAssignmentViewAccessGuard {
         }
         EquipmentItemEntity item = itemOpt.get();
         Long scopeId = SCOPE_TEAM.equals(scopeType) ? item.getTeamId() : item.getOrganizationId();
-        // 貸出履歴と同じ閲覧資格（備品のスコープの所属者）。所属しない者は貸出記録を見ずに通す。
-        if (!accessControlService.isMember(userId, scopeId, scopeType)) {
+        // 貸出履歴と同じ閲覧資格（備品のスコープの所属者。非公開チームでは正式メンバー以上）。資格の無い者は貸出記録を見ずに通す
+        // （サポーター・ゲストなど上限を越える者に貸出記録の実在を漏らさない。CMP-261124-0159 PR-W2）。
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
             return;
         }
         for (Long assignmentId : assignmentIds) {

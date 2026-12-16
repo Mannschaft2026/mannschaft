@@ -1,4 +1,5 @@
 import type { GateCheckResponse } from '~/types/payment'
+import { useApi } from '~/composables/useApi'
 
 /**
  * F08.9 P4b: ペイウォール判定 API クライアント。

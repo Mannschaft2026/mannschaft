@@ -1,6 +1,7 @@
 package com.mannschaft.app.resident.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.resident.ResidentErrorCode;
 import com.mannschaft.app.resident.dto.CreateInquiryRequest;
@@ -42,12 +43,14 @@ public class PropertyListingService {
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     /**
      * チームの物件一覧を取得する。
      * 認可: 指定チームのメンバーのみ閲覧可能。
      */
     public Page<PropertyListingResponse> listByTeam(Long actorUserId, Long teamId, String status, String listingType, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         return listingRepository.findByTeamId(teamId, status, listingType, pageable)
                 .map(residentMapper::toPropertyListingResponse);
     }
@@ -57,7 +60,7 @@ public class PropertyListingService {
      * 認可: 指定組織のメンバーのみ閲覧可能。
      */
     public Page<PropertyListingResponse> listByOrganization(Long actorUserId, Long orgId, String status, String listingType, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         return listingRepository.findByOrganizationId(orgId, status, listingType, pageable)
                 .map(residentMapper::toPropertyListingResponse);
     }
@@ -117,7 +120,7 @@ public class PropertyListingService {
      * 認可: 指定チームのメンバーのみ閲覧可能。
      */
     public PropertyListingResponse getByTeam(Long actorUserId, Long teamId, Long id) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         PropertyListingEntity entity = listingRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.LISTING_NOT_FOUND));
         return residentMapper.toPropertyListingResponse(entity);
@@ -128,7 +131,7 @@ public class PropertyListingService {
      * 認可: 指定組織のメンバーのみ閲覧可能。
      */
     public PropertyListingResponse getByOrganization(Long actorUserId, Long orgId, Long id) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         PropertyListingEntity entity = listingRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.LISTING_NOT_FOUND));
         return residentMapper.toPropertyListingResponse(entity);
@@ -212,7 +215,7 @@ public class PropertyListingService {
     @Transactional
     public InquiryResponse createInquiry(Long listingId, Long userId, CreateInquiryRequest request) {
         DwellingUnitEntity unit = findUnitForListing(listingId);
-        accessControlService.checkMembership(userId, unit.resolveScopeId(), unit.getScopeType());
+        scopeContentAccessGate.checkMembershipForWrite(userId, unit.resolveScopeId(), unit.getScopeType());
 
         if (inquiryRepository.existsByListingIdAndUserId(listingId, userId)) {
             throw new BusinessException(ResidentErrorCode.DUPLICATE_INQUIRY);
@@ -233,7 +236,7 @@ public class PropertyListingService {
      */
     public List<InquiryResponse> listInquiries(Long actorUserId, Long listingId) {
         DwellingUnitEntity unit = findUnitForListing(listingId);
-        accessControlService.checkMembership(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
 
         List<PropertyListingInquiryEntity> entities =
                 inquiryRepository.findByListingIdOrderByCreatedAtDesc(listingId);

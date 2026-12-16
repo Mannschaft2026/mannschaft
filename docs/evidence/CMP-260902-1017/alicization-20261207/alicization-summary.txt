@@ -1,0 +1,19 @@
+アリシゼーション結果 PR #3605 / CMP-260902-1017 (2026-12-07)
+実施方式: 住民は Agent ではなく Playwright スクリプト（alic3605-run.mjs.txt）で、ペルソナ別に別ログイン（e2e-dummy-1〜4）・実UI・実BE(8081, PRブランチ fd517dfa22 の bootJar)・FE(3011) を操作。LLM住民による自由探索ではなく、導線探索＋隙間狙いの半自律スクリプト。
+視覚: 1280x720 / 390x844 / 360x800 のスクリーンショットを撮影し、主要画像を視覚確認、DOM寸法を併用。125%ズーム・1440/1920幅は未実施。
+未了: 多言語(en)は cookie/localStorage で切替できず日本語のまま（検査不成立）。時間破壊・大量流入は対象外。
+
+確定した所見
+F1 [導線] チーム/組織のスコープトップ(/teams/slug, /organizations/slug)・管理画面(/admin)に、ADMIN・DEPUTY・MEMBER いずれでも領収書へのリンクがない（TeamSidebar.vue:90 に定義はあるが表示されず）。ADMIN も /admin/receipts を URL 直打ちしないと到達できない。PR 非関与の既存事象の可能性が高い。
+F2 [既知1 再確認] 無効化直後の行: 状態列が空のまま、「無効化」ボタンが残り「再発行プレビュー」が追加される。リロード後も同じ（チーム・組織とも）。原因: 一覧APIの要素に status が無い（keys=id,receiptNumber,recipientName,description,amount,isQualifiedInvoice,paymentDate,issuedAt,isVoided,sealStamped）のに FE が data.status で Tag を描画（空ピル）。さらに操作列の無効化ボタンが v-if="canVoid" のみで !data.isVoided を見ない。ボタンを再押下しても BE は 409 RECEIPT_008 で拒否し監査値は不変（UI だけの行き止まり）。PR #3605 の変更箇所(canVoid)に隣接。
+F3 [既知2 再確認] チーム scope で一般 MEMBER が GET /admin/receipts/{id} → 200、さらに GET /admin/receipts/{id}/pdf → 200 (PDF本体)。一覧 GET は 403。組織 scope の詳細 GET は 403。PR #3605 の対象外（無効化のみ）だが閲覧認可の穴。
+F4 [表示] 390/360px でテーブルの操作列がカード内横スクロールの先(left=460>viewport)に隠れる。ページ横パンなし。無効化ボタンは scrollIntoView 後 44x77 で縦に伸びる。宛名が1文字単位で折り返し行が高い。
+F5 [表示] デスクトップのアイコンのみボタン(PDF/メール)は 32x35 でラベルなし。
+
+問題なしを確認
+- ADMIN の単発無効化: 理由空で送信 disabled、理由入力で成功、3連打でも void POST は 1 回、キャンセル/Esc で破棄、チーム・組織とも成功。
+- DEPUTY_ADMIN: 一覧閲覧可、無効化ボタンなし、API 単発/一括とも 403。
+- MEMBER: /admin/receipts は /dashboard へ戻される、一覧 API 403、void 403。
+- 別テナント ADMIN: 他テナント scope 画面は見つかりません表示、scope 偽装でも行・ボタンなし、API 403、他scope指定の他ID は 404。
+
+後始末: 作成した ALIC3605-* のチーム2・組織1（領収書8件含む）を作成者本人 API で削除、残存 0 を DB 確認。FEATURE_EXTENDED_SCOPE_ENABLED は一時 ON→ OFF(is_enabled=0, updated_by=24) に復帰を確認、Valkey キャッシュキーも削除。BE(8081)・FE(3011) 停止、WSL 検証コピー削除。991783/991784 は未接触。

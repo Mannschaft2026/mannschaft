@@ -45,6 +45,7 @@ import java.util.List;
  * F03.11 募集型予約: 募集枠 個別操作 Controller (§9.1, §9.9)。
  * ID 指定で詳細取得・編集・公開・キャンセル・論理削除・キャンセル料試算を行う。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/recruitment-listings")
 @Tag(name = "F03.11 募集型予約 / 募集枠", description = "募集枠の個別操作")
