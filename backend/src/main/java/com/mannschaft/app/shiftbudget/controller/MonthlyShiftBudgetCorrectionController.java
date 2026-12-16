@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>いずれも SYSTEM_ADMIN 単独では拒否する。検証・応答 DTO・実装は出陣で行う。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}")
 @RequiredArgsConstructor
 public class MonthlyShiftBudgetCorrectionController {
