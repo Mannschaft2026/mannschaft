@@ -207,10 +207,10 @@ public class AccessGuard {
 
     private final AccessControlService accessControlService;
 
-    /** SYSTEM_ADMIN もしくは当該スコープの ADMIN/DEPUTY_ADMIN なら true。 */
+    /** 当該スコープの ADMIN/DEPUTY_ADMIN なら true（SYSTEM_ADMIN は特別扱いしない。現行実装。旧設計は「SYSTEM_ADMIN もしくは」だった）。 */
     boolean isScopeAdmin(Authentication authentication, Long scopeId, String scopeType);
 
-    /** SYSTEM_ADMIN もしくは当該スコープの ADMIN（DEPUTY 除く）なら true。 */
+    /** 当該スコープの ADMIN（DEPUTY 除く）なら true（SYSTEM_ADMIN は特別扱いしない。現行実装）。 */
     boolean isScopeStrictAdmin(Authentication authentication, Long scopeId, String scopeType);
 
     /** 当該スコープのメンバー（MEMBER 以上）なら true。 */
@@ -226,7 +226,7 @@ public class AccessGuard {
 1. ~~SYSTEM_ADMIN は常に通す~~ — **撤去済み（Z-A PR3）**。`isScopeAdmin` 等は SYSTEM_ADMIN を特別扱いせず、当該スコープのロールだけで判定する。旧記述は「内部で先に `isSystemAdmin` を確認し、true なら無条件許可」だった。
 2. **null/非認証は false** — `authentication == null || !authentication.isAuthenticated()` で早期 false。`authentication.getName()` のパース失敗（`NumberFormatException`）も false（既存ガードと同挙動）。
 3. **scopeType は文字列リテラル** — SpEL 内で `'TEAM'` / `'ORGANIZATION'` を渡す。`AccessControlService` の既存シグネチャ（`String scopeType`）と一致。
-4. **委譲先の再利用** — `isScopeAdmin` → `AccessControlService.isAdminOrAbove` ＋ `isSystemAdmin` の OR。`hasScopePermission` → `AccessControlService.checkPermission` の boolean 版（`roleService.hasPermission`）。新規 SQL は原則追加しない。
+4. **委譲先の再利用** — `isScopeAdmin` → `AccessControlService.isAdminOrAbove`（旧設計は `isSystemAdmin` との OR。Z-A PR3 で撤去済み。現行実装は `isAdminOrAbove` のみ＋コンテンツ上限の検査）。`hasScopePermission` → `AccessControlService.checkPermission` の boolean 版（`roleService.hasPermission`）。新規 SQL は原則追加しない。
 5. **boolean を返す（例外を投げない）** — `@PreAuthorize` の SpEL は boolean を期待する。`checkXxx`（void・例外送出）系ではなく `isXxx`（boolean）系に委譲する。
 
 #### 3.3.2 適用形（per-scope EP）
@@ -264,15 +264,15 @@ circulation / shift / chat / faq の一部 EP は、`@EnableMethodSecurity` 未�
 
 #### BE 側（不変・本節では変更しない）
 
-（旧記述。共通点1〜3は Z-A PR3 で撤去済み。個別サービスの直書き短絡は後続戦役で撤去する。）§3.3.1 のとおり、SYSTEM_ADMIN短絡を明示したロール判定経路は **SYSTEM_ADMIN を通す**（`isSystemAdmin(userId)` が true なら無条件許可）設計だった。実例: `ShiftAutoAssignService`（`backend/src/main/java/com/mannschaft/app/shift/service/ShiftAutoAssignService.java:353,356,381,384,405,408`）は各 public 入口で `accessControlService.isSystemAdmin(userId)` を先に確認し、true なら即許可、false ならチームの `checkAdminOrAbove` / `isAdminOrAbove` へフォールバックする。**SYSTEM_ADMIN は当該チームの ADMIN/DEPUTY_ADMIN でなくても BE API は通る。**
+（旧記述。共通点1〜3は Z-A PR3 で撤去済み。現行実装では `ShiftAutoAssignService` に `isSystemAdmin` の先行確認は無く、SYSTEM_ADMIN もチームの ADMIN/DEPUTY_ADMIN の判定に従う。個別サービスの直書き短絡の残りは後続戦役で撤去する。）以下は旧設計の記録である。§3.3.1 のとおり、SYSTEM_ADMIN短絡を明示したロール判定経路は **SYSTEM_ADMIN を通す**（`isSystemAdmin(userId)` が true なら無条件許可）設計だった。旧実装の実例: `ShiftAutoAssignService`（`backend/src/main/java/com/mannschaft/app/shift/service/ShiftAutoAssignService.java:353,356,381,384,405,408`）は各 public 入口で `accessControlService.isSystemAdmin(userId)` を先に確認し、true なら即許可、false ならチームの `checkAdminOrAbove` / `isAdminOrAbove` へフォールバックする。**（旧設計）SYSTEM_ADMIN は当該チームの ADMIN/DEPUTY_ADMIN でなくても BE API は通る。** これは §3.6 の規約（運営専用・テナントに所属しない・素通しを足さない）に反するため現行の根拠にしない。
 
-**実効権限経路の区別（CMP-261021-0020）**: `AccessControlService.checkPermission` は対象チームの実効権限を判定し、SYSTEM_ADMIN 単独を無条件に許可しない。フレンドの follow/unfollow と `GET /teams/{id}/friends/pending` は `MANAGE_FRIEND_TEAMS` があれば MEMBER も許可し、SYSTEM_ADMIN 兼任者も対象チームの実効権限がある場合だけ許可する。この経路の FE は `can('MANAGE_FRIEND_TEAMS')` に合わせ、以下のロール限定 UI 方針を適用しない。ほかの API のロール方針は本変更の対象外。
+**実効権限経路の区別（CMP-261021-0020）**: `AccessControlService.checkPermission` は対象チームの実効権限を判定し、SYSTEM_ADMIN 単独を無条件に許可しない。フレンドの follow/unfollow と `GET /teams/{id}/friends/pending` は `MANAGE_FRIEND_TEAMS` があれば MEMBER も許可し、（SYSTEM_ADMIN 兼任者は §3.6 の規約上は想定外だが、この判定は SYSTEM_ADMIN かどうかを見ず対象チームの実効権限だけで決まる、という現行実装の事実の記述。）この経路の FE は `can('MANAGE_FRIEND_TEAMS')` に合わせ、以下のロール限定 UI 方針を適用しない。ほかの API のロール方針は本変更の対象外。
 
 #### FE 側（本節で新規に明文化する方針）
 
-上記 BE の寛容さとは独立に、**チーム運営の導線（スコープ管理者向け UI）には SYSTEM_ADMIN を出さない**。実効ロール解決（`AccessControlService.resolveEffectiveRoleName`、§8.3 [F00.5](../features/F00.5_membership_basis.md#83-supporter-階層-実装済み統合ロール解決)）は `SYSTEM_ADMIN > ADMIN > DEPUTY_ADMIN > MEMBER > SUPPORTER > GUEST` の優先度で**最強ロール 1 値**を返す（[F00.5 §13.6.4](../features/F00.5_membership_basis.md#1364-memberquerydispatcheroq-10--oq-2-の決着実装)）。そのため、プラットフォーム SYSTEM_ADMIN が同時にチームの ADMIN でもある場合、`/api/v1/teams/{id}/me/permissions` の `roleName` は `SYSTEM_ADMIN` を返し、`ADMIN` は返らない。
+上記 BE の寛容さとは独立に、**チーム運営の導線（スコープ管理者向け UI）には SYSTEM_ADMIN を出さない**。実効ロール解決（`AccessControlService.resolveEffectiveRoleName`、§8.3 [F00.5](../features/F00.5_membership_basis.md#83-supporter-階層-実装済み統合ロール解決)）は、ロール階層（`SYSTEM_ADMIN > ADMIN > DEPUTY_ADMIN > MEMBER > SUPPORTER > GUEST`）の優先度で**最強ロール 1 値**を返す（[F00.5 §13.6.4](../features/F00.5_membership_basis.md#1364-memberquerydispatcheroq-10--oq-2-の決着実装)）。**旧設計の記述**: 以前は SYSTEM_ADMIN を最優先で返していたため、SYSTEM_ADMIN が同時にチームの ADMIN でもある場合、`/api/v1/teams/{id}/me/permissions` の `roleName` は `SYSTEM_ADMIN` を返し、`ADMIN` は返らなかった。**現行実装（Z-A PR3 以降）**: `resolveEffectiveRole` / `resolveEffectiveRoleName` は `user_roles` のスコープ付き割当と所属ロールだけを解決し、プラットフォームロールの SYSTEM_ADMIN は返さない（`DefaultAccessControlService`）。SYSTEM_ADMIN は §3.6 のとおり通常のチーム・組織に所属しない前提のため、兼任の組み合わせ向けの分岐は設計・テスト対象外とする。
 
-この性質を踏まえ、**スコープ管理者向け UI の表示判定は `roleName` の等値比較で `ADMIN` / `DEPUTY_ADMIN` のみを対象にし、`SYSTEM_ADMIN` を含めない**のが正しい実装である。
+スコープ管理者向け UI の表示判定は、引き続き **`roleName` の等値比較で `ADMIN` / `DEPUTY_ADMIN` のみを対象にし、`SYSTEM_ADMIN` を含めない**のが正しい実装である（旧設計ではこの性質のため兼任者が弾かれていた。現在は兼任者を想定しないため、この比較は「運営専用アカウントに業務導線を出さない」ことの確認にすぎない）。
 
 ```ts
 // frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.vue
@@ -282,15 +282,15 @@ const isScopeAdmin = computed(
 )
 ```
 
-シフトボードの割当操作（枠への追加・外す・未割当プール・自動割当）の出し分け `canAssign` も同じ方針で、`roleName === 'ADMIN' || (roleName === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS'))` とする（CMP-261125-1336）。DEPUTY_ADMIN は MANAGE_SHIFTS を権限グループで付与された場合だけ割当操作が出て、持たない DEPUTY_ADMIN は閲覧のみ。SYSTEM_ADMIN 兼任者は `roleName` が `SYSTEM_ADMIN` になるため `shifts.vue` の入口判定と同じく含まれない。
+シフトボードの割当操作（枠への追加・外す・未割当プール・自動割当）の出し分け `canAssign` も同じ方針で、`roleName === 'ADMIN' || (roleName === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS'))` とする（CMP-261125-1336）。DEPUTY_ADMIN は MANAGE_SHIFTS を権限グループで付与された場合だけ割当操作が出て、持たない DEPUTY_ADMIN は閲覧のみ。（旧記述: 兼任者は `roleName` が `SYSTEM_ADMIN` になるため `shifts.vue` の入口判定と同じく含まれない。現行実装では `roleName` は SYSTEM_ADMIN を返さず、兼任者自体を §3.6 で想定しない。）
 
 - 参照実装: `frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.vue` の `isScopeAdmin`（シフトボードの自動割当ボタン・履歴ボタン）、`frontend/app/pages/teams/[slug]/shifts.vue` の `isScopeAdmin`（「シフトボード」ボタン）。
-- **UI を隠すことは認可の代替ではない。** 上記のとおり BE は SYSTEM_ADMIN を常に許可するため、このボタンを消しても「SYSTEM_ADMIN がその API を叩けなくなる」わけではない。あくまで「運営専用アカウントに、一般利用者向けの業務導線を出さない」という UX 上の方針である。
+- **UI を隠すことは認可の代替ではない。** BE 側の認可は FE の出し分けとは別に判定される（旧設計では SYSTEM_ADMIN を常に許可していたが、現行実装は共通の門の短絡を撤去済み。残る個別サービスの短絡は §3.6 のとおり順次撤去する）。いずれにせよ、このボタンを消すことが認可の代わりになるわけではない。あくまで「運営専用アカウントに、一般利用者向けの業務導線を出さない」という UX 上の方針である。
 - **この等値比較は将来「バグだ」と誤解して `hasRoleOrAbove` 的な包含判定に書き換えないこと。** 書き換えると SYSTEM_ADMIN にもチーム運営導線が出てしまい、本節の方針に反する。
 
 ### 3.6 SYSTEM_ADMIN とテナント業務情報の分離（2026-11-15 マスター判断）
 
-**最新方針**: プラットフォームの運営管理権限と、各チーム・組織の業務情報へのアクセス権限を分離する。セキュリティリスクを減らすため、SYSTEM_ADMIN であることだけを理由に各チーム・組織の業務情報へアクセスできないことを基本とする。SYSTEM_ADMIN を持つ利用者も、通常の所属先・役割・担当権限で許可される範囲では業務利用できる。
+**最新方針**: プラットフォームの運営管理権限と、各チーム・組織の業務情報へのアクセス権限を分離する。セキュリティリスクを減らすため、SYSTEM_ADMIN であることだけを理由に各チーム・組織の業務情報へアクセスできないことを基本とする。（旧記述: 「SYSTEM_ADMIN を持つ利用者も、通常の所属先・役割・担当権限で許可される範囲では業務利用できる」。SYSTEM_ADMIN と通常の所属・役割の兼任は、2026-12-16 の裁可で想定外とした。下記の同日項を参照。）
 
 **シフト管理への適用（CMP-261125-2114・2026-11-25 実装）**: シフトの管理操作と閲覧は、ADMIN と `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN だけに許可する（`AccessControlService#hasAdminOrPermissionInScope`）。チームのシフト設定の切替（`deputy_shift_view_enabled`・`deputy_hourly_rate_view_enabled`、既定 OFF）が ON のときに限り、`MANAGE_SHIFTS` 無しの DEPUTY_ADMIN にも**閲覧だけ**を許す。管理・閲覧とも**チームへの在籍も要求する**（ADMIN の判定 `isAdmin` は user_roles だけを見て在籍を問わないため、退会済みでロールだけ残った ADMIN は拒否。共通の `isAdmin` は変えず shift ゲートで追加検査する）。時給を見せる切替（`deputy_hourly_rate_view_enabled`）の変更は在籍中のチーム ADMIN だけで、MANAGE_SHIFTS 付き DEPUTY_ADMIN にも許さない（金額の開示範囲を決める設定のため。マスター裁定 2026-11-25）。在籍の判定は共通の門 `ScopeContentAccessGate#canAccessScopeContent` を通し、非公開チームに在籍する MEMBER 未満（是正前データのサポーター・ゲスト）は越境と同じ不在と同一の 404 にする（親チーム上限。F00 §20.4・AC-0159-94）。チームロールを持たない SYSTEM_ADMIN は、操作も閲覧も他の部外者と同じに拒否する（shift ドメインの `ShiftManageAccessGate` に SYSTEM_ADMIN の短絡は無い。§3.5 の SYSTEM_ADMIN 短絡の記述のうち、シフトに関するものは本項で置き換える。`ShiftAutoAssignService` 等の実例も現行ではこの経路に従う）。仕様: `docs/features/F03.5_shift/04_security_operations.md` §6。
 
@@ -632,6 +632,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-16 | 古い兼任前提の記述を整理（docs のみ）。§3.3.1（`AccessGuard` の `isScopeAdmin` 等の「SYSTEM_ADMIN もしくは」・委譲先の `isSystemAdmin` OR）、§3.5（BE の SYSTEM_ADMIN 通過・`roleName` が SYSTEM_ADMIN になる兼任者・シフトの兼任者）、§3.6 冒頭（兼任者の業務利用）を、旧設計の記録として注記し現行実装（Z-A PR3 で短絡撤去済み）の事実に合わせた。実装が今もそうである事実の記述は残した。 |
 | 2026-12-16 | §3.6 に「SYSTEM_ADMIN は運営専用で通常のチーム・組織に所属しない」の規約と帰結（兼任の組み合わせを設計・テストしない、運営のテナント操作は専用運用権限、E2E は通常アカウントを使う）を明文化（マスター裁可）。 |
 | 2026-12-02 | §3.7 を新設（テナント管理画面 4 系統の最低ロール）。マスター裁可により、(1) 権限グループの `PUT`・`DELETE`・`duplicate` で同スコープの一般メンバーへの応答も不在と同じ 404 `ROLE_006` とすること、(2) SYSTEM_ADMIN を併有するチーム ADMIN を MEMBER 既定権限で拒否すること（SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしない）を確定仕様とした。 |
 | 2026-11-27 | §3.3.1・§3.5・§3.6 に共通の素通し点 4〜7 の SYSTEM_ADMIN 短絡撤去を反映（戦役 Z-A PR4）。ARCHIVED の閲覧者を「著者本人（PERSONAL か所属中）またはスコープの DEPUTY_ADMIN 以上」に変更（マスター決定）。大会・求人の一覧 SQL も同規則。有料記事は運営アカウントも課金結果に従う。 |
