@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * F02.2.1: ダッシュボード閲覧者ロール解決サービス。
  *
- * <p>F01.2 の {@link AccessControlService#getRoleName} の戻り値を {@link ViewerRole} の6値
+ * <p>F01.2 の {@link AccessControlService#getRoleName} の戻り値を {@link ViewerRole} の5値
  * （ADMIN / DEPUTY_ADMIN / MEMBER / SUPPORTER / PUBLIC）に正規化する。</p>
  *
  * <p>マッピングルール:</p>
@@ -47,7 +47,7 @@ public class RoleResolver {
      * <p>{@link AccessControlService#getRoleName} が String を返すので、
      * 戻り値を {@link ViewerRole} に正規化する。SYSTEM_ADMIN の
      * 特別扱いは無い（戦役 Z-A PR4: 運営アカウントもスコープ内の実ロールだけで決まる。
-     * 列挙値 {@link ViewerRole#SYSTEM_ADMIN} は Z-C で削除予定）。</p>
+     * 列挙値 SYSTEM_ADMIN は Z-C1 で削除した）。</p>
      *
      * <p>キャッシュ: {@code dashboard:viewer-role} に
      * {@code {userId}:{scopeType}:{scopeId}} 形式のキーで 60秒保持される。</p>

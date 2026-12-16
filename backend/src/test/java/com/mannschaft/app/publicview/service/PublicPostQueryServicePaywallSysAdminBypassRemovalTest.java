@@ -16,7 +16,6 @@ import com.mannschaft.app.publicview.dto.PublicPostDetail;
 import com.mannschaft.app.publicview.visibility.DisplayIdentity;
 import com.mannschaft.app.publicview.visibility.IdentityVisibilityResolver;
 import com.mannschaft.app.publicview.visibility.ViewerContext;
-import com.mannschaft.app.publicview.visibility.ViewerStatus;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +33,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -103,29 +101,15 @@ class PublicPostQueryServicePaywallSysAdminBypassRemovalTest {
                 .willReturn(new GateCheckResponse(accessible, titleHidden, List.of()));
     }
 
-    /** 立場 SYSTEM_ADMIN の ViewerContext（列挙値が既に削除されていれば素通しは表現できないので本テストは不要）。 */
-    private static ViewerContext systemAdminStatusContext() {
-        Optional<ViewerStatus> sa = Arrays.stream(ViewerStatus.values())
-                .filter(v -> v.name().equals("SYSTEM_ADMIN")).findFirst();
-        assumeThat(sa).as("ViewerStatus.SYSTEM_ADMIN が削除済みなら素通しは表現できない").isPresent();
-        return new ViewerContext(SYSADMIN, sa.get(), Set.of(), Set.of());
-    }
+    // 戦役 Z-C1: ViewerStatus.SYSTEM_ADMIN の列挙値を削除したので、立場が SYSTEM_ADMIN の閲覧者を使う旧テスト
+    // （未課金で本文マスク・titleHidden で 404）は表現できなくなり削除した。運営アカウントは nonMember として
+    // 扱われ、下の回帰テストと titleHidden のテストが同じ意図を保つ。
 
     @Test
-    @DisplayName("立場が SYSTEM_ADMIN でも未課金なら本文をマスクし、checkAccess で判定する")
-    void systemAdminStatus_unpaid_bodyMasked() {
-        gate(false, false);
-        PublicPostDetail result = service.findPublicPostDetailByTeam(TEAM_ID, POST_ID, systemAdminStatusContext());
-        assertThat(result.bodyHtml()).isNull();
-        verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(SYSADMIN),
-                any(ContentGateTarget.class));
-    }
-
-    @Test
-    @DisplayName("立場が SYSTEM_ADMIN でも titleHidden・未課金なら 404（PUBLIC_003・存在秘匿）")
-    void systemAdminStatus_titleHidden_404() {
+    @DisplayName("運営アカウント（nonMember）でも titleHidden・未課金なら 404（PUBLIC_003・存在秘匿）")
+    void platformAccount_titleHidden_404() {
         gate(false, true);
-        assertThatThrownBy(() -> service.findPublicPostDetailByTeam(TEAM_ID, POST_ID, systemAdminStatusContext()))
+        assertThatThrownBy(() -> service.findPublicPostDetailByTeam(TEAM_ID, POST_ID, ViewerContext.nonMember(SYSADMIN)))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("PUBLIC_003"));
     }

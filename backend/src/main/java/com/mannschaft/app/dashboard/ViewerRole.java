@@ -12,12 +12,11 @@ package com.mannschaft.app.dashboard;
  *   <li>{@link #MEMBER}       メンバー</li>
  *   <li>{@link #DEPUTY_ADMIN} 副管理者</li>
  *   <li>{@link #ADMIN}         管理者</li>
- *   <li>{@link #SYSTEM_ADMIN} システム管理者（全権バイパス）</li>
  * </ul>
  *
  * <p>ロール階層（強い順）:</p>
  * <pre>
- * SYSTEM_ADMIN ＞ ADMIN ＞ DEPUTY_ADMIN ＞ MEMBER ＞ SUPPORTER ＞ PUBLIC
+ * ADMIN ＞ DEPUTY_ADMIN ＞ MEMBER ＞ SUPPORTER ＞ PUBLIC
  * </pre>
  *
  * <p>設計書: docs/features/F02.2.1_dashboard_widget_role_visibility.md §2, §5</p>
@@ -28,8 +27,7 @@ public enum ViewerRole {
     SUPPORTER(1),
     MEMBER(2),
     DEPUTY_ADMIN(3),
-    ADMIN(4),
-    SYSTEM_ADMIN(5);
+    ADMIN(4);
 
     private final int level;
 
@@ -66,11 +64,11 @@ public enum ViewerRole {
     }
 
     /**
-     * ADMIN または DEPUTY_ADMIN または SYSTEM_ADMIN のいずれかかを判定する。
+     * ADMIN または DEPUTY_ADMIN のいずれかかを判定する。
      * 管理者は可視性チェックをバイパスして全ウィジェットを閲覧できる。
      */
     public boolean isAdminOrAbove() {
-        return this == DEPUTY_ADMIN || this == ADMIN || this == SYSTEM_ADMIN;
+        return this == DEPUTY_ADMIN || this == ADMIN;
     }
 
     /**
@@ -90,7 +88,6 @@ public enum ViewerRole {
             case "MEMBER" -> MEMBER;
             case "DEPUTY_ADMIN" -> DEPUTY_ADMIN;
             case "ADMIN" -> ADMIN;
-            case "SYSTEM_ADMIN" -> SYSTEM_ADMIN;
             default -> throw new IllegalArgumentException("Unknown ViewerRole value: " + value);
         };
     }

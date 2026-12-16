@@ -179,9 +179,13 @@ class TournamentContactSpaceVisibilityOracleContractIT extends AbstractMySqlInte
     // ========================================================================
 
     @Test
-    @DisplayName("AC-12: 主催組織ADMIN・SYSTEM_ADMIN は大会／ディビジョンの contact-spaces 一覧を 200 で取得できる")
-    void ac12_主催ADMINとSYSTEM_ADMINは一覧200() throws Exception {
-        for (Long actor : List.of(f.orgAdminId, f.sysAdminId)) {
+    @DisplayName("AC-12: 主催組織ADMIN は大会／ディビジョンの contact-spaces 一覧を 200 で取得できる。"
+            + "Z-C1: SYSTEM_ADMIN は不在と同一の 404 TOUR_029")
+    void ac12_主催ADMINは一覧200_SYSTEM_ADMINは404() throws Exception {
+        // 戦役 Z-C1: 旧テストは sysAdminId も一覧 200 としていた（運営アカウントの素通し）。除去後は知り得ない者として部外者と同じ 404。
+        assertSameAsMissing(listTournament(f.t1), listTournament(ABSENT_ID), f.sysAdminId, "TOUR_029");
+        assertSameAsMissing(listDivision(f.t1, f.d1), listDivision(f.t1, ABSENT_ID), f.sysAdminId, "TOUR_029");
+        for (Long actor : List.of(f.orgAdminId)) {
             MvcResult t = http(listTournament(f.t1), actor);
             assertThat(t.getResponse().getStatus()).as(body(t)).isEqualTo(200);
             assertThat(json(t).path("data").size()).as(body(t)).isEqualTo(2);
@@ -206,14 +210,16 @@ class TournamentContactSpaceVisibilityOracleContractIT extends AbstractMySqlInte
     }
 
     @Test
-    @DisplayName("AC-12: SYSTEM_ADMIN の正しい大会配下でのディビジョン visibility PATCH は 200 で is_public が切り替わる")
-    void ac12_SYSTEM_ADMINのディビジョンPATCHは200() throws Exception {
+    @DisplayName("AC-12（Z-C1 で反転）: SYSTEM_ADMIN の正しい大会配下でのディビジョン visibility PATCH は 404 TOUR_029 で is_public・監査ログは不変")
+    void ac12_SYSTEM_ADMINのディビジョンPATCHは404() throws Exception {
+        // 戦役 Z-C1: 旧テストは 200・is_public 切替としていた。運営によるテナントの公開設定の書換は廃止（マスター決定 2026-11-26）。
         UUID space = f.spaceId(ContactSpaceScopeType.TOURNAMENT_DIVISION, f.d1, ContactSpaceKind.CHAT);
+        long auditBefore = countAudit(space);
 
-        MvcResult r = http(patchDivision(f.t1, f.d1, space, true), f.sysAdminId);
+        assertSameAsMissing(patchDivision(f.t1, f.d1, space, true), patchDivision(f.t1, ABSENT_ID, space, true),
+                f.sysAdminId, "TOUR_029");
 
-        assertThat(r.getResponse().getStatus()).as(body(r)).isEqualTo(200);
-        assertThat(f.isPublic(space)).isTrue();
+        assertUnchanged(space, false, auditBefore);
     }
 
     // ========================================================================

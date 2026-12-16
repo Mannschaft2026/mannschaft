@@ -333,33 +333,44 @@ class ActivityScheduleSyncConcurrencyIntegrationTest extends AbstractMySqlIntegr
 
     /**
      * docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属者と同じ扱い。
-     * 戦役 Z-A PR4 で所属スナップショットの SYSTEM_ADMIN 素通しを撤去したため、活動スコープ非所属の運営アカウントは
-     * 予定の同期確認（activity-sync-preview）を非所属者と完全に同じ応答で拒否され、予定・活動記録は変わらない。
-     * 予定保存（PATCH）側の素通し（ScheduleService）は戦役 Z-C1 で撤去するので、その照合は Z-C1 で足す。
+     * 戦役 Z-A PR4 で所属スナップショットの SYSTEM_ADMIN 素通しを、戦役 Z-C1 で予定保存（PATCH・ScheduleService）の
+     * 直書き素通しを撤去したため、活動スコープ非所属の運営アカウントは予定の同期確認（activity-sync-preview）も
+     * 予定保存も非所属者と完全に同じ応答で拒否され、予定・活動記録は変わらない。
      */
     @Test
-    @org.junit.jupiter.api.DisplayName("§3.6: 活動スコープ非所属のSYSTEM_ADMINは同期確認を非所属者と同じ応答で拒否され予定も活動記録も変わらない")
+    @org.junit.jupiter.api.DisplayName("§3.6: 活動スコープ非所属のSYSTEM_ADMINは同期確認も予定保存も非所属者と同じ応答で拒否され予定も活動記録も変わらない")
     void 活動スコープ非所属のSYSTEM_ADMINは非所属者と同じく拒否され何もcommitしない() throws Exception {
         JsonNode activity = create();
         var update = Map.of("title", "運営の予定保存");
         tx.executeWithoutResult(status -> insertOwnedUser(OPERATOR));
         operatorOwned = true;
         var outsiderPreview = preview(OPERATOR, update);
+        var outsiderPatch = patchSchedule(OPERATOR, update);
         tx.executeWithoutResult(status -> MembershipTestHelper.insertUserRole(em, OPERATOR, "SYSTEM_ADMIN", null, null));
         var adminPreview = preview(OPERATOR, update);
+        var adminPatch = patchSchedule(OPERATOR, update);
         // 止まる箇所: ActivityScheduleFacade.preview → requireSource → assertCanView（MEMBERS_ONLY の予定・所属なし）
         // = NOT_A_MEMBER → 403 VISIBILITY_001。管理判定（checkScheduleManagementAccess）の手前で止まる。
         assertThat(outsiderPreview.getStatus()).as("非所属者の同期確認は閲覧権限で拒否").isEqualTo(403);
         assertThat(json.readTree(outsiderPreview.getContentAsString()).path("error").path("code").asText())
                 .isEqualTo("VISIBILITY_001");
+        assertThat(outsiderPatch.getStatus()).as("非所属者の予定保存は管理権限で拒否").isEqualTo(403);
         assertThat(adminPreview.getStatus()).isEqualTo(outsiderPreview.getStatus());
         assertThat(adminPreview.getContentAsString()).isEqualTo(outsiderPreview.getContentAsString());
+        assertThat(adminPatch.getStatus()).isEqualTo(outsiderPatch.getStatus());
+        assertThat(adminPatch.getContentAsString()).isEqualTo(outsiderPatch.getContentAsString());
         String scheduleTitle = tx.execute(status -> schedules.findById(scheduleId).orElseThrow().getTitle());
         String activityTitle = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getTitle());
         Long activityVersion = tx.execute(status -> activities.findById(activity.path("id").asLong()).orElseThrow().getVersion());
         assertThat(scheduleTitle).isEqualTo("予定由来");
         assertThat(activityTitle).isEqualTo("予定由来");
         assertThat(activityVersion).isEqualTo(activity.path("version").asLong());
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse patchSchedule(long userId, Map<String, String> update) throws Exception {
+        return mvc.perform(patch("/api/v1/teams/{team}/schedules/{schedule}", teamId, scheduleId)
+                .with(user(Long.toString(userId))).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(update))).andReturn().getResponse();
     }
 
     private org.springframework.mock.web.MockHttpServletResponse preview(long userId, Map<String, String> update) throws Exception {

@@ -44,13 +44,12 @@ function shiftPermission(hourlyRateViewEnabled: boolean) {
 
 const featureVisibility = useScopeFeatureVisibility(() => props.scopeType, () => props.scopeId, roleName, () => !!props.memberLensActive)
 
-const loyaltyAccess = useLoyaltyStaffAccess(toRef(props, 'scopeId'), computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
+const loyaltyAccess = useLoyaltyStaffAccess(computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
 
-// MEMBER以上判定（SUPPORTER/GUEST/未加入は除外）
+// MEMBER以上判定（SUPPORTER/GUEST/未加入は除外）。実ロールの列挙で判定し、未知の値はメンバー扱いにしない（fail-closed）。
+const MEMBER_OR_ABOVE_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
 const isMember = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
+  roleName.value !== null && MEMBER_OR_ABOVE_ROLES.includes(roleName.value),
 )
 
 // モジュール有効スラッグセット
@@ -68,7 +67,7 @@ const { isRouteAvailable } = useRouteAvailability()
 function isItemVisible(item: SidebarItem): boolean {
   const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
   if (!featureVisibility.isVisible(feature)) return false
-  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は SYSTEM_ADMIN にも出さない（fail-closed）。
+  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は出さない（fail-closed）。
   // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。判定はスコープの絶対パスを組み立てて共通部品に委ねる
   // （先行リリース A4-2。CMP-261201-2347）。access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
   if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false
@@ -91,9 +90,6 @@ function isItemVisible(item: SidebarItem): boolean {
       permissions: can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
     })
   }
-  // レンズが「メンバー」プレビュー中は SYSTEM_ADMIN バイパスも効かせない（実ロールを問わず
-  // メンバー項目のみに絞る＝プレビューとして機能させる）。
-  if (roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive) return true
   if (!isMember.value) return false
   if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
   if (props.memberLensActive) {
@@ -154,16 +150,18 @@ async function loadSidebar() {
   try {
     const result = await loadPermissions()
     if (!result.ok) throw result.error
-    // SYSTEM_ADMINの通常表示はモジュール有効状態を使わない。所属限定APIも取得しない。
-    // メンバーレンズ中は通常どおりモジュール有効状態に従う。
-    if (roleName.value !== 'SYSTEM_ADMIN' || props.memberLensActive) {
-      const modules = props.scopeType === 'organization'
-        ? await getOrganizationModules(props.scopeId)
-        : (await getTeamModules(props.scopeId)).data
-      enabledSlugs.value = new Set(
-        modules.filter(module => module.isEnabled).map(module => module.moduleSlug),
-      )
+    // メンバーでない人（未所属・SUPPORTER・GUEST・運営アカウント）には項目を出さないので、
+    // モジュールを取らない（取ると 403 でエラー面が出る）。権限取得の失敗は上で従来どおりエラー面へ送る。
+    if (!isMember.value) {
+      loadState.value = 'loaded'
+      return
     }
+    const modules = props.scopeType === 'organization'
+      ? await getOrganizationModules(props.scopeId)
+      : (await getTeamModules(props.scopeId)).data
+    enabledSlugs.value = new Set(
+      modules.filter(module => module.isEnabled).map(module => module.moduleSlug),
+    )
     loadState.value = 'loaded'
     // 時給設定の導線の出し分け用。サイドバーの表示を待たせず、取得できるまでは出さない（安全側）。
     void loadHourlyRateViewSwitch()
@@ -235,7 +233,6 @@ function isItemActive(item: SidebarItem): boolean {
   <nav v-else-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
     <PageLoading v-if="featureVisibility.loading.value" class="!min-h-0 py-4" />
     <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <DashboardErrorState v-if="loyaltyAccess.error.value && scopeType === 'team'" :error="loyaltyAccess.error.value" @retry="loyaltyAccess.refresh" />
     <template v-for="category in categories" :key="category.key">
       <div v-if="isCategoryVisible(category)">
         <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->

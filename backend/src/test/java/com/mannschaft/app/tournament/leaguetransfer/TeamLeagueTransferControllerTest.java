@@ -55,7 +55,6 @@ class TeamLeagueTransferControllerTest {
     @Test
     @DisplayName("親チーム上限越え（非公開チームの在籍サポーター・ロールだけ残った管理者）は従来の閲覧拒否で、サービスへ進まない")
     void beyondCap_forbiddenWithoutCallingService() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(false);
         given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> controller.listTeamTransfers(TEAM_ID))
@@ -68,7 +67,6 @@ class TeamLeagueTransferControllerTest {
     @Test
     @DisplayName("上限内は従来どおりサービスの認可（MEMBER 以上）へ進む")
     void withinCap_delegatesToService() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(false);
         given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(transferService.listTeamTransfers(TEAM_ID, USER_ID)).willReturn(List.of());
 
@@ -77,13 +75,18 @@ class TeamLeagueTransferControllerTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN は従来どおり上限を引かずにサービスへ進む（結果を変えない）")
-    void systemAdmin_unchanged() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(true);
-        given(transferService.listTeamTransfers(TEAM_ID, USER_ID)).willReturn(List.of());
+    @DisplayName("Z-C1: SYSTEM_ADMIN も上限を免除されず、上限越えなら従来の閲覧拒否（サービスへ進まない）")
+    void systemAdmin_beyondCap_forbidden() {
+        // 戦役 Z-C1: 旧テスト（main #5590）は SYSTEM_ADMIN を上限の対象外として通していた。SYSTEM_ADMIN はチーム・組織に入らない
+        // 運用管理専用（マスター決定 2026-12-11）のため、上限越えなら在籍を失った管理者・部外者と同じ拒否にする。
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isSystemAdmin(USER_ID)).thenReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
-        controller.listTeamTransfers(TEAM_ID);
-
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM");
+        assertThatThrownBy(() -> controller.listTeamTransfers(TEAM_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(TournamentErrorCode.LEAGUE_TRANSFER_VIEW_FORBIDDEN);
+        verify(scopeContentAccessGate, never()).isSystemAdmin(USER_ID);
+        verify(transferService, never()).listTeamTransfers(TEAM_ID, USER_ID);
     }
 }

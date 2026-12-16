@@ -113,8 +113,8 @@ files/TOURNAMENT_DIVISION/{divId}/...
 
 | 操作 | 許可主体 | 流用元 |
 |------|---------|--------|
-| 閲覧（VIEW / DOWNLOAD） | (a) 公開トグル ON のスペースは PUBLIC・未ログイン含め全員（**read-only**）、(b) 参加チーム（`tournament_participants` status=REGISTERED/ACTIVE）のメンバー、(c) 主催組織 ADMIN、(d) SYSTEM_ADMIN | `TournamentContactAccessService.canView(scopeType, scopeRefId, userId)` |
-| アップロード/編集（UPLOAD / MANAGE） | (a) 各チームの ADMIN/DEPUTY_ADMIN、(b) 主催組織 ADMIN、(c) SYSTEM_ADMIN のみ | `TournamentContactAccessService.canPost(scopeType, scopeRefId, userId)` |
+| 閲覧（VIEW / DOWNLOAD） | (a) 公開トグル ON のスペースは PUBLIC・未ログイン含め全員（**read-only**）、(b) 参加チーム（`tournament_participants` status=REGISTERED/ACTIVE）のメンバー、(c) 主催組織 ADMIN（運営の素通しは戦役Z-C 第1陣 CMP-261127-1709 で撤去） | `TournamentContactAccessService.canView(scopeType, scopeRefId, userId)` |
+| アップロード/編集（UPLOAD / MANAGE） | (a) 各チームの ADMIN/DEPUTY_ADMIN、(b) 主催組織 ADMIN のみ（運営の素通しは戦役Z-C 第1陣 CMP-261127-1709 で撤去） | `TournamentContactAccessService.canPost(scopeType, scopeRefId, userId)` |
 
 - 公開トグルは連絡スペースと共通の `tournament_contact_space.is_public`（[01](./01_communication.md) §2）を参照する。**ファイル置き場専用の公開フラグは持たず**、同一スコープの連絡スペースの公開状態に追従する（運用と認可の一貫性を担保）。
 - 公開（PUBLIC）時も**閲覧のみ**（アップロード/編集は常に代表＋主催者）。PUBLIC 公開時の露出方針は [docs/security/03_role_authority_model.md §15.2](../../security/03_role_authority_model.md) に集約。

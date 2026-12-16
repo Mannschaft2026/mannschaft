@@ -58,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  *
  * <p>ロール: OUT=組織B の MEMBER で組織A 未所属、SUP=組織A の SUPPORTER、MEM=組織A の MEMBER、
- * DEP=組織A の DEPUTY_ADMIN、ADM=組織A の ADMIN、SYS=所属のない SYSTEM_ADMIN。</p>
+ * DEP=組織A の DEPUTY_ADMIN、ADM=組織A の ADMIN、SYS=所属のない SYSTEM_ADMIN（Z-C1: 部外者と同じ扱い）。</p>
  *
  * <p>注意（既知の地雷・{@link MemberScopeContractIT}:121）: isAdminOrAbove は user_roles、isMember は
  * memberships を見る別系統のため、ADMIN/DEPUTY_ADMIN にも memberships 行を張る。</p>
@@ -481,8 +481,11 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Nested
-    @DisplayName("AC-11: 所属のない SYS は DRAFT・MEMBERS_ONLY・非表示のいずれでも 200")
+    @DisplayName("AC-11（Z-C1 で反転）: 所属のない SYS は DRAFT・MEMBERS_ONLY・非表示のいずれも 404(MEMBER_001)")
     class SystemAdminSeesEverything {
+
+        // 戦役 Z-C1: 旧テスト群は所属のない SYSTEM_ADMIN に DRAFT・MEMBERS_ONLY・非表示プロフィールを 200 で見せていた
+        // （TeamPageService の運営アカウント素通し）。除去後は部外者と同じ 404(MEMBER_001)（不在と同一応答）。
 
         @BeforeEach
         void auth() {
@@ -490,34 +493,33 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11 V1 DRAFT: 200")
-        void AC11_V1_下書き200() throws Exception {
-            getPage(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V1 DRAFT: 404(MEMBER_001)")
+        void AC11_V1_下書き404() throws Exception {
+            expect404(getPage(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V1 MEMBERS_ONLY: 200")
-        void AC11_V1_会員限定200() throws Exception {
-            getPage(moAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V1 MEMBERS_ONLY: 404(MEMBER_001)")
+        void AC11_V1_会員限定404() throws Exception {
+            expect404(getPage(moAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V2 DRAFT: 200")
-        void AC11_V2_下書き200() throws Exception {
-            listSections(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V2 DRAFT: 404(MEMBER_001)")
+        void AC11_V2_下書き404() throws Exception {
+            expect404(listSections(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V3 MEMBERS_ONLY: 200・全件（2件）")
-        void AC11_V3_全件() throws Exception {
-            listProfiles(moAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+        @DisplayName("AC-11 V3 MEMBERS_ONLY: 404(MEMBER_001)")
+        void AC11_V3_会員限定404() throws Exception {
+            expect404(listProfiles(moAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V4 非表示: 200")
-        void AC11_V4_非表示200() throws Exception {
-            getProfile(hidMoId).andExpect(status().isOk());
+        @DisplayName("AC-11 V4 会員限定ページ配下の非表示プロフィール: ページ判定で 404(MEMBER_001)")
+        void AC11_V4_非表示404() throws Exception {
+            expect404(getProfile(hidMoId), "MEMBER_001");
         }
     }
 
@@ -702,11 +704,12 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-17 SYS: 全件（5件）")
-        void AC17_SYS_全件() throws Exception {
+        @DisplayName("AC-17 SYS（Z-C1 で反転）: 所属のない SYS は非会員と同じ（既定サブタブ MEMBER なら 403 COMMON_002）")
+        void AC17_SYS_既定_403() throws Exception {
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN の素通しで全件（5件）を返していた。除去後は AC17_OUT_既定_403 と同じ。
             setAuth(sysId);
-            listPages(orgAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(5));
+            listPages(orgAId).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test

@@ -111,7 +111,8 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中（未取得・取得失敗を含む）はオンボーディングのカードを出さず進捗を取らない（pages/my/index.spec.ts）",
     # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
     # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
-    # follow/status は getFollowStatus の名前がチーム・組織で同じため、両方の画面から両方の API に届く（名前の衝突）。
+    # follow/status は getFollowStatus の名前がチーム・組織で同じため、チーム画面からは組織側の API にも届く（名前の衝突）。
+    # 組織画面からチーム側へ届いていた経路（useLoyaltyStaffAccess → useTeamApi）は戦役 Z-A PR5 で消えたので載せない。
     ("pages/teams/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
         "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
     ("pages/teams/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
@@ -122,8 +123,6 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中はフォロー解除のボタンを出さず解除しない（useScopeFollowWiring.closure.spec.ts）",
     ("pages/organizations/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
         "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
-    ("pages/organizations/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
-        "名前の衝突で届く。閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
     ("pages/organizations/[slug].vue", "POST", "/api/v1/organizations/{slug}/follow"):
         "閉鎖中はフォローのボタンを出さず応援しない（useScopeFollowWiring.closure.spec.ts）",
     ("pages/organizations/[slug].vue", "DELETE", "/api/v1/organizations/{slug}/follow"):

@@ -232024,8 +232024,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widget_visibility": {
@@ -261426,8 +261425,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {
@@ -261663,8 +261661,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {

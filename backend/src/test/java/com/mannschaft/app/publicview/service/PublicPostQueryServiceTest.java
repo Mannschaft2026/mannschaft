@@ -236,21 +236,6 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin 単独も課金結果に従う（未課金は bodyHtml=null。ゲート無視の全文は返さない）")
-        void AC8_SystemAdmin_課金結果に従う() {
-            stubDetail(post("要約"));
-            given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class)))
-                    .willReturn(new GateCheckResponse(false, false, List.of()));
-
-            PublicPostDetail result = service.findPublicPostDetailByTeam(
-                    TEAM_ID, POST_ID, new ViewerContext(999L, com.mannschaft.app.publicview.visibility.ViewerStatus.SYSTEM_ADMIN,
-                            java.util.Set.of(), java.util.Set.of()));
-
-            assertThat(result.bodyHtml()).isEqualTo((String) null);
-            verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class));
-        }
-
-        @Test
         @DisplayName("AC-10: checkAccess 例外＋ゲート有り → fail-closed（bodyHtml=null）")
         void AC10_例外時ゲート有り_failClosed() {
             stubDetail(post("要約"));
@@ -336,7 +321,7 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("ALIC-1: 運営アカウント（立場 SYSTEM_ADMIN）も公開詳細と同じく課金結果に従い、titleHidden の未課金記事を一覧から除く（戦役 Z-A PR4・§3.6）")
+        @DisplayName("ALIC-1: 所属のない運営アカウント（戦役 Z-C1 で立場 SYSTEM_ADMIN を削除し nonMember に解決）も公開詳細と同じく課金結果に従い、titleHidden の未課金記事を一覧から除く（戦役 Z-A PR4・§3.6）")
         void ALIC1_システム管理者も課金結果に従う() {
             given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
             Pageable pageable = PageRequest.of(0, 10);
@@ -347,7 +332,7 @@ class PublicPostQueryServiceTest {
                     .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
 
             Page<PublicPostSummary> result = service.listPublicPostsByTeam(
-                    TEAM_ID, pageable, new ViewerContext(9L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of()));
+                    TEAM_ID, pageable, ViewerContext.nonMember(9L));
 
             assertThat(result.getContent()).isEmpty();
             assertThat(result.getTotalElements()).isZero();

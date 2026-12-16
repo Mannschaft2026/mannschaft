@@ -60,7 +60,6 @@ class EventAdminReadCapControllerTest {
     @Test
     @DisplayName("在籍を失いロールだけが残った管理者（親チーム上限越え）は 403 COMMON_002。管理者判定・サービスへ進まない")
     void beyondCap_forbidden() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(false);
         given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> rollCallController.getSessions(TEAM_ID, EVENT_ID))
@@ -78,7 +77,6 @@ class EventAdminReadCapControllerTest {
     @Test
     @DisplayName("上限内は従来どおり管理者判定（requireScopeAdmin）へ進む")
     void withinCap_delegatesToAdminCheck() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(false);
         given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(rollCallService.getRollCallSessions(EVENT_ID)).willReturn(List.of());
 
@@ -88,14 +86,22 @@ class EventAdminReadCapControllerTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN は従来どおり上限を引かずに管理者判定へ進む（結果を変えない）")
-    void systemAdmin_unchanged() {
-        given(scopeContentAccessGate.isSystemAdmin(USER_ID)).willReturn(true);
-        given(rsvpService.getAdvanceNotices(EVENT_ID, TEAM_ID)).willReturn(List.of());
+    @DisplayName("Z-C1: 非所属の SYSTEM_ADMIN も上限を免除されず、上限越えなら 403 COMMON_002（管理者判定・サービスへ進まない）")
+    void systemAdmin_beyondCap_forbidden() {
+        // 戦役 Z-C1: 旧テスト（main #5590）は SYSTEM_ADMIN を上限の対象外として通していた。SYSTEM_ADMIN はチーム・組織に入らない
+        // 運用管理専用（マスター決定 2026-12-11）のため、上限越えなら在籍を失った管理者・部外者と同じ拒否にする。
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.isSystemAdmin(USER_ID)).thenReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
-        assertThat(rsvpController.getAdvanceNotices(TEAM_ID, EVENT_ID).getBody()).isNotNull();
+        assertThatThrownBy(() -> rsvpController.getAdvanceNotices(TEAM_ID, EVENT_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002);
+        assertThatThrownBy(() -> rollCallController.getSessions(TEAM_ID, EVENT_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002);
 
-        verify(scopeContentAccessGate, never()).isBeyondTeamContentCap(USER_ID, TEAM_ID, "TEAM");
-        verify(eventScopeAccessGuard).requireScopeAdmin(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
+        verify(scopeContentAccessGate, never()).isSystemAdmin(USER_ID);
+        verify(eventScopeAccessGuard, never()).requireScopeAdmin(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
+        verify(rsvpService, never()).getAdvanceNotices(EVENT_ID, TEAM_ID);
     }
 }
