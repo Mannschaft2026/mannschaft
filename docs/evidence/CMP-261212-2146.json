@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-2146",
+  "scope": "app",
+  "implementation": {
+    "pr": 5730,
+    "sha": "837b0dd7071d4d703669307ac68ae656ef6afa22",
+    "note": "sha は実装 PR #5730 の head。main 上の squash commit は d2bd673f950f8eeed8950fc27bd96ec805403562。head の check は success か skipped（Sidebar module reachability）だけのため baseFailureWaivers は宣言しない"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームのロール変更（PATCH /api/v1/teams/{slug}/members/{userId}/role）で、ADMIN・DEPUTY_ADMIN が部員や自分を SYSTEM_ADMIN・登録外のロールに変えようとすると、副作用の前に 404 ROLE_001 で拒否し、user_roles・memberships・認可キャッシュの世代を変えない",
+      "tests": [
+        {
+          "name": "チーム: 副部長が部員を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 副部長が自分を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 部長が部員を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 部長（ADMIN 2 人）が自分を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 部長が登録外の並行ロール（ADMIN に似た別名を含む）を指定すると 404 ROLE_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "実機（画面）U1（チーム）: 「メンバー」画面で副部長（メンバー管理あり・なし）が山田さん・自分のロール送信を SYSTEM_ADMIN に書き換えると 404 ROLE_001・失敗トースト・ロール不変。実機（API）A: 24 件すべて 404 ROLE_001・DB 不変",
+          "evidence": "docs/evidence/CMP-261212-2146-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "組織のロール変更（PATCH /api/v1/organizations/{slug}/members/{userId}/role）でも同じく SYSTEM_ADMIN・登録外ロールを 404 ROLE_001 で拒否し何も変えない",
+      "tests": [
+        {
+          "name": "組織: 副管理者が部員を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "組織: 副管理者が自分を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "組織: 管理者が部員を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "実機（画面）U1（組織）: 「メンバー」画面で同じ書き換えが 404 ROLE_001・失敗トースト・ロール不変。実機（API）A（組織）",
+          "evidence": "docs/evidence/CMP-261212-2146-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理ダッシュボードのロール変更（PATCH /api/v1/admin/dashboard/users/{userId}/role）でも同じく SYSTEM_ADMIN・登録外ロールを 404 ROLE_001 で拒否し何も変えない",
+      "tests": [
+        {
+          "name": "ダッシュボード: 副部長が部員を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "ダッシュボード: 組織管理者が自分を SYSTEM_ADMIN にすると 404 ROLE_001 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "実機（API）B: 管理ダッシュボード入口（TEAM・ORGANIZATION）× 副部長（メンバー管理あり・なし）・部長 × 山田さん・自分 × SYSTEM_ADMIN・存在しない roleId の 24 件すべて 404 ROLE_001・DB 不変",
+          "evidence": "docs/evidence/CMP-261212-2146-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "許可リスト内（ADMIN・DEPUTY_ADMIN・MEMBER・SUPPORTER・GUEST）の変更は従来どおり通り、権限のない部員・他テナントの管理者は従来どおり 403 COMMON_002（許可リストの判定を見せない）",
+      "tests": [
+        {
+          "name": "チーム: 部長は部員を ADMIN にできる（許可リスト内・従来どおり）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 副部長は部員を DEPUTY_ADMIN・MEMBER にできる（許可リスト内・従来どおり）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 副部長は部員を SUPPORTER・GUEST にできる（許可リスト内。公開チーム）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "組織: 管理者は部員を ADMIN・DEPUTY_ADMIN・MEMBER にできる（許可リスト内・従来どおり）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "ダッシュボード: 副部長は部員を MEMBER→DEPUTY_ADMIN にできる（許可リスト内・従来どおり）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 権限のない部員が SYSTEM_ADMIN を指定すると従来の 403 COMMON_002（許可リストの判定を見せない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "チーム: 他チームの部長が SYSTEM_ADMIN を指定すると従来の 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "組織: 他組織の管理者が SYSTEM_ADMIN を指定すると従来の 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "ダッシュボード: 権限のない部員・他チームの部長が SYSTEM_ADMIN を指定すると従来の 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeTargetRoleAllowListIT.java"
+        },
+        {
+          "name": "実機（画面）U2: 副部長が鈴木さんを「副管理者」→「メンバー」に画面から変更でき成功トースト・DB 反映（チーム・組織）。U3: 部員・部外者にはロール選択が出ない。実機（API）B（正規 2 件）・C（8 件 403）・D（16 件）",
+          "evidence": "docs/evidence/CMP-261212-2146-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "是正 migration V297.20261212125109 が、スコープ付き SYSTEM_ADMIN 行を MEMBER 在籍ありなら MEMBER 行へ、なければ削除し、是正後の有効ロールに合わない権限グループ割当を外し、対象スコープの認可キャッシュ世代を進める。グローバルの SYSTEM_ADMIN 行など非対象は変えず、再実行しても同じ（冪等）",
+      "tests": [
+        {
+          "name": "MEMBER 在籍ありは MEMBER 行に、それ以外は行を消す。権限グループと世代も是正し、非対象は不変。2 回流しても同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/ScopedSystemAdminRoleRepairMigrationIT.java"
+        },
+        {
+          "name": "実機 §1・§2: 修正前 BE（c572068cd8）で副部長が山田さん・自分・佐藤さんを SYSTEM_ADMIN にできることを再現し、同じ DB で修正後 BE を起動すると V297.20261212125109 が out-of-order で適用され、5 行が MEMBER 置換 4・削除 1、DEPUTY_ADMIN 向け権限グループだけ外れ、世代がチーム 16→17・組織 12→13。手で 2 回目を流して不変",
+          "evidence": "docs/evidence/CMP-261212-2146-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49678383939,
+      "note": "実装PR head 837b0dd7 に対する Backend — CI (PR Check) が success（Compile & Test・Test shard 0〜7・ArchUnit・Non-JST timezone contract。RoleChangeTargetRoleAllowListIT・ScopedSystemAdminRoleRepairMigrationIT を含む）"
+    },
+    {
+      "runId": 49678383882,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 49678383877,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 49678383873,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 49678383946,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 49678383825,
+      "note": "Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5730",
+      "note": "実装 PR のレビューに加え、完了時に Codex 検分（codex exec review --commit d2bd673f950f8eeed8950fc27bd96ec805403562、Codex CLI 0.178.0、2026-12-16）を実施。所見なし: 「ロール変更の3経路で、操作者の認可後かつ副作用の前に許可リストが適用されることを確認。是正 migration の対象範囲、権限グループの整理、キャッシュ世代更新、冪等性にも明確な問題は見当たらない」。Codex のサンドボックス内ではビルドと Testcontainers の IT を実行できなかった（CI の success と本書の実機で補う）。検分前後の worktree スナップショットは一致"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-2146-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-2146-real.md",
+      "note": "人格「一般」×攻め口「隙間狙い」の殿の直接探索（住民エージェントは起動手段が無く未起動）。チャットチャンネルのロール変更の権限昇格を確定し CMP-261216-1405（P2）で起票"
+    }
+  },
+  "regressions": []
+}
