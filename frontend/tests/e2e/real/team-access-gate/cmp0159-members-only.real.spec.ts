@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
@@ -31,8 +33,14 @@ const PASSWORD = process.env.E2E_PASSWORD ?? 'TestPass2026!'
 const REPO = path.resolve(process.cwd(), '..')
 const pad = (n: number) => String(n).padStart(2, '0')
 const d = new Date()
+// 実行 ID は実行ごとに一意（分単位の時刻に乱数 4 文字を足す）。後始末はこの実行 ID の記録ファイルにある行だけを消す
 const RUN = process.env.CMP0159_RUN_ID
   ?? String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate()) + pad(d.getHours()) + pad(d.getMinutes())
+  + Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+/** seed-cmp0159-e2e.js が書く記録ファイル（既定の場所）。この実行で新しく作られたものだけを後始末の対象にする。 */
+const RECORD = path.join(os.homedir(), '.mannschaft-e2e', 'cmp0159-' + RUN + '.json')
+/** この実行の seed が記録ファイルを作り、users が成功したか（false のまま afterAll に来たら何も消さない）。 */
+let seedOwned = false
 type TeamKey = 'pub' | 'priv' | 'other'
 const SLUG: Record<TeamKey, string> = { pub: 'e2e-0159-' + RUN + '-pub', priv: 'e2e-0159-' + RUN + '-priv', other: 'e2e-0159-' + RUN + '-other' }
 const MARK = 'CMP0159-' + RUN
@@ -87,6 +95,14 @@ const world = {
   supporterChatPage: null as Page | null,
   memberChatPage: null as Page | null,
   chatSetupError: '',
+  /** WebSocket の受信フレーム（非公開化の前から記録）。 */
+  supFrames: [] as WsFrame[],
+  memFrames: [] as WsFrame[],
+  /** 公開範囲の変更の PATCH が 200 で返った時刻（コミット確定）。 */
+  privatizedAt: 0,
+  /** 非公開化の前にサポーターへ届いていた、公開チームの中身の通知（応答から title・actionUrl で特定）。 */
+  oldNotifs: [] as Notif[],
+  memoText: '',
   spinnerDefects: [] as string[],
   notifSetupError: '',
   pubScheduleTitle: MARK + ' 公開チームの予定',
@@ -157,6 +173,36 @@ async function expectScopeNotFound(page: Page, url: string | null, mustNotContai
   expect(errors, (url ?? page.url()) + ' がクラッシュしていない').toEqual([])
 }
 
+interface WsFrame { at: number, payload: string }
+interface Notif { id: number, title: string, actionUrl: string }
+
+/** ページの WebSocket の受信フレームを記録する（接続より前に呼ぶ）。 */
+function recordFrames(page: Page, frames: WsFrame[]) {
+  page.on('websocket', (ws) => {
+    ws.on('framereceived', f => frames.push({ at: Date.now(), payload: typeof f.payload === 'string' ? f.payload : f.payload.toString('utf8') }))
+  })
+}
+
+/** STOMP の MESSAGE フレームのうち、宛先がちょうど dest のもの（SockJS の JSON 包みでも \\n で区切られる）。 */
+function messageFramesTo(frames: WsFrame[], dest: string): WsFrame[] {
+  const re = new RegExp('destination:' + dest.replace(/[/]/g, '\\/') + '(\\\\n|\\n)')
+  return frames.filter(f => f.payload.includes('MESSAGE') && re.test(f.payload))
+}
+
+/** 通知一覧の応答から通知を取り出す（data が配列・ページのどちらでも）。 */
+function notifsOf(json: unknown): Notif[] {
+  const data = (json as { data?: unknown }).data
+  const arr = Array.isArray(data) ? data : ((data as { content?: unknown[], items?: unknown[] } | undefined)?.content ?? (data as { items?: unknown[] } | undefined)?.items ?? [])
+  return (arr as Record<string, unknown>[]).map(n => ({ id: Number(n.id), title: String(n.title ?? ''), actionUrl: String(n.actionUrl ?? '') }))
+}
+
+/** 通知の actionUrl の種類ごとの本文 API（この API が呼ばれたら中身に入ろうとした）。 */
+function bodyApiOf(actionUrl: string): RegExp {
+  if (/\/schedule/.test(actionUrl)) return /\/api\/v1\/(teams\/[^/]+\/)?schedules/
+  if (/\/bulletin/.test(actionUrl)) return /\/api\/v1\/(teams\/[^/]+\/)?bulletin/
+  return /\/api\/v1\/teams\/[^/]+\/(?!me\/permissions$)[^?]+/
+}
+
 function recordRequests(page: Page) {
   const reqs: Request[] = []
   const on = (r: Request) => { if (r.url().includes('/api/v1/')) reqs.push(r) }
@@ -189,6 +235,29 @@ const CLOSURE_KEY = 'FEATURE_EXTENDED_SCOPE_ENABLED'
 /** 範囲外機能（サポーター）の閉鎖キーの元の値。サポーターの正規フロー（招待の発行・承諾）は閉鎖中は FEATURE_GATE_001 で拒否されるため、
  * この spec の間だけ開け、afterAll で元に戻す（cmp-261201-2347-route-closure と同じく管理 API で切り替える。前提の操作）。 */
 let originalClosure: boolean | null = null
+/** この spec が閉鎖キーを開けたままか（開けておくのはサポーターの招待の発行・承諾の間だけ）。 */
+let closureOpened = false
+
+/**
+ * 閉鎖キーを切り替える。毎回新しいコンテキストで SYSTEM_ADMIN として認証し直し（長い実行の途中でトークンが切れていても戻せるように）、
+ * 切り替えたあと一覧を読み直して値が変わったことを確かめる。失敗はその場で例外（試験を赤にする）。
+ */
+async function setClosure(browser: Browser, enabled: boolean) {
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    const login = await ctx.request.post(API + '/api/v1/auth/login', {
+      data: { email: process.env.CMP0159_SYSADMIN_EMAIL, password: process.env.CMP0159_SYSADMIN_PASSWORD },
+    })
+    expect(login.status(), '閉鎖キーの切り替え: SYSTEM_ADMIN の再認証').toBe(200)
+    const put = await ctx.request.put(API + '/api/v1/system-admin/feature-flags/' + CLOSURE_KEY, { data: { isEnabled: enabled } })
+    expect(put.status(), '閉鎖キーを ' + enabled + ' にする').toBe(200)
+    const list = (await (await ctx.request.get(API + '/api/v1/system-admin/feature-flags')).json()) as { data: { flagKey: string, isEnabled: boolean }[] }
+    expect(list.data.find(f => f.flagKey === CLOSURE_KEY)?.isEnabled, '閉鎖キーが ' + enabled + ' になったことを読み直して確かめる').toBe(enabled)
+  }
+  finally {
+    await ctx.close()
+  }
+}
 
 async function closureFlag(a: Actor): Promise<boolean> {
   const res = await api<{ data: { flagKey: string, isEnabled: boolean }[] }>(a, 'GET', '/system-admin/feature-flags')
@@ -204,8 +273,11 @@ test.beforeAll(async ({ browser }) => {
   if (!sysEmail || !sysPassword) throw new Error('前提が足りない: CMP0159_SYSADMIN_EMAIL / CMP0159_SYSADMIN_PASSWORD（ロール割当の無い SYSTEM_ADMIN）')
   const sys = await login(browser, 'sysadmin', sysEmail, sysPassword)
   originalClosure = await closureFlag(sys)
-  if (!originalClosure) await api(sys, 'PUT', '/system-admin/feature-flags/' + CLOSURE_KEY, { isEnabled: true })
+  if (fs.existsSync(RECORD)) throw new Error('実行 ID ' + RUN + ' の記録ファイルが既にある（別の実行のもの。後始末の対象を取り違えないよう中断する）: ' + RECORD)
   seed('users')
+  const record = JSON.parse(fs.readFileSync(RECORD, 'utf8')) as { runId: string, users: Record<string, number> }
+  expect(record.runId, '記録ファイルはこの実行のもの').toBe(RUN)
+  seedOwned = true
   for (const r of ROLES) await login(browser, r, emailOf(r), PASSWORD)
   await createTeam(actor('admin'), 'pub', 'SUPPORTERS_AND_ABOVE')
   await createTeam(actor('admin'), 'priv', 'MEMBERS_AND_ABOVE')
@@ -229,17 +301,27 @@ test.beforeAll(async ({ browser }) => {
   const pt = await api<{ data: Record<string, unknown> }>(actor('admin'), 'POST', '/blog/posts/' + b.data.id + '/preview-token')
   world.previewToken = String(pt.data.token ?? pt.data.previewToken ?? '')
   expect(world.previewToken, 'プレビュートークンを発行できた').not.toBe('')
+  // 別の在籍者（MEMBER）が作り、非公開チームへ投稿した識別できる行動メモ（WORK）。元管理者に見えないことを確かめる対象
+  world.memoText = MARK + ' 行動メモ（非公開チームへの投稿）'
+  const memo = await api<{ data: { id: number } }>(actor('member'), 'POST', '/action-memos', { content: world.memoText, category: 'WORK' })
+  await api(actor('member'), 'POST', '/action-memos/' + memo.data.id + '/publish-to-team', { team_id: world.teamId.priv })
   // 是正前データを模したフィクスチャ（在籍サポーター・GUEST）と、在籍を失ってロールだけ残った元管理者
   seed('fixture', '--slug', SLUG.priv)
   seed('stale-admin', '--slug', SLUG.priv)
 })
 
-test.afterAll(async () => {
+test.afterAll(async ({ browser }) => {
   test.setTimeout(180_000)
   const errors: string[] = []
-  const sys = actors.get('sysadmin')
-  if (sys && originalClosure === false) {
-    await api(sys, 'PUT', '/system-admin/feature-flags/' + CLOSURE_KEY, { isEnabled: false }).catch(e => errors.push(String(e)))
+  // 安全網: 招待のテストの途中で落ちて閉鎖キーが開いたままなら、認証し直して閉じ、閉じたことを確かめる
+  if (closureOpened) {
+    await setClosure(browser, false).then(() => { closureOpened = false }).catch(e => errors.push('閉鎖キーを戻せなかった: ' + String(e)))
+  }
+  if (!seedOwned) {
+    // この実行の seed が記録を作れなかった（または既存の記録と衝突した）ので、何も消さない
+    for (const a of actors.values()) await a.ctx.close()
+    expect(errors, '閉鎖キーの復元').toEqual([])
+    return
   }
   if (process.env.CMP0159_KEEP_DATA === '1') {
     // ac-0159-88.real.spec.ts（FE 画面台帳の全画面）を同じ前提データで続けて流すときだけ残す。流し終えたら必ず
@@ -258,7 +340,24 @@ test.afterAll(async () => {
   expect(errors, '作った中身の後始末').toEqual([])
 })
 
-test('前提: SUPPORTER 招待を管理者が画面で発行し、サポーターが画面で承諾して公開チームに加わる（F00 §20.9 (a)）', async () => {
+test('前提: SUPPORTER 招待を管理者が画面で発行し、サポーターが画面で承諾して公開チームに加わる（F00 §20.9 (a)）', async ({ browser }) => {
+  // サポーターの正規フローは閉鎖キーが閉じていると FEATURE_GATE_001 で拒否されるので、発行から承諾までの間だけ開ける
+  if (originalClosure === false) {
+    closureOpened = true
+    await setClosure(browser, true)
+  }
+  try {
+    await issueAndAcceptSupporterInvite()
+  }
+  finally {
+    if (closureOpened) {
+      await setClosure(browser, false)
+      closureOpened = false
+    }
+  }
+})
+
+async function issueAndAcceptSupporterInvite() {
   const admin = actor('admin').page
   await open(admin, '/teams/' + SLUG.pub + '/invites')
   await admin.getByTestId('invite-token-header').getByRole('button', { name: '新規作成' }).click()
@@ -281,7 +380,7 @@ test('前提: SUPPORTER 招待を管理者が画面で発行し、サポータ�
   // 加入直後はチームの中身が見える（非公開化の前の正の対照）
   await open(sup, '/teams/' + SLUG.pub)
   await expect(sup.getByTestId('scope-not-found')).toHaveCount(0)
-})
+}
 
 test('前提: 非公開化の前に、サポーターがチーム・通知・チャットのタブを開いておく（AC-0159-98・36・37 の準備）', async () => {
   const admin = actor('admin')
@@ -306,13 +405,19 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   })
   world.created.push({ role: 'admin', path: '/teams/' + SLUG.pub + '/schedules/' + sch.data.id })
   const notifTab = await newPage(supCtx)
-  const oldNotif = () => notifTab.locator('[data-notification-id]').filter({ hasText: MARK })
+  // 通知はタイトルか actionUrl で特定する（画面の一覧取得の応答を観測する。API を代わりに叩かない）
+  const isOld = (n: Notif) => n.actionUrl.startsWith('/teams/' + SLUG.pub + '/') || n.title.includes(world.pubThreadTitle) || n.title.includes(world.pubScheduleTitle)
   try {
     await expect.poll(async () => {
-      await open(notifTab, '/notifications')
-      await notifTab.waitForTimeout(1500)
-      return oldNotif().count()
+      const [res] = await Promise.all([
+        notifTab.waitForResponse(r => /\/api\/v1\/notifications(\?|$)/.test(r.url()) && r.request().method() === 'GET'),
+        open(notifTab, '/notifications'),
+      ])
+      world.oldNotifs = notifsOf(await res.json()).filter(isOld)
+      await expect(notifTab.locator('[data-notification-id]').first()).toBeVisible()
+      return world.oldNotifs.length
     }, { timeout: 60_000, intervals: [3000] }).toBeGreaterThan(0)
+    console.log('[cmp0159] AC-36 非公開化の前の通知: ' + JSON.stringify(world.oldNotifs))
     world.supporterStaleNotifPage = notifTab
   }
   catch (e) {
@@ -323,9 +428,11 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   // チャット（WebSocket）: MEMBER とサポーターが同じチャンネルを開き、非公開化の前はサポーターにも届くこと（正の対照）
   const chatUrl = '/teams/' + SLUG.pub + '/chat?channel=' + world.pubChannelId
   const memChat = await newPage(actor('member').ctx)
+  recordFrames(memChat, world.memFrames)
   await open(memChat, chatUrl)
   world.memberChatPage = memChat
   const chatTab = await newPage(supCtx)
+  recordFrames(chatTab, world.supFrames)
   await open(chatTab, chatUrl)
   const before = MARK + ' before-' + Date.now()
   await memChat.getByTestId('team-chat-input').fill(before)
@@ -333,6 +440,8 @@ test('前提: 非公開化の前に、サポーターがチーム・通知・チ
   await expect(memChat.getByTestId('chat-message').filter({ hasText: before })).toBeVisible()
   try {
     await expect(chatTab.getByTestId('chat-message').filter({ hasText: before })).toBeVisible({ timeout: 15_000 })
+    // フレームの単位でも、サポーターのタブがこのチャンネルの MESSAGE を受け取っていたこと（対照）
+    expect(messageFramesTo(world.supFrames, '/topic/channels/' + world.pubChannelId).some(f => f.payload.includes(before)), 'サポーターのタブが非公開化の前の MESSAGE フレームを受信').toBe(true)
     world.supporterChatPage = chatTab
   }
   catch (e) {
@@ -433,6 +542,7 @@ test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つ�
   expect(body.confirmSupporterRemoval).toBe(true)
   expect(typeof body.version).toBe('number')
   expect((await respWait).status()).toBe(200)
+  world.privatizedAt = Date.now()
   rec.stop()
   await expect(p.locator('.p-toast-message').filter({ hasText: '公開範囲を変更しました（サポーター 1 人・ゲスト 0 人を外しました）' })).toBeVisible()
   await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
@@ -441,6 +551,35 @@ test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つ�
   await open(p, '/teams/' + SLUG.pub + '/info')
   await expect(p.getByTestId('team-visibility-current')).toHaveText('メンバー限定')
   await expect(p.getByText('サポーター数').locator('xpath=following-sibling::p[1]')).toHaveText('0人')
+})
+
+test('AC-0159-37: サポーターがチャットを開いたまま非公開化されると、確定の直後から送ったメッセージはフレームの単位で 1 件も届かない（MEMBER には全件届く）', async () => {
+  expect(world.chatSetupError, '非公開化の前にサポーターがチームのチャットを受信できていた（正の対照）').toBe('')
+  expect(world.privatizedAt, '公開範囲の変更が確定した時刻').toBeGreaterThan(0)
+  const sup = world.supporterChatPage!
+  const mem = world.memberChatPage!
+  const dest = '/topic/channels/' + world.pubChannelId
+  // 確定の直後から 1 秒ごとに 5 件、MEMBER のタブの画面から送る
+  const texts: string[] = []
+  for (let i = 0; i < 5; i++) {
+    const text = MARK + ' after-' + i + '-' + Date.now()
+    texts.push(text)
+    await mem.getByTestId('team-chat-input').fill(text)
+    await mem.getByTestId('chat-send-btn').click()
+    await expect(mem.getByTestId('chat-message').filter({ hasText: text })).toBeVisible()
+    await mem.waitForTimeout(1000)
+  }
+  await sup.waitForTimeout(5000)
+  // 権限のある側（MEMBER）: 確定以後に送った全件を MESSAGE フレームで受け取っている
+  const memAfter = messageFramesTo(world.memFrames, dest).filter(f => f.at >= world.privatizedAt)
+  for (const text of texts) {
+    expect(memAfter.some(f => f.payload.includes(text)), 'MEMBER のタブが受信: ' + text).toBe(true)
+  }
+  // 外された側（サポーター）: 確定以後、このチャンネル宛ての MESSAGE フレームは 0 件・送った本文を含むフレームも 0 件
+  const supAfter = world.supFrames.filter(f => f.at >= world.privatizedAt)
+  expect(messageFramesTo(supAfter, dest).map(f => f.payload.slice(0, 200)), '非公開化の確定以後、サポーターのタブが受けたこのチャンネルの MESSAGE フレーム').toEqual([])
+  expect(supAfter.filter(f => texts.some(t => f.payload.includes(t))).length, '送った本文を含むフレーム').toBe(0)
+  for (const text of texts) await expect(sup.getByText(text), 'サポーターの画面に出ない').toHaveCount(0)
 })
 
 test('AC-0159-98: 非公開化の前に開いていたタブから同じチームの別ページへ移ると、再判定で「見つかりません」になる', async () => {
@@ -464,18 +603,6 @@ test('AC-0159-61: 外されたサポーターの「マイチーム」からそ�
   const m = actor('member').page
   await open(m, '/teams/' + SLUG.pub + '/bulletin')
   await expect(m.getByText(world.pubThreadTitle).first()).toBeVisible()
-})
-
-test('AC-0159-37: サポーターがチャットを開いたまま非公開化されると、その後のメッセージは届かない（MEMBER には届く）', async () => {
-  const sup = world.supporterChatPage
-  const mem = world.memberChatPage!
-  expect(world.chatSetupError, '非公開化の前にサポーターがチームのチャットを受信できていた（正の対照）').toBe('')
-  const after = MARK + ' after-' + Date.now()
-  await mem.getByTestId('team-chat-input').fill(after)
-  await mem.getByTestId('chat-send-btn').click()
-  await expect(mem.getByTestId('chat-message').filter({ hasText: after })).toBeVisible()
-  await sup!.waitForTimeout(8000)
-  await expect(sup!.getByText(after), '非公開化の後のメッセージはサポーターの画面に届かない').toHaveCount(0)
 })
 
 test('AC-0159-60d: 非公開チームでは招待のロールにサポーターが出ず、ロール変更は DEPUTY_ADMIN ⇔ MEMBER だけ。権限の無い人には操作が出ない', async () => {
@@ -598,46 +725,91 @@ test('ロールだけ残った元管理者: 管理者向けの画面を URL 直�
   for (const sub of ['/audit-logs', '/advertiser', '/admin', '/admin/settings', '/invites', '/members', '/info']) {
     await expectScopeNotFound(p, '/teams/' + SLUG.priv + sub, [world.privThreadTitle, world.privScheduleTitle])
   }
+
+  // 行動メモ: 別の在籍者が非公開チームへ投稿したメモ。閲覧できる人（チームの ADMIN の管理職ダッシュボード・MEMBER のチームタイムライン）に
+  // 見えることを先に確かめてから、元管理者には見えないことを確かめる
+  const memberId = String(actor('member').id)
+  const adm = actor('admin').page
+  await open(adm, '/action-memo/dashboard')
+  await adm.getByTestId('dashboard-team-select').selectOption(String(world.teamId.priv))
+  await expect(adm.getByTestId('dashboard-member-input').locator('option[value="' + memberId + '"]')).toHaveCount(1)
+  await adm.getByTestId('dashboard-member-input').selectOption(memberId)
+  await adm.getByTestId('dashboard-search-btn').click()
+  await expect(adm.getByTestId('dashboard-memo-item').filter({ hasText: world.memoText }), 'ADMIN の管理職ダッシュボードに見える').toBeVisible()
+  const mem = actor('member').page
+  await open(mem, '/teams/' + SLUG.priv + '/timeline')
+  await expect(mem.getByText(world.memoText).first(), 'MEMBER のチームタイムラインに見える').toBeVisible({ timeout: 30_000 })
+
+  await open(p, '/action-memo/dashboard')
+  await p.waitForTimeout(2000)
+  const teamOptions = (await p.getByTestId('dashboard-team-select').locator('option').allInnerTexts()).map(t => t.trim())
+  console.log('[cmp0159] 元管理者の管理職ダッシュボードの投稿先候補: ' + JSON.stringify(teamOptions))
+  if (teamOptions.includes(MARK + ' priv')) {
+    // 候補に出る場合でも（所見: available-teams は user_roles を在籍とみなす）、メンバーの一覧もメモも取れないこと
+    await p.getByTestId('dashboard-team-select').selectOption(String(world.teamId.priv))
+    await p.waitForTimeout(3000)
+    await expect(p.getByTestId('dashboard-member-input').locator('option[value="' + memberId + '"]'), '元管理者にメンバーの一覧が出ない').toHaveCount(0)
+  }
+  await expect(p.getByTestId('dashboard-memo-item'), '元管理者に他人のメモが出ない').toHaveCount(0)
+  await expect(p.getByText(world.memoText)).toHaveCount(0)
   await open(p, '/action-memo/team/' + world.teamId.priv)
-  await p.waitForTimeout(3000)
-  const listCount = await p.getByTestId('team-timeline-list').count()
-  console.log('[cmp0159] 行動メモ(元管理者): URL=' + p.url() + ' list=' + listCount + ' text=' + (listCount ? (await p.getByTestId('team-timeline-list').innerText()).replace(/\s+/g, ' ').slice(0, 300) : '') + ' main=' + (await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 300))
-  await expect(p.getByTestId('team-timeline-list'), '行動メモのチームタイムラインに他人のメモが出ない').not.toContainText(MARK)
+  await p.waitForTimeout(2000)
+  await expect(p.getByText(world.memoText), '行動メモのチームタイムラインに他人のメモが出ない').toHaveCount(0)
+  await expectScopeNotFound(p, '/teams/' + SLUG.priv + '/timeline', [world.memoText])
   await open(p, '/teams')
   await expect(p.getByText(MARK + ' priv'), 'マイチームに出ない').toHaveCount(0)
 })
 
 // AC-0159-36 は最後に置く（serial のため、ここで赤になっても他の AC の観測を止めない）
-test('AC-0159-36: 通知から非公開チームの中身に入れない（開いたままの通知タブ・actionUrl の直打ち・再取得で旧通知が消える・外した通知はチームのトップへ）', async () => {
+test('AC-0159-36: 通知から非公開チームの中身に入れない（開いたままの通知タブのクリック・actionUrl の直打ち・再取得で旧通知が消える・外した通知はチームのトップへ）', async () => {
   expect(world.notifSetupError, '(a) の前提: 非公開化の前に、公開チームの中身の通知がサポーターに届いて一覧に出ていた').toBe('')
   const tab = world.supporterStaleNotifPage!
-  const old = tab.locator('[data-notification-id]').filter({ hasText: MARK })
-  expect(await old.count()).toBeGreaterThan(0)
-  const rec = recordRequests(tab)
-  console.log('[cmp0159] AC-36 (a) 非公開化の前の通知: ' + (await old.allInnerTexts()).map(s => s.replace(/\s+/g, ' ')).join(' | '))
-  await old.first().click()
-  await expect(tab).toHaveURL(new RegExp('/teams/' + SLUG.pub + '([/?]|$)'))
-  await expectScopeNotFound(tab, null, [world.pubThreadTitle])
-  rec.stop()
-  expect(rec.reqs.filter(r => /\/bulletin\/threads/.test(r.url())).map(r => r.url()), '掲示板の本文 API は呼ばれない').toEqual([])
-  await expect(tab.locator('.p-toast-message'), 'トーストは出ない').toHaveCount(0)
-
-  // (b) actionUrl の直打ち
   const p = actor('supporter').page
-  const threadPath = world.created.find(c => c.path.startsWith('/teams/' + SLUG.pub + '/bulletin/threads/'))!.path
-  const threadId = threadPath.split('/').pop()
-  await expectScopeNotFound(p, '/teams/' + SLUG.pub + '/bulletin?threadId=' + threadId, [world.pubThreadTitle])
+  const titles = [world.pubThreadTitle, world.pubScheduleTitle]
+  // 記録は直打ちまで止めない（クリックと直打ちの両方で、通知の種類ごとの本文 API とトーストを確かめる）
+  const recTab = recordRequests(tab)
+  const recP = recordRequests(p)
+  for (const n of world.oldNotifs) {
+    const bodyApi = bodyApiOf(n.actionUrl)
+    // (a) 非公開化の前から開いたままの通知タブで、その通知（id で特定）を開く
+    const row = tab.locator('[data-notification-id="' + n.id + '"]')
+    if (await row.count() > 0) {
+      const before = recTab.reqs.length
+      await row.first().click()
+      await expect(tab).toHaveURL(new RegExp(n.actionUrl.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
+      await expectScopeNotFound(tab, null, titles)
+      expect(recTab.reqs.slice(before).map(r => r.url()).filter(u => bodyApi.test(u)), '(a) クリックで本文 API（' + n.actionUrl + '）は呼ばれない').toEqual([])
+      await expect(tab.locator('.p-toast-message'), '(a) トーストは出ない').toHaveCount(0)
+      await tab.goBack()
+    }
+    else {
+      // 開いたままのタブの一覧が、非公開化の後に自動で取り直されて既に消えている（AC-0159-39 と同じ述語）
+      console.log('[cmp0159] AC-36 (a) 開いたままのタブから旧通知 ' + n.id + ' は自動で消えていた')
+    }
+    // (b) 非公開化の前に控えた actionUrl の直打ち
+    const before = recP.reqs.length
+    await expectScopeNotFound(p, n.actionUrl, titles)
+    expect(recP.reqs.slice(before).map(r => r.url()).filter(u => bodyApi.test(u)), '(b) 直打ちで本文 API（' + n.actionUrl + '）は呼ばれない').toEqual([])
+    await expect(p.locator('.p-toast-message'), '(b) トーストは出ない').toHaveCount(0)
+  }
+  recTab.stop()
+  recP.stop()
 
-  // (c) 再取得すると旧通知は消え、外したことを知らせる通知は残り、開くとチームのトップで「見つかりません」
-  await open(p, '/notifications')
-  await expect(p.locator('[data-notification-id]').first()).toBeVisible()
-  await expect(p.locator('[data-notification-id]').filter({ hasText: world.pubThreadTitle }), '旧通知（掲示板）は消えている').toHaveCount(0)
-  await expect(p.locator('[data-notification-id]').filter({ hasText: world.pubScheduleTitle }), '旧通知（予定）は消えている').toHaveCount(0)
-  const removed = p.locator('[data-notification-id]').filter({ hasText: MARK + ' pub' })
-  await expect(removed.first(), '外したことを知らせる通知').toBeVisible()
-  await removed.first().click()
+  // (c) 再取得すると旧通知は消え、外したことを知らせる通知（actionUrl がチームのトップ）は残り、開くと「見つかりません」
+  const [res] = await Promise.all([
+    p.waitForResponse(r => /\/api\/v1\/notifications(\?|$)/.test(r.url()) && r.request().method() === 'GET'),
+    open(p, '/notifications'),
+  ])
+  const now = notifsOf(await res.json())
+  for (const n of world.oldNotifs) {
+    expect(now.some(x => x.id === n.id), '再取得した一覧に旧通知 ' + n.id + ' は無い').toBe(false)
+    await expect(p.locator('[data-notification-id="' + n.id + '"]')).toHaveCount(0)
+  }
+  const removed = now.find(x => x.actionUrl === '/teams/' + SLUG.pub)
+  expect(removed, '外したことを知らせる通知（actionUrl = /teams/' + SLUG.pub + '）').toBeDefined()
+  await p.locator('[data-notification-id="' + removed!.id + '"]').click()
   await expect(p).toHaveURL(new RegExp('/teams/' + SLUG.pub + '$'))
-  await expectScopeNotFound(p, null, [world.pubThreadTitle])
+  await expectScopeNotFound(p, null, titles)
 })
 
 test('「見つかりません」の画面に無限スピナーが残らない（各テストで観測したものをまとめて判定）', () => {
