@@ -82,3 +82,4 @@ auth/service/Auth2faService.java|NONE|TOTP 使用済みコードの SETNX は 2F
 chat/event/InquiryChatEventListener.java|NONE|問い合わせチャットの重複抑止キーは書込イベントのリスナーだけが書き GET から到達しない
 errorreport/service/ErrorReportAiHealthMonitor.java|NONE|AI 健全性アラートの重複抑止キーは障害報告の取込（POST）と監視からだけ書き GET から到達しない
 errorreport/service/GitHubIssueService.java|NONE|Issue 起票のロックは障害報告の取込（POST）の後続処理だけが取り GET から到達しない
+auth/service/PaymentApprovalStore.java|NONE|支払承認（購入承認）の状態は通知クレジット購入の POST（approvals/prepare・passkey・email・checkout）だけが書き GET から到達しない

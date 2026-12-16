@@ -4,22 +4,26 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.service.StripeWebhookService;
+import com.mannschaft.app.payment.service.MemberPaymentWebhookService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -44,8 +48,15 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
-    @InjectMocks
     private StripeWebhookService service;
+
+    @BeforeEach
+    void setUp() {
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
+        service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
+                escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+    }
 
     @Nested
     @DisplayName("handleWebhook")
@@ -152,6 +163,21 @@ class StripeWebhookServiceTest {
             // billing が処理 → 既存の会員費/通知クレジット処理には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
             verify(notificationCreditCheckoutService, never()).handlePurchaseCompleted(any());
+        }
+
+        @Test
+        void 通知購入確定の一時失敗はWebhookの再送へ委ねる() {
+            StripePaymentProvider.WebhookEventInfo event = new StripePaymentProvider.WebhookEventInfo(
+                    "payment_intent.succeeded", null, "pi_notice", null, null,
+                    null, null, null, null, null, 42L);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            willThrow(new IllegalStateException("DB commit failed"))
+                    .given(notificationCreditCheckoutService).handlePurchaseCompleted(event);
+
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class)
+                    .hasCauseInstanceOf(IllegalStateException.class);
+            verify(escrowWebhookService, never()).handleWebhook(any(), any());
         }
 
         @Test

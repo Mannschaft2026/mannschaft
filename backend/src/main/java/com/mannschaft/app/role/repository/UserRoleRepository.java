@@ -218,6 +218,11 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     long countActiveUserById(@Param("userId") Long userId);
 
+    /** 退会と支払いを直列化し、現在も操作できるアカウントだけを返す。 */
+    @Query(value = "SELECT u.id FROM users u "
+            + "WHERE u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockActiveUserId(@Param("userId") Long userId);
+
     /**
      * ユーザーが組織に所属するか（CMP-027: user_roles 権限ロール ∪ memberships 素所属）。
      * {@link #existsByUserIdAndTeamId} の ORGANIZATION 版。
