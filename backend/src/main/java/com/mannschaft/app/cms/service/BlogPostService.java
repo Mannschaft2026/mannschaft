@@ -1007,7 +1007,16 @@ public class BlogPostService {
         }
         String resolvedBody = blogBodyMediaResolver.resolveBody(
                 content.body(), scope.scopeType(), scope.scopeId(), entity.getId());
-        if (resolvedBody == null || resolvedBody.equals(content.body())) {
+        if (resolvedBody == null) {
+            resolvedBody = content.body();
+        }
+        // カバー画像も本文と同じ関門で署名する（CMP-261207-0834 AC-79。写しのカバーは掲載先へ複製したキー）
+        String resolvedCover = blogBodyMediaResolver.resolveCoverImage(
+                content.coverImageUrl(), scope.scopeType(), scope.scopeId(), entity.getId());
+        if (resolvedCover == null) {
+            resolvedCover = content.coverImageUrl();
+        }
+        if (resolvedBody.equals(content.body()) && java.util.Objects.equals(resolvedCover, content.coverImageUrl())) {
             return dto;
         }
         BlogPostResponse.BlogPostContentDto resolved = new BlogPostResponse.BlogPostContentDto(
@@ -1015,7 +1024,7 @@ public class BlogPostService {
                 content.slug(),
                 resolvedBody,
                 content.excerpt(),
-                content.coverImageUrl());
+                resolvedCover);
         return dto.toBuilder().content(resolved).build();
     }
 

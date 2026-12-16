@@ -46,6 +46,7 @@ public class BlogPublicationCascadeService {
     private final BlogPostRepository postRepository;
     private final BlogPostPublicationRequestRepository requestRepository;
     private final BlogPostPublicationRequestMediaRepository requestMediaRepository;
+    private final BlogPublicationMediaService mediaService;
 
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。 */
     @Qualifier("wallClock")
@@ -111,11 +112,14 @@ public class BlogPublicationCascadeService {
                 PublicationRequestStatus.PENDING, cancelled, now);
         int deletedCopies = copyIds.isEmpty() ? 0
                 : postRepository.softDeleteCopies(copyIds, LocalDateTime.now(wallClock));
+        // 取り下げた写しの複製画像の紐付けを外し、孤立掃除で回収させる（AC-77。写しの件数に比例しない 1 本の UPDATE）
+        int unlinkedMedia = mediaService.unlinkCopies(copyIds);
         // 掲載元が無くなった（または作者が退会を申請した）申請は二度と承認されないので、固定はすべて解く
         int unpinned = requestMediaRepository.deleteBySourcePostIdIn(sourcePostIds);
-        if (withdrawnRequests + cancelledRequests + deletedCopies + unpinned > 0) {
-            log.info("掲載の連動（{}）: sources={}, withdrawn={}, cancelled={}, copies={}, unpinned={}", reason,
-                    sourcePostIds.size(), withdrawnRequests, cancelledRequests, deletedCopies, unpinned);
+        if (withdrawnRequests + cancelledRequests + deletedCopies + unpinned + unlinkedMedia > 0) {
+            log.info("掲載の連動（{}）: sources={}, withdrawn={}, cancelled={}, copies={}, unpinned={}, unlinkedMedia={}",
+                    reason, sourcePostIds.size(), withdrawnRequests, cancelledRequests, deletedCopies, unpinned,
+                    unlinkedMedia);
         }
     }
 

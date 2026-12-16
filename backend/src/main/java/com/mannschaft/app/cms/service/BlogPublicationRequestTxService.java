@@ -61,6 +61,7 @@ public class BlogPublicationRequestTxService {
     private final BlogPostPublicationRequestRepository requestRepository;
     private final BlogPostPublicationRequestMediaRepository requestMediaRepository;
     private final BlogScopeSettingsService scopeSettingsService;
+    private final BlogPublicationMediaService mediaService;
     private final ApplicationEventPublisher eventPublisher;
 
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
@@ -133,6 +134,9 @@ public class BlogPublicationRequestTxService {
                     .approvedVisibility(requestedVisibility);
         }
         BlogPostPublicationRequestEntity request = saveRequest(builder.build());
+        // 申請中の画像の固定（スナップショットが参照する適格な個人画像。AC-48a）
+        List<String> pinned = mediaService.pin(request.getId(), source.getId(), userId, request.getSnapshotBody(),
+                request.getSnapshotCoverImageUrl());
 
         if (!autoApprove) {
             eventPublisher.publishEvent(new BlogPublicationRequestedEvent(request.getId(), userId, teamId,
@@ -141,7 +145,9 @@ public class BlogPublicationRequestTxService {
                     request.getId(), postId, teamId, organizationId);
             return toResponse(request, null, userId);
         }
-        BlogPostEntity copy = publishCopy(request, source, requestedVisibility, null, authorRealNameSnapshot);
+        BlogPostEntity copy = publishCopy(request, source, requestedVisibility, null, authorRealNameSnapshot, pinned);
+        // 複製が済んだので固定を解く（AC-53）
+        mediaService.unpin(request.getId());
         eventPublisher.publishEvent(new BlogPublicationAutoPublishedEvent(request.getId(), copy.getId(), userId,
                 teamId, organizationId, request.getSnapshotTitle()));
         log.info("掲載申請（承認不要で即掲載）: requestId={}, postId={}, copyPostId={}", request.getId(), postId,
@@ -208,9 +214,12 @@ public class BlogPublicationRequestTxService {
         if (!applicantIsMember) {
             throw new BusinessException(CmsErrorCode.PUBLICATION_APPLICANT_NOT_SCOPE_MEMBER);
         }
-        BlogPostEntity copy = publishCopy(request, source, visibility, scheduledAt, authorRealNameSnapshot);
+        BlogPostEntity copy = publishCopy(request, source, visibility, scheduledAt, authorRealNameSnapshot,
+                mediaService.pinnedKeys(request.getId()));
         request.approve(reviewerId, Instant.now(wallClock), visibility, scheduledAt);
         requestRepository.saveAndFlush(request);
+        // 複製が済んだので固定を解く（AC-53。ほかの申請の固定は残す＝AC-85）
+        mediaService.unpin(request.getId());
         eventPublisher.publishEvent(new BlogPublicationApprovedEvent(request.getId(), copy.getId(),
                 request.getApplicantId(), reviewerId, request.getTeamId(), request.getOrganizationId(),
                 request.getSnapshotTitle()));
@@ -276,6 +285,8 @@ public class BlogPublicationRequestTxService {
         requestRepository.saveAndFlush(request);
         locked.softDelete();
         postRepository.saveAndFlush(locked);
+        // 写しの複製画像の紐付けを外し、孤立掃除で回収させる（AC-77。ロールバックすれば紐付けは残る）
+        mediaService.unlinkCopies(List.of(locked.getId()));
         log.info("掲載の取り下げ: copyPostId={}, requestId={}, actor={}", locked.getId(), request.getId(), actor);
     }
 
@@ -285,10 +296,12 @@ public class BlogPublicationRequestTxService {
 
     /**
      * 写しを作る、または掲載先に生存中の写しがあれば同じ行（ID・slug・状態・公開日時）のまま中身を差し替える。
-     * 写しの行は掲載元の記事行・申請行の後にロックする。
+     * 写しの行は掲載元の記事行・申請行の後にロックする。固定中の画像は掲載先へ複製し、写しの本文・カバーを新しいキーに
+     * 書き換える（容量の契約行のロックは写し行の後。{@link BlogPublicationMediaService}）。
      */
     private BlogPostEntity publishCopy(BlogPostPublicationRequestEntity request, BlogPostEntity source,
-                                       Visibility visibility, Instant scheduledAt, String authorRealNameSnapshot) {
+                                       Visibility visibility, Instant scheduledAt, String authorRealNameSnapshot,
+                                       List<String> pinnedKeys) {
         boolean team = request.targetsTeam();
         BlogPostEntity existing = (team
                 ? postRepository.findLiveTeamCopyForUpdate(source.getId(), request.getTeamId())
@@ -299,22 +312,25 @@ public class BlogPublicationRequestTxService {
                 // 既存の写し（掲載中・予約中）の差し替えは予約できない（裁定 Q2=(b)）
                 throw new BusinessException(CommonErrorCode.COMMON_001);
             }
+            BlogPublicationMediaService.CopyPlan plan = planCopy(request, pinnedKeys);
             existing.replacePublicationContent(request.getId(), request.getSnapshotTitle(),
-                    request.getSnapshotBody(), request.getSnapshotExcerpt(), request.getSnapshotCoverImageUrl(),
-                    visibility, authorRealNameSnapshot);
-            return postRepository.saveAndFlush(existing);
+                    plan.body(), request.getSnapshotExcerpt(), plan.cover(), visibility, authorRealNameSnapshot);
+            BlogPostEntity replaced = postRepository.saveAndFlush(existing);
+            mediaService.executeCopy(plan, replaced.getId(), true);
+            return replaced;
         }
+        BlogPublicationMediaService.CopyPlan plan = planCopy(request, pinnedKeys);
         String slug = uniqueSlug(request.getTeamId(), request.getOrganizationId(), source.getSlug());
         BlogPostEntity copy = BlogPostEntity.newPublicationCopy(request.getTeamId(), request.getOrganizationId(),
                 request.getApplicantId(), source.getId(), request.getId(), slug, request.getSnapshotTitle(),
-                request.getSnapshotBody(), request.getSnapshotExcerpt(), request.getSnapshotCoverImageUrl(),
-                visibility, authorRealNameSnapshot);
+                plan.body(), request.getSnapshotExcerpt(), plan.cover(), visibility, authorRealNameSnapshot);
         LocalDateTime baseTime = LocalDateTime.now(wallClock);
         LocalDateTime publishAt = scheduledAt == null ? null
                 : LocalDateTime.ofInstant(scheduledAt, wallClock.getZone());
         copy.publish(publishAt, baseTime);
+        BlogPostEntity saved;
         try {
-            return postRepository.saveAndFlush(copy);
+            saved = postRepository.saveAndFlush(copy);
         } catch (DataIntegrityViolationException e) {
             if (BlogSlugAutoConflictException.isSlugUniqueViolation(e)) {
                 // 同時に作られた記事と slug がぶつかった。取引の外で採番からやり直す（BlogSlugConflictRetryAspect）
@@ -322,6 +338,14 @@ public class BlogPublicationRequestTxService {
             }
             throw e;
         }
+        mediaService.executeCopy(plan, saved.getId(), false);
+        return saved;
+    }
+
+    private BlogPublicationMediaService.CopyPlan planCopy(BlogPostPublicationRequestEntity request,
+                                                          List<String> pinnedKeys) {
+        return mediaService.planCopy(pinnedKeys, request.getApplicantId(), request.getSnapshotBody(),
+                request.getSnapshotCoverImageUrl(), request.getTeamId(), request.getOrganizationId());
     }
 
     /** 掲載先で生存中の記事と重ならない slug（掲載元の slug を基にし、使用済みなら連番を付ける）。 */

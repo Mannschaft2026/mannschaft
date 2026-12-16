@@ -82,6 +82,30 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
             + "AND m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING'")
     int deleteUnconfirmedImageById(@Param("id") Long id);
 
+    /**
+     * 記事に紐づくメディアの紐付けを一括で外す（CMP-261207-0834。掲載の取り下げ・連動で写しの複製画像を孤立掃除へ回す）。
+     * 記事の件数に比例しない 1 本の UPDATE。外れた行は既存の孤立判定（{@code created_at} 基準）で回収され、容量が 1 回だけ減る。
+     *
+     * @param postIds 記事 ID（空にしないこと）
+     * @return 紐付けを外した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogMediaUploadEntity m SET m.blogPostId = NULL WHERE m.blogPostId IN :postIds")
+    int unlinkFromPosts(@Param("postIds") Collection<Long> postIds);
+
+    /**
+     * 記事に紐づくメディアのうち、残すキー以外の紐付けを外す（CMP-261207-0834。再申請の承認で、新しい本文・カバーに
+     * 無い旧版の複製キーを孤立掃除へ回す）。
+     *
+     * @param postId 記事 ID
+     * @param keep   残すキー（空にしないこと。空なら {@link #unlinkFromPosts} を使う）
+     * @return 紐付けを外した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogMediaUploadEntity m SET m.blogPostId = NULL WHERE m.blogPostId = :postId "
+            + "AND m.s3Key NOT IN :keep")
+    int unlinkFromPostExcept(@Param("postId") Long postId, @Param("keep") Collection<String> keep);
+
     /** 記事内のメディア数カウント（種別別）。 */
     int countByBlogPostIdAndMediaType(Long blogPostId, String mediaType);
 }
