@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -52,24 +53,31 @@ class ValkeyRateLimiterTest {
     private StringRedisTemplate redisTemplate;
     private SimpleMeterRegistry meterRegistry;
     private ValkeyRateLimiter limiter;
+    private ObjectProvider<StringRedisTemplate> redisProvider;
+    private ObjectProvider<MeterRegistry> meterProvider;
+
+    /** 制限主体の差し替えが無い（Bean 不在）構成。 */
+    private static ObjectProvider<RateLimitSubjectOverride> noOverrides() {
+        return new StaticListableBeanFactory().getBeanProvider(RateLimitSubjectOverride.class);
+    }
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
         redisTemplate = mock(StringRedisTemplate.class);
 
-        ObjectProvider<StringRedisTemplate> redisProvider = mock(ObjectProvider.class);
+        redisProvider = mock(ObjectProvider.class);
         when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
 
         meterRegistry = new SimpleMeterRegistry();
-        ObjectProvider<MeterRegistry> meterProvider = mock(ObjectProvider.class);
+        meterProvider = mock(ObjectProvider.class);
         doAnswer(invocation -> {
             Consumer<MeterRegistry> consumer = invocation.getArgument(0);
             consumer.accept(meterRegistry);
             return null;
         }).when(meterProvider).ifAvailable(any());
 
-        limiter = new ValkeyRateLimiter(redisProvider, meterProvider);
+        limiter = new ValkeyRateLimiter(redisProvider, meterProvider, noOverrides());
         limiter.setClock(Clock.fixed(Instant.ofEpochSecond(NOW_EPOCH_SECONDS), ZoneOffset.UTC));
     }
 
@@ -81,6 +89,26 @@ class ValkeyRateLimiterTest {
     @Nested
     @DisplayName("キー・TTL 計算")
     class KeyAndTtl {
+
+        @Test
+        @DisplayName("サポート閲覧（代理）中は本人のキーではなく運営者 ID で数える（本人の枠を消費しない）")
+        @SuppressWarnings("unchecked")
+        void supportAccessCountsByOperator() {
+            stubCount(1L);
+            // 差し替えは RateLimitSubjectOverride の Bean が行う（supportaccess 側の実装は別の試験で確かめる）。
+            StaticListableBeanFactory beans = new StaticListableBeanFactory();
+            beans.addBean("override", (RateLimitSubjectOverride) () -> java.util.Optional.of("op:7"));
+            limiter = new ValkeyRateLimiter(redisProvider, meterProvider,
+                    beans.getBeanProvider(RateLimitSubjectOverride.class));
+            limiter.setClock(Clock.fixed(Instant.ofEpochSecond(NOW_EPOCH_SECONDS), ZoneOffset.UTC));
+            limiter.tryConsume("test-zone", "u:42", 60, Duration.ofSeconds(60));
+
+            ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
+            org.mockito.Mockito.verify(redisTemplate).execute(
+                    any(RedisScript.class), keysCaptor.capture(), any());
+            assertThat(keysCaptor.getValue())
+                    .containsExactly("mannschaft:rate:test-zone:op:7:" + WINDOW_START_60S);
+        }
 
         @Test
         @DisplayName("Valkey キーは mannschaft:rate:{zone}:{key}:{windowStart}、TTL はウィンドウ長+5秒")
@@ -197,7 +225,7 @@ class ValkeyRateLimiterTest {
                 consumer.accept(meterRegistry);
                 return null;
             }).when(meterProvider).ifAvailable(any());
-            ValkeyRateLimiter beanlessLimiter = new ValkeyRateLimiter(emptyProvider, meterProvider);
+            ValkeyRateLimiter beanlessLimiter = new ValkeyRateLimiter(emptyProvider, meterProvider, noOverrides());
 
             RateLimitResult result = beanlessLimiter.tryConsume("z", "u:1", 30, Duration.ofSeconds(60));
 

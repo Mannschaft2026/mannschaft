@@ -84,7 +84,7 @@
 /my/resume                                                       # api: 機械判定
 /my/resume/*                                                     # api: 機械判定
 /my/resume/*/preview                                             # api: 機械判定
-/my/school-attendance/*                                          # api: 機械判定
+/my/school-attendance/*                                          # rule: 児童別の学校出欠（school）は範囲外。児童の選択に使う family CareLink（範囲内の例外 Controller）は文脈取得で主機能ではない
 /my/service-records                                              # api: 機械判定
 /my/shift                                                        # api: 機械判定
 /my/shift-availability                                           # api: 機械判定

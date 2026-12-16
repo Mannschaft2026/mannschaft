@@ -305,7 +305,8 @@ def emit(d):
              "`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。"
              "陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller"
              "（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。"
-             "`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。")
+             "`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。"
+             "`supportaccess`（F10.9 サポート閲覧）は戦役 Z-B で本人側（マスター裁可 2026-12-06）・運営側（同 2026-12-07）とも範囲内へ加えた。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"

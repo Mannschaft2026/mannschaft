@@ -1,25 +1,26 @@
 package com.mannschaft.app.family.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.admin.filter.AdminImpersonationFilter;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.family.CareCategory;
 import com.mannschaft.app.family.CareLinkStatus;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import com.mannschaft.app.family.service.CareLinkService;
+import com.mannschaft.app.supportaccess.context.SupportAccessContext;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -45,9 +46,7 @@ class CareLinkControllerTest {
     @BeforeEach
     void setUpPrincipal() {
         var controller = new CareLinkController(careLinkService, nameResolverService, new PrivateSelfAccessGuard());
-        mockMvc = MockMvcBuilders.standaloneSetup(controller)
-                .addFilters(new AdminImpersonationFilter(new ObjectMapper()))
-                .build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
         var principal = new UsernamePasswordAuthenticationToken(String.valueOf(WATCHER_ID), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(principal);
     }
@@ -55,6 +54,7 @@ class CareLinkControllerTest {
     @AfterEach
     void clearPrincipal() {
         SecurityContextHolder.clearContext();
+        SupportAccessContextHolder.clear();
     }
 
     @Test
@@ -83,15 +83,15 @@ class CareLinkControllerTest {
     }
 
     @Test
-    @DisplayName("管理者変身中は既存の一覧応答を維持し、新たな児童名は解決しない")
-    void preservesExistingResponseWithoutNamesDuringImpersonation() throws Exception {
+    @DisplayName("サポート閲覧（代理）中は既存の一覧応答を維持し、新たな児童名は解決しない")
+    void preservesExistingResponseWithoutNamesDuringSupportAccess() throws Exception {
         given(careLinkService.getActiveLinksForWatcher(WATCHER_ID)).willReturn(List.of(
                 link(FIRST_CHILD, WATCHER_ID, CareCategory.MINOR, CareLinkStatus.ACTIVE)));
 
-        var administrator = new UsernamePasswordAuthenticationToken("99", null,
-                List.of(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN")));
-        SecurityContextHolder.getContext().setAuthentication(administrator);
-        mockMvc.perform(get(PATH).header(AdminImpersonationFilter.HEADER_IMPERSONATE, WATCHER_ID))
+        // SupportAccessFilter は対象者本人を principal に据えたうえで代理文脈を設定する。
+        SupportAccessContextHolder.set(new SupportAccessContext(
+                UUID.randomUUID(), 99L, WATCHER_ID, Instant.now().plusSeconds(600)));
+        mockMvc.perform(get(PATH))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].careRecipientUserId").value(FIRST_CHILD))
                 .andExpect(jsonPath("$.data[0].careRecipientDisplayName").doesNotExist());

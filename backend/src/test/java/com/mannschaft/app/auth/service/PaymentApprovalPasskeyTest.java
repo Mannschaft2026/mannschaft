@@ -172,6 +172,12 @@ class PaymentApprovalPasskeyTest {
         prepareComplete();
         assertThatThrownBy(() -> service.completePaymentApproval(USER_ID, SESSION, transactionId, request))
                 .isInstanceOf(BusinessException.class);
+        if (purpose == ReauthPurpose.SUPPORT_ACCESS_GRANT) {
+            // F10.9 サポート閲覧用のチャレンジは再認証済みフラグを立てない専用経路でだけ消費できる
+            service.verifyReauthenticationAssertionOnly(USER_ID, SESSION, request);
+            assertThat(stored).isEmpty();
+            return;
+        }
         assertThat(service.completeReauthenticate(USER_ID, SESSION, request).getData().getVerifiedUntil()).isNotNull();
         assertThat(stored).containsOnlyKeys(
                 "mannschaft:auth:webauthn_reauth_verified:" + purpose.name() + ":" + USER_ID + ":" + SESSION);

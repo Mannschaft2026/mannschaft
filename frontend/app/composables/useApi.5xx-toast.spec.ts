@@ -20,7 +20,8 @@ vi.mock('~/composables/useApiBaseUrl', () => ({ resolveApiBaseUrl: () => 'http:/
 mockNuxtImport('navigateTo', () => external.navigate)
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
-mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+// 戦役Z-B: 旧・管理者変身の store は撤去済み。useApi が参照するのはサポート閲覧の store
+mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false, grantId: null, expiresAt: null, expireLocally: () => {} }))
 mockNuxtImport('useErrorReport', () => () => ({ capture: external.capture, captureQuiet: external.captureQuiet }))
 // useNotification は PrimeVue の同じトーストへ出すので、総枚数を数えるため同じ spy へ流す。
 mockNuxtImport('useNotification', () => () => ({

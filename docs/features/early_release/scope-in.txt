@@ -86,3 +86,8 @@ family/controller/TeamCareOverrideController.java
 
 # --- Controller 単位の例外（陣 A3-2: 決済無効＝無料扱い。範囲内のブログ・お知らせ画面が叩くペイウォール判定）---
 payment/controller/ContentGateCheckController.java
+
+# --- 戦役 Z-B で範囲内へ加えたパッケージ（F10.9 サポート閲覧）---
+# マスター裁可 2026-12-06 で本人側（/api/v1/me/support-access）を、2026-12-07 で運営側（/api/v1/system-admin/support-access の
+# 依頼・閲覧開始）も範囲内とし、機能全体を先行リリースに含める。認可は変えない（運営側は SYSTEM_ADMIN のみ）。
+supportaccess

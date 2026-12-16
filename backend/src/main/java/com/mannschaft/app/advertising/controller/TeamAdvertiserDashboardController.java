@@ -1,5 +1,6 @@
 package com.mannschaft.app.advertising.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.advertising.InvoiceStatus;
 import com.mannschaft.app.advertising.dto.AdvertiserAccountResponse;
 import com.mannschaft.app.advertising.dto.AdvertiserOverviewResponse;
@@ -160,6 +161,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** 請求書 PDF をダウンロードする。scope→account.id を解決し帰属検証済みで生成する。 */
+    @SupportAccessDenied
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/invoices/{invoiceId}/pdf")
     public ResponseEntity<byte[]> downloadInvoicePdf(
@@ -279,6 +281,7 @@ public class TeamAdvertiserDashboardController {
     }
 
     /** パフォーマンスデータを CSV エクスポートする（scope=TEAM）。 */
+    @SupportAccessDenied
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     @GetMapping("/campaigns/{campaignId}/export")
     public ResponseEntity<byte[]> exportCampaignPerformance(
