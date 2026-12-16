@@ -29,7 +29,6 @@ import com.mannschaft.app.publicview.visibility.PostAuthor;
 import com.mannschaft.app.publicview.visibility.ScopeRef;
 import com.mannschaft.app.publicview.visibility.ScopeSettings;
 import com.mannschaft.app.publicview.visibility.ViewerContext;
-import com.mannschaft.app.publicview.visibility.ViewerStatus;
 import com.mannschaft.app.team.entity.TeamEntity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -100,7 +99,7 @@ public class PublicPostQueryService {
      * チームの公開投稿一覧を取得する。
      *
      * <p>titleHidden の有料ゲートを満たさない記事は、公開詳細（404 {@code PUBLIC_003}）と同じ範囲で一覧から除き、
-     * 件数にも数えない（{@link BlogPostPublicListReader}。SYSTEM_ADMIN は公開詳細と同じく迂回する）。</p>
+     * 件数にも数えない（{@link BlogPostPublicListReader}。運営アカウント（SYSTEM_ADMIN）も公開詳細と同じく課金結果に従う。戦役 Z-A PR4）。</p>
      *
      * <p>取引を張らずに動く（クラスの Javadoc）ため、走査・ページ取得の最中に記事が公開・非公開化されると、
      * ページの境目で記事が重複・欠落したり件数（totalElements）が並びとずれたりしうる。</p>
@@ -120,7 +119,7 @@ public class PublicPostQueryService {
 
         // TODO(CMP-261125-2120): 凍結行の chip-away の際に BlogPostPublicListReader を Bean 化して注入に切り替える（都度 new をやめる）
         Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
-                .findPublicPostsByTeam(teamId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
+                .findPublicPostsByTeam(teamId, viewerContext.userId(), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(
                 page.getContent().stream().map(BlogPostEntity::getAuthorId).toList());
 
@@ -148,7 +147,7 @@ public class PublicPostQueryService {
 
         // TODO(CMP-261125-2120): 凍結行の chip-away の際に BlogPostPublicListReader を Bean 化して注入に切り替える（都度 new をやめる）
         Page<BlogPostEntity> page = new BlogPostPublicListReader(blogPostRepository, paymentGateService)
-                .findPublicPostsByOrganization(orgId, viewerContext.userId(), bypassesPaywall(viewerContext), pageable);
+                .findPublicPostsByOrganization(orgId, viewerContext.userId(), pageable);
         Map<Long, UserEntity> authors = bulkLoadAuthors(
                 page.getContent().stream().map(BlogPostEntity::getAuthorId).toList());
 
@@ -210,11 +209,6 @@ public class PublicPostQueryService {
     // ────────────────────────────────────────────────────────────
     // 内部ヘルパ
     // ────────────────────────────────────────────────────────────
-
-    /** 有料ゲートを迂回できる閲覧者か（公開詳細 {@link #applyPaywallToPublicDetail} と同じく SYSTEM_ADMIN のみ）。 */
-    private static boolean bypassesPaywall(ViewerContext viewerContext) {
-        return viewerContext.status() == ViewerStatus.SYSTEM_ADMIN;
-    }
 
     private Map<Long, UserEntity> bulkLoadAuthors(Collection<Long> authorIds) {
         Set<Long> nonNull = authorIds.stream()
@@ -315,7 +309,7 @@ public class PublicPostQueryService {
      * {@code titleHidden=false} かつ未課金なら bodyHtml=null（title は残す）で 200 を返す。</p>
      *
      * <ul>
-     *   <li>著者本人・SystemAdmin はゲート無視で全文。</li>
+     *   <li>運営アカウント（SystemAdmin）も一般利用者と同じく課金結果に従う（戦役 Z-A PR4）。</li>
      *   <li>fail-closed: {@code checkAccess} が例外 → ゲート行有りなら bodyHtml=null、
      *       ゲート行無しなら従来どおり body を返す。</li>
      * </ul>
@@ -325,12 +319,6 @@ public class PublicPostQueryService {
      */
     private String applyPaywallToPublicDetail(BlogPostEntity post, ViewerContext viewerContext) {
         Long viewerUserId = viewerContext.userId();
-        // 著者本人はゲート無視で全文
-        // SystemAdmin はゲート無視で全文
-        if (viewerContext.status() == ViewerStatus.SYSTEM_ADMIN) {
-            return post.getBody();
-        }
-
         GateCheckResponse gate;
         try {
             gate = paymentGateService.checkAccess(ContentGateType.POST, post.getId(), viewerUserId,
