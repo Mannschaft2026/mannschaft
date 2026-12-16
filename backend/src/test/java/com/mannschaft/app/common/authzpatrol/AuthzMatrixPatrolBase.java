@@ -104,6 +104,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
     static final String REGENERATE_ENV = "AUTHZ_PATROL_REGENERATE";
     static final String OUT_DIR = "build/authz-patrol";
+    /** 1 回の Gradle 実行（1 JVM）の識別子。4 shard の報告・台帳が同じ実行のものか、集計スクリプトが照合する。 */
+    static final String RUN_ID = UUID.randomUUID().toString();
 
     private static final long NO_SUCH_ID = 999_999_999L;
     private static final String NO_SUCH_SLUG = "azp-no-such-slug";
@@ -621,9 +623,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 v = lower.equals("scopeid") ? scopeId(spec.generic(), spec, false)
                         : genericToken(spec.generic(), type, query);
             } else if (PatrolEngine.isTeamVar(prev, name)) {
-                v = scopeId(ScopeKind.TEAM, spec, lower.contains("slug"));
+                v = scopeId(ScopeKind.TEAM, spec, lower.contains("slug") || lower.contains("public"));
             } else if (PatrolEngine.isOrgVar(prev, name)) {
-                v = scopeId(ScopeKind.ORG, spec, lower.contains("slug"));
+                v = scopeId(ScopeKind.ORG, spec, lower.contains("slug") || lower.contains("public"));
             } else if (lower.equals("userid")) {
                 v = String.valueOf(f.admin());
             } else if (type == java.time.LocalDate.class) {
@@ -652,7 +654,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             }
             // 型に合わない値は引数束縛で 400 になり認可に届かないため、型に合わせて差し替える
             boolean scopeVar = PatrolEngine.isTeamVar(prev, name) || PatrolEngine.isOrgVar(prev, name);
-            if (scopeVar && !(isIntegral(type) || type == String.class)) {
+            if (scopeVar && !isRealizableScopeType(type)) {
                 unrealScope = true;
             }
             if (type == UUID.class) {
@@ -695,6 +697,12 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /** 実在するチーム・組織の ID／slug を入れられるパス変数の型（TeamScopeId・OrgScopeId の Converter は数値 ID と slug の両方を受ける）。 */
+    static boolean isRealizableScopeType(Class<?> type) {
+        return isIntegral(type) || type == String.class
+                || type == com.mannschaft.app.config.TeamScopeId.class || type == com.mannschaft.app.config.OrgScopeId.class;
+    }
+
     private static boolean isIntegral(Class<?> type) {
         return type == Long.class || type == long.class || type == Integer.class || type == int.class
                 || type == Short.class || type == short.class;
@@ -708,6 +716,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         Result r = run.result();
         StringBuilder out = new StringBuilder();
         out.append("meta\tshard\t").append(shard()).append('\n');
+        out.append("runid\t").append(RUN_ID).append('\t').append(shard()).append('\n');
         out.append("meta\trowsInShard\t").append(run.rowsInShard()).append('\n');
         out.append("meta\trowsPatrolled\t").append(r.rows).append('\n');
         out.append("meta\trowsUnmapped\t").append(r.rowsUnmapped).append('\n');
@@ -720,6 +729,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         out.append("meta\tconfusionCalls\t").append(r.confusionCalls).append('\n');
         out.append("meta\tconfusionSkippedMixed\t").append(r.confusionSkippedMixed).append('\n');
         out.append("meta\tmillis\t").append(run.millis()).append('\n');
+        r.coverage.forEach((inv, a) -> out.append("coverage\t").append(inv).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
+        r.skips.forEach((inv, m) -> m.forEach((reason, n) -> out.append("skip\t").append(inv).append('\t').append(reason).append('\t').append(n).append('\n')));
         r.censusByClass.forEach((cls, m) -> m.forEach((k, n) -> out.append("census\t").append(cls).append('\t').append(k).append('\t').append(n).append('\n')));
         r.censusBySubject.forEach((s, m) -> m.forEach((k, n) -> out.append("subject\t").append(s).append('\t').append(k).append('\t').append(n).append('\n')));
         r.reach.forEach((cls, a) -> out.append("reach\t").append(cls).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
@@ -731,8 +742,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         Files.writeString(Paths.get(OUT_DIR, "report-shard" + shard() + ".tsv"), out.toString(), StandardCharsets.UTF_8);
         if (isRegenerate()) {
             Map<String, String> old = PatrolLedger.load();
-            Files.write(Paths.get(OUT_DIR, "ledger-shard" + shard() + ".tsv"),
-                    PatrolLedger.format(r.violations, old), StandardCharsets.UTF_8);
+            List<String> ledgerLines = new ArrayList<>();
+            ledgerLines.add("#runid\t" + RUN_ID + "\t" + shard());
+            ledgerLines.addAll(PatrolLedger.format(r.violations, old));
+            Files.write(Paths.get(OUT_DIR, "ledger-shard" + shard() + ".tsv"), ledgerLines, StandardCharsets.UTF_8);
         }
         System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
                 shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),
@@ -778,6 +791,58 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 .as("分類台帳の行を受ける Controller のメソッドを実コンテキストで引けない（分類台帳か Mapping のずれ）")
                 .isEmpty();
         assertThat(run.rowsInShard()).as("この shard の対象行").isPositive();
+    }
+
+    @Test
+    @DisplayName("回帰: TeamScopeId・OrgScopeId・teamPublicId／orgPublicId のスコープ変数は、実在値・不在値・種別取り違えの URL を生成できる（検査を黙って省かない）")
+    void url生成_実在スコープを作れる() throws IOException {
+        Fixture f = ensureFixture();
+        RealUrls urls = new RealUrls(f);
+        Map<String, PatrolRow> rows = PatrolRow.loadClassification().stream()
+                .collect(Collectors.toMap(PatrolRow::key, r -> r));
+        // TeamScopeId を受ける（Converter が数値 ID と slug の両方を受ける）
+        PatrolRow schedules = rows.get("GET\t/api/v1/teams/{teamPublicId}/schedules");
+        assertThat(schedules).isNotNull();
+        assertThat(urls.url(schedules, UrlSpec.real())).contains("/teams/");
+        assertThat(urls.url(schedules, UrlSpec.missing())).as("不在側").isNotNull().contains(NO_SUCH_SLUG);
+        assertThat(urls.url(schedules, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as("種別取り違え").isNotNull().contains(f.slugC());
+        assertThat(urls.shape(schedules).team()).isTrue();
+        // ダッシュボードの publicId は slug で解決される
+        PatrolRow dash = rows.get("GET\t/api/v1/dashboard/team/{teamPublicId}");
+        PatrolRow dashAction = rows.get("GET\t/api/v1/dashboard/team/{teamPublicId}/action-required");
+        PatrolRow orgDash = rows.get("GET\t/api/v1/dashboard/organization/{orgPublicId}");
+        PatrolRow orgAction = rows.get("GET\t/api/v1/dashboard/organization/{orgPublicId}/action-required");
+        assertThat(urls.url(dash, UrlSpec.real())).endsWith("/dashboard/team/" + f.teamASlug());
+        assertThat(urls.url(dashAction, UrlSpec.real())).contains("/dashboard/team/" + f.teamASlug() + "/");
+        assertThat(urls.url(orgDash, UrlSpec.real())).endsWith("/dashboard/organization/" + f.orgASlug());
+        assertThat(urls.url(orgAction, UrlSpec.real())).contains("/dashboard/organization/" + f.orgASlug() + "/");
+        for (PatrolRow r : List.of(dash, dashAction, orgDash, orgAction)) {
+            assertThat(urls.shape(r).any()).as(r.key()).isTrue();
+            assertThat(urls.url(r, UrlSpec.missing())).as(r.key() + " 不在側").isNotNull();
+            assertThat(urls.url(r, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as(r.key() + " 取り違え").isNotNull();
+        }
+    }
+
+    @Test
+    @DisplayName("合成 Controller が通常のコンテキストに載っていない（/synthetic/ のエンドポイントが無い）")
+    void 合成エンドポイントが載っていない() {
+        assertThat(handlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(i -> i.getPatternValues().stream()).filter(p -> p.startsWith("/synthetic/"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("検査を飛ばした行を理由別に数える: 不変条件ごとの「対象／検査／飛ばした」を出力し、飛ばした行は合格に数えない")
+    void 検査の網羅を数える() throws IOException {
+        Run run = run();
+        StringBuilder sb = new StringBuilder();
+        run.result().coverage.forEach((inv, a) -> sb.append(String.format("%n  %s: 対象 %d / 検査 %d / 飛ばした %d %s", inv, a[0], a[1],
+                a[0] - a[1], run.result().skips.getOrDefault(inv, Map.of()))));
+        System.out.printf("[authz-patrol shard%d] 不変条件ごとの網羅:%s%n", shard(), sb);
+        for (Map.Entry<String, int[]> e : run.result().coverage.entrySet()) {
+            int skipped = run.result().skips.getOrDefault(e.getKey(), Map.of()).values().stream().mapToInt(Integer::intValue).sum();
+            assertThat(e.getValue()[1] + skipped).as("%s: 検査した行 + 飛ばした行 = 対象行（黙って省いた行がない）", e.getKey())
+                    .isEqualTo(e.getValue()[0]);
+        }
     }
 
     @Test

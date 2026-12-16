@@ -13,12 +13,31 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'backend', 'build', 'authz-patrol');
 const files = (prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(prefix)).sort().map((f) => path.join(dir, f));
 
+// shard 0〜3 のファイルが同一実行（runid が一致）で揃っているか確かめる。不足・混在なら失敗させる
+function requireSameRun(list, kind, headerPrefix) {
+  const ids = new Map();
+  for (const f of list) {
+    const head = fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(headerPrefix));
+    if (!head) { console.error(`${kind}: ${path.basename(f)} に runid が無い（古い形式の残骸）。巡回をやり直すこと。`); process.exit(1); }
+    const [, id, shard] = head.split('\t');
+    ids.set(Number(shard), id);
+  }
+  const shards = [...ids.keys()].sort();
+  if (shards.join(',') !== '0,1,2,3') { console.error(`${kind}: shard 0〜3 が揃っていない（あるもの: ${shards.join(',') || 'なし'}）。全 shard を同じ実行で走らせること。`); process.exit(1); }
+  if (new Set(ids.values()).size !== 1) { console.error(`${kind}: shard の runid が混在している（別の実行の結果が混ざっている）。残骸を消して全 shard を同じ実行で走らせること。`); process.exit(1); }
+  return [...ids.values()][0];
+}
+
 if (process.argv.includes('--ledger')) {
-  const lines = files('ledger-shard').flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean));
-  if (lines.length === 0 && files('ledger-shard').length === 0) {
+  const ledgerFiles = files('ledger-shard');
+  if (ledgerFiles.length === 0) {
     console.error('ledger-shard*.tsv が無い。AUTHZ_PATROL_REGENERATE=1 で巡回を走らせること。');
     process.exit(1);
   }
+  const ledgerRun = requireSameRun(ledgerFiles, '台帳', '#runid\t');
+  const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t');
+  if (ledgerRun !== reportRun) { console.error('台帳と報告の runid が違う（別の実行）。'); process.exit(1); }
+  const lines = ledgerFiles.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')));
   console.log('# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md');
   console.log('# 列（タブ区切り）: method\tpath\tsubject\tinvariant\treason');
   for (const l of [...new Set(lines)].sort()) console.log(l);
@@ -30,7 +49,10 @@ if (reports.length === 0) {
   console.error('report-shard*.tsv が無い。先に ./gradlew authzPatrolTest を走らせること。');
   process.exit(1);
 }
+requireSameRun(reports, '報告', 'runid\t');
 const meta = {};
+const coverage = {};
+const skips = {};
 const census = {};
 const bySubject = {};
 const reach = {};
@@ -43,6 +65,8 @@ for (const f of reports) {
     const c = line.split('\t');
     switch (c[0]) {
       case 'meta': if (c[1] !== 'shard') add(meta, c[1], Number(c[2])); break;
+      case 'coverage': { const r = (coverage[c[1]] ??= [0, 0]); r[0] += Number(c[2]); r[1] += Number(c[3]); break; }
+      case 'skip': add((skips[c[1]] ??= {}), c[2], Number(c[3])); break;
       case 'census': add(census[c[1]] ??= {}, c[2], Number(c[3])); break;
       case 'subject': add(bySubject[c[1]] ??= {}, c[2], Number(c[3])); break;
       case 'reach': { const r = (reach[c[1]] ??= [0, 0]); r[0] += Number(c[2]); r[1] += Number(c[3]); break; }
@@ -70,6 +94,10 @@ const byInv = {};
 for (const v of violations) add(byInv, v[3], 1);
 console.log('[不変条件ごとの違反件数]');
 console.table(byInv);
+console.log('[不変条件ごとの網羅（対象行／検査した行／飛ばした行。飛ばした行は合格に数えない）]');
+const cov = {};
+for (const [inv, [t, ch]] of Object.entries(coverage)) cov[inv] = { 対象: t, 検査: ch, 飛ばした: t - ch, 理由: JSON.stringify(skips[inv] || {}) };
+console.table(cov);
 console.log(`存在秘匿: 対象 ${meta.existenceTargets} / 一致 ${meta.existenceMatched}。種別取り違え: 対象 ${meta.confusionTargets} / 要求 ${meta.confusionCalls} / 混在で対象外 ${meta.confusionSkippedMixed}`);
 console.log(`ハンドラを引けなかった行: ${meta.rowsUnmapped}`);
 if (Object.keys(rowchange).length) { console.log('[書き込み巡回で行数が変わったテーブル]'); console.table(rowchange); }

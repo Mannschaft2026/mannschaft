@@ -129,6 +129,22 @@ public final class PatrolEngine {
         public int confusionCalls;
         public int confusionSkippedMixed;
         public final List<String> unmappedKeys = new ArrayList<>();
+        /** 不変条件 → [対象行数, 実際に検査した行数]。飛ばした行は合格に数えない（差は {@link #skips}）。 */
+        public final Map<String, int[]> coverage = new TreeMap<>();
+        /** 不変条件 → 飛ばした理由 → 行数。 */
+        public final Map<String, Map<String, Integer>> skips = new TreeMap<>();
+
+        void target(String invariant) {
+            coverage.computeIfAbsent(invariant, k -> new int[2])[0]++;
+        }
+
+        void checked(String invariant) {
+            coverage.computeIfAbsent(invariant, k -> new int[2])[1]++;
+        }
+
+        void skip(String invariant, String reason) {
+            skips.computeIfAbsent(invariant, k -> new TreeMap<>()).merge(reason, 1, Integer::sum);
+        }
 
         public void addViolation(Violation v) {
             violations.putIfAbsent(v.key(), v);
@@ -215,22 +231,45 @@ public final class PatrolEngine {
         }
     }
 
+    static final String SKIP_UNMAPPED = "ハンドラ・URL を作れない（巡回できない）";
+    static final String SKIP_NO_DENIED_SUBJECT = "書き込みで拒否が期待される主体がなく叩かない";
+    static final String SKIP_UNREAL_SCOPE = "実在するスコープの値を生成できない型（UUID 等）";
+    static final String SKIP_UNKNOWN_SCOPE_VAR = "スコープの変数をパス・クエリの名前から特定できない";
+    static final String SKIP_MIXED = "チームと組織の両方の変数があり取り違えの向きを決められない";
+
     private void runRow(PatrolRow row) {
         result.rows++;
+        Map<Subject, String> denied = deniedSubjects(row);
+        ScopeShape shape = urls.shape(row);
+        boolean scoped = List.of("SCOPE_MEMBER", "ADMIN", "DELEGATED").contains(row.classification()) && !row.sysAdminOnly();
+        boolean existenceTarget = row.isRead() && scoped && row.scopeFromPath();
+        boolean confusionTarget = scoped && (row.scopeFromPath() || row.scopeFromQuery());
+        java.util.Set<String> invariants = new java.util.TreeSet<>(denied.values());
+        invariants.add("SERVER_5XX");
+        if (existenceTarget) {
+            invariants.add("EXISTENCE_HIDING");
+        }
+        if (confusionTarget) {
+            invariants.add("TYPE_CONFUSION_2XX");
+        }
+        invariants.forEach(result::target);
         String real = urls.url(row, UrlSpec.real());
         if (real == null) {
             result.rowsUnmapped++;
             result.unmappedKeys.add(row.key());
             result.censusByClass.computeIfAbsent(row.classification(), k -> new EnumMap<>(Kind.class))
                     .merge(Kind.UNRESOLVED, 1, Integer::sum);
+            invariants.forEach(i -> result.skip(i, SKIP_UNMAPPED));
             return;
         }
         boolean multipart = urls.multipart(row);
-        Map<Subject, String> denied = deniedSubjects(row);
         if (!row.isRead() && denied.isEmpty()) {
             result.writesNotCalled++;
+            result.skip("SERVER_5XX", SKIP_NO_DENIED_SUBJECT);
             return;
         }
+        result.checked("SERVER_5XX");
+        denied.values().stream().distinct().forEach(result::checked);
         // 拒否が期待される主体
         Map<Subject, Obs> observed = new EnumMap<>(Subject.class);
         for (Map.Entry<Subject, String> e : denied.entrySet()) {
@@ -254,11 +293,14 @@ public final class PatrolEngine {
             }
         }
         // 存在秘匿（スコープの取得元が PATH で SCOPE_MEMBER 以上の GET）
-        ScopeShape shape = urls.shape(row);
-        boolean scoped = List.of("SCOPE_MEMBER", "ADMIN", "DELEGATED").contains(row.classification()) && !row.sysAdminOnly();
-        if (row.isRead() && scoped && row.scopeFromPath() && shape.any()) {
-            String missing = urls.url(row, UrlSpec.missing());
-            if (missing != null) {
+        if (existenceTarget) {
+            String missing = shape.any() ? urls.url(row, UrlSpec.missing()) : null;
+            if (!shape.any()) {
+                result.skip("EXISTENCE_HIDING", SKIP_UNKNOWN_SCOPE_VAR);
+            } else if (missing == null) {
+                result.skip("EXISTENCE_HIDING", SKIP_UNREAL_SCOPE);
+            } else {
+                result.checked("EXISTENCE_HIDING");
                 result.existenceTargets++;
                 Obs a = observed.get(Subject.CROSS_TENANT_ADMIN);
                 Obs b = call(row, Subject.CROSS_TENANT_ADMIN, missing, multipart);
@@ -271,8 +313,12 @@ public final class PatrolEngine {
             }
         }
         // 種別の取り違え（同じ数値 ID・同じ slug のチームと組織）
-        if (scoped && (row.scopeFromPath() || row.scopeFromQuery()) && shape.any()) {
-            runConfusion(row, shape, multipart);
+        if (confusionTarget) {
+            if (!shape.any()) {
+                result.skip("TYPE_CONFUSION_2XX", SKIP_UNKNOWN_SCOPE_VAR);
+            } else {
+                runConfusion(row, shape, multipart);
+            }
         }
     }
 
@@ -280,28 +326,36 @@ public final class PatrolEngine {
         result.confusionTargets++;
         if (shape.team() && shape.org()) {
             result.confusionSkippedMixed++;
+            result.skip("TYPE_CONFUSION_2XX", SKIP_MIXED);
             return;
         }
+        int done = 0;
         if (shape.generic()) {
-            confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
-            confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
+            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
+            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
         } else if (shape.team()) {
-            confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
+            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
         } else if (shape.org()) {
-            confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
+            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
+        }
+        if (done == 0) {
+            result.skip("TYPE_CONFUSION_2XX", SKIP_UNREAL_SCOPE);
+        } else {
+            result.checked("TYPE_CONFUSION_2XX");
         }
     }
 
-    private void confuse(PatrolRow row, UrlSpec spec, Subject subject, boolean multipart) {
+    private int confuse(PatrolRow row, UrlSpec spec, Subject subject, boolean multipart) {
         String url = urls.url(row, spec);
         if (url == null) {
-            return;
+            return 0;
         }
         result.confusionCalls++;
         Obs obs = call(row, subject, url, multipart);
         if (kindOf(row, obs) == Kind.SUCCESS) {
             result.addViolation(new Violation(row.method(), row.path(), subject, "TYPE_CONFUSION_2XX", obs.brief()));
         }
+        return 1;
     }
 
     private Obs call(PatrolRow row, Subject subject, String url, boolean multipart) {
@@ -378,12 +432,13 @@ public final class PatrolEngine {
 
     public static boolean isTeamVar(String prevSegment, String name) {
         String l = name.toLowerCase(Locale.ROOT);
-        return "teams".equals(prevSegment) || l.equals("teamid") || l.equals("teamslug");
+        return "teams".equals(prevSegment) || l.equals("teamid") || l.equals("teamslug") || l.equals("teampublicid");
     }
 
     public static boolean isOrgVar(String prevSegment, String name) {
         String l = name.toLowerCase(Locale.ROOT);
-        return "organizations".equals(prevSegment) || l.equals("orgid") || l.equals("orgslug") || l.equals("organizationid");
+        return "organizations".equals(prevSegment) || l.equals("orgid") || l.equals("orgslug") || l.equals("organizationid")
+                || l.equals("orgpublicid");
     }
 
     public static boolean isGenericScopeVar(String name) {

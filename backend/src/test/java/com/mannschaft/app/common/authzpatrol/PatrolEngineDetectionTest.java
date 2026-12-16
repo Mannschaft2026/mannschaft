@@ -23,7 +23,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.method.HandlerMethod;
 
 import java.nio.charset.StandardCharsets;
@@ -57,7 +59,9 @@ class PatrolEngineDetectionTest {
     // ---- 合成 Controller -------------------------------------------------
 
     /** ① 認可なしでデータを返す。 */
-    @RestController
+    @TestComponent // 通常の Spring コンポーネントスキャン（@SpringBootTest）に載せない。standaloneSetup でだけ使う
+    @Controller
+    @ResponseBody
     static class LeakyController {
         @GetMapping("/synthetic/leaky/teams/{teamId}/data")
         Map<String, Object> read(@PathVariable("teamId") String teamId) {
@@ -71,7 +75,9 @@ class PatrolEngineDetectionTest {
     }
 
     /** ② 越境に 403・不在に 404 と割れる（存在秘匿の破れ）。ほかは健全。 */
-    @RestController
+    @TestComponent // 通常の Spring コンポーネントスキャン（@SpringBootTest）に載せない。standaloneSetup でだけ使う
+    @Controller
+    @ResponseBody
     static class SplitController {
         @GetMapping("/synthetic/split/teams/{teamId}/data")
         ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
@@ -86,7 +92,9 @@ class PatrolEngineDetectionTest {
     }
 
     /** ③ 下位ロールだけ通る（MEMBER が通り、ADMIN は拒否される）。 */
-    @RestController
+    @TestComponent // 通常の Spring コンポーネントスキャン（@SpringBootTest）に載せない。standaloneSetup でだけ使う
+    @Controller
+    @ResponseBody
     static class InvertedController {
         @GetMapping("/synthetic/inverted/teams/{teamId}/admin-data")
         ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
@@ -98,7 +106,9 @@ class PatrolEngineDetectionTest {
     }
 
     /** ④ 健全。メンバー向けと管理向けを持ち、越境と不在は同じ応答にする。 */
-    @RestController
+    @TestComponent // 通常の Spring コンポーネントスキャン（@SpringBootTest）に載せない。standaloneSetup でだけ使う
+    @Controller
+    @ResponseBody
     static class HealthyController {
         @GetMapping("/synthetic/healthy/teams/{teamId}/data")
         ResponseEntity<Object> member(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
@@ -122,7 +132,9 @@ class PatrolEngineDetectionTest {
     }
 
     /** 5xx（未処理例外）になる。 */
-    @RestController
+    @TestComponent // 通常の Spring コンポーネントスキャン（@SpringBootTest）に載せない。standaloneSetup でだけ使う
+    @Controller
+    @ResponseBody
     static class BrokenController {
         @GetMapping("/synthetic/broken/teams/{teamId}/data")
         Map<String, Object> read(@PathVariable("teamId") String teamId) {
