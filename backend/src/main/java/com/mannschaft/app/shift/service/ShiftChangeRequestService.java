@@ -11,11 +11,15 @@ import com.mannschaft.app.shift.dto.ReviewChangeRequestRequest;
 import com.mannschaft.app.shift.entity.ShiftChangeRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shift.event.ShiftChangeRequestCreatedEvent;
+import com.mannschaft.app.shift.event.ShiftChangeRequestReviewedEvent;
+import com.mannschaft.app.shift.event.ShiftChangeRequestWithdrawnEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +32,7 @@ import java.util.List;
  * <p><b>認可はここに置かない（CMP-260923-0954 W2）:</b> 権限の確認は非トランザクションの
  * {@link ShiftChangeRequestFacade} が行う。{@code AccessControlService} / {@code ScopeConcealingAccessGate}
  * への依存と認可用の private メソッドは持たない（D-3T 番人と {@code ShiftTxFacadeArchTest} が固定）。
- * Facade は認可の前に {@link #resolveHead} / {@link #resolveScheduleTeamId}（readOnly）で scope を解き、
+ * Facade は認可の前に {@link #resolveHead} / {@link #resolveScheduleScope}（readOnly）で scope を解き、
  * 書き込み tx（および一覧・詳細）では<b>同じ経路で読み直して</b>、不在・論理削除済みなら Facade の解決時と
  * 同じコードの 404 を投げる（認可の後・tx の前に親が消える競合）。</p>
  */
@@ -44,6 +48,8 @@ public class ShiftChangeRequestService {
     private final ShiftChangeRequestRepository changeRequestRepository;
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftSlotRepository slotRepository;
+    /** 通知は commit 後（AFTER_COMMIT）にリスナーが配送する。tx 内で他ドメインを呼ばない（D-3T）。 */
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 変更依頼を作成する。
@@ -66,13 +72,13 @@ public class ShiftChangeRequestService {
     public ChangeRequestResponse create(CreateChangeRequestRequest request, Long userId) {
         // 認可は Facade 済み。認可の後・tx の前にスケジュールが消えた競合を 404 にするため読み直す
         // （不在なら Facade の解決時と同じ SHIFT_SCHEDULE_NOT_FOUND・DB 不変）。
-        ShiftScheduleStatus scheduleStatus = resolveSchedule(request.scheduleId()).getStatus();
-        // CMP-261010-1432 J3a: 変更依頼の受付は公開（PUBLISHED）まで。仕様
-        // docs/features/F03.5_shift/01_db_design.md（shift_change_requests「受付対象ステータス」「提出可能期間」）は
-        // 「DRAFT / COLLECTING / ADJUSTING のみ新規作成可能。PUBLISHED / ARCHIVED は shift_swap_requests の
-        // 管轄のため受け付けない（Service 層で 409）」と定めるが、従来は状態を見ずに作成していた。
-        // 認可（Facade・非メンバーは不在と同一応答）の後に判定するので、状態の観測は所属者に限られる。
-        if (scheduleStatus == ShiftScheduleStatus.PUBLISHED || scheduleStatus == ShiftScheduleStatus.ARCHIVED) {
+        ShiftScheduleEntity schedule = resolveSchedule(request.scheduleId());
+        // 変更依頼の受付は COLLECTING・ADJUSTING だけ（docs/features/F03.5_shift/01_db_design.md
+        // shift_change_requests「受付対象ステータス」）。PUBLISHED / ARCHIVED は shift_swap_requests の管轄
+        // （CMP-261010-1432 J3a）。DRAFT は CMP-260905-1630 で受付対象から外した: 未公開のシフト表は一般メンバーに
+        // 存在ごと隠すので、そもそも依頼の対象にならない（閲覧権限の無い人は Facade が不在と同じ 404 で先に弾く。
+        // ここへ来る DRAFT は閲覧権限のある管理者の形だけで、409）。null は fail-closed で 409。
+        if (!isAcceptingChangeRequests(schedule.getStatus())) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
         checkSlotBelongsToSchedule(request.slotId(), request.scheduleId());
@@ -97,6 +103,9 @@ public class ShiftChangeRequestService {
         entity = changeRequestRepository.save(entity);
         log.info("シフト変更依頼作成: id={}, scheduleId={}, type={}, requestedBy={}",
                 entity.getId(), request.scheduleId(), request.requestType(), userId);
+        // 管理者全員への通知（仕様: 02_api_design.md 変更依頼 POST）。宛先はスケジュール実体由来のチームの管理者。
+        eventPublisher.publishEvent(new ShiftChangeRequestCreatedEvent(
+                entity.getId(), entity.getScheduleId(), schedule.getTeamId(), userId));
         return toResponse(entity);
     }
 
@@ -175,14 +184,14 @@ public class ShiftChangeRequestService {
 
         // 認可（SYSTEM_ADMIN 短絡 or 当該チームの ADMIN/DEPUTY_ADMIN）は Facade 済み。
         // 認可の後にスケジュールが消えた競合を 404 にするため読み直す。
-        resolveTeamId(entity.getScheduleId());
+        Long teamId = resolveTeamId(entity.getScheduleId());
 
         if (entity.getStatus() != ChangeRequestStatus.OPEN) {
             throw new BusinessException(ShiftErrorCode.INVALID_CHANGE_REQUEST_STATUS);
         }
 
         // 楽観ロックチェック
-        if (!entity.getVersion().equals(request.version().longValue())) {
+        if (!entity.getVersion().equals(request.version())) {
             throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
         }
 
@@ -192,8 +201,13 @@ public class ShiftChangeRequestService {
             default -> throw new BusinessException(ShiftErrorCode.INVALID_CHANGE_REQUEST_STATUS);
         }
 
-        entity = changeRequestRepository.save(entity);
+        // 応答の version を更新後の値にするため、その場で flush する
+        entity = changeRequestRepository.saveAndFlush(entity);
         log.info("シフト変更依頼審査: id={}, decision={}, reviewerId={}", id, request.decision(), userId);
+        // 依頼者への通知（受諾・却下。審査コメントを本文に含める）。依頼者本人の審査は Facade で拒否済み。
+        eventPublisher.publishEvent(new ShiftChangeRequestReviewedEvent(
+                entity.getId(), entity.getScheduleId(), teamId, entity.getRequestedBy(), userId,
+                entity.getStatus(), entity.getReviewComment()));
         return toResponse(entity);
     }
 
@@ -220,6 +234,11 @@ public class ShiftChangeRequestService {
         entity.withdraw();
         changeRequestRepository.save(entity);
         log.info("シフト変更依頼取下: id={}, userId={}", id, userId);
+        // 管理者への通知。取下げは親スケジュールの存在に依存しない（従来どおり）ため、親が消えていれば通知先が
+        // 無いので発行しない（取下げ自体は成功させる）。
+        scheduleRepository.findById(entity.getScheduleId()).ifPresent(schedule ->
+                eventPublisher.publishEvent(new ShiftChangeRequestWithdrawnEvent(
+                        entity.getId(), entity.getScheduleId(), schedule.getTeamId(), userId)));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -246,14 +265,33 @@ public class ShiftChangeRequestService {
     }
 
     /**
-     * スケジュール ID から所属チーム ID を解決する。不在・論理削除済みなら {@code SHIFT_SCHEDULE_NOT_FOUND}。
-     * tx 内の読み直しも同じ経路（{@link #resolveTeamId}）を通るので、コードは Facade の解決時と一致する。
+     * スケジュール ID から scope（所属チーム ID・公開状態）を解決する。不在・論理削除済みなら
+     * {@code SHIFT_SCHEDULE_NOT_FOUND}。tx 内の読み直しも同じ経路（{@link #resolveSchedule}）を通るので、
+     * コードは Facade の解決時と一致する。
+     *
+     * <p>CMP-260905-1630: 未公開の存在秘匿に公開状態が要るため {@link ShiftScheduleScope} を返す
+     * （Facade は 1 回だけ解決し、秘匿と認可の両方に使う）。</p>
      *
      * @param scheduleId スケジュール ID
-     * @return 所属チーム ID
+     * @return scope
      */
-    public Long resolveScheduleTeamId(Long scheduleId) {
-        return resolveTeamId(scheduleId);
+    public ShiftScheduleScope resolveScheduleScope(Long scheduleId) {
+        ShiftScheduleEntity schedule = resolveSchedule(scheduleId);
+        return new ShiftScheduleScope(schedule.getId(), schedule.getTeamId(), schedule.getStatus(),
+                schedule.getPublishedAt() != null);
+    }
+
+    /** 変更依頼を新規に受け付けるシフト表の状態か（COLLECTING・ADJUSTING のみ。null は受け付けない）。 */
+    private static boolean isAcceptingChangeRequests(ShiftScheduleStatus status) {
+        return status == ShiftScheduleStatus.COLLECTING || status == ShiftScheduleStatus.ADJUSTING;
+    }
+
+    /**
+     * 本人経路の親チーム上限の判定用に、スケジュールの所属チーム ID を論理削除済みでも解決する。
+     * 親が本当に存在しない場合だけ empty（呼び出し側は従来の診断を残す）。
+     */
+    public java.util.Optional<Long> resolveAuthzTeamId(Long scheduleId) {
+        return scheduleRepository.findTeamIdIncludingDeleted(scheduleId);
     }
 
     /**
@@ -315,6 +353,7 @@ public class ShiftChangeRequestService {
                         entity.getStatus(), entity.getReviewerId(), entity.getReviewComment(), entity.getReviewedAt()))
                 .timing(new ChangeRequestResponse.ChangeRequestTimingDto(
                         entity.getExpiresAt(), entity.getCreatedAt()))
+                .version(entity.getVersion())
                 .build();
     }
 }

@@ -12,8 +12,10 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -25,10 +27,13 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -118,6 +123,7 @@ class EntityDigitBoundaryColumnFlywaySchemaIT {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private UserService userService;
     @Autowired private AccountPurgeService accountPurgeService;
+    @Autowired @Qualifier("purge-pool") private Executor purgeExecutor;
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -233,9 +239,23 @@ class EntityDigitBoundaryColumnFlywaySchemaIT {
             assertThat(purgeCount("SELECT COUNT(*) FROM refresh_tokens WHERE user_id = " + other))
                     .as("別ユーザーの refresh_tokens は残る").isEqualTo(2);
         } finally {
+            // 実 purge の commit 後、AccountPurgedEvent を受ける全 *PurgeEventListener が purge-pool（core 2 本）で
+            // 非同期に走る。待たずに抜けると、その SQL が後片付けと競合し、同じ JVM で後続するテスト
+            // （全スレッドの SQL を捕捉する SqlIntentCounterTest 等）へ漏れ込む。自隊が積んだ処理を排出してから片付ける。
+            awaitPurgePoolIdle();
             transactionTemplate.executeWithoutResult(tx -> em.createNativeQuery(
                     "DELETE FROM users WHERE id IN (" + target + "," + other + ")").executeUpdate());
         }
+    }
+
+    /**
+     * purge-pool の実行中タスクと待ち行列が空になるまで待つ（前例: {@code PersonalSettingsAccountPurgeIT}）。
+     * 待ち行列から取り出した直後でまだ active に数えられない瞬間を取りこぼさないよう、受付数と完了数の一致も見る。
+     */
+    private void awaitPurgePoolIdle() {
+        java.util.concurrent.ThreadPoolExecutor pool = ((ThreadPoolTaskExecutor) purgeExecutor).getThreadPoolExecutor();
+        await().atMost(Duration.ofSeconds(30)).until(() -> pool.getActiveCount() == 0
+                && pool.getQueue().isEmpty() && pool.getCompletedTaskCount() == pool.getTaskCount());
     }
 
     private Long createPurgeUser(String name) {

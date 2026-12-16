@@ -1,0 +1,37 @@
+
+import { createRequire } from 'node:module'
+const req=createRequire('file:///C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/frontend/package.json')
+const { chromium } = req('@playwright/test')
+import { readFileSync, appendFileSync } from 'node:fs'
+const EV='C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/docs/evidence/CMP-260902-1017/jikki-20261212/'
+const man=JSON.parse(readFileSync('C:/Users/kenta/AppData/Local/Temp/claude/s/541930002440/scratchpad/manifest-3605-1212.json','utf8'))
+const API='http://localhost:8081', FE='http://localhost:3001'
+const br=await chromium.launch(); const out=[]; const L=m=>{ out.push(m); appendFileSync(EV+'alic3-observations.txt',m+'\n') }
+for(const [email,label,type,mobile] of [['e2e-dummy-1@test.mannschaft.local','owner','organizations',false],['e2e-dummy-2@test.mannschaft.local','deputy','organizations',false],['e2e-dummy-5@test.mannschaft.local','deputy2','organizations',false]]){
+ const who=label+'-'+type+(mobile?'-390':'')
+ const ctx=await br.newContext({baseURL:FE,locale:'ja-JP',viewport:mobile?{width:390,height:844}:{width:1280,height:900},isMobile:mobile,hasTouch:mobile}); const p=await ctx.newPage(); p.setDefaultTimeout(20000)
+ await p.request.post(API+'/api/v1/auth/login',{data:{email,password:'TestPass2026!'}}); const me=(await (await p.request.get(API+'/api/v1/users/me')).json()).data
+ await p.goto('/robots.txt'); await p.evaluate(m=>localStorage.setItem('currentUser',JSON.stringify(m)),me)
+ const s=man.scopes.find(x=>x.type===type&&x.owner==='owner')
+ await p.goto('/'+type+'/'+s.slug); await p.waitForTimeout(12000)
+ const later=p.getByRole('button',{name:'あとで決める'}); if(await later.count()) { await later.click(); await p.waitForTimeout(1000) }
+ const btns=await p.locator('main button').filter({visible:true}).evaluateAll(es=>es.map(e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||'').trim().replace(/\s+/g,' ').slice(0,24)).filter(Boolean))
+ L('['+who+'] main 内ボタン='+JSON.stringify(btns.slice(0,30)))
+ const menu=p.locator('main button[aria-label], main button[title]').filter({visible:true}).filter({has:p.locator('.pi-bars')}).first()
+ const menu2=p.locator('main button').filter({visible:true}).filter({has:p.locator('i.pi-bars, svg')}).filter({hasNotText:/./}).first()
+ const m=(await menu.count())?menu:menu2
+ L('['+who+'] ≡ ボタン候補数='+await m.count()+' label='+(await m.count()?await m.getAttribute('aria-label'):'-'))
+ if(await m.count()){ await m.click(); await p.waitForTimeout(2000) }
+ const rl=()=>p.locator('a').filter({hasText:/^\s*領収書\s*$/}).filter({visible:true})
+ const cats=p.locator('[role=dialog] button, aside button').filter({visible:true}); const n=await cats.count(); const opened=[]
+ for(let i=0;i<n && !(await rl().count());i++){ const b=cats.nth(i); const t=(await b.innerText().catch(()=>'')).trim(); if(!t||/閉じる|×/.test(t)) continue; await b.click().catch(()=>{}); await p.waitForTimeout(500); if(await rl().count()) opened.push(t) }
+ L('['+who+'] 領収書を含むカテゴリ='+JSON.stringify(opened))
+ const hits=await p.evaluate(()=>[...document.querySelectorAll('a,button')].filter(e=>/領収書/.test(e.textContent||'')).map(e=>{ const r=e.getBoundingClientRect(); return {text:e.textContent.trim().replace(/\s+/g,' ').slice(0,20),href:e.getAttribute('href'),visible:r.width>0&&r.height>0} }))
+ L('['+who+'] メニュー展開後の領収書要素='+JSON.stringify(hits))
+ await p.screenshot({path:EV+'alic3-'+who+'-menu.png'})
+ const link=p.locator('a,button').filter({hasText:/^\s*領収書\s*$/}).filter({visible:true}).first()
+ if(await link.count()){ await link.click(); await p.waitForTimeout(10000); L('['+who+'] 「領収書」クリック後 url='+p.url()+' 見出し='+await p.getByRole('heading',{name:'領収書管理'}).count()+' 権限なし表示='+await p.getByTestId('receipt-forbidden').count()+' 行数='+await p.getByRole('row').count()); await p.screenshot({path:EV+'alic3-'+who+'-reached.png'}) }
+ else L('['+who+'] 「領収書」項目なし')
+ await ctx.close()
+}
+console.log(out.join('\n')); await br.close()

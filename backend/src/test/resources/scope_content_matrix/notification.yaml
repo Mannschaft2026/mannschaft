@@ -1,0 +1,58 @@
+# CMP-261124-0159 PR-W7（AC-0159-25）確認通知（チーム）。回帰固定: 権限あり=既存の認可どおり、
+# 権限なし（在籍サポーター・ゲスト・部外者・他チーム・他組織）=部外者と同一応答（詳細・受信者は 404 NOT_FOUND、一覧・設定等は 403 COMMON_002）。
+# 受信者一覧（全件・ページ）は、通知の公開範囲が既定（作成者と管理者）の MEMBER が従来から 403 のまま（STATUS:403）。
+# 下書き（R-notification-8・9）は本人分だけを返す本人資産のため上限の対象外（Matrix には載せない）。
+package: notification
+routes:
+  - id: R-notification-1
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}
+    params: { notificationId: "@notification" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-notification-2
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients
+    params: { notificationId: "@notification" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-notification-3
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients/page
+    params: { notificationId: "@notification" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-notification-4
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notifications
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-notification-5
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notification-settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-notification-6
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-notification-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-notification-7
+    method: GET
+    path: /api/v1/teams/{teamId}/confirmable-recipient-groups
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

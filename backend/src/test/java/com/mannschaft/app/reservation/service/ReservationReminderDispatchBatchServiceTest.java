@@ -1,30 +1,39 @@
 package com.mannschaft.app.reservation.service;
 
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.reservation.entity.ReservationEntity;
 import com.mannschaft.app.reservation.entity.ReservationReminderEntity;
 import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
 import com.mannschaft.app.reservation.event.ReservationReminderDispatchEvent;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
 import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.lang.reflect.Field;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -54,8 +63,20 @@ class ReservationReminderDispatchBatchServiceTest {
     @Mock
     private ReservationReminderDispatchRunner reminderRunner;
 
-    @InjectMocks
+    /** 実 TZ 計算（toInstant）は本物を使い、チームの TZ 解決だけを差し替える。 */
+    private final TeamTimezoneResolver timezoneResolver = spy(new TeamTimezoneResolver(null));
+
+    /** 現在時刻 = 2026-04-01 09:00 JST（既定の枠 2026-04-02 10:00 JST は未来）。 */
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-04-01T00:00:00Z"), java.time.ZoneOffset.UTC);
+
     private ReservationReminderDispatchBatchService batch;
+
+    @BeforeEach
+    void setUp() {
+        lenient().doReturn(Map.of()).when(timezoneResolver).resolveZones(any());
+        batch = new ReservationReminderDispatchBatchService(
+                reminderService, reservationRepository, slotRepository, reminderRunner, timezoneResolver, CLOCK);
+    }
 
     private static final Long RESERVATION_ID = 100L;
     private static final Long SLOT_ID = 200L;
@@ -105,12 +126,16 @@ class ReservationReminderDispatchBatchServiceTest {
     }
 
     private ReservationSlotEntity slot(long id) {
+        return slot(id, LocalDate.of(2026, 4, 2), LocalTime.of(10, 0));
+    }
+
+    private ReservationSlotEntity slot(long id, LocalDate date, LocalTime start) {
         ReservationSlotEntity slot = ReservationSlotEntity.builder()
                 .teamId(TEAM_ID)
                 .title("整体60分コース")
-                .slotDate(LocalDate.of(2026, 4, 2))
-                .startTime(LocalTime.of(10, 0))
-                .endTime(LocalTime.of(11, 0))
+                .slotDate(date)
+                .startTime(start)
+                .endTime(start.plusHours(1))
                 .build();
         setId(slot, id);
         return slot;
@@ -191,6 +216,71 @@ class ReservationReminderDispatchBatchServiceTest {
             batch.dispatchDueReminders();
 
             verify(reminderRunner, times(2)).publishOne(any());
+        }
+
+        @Test
+        @DisplayName("AC8: 枠開始が過去（境界ちょうどを含む）のリマインドは publish せず cancelStale で CANCELLED へ送る")
+        void 開始済み枠は送らず取り消す() {
+            given(reminderService.findDueReminders()).willReturn(List.of(
+                    pendingReminder(1L, 101L), pendingReminder(2L, 102L), pendingReminder(3L, 103L)));
+            given(reservationRepository.findAllById(any())).willReturn(List.of(
+                    reservation(101L, 201L, 401L), reservation(102L, 202L, 402L), reservation(103L, 203L, 403L)));
+            given(slotRepository.findAllById(any())).willReturn(List.of(
+                    // 昨日開始（停止明けに溜まった古い PENDING）
+                    slot(201L, LocalDate.of(2026, 3, 31), LocalTime.of(10, 0)),
+                    // ちょうど今開始（2026-04-01 09:00 JST = CLOCK）。開始済みとして送らない
+                    slot(202L, LocalDate.of(2026, 4, 1), LocalTime.of(9, 0)),
+                    // 1 分後に開始（まだ未来）。従来どおり送る
+                    slot(203L, LocalDate.of(2026, 4, 1), LocalTime.of(9, 1))));
+            given(reminderRunner.cancelStale(anyLong())).willReturn(true);
+            given(reminderRunner.publishOne(any())).willReturn(true);
+
+            batch.dispatchDueReminders();
+
+            verify(reminderRunner).cancelStale(1L);
+            verify(reminderRunner).cancelStale(2L);
+            verify(reminderRunner, never()).cancelStale(3L);
+            ArgumentCaptor<ReservationReminderDispatchEvent> captor =
+                    ArgumentCaptor.forClass(ReservationReminderDispatchEvent.class);
+            verify(reminderRunner, times(1)).publishOne(captor.capture());
+            assertThat(captor.getValue().reminderId()).isEqualTo(3L);
+        }
+
+        @Test
+        @DisplayName("AC8: 枠開始はチームの TZ で判定する（UTC チームの 03:30 開始は JST 12:30 で、JST 09:00 時点ではまだ未来）")
+        void チームのTZで判定する() {
+            doReturn(Map.of(TEAM_ID, ZoneId.of("UTC")))
+                    .when(timezoneResolver).resolveZones(any());
+            given(reminderService.findDueReminders()).willReturn(List.of(pendingReminder(1L, RESERVATION_ID)));
+            given(reservationRepository.findAllById(any())).willReturn(List.of(reservation(RESERVATION_ID, SLOT_ID, USER_ID)));
+            // JST 既定で読めば 2026-04-01 03:30 JST は過去だが、UTC チームなら 2026-04-01 03:30Z は未来。
+            given(slotRepository.findAllById(any())).willReturn(List.of(
+                    slot(SLOT_ID, LocalDate.of(2026, 4, 1), LocalTime.of(3, 30))));
+            given(reminderRunner.publishOne(any())).willReturn(true);
+
+            batch.dispatchDueReminders();
+
+            verify(reminderRunner).publishOne(any());
+            verify(reminderRunner, never()).cancelStale(any());
+        }
+
+        @Test
+        @DisplayName("AC8: 取消（cancelStale）が例外でも publish せず、後続の行は処理を続ける")
+        void 取消失敗でも送らず後続を続ける() {
+            given(reminderService.findDueReminders()).willReturn(List.of(
+                    pendingReminder(1L, 101L), pendingReminder(2L, 102L)));
+            given(reservationRepository.findAllById(any())).willReturn(List.of(
+                    reservation(101L, 201L, 401L), reservation(102L, 202L, 402L)));
+            given(slotRepository.findAllById(any())).willReturn(List.of(
+                    slot(201L, LocalDate.of(2026, 3, 1), LocalTime.of(10, 0)), slot(202L)));
+            doThrow(new RuntimeException("取消TX失敗")).when(reminderRunner).cancelStale(1L);
+            given(reminderRunner.publishOne(any())).willReturn(true);
+
+            batch.dispatchDueReminders();
+
+            verify(reminderRunner, times(1)).publishOne(any());
+            verify(reminderRunner, never()).publishOne(org.mockito.ArgumentMatchers.argThat(
+                    e -> e != null && e.reminderId() == 1L));
         }
 
         @Test

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-2259",
+  "scope": "app",
+  "implementation": {
+    "pr": 5296,
+    "sha": "34426b58d1060d52ae46c3d56f1f623b7b5809ba"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理者がシフト表の COLLECTING・ADJUSTING のどちらでも、メンバーのシフト希望を新規入力・変更・削除でき、管理者入力の印と監査ログが残り、本人に通知されること。権限なし・他チームは BE で拒否されること",
+      "tests": [
+        {
+          "name": "ShiftRequestAdminInputContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftRequestAdminInputContractIT.java"
+        },
+        {
+          "name": "ShiftRequestAdminInputNotificationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftRequestAdminInputNotificationIT.java"
+        },
+        {
+          "name": "ShiftRequestProxyInputTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftRequestProxyInputTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者入力の希望が管理画面・本人の希望画面で管理者入力と分かり、操作が画面から行えること（D2: 希望マトリクスのセルはネイティブ button、D7: 削除確認はインライン。#5467 で修正）",
+      "tests": [
+        {
+          "name": "requests-admin-input.spec.ts",
+          "evidence": "frontend/tests/unit/pages/shift/requests-admin-input.spec.ts"
+        },
+        {
+          "name": "cmp-261204-2259-shift-admin-request-input.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/cmp-261204-2259-shift-admin-request-input.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告（初回）",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        },
+        {
+          "name": "実機再確認報告",
+          "evidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47707026408 },
+    { "runId": 47707026546 },
+    { "runId": 47707026256 },
+    { "runId": 47707026272 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5296"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "D2/D7: 希望マトリクスの全セルが PrimeVue Button で描かれる／削除確認がダイアログ上のダイアログになる（実機で検出。#5467 で修正、実 BE で再確認済み）",
+      "test": "requests-admin-input.spec.ts",
+      "redEvidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md",
+      "greenEvidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+    }
+  ]
+}

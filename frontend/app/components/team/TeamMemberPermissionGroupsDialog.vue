@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
  *
- * チーム ADMIN・管理レンズ ON のときだけ親（members）が開く。BE の PUT
+ * 対象スコープの管理権限と管理レンズを確認して親（members）が開く。BE の PUT
  * （/teams/{slug}/members/{userId}/permission-groups）は割当の全置換なので、メンバー一覧が返す現在の割当
  * （permissionGroups）でチェック状態を初期化し、追加・削除の差分を見せてから保存する。
  * 既存の割当を黙って消さない。全部外すと空配列で保存する（AC-P05）。
@@ -17,11 +18,12 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
  */
 const props = defineProps<{
   teamSlug: string
+  scopeType?: 'team' | 'organization'
   member: {
     userId: number
     displayName: string
     roleName: string
-    permissionGroups?: { id: number, name: string }[]
+    permissionGroups?: { id: number, name: string }[] | null
   } | null
   /** ADMIN 専用権限を含む権限グループを付与・剥奪できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
@@ -33,9 +35,16 @@ const emit = defineEmits<{
   assigned: []
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+
+/** メンバー自身のロールの表示名（既存の role.* キー）。グループの対象ロールは権限グループ画面と同じ targetRoleLabel（group_form.target_role_*）で出す。 */
+function roleLabel(role: string | null | undefined): string {
+  if (!role) return ''
+  return te(`role.${role}`) ? t(`role.${role}`) : role
+}
 const toast = useToast()
-const { getPermissionGroups, assignPermissionGroups } = useTeamMembers()
+const teamApi = useTeamMembers()
+const orgApi = useOrganizationApi()
 
 const groups = ref<TeamPermissionGroup[]>([])
 const loading = ref(false)
@@ -43,7 +52,8 @@ const loadFailed = ref(false)
 const selected = ref<Set<number>>(new Set())
 /** ダイアログを開いた時点の割当（差分の基準）。 */
 const current = ref<Set<number>>(new Set())
-const currentKnown = computed(() => Array.isArray(props.member?.permissionGroups))
+const currentKnown = computed(() => Array.isArray(props.member?.permissionGroups) && !unknownIds.value)
+const unknownIds = ref(false)
 const saving = ref(false)
 const saveFailed = ref(false)
 
@@ -56,13 +66,16 @@ async function load() {
   saveFailed.value = false
   selected.value = new Set()
   current.value = new Set()
+  unknownIds.value = false
   try {
-    const res = await getPermissionGroups(props.teamSlug)
+    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+    const res = await scopeApi.getPermissionGroups(props.teamSlug)
     if (seq !== requestSeq) return
     groups.value = res.data
-    // 現在の割当で初期化する。いま存在しないグループ（削除済み）は対象外。
+    // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
-    const initial = new Set((props.member?.permissionGroups ?? []).map(g => g.id).filter(id => existing.has(id)))
+    const initial = new Set((props.member?.permissionGroups ?? []).map(g => g.id))
+    unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
     selected.value = new Set(initial)
   }
@@ -76,12 +89,12 @@ async function load() {
 }
 
 watch(
-  [visible, () => props.member?.userId, () => props.teamSlug],
+  [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType],
   () => {
     if (visible.value && props.member) void load()
     else requestSeq++
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 onBeforeUnmount(() => {
@@ -93,6 +106,7 @@ const added = computed(() => [...selected.value].filter(id => !current.value.has
 const removed = computed(() => [...current.value].filter(id => !selected.value.has(id)).sort((a, b) => a - b))
 /** ADMIN 専用権限を含むグループか。 */
 const isAdminOnlyGroup = (g: TeamPermissionGroup) => g.containsAdminOnlyPermission === true
+  || g.permissions.some(name => ['MANAGE_ORG_AFFILIATION', 'MANAGE_RECRUITMENT_PENALTIES', 'SEND_PAID_TIMELINE', 'VIEW_TIMELINE_COST'].includes(name))
 /** 付与できない操作者で、メンバーに ADMIN 専用権限のグループが既に割り当て済み（外す操作も BE は 403）。 */
 const lockedByAssignedAdminOnly = computed(() =>
   !props.canGrantAdminOnly && groups.value.some(g => current.value.has(g.id) && isAdminOnlyGroup(g)))
@@ -123,11 +137,12 @@ function toggle(groupId: number, checked: boolean) {
 }
 
 async function save() {
-  if (!props.member || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   saving.value = true
   saveFailed.value = false
   try {
-    await assignPermissionGroups(props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b))
+    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+    await scopeApi.assignPermissionGroups(props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b))
     toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
     emit('assigned')
     visible.value = false
@@ -180,12 +195,12 @@ async function save() {
             />
             <span class="min-w-0">
               <span class="font-medium">{{ group.name }}</span>
-              <span class="ml-2 text-xs text-surface-500">{{ group.targetRole }}</span>
+              <span class="ml-2 text-xs text-surface-500">{{ targetRoleLabel(t, group.targetRole) }}</span>
               <span
                 v-if="isRoleMismatch(group)"
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pg-role-mismatch-${group.id}`"
-              >{{ t('teamAffiliations.member_menu.role_mismatch', { role: member?.roleName ?? '' }) }}</span>
+              >{{ t('teamAffiliations.member_menu.role_mismatch', { role: roleLabel(member?.roleName) }) }}</span>
               <Tag
                 v-if="group.permissions.includes(MANAGE_ORG_AFFILIATION)"
                 :value="t('teamAffiliations.permission_group_list.affiliation_mark')"

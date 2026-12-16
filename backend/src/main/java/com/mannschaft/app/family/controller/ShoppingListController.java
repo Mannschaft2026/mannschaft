@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.ShoppingItemRequest;
 import com.mannschaft.app.family.dto.ShoppingItemResponse;
 import com.mannschaft.app.family.dto.ShoppingListRequest;
@@ -29,6 +30,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * お買い物リストコントローラー。共有お買い物リストのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/shopping-lists")
 @Tag(name = "お買い物リスト", description = "F01.4 お買い物リスト")

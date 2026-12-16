@@ -5,6 +5,7 @@ import com.mannschaft.app.budget.dto.CsvImportPreviewResponse;
 import com.mannschaft.app.budget.dto.CsvImportResultResponse;
 import com.mannschaft.app.budget.service.BudgetCsvService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -24,6 +25,7 @@ import java.nio.charset.StandardCharsets;
  * 予算CSVコントローラー。
  * 予算データのCSVエクスポート・インポートAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget/fiscal-years/{fiscalYearId}")
 @RequiredArgsConstructor

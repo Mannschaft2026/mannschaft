@@ -1,11 +1,13 @@
 package com.mannschaft.app.queue.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.queue.QueueScopeType;
 import com.mannschaft.app.queue.dto.CategoryResponse;
 import com.mannschaft.app.queue.dto.QueueStatusResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.queue.service.QueueAccessGuard;
+import com.mannschaft.app.queue.service.QueueContentAccessGate;
 import com.mannschaft.app.queue.service.QueueCategoryService;
 import com.mannschaft.app.queue.service.QueueStatsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +27,7 @@ import java.util.List;
  * <p>認可根治戦役 Wave5: read のため membership を {@link QueueAccessGuard} で要求する。
  * 集計対象の categoryId は URL パスの scope 内カテゴリのみから導出されるため、追加の ID 束縛は不要。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/queue/status")
 @Tag(name = "順番待ちステータス", description = "F03.7 順番待ちリアルタイムステータス・統計")
@@ -34,6 +37,8 @@ public class QueueStatusController {
     private final QueueStatsService statsService;
     private final QueueCategoryService categoryService;
     private final QueueAccessGuard accessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final QueueContentAccessGate contentGate;
 
     /**
      * チーム全体のリアルタイムキューステータスを取得する。
@@ -43,7 +48,7 @@ public class QueueStatusController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<QueueStatusResponse>>> getQueueStatus(
             @PathVariable Long teamId) {
-        accessGuard.requireScopeMember(QueueScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireReadable(SecurityUtils.getCurrentUserId(), teamId);
         List<CategoryResponse> categories = categoryService.listCategories(
                 QueueScopeType.TEAM, teamId);
         List<Long> categoryIds = categories.stream()

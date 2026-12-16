@@ -7,7 +7,9 @@ import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
-import com.mannschaft.app.notification.service.NotificationService;
+import com.mannschaft.app.notification.NotificationPriority;
+import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
+import com.mannschaft.app.social.event.FriendNotificationSendEvent;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.FriendNotificationDeliveryResponse;
@@ -22,9 +24,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -52,7 +56,7 @@ class FriendNotificationServiceTest {
     private AccessControlService accessControlService;
 
     @Mock
-    private NotificationService notificationService;
+    private ApplicationEventPublisher eventPublisher;
 
     @Mock
     private NotificationRepository notificationRepository;
@@ -167,9 +171,6 @@ class FriendNotificationServiceTest {
             teamsAdminRows.add(new Object[]{TARGET_TEAM_ID, 101L});
             given(userRoleRepository.findAdminsByTeamIds(List.of(TARGET_TEAM_ID)))
                     .willReturn(teamsAdminRows);
-            given(notificationService.createNotification(anyLong(), anyString(), any(), anyString(),
-                    any(), anyString(), anyLong(), any(), anyLong(), any(), anyLong()))
-                    .willReturn(null);
 
             // when
             FriendNotificationDeliveryResponse result =
@@ -180,9 +181,26 @@ class FriendNotificationServiceTest {
             assertThat(result.getQueuedAdminsCount()).isEqualTo(2);
             assertThat(result.getDeliveryId()).startsWith("frdl_");
             assertThat(result.getQueuedAt()).isNotNull();
-            verify(notificationService, times(2)).createNotification(
-                    anyLong(), anyString(), any(), anyString(),
-                    any(), anyString(), anyLong(), any(), anyLong(), any(), anyLong());
+            // CMP-261002-1603: 業務TX内では通知を作らず、宛先ごとの配送要求をイベントで publish するだけ
+            ArgumentCaptor<FriendNotificationSendEvent> captor =
+                    ArgumentCaptor.forClass(FriendNotificationSendEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            FriendNotificationSendEvent event = captor.getValue();
+            assertThat(event.sourceTeamId()).isEqualTo(TEAM_ID);
+            assertThat(event.deliveryId()).isEqualTo(result.getDeliveryId());
+            assertThat(event.requests()).extracting(NotificationDeliveryRequest::recipientUserId)
+                    .containsExactly(100L, 101L);
+            NotificationDeliveryRequest first = event.requests().get(0);
+            assertThat(first.notificationType()).isEqualTo("FRIEND_ANNOUNCEMENT");
+            assertThat(first.priority()).isEqualTo(NotificationPriority.NORMAL);
+            assertThat(first.title()).isEqualTo("テスト通知タイトル");
+            assertThat(first.body()).isEqualTo("テスト本文");
+            assertThat(first.sourceType()).isEqualTo("FRIEND_TEAM");
+            assertThat(first.sourceId()).isEqualTo(TEAM_ID);
+            assertThat(first.scopeType()).isEqualTo(NotificationScopeType.FRIEND_TEAM);
+            assertThat(first.scopeId()).isEqualTo(TARGET_TEAM_ID);
+            assertThat(first.actionUrl()).isNull();
+            assertThat(first.actorId()).isEqualTo(USER_ID);
         }
 
         @Test
@@ -211,9 +229,6 @@ class FriendNotificationServiceTest {
             folderAdminRows.add(new Object[]{TARGET_TEAM_ID, 100L});
             given(userRoleRepository.findAdminsByTeamIds(List.of(TARGET_TEAM_ID)))
                     .willReturn(folderAdminRows);
-            given(notificationService.createNotification(anyLong(), anyString(), any(), anyString(),
-                    any(), anyString(), anyLong(), any(), anyLong(), any(), anyLong()))
-                    .willReturn(null);
 
             // when
             FriendNotificationDeliveryResponse result =
@@ -223,6 +238,7 @@ class FriendNotificationServiceTest {
             assertThat(result.getQueuedTeamsCount()).isEqualTo(1);
             assertThat(result.getQueuedAdminsCount()).isEqualTo(1);
             assertThat(result.getDeliveryId()).startsWith("frdl_");
+            verify(eventPublisher).publishEvent(any(FriendNotificationSendEvent.class));
         }
 
         @Test
@@ -243,6 +259,7 @@ class FriendNotificationServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SocialErrorCode.FRIEND_NOTIFICATION_TARGET_NOT_FRIEND));
+            verify(eventPublisher, never()).publishEvent(any());
         }
     }
 

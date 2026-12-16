@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { waitForHydration as waitForNuxtHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 
 // 実Nuxt/PrimeVue/CSSを使い、外部API境界だけをstubする。実ログインは行わない。
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -50,6 +51,8 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       '/api/v1/chat/channels': [], '/api/v1/mentions': [],
       '/api/v1/inbox/summary': { byState: {}, byPriority: {}, bySourceType: {} },
       '/api/v1/active-incidents': { incidents: [] },
+      // layouts/default の PendingInviteDialog がログイン後に呼ぶ。参加待ち招待なしは data:null
+      '/api/v1/me/pending-invite': null,
       '/api/v1/notification-preferences': [],
       '/api/v1/notification-settings': { priorityAutoDelivery: true },
       '/api/v1/notification-type-preferences': [{ notificationType: 'URGENT', label: 'Urgent', isLocked: true, isEnabled: true, channelOverride: false, inAppEnabled: true, pushEnabled: true }],
@@ -103,6 +106,9 @@ async function stubBoundary(page: Page, authenticated = true, emptyReceipts = fa
       await route.fulfill({ status: 500, json: { error: { code: 'TEST_UNHANDLED_BOUNDARY', message: 'Unstubbed external boundary' } } })
     }
   })
+  // 起動時プラグインが全ページで閉鎖状態（公開フラグ）を取る（先行リリース A4-2）。閉鎖状態は「開」で返す
+  // （A4-1 と同じ作法。catch-all より後に登録して優先させる）。
+  await mockExtendedScopeOpen(page)
   return { requests, unhandled }
 }
 

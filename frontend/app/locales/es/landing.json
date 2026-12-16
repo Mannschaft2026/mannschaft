@@ -649,9 +649,7 @@
         "users": "Usuarios",
         "teams": "Equipos",
         "organizations": "Organizaciones",
-        "heading_segments": [
-          "Ya somos esta gente"
-        ]
+        "heading_segments": ["Quienes ya usan Mannschaft"]
       },
       "features": {
         "detail_link": "Ver más",
@@ -1082,6 +1080,11 @@
         }
       },
       "pwa": {
+        "points": [
+          "Ábrela con un toque desde la pantalla de inicio",
+          "Sin descargas ni actualizaciones en la tienda de apps",
+          "Funciona en iPhone, Android y PC"
+        ],
         "heading_segments": [
           "Sin tienda de aplicaciones. Úsalo como app, aquí mismo."
         ],
@@ -1105,6 +1108,50 @@
           "desktop_step4": "Haz clic en “Instalar” para terminar",
           "close": "Cerrar"
         }
+      },
+      "sections": {
+        "top": "Inicio",
+        "scope": "Por dónde empezar",
+        "nav_label": "Secciones de la página",
+        "features": "Qué puedes hacer",
+        "usecases": "Casos de uso",
+        "pwa": "Siempre a mano",
+        "trust": "Seguridad y confianza",
+        "cta": "Empezar"
+      },
+      "vision": {
+        "label": "Nuestra visión",
+        "heading": "De la cuna a la tumba.",
+        "tagline_segments": [
+          "Unir la vida de cada persona ",
+          "en una sola."
+        ],
+        "lifeline_label": "Etapas de la vida",
+        "stages": {
+          "family": "Familia",
+          "school": "Escuela",
+          "club": "Clubes",
+          "work": "Trabajo",
+          "community": "Comunidad"
+        },
+        "read_more": "Leer la visión de Mannschaft",
+        "dialog_title": "La visión de Mannschaft",
+        "intro": [
+          "A lo largo de la vida, las personas pertenecen a muchas organizaciones, conocen a mucha gente y acumulan experiencias.",
+          "Mannschaft aspira a ser una plataforma que acompañe tu vida, conectando tus planes, actividades, experiencias, esfuerzos y recuerdos."
+        ],
+        "wishes": [
+          "Para que te preocupe menos olvidar y puedas concentrarte en lo que debes hacer ahora.",
+          "Para que puedas mirar a tu yo del pasado y darte cuenta de cuánto has crecido.",
+          "Para que, precisamente en una era de avance de la IA, puedas cultivar la capacidad de pensar por ti mismo y expresarte con tus propias palabras."
+        ],
+        "outro": "Aunque cambien las organizaciones a las que perteneces, el registro de tu vida seguirá siendo tuyo.",
+        "closing_segments": [
+          "Unir la vida de cada persona ",
+          "en una sola."
+        ],
+        "signature": "Eso es Mannschaft.",
+        "close": "Cerrar"
       },
       "trust": {
         "heading": "Nuestro compromiso con la seguridad",

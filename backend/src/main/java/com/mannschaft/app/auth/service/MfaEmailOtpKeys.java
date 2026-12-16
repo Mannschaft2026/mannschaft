@@ -9,7 +9,9 @@ import com.mannschaft.app.auth.MfaEmailOtpPurpose;
  * <ul>
  *   <li>{@link MfaEmailOtpPurpose#LOGIN}: MFA セッションの sessionHash（{@link MfaSessionService.MfaSession#sessionHash()}）。
  *       セッション A のコードはセッション B で使えない（AC-23）。</li>
- *   <li>{@link MfaEmailOtpPurpose#SETUP} / {@link MfaEmailOtpPurpose#REAUTH}: userId の 10 進文字列（{@link #subjectOf(Long)}）。</li>
+ *   <li>{@link MfaEmailOtpPurpose#SETUP} / {@link MfaEmailOtpPurpose#REAUTH} /
+ *       {@link MfaEmailOtpPurpose#PASSKEY_REGISTER}: userId の 10 進文字列（{@link #subjectOf(Long)}）。</li>
+ *   <li>{@link MfaEmailOtpPurpose#PAYMENT_APPROVAL}: 支払い承認取引に固有の主体文字列。</li>
  * </ul>
  *
  * <h2>キー一覧（{@code mannschaft:auth:} 配下）</h2>
@@ -18,7 +20,9 @@ import com.mannschaft.app.auth.MfaEmailOtpPurpose;
  *   <tr><td>コード（LOGIN）</td><td>{@code mfa_email_otp:{sessionHash}}</td><td>コードのハッシュ・10 分</td></tr>
  *   <tr><td>コード（SETUP）</td><td>{@code mfa_email_setup:{userId}}</td><td>同上</td></tr>
  *   <tr><td>コード（REAUTH）</td><td>{@code mfa_email_reauth:{userId}}</td><td>同上</td></tr>
- *   <tr><td>照合失敗回数（SETUP/REAUTH）</td><td>{@code mfa_email_{purpose}_attempt_count:{subject}}</td>
+ *   <tr><td>コード（PASSKEY_REGISTER）</td><td>{@code mfa_email_passkey_register:{userId}}</td><td>同上</td></tr>
+ *   <tr><td>コード（PAYMENT_APPROVAL）</td><td>{@code mfa_email_payment_approval:{subject}}</td><td>同上</td></tr>
+ *   <tr><td>照合失敗回数（LOGIN 以外）</td><td>{@code mfa_email_{purpose}_attempt_count:{subject}}</td>
  *       <td>INCR・コード有効期限と同じ窓（LOGIN は MFA セッションの試行カウンタで数えるため持たない）</td></tr>
  *   <tr><td>再送待ち</td><td>{@code mfa_email_{purpose}_resend_cooldown:{subject}}</td><td>SET NX・60 秒</td></tr>
  *   <tr><td>主体ごとの送信回数</td><td>{@code mfa_email_{purpose}_sent_count:{subject}}</td><td>INCR（LOGIN はセッション 5 回）</td></tr>
@@ -45,7 +49,7 @@ public final class MfaEmailOtpKeys {
     private MfaEmailOtpKeys() {
     }
 
-    /** SETUP / REAUTH の主体文字列。 */
+    /** SETUP / REAUTH / PASSKEY_REGISTER の主体文字列。 */
     public static String subjectOf(Long userId) {
         return String.valueOf(userId);
     }
@@ -56,10 +60,12 @@ public final class MfaEmailOtpKeys {
             case LOGIN -> PREFIX + "mfa_email_otp:" + subject;
             case SETUP -> PREFIX + "mfa_email_setup:" + subject;
             case REAUTH -> PREFIX + "mfa_email_reauth:" + subject;
+            case PASSKEY_REGISTER -> PREFIX + "mfa_email_passkey_register:" + subject;
+            case PAYMENT_APPROVAL -> PREFIX + "mfa_email_payment_approval:" + subject;
         };
     }
 
-    /** 照合失敗回数（SETUP / REAUTH 用。LOGIN は MFA セッションの試行カウンタを使う）。 */
+    /** 照合失敗回数。LOGIN は MFA セッションの試行カウンタを使う。 */
     public static String attemptCountKey(MfaEmailOtpPurpose purpose, String subject) {
         return PREFIX + "mfa_email_" + purposeToken(purpose) + "_attempt_count:" + subject;
     }

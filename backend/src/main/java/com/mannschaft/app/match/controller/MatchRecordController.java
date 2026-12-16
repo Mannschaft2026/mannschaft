@@ -3,6 +3,7 @@ package com.mannschaft.app.match.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.OrgScopeId;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.match.domain.MatchKind;
@@ -61,6 +62,7 @@ import java.util.UUID;
  * <p>設計: docs/features/F08.10_match_record_analytics/02_playing_time_and_aggregation.md §F
  *   / 03_permissions_and_recording_modes.md §C</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordController")
 @RequestMapping({
         "/api/v1/organizations/{orgId}/teams/{teamId}/matches",
@@ -108,7 +110,7 @@ public class MatchRecordController {
 
     @GetMapping
     @Operation(summary = "チーム試合一覧（メンバー以上・ページング・kind/status/期間フィルタ）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<PagedResponse<MatchSummaryResponse>> listMatches(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -137,7 +139,7 @@ public class MatchRecordController {
 
     @GetMapping("/by-schedule/{scheduleId}")
     @Operation(summary = "カレンダー予定から既存試合を解決（入口④・二重起票防止）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<MatchSummaryResponse>> resolveBySchedule(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,
@@ -153,7 +155,7 @@ public class MatchRecordController {
 
     @GetMapping("/by-fixture/{fixtureId}")
     @Operation(summary = "大会の対戦カードから既存試合を解決（入口①・二重起票防止）")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId.value(), 'TEAM')")
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId.value(), 'TEAM')")
     public ResponseEntity<ApiResponse<MatchSummaryResponse>> resolveByFixture(
             @PathVariable(required = false) OrgScopeId orgId,
             @PathVariable TeamScopeId teamId,

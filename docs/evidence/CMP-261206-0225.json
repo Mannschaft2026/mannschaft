@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-0225",
+  "scope": "app",
+  "implementation": {
+    "pr": 5455,
+    "sha": "2a5b8d4767af47e81f67fde0f198ce08fa66afa4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ガードと回覧板画面の案内が同じ判定 canManageConfirmable（ADMIN または SEND_NOTIFICATION）を参照する。SEND_NOTIFICATION の無い DEPUTY_ADMIN には案内が出ない",
+      "tests": [
+        { "name": "useRoleAccess.canManageConfirmable（ADMIN・DEPUTY の権限あり／なし・一般・サポーター等）", "evidence": "frontend/app/composables/useRoleAccess.spec.ts" },
+        { "name": "チーム回覧板: DEPUTY_ADMIN（SEND_NOTIFICATION=false）のとき案内は出ない", "evidence": "frontend/app/pages/teams/[slug]/circulation.spec.ts" },
+        { "name": "組織回覧板: DEPUTY_ADMIN（SEND_NOTIFICATION=false）のとき案内は出ない", "evidence": "frontend/app/pages/organizations/[slug]/circulation.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実機（実 BE・実 FE・モックなし）: チーム・組織の全視点（ADMIN・DEPUTY の権限あり／なし・一般・他テナント・配下チーム ADMIN）で、案内の表示と遷移先の画面ガードの判定が一致する。URL 直打ちでも権限の無い者は top へ戻る。アリシゼーションでも範囲内の不備は見つからない",
+      "tests": [
+        { "name": "実機 E2E（全ロール横断・案内の表示、クリック、URL 直打ち）", "evidence": "docs/evidence/CMP-261206-0225-real.md" },
+        { "name": "アリシゼーション（一般×素直・副管理者×隙間狙い・スマホ片手）", "evidence": "docs/evidence/CMP-261206-0225-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47719152738, "note": "実装 PR #5455 head 2a5b8d4 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47719152666, "note": "PR #5455: Frontend — CI (PR Check) success" },
+    { "runId": 47719152684, "note": "PR #5455: Frontend — E2E (PR Check) success" },
+    { "runId": 47719152623, "note": "PR #5455: PR 軽量検査 success" },
+    { "runId": 47719152634, "note": "PR #5455: OpenAPI Drift Check success" },
+    { "runId": 47719152656, "note": "PR #5455: ER Diagram Drift Check success" },
+    { "runId": 47719152671, "note": "PR #5455: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5455" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0225-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0225-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は案内の表示条件が役職だけ（isAdminOrDeputy）で、遷移先ガードの権限（ADMIN または SEND_NOTIFICATION）と食い違い、権限の無い DEPUTY に案内が出て行き止まりになった（新規テスト 9 件が red。canManageConfirmable が未定義、DEPUTY で案内が true）",
+      "test": "useRoleAccess.spec.ts・teams/[slug]/circulation.spec.ts・organizations/[slug]/circulation.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5455",
+      "greenEvidence": "frontend/app/composables/useRoleAccess.spec.ts"
+    }
+  ]
+}

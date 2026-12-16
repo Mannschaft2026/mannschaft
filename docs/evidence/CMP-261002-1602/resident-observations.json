@@ -1,0 +1,498 @@
+{
+  "schemaVersion": 1,
+  "runId": "alicization-cmp1602-20261202",
+  "sourceHead": "db14bf99f",
+  "sourceHeadNote": "FE ブランチの検証 head（BE を含む）。登録時の main や後続 head とは区別する。",
+  "observedOn": "2026-12-02",
+  "registrationSource": "actual-resident-artifacts",
+  "trusted": false,
+  "status": "observed-unverified",
+  "coveragePassed": false,
+  "independentResidentCount": 3,
+  "independentJourneyCount": 3,
+  "selectedInsightCount": 9,
+  "idAssignment": "原本にrunId・personaId・journeyId・insightIdがないため登録時に付与した。runIdは alicization-cmp1602-20261202。固定P01-P20へは変換しない。",
+  "scope": "確認通知の受信側（/confirmations/{id}、インボックスの確認必須、個人ダッシュボードの今やること・要対応、チーム/組織パネルの要対応ウィジェット、脱退後の扱い）。",
+  "privateOriginalRoot": "/tmp/claude-0/-home-user-mannschaft/0bbfcd05-4a05-57a7-852b-847426a6a679/scratchpad/alic/{r1,r2,r3,tono,tono2}/（揮発する scratchpad。再取得できない前提で artifactId と SHA256 だけを来歴に残す）",
+  "artifacts": [
+    {
+      "artifactId": "alic/r1/01-login.png",
+      "sha256": "87f6d4baddd5160aa3ad60240faa326c3135df1608349c83844ac0c9d4001c0b",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/03-dash.png",
+      "sha256": "ac04af5faf0335aa93194f265b5c6dcdae95d46b66ebc49cd5b703b71bf6c9f1",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/05-確認A-before.png",
+      "sha256": "5aabaea7ce0586d379245e1b4a164609fca10acaefb34786c53e11f591d45c49",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/05-確認A-after.png",
+      "sha256": "8e0065179a93b79e38b773a539e31d1df117678a7ece67028a4d41f1c6a32048",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/09-inbox.png",
+      "sha256": "d927ebd9c4641979906d7ec27997622214cbf72d631f96ef61d201699103b6e9",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/08-dash-final.png",
+      "sha256": "3c4f564904e8a38826491316935ac2bb15d8e18c2941d66328a192f6d0c150e0",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r1/state.json",
+      "sha256": "0a512d9462842482b39aba7f0ec982e8b8ea6f81cb3a51fa4ca5235510e3001a",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-ja-conf1.png",
+      "sha256": "c7da9ba77f88c586c65bc8f8f6f9e0ba49a27a80229ac150250751ca60d5d487",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-ja-conf1-after.png",
+      "sha256": "2d70f2d8f1e899ce6f1a8cbb3504b39cc94316fd826dbd902336ad3e6c2bafa0",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-conf1.png",
+      "sha256": "f8b4c7719af7135de5d01b09cd2a38e2a3efda8da48d0a0cefb68059b46ab4de",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-dashboard-full.png",
+      "sha256": "925e253a4a4751e9531232e77c0030b6525aa05f8dbab3210698f449ab35e314",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-inbox.png",
+      "sha256": "f37ed65b1d25951cd7ce54b3af9efb320f733b63d28974ae1d1e1947862d8e83",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-dash-notices.png",
+      "sha256": "8bad00a30df5d0ad4c3c208484d27d82b2277aaef8274e049336d1253620ff81",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-teams-panel.png",
+      "sha256": "9c0cc9952235418b435c39563f4a3f20e28d07293591d9256bdacfcd74c0dc0c",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-de-organizations-panel.png",
+      "sha256": "c4379915feeaaab06436b89e4c85695ff7cf6af2e9dc474407c8d46e92a7a072",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r2/a-ja-dashboard-full.png",
+      "sha256": "8eaf15a46a8dda98e6c88ff0a374932be702235c191958d219c7f2b547253591",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/pre_inbox.png",
+      "sha256": "9f83c68e86c54ff07299ca2dde60e77f195d170c4b35fee826463077716cb117",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/pre_confirm1_done.png",
+      "sha256": "7a333c9226a21aa25214ce9604500dab1d299dc99c4f2bed4164bc779869d784",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/leave_dialog.png",
+      "sha256": "fec70f003e709b77f932121e565a86ec87da538fd0652c4c58d7b4c79ed1a151",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/after_leave.png",
+      "sha256": "cfdeefb0453bc78d9cf6e1d93671b2778c15e53374dc8d8ce87ed5b0fffa5779",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/post_inbox.png",
+      "sha256": "4283919e8ab42f697b35c771e8626a8f447e0adecb6f011ef36d584b40ef9f5a",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/post_dashboard.png",
+      "sha256": "8ebc8fd07914168a4b63feeeeb9980a7fbd72ee64261724101827fc75a7e0334",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/r3/pre_team.png",
+      "sha256": "69782f5d947463d6f0c82c1dd6f198a9b475c3aa012052d4427a07e30122b23c",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono/panel-8-0.png",
+      "sha256": "b180e81c1f4d8753fd99cfe844dd0a3a60fa79d90edfccccfbcedcf9240d5a74",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono/team-d.png",
+      "sha256": "7b369f28e7d5a94706e6f3e60ba4b0579fd558091adcfad681e0affca2315105",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono/team-m.png",
+      "sha256": "94374fe6750f3a25406ff6385655029012687181920d13d9ee85fc80f57bb217",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono2/mobile-team-action-required.png",
+      "sha256": "94e6548ff44faae88fc953189e39e75a90f044db4359cb3861cc6b2b29a1081b",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono2/mobile-org-action-required.png",
+      "sha256": "f8ca413bbd2d67c23a18507e20e4b4d696e54284534df874419561a7a9f36939",
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "alic/tono2/desktop-team-action-required.png",
+      "sha256": "9eb840ab4dc4060ccd224ebae051d2b153564de96b9e29501f746242147c3347",
+      "visibility": "private-original-not-published"
+    }
+  ],
+  "personas": [
+    {
+      "id": "ALIC-CMP1602-R1-20261202",
+      "personaArchetype": "一般×素直（受信者メンバー）",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。固定P01-P20へは変換しない。",
+      "originalContextId": "r1",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。固定P01-P20へは変換しない。",
+      "originalContextId": "r2",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R3-20261202",
+      "personaArchetype": "一般×隙間狙い（配下チームだけを脱退した人）",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。固定P01-P20へは変換しない。",
+      "originalContextId": "r3",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "journeys": [
+    {
+      "id": "ALIC-CMP1602-R1-20261202-J1",
+      "personaId": "ALIC-CMP1602-R1-20261202",
+      "purpose": "確認通知を見つけて確認する。",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "goalScope": "受信側の通常UI探索。受信者メンバーとして確認通知（/confirmations/{id}）の発見と確認操作に到達した範囲。全認可網羅・B0 coverage合格を意味しない。",
+      "observedOutcome": "インボックス・個人ダッシュボードから確認通知を見つけ、確認ページで確認操作を完了できた。この住民からの新規気づきはない。",
+      "originalContextId": "r1",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-J1",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "purpose": "スマホ幅（390/360）の ja と de で、確認通知の受信側（インボックス・確認ページ・ダッシュボード・チーム/組織パネル）の表示を確かめる。",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "goalScope": "表示崩れの観測探索。全画面・全端末の網羅やB0 coverage合格を意味しない。",
+      "observedOutcome": "de の長い見出しの切れと確認ページの長語折り返し不備を観測した（いずれも後に確定・修正）。あわせて以前からある表示の問題5件と小さいタップ領域を未実証の気づきとして観測した。",
+      "originalContextId": "r2",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R3-20261202-J1",
+      "personaId": "ALIC-CMP1602-R3-20261202",
+      "purpose": "配下チームだけを脱退した後の、確認通知の受信側の扱いを確かめる。",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "goalScope": "脱退後の認可境界の探索。全認可網羅・B0 coverage合格を意味しない。",
+      "observedOutcome": "配下チームのみ脱退後も、上位組織宛ての確認通知を読めて confirm もできる漏れを観測した。殿が裏取りして確定し修正された。あわせてメンバーがチームの送信済み通知一覧を見られる点を未実証の気づきとして観測した。",
+      "originalContextId": "r3",
+      "runId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "insights": [
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I001",
+      "featureKey": "confirmation-notification",
+      "featureDetail": "de の長い見出し（PageHeader）",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-de-long-heading-clipped",
+      "title": "de で長い見出しが切れて読めない",
+      "detail": "スマホ幅で de の長い見出しが切れる。殿が確定し 2f3fb1253（PageHeader）で修正済み。住民 insight 側のラベルは observed-unverified のまま、確定・修正は confirmedDefect に分けて記す。",
+      "page": "/dashboard",
+      "screenshotPath": "private:alic/r2/a-de-dashboard-full.png",
+      "urgency": "normal",
+      "priority": "should",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "confirmedDefect": {
+        "status": "confirmed-fixed",
+        "fixCommit": "2f3fb1253",
+        "note": "PageHeader"
+      }
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I002",
+      "featureKey": "confirmation-notification",
+      "featureDetail": "確認ページの題名・スコープ・本文（de）",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-de-confirmation-long-word-wrap",
+      "title": "de の長語が確認ページで折り返されない",
+      "detail": "確認ページの題名・スコープ・本文で de の長語が折り返されず、横にはみ出す。殿が確定し 99ee0c369 で修正済み。",
+      "page": "/confirmations/{id}",
+      "screenshotPath": "private:alic/r2/a-de-conf1.png",
+      "urgency": "normal",
+      "priority": "should",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "confirmedDefect": {
+        "status": "confirmed-fixed",
+        "fixCommit": "99ee0c369"
+      }
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I003",
+      "featureKey": "toast",
+      "featureDetail": "トースト",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-toast-overlaps-header",
+      "title": "トーストがヘッダーに重なる",
+      "detail": "以前からある表示の問題。操作後のトーストがヘッダーに重なって見える。原因・再現条件・修正要否は未検証。",
+      "page": "/confirmations/{id}",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I004",
+      "featureKey": "notices",
+      "featureDetail": "お知らせのタブ",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-notice-tabs-clipped",
+      "title": "お知らせのタブが切れる",
+      "detail": "以前からある表示の問題。スマホ幅でお知らせのタブが切れる。全端末での再現と修正要否は未検証。",
+      "page": "/dashboard",
+      "screenshotPath": "private:alic/r2/a-de-dash-notices.png",
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I005",
+      "featureKey": "calendar",
+      "featureDetail": "祝日名の表示",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-calendar-holiday-clipped-en",
+      "title": "カレンダーの祝日名が切れる・de で英語のまま",
+      "detail": "以前からある表示の問題。祝日名が切れ、de でも英語のまま表示される。原因・修正要否は未検証。",
+      "page": "/calendar",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I006",
+      "featureKey": "survey",
+      "featureDetail": "アンケートのアイコン",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-survey-icon-offscreen",
+      "title": "アンケートのアイコンが画面外に出る",
+      "detail": "以前からある表示の問題。スマホ幅でアンケートのアイコンが画面外になる。再現範囲と修正要否は未検証。",
+      "page": "/surveys",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R2-20261202-I007",
+      "featureKey": "tap-target",
+      "featureDetail": "小さいタップ領域",
+      "personaId": "ALIC-CMP1602-R2-20261202",
+      "journeyId": "ALIC-CMP1602-R2-20261202-J1",
+      "personaArchetype": "スマホ片手×表示崩れ（390/360幅・ja/de）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r2-small-tap-targets",
+      "title": "小さいタップ領域がある",
+      "detail": "スマホ幅で小さいタップ領域を観測した。対象箇所・基準との差は未検証で、確定不具合へ昇格しない。",
+      "page": "/dashboard",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP1602-R3-20261202-I008",
+      "featureKey": "confirmation-notification",
+      "featureDetail": "脱退後の確認通知の認可",
+      "personaId": "ALIC-CMP1602-R3-20261202",
+      "journeyId": "ALIC-CMP1602-R3-20261202-J1",
+      "personaArchetype": "一般×隙間狙い（配下チームだけを脱退した人）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r3-leave-team-still-confirmable",
+      "title": "配下チームだけ脱退しても上位組織宛ての確認通知を読めて confirm もできた",
+      "detail": "配下チームのみ脱退した人が、上位組織宛ての確認通知を読めて confirm もできる漏れ。殿が裏取りして確定し、BE 711922c08 で修正済み（回帰テスト ConfirmableNotificationMembershipLeaveIT）。住民 insight 側のラベルは observed-unverified のまま。",
+      "page": "/confirmations/{id}",
+      "screenshotPath": "private:alic/r3/after_leave.png",
+      "urgency": "urgent",
+      "priority": "urgent",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "confirmedDefect": {
+        "status": "confirmed-fixed",
+        "fixCommit": "711922c08",
+        "regressionTest": "ConfirmableNotificationMembershipLeaveIT"
+      }
+    },
+    {
+      "id": "ALIC-CMP1602-R3-20261202-I009",
+      "featureKey": "team-notification",
+      "featureDetail": "チームの送信済み通知一覧",
+      "personaId": "ALIC-CMP1602-R3-20261202",
+      "journeyId": "ALIC-CMP1602-R3-20261202-J1",
+      "personaArchetype": "一般×隙間狙い（配下チームだけを脱退した人）",
+      "originalRunId": "alicization-cmp1602-20261202",
+      "sourceHead": "db14bf99f",
+      "evidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-261002-1602/resident-observations.json",
+      "originalObservationId": "r3-member-sees-team-sent-notifications",
+      "title": "メンバーがチームの送信済み通知一覧を見られる",
+      "detail": "メンバー権限でチームの送信済み通知一覧を閲覧できた。仕様か漏れかは未確定で、未実証の気づきとして記録する。",
+      "page": "/teams/{id}",
+      "screenshotPath": null,
+      "urgency": "normal",
+      "priority": "should",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "confirmedDefects": [
+    {
+      "fix": "2f3fb1253",
+      "summary": "de の長い見出しが切れる（PageHeader）"
+    },
+    {
+      "fix": "99ee0c369",
+      "summary": "確認ページの de 長語折り返し"
+    },
+    {
+      "fix": "711922c08",
+      "summary": "配下チームのみ脱退後も上位組織宛て確認通知を読めて confirm できる漏れ（BE）。回帰テスト ConfirmableNotificationMembershipLeaveIT"
+    }
+  ],
+  "excludedCandidates": [
+    "確定・修正済みの3件も住民 insight 側は observed-unverified のまま登録し、確定・修正の事実は confirmedDefect / confirmedDefects に分けて記す。",
+    "以前からある表示の問題と送信済み一覧の閲覧は、再現範囲・原因・修正要否が未実証であり確定不具合へ昇格しない。"
+  ],
+  "publicationBoundary": "画像実体・絶対private path・認証情報は公開しない（画像実体はコミットしない）。artifactIdとSHA256で来歴を結ぶ。",
+  "formalParentCompletion": false
+}

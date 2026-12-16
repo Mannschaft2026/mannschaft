@@ -28,6 +28,9 @@ class ScheduleDelegationMembershipListenerTest {
 
     @Mock private ScheduleDelegationService delegationService;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private ScheduleDelegationMembershipListener listener;
 

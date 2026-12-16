@@ -18,6 +18,22 @@ public interface TimelineBookmarkRepository extends JpaRepository<TimelineBookma
     List<TimelineBookmarkEntity> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
 
     /**
+     * ユーザーのブックマーク一覧を新着順で取得する。ただし範囲外スコープ（村）の投稿へのブックマークは除く
+     * （先行リリースの閉鎖中に使う。陣 A3-5）。
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT b FROM TimelineBookmarkEntity b
+            WHERE b.userId = :userId
+              AND NOT EXISTS (
+                SELECT 1 FROM TimelinePostEntity p
+                WHERE p.id = b.timelinePostId
+                  AND p.scopeType = com.mannschaft.app.timeline.PostScopeType.VILLAGE)
+            ORDER BY b.createdAt DESC
+            """)
+    List<TimelineBookmarkEntity> findByUserIdExcludingVillagePosts(
+            @org.springframework.data.repository.query.Param("userId") Long userId, Pageable pageable);
+
+    /**
      * ユーザー・投稿IDでブックマークを取得する。
      */
     Optional<TimelineBookmarkEntity> findByUserIdAndTimelinePostId(Long userId, Long timelinePostId);

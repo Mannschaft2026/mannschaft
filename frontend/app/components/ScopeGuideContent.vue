@@ -9,6 +9,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const moduleApi = useAdminDashboardApi()
 const storageApi = useStorageUsageApi()
 
@@ -19,7 +20,6 @@ const loadError = ref(false)
 let loadRequestId = 0
 
 const scopeKey = computed(() => props.scopeType === 'team' ? 'team' : 'organization')
-const planUrl = computed(() => `/billing/plans?scope=${props.scopeType}&slug=${encodeURIComponent(props.slug)}`)
 const modules = computed<ModuleCatalogItem[]>(() => catalog.value?.modules ?? [])
 
 async function loadGuide(): Promise<void> {
@@ -90,7 +90,7 @@ onMounted(loadGuide)
             class="rounded-lg border border-surface-200 p-4 dark:border-surface-700"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class="font-semibold">{{ module.name }}</h3>
+              <h3 class="font-semibold">{{ moduleName(module) }}</h3>
               <Tag
                 :severity="module.isEnabled ? 'success' : 'secondary'"
                 :value="t(module.isEnabled ? 'scopeGuide.enabled' : 'scopeGuide.disabled')"
@@ -106,8 +106,8 @@ onMounted(loadGuide)
                 :value="t('scopeGuide.unavailable')"
               />
             </div>
-            <p v-if="module.description" class="mt-2 text-sm text-surface-600 dark:text-surface-300">
-              {{ module.description }}
+            <p v-if="moduleDescription(module)" class="mt-2 text-sm text-surface-600 dark:text-surface-300">
+              {{ moduleDescription(module) }}
             </p>
           </div>
         </div>
@@ -134,9 +134,9 @@ onMounted(loadGuide)
             <dt class="font-semibold">{{ t('scopeGuide.paidQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               {{ t('scopeGuide.paidAnswer') }}
-              <NuxtLink :to="planUrl" class="ml-1 text-primary underline">
+              <GuardedLink :to="`/billing/plans?scope=${scopeType}&slug=${encodeURIComponent(slug)}`" class="ml-1 text-primary underline">
                 {{ t('scopeGuide.viewPlans') }}
-              </NuxtLink>
+              </GuardedLink>
             </dd>
           </div>
           <div>

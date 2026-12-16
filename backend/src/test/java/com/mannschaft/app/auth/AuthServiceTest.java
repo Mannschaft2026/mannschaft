@@ -1,6 +1,7 @@
 package com.mannschaft.app.auth;
 
 import com.mannschaft.app.auth.entity.RefreshTokenEntity;
+import com.mannschaft.app.auth.TwoFactorMethod;
 import com.mannschaft.app.auth.entity.TwoFactorAuthEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
@@ -12,6 +13,8 @@ import com.mannschaft.app.auth.service.AuthService;
 import com.mannschaft.app.auth.service.AuthSessionService;
 import com.mannschaft.app.auth.service.AuthTokenRotationService;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.MfaMethodPolicy;
+import com.mannschaft.app.auth.service.MfaSessionService;
 import com.mannschaft.app.auth.service.NewDeviceDetectionService;
 import com.mannschaft.app.auth.dto.LoginRequest;
 import com.mannschaft.app.auth.dto.LoginResponse;
@@ -121,7 +124,11 @@ class AuthServiceTest {
     private com.mannschaft.app.auth.service.StatusClaimResolver statusClaimResolver;
 
     @Mock
+
     private PlatformTransactionManager transactionManager;
+    // CMP-261012-0911: 2FA 有効時の MFA チャレンジ発行は OAuth 経路と共通の MfaSessionService に集約
+    @Mock
+    private MfaSessionService mfaSessionService;
 
     @InjectMocks
     private AuthService authService;
@@ -222,9 +229,7 @@ class AuthServiceTest {
             verify(transactionManager, times(3)).commit(statuses.capture());
             assertThat(statuses.getAllValues()).doesNotHaveDuplicates();
             verifyRequestEffectsOnce();
-            ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
-            verify(authTokenService).hashToken(token.capture());
-            assertThat(response.getMfaSessionToken()).isEqualTo(token.getValue());
+            assertThat(response.getMfaSessionToken()).isEqualTo("mfa-session-fixture");
         }
 
         @Test
@@ -337,8 +342,9 @@ class AuthServiceTest {
             given(passwordEncoder.matches(TEST_PASSWORD, ENCODED_PASSWORD)).willReturn(true);
             given(twoFactorAuthRepository.findByUserId(any())).willReturn(Optional.of(TwoFactorAuthEntity.builder()
                     .userId(1L).isEnabled(true).build()));
-            given(redisTemplate.opsForValue()).willReturn(valueOperations);
-            given(authTokenService.hashToken(anyString())).willReturn("hashed-mfa-session");
+            given(mfaSessionService.issueChallenge(any(), any(), eq(TwoFactorMethod.TOTP), eq("PASSWORD")))
+                    .willReturn(new MfaRequiredResponse("mfa-session-fixture", TwoFactorMethod.TOTP,
+                            java.util.List.of(com.mannschaft.app.auth.MfaVerificationMethod.TOTP)));
         }
 
         private RuntimeException deadlockThroughNextException() {
@@ -351,15 +357,13 @@ class AuthServiceTest {
             verify(authTokenService).checkRateLimit(
                     "mannschaft:auth:login_attempt:" + TEST_EMAIL + ":" + TEST_IP, 10, Duration.ofMinutes(1));
             verify(redisTemplate).delete("mannschaft:auth:login_fail_count:1");
-            verify(valueOperations).set(eq("mannschaft:auth:mfa_session_token:hashed-mfa-session"), eq("1"),
-                    anyLong(), eq(TimeUnit.SECONDS));
+            verify(mfaSessionService).issueChallenge(eq(1L), any(), eq(TwoFactorMethod.TOTP), eq("PASSWORD"));
         }
     }
 
     // ========================================
     // login（ファサード本体のロジック）
     // ========================================
-
     @Nested
     @DisplayName("login")
     class Login {
@@ -450,7 +454,6 @@ class AuthServiceTest {
             given(userRepository.findByEmail(TEST_EMAIL)).willReturn(Optional.of(user));
             given(passwordEncoder.matches(TEST_PASSWORD, ENCODED_PASSWORD)).willReturn(true);
             given(redisTemplate.hasKey(anyString())).willReturn(false);
-            given(redisTemplate.opsForValue()).willReturn(valueOperations);
 
             TwoFactorAuthEntity mfa = TwoFactorAuthEntity.builder()
                     .userId(1L)
@@ -459,6 +462,9 @@ class AuthServiceTest {
                     .isEnabled(true)
                     .build();
             given(twoFactorAuthRepository.findByUserId(any())).willReturn(Optional.of(mfa));
+            given(mfaSessionService.issueChallenge(any(), any(), eq(TwoFactorMethod.TOTP), eq("PASSWORD")))
+                    .willReturn(new MfaRequiredResponse("mfa-token", TwoFactorMethod.TOTP,
+                            MfaMethodPolicy.availableMethods(TwoFactorMethod.TOTP, true)));
 
             // When
             ApiResponse<?> response = authService.login(req, TEST_IP, TEST_USER_AGENT);

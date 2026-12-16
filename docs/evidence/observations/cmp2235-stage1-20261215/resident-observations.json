@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 1,
+  "registrationSource": "アリシゼーションテスト",
+  "run": {
+    "runId": "cmp2235-stage1-20261215",
+    "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+    "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+    "trusted": false,
+    "status": "observed-unverified",
+    "coveragePassed": false,
+    "registrationSource": "actual-resident-artifacts",
+    "executionCompleted": true,
+    "allGoalsReached": false,
+    "independentResidentCount": 3,
+    "formalParentCompletion": false,
+    "idAssignment": "原本にIDがないため登録時付与。",
+    "sourceArtifactBindings": [
+      {
+        "personaId": "ALIC-CMP2235-R1-20261215",
+        "artifactId": "member/form-filled.png",
+        "sha256": "f509161ec6884b9d886cbab285f7af08c735fb011881cca13a0a319f0a335f6e"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R1-20261215",
+        "artifactId": "member/form-reopened.png",
+        "sha256": "139d7d765ab68818496747a3aa8380d76d408bf1c74d591864ea39f8b54ad1d9"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R1-20261215",
+        "artifactId": "member/observations.txt",
+        "sha256": "775a5744936aefe403ed1e348f038b8adf4688919264caa346b5befb71bd7d1b"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R2-20261215",
+        "artifactId": "admin/team-hub.png",
+        "sha256": "e4cd04922a078050bcc27fd98e91259f18860cc3bf7932e48355b8aa3ac4ba28"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R2-20261215",
+        "artifactId": "admin/team-reports.png",
+        "sha256": "0665330ba3562455f739e54a521d2c082dae70a8d5312c57197abc031f835bab"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R2-20261215",
+        "artifactId": "admin/team-detail.png",
+        "sha256": "ece9d1c04c34d0f0631202074e530d71c93a7a62ad5eba9d3ec5cb2d67967eb4"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R2-20261215",
+        "artifactId": "admin/team-resolved.png",
+        "sha256": "73abdd1d40b2ba7a7c907bc85f9c2b03da2533b3daa2a12e831038377800bbf4"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R2-20261215",
+        "artifactId": "admin/org-hub.png",
+        "sha256": "218c4bdd670f094e78c860cdf37cb9a93a6b75b83a03bd102fdf43f7d001a498"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/own.png",
+        "sha256": "5d0ce57804543fd3d2bb4c650b73d54f19b7056fdd6c1eb3f3e3ab50dc22c110"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/own.json",
+        "sha256": "66dabd1ca02692cd43ca9a8dadbe4b91de64906cc10b07e721dc3802319ae77e"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/real-other.png",
+        "sha256": "790217d169ab2a0ed4731e322cf2bdd73eb743f3bf95f397163403bfd59215d2"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/real-other.json",
+        "sha256": "f19e76f256471aab11737f5adc4987794e5cad56e0d44496c818833035dd2805"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/organization.png",
+        "sha256": "ea2fc0ea9de7e6690810ed741bc9972913b93a14b48003175fde927b3ee18508"
+      },
+      {
+        "personaId": "ALIC-CMP2235-R3-20261215",
+        "artifactId": "outside/organization.json",
+        "sha256": "e7f5d2de1986d16ff4d270730d4e44d623945bfdb748e1a5c40ab73ab1cc0eef"
+      }
+    ]
+  },
+  "personas": [
+    {
+      "id": "ALIC-CMP2235-R1-20261215",
+      "personaArchetype": "一般メンバー×中断・放棄（スマホ 390×844）",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。",
+      "originalContextId": "member",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP2235-R2-20261215",
+      "personaArchetype": "チーム・組織の管理者×通常導線",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。",
+      "originalContextId": "admin",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP2235-R3-20261215",
+      "personaArchetype": "別チームの管理者×管理画面の直接リンク",
+      "registrationSource": "アリシゼーションテスト",
+      "idAssignment": "原本にIDがないため登録時付与。",
+      "originalContextId": "outside",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "journeys": [
+    {
+      "id": "ALIC-CMP2235-R1-20261215-J1",
+      "personaId": "ALIC-CMP2235-R1-20261215",
+      "purpose": "公開プロフィールから通報先と理由を確認し、入力途中から再開したときにどうなるか調べる。",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "observedOutcome": "選択可能な共通チームと理由7択、補足欄の注意を確認した。送付先・理由・補足を記入すると送信可能になり、閉じて開くと3項目が空になった。送信なし。",
+      "originalContextId": "member",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP2235-R2-20261215-J1",
+      "personaId": "ALIC-CMP2235-R2-20261215",
+      "purpose": "正規の管理ハブから通報に進み、チームと組織で閲覧できる内容と対応操作を調べる。",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "observedOutcome": "両方の管理ハブで入口を確認。チームで受付一覧と詳細を読み、未対応・ブロック済み・対応済みを確認した。通報者情報の表示なし。匿名化後の対応済み2件は一覧の対象名・受付時刻で区別できず、詳細にも無効な対応ボタンが残った。組織の案件詳細は独立探索では未確認で、実機担当が別途確認した。案件の変更なし。",
+      "originalContextId": "admin",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP2235-R3-20261215-J1",
+      "personaId": "ALIC-CMP2235-R3-20261215",
+      "purpose": "認証済みの別チームの管理者として、自分のチームと対象外チーム・組織で直リンク後の画面を確認する。",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "observedOutcome": "自チームで通報一覧を表示しAPIは200。実在する所属外のチームと組織では公開ダッシュボードへ遷移し、非メンバー向け案内が出た。通報一覧は見えず、案件の変更なし。",
+      "originalContextId": "outside",
+      "runId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "observations": [
+    {
+      "id": "ALIC-CMP2235-R1-20261215-I001",
+      "featureKey": "moderation-incident-moderation",
+      "featureDetail": "公開プロフィールからの人通報",
+      "personaId": "ALIC-CMP2235-R1-20261215",
+      "journeyId": "ALIC-CMP2235-R1-20261215-J1",
+      "personaArchetype": "一般メンバー×中断・放棄（スマホ 390×844）",
+      "originalRunId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "originalObservationId": "person-report-form-close-clears-input",
+      "title": "人への通報フォームを閉じると入力が消える",
+      "detail": "390×844の公開プロフィールで送付先、理由、補足を記入して閉じ、再度開くと3項目が空になった。閉じる操作で入力が消える事前案内は観測されなかった。同じ画面で再現し、送信は行っていない。中断から再開する使い勝手の観測として記録した。",
+      "page": "/public/users/8",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP2235-R2-20261215-I001",
+      "featureKey": "moderation-incident-moderation",
+      "featureDetail": "管理者向け人通報一覧",
+      "personaId": "ALIC-CMP2235-R2-20261215",
+      "journeyId": "ALIC-CMP2235-R2-20261215-J1",
+      "personaArchetype": "チーム・組織の管理者×通常導線",
+      "originalRunId": "cmp2235-stage1-20261215",
+      "sourceHead": "7a8e2b4f08acd68de8e08c229ebb91d775825136",
+      "evidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/observations/cmp2235-stage1-20261215/resident-observations.json",
+      "originalObservationId": "anonymized-person-reports-hard-to-distinguish",
+      "title": "匿名化された複数の対応済み通報を一覧で区別しにくい",
+      "detail": "退会処理済みの対象名と受付日時は非表示のため、対応済み2件が一覧で同じ表示になった。詳細には無効な対応用ボタンが残った。匿名化要件どおりの表示を前提に、管理画面の観測として記録した。",
+      "page": "/teams/fc-u-18/admin/person-reports",
+      "screenshotPath": null,
+      "urgency": "when-free",
+      "priority": "could",
+      "registrationSource": "アリシゼーションテスト",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "note": "合成アカウントの画面証跡は非公開のローカル原本に保管し、ハッシュで参照する。"
+}

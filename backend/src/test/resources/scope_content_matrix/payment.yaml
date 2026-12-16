@@ -1,0 +1,99 @@
+# CMP-261124-0159 PR-W4（AC-0159-25）チームの支払い系の読み取り 13 経路。
+# 権限あり=既存の認可どおり（会員が読める 5 経路は ADMIN・DEPUTY_ADMIN・MEMBER が ALLOW、管理者専用の 8 経路は
+# MEMBER が従来どおり 403）。権限なし（在籍サポーター・ゲスト・部外者・他チーム・他組織）=部外者と同一応答。
+package: payment
+routes:
+  - id: R-payment-1
+    method: GET
+    path: /api/v1/teams/{id}/access-requirements
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-payment-2
+    method: GET
+    path: /api/v1/teams/{id}/content-payment-gates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-payment-3
+    method: GET
+    path: /api/v1/teams/{teamId}/fee-statements/pdf
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-4
+    method: GET
+    path: /api/v1/teams/{teamId}/fee-statements
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-5
+    method: GET
+    path: /api/v1/teams/{teamId}/membership-subscriptions
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-6
+    method: GET
+    path: /api/v1/teams/{teamId}/payment-advances
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-7
+    method: GET
+    path: /api/v1/teams/{id}/payment-beneficiary-setting
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-8
+    method: GET
+    path: /api/v1/teams/{id}/payment-items/{itemId}/payments
+    params: { itemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-payment-9
+    method: GET
+    path: /api/v1/teams/{teamId}/payment-items/{itemId}/payments/export
+    params: { itemId: "@item" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-10
+    method: GET
+    path: /api/v1/teams/{id}/payment-items
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-payment-11
+    method: GET
+    path: /api/v1/teams/{teamId}/payment-requests/{requestId}
+    params: { requestId: "@request" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-12
+    method: GET
+    path: /api/v1/teams/{teamId}/payment-requests
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-payment-13
+    method: GET
+    path: /api/v1/teams/{id}/payment-summary
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

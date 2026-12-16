@@ -8,6 +8,8 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 
+import java.util.UUID;
+
 /**
  * チーム間フォローリクエスト DTO。F01.5 の
  * {@code POST /api/v1/teams/{id}/friends/follow} で使用する。
@@ -33,6 +35,9 @@ public class FollowTeamRequest {
     @Size(max = 300)
     private final String comment;
 
+    /** 発行済みの操作ID。既存クライアントは省略可能。 */
+    private final UUID operationId;
+
     /**
      * Jackson によるデシリアライズ用コンストラクタ。JSON 側のスネークケース
      * {@code target_team_id} を明示的にマッピングする。
@@ -40,15 +45,18 @@ public class FollowTeamRequest {
      * @param targetTeamId   フォロー先チーム ID
      * @param targetTeamSlug フォロー先チーム slug
      * @param comment        任意の挨拶コメント
+     * @param operationId    発行済みの操作ID
      */
     @JsonCreator
     public FollowTeamRequest(
             @JsonProperty("targetTeamId") Long targetTeamId,
             @JsonProperty("targetTeamSlug") String targetTeamSlug,
-            @JsonProperty("comment") String comment) {
+            @JsonProperty("comment") String comment,
+            @JsonProperty("operationId") UUID operationId) {
         this.targetTeamId = targetTeamId;
         this.targetTeamSlug = targetTeamSlug;
         this.comment = comment;
+        this.operationId = operationId;
     }
 
     /**

@@ -88,6 +88,33 @@ export interface TeamResponse {
   metadata?: TeamMetadataDto
   social?: TeamSocialDto
   timestamps?: TeamTimestampsDto
+  /**
+   * CMP-261124-0159: 公開範囲をメンバー限定へ変えた PATCH /teams/{slug} の応答でだけ入る後始末の実数。
+   * 遷移しなかった PATCH・取得系ではすべて null。
+   */
+  visibilityTransition?: TeamVisibilityTransitionDto | null
+}
+
+/** CMP-261124-0159: 公開範囲をメンバー限定へ変えたときの後始末の実数（コミット時点で在籍していた全員が対象）。 */
+export interface TeamVisibilityTransitionDto {
+  removedSupporters: number
+  removedGuests: number
+  rejectedApplications: number
+  revokedSupporterInviteTokens: number
+}
+
+/** CMP-261124-0159: GET /teams/{slug}/visibility-change-preview の応答（副作用なし）。 */
+export interface TeamVisibilityChangePreviewResponse {
+  currentVisibility: TeamVisibility
+  targetVisibility: TeamVisibility
+  /** 現在がメンバー限定以外で指定がメンバー限定のとき true（人数 0 でも true） */
+  requiresConfirmation: boolean
+  supportersToRemove: number
+  guestsToRemove: number
+  pendingApplicationsToReject: number
+  supporterInviteTokensToRevoke: number
+  /** 判定時点のチームの楽観ロック版。PATCH の version にそのまま使う */
+  version: number
 }
 
 export interface TeamSummaryResponse {
@@ -187,6 +214,11 @@ export interface UpdateTeamRequest {
    * 形式: `^https://www\.google\.com/maps/embed\?...`
    */
   mapEmbedUrl?: string | null
+  /**
+   * CMP-261124-0159: 公開範囲をメンバー限定以外から MEMBERS_AND_ABOVE に変えるときは true 必須
+   * （サポーター・ゲストが外れることへの同意）。未指定・false なら 409 TEAM_074。それ以外の変更では無視される。
+   */
+  confirmSupporterRemoval?: boolean
 }
 
 // === F01.2 拡張プロフィール ===

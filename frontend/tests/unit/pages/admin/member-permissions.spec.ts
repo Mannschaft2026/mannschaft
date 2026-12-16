@@ -21,6 +21,11 @@ mockNuxtImport('useScopeStore', () => () => scopeStoreStub)
 mockNuxtImport('useTeamStore', () => () => teamStoreStub)
 mockNuxtImport('useOrganizationStore', () => () => organizationStoreStub)
 mockNuxtImport('useNotification', () => () => notificationMock)
+// 入口ガード（useAdminScopeGuard('ADMIN')）は admin-pages-guard.spec.ts で検査する。ここではページ内の権限表示を検査する。
+mockNuxtImport('useAdminScopeGuard', async () => {
+  const { ref } = await import('vue')
+  return () => ({ ready: ref(true) })
+})
 
 const DashboardErrorStateStub = defineComponent({
   props: {

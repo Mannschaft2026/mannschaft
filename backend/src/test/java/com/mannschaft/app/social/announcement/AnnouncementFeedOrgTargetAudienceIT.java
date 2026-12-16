@@ -25,7 +25,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * F01.2.1 AC-H17 / §3.1・§10.1: 組織お知らせ一覧（送信履歴）が返す {@code targetAudience}（グループ名・チーム数）は、
- * チームグループを閲覧してよい者（組織 MEMBER 以上・SYSTEM_ADMIN。{@code GET /organizations/{slug}/team-groups} と同じ判定）にだけ返す。
+ * チームグループを閲覧してよい者（組織 MEMBER 以上。{@code GET /organizations/{slug}/team-groups} と同じ判定）にだけ返す。
+ * 所属の無い SYSTEM_ADMIN は docs/security/03 §3.6 により非メンバーと同じ扱い（素通しは戦役 Z-A PR4 で撤去）。
  *
  * <p>グループ宛ての告知は宛先外の人（非メンバー・他組織・宛先グループに属さないチームの者）の一覧に出さない
  * （一覧と本文の可否を一致。CMP-261011-0035）ので、グループ構成も渡らない（Controller 経由で検証する）。</p>
@@ -139,9 +140,9 @@ class AnnouncementFeedOrgTargetAudienceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN には返る")
+    @DisplayName("所属の無い SYSTEM_ADMIN の一覧にもグループ宛て告知自体が出ない（docs/security/03 §3.6: 非メンバーと同じ）")
     void systemAdmin() throws Exception {
-        listAs(systemAdminId, true);
+        listHiddenFrom(systemAdminId);
     }
 
     @Test

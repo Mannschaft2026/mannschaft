@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.service;
 
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.testcontainers.containers.MySQLContainer;
 import com.mannschaft.app.common.BusinessException;
 import java.util.concurrent.ExecutionException;
@@ -53,6 +54,9 @@ final class BirthProfileLockWaitObserver {
             query.setString(1, mysql.getDatabaseName());
             query.setString(2, userId.toString());
             while (System.nanoTime() < deadline) {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, "users", userId);
                 try (var rows = query.executeQuery()) {
                     if (rows.next() && rows.getLong(1) > 0) return;
                 }

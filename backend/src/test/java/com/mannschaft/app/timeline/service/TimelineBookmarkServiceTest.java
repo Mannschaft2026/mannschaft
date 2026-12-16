@@ -41,6 +41,13 @@ class TimelineBookmarkServiceTest {
 
     @Mock
     private TimelinePostVisibilityAccessGuard postVisibilityGuard;
+    @Mock
+    private TimelineEffortOperationGuard effortOperationGuard;
+
+    @Mock
+
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
 
     @InjectMocks
     private TimelineBookmarkService timelineBookmarkService;
@@ -167,6 +174,20 @@ class TimelineBookmarkServiceTest {
 
             // then
             assertThat(result).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("A3-5(H3): 閉鎖中は村の投稿へのブックマークを除く一覧クエリを使う")
+        void 閉鎖中は村の投稿を除く() {
+            given(extendedScopeTypeGuard.shouldExcludeOutOfScope()).willReturn(true);
+            given(bookmarkRepository.findByUserIdExcludingVillagePosts(eq(USER_ID), any(PageRequest.class)))
+                    .willReturn(List.of());
+            given(timelineMapper.toBookmarkResponseList(any())).willReturn(List.of());
+
+            timelineBookmarkService.getBookmarks(USER_ID, 10);
+
+            org.mockito.Mockito.verify(bookmarkRepository, org.mockito.Mockito.never())
+                    .findByUserIdOrderByCreatedAtDesc(any(), any());
         }
 
         @Test

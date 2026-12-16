@@ -120,4 +120,23 @@ describe('レイヤーチップ列（F03.19 §6.4）', () => {
     // 件数は既定値（FILTER_OVERFLOW=5）と重ならない 6 を使い、偶然一致の偽緑を避ける
     expect(w.find('[data-testid="layer-count"]').text()).toContain('6')
   })
+
+  it('touch 指定（モバイル）ではチップ・色変更入口・パレットのタップ対象を 44px 以上にする（CMP-260901-1247）', async () => {
+    const w = await mountSuspended(CalendarLayerChips, {
+      props: { options: [team], selected: [team.value], touch: true },
+    })
+
+    expect(w.get('[data-testid="layer-chip-TEAM:42"]').classes()).toContain('min-h-11')
+    const more = w.get('[data-testid="layer-chip-more-TEAM:42"]')
+    expect(more.classes()).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']))
+
+    await more.trigger('click')
+    expect(w.get('[data-testid="layer-color-#7C3AED"]').classes()).toEqual(expect.arrayContaining(['h-11', 'w-11']))
+    expect(w.get('[data-testid="layer-color-auto-TEAM:42"]').classes()).toContain('min-h-11')
+  })
+
+  it('touch 未指定（デスクトップ）は従来の密度のまま', async () => {
+    const w = await mount([team], [team.value])
+    expect(w.get('[data-testid="layer-chip-TEAM:42"]').classes()).not.toContain('min-h-11')
+  })
 })

@@ -2,27 +2,17 @@ package com.mannschaft.app.filesharing;
 
 import com.mannschaft.app.filesharing.entity.SharedFileLinkEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileLinkRepository;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,57 +70,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Docker 未起動環境では {@code @EnabledIf} によりスキップされる。</p>
  */
-@SpringBootTest(properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none"
-})
-// test プロファイル（Redis 無効化等の試験設定）を読み込んだ上で、上記 properties が
-// flyway/ddl-auto のみを上書きする。欠落すると default プロファイルで context が組まれ CI 起動不能。
-@ActiveProfiles("test")
-@Testcontainers
 @Transactional
-@EnabledIf("com.mannschaft.app.filesharing.SharedFileLinkFlywayColumnIT#isDockerAvailable")
 @DisplayName("SharedFileLink is_active/download_allowed 列名マッピング再発防止テスト（Flyway 実スキーマ）")
-class SharedFileLinkFlywayColumnIT {
-
-    /**
-     * Flyway スキーマ適用用 MySQL コンテナ。
-     * AbstractMySqlIntegrationTest と同じ tmpfs 設定で WSL2 VHD 遅延を回避する。
-     * {@code --log_bin_trust_function_creators=1} は FlywayFromScratchMigrationTest と同じ理由
-     * （TRIGGER 作成権限）で必要。
-     */
-    @SuppressWarnings("resource")
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_filesharing_flyway")
-            .withUsername("test")
-            .withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1");
-
-    static {
-        if (isDockerAvailable()) {
-            MYSQL.start();
-        }
-    }
-
-    /** Redis は外部依存のためモック化。 */
-    @MockitoBean
-    org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-    }
-
-    public static boolean isDockerAvailable() {
-        try {
-            return DockerClientFactory.instance().isDockerAvailable();
-        } catch (Exception e) {
-            return false;
-        }
-    }
+class SharedFileLinkFlywayColumnIT extends AbstractFlywaySchemaIntegrationTest {
 
     @Autowired
     private SharedFileLinkRepository linkRepository;
@@ -165,10 +107,11 @@ class SharedFileLinkFlywayColumnIT {
 
         // given: is_active=false かつ downloadAllowed=true のリンクを作成
         // (active=false は deactivate()、downloadAllowed=true は builder で設定)
-        String token = UUID.randomUUID().toString();
+        // 保存するのはハッシュ（hex64）。列名・型の検証が目的のため、乱数のハッシュ形の文字列を直接置く。
+        String token = new com.mannschaft.app.common.token.SecretTokenVault().issue().hash();
         SharedFileLinkEntity link = SharedFileLinkEntity.builder()
                 .fileId(99999L)  // FK チェック無効のため存在しない file_id でよい
-                .token(token)
+                .tokenHash(token)
                 .expiresAt(LocalDateTime.now().plusDays(7))
                 .downloadAllowed(true)
                 .accessCount(0)
@@ -182,7 +125,7 @@ class SharedFileLinkFlywayColumnIT {
         em.clear();  // 1次キャッシュをクリアして DB から再ロードさせる
 
         // when: JPA 往復確認（findByToken）
-        Optional<SharedFileLinkEntity> loaded = linkRepository.findByToken(token);
+        Optional<SharedFileLinkEntity> loaded = linkRepository.findByTokenHash(token);
 
         // then-1: JPA 往復で is_active=false が正しく取得できること
         // (@Column(name="is_active") が欠落していると INSERT 段階で SQLSyntaxErrorException)
@@ -200,7 +143,7 @@ class SharedFileLinkFlywayColumnIT {
         //   is_active / download_allowed の列名で SELECT できれば、Flyway スキーマが正しいことも確認できる
         @SuppressWarnings("unchecked")
         List<Object[]> rows = em.createNativeQuery(
-                        "SELECT is_active, download_allowed FROM shared_file_links WHERE token = :token")
+                        "SELECT is_active, download_allowed FROM shared_file_links WHERE token_hash = :token")
                 .setParameter("token", token)
                 .getResultList();
 
