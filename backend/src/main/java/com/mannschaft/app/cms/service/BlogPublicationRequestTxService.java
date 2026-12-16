@@ -1,6 +1,8 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.cms.CmsErrorCode;
+import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PublicationRequestStatus;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.PublicationRequestResponse;
@@ -35,11 +37,12 @@ import java.util.UUID;
 /**
  * 掲載申請の取引（CMP-261207-0834。申請・取消・承認・却下・取り下げの書き込み）。
  *
- * <p>本クラスの取引は cms の Repository と {@link BlogScopeSettingsService} だけを触る。掲載先の門・審査の門・申請者の
+ * <p>本クラスの取引は cms の Repository と {@link BlogScopeSettingsService} だけを触る（例外: 申請の取引だけが、退会との
+ * 直列化のため申請者の利用者行を {@link UserRowLockService} でロックする。{@link #apply} の注記）。掲載先の門・審査の門・申請者の
  * 所属確認・実名スナップショットなど他ドメインを引く判定は、取引の外（{@link BlogPublicationRequestService}）で済ませて
  * 結果を引数で受け取る（番人 D-3T、CLAUDE.md DB 設計の原則 #5）。</p>
  *
- * <p><b>ロックの取得順</b>は「掲載元の個人記事行（{@link BlogPostRepository#findForPublicationUpdate}）→ 申請行
+ * <p><b>ロックの取得順</b>は「（申請だけ: 申請者の利用者行 →）掲載元の個人記事行（{@link BlogPostRepository#findForPublicationUpdate}）→ 申請行
  * （{@link BlogPostPublicationRequestRepository#findByIdForUpdate}）→ 写し行 → 容量の契約行」に固定する
  * （申請・承認・即掲載・取り下げ・連動のすべてで同じ。掲載元の削除・退会の連動と直列化し、デッドロックを避ける）。
  * 申請行は見出し（{@link PublicationRequestHeader}）だけを先に読み、エンティティはロック付きで初めて読み込む
@@ -63,6 +66,7 @@ public class BlogPublicationRequestTxService {
     private final BlogScopeSettingsService scopeSettingsService;
     private final BlogPublicationMediaService mediaService;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserRowLockService userRowLockService;
 
     /** 業務ローカル時刻の壁時計（{@code ClockConfig#wallClock}）。published_at と同一の時間基準。 */
     @Qualifier("wallClock")
@@ -93,6 +97,15 @@ public class BlogPublicationRequestTxService {
     @RetryOnAutoSlugConflict
     public PublicationRequestResponse apply(Long postId, Long userId, Long teamId, Long organizationId, Visibility requestedVisibility,
                          String authorRealNameSnapshot) {
+        // 【@Transactional の越境（理由の明記。CLAUDE.md DB 設計の原則 5）】申請者の利用者行（auth）を最初にロックし、
+        // 退会を申請していないことをロックの後で確かめる。退会申請（UserService#requestWithdrawal）は同じ利用者行を
+        // ロックしてから掲載元の記事行をロックし、作者の申請を取り消す（BlogPublicationWithdrawalEventListener）。
+        // 取引の外の確認の後に退会がコミットされても、ここで弾いて退会後の PENDING・写しを作らない。退会が後なら、
+        // 退会の連動がこの申請を取り消す（ロック順「利用者行 → 掲載元の記事行」は退会と同じ。検分 P1、AC-58e・76④）。
+        // 監査済みの越境として D-3T の AUDITED_CROSS_DOMAIN_TRANSACTIONS に UserRepository だけを載せる
+        if (userRowLockService.lock(userId) != UserRowLockService.UserState.ACTIVE) {
+            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+        }
         BlogPostEntity source = postRepository.findForPublicationUpdate(postId)
                 .filter(post -> isPersonalPostOf(post, userId))
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
@@ -220,9 +233,11 @@ public class BlogPublicationRequestTxService {
         requestRepository.saveAndFlush(request);
         // 複製が済んだので固定を解く（AC-53。ほかの申請の固定は残す＝AC-85）
         mediaService.unpin(request.getId());
+        // 写しの実際の状態で通知を出し分ける（予約中なら「掲載されました」と断定しない。検分 P2）
+        LocalDateTime scheduledPublishAt = copy.getStatus() == PostStatus.PUBLISHED ? null : copy.getPublishedAt();
         eventPublisher.publishEvent(new BlogPublicationApprovedEvent(request.getId(), copy.getId(),
                 request.getApplicantId(), reviewerId, request.getTeamId(), request.getOrganizationId(),
-                request.getSnapshotTitle()));
+                request.getSnapshotTitle(), scheduledPublishAt));
         log.info("掲載申請の承認: requestId={}, reviewerId={}, copyPostId={}", request.getId(), reviewerId,
                 copy.getId());
         return toResponse(request, copy.getId(), reviewerId);

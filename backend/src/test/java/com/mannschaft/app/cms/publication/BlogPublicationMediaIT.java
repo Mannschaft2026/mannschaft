@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.publication;
 
+import com.mannschaft.app.cms.repository.BlogMediaUploadRepository;
 import com.mannschaft.app.cms.service.BlogMediaService;
 import com.mannschaft.app.support.test.CommitSaboteurConfig;
 import com.mannschaft.app.support.test.CommitSaboteurConfig.CommitSaboteur;
@@ -54,6 +55,9 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
 
     @Autowired
     private BlogMediaService blogMediaService;
+
+    @Autowired
+    private BlogMediaUploadRepository mediaRepository;
 
     @AfterEach
     void disarm() {
@@ -563,6 +567,88 @@ class BlogPublicationMediaIT extends BlogPublicationMediaSupport {
             Thread.sleep(500);
             assertThat(notificationCount(c.bucho, NOTIF_AUTO_PUBLISHED)).isZero();
             assertThat(notificationCount(c.deputyA, NOTIF_AUTO_PUBLISHED)).isZero();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 検分対応（容量の契約の初回作成・固定と孤立掃除の競合）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("検分対応")
+    class ReviewFindings {
+
+        @Test
+        @DisplayName("AC-51a: 掲載先にまだ容量の契約が無くても、画像付きの承認は既定プランの契約を作って 200 になり、使用量は 1 枚分（契約の作成が外側のロック待ちで止まらない。検分 P1）")
+        void ac51a_契約の無い掲載先への初回の複製() throws Exception {
+            Long createdPlan = null;
+            Long existingDefault = jdbc.queryForObject("SELECT COUNT(*) FROM storage_plans WHERE scope_level = 'TEAM' "
+                    + "AND is_default = TRUE AND deleted_at IS NULL", Long.class);
+            if (existingDefault == 0L) {
+                // 試験 DB には既定プランが無いので、この試練の間だけ TEAM の既定プランを置く（終わったら消す）
+                createdPlan = inTx(() -> {
+                    com.mannschaft.app.common.storage.quota.entity.StoragePlanEntity plan =
+                            com.mannschaft.app.common.storage.quota.entity.StoragePlanEntity.builder()
+                                    .name("試練 既定 " + UUID.randomUUID()).scopeLevel("TEAM")
+                                    .includedBytes(1_000_000_000L).maxBytes(null).priceMonthly(BigDecimal.ZERO)
+                                    .pricePerExtraGb(null).isDefault(true).sortOrder((short) 99).build();
+                    em.persist(plan);
+                    em.flush();
+                    return plan.getId();
+                });
+            }
+            try {
+                jdbc.update("DELETE FROM storage_subscriptions WHERE scope_type = 'TEAM' AND scope_id = ?", c.soccer);
+                String key = uploadPersonal(c.yamada);
+                long postId = createPersonal(c.yamada, img(key), null);
+                UUID id = applyToSoccer(postId);
+
+                assertThat(outcome(approveSoccer(id))).isEqualTo("200");
+                assertThat(liveCopies(postId)).hasSize(1);
+                assertThat(teamUsed(c.soccer)).isEqualTo(SIZE);
+            } finally {
+                jdbc.update("DELETE FROM storage_subscriptions WHERE scope_type = 'TEAM' AND scope_id = ?", c.soccer);
+                if (createdPlan != null) {
+                    jdbc.update("DELETE FROM storage_plans WHERE id = ?", createdPlan);
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("AC-48d: 孤立掃除が未紐付けのカバーの行を消している最中（未コミット）に申請が来ても、消えたキーを固定しない（固定は台帳の行をロックしてから判定する。検分 P2）")
+        void ac48d_固定と孤立掃除の競合() throws Exception {
+            String cover = uploadPersonal(c.yamada);
+            long postId = createPersonal(c.yamada, "本文", cover);
+            ageAsOrphan(cover);
+            long mediaId = jdbc.queryForObject("SELECT id FROM blog_media_uploads WHERE s3_key = ?", Long.class, cover);
+
+            CountDownLatch deleted = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<Integer> cleanup = pool.submit(() -> transactionTemplate.execute(status -> {
+                    int n = mediaRepository.deleteOrphanById(mediaId);
+                    deleted.countDown();
+                    try {
+                        release.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return n;
+                }));
+                assertThat(deleted.await(10, TimeUnit.SECONDS)).isTrue();
+                Future<MvcResult> applied = pool.submit(() -> apply(c.yamada, postId, toTeam(c.soccer, "MEMBERS_ONLY")));
+                Thread.sleep(1000);
+                release.countDown();
+                assertThat(cleanup.get(30, TimeUnit.SECONDS)).as("孤立掃除は先に行を確保している").isEqualTo(1);
+                MvcResult result = applied.get(30, TimeUnit.SECONDS);
+                assertThat(outcome(result)).isEqualTo("201");
+                assertThat(mediaRowExists(cover)).isFalse();
+                assertThat(pinnedKeys(requestIdOf(result))).as("消えた画像のキーは固定しない").isEmpty();
+            } finally {
+                release.countDown();
+                pool.shutdownNow();
+            }
         }
     }
 }

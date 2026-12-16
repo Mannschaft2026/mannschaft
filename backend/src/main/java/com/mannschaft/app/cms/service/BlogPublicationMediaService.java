@@ -92,7 +92,10 @@ public class BlogPublicationMediaService {
             return List.of();
         }
         BlogMediaScope personal = new BlogMediaScope(StorageScopeType.PERSONAL, applicantId);
-        Map<String, BlogMediaUploadEntity> ledger = exactLedger(keys);
+        // 台帳の行をロックしてから適格性を判定する。孤立掃除（deleteOrphanById）は同じ行を DELETE で確保するので、
+        // 判定と固定行の INSERT の間に未紐付けのカバーが消され、消えたキーを固定する競合を防ぐ（検分 P2）。
+        // 掃除が先に行を確保していれば、その commit を待ってから読み直し、消えた行は固定しない
+        Map<String, BlogMediaUploadEntity> ledger = exactLedger(mediaRepository.findForPostBinding(keys), keys);
         Map<String, BlogMediaUploadEntity> candidates = new LinkedHashMap<>();
         for (String key : keys) {
             BlogMediaUploadEntity media = ledger.get(key);
@@ -165,7 +168,7 @@ public class BlogPublicationMediaService {
         }
         BlogMediaScope personal = new BlogMediaScope(StorageScopeType.PERSONAL, applicantId);
         Set<String> keys = new LinkedHashSet<>(pinnedKeys);
-        Map<String, BlogMediaUploadEntity> ledger = exactLedger(keys);
+        Map<String, BlogMediaUploadEntity> ledger = exactLedger(mediaRepository.findByS3KeyIn(keys), keys);
         List<BlogMediaUploadEntity> sources = new ArrayList<>();
         for (String key : keys) {
             BlogMediaUploadEntity media = ledger.get(key);
@@ -298,12 +301,13 @@ public class BlogPublicationMediaService {
     }
 
     /**
-     * 台帳を 1 回で引き、キーが厳密に一致する行だけを返す（台帳の照合順序は大文字小文字を区別しないことがあるため、
+     * 1 回で引いた台帳の行から、キーが厳密に一致する行だけを返す（台帳の照合順序は大文字小文字を区別しないことがあるため、
      * 別の利用者の大文字小文字違いのキーを拾わない）。
      */
-    private Map<String, BlogMediaUploadEntity> exactLedger(Collection<String> keys) {
+    private static Map<String, BlogMediaUploadEntity> exactLedger(Collection<BlogMediaUploadEntity> rows,
+                                                                  Collection<String> keys) {
         Map<String, BlogMediaUploadEntity> byKey = new HashMap<>();
-        for (BlogMediaUploadEntity media : mediaRepository.findByS3KeyIn(keys)) {
+        for (BlogMediaUploadEntity media : rows) {
             if (media.getS3Key() != null && keys.contains(media.getS3Key())) {
                 byKey.put(media.getS3Key(), media);
             }

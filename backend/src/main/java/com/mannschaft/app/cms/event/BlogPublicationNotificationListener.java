@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 
@@ -25,7 +26,8 @@ import java.util.Objects;
  * <ul>
  *   <li>申請（承認不要 OFF）・即掲載（承認不要 ON）: 掲載先のスコープ管理者（ADMIN ＋ {@code MANAGE_CONTENT} を持つ
  *       DEPUTY_ADMIN。審査できる人と同じ判定）へ。宛先の解決は掲載先ごとに 1 回（宛先の人数に比例したロールの照会をしない）。</li>
- *   <li>承認・却下: 申請者へ（却下は理由つき）。</li>
+ *   <li>承認・却下: 申請者へ（却下は理由つき）。承認で写しがまだ公開されていない（予約掲載・予約中の写しの差し替え）
+ *       ときは「掲載されました」と断定せず、掲載の予定日時を伝える。</li>
  *   <li>操作した本人は宛先から除く（管理者の自己申請・自己承認。裁定 Q1=(a)）。</li>
  * </ul>
  */
@@ -42,6 +44,8 @@ public class BlogPublicationNotificationListener {
     /** 宛先の副管理者に要求する権限（審査の門と同じ）。 */
     private static final String MANAGE_CONTENT = "MANAGE_CONTENT";
     private static final String SOURCE_TYPE = "BLOG_POST";
+    /** 予約掲載の日時の表記（業務ローカル時刻。写しの published_at と同じ時間基準）。 */
+    private static final DateTimeFormatter SCHEDULED_AT_FORMAT = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
 
     private final NotificationHelper notificationHelper;
     private final RoleService roleService;
@@ -87,9 +91,12 @@ public class BlogPublicationNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onApproved(BlogPublicationApprovedEvent event) {
         try {
+            String body = event.scheduledAt() == null
+                    ? "個人ブログの記事「" + safe(event.title()) + "」の掲載申請が承認され、掲載されました。"
+                    : "個人ブログの記事「" + safe(event.title()) + "」の掲載申請が承認されました。"
+                            + event.scheduledAt().format(SCHEDULED_AT_FORMAT) + " に掲載される予定です。";
             notifyApplicant(event.applicantId(), event.reviewerId(), event.teamId(), event.organizationId(),
-                    NOTIF_APPROVED, "掲載申請が承認されました",
-                    "個人ブログの記事「" + safe(event.title()) + "」の掲載申請が承認され、掲載されました。");
+                    NOTIF_APPROVED, "掲載申請が承認されました", body);
         } catch (Exception e) {
             log.error("掲載申請の承認通知の配送に失敗しました: requestId={}", event.requestId(), e);
         }

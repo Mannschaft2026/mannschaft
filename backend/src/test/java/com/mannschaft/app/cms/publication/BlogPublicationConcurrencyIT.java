@@ -150,6 +150,35 @@ class BlogPublicationConcurrencyIT extends BlogPublicationItSupport {
     }
 
     @Test
+    @DisplayName("AC-76④: 退会申請と申請（承認不要 OFF・ON）を並行で実行すると、両方の終了後に山田さんの PENDING・生存中の写しは 0 件（申請が後なら 404 CMS_001 か、退会で 401/403。検分 P1）")
+    void ac76_4_退会と申請() throws Exception {
+        long postId = personalPost(c.yamada);
+        race(List.of(
+                () -> outcome(apply(c.yamada, postId, toTeam(c.soccer, "MEMBERS_ONLY"))),
+                () -> {
+                    inTx(() -> userService.requestWithdrawal(c.yamada, new RequestWithdrawalRequest(null)));
+                    return "withdrawn";
+                }));
+        assertThat(countRequests(postId, "PENDING")).isZero();
+        assertThat(liveCopies(postId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC-76④: 承認不要 ON の掲載先への申請と退会申請を並行で実行しても、生存中の写しは残らない（検分 P1）")
+    void ac76_4_退会と即掲載() throws Exception {
+        setAutoApprove(c.soccer, null, true);
+        long postId = personalPost(c.yamada);
+        race(List.of(
+                () -> outcome(apply(c.yamada, postId, toTeam(c.soccer, "MEMBERS_ONLY"))),
+                () -> {
+                    inTx(() -> userService.requestWithdrawal(c.yamada, new RequestWithdrawalRequest(null)));
+                    return "withdrawn";
+                }));
+        assertThat(liveCopies(postId)).isEmpty();
+        assertThat(countRequests(postId, "PENDING")).isZero();
+    }
+
+    @Test
     @DisplayName("AC-86: 掲載元の削除と申請を並行で実行すると、両方の終了後に PENDING・生存中の写し・固定行は残らない（申請が後なら 404 CMS_001）")
     void ac86_削除と申請() throws Exception {
         long postId = personalPost(c.yamada);

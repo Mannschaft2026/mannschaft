@@ -88,12 +88,12 @@ public class StorageQuotaService {
             }
             total = Math.addExact(total, upload.fileSizeBytes());
         }
+        // 契約の存在を先に保証してから悲観ロックを取る。未作成のまま FOR UPDATE すると、REPEATABLE READ では一意索引の
+        // 隙間にロックが掛かり、REQUIRES_NEW の自動作成（同じキーの INSERT）がこの取引のロック解放を待って
+        // タイムアウトする（CMP-261207-0834 検分 P1。存在確認はロックの無い読み取りなので隙間ロックを取らない）
+        ensureSubscription(scopeType, scopeId);
         StorageSubscriptionEntity locked = subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
-                .orElseGet(() -> {
-                    subscriptionProvisioningService.getOrCreateDefault(scopeType, scopeId);
-                    return subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
-                            .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
-                });
+                .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
         assertWithinQuota(scopeType, scopeId, locked, total);
         long running = locked.getUsedBytes() != null ? locked.getUsedBytes() : 0L;
         locked.applyDelta(total, uploads.size());

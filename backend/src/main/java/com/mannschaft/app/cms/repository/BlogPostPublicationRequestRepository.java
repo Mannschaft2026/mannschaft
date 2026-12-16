@@ -98,4 +98,16 @@ public interface BlogPostPublicationRequestRepository extends JpaRepository<Blog
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE BlogPostPublicationRequestEntity r SET r.applicantId = NULL WHERE r.applicantId = :applicantId")
     int anonymizeApplicant(@Param("applicantId") Long applicantId);
+
+    /**
+     * 退会の確定（強匿名化）で、その利用者が承認・却下・取り下げをした申請行の {@code reviewer_id} を NULL にする
+     * （CMP-261207-0834 検分 P2）。作者が自分で取り下げた行は {@code reviewer_id} に作者本人が入るため、
+     * {@link #anonymizeApplicant} だけでは本人を特定できてしまう。審査者として操作した管理者の退会も同じく紐付けを断つ
+     * （CLAUDE.md DB 設計の原則 4「投稿・履歴は本人との紐付けを断って残す」）。ほかの列は変えない。冪等。
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE BlogPostPublicationRequestEntity r SET r.reviewerId = NULL WHERE r.reviewerId = :reviewerId")
+    int anonymizeReviewer(@Param("reviewerId") Long reviewerId);
 }

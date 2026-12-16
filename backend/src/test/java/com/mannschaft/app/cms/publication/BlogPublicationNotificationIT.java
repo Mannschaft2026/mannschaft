@@ -1,11 +1,16 @@
 package com.mannschaft.app.cms.publication;
 
 import com.mannschaft.app.cms.Visibility;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -108,6 +113,30 @@ class BlogPublicationNotificationIT extends BlogPublicationItSupport {
         assertThat(outcome(approve(c.bucho, id, approveBody(1, "MEMBERS_ONLY")))).isEqualTo("200");
         assertThat(countsAfter(NOTIF_APPROVED, Map.of(c.yamada, 1L), List.of()))
                 .containsEntry(c.yamada, 1L);
+    }
+
+    private String approvedBody(long userId) {
+        return jdbc.queryForObject("SELECT body FROM notifications WHERE user_id = ? AND notification_type = ? "
+                + "ORDER BY id DESC LIMIT 1", String.class, userId, NOTIF_APPROVED);
+    }
+
+    @Test
+    @DisplayName("AC-33a: 予約日時つきの承認では、承認通知は「掲載されました」と断定せず、掲載の予定日時を伝える。即時の承認では「掲載されました」と伝える（検分 P2）")
+    void ac33a_予約承認の通知文言() throws Exception {
+        UUID now = pendingRequest(personalPost(c.yamada), c.yamada, c.soccer, null, Visibility.MEMBERS_ONLY);
+        assertThat(outcome(approve(c.bucho, now, approveBody(1, "MEMBERS_ONLY")))).isEqualTo("200");
+        assertThat(countsAfter(NOTIF_APPROVED, Map.of(c.yamada, 1L), List.of())).containsEntry(c.yamada, 1L);
+        assertThat(approvedBody(c.yamada)).contains("掲載されました").doesNotContain("予定");
+
+        OffsetDateTime at = OffsetDateTime.now(ZoneOffset.UTC).plusDays(3).truncatedTo(ChronoUnit.MINUTES);
+        UUID scheduled = pendingRequest(personalPost(c.yamada), c.yamada, c.soccer, null, Visibility.MEMBERS_ONLY);
+        Map<String, Object> body = approveBody(1, "MEMBERS_ONLY");
+        body.put("scheduledAt", at.toString());
+        assertThat(outcome(approve(c.bucho, scheduled, body))).isEqualTo("200");
+        assertThat(countsAfter(NOTIF_APPROVED, Map.of(c.yamada, 2L), List.of())).containsEntry(c.yamada, 2L);
+        String wall = at.atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime()
+                .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"));
+        assertThat(approvedBody(c.yamada)).doesNotContain("掲載されました").contains("予定").contains(wall);
     }
 
     @Test
