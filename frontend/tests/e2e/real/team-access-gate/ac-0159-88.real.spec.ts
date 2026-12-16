@@ -69,6 +69,7 @@ const LAYOUT_API_ALLOW: { method: string, pattern: RegExp, query: (q: URLSearchP
   { method: 'GET', pattern: /^\/chat\/channels$/, query: NO_QUERY, reason: 'ヘッダの通知ベル（チャット未読。スコープ指定なし）' },
   { method: 'GET', pattern: /^\/me\/(teams|organizations)$/, query: NO_QUERY, reason: 'グローバルサイドバーの所属スコープ（useTeamStore / useOrganizationStore）' },
   { method: 'GET', pattern: /^\/feature-flags$/, query: NO_QUERY, reason: '起動時プラグイン feature-flags.client の公開フラグ取得（useFeatureFlagStore.loadPublicFlags）' },
+  { method: 'GET', pattern: /^\/public\/feature-flags$/, query: NO_QUERY, reason: 'middleware feature-gate.global の閉鎖キーの遅延取得（公開フラグ。チームの中身ではない）' },
   { method: 'GET', pattern: /^\/dashboard\/scope-tabs$/, query: q => q.get('scopeType') === 'TEAM' && /^\d+$/.test(q.get('page') ?? '') && [...q.keys()].every(k => ['scopeType', 'page', 'folderId'].includes(k)), reason: '起動時プラグイン scope-dashboard.client のチームタグ取得（useScopeDashboardStore.loadTabs）' },
   { method: 'GET', pattern: /^\/settings\/nav$/, query: NO_QUERY, reason: '起動時プラグインのナビ設定（useNavSettingsApi.getNavSettings）' },
   { method: 'GET', pattern: /^\/active-incidents$/, query: q => [...q.keys()].join() === 'lang', reason: 'app.vue の障害告知バナー（ActiveIncidentBanner。表示言語だけを渡す）' },
