@@ -49,6 +49,7 @@ class TeamModuleControllerTest {
 
     @Mock private ModuleService moduleService;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private TeamService teamService;
 
     @InjectMocks
@@ -73,14 +74,14 @@ class TeamModuleControllerTest {
     @DisplayName("AC-3a: getTeamModules – スコープIDとACTIVE存在確認で200を返す")
     void getTeamModules_slugResolves_200() {
         willDoNothing().given(teamService).assertActiveTeamExists(TEAM_ID);
-        willDoNothing().given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        willDoNothing().given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         given(moduleService.getTeamModules(TEAM_ID)).willReturn(List.of());
 
         ResponseEntity<ApiResponse<List<TeamModuleResponse>>> resp = controller.getTeamModules(TEAM_SCOPE);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(teamService).assertActiveTeamExists(TEAM_ID);
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
         verify(moduleService).getTeamModules(TEAM_ID);
     }
 
@@ -89,7 +90,7 @@ class TeamModuleControllerTest {
     void getTeamModules_nonMember_403() {
         willDoNothing().given(teamService).assertActiveTeamExists(TEAM_ID);
         org.mockito.BDDMockito.willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
         assertThatThrownBy(() -> controller.getTeamModules(TEAM_SCOPE))
                 .isInstanceOf(BusinessException.class)
@@ -166,14 +167,14 @@ class TeamModuleControllerTest {
     void getTeamModules_numericId_usesCanonicalScopeId() {
         willDoNothing().given(teamService).assertActiveTeamExists(TEAM_ID);
         given(moduleService.getTeamModules(TEAM_ID)).willReturn(List.of());
-        willDoNothing().given(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        willDoNothing().given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
         ResponseEntity<ApiResponse<List<TeamModuleResponse>>> resp =
                 controller.getTeamModules(new TeamScopeId(TEAM_ID));
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(teamService).assertActiveTeamExists(TEAM_ID);
-        verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+        verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test

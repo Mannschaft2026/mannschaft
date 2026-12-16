@@ -14,7 +14,7 @@ const showCreateDialog = ref(false)
 function onSelect(survey: SurveyResponse) {
   navigateTo({
     path: `/surveys/${survey.id}`,
-    query: { scope: 'organization', scopeId: String(orgSlug) },
+    query: { scope: 'organization', scopeSlug: orgSlug },
   })
 }
 

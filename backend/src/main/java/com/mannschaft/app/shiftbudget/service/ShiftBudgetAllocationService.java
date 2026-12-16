@@ -14,6 +14,7 @@ import com.mannschaft.app.shiftbudget.dto.AllocationUpdateRequest;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedAggregateRow;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import jakarta.persistence.OptimisticLockException;
@@ -27,7 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * F08.7 シフト予算割当 CRUD サービス（Phase 9-β）。
@@ -52,7 +56,6 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ShiftBudgetAllocationService {
 
     private static final String DEFAULT_CURRENCY = "JPY";
@@ -74,6 +77,7 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    @Transactional(readOnly = true)
     public AllocationListResponse listAllocations(Long organizationId, int page, int size) {
         featureService.requireEnabled(organizationId);
         requireBudgetView(organizationId);
@@ -86,8 +90,10 @@ public class ShiftBudgetAllocationService {
                 allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
                         organizationId, pageable);
 
+        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(
+                entities.stream().map(ShiftBudgetAllocationEntity::getId).toList());
         List<AllocationResponse> items = entities.stream()
-                .map(AllocationResponse::from)
+                .map(entity -> toResponse(entity, entity.getId(), confirmed))
                 .toList();
 
         // 厳密な total は別 count クエリで取れるが、Phase 9-β では items.size() で簡易表示
@@ -109,12 +115,13 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    @Transactional(readOnly = true)
     public AllocationResponse getAllocation(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
         requireBudgetView(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
-        return AllocationResponse.from(entity);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -140,8 +147,7 @@ public class ShiftBudgetAllocationService {
      */
     @Transactional
     public AllocationResponse createAllocation(Long organizationId, AllocationCreateRequest request) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         // バリデーション
         validatePeriod(request.periodStart(), request.periodEnd());
@@ -228,12 +234,12 @@ public class ShiftBudgetAllocationService {
     @Transactional
     public AllocationResponse updateAllocation(Long organizationId, Long allocationId,
                                                AllocationUpdateRequest request) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         validateAllocatedAmount(request.allocatedAmount());
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
+        rejectPeriodChange(entity, request);
 
         // クライアント送付 version との不一致を即座に検知
         if (!entity.getVersion().equals(request.version())) {
@@ -261,7 +267,7 @@ public class ShiftBudgetAllocationService {
                 null, null, null,
                 buildUpdateMetadata(entity, beforeAmount));
 
-        return AllocationResponse.from(entity);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -275,10 +281,14 @@ public class ShiftBudgetAllocationService {
      */
     @Transactional
     public void deleteAllocation(Long organizationId, Long allocationId) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
+        requireAllocationCreationAccess(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
+
+        // CMP-260909-2152: 締めイベント（PREPARED／CLOSED）がある割当は削除できない（ABORTED は履歴のみで妨げない）。
+        // 割当を FOR UPDATE で取ってから、ロック付き読取でイベントを見る（Prepare とは割当ロックで直列化され、
+        // 先に Prepare が確定していれば必ず 409、削除が先なら Prepare は論理削除済みの割当を締めない）。
+        requireNoLiveCloseEvent(allocationId);
 
         // PLANNED 残存チェック
         boolean hasPlanned = consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
@@ -287,9 +297,9 @@ public class ShiftBudgetAllocationService {
             throw new BusinessException(ShiftBudgetErrorCode.HAS_CONSUMPTIONS_PLANNED);
         }
 
-        // CONFIRMED 残存チェック
-        boolean hasConfirmed = consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
-                allocationId, List.of(ShiftBudgetConsumptionStatus.CONFIRMED));
+        // CONFIRMED 残存チェック。確定額表示と同じ「生存 CONFIRMED 消化」の集計で判定する（CMP-260910-1558）。
+        // 残っていれば、管理者は確定済み消化の一覧から会計未計上のものを解除してから削除する。
+        boolean hasConfirmed = confirmedAggregates(List.of(allocationId)).containsKey(allocationId);
         if (hasConfirmed) {
             throw new BusinessException(ShiftBudgetErrorCode.HAS_CONSUMPTIONS_CONFIRMED);
         }
@@ -313,6 +323,57 @@ public class ShiftBudgetAllocationService {
     // ====================================================================
 
     /**
+     * 締めイベント（PREPARED／CLOSED）が残る割当の変更・削除を 409 で拒否する（同じエラーコード。CMP-260909-2152）。
+     * 割当行を {@code FOR UPDATE} で取り、イベントはロック付き読取で見る（通常 SELECT の古いスナップショットで見落とさない）。
+     */
+    private void requireNoLiveCloseEvent(Long allocationId) {
+        allocationRepository.findByIdForUpdate(allocationId);
+        if (!allocationRepository.lockLiveCloseEventIds(allocationId).isEmpty()) {
+            throw new BusinessException(ShiftBudgetErrorCode.HAS_CONSUMPTIONS_CONFIRMED);
+        }
+    }
+
+    /**
+     * 期間の変更要求の拒否（CMP-260909-2152）。期間・スコープ・費目の変更は不可。指定が現在値と異なる場合、
+     * 締め済み（PREPARED／CLOSED のイベントあり）なら締め済みの割当削除と同じ 409、そうでなくても 400 で拒否し、変更0。
+     */
+    private void rejectPeriodChange(ShiftBudgetAllocationEntity entity, AllocationUpdateRequest request) {
+        boolean startChanged = request.periodStart() != null && !request.periodStart().equals(entity.getPeriodStart());
+        boolean endChanged = request.periodEnd() != null && !request.periodEnd().equals(entity.getPeriodEnd());
+        if (!startChanged && !endChanged) {
+            return;
+        }
+        requireNoLiveCloseEvent(entity.getId());
+        throw new BusinessException(ShiftBudgetErrorCode.INVALID_PERIOD);
+    }
+
+    /**
+     * 割当ごとの生存 CONFIRMED 消化の件数・合計を引く（CMP-260910-1558）。
+     *
+     * <p>「確定済み」の唯一の定義。確定額の表示も削除可否もこれを使い、集計列 {@code confirmed_amount}
+     * （写し）は読まない。写しだけがずれた割当で「確定額 0 円なのに確定済みだから消せない」という
+     * 矛盾が起きたため。</p>
+     */
+    private Map<Long, ConfirmedAggregateRow> confirmedAggregates(List<Long> allocationIds) {
+        if (allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        return consumptionRepository.aggregateLiveConfirmed(allocationIds).stream()
+                .filter(row -> row.getAllocationId() != null)
+                .collect(Collectors.toMap(ConfirmedAggregateRow::getAllocationId, Function.identity()));
+    }
+
+    private static AllocationResponse toResponse(ShiftBudgetAllocationEntity entity, Long allocationId,
+                                                 Map<Long, ConfirmedAggregateRow> confirmed) {
+        ConfirmedAggregateRow row = allocationId == null ? null : confirmed.get(allocationId);
+        if (row == null) {
+            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO);
+        }
+        BigDecimal amount = row.getConfirmedAmount() == null ? BigDecimal.ZERO : row.getConfirmedAmount();
+        return AllocationResponse.from(entity, row.getConfirmedCount(), amount);
+    }
+
+    /**
      * 多テナント分離: 別組織 ID を指定したアクセスは 404 (IDOR 対策)。
      */
     private ShiftBudgetAllocationEntity findOrThrow(Long allocationId, Long organizationId) {
@@ -333,13 +394,9 @@ public class ShiftBudgetAllocationService {
         }
     }
 
-    /**
-     * BUDGET_ADMIN 権限チェック（Phase 9-δ クリーンカット）。
-     * <p>設計書 §8.1: v1.2 で OR 後方互換ロジックは廃止。{@code BUDGET_ADMIN} 単独で判定する。
-     * V11.034 マイグレーションで既存 ADMIN/DEPUTY_ADMIN ロールに自動付与済のため、
-     * 移行後の組織は本判定を通過できる。</p>
-     */
-    private void requireBudgetAdmin(Long organizationId) {
+    /** 作成と作成候補に共通の機能・権限判定。既存の判定順とエラーを維持する。 */
+    public void requireAllocationCreationAccess(Long organizationId) {
+        featureService.requireEnabled(organizationId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_ADMIN")) {
@@ -354,12 +411,7 @@ public class ShiftBudgetAllocationService {
         if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /**

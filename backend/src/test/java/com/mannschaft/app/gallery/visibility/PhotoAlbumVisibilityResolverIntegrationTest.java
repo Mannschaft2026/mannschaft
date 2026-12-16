@@ -225,8 +225,8 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, nonMemberUserId)).isFalse();
         // 匿名不可視
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================
@@ -249,8 +249,8 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, null)).isFalse();
         // ADMIN ロール所持者は可視
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, adminUserId)).isTrue();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================

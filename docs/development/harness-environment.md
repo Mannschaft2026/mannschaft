@@ -8,7 +8,7 @@
 2. `frontend/package.json` の `engines` に合わせて Node.js と npm を用意する。バックエンド用に Java 21、Git、GitHub CLI (`gh`)、Docker CLI も用意する。
 3. `node scripts/harness-doctor.mjs` を実行する。JSONが必要なら `--json` を付ける。これは診断だけを行い、外部接続、認証確認、DB操作、サービス操作、seed投入を行わない。
 4. Gitのpre-commit hookを導入するときだけ、本陣などGit共通ディレクトリへの書込権限がある環境で `node scripts/harness-doctor.mjs --install-hooks` を明示実行する。linked worktreeのGit共通ディレクトリへ書き込めない場合は診断で停止する。既存の独自hookは上書きせず、`core.hooksPath`も変更しない。
-5. DB・seedが必要な開発は、既存の [`CLAUDE.md` の開発環境コマンド](../../CLAUDE.md#よく使うコマンド)と `/陣立て` の手順に従う。この診断CLIからDBやseedを起動・変更しない。
+5. DB・seedが必要な開発は、既存の [開発環境コマンド（`CLAUDE.md` から移設）](claude-md-details.md#12-よく使うコマンド旧-claudemd-の節)と `/陣立て` の手順に従う。この診断CLIからDBやseedを起動・変更しない。
 6. 画面台帳の宣言と実ファイルを確認するときは `node scripts/guard-coverage.mjs` を実行する。機械可読な全一覧は `--json` を付ける。
 
 固定コミットの BE・FE で実機確認する場合は、[ローカル検証環境の起動手順](local-verification.md)へ進む。追跡外の local 設定・鍵の安全な持込、検証用ポートと CORS、WSL の `verification-run`、起動確認と終了処理をまとめている。
@@ -21,7 +21,7 @@ doctorはNode.js、npm、Java、Git、`gh`、Docker CLIの存在と、リポジ�
 
 Git hookは実効 `core.hooksPath` とそのoriginを読み、`.githooks/pre-commit` と実際に呼ばれる `pre-commit` の内容を比較する。Unix系では実行bitも確認する。インストールは既存Git設定のhooksディレクトリへファイルを追加するだけで、hooksPathを切り替えない。既存の異なるpre-commitがあれば競合として停止し、上書きしない。正本と一致するが実行bitが無い場合だけ、明示的な `--install-hooks` で実行bitを付与する。他のhookファイルがあるディレクトリはそのまま保つ。
 
-Claude Codeのlocal hookは `.claude/settings.local.json` において、BashとPowerShellそれぞれのmatcherから `.claude/hooks/block-honjin-git.ps1` を実際に呼ぶ登録かを診断する。doctorはClaude設定を作成・変更しない。登録状態の判定は設定ファイルの静的確認であり、Claude Code上でhookが実際に起動することまでは証明しない。登録方法と手動検証は[本陣保護フックのセットアップ手引き](honjin_protection_setup.md)を参照する。
+Claude Codeのlocal hookは `.claude/settings.local.json` において、BashとPowerShellそれぞれのmatcherから `.claude/hooks/block-honjin-git.mjs`（node版）を `onFailure: "block"`・`timeout: 15` 付きで呼ぶ登録か（Bashは `if: "Bash(git *)"`、PowerShellは `if` なし）を診断する。旧版の `block-honjin-git.ps1` を呼ぶ登録は `legacy-ps1` と警告し、混在・片方だけ・`onFailure` 欠落は `incomplete` として理由を `issues` に並べる。doctorはClaude設定を作成・変更しない。登録状態の判定は設定ファイルの静的確認であり、Claude Code上でhookが実際に起動することまでは証明しない。登録方法と手動検証は[本陣保護フックのセットアップ手引き](honjin_protection_setup.md)を参照する。
 
 環境変数は通常の項目も秘密情報らしい名前の項目も、名前と設定有無だけを表示する。値、コマンドのstdout/stderr、設定ファイル本文、資格情報は診断結果へ含めない。外部ネットワークへ接続せず、認証情報を読まず、DB/serviceの起動停止・seed投入もしない。
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
 import type { ChatChannelResponse } from '~/types/chat'
+import { resolveChannelDisplayName } from '~/utils/chat/channelDisplayName'
 import { useChatReadSync } from '~/composables/chat/useChatReadSync'
 import { useChatListSync } from '~/composables/chat/useChatListSync'
 
@@ -70,10 +71,7 @@ function selectInitialChannel() {
 }
 
 function getDisplayName(ch: ChatChannelResponse): string {
-  if (ch.dmPartner) {
-    return ch.dmPartner.displayName
-  }
-  return ch.meta.name || ''
+  return resolveChannelDisplayName(ch, t('chat.unnamedChannel'))
 }
 
 function getIcon(ch: ChatChannelResponse): string {
@@ -145,6 +143,7 @@ defineExpose({ refresh: loadChannels, refreshAndSelect, selectIfPresent })
         v-tooltip.right="$t('chat.channelList.newConversation')"
         icon="pi pi-plus"
         :aria-label="$t('chat.channelList.addChannel')"
+        data-testid="chat-channel-list-create"
         class="!min-h-11 !min-w-11 shrink-0"
         text
         rounded

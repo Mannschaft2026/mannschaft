@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { ChatChannelResponse } from '~/types/chat'
+import { resolveChannelDisplayName } from '~/utils/chat/channelDisplayName'
 import { useChatCreatedChannel } from '~/composables/chat/useChatCreatedChannel'
+import { useChatOpenCreatedChannel } from '~/composables/chat/useChatOpenCreatedChannel'
 
 definePageMeta({
   middleware: 'auth',
 })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -70,7 +73,7 @@ watch(
 const selectedChannelName = computed(() => {
   const ch = selectedChannel.value
   if (!ch) return ''
-  return ch.dmPartner?.displayName ?? ch.meta?.name ?? ''
+  return resolveChannelDisplayName(ch, t('chat.unnamedChannel'))
 })
 
 function onChannelSelect(ch: ChatChannelResponse) {
@@ -97,6 +100,11 @@ async function onChannelCreated(ch: ChatChannelResponse) {
 function onCreated() {
   chatListRef.value?.refresh()
 }
+
+/** 作成ダイアログが開始した DM・作成した Zimmer を右ペインに開く（CMP-261105-1507） */
+const { openCreatedChannel } = useChatOpenCreatedChannel(chatListRef, (ch) => {
+  selectedChannel.value = ch
+})
 
 onMounted(() => loadPermissions())
 </script>
@@ -221,6 +229,8 @@ onMounted(() => loadPermissions())
       v-model:visible="showCreateDialog"
       :team-id="teamSlug"
       @created="onCreated"
+      @open-dm="openCreatedChannel"
+      @open-channel="openCreatedChannel"
     />
   </div>
 </template>

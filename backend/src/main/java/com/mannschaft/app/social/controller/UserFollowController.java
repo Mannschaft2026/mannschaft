@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
@@ -8,6 +9,7 @@ import com.mannschaft.app.social.dto.FollowListVisibilityResponse;
 import com.mannschaft.app.social.dto.FollowResponse;
 import com.mannschaft.app.social.dto.UpdateFollowListVisibilityRequest;
 import com.mannschaft.app.social.service.FollowService;
+import com.mannschaft.app.social.service.UserFollowListReader;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +38,7 @@ import java.util.List;
 public class UserFollowController {
 
     private final FollowService followService;
+    private final UserFollowListReader userFollowListReader;
 
     /**
      * 他ユーザーのフォロー中一覧を取得する。
@@ -50,7 +53,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> following = followService.getUserFollowing(userId, requesterId, size);
+        List<FollowResponse> following = userFollowListReader.getUserFollowing(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -67,7 +70,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> followers = followService.getUserFollowers(userId, requesterId, size);
+        List<FollowResponse> followers = userFollowListReader.getUserFollowers(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 
@@ -79,6 +82,7 @@ public class UserFollowController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @SelfScopedEndpoint("FollowService#getFollowedTeams の検索条件が (FollowerType.USER, "
             + "SecurityUtils.getCurrentUserId(), FollowerType.TEAM) のみに束縛される")
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 個人→チームのフォローは範囲外
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowedTeams(
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();

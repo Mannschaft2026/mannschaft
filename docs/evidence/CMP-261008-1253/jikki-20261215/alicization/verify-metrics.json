@@ -1,0 +1,137 @@
+{
+  "desktop1440": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "removeButtons": [
+      [
+        14,
+        14
+      ],
+      [
+        14,
+        14
+      ],
+      [
+        14,
+        14
+      ],
+      [
+        14,
+        14
+      ]
+    ],
+    "chips": [
+      {
+        "text": "n1p1a1253w0mxogf1v4 ×",
+        "title": null,
+        "w": 136
+      },
+      {
+        "text": "n1p1a1253w1mxogf1v4 ×",
+        "title": null,
+        "w": 136
+      },
+      {
+        "text": "n1p1a1253w2mxogf1v4 ×",
+        "title": null,
+        "w": 136
+      },
+      {
+        "text": "n1p1a1253w3mxogf1v4 ×",
+        "title": null,
+        "w": 136
+      }
+    ]
+  },
+  "mobile390": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "removeButtons": [
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ]
+    ],
+    "chips": [
+      {
+        "text": "n1p1a1253w0mxogf1v4 ×",
+        "title": null,
+        "w": 218
+      },
+      {
+        "text": "n1p1a1253w1mxogf1v4 ×",
+        "title": null,
+        "w": 218
+      },
+      {
+        "text": "n1p1a1253w2mxogf1v4 ×",
+        "title": null,
+        "w": 218
+      },
+      {
+        "text": "n1p1a1253w3mxogf1v4 ×",
+        "title": null,
+        "w": 218
+      }
+    ],
+    "chipDraggable": 4
+  },
+  "mobile360": {
+    "scrollWidth": 360,
+    "clientWidth": 360,
+    "removeButtons": [
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ],
+      [
+        44,
+        44
+      ]
+    ],
+    "chips": [
+      {
+        "text": "n1p1a1253w0mxogf1v4 ×",
+        "title": null,
+        "w": 188
+      },
+      {
+        "text": "n1p1a1253w1mxogf1v4 ×",
+        "title": null,
+        "w": 188
+      },
+      {
+        "text": "n1p1a1253w2mxogf1v4 ×",
+        "title": null,
+        "w": 188
+      },
+      {
+        "text": "n1p1a1253w3mxogf1v4 ×",
+        "title": null,
+        "w": 188
+      }
+    ],
+    "chipDraggable": 4
+  },
+  "teamDashShiftLinks": []
+}

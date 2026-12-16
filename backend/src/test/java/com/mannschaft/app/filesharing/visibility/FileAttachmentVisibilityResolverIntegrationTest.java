@@ -124,8 +124,8 @@ class FileAttachmentVisibilityResolverIntegrationTest extends AbstractMySqlInteg
         // 非メンバーも閲覧不可
         assertThat(resolver.canView(fileId, nonMemberUserId)).isFalse();
 
-        // SystemAdmin は閲覧可（SystemAdmin 高速パス）
-        assertThat(resolver.canView(fileId, sysAdminUserId)).isTrue();
+        // §3.6: 所属の無い SYSTEM_ADMIN は他人と同じく閲覧不可（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(resolver.canView(fileId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2119",
+  "scope": "app",
+  "implementation": {
+    "pr": 5359,
+    "sha": "4fecfbca98fd5ccebb1f2369b622c67076ce4ac5",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48171044735,
+        "baseEvidenceRunIds": [
+          48171519182,
+          48172490605,
+          48170232145
+        ],
+        "fixPr": 5565,
+        "reason": "main 由来の2件の不具合に巻き込まれた。(a) 完了証拠テストが日本語パスの証拠ファイルを読み違える（git ls-tree の引用）は #5531 で修正済み、(b) 画面→API 一覧（scope-in-screen-apis.tsv）の再生成漏れ。両方を直す #5565（#5531 と #5559 の統合）で修正。失敗ステップは3件（harness と guard coverage の試験、先行リリースのページ棚卸しの整合、範囲内画面→API 正本の整合）で、同時刻に別ブランチ（docs/CMP-261202-1137-completion、feature/cmp-261124-0159-pr-w4、feature/cmp-261124-0159-pr-w1）でも同じ3ステップが落ちている。本 PR は検査の対象ファイル（画面→API 一覧・完了証拠テスト）を変更していない（変更は cms・payment・publicview・docs・FE 2 ページ）"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開コメント GET/POST /api/v1/public/blog-posts/{postId}/comments は、公開ページの記事詳細と同じ条件（記事の PUBLISHED・PUBLIC・public_visible、スコープが公開状態、titleHidden の有料ゲート、個人記事は対象外）を満たさない場合に、不在 ID と status・error.code・error.message が完全一致の 404 PUBLIC_008 を返す。不在・論理削除・下書き・予約公開中・PUBLIC 以外・public_visible=false は既存挙動の固定",
+      "tests": [
+        {
+          "name": "PublicCommentIdRouteOracle（C1 記事の条件、C2 スコープの非公開・アーカイブ・削除・PROVISIONED、C3 titleHidden、C4 個人記事）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "拒否した POST でコメント行が増えない（C5）。公開チーム・公開組織の公開記事は GET 200・POST 201（C6）。未ログイン・非所属・他テナント・MEMBER・作者・スコープ ADMIN・SYSTEM_ADMIN のロール横断の許可拒否表で固定",
+      "tests": [
+        {
+          "name": "PublicCommentIdRouteOracle（C5 assertCommentHidden、C6、ロール横断の許可拒否表）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "判定は PublicPostCommentController でサービスより前に行い、判定不可（課金判定の null・例外）は 404 PUBLIC_008 でサービスを呼ばない（fail-closed）。PublicPostCommentService#validatePublicPost は無変更の多層防御として残る",
+      "tests": [
+        {
+          "name": "PublicPostCommentControllerTest（COMM_009/010）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/controller/PublicPostCommentControllerTest.java"
+        },
+        {
+          "name": "BlogPostIdReadGateTest（isPublicCommentTarget）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostIdReadGateTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実 BE・実 FE・実 DB、チーム・組織、ロール横断、URL 直打ち）と探索で、公開コメントの拒否は不在 ID と完全一致、行数不変、正規動線（未ログインの閲覧、ログイン済みの投稿、課金済みの titleHidden 記事）は成功。本 PR 起因の不具合なし。範囲外の公開コメント削除の 403/404 の割れは CMP-261205-2217、画面のエラー無表示は CMP-261206-1035 へ別件起票",
+      "tests": [
+        {
+          "name": "実機E2E（P1〜P3・C1〜C6 の API マトリクス）",
+          "evidence": "docs/evidence/CMP-261125-2120-real.md"
+        },
+        {
+          "name": "アリシゼーション（R1・R3・R5）",
+          "evidence": "docs/evidence/CMP-261125-2120-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48171044336,
+      "note": "実装 PR #5359 head 4fecfbca の Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 48171044414,
+      "note": "Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 48171044370,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48171044394,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48171044341,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48171044364,
+      "note": "型定義自動生成チェック success"
+    },
+    {
+      "runId": 48171044350,
+      "note": "API Drift — Check (PR) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5359"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2120-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2120-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前の公開コメント API は、記事の既存3条件しか見ず、スコープの非公開・アーカイブ・削除・PROVISIONED、titleHidden 未課金、個人記事の記事でも 200/201 を返し、不在 ID との応答の差で存在を判定できた",
+      "test": "PublicCommentIdRouteOracle（C2〜C4。実装前の head 11fa77b53 で期待が現状と食い違う red）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5359",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+    }
+  ]
+}

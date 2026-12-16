@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260901-1247",
+  "scope": "app",
+  "implementation": {
+    "pr": 5280,
+    "sha": "d88d8dd1d8196d34fdc0aaa3ffce3720f0af644e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "レイヤーの表示/非表示がサーバー側 hidden を正本として保存され、端末をまたいで共有されること（localStorage は表示を速めるキャッシュに留める）",
+      "tests": [
+        {
+          "name": "useMyCalendarData.layerVisibility.spec.ts",
+          "evidence": "frontend/app/composables/useMyCalendarData.layerVisibility.spec.ts"
+        },
+        {
+          "name": "f0319-unified-calendar.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/f0319-unified-calendar.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。スマホ幅の欠陥 D1 は #5428 で修正し、実 BE で再確認した。",
+      "tests": [
+        {
+          "name": "CalendarLayerChips.spec.ts（D1 修正 #5428）",
+          "evidence": "frontend/app/components/schedule/CalendarLayerChips.spec.ts"
+        },
+        {
+          "name": "実機E2E・アリシゼーション報告（初回）",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        },
+        {
+          "name": "実機再確認報告",
+          "evidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47290316273 },
+    { "runId": 47290316548 },
+    { "runId": 47290316370 },
+    { "runId": 47290316339 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5280"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "D1: 768px 未満の /calendar にレイヤーチップが無く、PC で非表示にしたレイヤーの予定がスマホで黙って消える（実機で検出。#5428 で修正、実 BE で再確認済み）",
+      "test": "CalendarLayerChips.spec.ts / calendar.spec.ts",
+      "redEvidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md",
+      "greenEvidence": "docs/evidence/ledger-1247-2259-real-recheck-20261207.md"
+    }
+  ]
+}

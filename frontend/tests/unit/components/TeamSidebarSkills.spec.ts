@@ -79,6 +79,8 @@ function setFlags(flags: Record<string, boolean>) {
 
 describe('TeamSidebar スキル・資格導線', () => {
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
     roleName.value = 'MEMBER'
     enabledModules.value = [{ moduleSlug: 'member_intro', isEnabled: true }]

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.storage.FileTypeValidator;
 import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
 import com.mannschaft.app.equipment.EquipmentErrorCode;
@@ -51,6 +52,8 @@ public class EquipmentItemService {
     private final StorageService storageService;
     private final DomainEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @Value("${app.domain-base:https://app.mannschaft.example}")
     private String domainBase;
@@ -66,7 +69,7 @@ public class EquipmentItemService {
      */
     public Page<EquipmentItemResponse> listByTeam(Long teamId, Long actorUserId, String category, String status,
                                                    String nameLike, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         Page<EquipmentItemEntity> page = resolveTeamPage(teamId, category, status, nameLike, pageable);
         return page.map(equipmentMapper::toItemResponse);
     }
@@ -76,7 +79,7 @@ public class EquipmentItemService {
      */
     public Page<EquipmentItemResponse> listByOrganization(Long orgId, Long actorUserId, String category, String status,
                                                            String nameLike, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         Page<EquipmentItemEntity> page = resolveOrgPage(orgId, category, status, nameLike, pageable);
         return page.map(equipmentMapper::toItemResponse);
     }
@@ -88,7 +91,7 @@ public class EquipmentItemService {
      */
     public EquipmentItemResponse getByTeam(Long teamId, Long id, Long actorUserId) {
         // 非所属者には備品の有無を知らせず、既存の不在応答へ統一する。
-        if (!accessControlService.isMember(actorUserId, teamId, "TEAM")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, teamId, "TEAM")) {
             throw new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND);
         }
         EquipmentItemEntity entity = findTeamItemOrThrow(teamId, id);
@@ -100,7 +103,7 @@ public class EquipmentItemService {
      */
     public EquipmentItemResponse getByOrganization(Long orgId, Long id, Long actorUserId) {
         EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
-        accessControlService.checkMembership(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
         return equipmentMapper.toItemResponse(entity);
     }
 
@@ -194,7 +197,7 @@ public class EquipmentItemService {
      * チーム内のカテゴリ一覧をDISTINCTで取得する。
      */
     public List<String> getCategoriesByTeam(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         return itemRepository.findDistinctCategoriesByTeamId(teamId);
     }
 
@@ -202,7 +205,7 @@ public class EquipmentItemService {
      * 組織内のカテゴリ一覧をDISTINCTで取得する。
      */
     public List<String> getCategoriesByOrganization(Long orgId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         return itemRepository.findDistinctCategoriesByOrganizationId(orgId);
     }
 
@@ -267,7 +270,7 @@ public class EquipmentItemService {
      */
     public List<QrCodeResponse> getQrCodesByTeam(Long teamId, Long actorUserId, String ids, String category,
                                                   String status, String nameLike) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         List<EquipmentItemEntity> items;
         if (ids != null && !ids.isBlank()) {
             List<Long> idList = parseIds(ids);
@@ -298,7 +301,7 @@ public class EquipmentItemService {
      */
     public List<QrCodeResponse> getQrCodesByOrganization(Long orgId, Long actorUserId, String ids, String category,
                                                           String status, String nameLike) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         List<EquipmentItemEntity> items;
         if (ids != null && !ids.isBlank()) {
             List<Long> idList = parseIds(ids);

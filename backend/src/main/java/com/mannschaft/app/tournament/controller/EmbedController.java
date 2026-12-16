@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.IndividualRankingResponse;
 import com.mannschaft.app.tournament.dto.FixtureResponse;
 import com.mannschaft.app.tournament.dto.StandingResponse;
@@ -30,6 +31,7 @@ import java.util.List;
  * {@link TournamentService#verifyPublicAccess} で tId の公開可視性を、
  * {@link TournamentService#verifyDivisionInTournament} で divId→tId の束縛を検証する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/embed/organizations/{orgId}/tournaments/{tId}")
 @Tag(name = "埋め込みウィジェット", description = "F08.7 埋め込み用順位表・ブラケット・ランキング")

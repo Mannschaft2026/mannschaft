@@ -364,7 +364,7 @@ resource "aws_ecs_task_definition" "app" {
           },
           {
             name  = "AWS_REGION"
-            value = data.aws_region.current.name
+            value = data.aws_region.current.region
           }
         ]
       )
@@ -401,7 +401,7 @@ resource "aws_ecs_task_definition" "app" {
         logDriver = "awslogs"
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
-          "awslogs-region"        = data.aws_region.current.name
+          "awslogs-region"        = data.aws_region.current.region
           "awslogs-stream-prefix" = "ecs"
         }
       }
@@ -440,7 +440,7 @@ resource "aws_ecs_task_definition" "app" {
         logDriver = "awslogs"
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
-          "awslogs-region"        = data.aws_region.current.name
+          "awslogs-region"        = data.aws_region.current.region
           "awslogs-stream-prefix" = "cloudflared"
         }
       }

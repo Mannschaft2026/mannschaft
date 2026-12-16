@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.admin;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.admin.dto.FeePolicyAssignmentCreateRequest;
 import com.mannschaft.app.payment.admin.dto.FeePolicyAssignmentResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,7 @@ import java.util.UUID;
  * <p>{@code source_kind}（＋任意 {@code sub_key}）→ {@code policy_key} の割当を管理する。割当変更は
  * <b>新規課金にのみ反映</b>され、既存 escrow は焼き付け済み率で不変（遡及防止・R1）。認可は SYSTEM_ADMIN。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin/fee-policy-assignments")
 @Tag(name = "システム管理 - 手数料パターン割当管理", description = "F22.1 統一決済 手数料パターン割当 CRUD（SYSTEM_ADMIN専用）")

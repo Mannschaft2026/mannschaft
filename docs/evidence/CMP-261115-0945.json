@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261115-0945",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "AC1 LIVE・既存socket維持からoffline表示へ移り、online後のsnapshot成功で画面再展開なしにLIVEまたはRECONNECTINGへ戻る。AC2 snapshot取得失敗時は誤ってLIVEにせず、再同期成功で回復する。AC3 DENIED・UNAUTHENTICATEDを維持する。AC4 stop後の応答を反映せず、画面離脱時にhandlerを解除する。AC5 人工offline切替と実回線断を区別し、既存の他scope拒否・通常導線を維持する",
+      "tests": [
+        {
+          "name": "AC1: 既存socketを維持した人工offline→onlineで再展開せずLIVEに戻る",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        },
+        {
+          "name": "AC1/5: socket切断後は再接続中、再接続でLIVEへ戻る",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "AC1 LIVE・既存socket維持からoffline表示へ移り、online後のsnapshot成功で画面再展開なしにLIVEまたはRECONNECTINGへ戻る。AC2 snapshot取得失敗時は誤ってLIVEにせず、再同期成功で回復する。AC3 DENIED・UNAUTHENTICATEDを維持する。AC4 stop後の応答を反映せず、画面離脱時にhandlerを解除する。AC5 人工offline切替と実回線断を区別し、既存の他scope拒否・通常導線を維持する",
+      "tests": [
+        {
+          "name": "AC2: snapshot失敗はLIVEにせず、再同期成功で回復する",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "AC1 LIVE・既存socket維持からoffline表示へ移り、online後のsnapshot成功で画面再展開なしにLIVEまたはRECONNECTINGへ戻る。AC2 snapshot取得失敗時は誤ってLIVEにせず、再同期成功で回復する。AC3 DENIED・UNAUTHENTICATEDを維持する。AC4 stop後の応答を反映せず、画面離脱時にhandlerを解除する。AC5 人工offline切替と実回線断を区別し、既存の他scope拒否・通常導線を維持する",
+      "tests": [
+        {
+          "name": "AC3: %sはoffline/onlineで解除しない",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "AC1 LIVE・既存socket維持からoffline表示へ移り、online後のsnapshot成功で画面再展開なしにLIVEまたはRECONNECTINGへ戻る。AC2 snapshot取得失敗時は誤ってLIVEにせず、再同期成功で回復する。AC3 DENIED・UNAUTHENTICATEDを維持する。AC4 stop後の応答を反映せず、画面離脱時にhandlerを解除する。AC5 人工offline切替と実回線断を区別し、既存の他scope拒否・通常導線を維持する",
+      "tests": [
+        {
+          "name": "AC4: stop後のsnapshot応答で再活性化せず、online/offline handlerを解除する",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "AC1 LIVE・既存socket維持からoffline表示へ移り、online後のsnapshot成功で画面再展開なしにLIVEまたはRECONNECTINGへ戻る。AC2 snapshot取得失敗時は誤ってLIVEにせず、再同期成功で回復する。AC3 DENIED・UNAUTHENTICATEDを維持する。AC4 stop後の応答を反映せず、画面離脱時にhandlerを解除する。AC5 人工offline切替と実回線断を区別し、既存の他scope拒否・通常導線を維持する",
+      "tests": [
+        {
+          "name": "AC1/5: socket切断後は再接続中、再接続でLIVEへ戻る",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        },
+        {
+          "name": "AC3: %sはoffline/onlineで解除しない",
+          "evidence": "frontend/app/components/reservation/EmergencyClosureForm.connection.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "再接続せずに復帰した際にオフライン表示が残った旧検体",
+      "test": "AC1: 既存socketを維持した人工offline→onlineで再展開せずLIVEに戻る",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

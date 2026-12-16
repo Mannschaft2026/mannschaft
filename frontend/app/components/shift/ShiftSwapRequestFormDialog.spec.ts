@@ -312,6 +312,19 @@ describe('交代依頼の候補者取得', () => {
   })
 })
 
+describe('交代依頼フォームの任意理由ラベル', () => {
+  it('理由（任意）は訳済みの一つのラベルとして表示する', async () => {
+    const wrapper = await mountForm()
+
+    expect(wrapper.text()).toContain('shift.changeRequest.reason')
+    expect(wrapper.text()).not.toContain('shift.field.reason')
+    expect(wrapper.text()).not.toContain('label.optional')
+    const reasonLabel = wrapper.findAll('label').find((label) => label.text().includes('shift.changeRequest.reason'))
+    expect(reasonLabel).toBeDefined()
+    expect(reasonLabel!.attributes('for')).toBe(wrapper.find('textarea').attributes('id'))
+  })
+})
+
 describe('交代依頼の二重送信防止', () => {
   it('disabledを無視するイベント経路でも送信中の再入を拒否する', async () => {
     const pending = deferred<unknown>()
@@ -355,6 +368,15 @@ describe('交代依頼の二重送信防止', () => {
       )
       expect(wrapper.emitted('submitted')).toHaveLength(1)
       expect(wrapper.emitted('update:visible')).toEqual([[false]])
+      // 成功後は閉じ終わるまで再入させない（閉じるアニメーション中の連打で二重送信しない）
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(mocks.create).toHaveBeenCalledOnce()
+
+      // 閉じて開き直せば、再び送信できる
+      await wrapper.setProps({ visible: false })
+      await wrapper.setProps({ visible: true })
+      await flushPromises()
       expect(submitButton(wrapper).attributes('data-loading')).toBe('false')
     },
   )

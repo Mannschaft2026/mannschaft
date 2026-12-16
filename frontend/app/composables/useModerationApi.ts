@@ -1,5 +1,4 @@
 import type {
-  ContentReportResponse,
   UserViolation,
   ModerationAppeal,
   AuditLogResponse,
@@ -11,20 +10,6 @@ export function useModerationApi() {
   // === Reports ===
   async function submitReport(body: Record<string, unknown>) {
     return api('/api/v1/reports', { method: 'POST', body })
-  }
-  async function getReports(params?: Record<string, unknown>) {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
-    return api<{ data: ContentReportResponse[] }>(`/api/v1/admin/moderation/reports?${q}`)
-  }
-  async function getReport(reportId: number) {
-    return api<{ data: ContentReportResponse }>(`/api/v1/admin/moderation/reports/${reportId}`)
-  }
-  async function reviewReport(reportId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/admin/moderation/reports/${reportId}/review`, { method: 'PATCH', body })
   }
 
   // === Violations ===
@@ -93,9 +78,6 @@ export function useModerationApi() {
 
   return {
     submitReport,
-    getReports,
-    getReport,
-    reviewReport,
     getUserViolations,
     issueViolation,
     getAppeals,

@@ -2,7 +2,6 @@ package com.mannschaft.app.dashboard.controller;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
-import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
@@ -14,7 +13,11 @@ import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.i18n.ErrorMessageResolver;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import com.mannschaft.app.dashboard.ScheduleFeedErrorCode;
 import com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse;
 import com.mannschaft.app.dashboard.dto.ChatHubResponse;
@@ -28,6 +31,7 @@ import com.mannschaft.app.dashboard.service.ActivityFeedService;
 import com.mannschaft.app.dashboard.service.ChatHubService;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
@@ -43,7 +47,6 @@ import com.mannschaft.app.team.dto.TeamNameIconView;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
-import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -92,6 +95,14 @@ public class DashboardController {
     /** 未読スレッド集計で走査するチームあたりのスレッド上限（ピン留め優先→更新日時降順の先頭）。 */
     private static final int UNREAD_BULLETIN_SCAN_LIMIT_PER_TEAM = 100;
 
+    /**
+     * CMP-261113-1507: ローカル {@code @ExceptionHandler} が返す message を利用者の言語で解決するための訳ソース。
+     * コンストラクタ引数を増やすと多数の単体テストの組み立てが壊れるため、フィールド注入にしている
+     * （単体テストで未注入のときは ja の enum 文言へ倒す）。
+     */
+    @Autowired(required = false)
+    private MessageSource messageSource;
+
     private final DashboardService dashboardService;
     private final DashboardWidgetService widgetService;
     private final ActivityFeedService activityFeedService;
@@ -120,6 +131,11 @@ public class DashboardController {
     private final BulletinUnreadQueryService bulletinUnreadQueryService;
     /** 司令塔第二弾: 個人「今後の予定」への本人予約統合用（ADHD-UX戦役第四陣）。 */
     private final ReservationRepository reservationRepository;
+    /**
+     * 先行リリース（戦役 CMP-261201-2347 陣 A3-3）: シフト・予約は範囲外の機能。範囲外が閉じている間は
+     * 「今後の予定」に統合せず、shift・reservation へ問い合わせない（項目を 0 件で埋めるのではなく、種別ごと出さない）。
+     */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** F22.1 第二波: 統合「要対応」集計の遅延取得（第 2 段階）に使用する。 */
     private final com.mannschaft.app.dashboard.service.ScopeActionRequiredFacade scopeActionRequiredFacade;
@@ -233,7 +249,7 @@ public class DashboardController {
     /**
      * 自分の投稿一覧（ページネーション対応）。
      */
-    @SelfScopedEndpoint("timelinePostRepository.findByUserIdOrderByCreatedAtDesc の検索条件が"
+    @SelfScopedEndpoint("scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap の検索条件が"
             + "SecurityUtils.getCurrentUserId() のみで、リクエストは他ユーザーの識別子を受け取らない"
             + "（DashboardController.java:210）")
     @GetMapping("/my-posts")
@@ -242,24 +258,15 @@ public class DashboardController {
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "10") Integer limit) {
         Long userId = SecurityUtils.getCurrentUserId();
-        int resolvedLimit = Math.min(limit, 50);
+        // ページング契約: 未指定は 10、1 未満は 400（COMMON_001）、上限 50 へ丸める
+        int resolvedLimit = com.mannschaft.app.common.paging.PageRequests.limit(limit, 10, 50);
 
-        List<TimelinePostEntity> posts = timelinePostRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, resolvedLimit));
+        // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチームへの投稿は件数の制限より前に除く（一括取得と同じ経路）
+        // 各要素は id / content / created_at / reaction_count / reply_count（従来の応答と同じキー）
+        List<Map<String, Object>> items =
+                scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, resolvedLimit);
 
-        List<Map<String, Object>> items = posts.stream()
-                .map(p -> {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("id", p.getId());
-                    map.put("content", p.getContent());
-                    map.put("created_at", p.getCreatedAt());
-                    map.put("reaction_count", p.getReactionCount());
-                    map.put("reply_count", p.getReplyCount());
-                    return map;
-                })
-                .toList();
-
-        long nextCursor = items.isEmpty() ? 0 : posts.getLast().getId();
+        long nextCursor = items.isEmpty() ? 0 : (Long) items.getLast().get("id");
 
         return ResponseEntity.ok(ApiResponse.of(Map.of(
                 "items", items,
@@ -364,9 +371,19 @@ public class DashboardController {
         // 未公開シフト表の遮断は shift ドメイン側のクエリ（FULLY_VISIBLE_SQL）が担う。
         // クエリ本数は「シフト枠1 + シフト表1（shift Service 内）+ 予約1 + チーム名1」の固定 4 本で、
         // items 件数に依存しない（AC-B2-5・N+1回避。旧実装比で +1 本）。
-        List<UpcomingAssignedSlotResponse> shiftSlots =
-                shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate);
-        List<Object[]> reservationRows = reservationRepository.findUpcomingByUserIdBetween(userId, fromDate, untilDate);
+        // 先行リリース 陣 A3-3: 範囲外（シフト・予約）が閉じている間は問い合わせず、SHIFT・RESERVATION を出さない。
+        boolean extendedScopeOpen = extendedScopeGate.isOpen();
+        // CMP-261124-0159（AC-0159-23・殿裁定 2026-12-08）: シフトはチームが作成し本人に割り当てたチームの中身なので、
+        // TODO の割り当てと同じく親チーム上限を適用する（外されたチーム・非公開チームで正式メンバー以上でない分を、集計前に
+        // 所属チームでまとめて 1 回だけ判定して除く。問い合わせ本数は件数・チーム数に比例しない）。予約は本人が申し込んだ
+        // 本人の資産なので上限の対象外。
+        List<UpcomingAssignedSlotResponse> shiftSlots = extendedScopeOpen
+                ? excludeShiftsBeyondTeamContentCap(userId,
+                        shiftMyService.getUpcomingAssignedSlots(userId, fromDate, untilDate))
+                : List.of();
+        List<Object[]> reservationRows = extendedScopeOpen
+                ? reservationRepository.findUpcomingByUserIdBetween(userId, fromDate, untilDate)
+                : List.of();
 
         Set<Long> teamIds = new HashSet<>();
         for (UpcomingAssignedSlotResponse slot : shiftSlots) {
@@ -391,6 +408,26 @@ public class DashboardController {
         return ResponseEntity.ok(ApiResponse.of(items));
     }
 
+    /** 親チーム上限を越えるチームのシフトを除く（CMP-261124-0159。チーム ID でまとめて 1 回だけ判定する）。 */
+    private List<UpcomingAssignedSlotResponse> excludeShiftsBeyondTeamContentCap(
+            Long userId, List<UpcomingAssignedSlotResponse> shiftSlots) {
+        List<Long> shiftTeamIds = shiftSlots.stream()
+                .map(UpcomingAssignedSlotResponse::getTeamId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (shiftTeamIds.isEmpty()) {
+            return shiftSlots;
+        }
+        Set<Long> beyond = scopeActionRequiredFacade.findShiftTeamIdsBeyondContentCap(userId, shiftTeamIds);
+        if (beyond == null || beyond.isEmpty()) {
+            return shiftSlots;
+        }
+        return shiftSlots.stream()
+                .filter(slot -> slot.getTeamId() == null || !beyond.contains(slot.getTeamId()))
+                .toList();
+    }
+
     /**
      * 未読スレッド一覧。
      */
@@ -412,11 +449,9 @@ public class DashboardController {
                 com.mannschaft.app.bulletin.ScopeType.TEAM, bulletinTeamIds,
                 UNREAD_BULLETIN_SCAN_LIMIT_PER_TEAM, userId);
 
-        // チャット: 未読数合計
-        List<ChatChannelMemberEntity> chatMemberships = chatChannelMemberRepository.findByUserId(userId);
-        long totalUnreadChat = chatMemberships.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // チャット: 未読数合計。CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネルの未読は含めない
+        //（個人ダッシュボードの一括取得と同じ集計。チャンネル数・チーム数に比例しない）。
+        long totalUnreadChat = dashboardService.countUnreadChatExcludingBeyondTeamContentCap(userId);
 
         return ResponseEntity.ok(ApiResponse.of(Map.of(
                 "bulletin_threads", List.of(),
@@ -484,15 +519,24 @@ public class DashboardController {
         boolean isActivityEndpoint = isGetActivityMethod(ex.getParameter());
         if (isActivityEndpoint && "cursor".equals(ex.getName())) {
             return ResponseEntity.badRequest()
-                    .body(ErrorResponse.of(ScheduleFeedErrorCode.INVALID_CURSOR));
+                    .body(localizedError(ScheduleFeedErrorCode.INVALID_CURSOR));
         }
         if (isActivityEndpoint && "limit".equals(ex.getName())) {
             return ResponseEntity.badRequest()
-                    .body(ErrorResponse.of(ScheduleFeedErrorCode.INVALID_LIMIT));
+                    .body(localizedError(ScheduleFeedErrorCode.INVALID_LIMIT));
         }
         // 他パラメータ・他エンドポイントは共通の型変換エラーとして扱う（握りつぶさず 400 で返す）。
         return ResponseEntity.badRequest()
-                .body(ErrorResponse.of(CommonErrorCode.COMMON_001));
+                .body(localizedError(CommonErrorCode.COMMON_001));
+    }
+
+    /** 現在のリクエストの言語で message を解決した {@link ErrorResponse}（{@code GlobalExceptionHandler} と同じ規則）。 */
+    private ErrorResponse localizedError(ErrorCode errorCode) {
+        if (messageSource == null) {
+            return ErrorResponse.of(errorCode);
+        }
+        return new ErrorResponse(new ErrorResponse.ErrorDetail(
+                errorCode.getCode(), new ErrorMessageResolver(messageSource).resolve(errorCode), java.util.List.of()));
     }
 
     /**

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapter;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapterRegistry;
 import com.mannschaft.app.social.announcement.audience.ResolvedBroadcastAudience;
@@ -38,6 +39,8 @@ public class AnnouncementBroadcastService {
     private final AccessControlService accessControlService;
     private final ObjectMapper objectMapper;
     private final AnnouncementPushEnqueuer pushEnqueuer;
+    /** 送信者の在籍確認（中身を返さない書き込み。F00 §20.5.1・CMP-261124-0159 PR-Z）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 告知ウィザードを実行し、コンテンツを作成してお知らせフィードに登録する。
@@ -58,7 +61,7 @@ public class AnnouncementBroadcastService {
     public BroadcastResult broadcast(BroadcastRequest req) {
 
         // 1. メンバーシップ検証
-        accessControlService.checkMembership(
+        scopeContentAccessGate.checkMembershipForWrite(
                 req.getCallerUserId(), req.getScopeId(), req.getScopeType());
 
         // 2. MEMBER の priority 制限
@@ -198,8 +201,11 @@ public class AnnouncementBroadcastService {
         boolean includeSupporters = !AnnouncementVisibility.MEMBERS_AND_ABOVE.equals(req.getTargetRole());
         // ポートの実装は social の outbox に1行書くだけ（social の tx から notification の表へは書かない。
         // 宛先集合とジョブはコミット後に通知ドメインの relay が登録する。CLAUDE.md DB 設計の原則 #5・D-3P）。
+        // 遷移先の組織 slug は宛先の解決（トランザクションの外）で organization の公開 Service から引いて運ばれてくる
+        // （ここで引き直すと本トランザクションから organization ドメインへ届く。D-3T。CMP-261206-0224）。
         pushEnqueuer.enqueue(new AnnouncementPushEnqueuer.NarrowedAnnouncementPush(
                 req.getScopeId(),
+                audience.pushScopeSlug(),
                 audience.resolvedTeamIds(),
                 feedId,
                 contentId,

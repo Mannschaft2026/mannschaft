@@ -2,8 +2,10 @@ package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.payment.constant.ContentGateType;
+import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import com.mannschaft.app.social.announcement.dto.AnnouncementPreviewResponse;
@@ -29,19 +31,29 @@ public class AnnouncementPreviewService {
     private final AnnouncementPreviewSourceService sourceService;
     private final PaymentGateService paymentGateService;
     private final Clock clock;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public AnnouncementPreviewService(AnnouncementFeedRepository feedRepository, RoleResolver roleResolver,
             OrgAnnouncementAudienceAccess audienceAccess, AnnouncementPreviewSourceService sourceService,
-            PaymentGateService paymentGateService, @Qualifier("wallClock") Clock clock) {
+            PaymentGateService paymentGateService, @Qualifier("wallClock") Clock clock,
+            ScopeContentAccessGate scopeContentAccessGate) {
         this.feedRepository = feedRepository;
         this.roleResolver = roleResolver;
         this.audienceAccess = audienceAccess;
         this.sourceService = sourceService;
         this.paymentGateService = paymentGateService;
         this.clock = clock;
+        this.scopeContentAccessGate = scopeContentAccessGate;
     }
 
     public AnnouncementPreviewResponse preview(AnnouncementScopeType type, Long scopeId, Long feedId, Long viewer) {
+        // CMP-261124-0159: チームのお知らせ本文はチームの中身。非公開チームの正式メンバー以上でない者は、お知らせの存在を確かめる前に
+        // 不在のお知らせと同一の 404（ANNOUNCE_001）にする（存在を判別させない。元コンテンツ側の再検証より前に閉じる）。
+        // SYSTEM_ADMIN は従来どおり（F00 §20.2 規則 6。判定は共通の門の UnlessSystemAdmin に委ね、独自の判定は持たない）。
+        if (type == AnnouncementScopeType.TEAM
+                && scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(viewer, scopeId, "TEAM")) {
+            throw notFound();
+        }
         var feed = feedRepository.findById(feedId).orElseThrow(AnnouncementPreviewService::notFound);
         LocalDateTime now = LocalDateTime.now(clock);
         if (feed.getScopeType() != type || !Objects.equals(feed.getScopeId(), scopeId)
@@ -77,9 +89,11 @@ public class AnnouncementPreviewService {
         // 告知本文の FULL は課金が満たされているか、組織（スコープ自身）での ADMIN / SYSTEM_ADMIN のときだけ。
         // 宛先チームの ADMIN は組織の課金を素通ししない（M2）。
         boolean feedFull = gate.isAccessible() || "ADMIN".equals(role) || "SYSTEM_ADMIN".equals(role);
+        // ロック表示（paywall）に載せるお知らせ自体のゲート。FULL（課金充足・管理者）ならロックの原因ではない。
+        var feedLockGate = feedFull ? null : gate;
         if (directAllowed) {
             try {
-                return load(feed, viewer, feedFull, null);
+                return load(feed, viewer, feedLockGate, null);
             } catch (BusinessException e) {
                 // 既知の認可/不在のみ秘匿する。DB・署名・課金障害を404へ丸めない。
                 if (!isKnownDenial(e)) throw e;
@@ -87,21 +101,26 @@ public class AnnouncementPreviewService {
             }
         }
         try {
-            return load(feed, viewer, feedFull, delegatedRole);
+            return load(feed, viewer, feedLockGate, delegatedRole);
         } catch (BusinessException e) {
             if (isKnownDenial(e)) throw notFound();
             throw e;
         }
     }
 
-    /** 元コンテンツを読んでレスポンスを組み立てる。delegatedRole が null なら直属経路、非 null なら委任経路。 */
-    private AnnouncementPreviewResponse load(AnnouncementFeedEntity feed, Long viewer, boolean feedFull,
+    /**
+     * 元コンテンツを読んでレスポンスを組み立てる。delegatedRole が null なら直属経路、非 null なら委任経路。
+     *
+     * @param feedLockGate お知らせ自体のゲートがロックしているときの判定（FULL なら null）
+     */
+    private AnnouncementPreviewResponse load(AnnouncementFeedEntity feed, Long viewer, GateCheckResponse feedLockGate,
                                              String delegatedRole) {
+        boolean feedFull = feedLockGate == null;
         if (delegatedRole != null) {
             if (!feedFull) {
                 // 告知が課金 LOCKED でも、元コンテンツの最新の実在・認可・所有スコープの拒否は 404 のままにする（存在秘匿）
-                sourceService.metadataDelegated(feed, viewer, delegatedRole);
-                return AnnouncementPreviewResponse.locked(feed.getId(), feed.getScopeType(), feed.getScopeId());
+                var metadata = sourceService.metadataDelegated(feed, viewer, delegatedRole);
+                return sourceService.locked(feed, viewer, feedLockGate, metadata.lockGate());
             }
             // 委任経路の本文取得は、実在・所有スコープ・F00（委任役割）・strict 課金を本文取得の中で一括して評価する
             // （元ブログの課金 LOCKED なら LOCKED を返す）。metadata を別に評価して SQL を二重に発行しない。
@@ -109,7 +128,7 @@ public class AnnouncementPreviewService {
         }
         var metadata = sourceService.metadata(feed, viewer);
         if (!feedFull || "LOCKED".equals(metadata.accessState())) {
-            return AnnouncementPreviewResponse.locked(feed.getId(), feed.getScopeType(), feed.getScopeId());
+            return sourceService.locked(feed, viewer, feedLockGate, metadata.lockGate());
         }
         return sourceService.full(feed, viewer, metadata);
     }

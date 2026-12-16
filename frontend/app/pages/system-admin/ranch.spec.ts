@@ -20,6 +20,9 @@ mockNuxtImport('useErrorReport', () => () => ({ capture: external.report }))
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
 mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（CMP-261014-1425）。
+// この画面の外部HTTP境界とは別系統なので、フラグ読取APIだけを差し替えて画面のHTTP計数に混ぜない。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 const wrappers: { unmount: () => void }[] = []
 const publications: { resolve: (value: Response) => void; signal?: AbortSignal }[] = []
