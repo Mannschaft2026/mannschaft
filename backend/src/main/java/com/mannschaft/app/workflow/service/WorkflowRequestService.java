@@ -3,6 +3,7 @@ package com.mannschaft.app.workflow.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.workflow.WorkflowErrorCode;
@@ -21,6 +22,7 @@ import com.mannschaft.app.workflow.entity.WorkflowTemplateStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestAttachmentRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
+import com.mannschaft.app.workflow.repository.WorkflowRequestSourceLockRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +32,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * ワークフロー申請サービス。申請のCRUD・提出・取り下げ・ステータス管理を担当する。
@@ -47,6 +51,8 @@ public class WorkflowRequestService {
     private final WorkflowRequestAttachmentRepository attachmentRepository;
     private final StorageAclService storageAclService;
     private final WorkflowTemplateStepRepository templateStepRepository;
+    /** 連携元ロック行（CMP-260909-2152 β2 {@link #startOrResumeForSource}）。 */
+    private final WorkflowRequestSourceLockRepository sourceLockRepository;
     private final WorkflowTemplateService templateService;
     private final WorkflowMapper workflowMapper;
     private final AccessControlService accessControlService;
@@ -294,6 +300,58 @@ public class WorkflowRequestService {
         WorkflowRequestEntity saved = requestRepository.save(entity);
         log.info("ワークフロー申請提出: requestId={}", requestId);
         return buildRequestResponse(saved);
+    }
+
+    /**
+     * CMP-260909-2152 β2: 連携元（source_type, source_id）単位で申請を 1 件に保ちつつ起票・提出再開する（システム起動用。認可なし）。
+     *
+     * <p>1TX・workflow Repository のみ。</p>
+     * <ol>
+     *   <li>連携元ロック行（UNIQUE(source_type, source_id)）を作成（既存なら同じ行）し FOR UPDATE で握る。
+     *       同じ連携元の呼び出しはここで直列化される</li>
+     *   <li>同じ連携元の生存申請（論理削除を除く）を古い順に取り、最古を正とする（2 件以上は既存重複として警告ログ。触らない）</li>
+     *   <li>無ければ作成と提出を同じ TX で行う（提出で落ちれば作成ごと巻き戻り、下書きを残さない）</li>
+     *   <li>正の申請が DRAFT なら提出を再開する</li>
+     *   <li>提出済み以降なら何もしない</li>
+     * </ol>
+     * <p>既存の申請データに一意制約は付けない（既存重複の恐れ）。重複排除はロック行で行う。</p>
+     *
+     * @param scopeType   スコープ種別
+     * @param scopeId     スコープ ID
+     * @param templateId  ワークフロー雛形 ID
+     * @param sourceType  連携元種別
+     * @param sourceId    連携元 ID
+     * @param title       起票時のタイトル
+     * @param fieldValues 起票時の入力値（JSON、null 可）
+     * @return 正とした申請
+     */
+    @Transactional
+    public WorkflowRequestResponse startOrResumeForSource(String scopeType, Long scopeId, Long templateId,
+                                                          String sourceType, Long sourceId,
+                                                          String title, String fieldValues) {
+        sourceLockRepository.insertOrTouch(toBytes(UuidV7.generate()), sourceType, sourceId);
+        sourceLockRepository.lockBySource(sourceType, sourceId);
+
+        List<WorkflowRequestEntity> live = requestRepository.findBySourceTypeAndSourceIdOrderByIdAsc(sourceType, sourceId);
+        if (live.isEmpty()) {
+            WorkflowRequestResponse created = createRequest(scopeType, scopeId, null,
+                    new CreateWorkflowRequestRequest(templateId, title, fieldValues, sourceType, sourceId));
+            return submitRequest(scopeType, scopeId, created.getId());
+        }
+        if (live.size() > 1) {
+            log.warn("ワークフロー申請: 同じ連携元の生存申請が複数あるため最古を正とする: sourceType={}, sourceId={}, requestIds={}",
+                    sourceType, sourceId, live.stream().map(WorkflowRequestEntity::getId).toList());
+        }
+        WorkflowRequestEntity head = live.get(0);
+        if (head.isSubmittable()) {
+            return submitRequest(scopeType, scopeId, head.getId());
+        }
+        return buildRequestResponse(head);
+    }
+
+    /** UUID → BINARY(16)（Hibernate が UUID を書くのと同じ並び）。ネイティブ SQL の主キー受け渡し用。 */
+    private static byte[] toBytes(UUID id) {
+        return ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
     }
 
     /**

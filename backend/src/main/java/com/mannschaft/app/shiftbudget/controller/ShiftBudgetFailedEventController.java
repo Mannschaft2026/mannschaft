@@ -4,6 +4,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventRetryCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,6 +43,7 @@ import java.util.List;
 public class ShiftBudgetFailedEventController {
 
     private final ShiftBudgetFailedEventService failedEventService;
+    private final ShiftBudgetFailedEventRetryCoordinator retryCoordinator;
 
     @GetMapping
     @Operation(summary = "失敗イベント一覧を取得 (status で絞り込み可、新しい順)")
@@ -58,7 +60,7 @@ public class ShiftBudgetFailedEventController {
     public ApiResponse<FailedEventResponse> retry(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable("id") Long id) {
-        return ApiResponse.of(failedEventService.retry(organizationId, id));
+        return ApiResponse.of(retryCoordinator.retry(organizationId, id));
     }
 
     @PostMapping("/{id}/resolve")

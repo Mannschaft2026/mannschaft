@@ -28,6 +28,10 @@ public interface ShiftBudgetMonthlyCloseEventRepository extends JpaRepository<Sh
     Optional<ShiftBudgetMonthlyCloseEventEntity> findActiveForUpdate(@Param("allocationId") Long allocationId,
                                                                     @Param("targetMonth") String targetMonth);
 
+    /** 割当×期間キーの指定状態のイベント（ロックなし。月次締め後の訂正が CLOSED の締めを引く。CMP-260909-2152 β）。 */
+    Optional<ShiftBudgetMonthlyCloseEventEntity> findByAllocationIdAndTargetMonthAndState(Long allocationId, String targetMonth,
+                                                                                    ShiftBudgetCloseEventState state);
+
     /** イベントを {@code FOR UPDATE} で取る（Commit・Abort 用）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM ShiftBudgetMonthlyCloseEventEntity e WHERE e.id = :id")

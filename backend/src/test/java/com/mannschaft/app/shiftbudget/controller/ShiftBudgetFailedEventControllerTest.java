@@ -9,6 +9,7 @@ import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventRetryCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,6 +69,9 @@ class ShiftBudgetFailedEventControllerTest {
 
     @MockitoBean
     private ShiftBudgetFailedEventService failedEventService;
+
+    @MockitoBean
+    private ShiftBudgetFailedEventRetryCoordinator retryCoordinator;
 
     @MockitoBean
     private AuthTokenService authTokenService;
@@ -137,7 +141,7 @@ class ShiftBudgetFailedEventControllerTest {
     @Test
     @DisplayName("POST /failed-events/{id}/retry → 200")
     void retry_200() throws Exception {
-        given(failedEventService.retry(eq(ORG_ID), eq(EVENT_ID))).willReturn(sample());
+        given(retryCoordinator.retry(eq(ORG_ID), eq(EVENT_ID))).willReturn(sample());
 
         mockMvc.perform(post("/api/v1/shift-budget/failed-events/" + EVENT_ID + "/retry")
                         .header("X-Organization-Id", ORG_ID))
@@ -149,7 +153,7 @@ class ShiftBudgetFailedEventControllerTest {
     @DisplayName("POST retry: 終端ステータス → 409 (FAILED_EVENT_NOT_RETRIABLE)")
     void retry_409() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE))
-                .given(failedEventService).retry(eq(ORG_ID), eq(EVENT_ID));
+                .given(retryCoordinator).retry(eq(ORG_ID), eq(EVENT_ID));
 
         mockMvc.perform(post("/api/v1/shift-budget/failed-events/" + EVENT_ID + "/retry")
                         .header("X-Organization-Id", ORG_ID))
@@ -160,7 +164,7 @@ class ShiftBudgetFailedEventControllerTest {
     @DisplayName("POST retry: 別組織 → 404 (FAILED_EVENT_NOT_FOUND)")
     void retry_404() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND))
-                .given(failedEventService).retry(eq(ORG_ID), eq(EVENT_ID));
+                .given(retryCoordinator).retry(eq(ORG_ID), eq(EVENT_ID));
 
         mockMvc.perform(post("/api/v1/shift-budget/failed-events/" + EVENT_ID + "/retry")
                         .header("X-Organization-Id", ORG_ID))
@@ -171,7 +175,7 @@ class ShiftBudgetFailedEventControllerTest {
     @DisplayName("POST retry: BUDGET_ADMIN_REQUIRED → 403")
     void retry_403() throws Exception {
         willThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
-                .given(failedEventService).retry(eq(ORG_ID), eq(EVENT_ID));
+                .given(retryCoordinator).retry(eq(ORG_ID), eq(EVENT_ID));
 
         mockMvc.perform(post("/api/v1/shift-budget/failed-events/" + EVENT_ID + "/retry")
                         .header("X-Organization-Id", ORG_ID))

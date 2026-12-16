@@ -21,7 +21,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -46,6 +45,8 @@ class ShiftBudgetRetryExecutorTest {
     private ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     @Mock
     private ShiftBudgetNotificationResendService notificationResendService;
+    @Mock
+    private ShiftBudgetFailedEventService failedEventService;
 
     private ShiftBudgetRetryExecutor executor;
 
@@ -53,7 +54,11 @@ class ShiftBudgetRetryExecutorTest {
     void setUp() {
         executor = new ShiftBudgetRetryExecutor(
                 repository, thresholdAlertEvaluationService, notificationResendService,
-                new ObjectMapper());
+                new ObjectMapper(), failedEventService);
+    }
+
+    private ShiftBudgetRetryClaim claim(ShiftBudgetFailedEventType type, Long sourceId, String payload) {
+        return new ShiftBudgetRetryClaim(1L, 1L, type, sourceId, payload, 1);
     }
 
     private ShiftBudgetFailedEventEntity entity(ShiftBudgetFailedEventType type,
@@ -67,14 +72,16 @@ class ShiftBudgetRetryExecutorTest {
                 .retryCount(0)
                 .status(ShiftBudgetFailedEventStatus.PENDING)
                 .build();
-        given(repository.findForUpdate(row.getId(), row.getOrganizationId())).willReturn(Optional.of(row));
+        org.mockito.Mockito.lenient().when(repository.findForUpdate(row.getId(), row.getOrganizationId()))
+                .thenReturn(Optional.of(row));
         return row;
     }
 
     @Test
-    @DisplayName("NOTIFICATION_SEND 成功 → 再送サービスへ payload を渡し SUCCEEDED になる")
+    @DisplayName("NOTIFICATION_SEND 成功 → 再送サービスへ payload を渡し、試行番号付きで成功を記録する")
     void 通知再送成功() {
-        ShiftBudgetFailedEventEntity e = entity(
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+        ShiftBudgetRetryClaim c = claim(
                 ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
                 "{\"user_ids\":[10,11],\"type\":\"SHIFT_BUDGET_THRESHOLD_ALERT\",\"title\":\"t\","
                         + "\"body\":\"b\",\"title_key\":\"k.title\",\"body_key\":\"k.body80\","
@@ -82,22 +89,20 @@ class ShiftBudgetRetryExecutorTest {
                         + "\"source_type\":\"SHIFT_BUDGET_ALLOCATION\","
                         + "\"source_id\":42,\"scope_id\":1,\"action_url\":\"/u\"}");
 
-        boolean result = executor.execute(e);
-
-        assertThat(result).isTrue();
-        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
+        assertThat(executor.run(c)).isTrue();
         // Issue #2908: 保存済みの ja 固定文字列ではなく i18n キーと閾値を渡すこと。
         verify(notificationResendService).resend(
                 eq(List.of(10L, 11L)), eq("SHIFT_BUDGET_THRESHOLD_ALERT"),
                 eq("k.title"), eq("k.body80"), eq(80),
                 eq("t"), eq("b"),
                 eq("SHIFT_BUDGET_ALLOCATION"), eq(42L), eq(1L), eq("/u"));
+        verify(failedEventService).recordResult(1L, 1, true, null);
     }
 
     @Test
-    @DisplayName("NOTIFICATION_SEND 失敗 → FAILED として記録し retry_count が積み上がる（rollback で消えない）")
+    @DisplayName("NOTIFICATION_SEND 失敗 → 例外を握らず、試行番号付きで失敗を記録する（TX の外なので記録は巻き戻らない）")
     void 通知再送失敗でも記録が残る() {
-        ShiftBudgetFailedEventEntity e = entity(
+        ShiftBudgetRetryClaim c = claim(
                 ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
                 "{\"user_ids\":[10],\"title\":\"t\",\"body\":\"b\",\"title_key\":\"k.title\","
                         + "\"body_key\":\"k.body80\",\"threshold_percent\":80,"
@@ -106,25 +111,18 @@ class ShiftBudgetRetryExecutorTest {
                 .given(notificationResendService).resend(
                         any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
 
-        boolean result = executor.execute(e);
-
-        assertThat(result).isFalse();
-        assertThat(e.getRetryCount()).isEqualTo(1);
-        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
-        assertThat(e.getErrorMessage()).contains("Notification resend failed");
-        // 着手マーク（saveAndFlush）と結果記録（save）の両方が呼ばれていること。
-        verify(repository, times(1)).saveAndFlush(e);
-        verify(repository, times(1)).save(e);
+        assertThat(executor.run(c)).isFalse();
+        verify(failedEventService).recordResult(eq(1L), eq(1), eq(false),
+                org.mockito.ArgumentMatchers.contains("Notification resend failed"));
     }
 
     @Test
-    @DisplayName("NOTIFICATION_SEND payload に user_ids が無い → 再送を呼ばず FAILED（空・0件の攻め口）")
+    @DisplayName("NOTIFICATION_SEND payload に user_ids が無い → 再送を呼ばず失敗を記録（空・0件の攻め口）")
     void 通知再送_受信者なしペイロード() {
-        ShiftBudgetFailedEventEntity e = entity(
-                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID, "{\"user_ids\":[]}");
-
-        assertThat(executor.execute(e)).isFalse();
-        assertThat(e.getErrorMessage()).contains("no user_ids");
+        assertThat(executor.run(claim(
+                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID, "{\"user_ids\":[]}"))).isFalse();
+        verify(failedEventService).recordResult(eq(1L), eq(1), eq(false),
+                org.mockito.ArgumentMatchers.contains("no user_ids"));
         verifyNoInteractions(notificationResendService);
     }
 
@@ -133,19 +131,17 @@ class ShiftBudgetRetryExecutorTest {
     void 通知再送_旧payloadを救う() {
         // Issue #2908 より前に永続化された行にはこの2キーが無い。必須にすると
         // アップグレードを境に未送信の通知がまとめて EXHAUSTED になって失われる。
-        ShiftBudgetFailedEventEntity e = entity(
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+        ShiftBudgetRetryClaim c = claim(
                 ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
                 "{\"user_ids\":[10],\"type\":\"SHIFT_BUDGET_THRESHOLD_ALERT\","
                         + "\"title\":\"シフト予算 警告 (120%)\",\"body\":\"予算 120% を超過しました（重大）\","
                         + "\"source_type\":\"SHIFT_BUDGET_ALLOCATION\",\"source_id\":42,"
                         + "\"scope_id\":1,\"action_url\":\"/u\",\"threshold_percent\":120}");
 
-        boolean result = executor.execute(e);
-
-        assertThat(result)
+        assertThat(executor.run(c))
                 .as("旧形式 payload の再送が失敗すると、未送信の通知がリトライ上限で失われる")
                 .isTrue();
-        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
         verify(notificationResendService).resend(
                 eq(List.of(10L)), eq("SHIFT_BUDGET_THRESHOLD_ALERT"),
                 eq("notification.shiftBudget.thresholdAlert.title"),
@@ -158,11 +154,10 @@ class ShiftBudgetRetryExecutorTest {
     @Test
     @DisplayName("P1-b: threshold_percent すら無い最古の payload でも、保存済みの固定文言で再送する")
     void 通知再送_閾値も無い最古payload() {
-        ShiftBudgetFailedEventEntity e = entity(
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+        assertThat(executor.run(claim(
                 ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
-                "{\"user_ids\":[10],\"title\":\"保存済み件名\",\"body\":\"保存済み本文\"}");
-
-        assertThat(executor.execute(e))
+                "{\"user_ids\":[10],\"title\":\"保存済み件名\",\"body\":\"保存済み本文\"}")))
                 .as("i18n キーも閾値も無い行を捨てない（ja で届けるほうが失うよりよい）")
                 .isTrue();
         verify(notificationResendService).resend(
@@ -171,55 +166,49 @@ class ShiftBudgetRetryExecutorTest {
     }
 
     @Test
-    @DisplayName("THRESHOLD_ALERT → 閾値再評価へ委譲し SUCCEEDED になる")
+    @DisplayName("THRESHOLD_ALERT → 訂正後の消化額で閾値を判定し直す（evaluateAndTrigger）")
     void 閾値再評価() {
-        ShiftBudgetFailedEventEntity e = entity(
-                ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
-
-        assertThat(executor.execute(e)).isTrue();
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+        assertThat(executor.run(claim(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}"))).isTrue();
         verify(thresholdAlertEvaluationService).evaluateAndTrigger(ALLOCATION_ID);
-        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
     }
 
     @Test
-    @DisplayName("THRESHOLD_ALERT で source_id が null → FAILED（null の攻め口）")
+    @DisplayName("THRESHOLD_ALERT で source_id が null → 失敗を記録（null の攻め口）")
     void 閾値再評価_sourceIdなし() {
-        ShiftBudgetFailedEventEntity e = entity(
-                ShiftBudgetFailedEventType.THRESHOLD_ALERT, null, "{}");
-
-        assertThat(executor.execute(e)).isFalse();
-        assertThat(e.getErrorMessage()).contains("no source_id");
+        assertThat(executor.run(claim(ShiftBudgetFailedEventType.THRESHOLD_ALERT, null, "{}"))).isFalse();
+        verify(failedEventService).recordResult(eq(1L), eq(1), eq(false),
+                org.mockito.ArgumentMatchers.contains("no source_id"));
         verifyNoInteractions(thresholdAlertEvaluationService);
     }
 
     @Test
-    @DisplayName("WORKFLOW_START → payload の allocation_id で閾値再評価へ委譲する")
+    @DisplayName("WORKFLOW_START → 閾値を判定し直さず、保存済みの警告へワークフローを起動する")
     void ワークフロー再開始() {
-        ShiftBudgetFailedEventEntity e = entity(
-                ShiftBudgetFailedEventType.WORKFLOW_START, 900L, "{\"allocation_id\":42}");
-
-        assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateAndTrigger(ALLOCATION_ID);
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+        assertThat(executor.run(claim(ShiftBudgetFailedEventType.WORKFLOW_START, 900L,
+                "{\"allocation_id\":42,\"alert_id\":900,\"workflow_id\":7}"))).isTrue();
+        verify(thresholdAlertEvaluationService).startWorkflowForSavedAlert(ALLOCATION_ID, 900L, 7L);
+        verify(thresholdAlertEvaluationService, org.mockito.Mockito.never()).evaluateAndTrigger(any());
     }
 
     @Test
-    @DisplayName("MAX_RETRY 到達で EXHAUSTED（境界値の攻め口）")
-    void 上限到達でEXHAUSTED() {
-        ShiftBudgetFailedEventEntity e = ShiftBudgetFailedEventEntity.builder()
-                .id(1L)
-                .organizationId(1L)
-                .eventType(ShiftBudgetFailedEventType.THRESHOLD_ALERT)
-                .sourceId(null)
-                .payload("{}")
-                .retryCount(ShiftBudgetRetryExecutor.MAX_RETRY - 1)
-                .status(ShiftBudgetFailedEventStatus.PENDING)
-                .build();
-        given(repository.findForUpdate(e.getId(), e.getOrganizationId())).willReturn(Optional.of(e));
+    @DisplayName("結果の記録が捨てられた（古い試行・手動補正済み）なら成功扱いにしない")
+    void 記録が捨てられたら成功扱いしない() {
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(false);
+        assertThat(executor.run(claim(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}"))).isFalse();
+    }
 
-        assertThat(executor.execute(e)).isFalse();
-        assertThat(e.getRetryCount()).isEqualTo(ShiftBudgetRetryExecutor.MAX_RETRY);
-        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
-        assertThat(executor.isTerminal(e.getStatus())).isTrue();
+    @Test
+    @DisplayName("execute: バッチが選んだ世代で着手してから実行する")
+    void executeは世代条件付きで着手する() {
+        ShiftBudgetFailedEventEntity snapshot = entity(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
+        given(failedEventService.claimIfUnchanged(1L, ShiftBudgetFailedEventStatus.PENDING, 0, null))
+                .willReturn(claim(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}"));
+        given(failedEventService.recordResult(1L, 1, true, null)).willReturn(true);
+
+        assertThat(executor.execute(snapshot)).isTrue();
+        verify(thresholdAlertEvaluationService).evaluateAndTrigger(ALLOCATION_ID);
     }
 
     @Test

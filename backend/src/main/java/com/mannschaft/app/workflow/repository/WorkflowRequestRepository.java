@@ -95,4 +95,10 @@ public interface WorkflowRequestRepository extends JpaRepository<WorkflowRequest
      * ソースタイプとソースIDで申請を取得する。
      */
     Optional<WorkflowRequestEntity> findBySourceTypeAndSourceId(String sourceType, Long sourceId);
+
+    /**
+     * 同じ連携元の生存申請（論理削除を除く）を古い順に取得する（CMP-260909-2152 β2 {@code startOrResumeForSource}）。
+     * 既存データに一意制約が無いため 2 件以上あり得る。
+     */
+    List<WorkflowRequestEntity> findBySourceTypeAndSourceIdOrderByIdAsc(String sourceType, Long sourceId);
 }

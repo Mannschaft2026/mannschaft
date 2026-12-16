@@ -35,6 +35,11 @@ public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBud
     Optional<ShiftBudgetFailedEventEntity> findForUpdate(
             @Param("id") Long id, @Param("organizationId") Long organizationId);
 
+    /** 再試行の着手・結果記録（CMP-260909-2152 β2）で、最新行を同じトランザクション内で排他取得する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id")
+    Optional<ShiftBudgetFailedEventEntity> findByIdForUpdate(@Param("id") Long id);
+
     /**
      * リトライバッチ用クエリ: {@code statuses} に含まれる行のうち、
      * 最終リトライ時刻が NULL（未着手）または {@code threshold} 以前のものを抽出する。
