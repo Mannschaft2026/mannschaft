@@ -14,6 +14,8 @@ export interface SidebarItem {
   absolutePath?: string
   moduleSlug: string | null
   requiredRole: 'MEMBER' | 'DEPUTY_ADMIN' | 'ADMIN'
+  /** この項目が属する機能フラグのキー（項目生成側が機能ゲートを明示するための付記。表示判定は呼び出し側で済ませる）。 */
+  gateKey?: string
   /**
    * 個別の可視判定。`receipt-manage` は領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ
    * （moduleSlug の判定は残す）。

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { markRaw } from 'vue'
-import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 
 const { apiMock, policyMock, handleApiErrorMock } = vi.hoisted(() => ({ apiMock: vi.fn(), policyMock: vi.fn(), handleApiErrorMock: vi.fn() }))
