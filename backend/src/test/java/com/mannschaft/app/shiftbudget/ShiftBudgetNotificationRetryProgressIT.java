@@ -3,12 +3,12 @@ package com.mannschaft.app.shiftbudget;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.notification.service.NotificationDispatchService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
 import com.mannschaft.app.shiftbudget.event.BudgetThresholdAlertTriggeredEvent;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -16,21 +16,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.MySQLContainer;
 
 import java.time.Duration;
 import java.util.List;
@@ -48,50 +41,18 @@ import static org.mockito.Mockito.when;
  *
  * <p>初回失敗の記録はretry_count=0であり、executeの試行回数とは分けて観測する。
  * テスト全体を@Transactionalで包まず、各試行の完了後に別TXで同じfailed_eventを読み直す。
- * 外部dispatchとValkey境界だけを差し替え、通知INSERT・失敗CHECK・保存・commitを実物で通す。
+ * 構成キーを増やさないため {@link AbstractFlywaySchemaIntegrationTest}（実Flyway・共有MySQL・Valkey境界mock）を継承し、通知INSERT・失敗CHECK・保存・commitを実物で通す。
  * 正常にcommitする逐次再送の契約であり、crash後や並行manualのexactly-onceを証明しない。</p>
  */
-@SpringBootTest(properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none",
-        "spring.docker.compose.enabled=false",
-        "mannschaft.websocket.relay.enabled=false",
-        "mannschaft.email.simulate=true",
-        "STRIPE_BILLING_PORTAL_CONFIGURATION_ID="
-})
-@ActiveProfiles("test")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("CMP0303 累積再送の受信者進捗（実Flyway/MySQL）")
-class ShiftBudgetNotificationRetryProgressIT {
+class ShiftBudgetNotificationRetryProgressIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final String TYPE = "SHIFT_BUDGET_THRESHOLD_ALERT";
     private static final String CONSTRAINT = "chk_cmp0303_notification_failure";
     private static final long ORGANIZATION_ID = 830300L;
     private static final AtomicLong IDS = new AtomicLong(830300L);
 
-    /** 接続先は専用TCに固定する。Docker不在で本番・共有DBへfallbackしない。 */
-    @SuppressWarnings("resource")
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("cmp0303_retry_contract")
-            .withUsername("test").withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw,size=512m"))
-            .withCommand("--log-bin-trust-function-creators=1")
-            .withReuse(false);
-
-    static {
-        MYSQL.start();
-    }
-
-    @DynamicPropertySource
-    static void configureOwnedDatabase(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-    }
-
-    @MockitoBean private NotificationDispatchService externalDispatch;
-    /** 共通MySQL基底と同じ外部Valkey境界。実LocaleCacheはDBとインメモリcacheを使う。 */
-    @MockitoBean private StringRedisTemplate redisTemplate;
     @Autowired private ShiftBudgetRetryExecutor executor;
     @Autowired private ShiftBudgetFailedEventService failedEvents;
     @Autowired private ShiftBudgetFailedEventRepository repository;
@@ -114,7 +75,7 @@ class ShiftBudgetNotificationRetryProgressIT {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         assertThat(AopUtils.isAopProxy(executor)).isTrue();
         assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class))
-                .isEqualTo("cmp0303_retry_contract");
+                .isEqualTo("mannschaft_flyway_schema");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1",
                 Long.class)).isPositive();
         fixture = new Fixture(IDS.incrementAndGet(),
