@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   featureError: { value: null as unknown },
   /** useState の代替（happy-dom 環境は Nuxt アプリが無い）。キー単位で同じ ref を返す */
   states: new Map<string, unknown>(),
-  callHook: vi.fn(async () => {}),
+  callHook: vi.fn<(name: string) => Promise<void>>(async () => {}),
   featureArgs: [] as unknown[],
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
