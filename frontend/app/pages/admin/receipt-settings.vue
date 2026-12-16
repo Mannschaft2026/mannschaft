@@ -5,9 +5,9 @@
  * scopeId が確定するまで API を叩かない（空文字を Long scopeId へ送ると 400 になるため）。
  * 更新は差分更新（PATCH）。触っていない項目は送らず、明示クリアしたい項目だけ空文字で送る。
  */
-import type { RouteLocationNormalized } from 'vue-router'
 import type { ReceiptIssuerSettings } from '~/types/receipt'
-import { adminScopePageKey, changesAdminScopeQuery } from '~/composables/useAdminScopePageKey'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+import { useAdminScopeUnsavedGuard } from '~/composables/useAdminScopeUnsavedGuard'
 
 // スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
 definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
@@ -289,13 +289,11 @@ async function handleDeleteLogo() {
 
 // 未保存の変更があるまま離脱しようとした場合に確認する（ADHD 配慮・§9.5）
 function confirmDiscardUnsaved(): boolean {
-  return !dirty.value || window.confirm(t('receipt.settings.hint.unsavedChanges'))
+  return window.confirm(t('receipt.settings.hint.unsavedChanges'))
 }
-onBeforeRouteLeave(() => confirmDiscardUnsaved())
-// 同じ画面のまま別スコープ（?scope・?scopeId）へ移る（戻る・進む等）と、ページキーでフォームが作り直され入力が失われる。
-// クエリだけの遷移では onBeforeRouteLeave が走らないため、ここでも確認する。拒否すれば遷移は中断し、
-// ミドルウェア admin-scope-query の current の反映（遷移の確定時だけ）も行われない（AC-7 Codex4 P2）。
-onBeforeRouteUpdate((to: RouteLocationNormalized, from: RouteLocationNormalized) => !changesAdminScopeQuery(to, from) || confirmDiscardUnsaved())
+// 離脱と、同じ画面のままのスコープ変更（ページキーでフォームが作り直され入力が失われる）の両方で確認する。
+// 確認は 1 回の遷移につき 1 回（vue-router 本体のガードを使う理由は useAdminScopeUnsavedGuard）。
+useAdminScopeUnsavedGuard({ isDirty: dirty, confirm: confirmDiscardUnsaved })
 </script>
 
 <template>

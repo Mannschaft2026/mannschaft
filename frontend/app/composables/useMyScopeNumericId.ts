@@ -6,7 +6,8 @@ import type { MaybeRefOrGetter } from 'vue'
  * FRONTEND_CODING_CONVENTION.md）ため、管理メニュー・サイドバーが数値 ID を必要とする。
  *
  * 所属一覧は既存のストア（useTeamStore / useOrganizationStore）を共有し、進行中の取得は 1 本にまとまる。
- * 一覧に slug が無い・id が正の安全整数でない場合は null（slug を数値 ID の代わりに流さない）。
+ * 識別子は slug か数値 ID の文字列（/teams/42/... でも解決する。slug 一致を先に試す。CMP-260902-1016 Codex10 P2-a）。
+ * 一覧に該当が無い・id が正の安全整数でない場合は null（slug を数値 ID の代わりに流さない）。
  * 取得済みの判定は「有効な数値 ID が得られたか」で行う（id だけ壊れた一覧を取得済みとみなさない。AC-10）。
  *
  * 取得失敗（loadError）は、呼び出し元自身の ensureLoaded の結果ではなく、所属一覧ストアの「最新の取得の成否」
@@ -36,14 +37,25 @@ function asNumericId(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
+/** ルートの識別子が正の安全整数の文字列（先頭ゼロ・符号・小数なし）なら、その数値を id に持つ所属を返す。 */
+function findByNumericRef<T extends { id?: unknown }>(list: readonly T[], ref: string): T | undefined {
+  if (!/^[1-9]\d*$/.test(ref)) return undefined
+  const numeric = Number(ref)
+  if (!Number.isSafeInteger(numeric)) return undefined
+  return list.find(scope => scope.id === numeric)
+}
+
 export function useMyScopeNumericId(scopeType: 'team' | 'organization', slug: MaybeRefOrGetter<string>) {
   const teamStore = useTeamStore()
   const organizationStore = useOrganizationStore()
 
   const entry = computed<ScopeNumericIdEntry | null>(() => {
     const target = toValue(slug)
-    const list = scopeType === 'team' ? teamStore.myTeams : organizationStore.myOrganizations
-    const found = list.find(scope => scope.slug === target)
+    const list: ReadonlyArray<{ id: number, slug: string, name: string }> = scopeType === 'team' ? teamStore.myTeams : organizationStore.myOrganizations
+    // slug 一致を先に試し、無ければ数値 ID（正の安全整数の文字列）として所属一覧の id と照合する（Codex10 P2-a）。
+    // /teams/42/admin/settings のように数値 ID で開かれても解決できる。数字だけの slug は BE の SlugValidator が
+    // 禁止するため曖昧さは生じないが、万一あっても slug 一致を優先する。
+    const found = list.find(scope => scope.slug === target) ?? findByNumericRef(list, target)
     return found ? { numericScopeId: asNumericId(found.id), name: found.name } : null
   })
   const numericScopeId = computed(() => entry.value?.numericScopeId ?? null)

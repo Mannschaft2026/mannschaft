@@ -17,8 +17,12 @@ const { apiMock, updateGuards, leaveGuards } = vi.hoisted(() => ({
 }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => apiMock(url, ...args) }))
 mockNuxtImport('navigateTo', () => vi.fn())
-mockNuxtImport('onBeforeRouteUpdate', () => (guard: NavigationGuard) => { updateGuards.push(guard) })
-mockNuxtImport('onBeforeRouteLeave', () => (guard: NavigationGuard) => { leaveGuards.push(guard) })
+// 画面は vue-router 本体のガード登録関数を明示 import する（useAdminScopeUnsavedGuard。二重確認の防止）。
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  onBeforeRouteUpdate: (guard: NavigationGuard) => { updateGuards.push(guard) },
+  onBeforeRouteLeave: (guard: NavigationGuard) => { leaveGuards.push(guard) },
+}))
 
 const ReceiptSettingsPage = (await import('~/pages/admin/receipt-settings.vue')).default
 
