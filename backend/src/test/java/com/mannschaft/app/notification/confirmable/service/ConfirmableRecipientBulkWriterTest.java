@@ -62,7 +62,7 @@ class ConfirmableRecipientBulkWriterTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        writer = new ConfirmableRecipientBulkWriter(jdbcTemplate, new org.springframework.mock.env.MockEnvironment());
+        writer = new ConfirmableRecipientBulkWriter(jdbcTemplate, new org.springframework.mock.env.MockEnvironment(), java.time.Clock.systemDefaultZone());
         // update(PreparedStatementCreator, KeyHolder): creator を実行して SQL・引数を捕まえ、採番キーを 1001.. で返す。
         given(jdbcTemplate.update(any(PreparedStatementCreator.class), any(KeyHolder.class))).willAnswer(inv -> {
             PreparedStatementCreator creator = inv.getArgument(0);
@@ -195,7 +195,7 @@ class ConfirmableRecipientBulkWriterTest {
         given(jdbcTemplate.update(any(PreparedStatementCreator.class), any(KeyHolder.class))).willReturn(2);
         org.springframework.mock.env.MockEnvironment env = new org.springframework.mock.env.MockEnvironment();
         env.setActiveProfiles("test");
-        ConfirmableRecipientBulkWriter strict = new ConfirmableRecipientBulkWriter(jdbcTemplate, env);
+        ConfirmableRecipientBulkWriter strict = new ConfirmableRecipientBulkWriter(jdbcTemplate, env, java.time.Clock.systemDefaultZone());
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> strict.insertAppNotifications(
                 notification(ScopeType.TEAM), List.of(11L, 12L), "CONFIRMABLE_NOTIFICATION"))

@@ -66,7 +66,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * 所有行は実行ごとの一意な接頭辞・タイトルで識別し {@link #cleanUp()} で消す。</p>
  */
 @DisplayName("CMP-261002-1559 同期 send の受信者上限撤廃と一括INSERT（実DB）")
-@Import(ConfirmableFanoutChunkSinkInsertCountTest.CountingDsConfig.class)
+@Import(ConfirmableCountingDsConfig.class)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ConfirmableNotificationSyncSendBulkIT extends AbstractMySqlIntegrationTest {
 

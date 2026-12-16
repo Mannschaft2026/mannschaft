@@ -8,6 +8,7 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificatio
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -54,6 +56,10 @@ public class ConfirmableRecipientBulkWriter {
 
     private final JdbcTemplate jdbcTemplate;
     private final Environment environment;
+
+    /** 壁時計（引数なし now() は番人違反のため注入。既存の確認通知サービスと同じゾーン基準）。 */
+    @Qualifier("wallClock")
+    private final Clock clock;
 
     /**
      * 指定の確認通知に既に受信者行がある user_id を、1 文の SELECT で求める（再開・再発火時の二重防止）。
@@ -151,7 +157,7 @@ public class ConfirmableRecipientBulkWriter {
         Object[] args = new Object[userIds.size() * 12];
         int a = 0;
         List<NotificationEntity> seeds = new ArrayList<>(userIds.size());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         for (int i = 0; i < userIds.size(); i++) {
             if (i > 0) {
                 sql.append(',');

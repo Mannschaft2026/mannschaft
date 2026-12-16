@@ -606,7 +606,7 @@ class ConfirmableNotificationServiceTest {
         given(notificationRepository.findByIdForUpdate(notification.getId())).willReturn(Optional.of(notification));
         var sink = new ConfirmableFanoutChunkSink(notificationRepository, notificationCreditService,
                 mock(EmailOutboxService.class), jdbc,
-                new ConfirmableRecipientBulkWriter(jdbc, mock(org.springframework.core.env.Environment.class)),
+                new ConfirmableRecipientBulkWriter(jdbc, mock(org.springframework.core.env.Environment.class), java.time.Clock.systemDefaultZone()),
                 mock(MessageSource.class), fanoutJobService, transactionManager);
 
         sink.processChunk(UUID.randomUUID(), notification.getId(), List.of(USER_ID_2));
