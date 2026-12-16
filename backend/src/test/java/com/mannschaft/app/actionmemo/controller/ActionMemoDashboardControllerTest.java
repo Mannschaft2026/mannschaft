@@ -80,6 +80,26 @@ class ActionMemoDashboardControllerTest {
                 new UsernamePasswordAuthenticationToken(ADMIN_USER_ID, null, List.of()));
     }
 
+    /**
+     * CMP-261124-0159 PR-Z4: 親チーム上限の入口が付いていること。
+     *
+     * <p>本クラスの {@code @WebMvcTest} スライスはメソッドセキュリティを点火しない（{@code SecurityConfig} の
+     * {@code @EnableMethodSecurity} はスライスに読み込まれない）ため、{@code @PreAuthorize} の実行時の拒否はここでは観測できない。
+     * 実行時の拒否（上限を越える閲覧者・ロールだけ残った元管理者・親組織 ADMIN が部外者と同一の 403、SYSTEM_ADMIN は従来どおり）は
+     * 実コンテキストの {@code ClosingZ4ScopeContentAccessMatrixIT}（R-actionmemo-1）が固定する。ここでは入口の式そのものを固定する。</p>
+     */
+    @Test
+    @DisplayName("CMP-261124-0159 PR-Z4: 一覧の入口に親チーム上限の @PreAuthorize（withinTeamContentCapForRead）が付いている")
+    void listMemberMemos_hasContentCapPreAuthorize() throws Exception {
+        java.lang.reflect.Method method = java.util.Arrays.stream(ActionMemoDashboardController.class.getDeclaredMethods())
+                .filter(m -> m.getName().equals("listMemberMemos")).findFirst().orElseThrow();
+        org.springframework.security.access.prepost.PreAuthorize pre =
+                method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        org.assertj.core.api.Assertions.assertThat(pre).as("@PreAuthorize が無い").isNotNull();
+        org.assertj.core.api.Assertions.assertThat(pre.value())
+                .isEqualTo("@accessGuard.withinTeamContentCapForRead(authentication, #teamId) and @accessGuard.isActiveAccount(authentication)");
+    }
+
     @Test
     @DisplayName("ADMIN: WORK メモ一覧を 200 で返す")
     void listMemberMemos_asAdmin_success() throws Exception {
