@@ -18,7 +18,8 @@ import { isScopeNotFound } from '~/utils/loadError'
  *  - ADMIN は通過し、同じパスの以前の拒否を解除する
  *
  * 対象ページは管理者専用。対象組織の ADMIN 割当が必要なページは
- * requiresOrgScopeAdmin を宣言し、組織単位の認可結果を使う。
+ * requiresOrgScopeAdmin を宣言し、組織単位の認可結果を使う。組織の ADMIN・DEPUTY_ADMIN に閲覧させるページ
+ * （権限グループ一覧）は orgRoleGuardAllowsScopeDeputy を宣言する（既定の ADMIN 限定は緩めない）。
  * 翻訳ページ（translations.vue）は CMP-260917-1351 課題C で MEMBER 可に変更されたため対象外。
  */
 export default defineNuxtRouteMiddleware(async (to) => {
@@ -49,8 +50,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
+  // 既定（宣言なし）は従来どおり isAdmin（ADMIN・SYSTEM_ADMIN）。ページが meta で閲覧基準を宣言したときだけ切り替える:
+  //  - requiresOrgScopeAdmin: 対象組織の ADMIN 割当（SYSTEM_ADMIN 単独は不可）
+  //  - orgRoleGuardAllowsScopeDeputy: 対象組織の ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。SYSTEM_ADMIN 単独・MEMBER は不可）。
+  //    権限グループ一覧のように副管理者も閲覧できるページ用（CMP-261211-1354）
   const hasRequiredRole = to.meta.requiresOrgScopeAdmin === true
     ? access.isScopeAdmin.value
-    : access.isAdmin.value
+    : to.meta.orgRoleGuardAllowsScopeDeputy === true
+      ? access.canManageScope.value
+      : access.isAdmin.value
   setRouteDenied(to.path, !hasRequiredRole)
 })

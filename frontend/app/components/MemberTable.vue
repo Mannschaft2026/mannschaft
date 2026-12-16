@@ -232,6 +232,16 @@ function forbiddenReason(error: unknown): string | null {
     ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
     : null
 }
+/**
+ * 表示後に別の管理者が割当を付けたため 403 ROLE_020 になったときは、一覧を取り直して割当を反映し、
+ * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
+ */
+async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {
+  if (!isAssignedMemberAdminOnlyError(error)) return
+  await loadMembers()
+  await awaitLatestMembersLoad()
+}
+
 function currentRoleId(roleName: string): number | null {
   return OPERABLE_ROLES[roleName] ?? null
 }
@@ -259,6 +269,7 @@ async function onChangeRole(userId: number, roleId: number) {
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? 'ロール変更に失敗しました')
+    await reloadIfAssignedAdminOnly(error)
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -278,6 +289,7 @@ async function onRemoveMember(userId: number, displayName: string) {
   }
   catch (error) {
     notification.error(forbiddenReason(error) ?? 'メンバー除外に失敗しました')
+    await reloadIfAssignedAdminOnly(error)
   }
   finally {
     removingMemberId.value = null

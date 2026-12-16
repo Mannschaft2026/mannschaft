@@ -44,10 +44,13 @@ async function block() {
     await api(`${base.value}/blocks`, { method: 'POST', body: { userId: current.value.targetUserId } })
     blocked.value = true; confirmBlock.value = false
   } catch (blockError) {
-    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_020）ときは理由を出す
-    error.value = t(isAssignedMemberAdminOnlyError(blockError)
+    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_020）ときは理由を出し、
+    // 再試行しても通らないので確認ダイアログを閉じる
+    const assignedAdminOnly = isAssignedMemberAdminOnlyError(blockError)
+    error.value = t(assignedAdminOnly
       ? 'adminConsole.personReports.blockAssignedAdminOnly'
       : 'adminConsole.personReports.blockFailed')
+    if (assignedAdminOnly) confirmBlock.value = false
     try {
       const result = await api<{ data: Item }>(`${base.value}/person-reports/${encodeURIComponent(current.value.id)}`)
       blocked.value = result.data.targetAlreadyBlocked === true

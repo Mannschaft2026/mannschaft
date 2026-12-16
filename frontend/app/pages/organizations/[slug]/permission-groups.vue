@@ -13,6 +13,9 @@ import { useOrgShellContext } from '~/composables/useOrgShellContext'
 
 definePageMeta({
   middleware: ['auth', 'org-role-guard'],
+  // 直リンク防御（org-role-guard）の閲覧基準を ADMIN 限定から「組織の ADMIN・DEPUTY_ADMIN」に広げる（このページだけ）。
+  // SYSTEM_ADMIN 単独・MEMBER・部外者は従来どおり拒否（CMP-261211-1354 実機E2E）
+  orgRoleGuardAllowsScopeDeputy: true,
   layout: 'default',
 })
 
