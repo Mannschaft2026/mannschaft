@@ -9,8 +9,9 @@
   "acceptanceCriteria": [
     {
       "id": "AC-1",
-      "description": "(a) ShiftManageAccessGate の評価済み閲覧権限（ViewAccess）を受け取るゲート（requireViewOrConceal・requireManageOrConceal・canView の prior 付き版）が shift.service 外から呼べないこと。package-private にしたため、他パッケージからの呼び出しはコンパイラが拒否する（専用の番人テストは置いていない）。他パッケージ（com.mannschaft.app.shift）の競合 IT は公開 API（concealHiddenFromNonViewer・3 引数版）だけでコンパイル・合格し、同じパッケージの単体テストが prior 付き版の判定を確かめる",
+      "description": "(a) ShiftManageAccessGate の評価済み閲覧権限（ViewAccess）を受け取るゲート（requireManageOrConceal・canView・requireViewOrConceal の prior 付き版。ShiftManageAccessGate.java の 126・192・250 行）が shift.service 外から呼べないこと。保証は package-private の修飾子とコンパイラだけで、退行を検出する番人テストは無い（下の3テストは3メソッドを public に戻しても緑のままで、退行は検出しない。番人は台帳に新規起票した）。下の3テストは、他パッケージの競合 IT が prior 付き版を使わずにコンパイル・合格すること、同じパッケージの単体テストが prior 付き版の判定を確かめることを示すだけである",
       "tests": [
+        { "name": "修飾子（package-private）: ShiftManageAccessGate の prior 付き3メソッド（126・192・250 行）。番人テストではなく本番コードの宣言", "evidence": "backend/src/main/java/com/mannschaft/app/shift/service/ShiftManageAccessGate.java" },
         { "name": "ShiftUnpublishedReadConcealmentFacadeTest$PriorViewAccess（shift.service 内から prior 付き版の判定を確認）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftUnpublishedReadConcealmentFacadeTest.java" },
         { "name": "ShiftTxFacadeRaceAndQueryIT（他パッケージ。prior 付き版を呼ばずにフックを掛けてコンパイル・合格）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" },
         { "name": "ShiftRequestPositionFacadeRaceAndQueryIT（同上）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftRequestPositionFacadeRaceAndQueryIT.java" }
