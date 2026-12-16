@@ -24,7 +24,7 @@ const emit = defineEmits<{
 }>()
 
 // ロールアクセス
-const { roleName, isAdmin, isScopeAdmin, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+const { roleName, isAdmin, isScopeAdmin, canManageScope, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
 
 // 時給設定の導線（CMP-261125-2114）: MANAGE_SHIFTS 無しの副管理者は、チームのシフト設定の「他メンバーの時給の閲覧を許可」が
 // ON のときだけ見られる。切替の値は副管理者のときだけ取得する（管理者・一般メンバーに無駄な要求を撃たない）。
@@ -73,6 +73,8 @@ function isItemVisible(item: SidebarItem): boolean {
   // （先行リリース A4-2。CMP-261201-2347）。access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
   if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false
   if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
+  // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。SYSTEM_ADMIN 単独には出さない（CMP-261211-1354 権限グループ）
+  if (item.access === 'scope-admin-or-deputy') return !props.memberLensActive && canManageScope.value
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
   if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
   // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。SYSTEM_ADMIN は特別扱いしない。

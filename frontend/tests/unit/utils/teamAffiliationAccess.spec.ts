@@ -3,6 +3,7 @@ import {
   MANAGE_ORG_AFFILIATION,
   canManageOrgAffiliation,
   canManagePermissionGroups,
+  canViewPermissionGroups,
   shouldLeaveGuardedTeamTab,
 } from '~/utils/teamAffiliationAccess'
 
@@ -18,6 +19,8 @@ import {
  *   TAA-06 権限グループは「チーム ADMIN 割当（isScopeAdmin）」かつ管理レンズ ON のときだけ。
  *          SYSTEM_ADMIN のみ（ADMIN 割当なし）には出さない（一覧 API が 403 のため）
  *   TAA-07 滞在ガード: 権限確定後に条件を満たさなければ戻す / 確定前は戻さない
+ *   TAA-08 CMP-261211-1354: 権限グループ画面の閲覧はチーム ADMIN・DEPUTY_ADMIN（BE の一覧 API と同じ）かつ管理レンズ ON。
+ *          操作（作成・編集・削除・割当）は canManagePermissionGroups 側で ADMIN に限る
  */
 const base = { adminLens: true, isScopeAdmin: false, permissions: [] as string[] }
 
@@ -48,6 +51,14 @@ describe('canManagePermissionGroups', () => {
     expect(canManagePermissionGroups({ adminLens: false, isScopeAdmin: true })).toBe(false)
     // SYSTEM_ADMIN のみ（チーム ADMIN 割当なし）
     expect(canManagePermissionGroups({ adminLens: true, isScopeAdmin: false })).toBe(false)
+  })
+})
+
+describe('canViewPermissionGroups', () => {
+  it('TAA-08: ADMIN・DEPUTY_ADMIN は管理レンズ ON で閲覧できる。レンズ OFF・管理者でない者は不可', () => {
+    expect(canViewPermissionGroups({ adminLens: true, isScopeAdminOrDeputy: true })).toBe(true)
+    expect(canViewPermissionGroups({ adminLens: false, isScopeAdminOrDeputy: true })).toBe(false)
+    expect(canViewPermissionGroups({ adminLens: true, isScopeAdminOrDeputy: false })).toBe(false)
   })
 })
 

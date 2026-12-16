@@ -46,6 +46,10 @@ vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
   return { ...actual, useAdminScopeGuard: () => ({ ready: ref(true) }) }
 })
 mockNuxtImport('useApi', () => () => apiMock)
+// permission-groups の操作はスコープの ADMIN 本人だけ（CMP-261211-1354）。所属の slug を返し、/me/permissions で可否を得る。
+mockNuxtImport('useMyAffiliationLookup', () => () => ({
+  findMyAffiliation: vi.fn(async () => ({ slug: 'scope-slug', role: 'ADMIN' })),
+}))
 
 async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -138,6 +142,10 @@ describe.each(cases)(
 
 describe('pages/admin permission-groups — 複製・割り当てのパラメータ', () => {
   const group = { id: 3, name: 'G', description: null, permissions: [], memberCount: 0, createdAt: '2026-01-01T00:00:00' }
+  /** 一覧は group を返し、/me/permissions はスコープの ADMIN 本人（canGrantAdminOnlyPermissions=true）として返す。 */
+  const asScopeAdmin = (url: string) => Promise.resolve(String(url).includes('/me/permissions')
+    ? { data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } }
+    : { data: [group] })
   type PageVm = {
     duplicateGroup: (g: { id: number }) => Promise<void>
     openAssign: (g: { id: number }) => void
@@ -147,7 +155,7 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
 
   it('AAP-PG-004: 複製は POST /api/v1/admin/permission-groups/{id}/duplicate', async () => {
     useScopeStore().setTeamScope(7, 'テストチーム')
-    apiMock.mockResolvedValue({ data: [group] })
+    apiMock.mockImplementation(asScopeAdmin)
     const wrapper = await mountSuspended(PermissionGroupsPage)
     await settle()
     apiMock.mockClear()
@@ -157,7 +165,7 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
 
   it('AAP-PG-005: 割り当ては PATCH /{id}/assign/{userId} に scopeType・scopeId を付ける', async () => {
     useScopeStore().setOrganizationScope(9, 'テスト組織')
-    apiMock.mockResolvedValue({ data: [group] })
+    apiMock.mockImplementation(asScopeAdmin)
     const wrapper = await mountSuspended(PermissionGroupsPage)
     await settle()
     apiMock.mockClear()

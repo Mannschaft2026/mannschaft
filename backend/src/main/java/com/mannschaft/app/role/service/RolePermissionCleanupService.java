@@ -1,11 +1,6 @@
 package com.mannschaft.app.role.service;
 
-import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
-import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
-import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
-import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
-import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
 import com.mannschaft.app.role.repository.UserPermissionGroupRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,39 +16,21 @@ public class RolePermissionCleanupService {
 
     private final PermissionGroupRepository permissionGroupRepository;
     private final UserPermissionGroupRepository userPermissionGroupRepository;
-    private final PermissionGroupPermissionRepository permissionGroupPermissionRepository;
-    private final PermissionRepository permissionRepository;
 
     /**
-     * ロール変更で外れる割当（{@link #removeMismatched} が削除するもの）の中に、ADMIN 専用権限
-     * （{@link PermissionGroupService#ADMIN_ONLY_GRANTABLE_PERMISSIONS}）を含むグループがあるかを返す。
-     * 判定結果の扱い（ADMIN 以外の拒否）は呼び出し側（RoleService）が担う。削除より前に呼ぶこと。
-     * 本クラスは AccessControlService（→ RoleService に依存）を持たない。依存の向きを保つため。
+     * 対象ユーザーが当該スコープ（TEAM / ORGANIZATION）の権限グループの割当を 1 件でも持つかを返す（CMP-261211-1354）。
+     *
+     * <p>マスター裁定（2026-12-15）: 割当を持つメンバーの降格・昇格・除名・ブロックはスコープの ADMIN だけに許す。
+     * 割当は ADMIN だけが付けられるので、DEPUTY_ADMIN が割当を外す結果になる操作で ADMIN の委譲を剥がせないようにする。
+     * 判定は割当の権限の中身（権限名）を見ない。判定結果の扱い（ADMIN 以外の拒否）は呼び出し側（RoleService・BlockService）が担う。
+     * 本クラスは AccessControlService（→ RoleService に依存）を持たない。依存の向きを保つため。</p>
      */
-    public boolean wouldRemoveAdminOnlyAssignments(Long userId, Long scopeId, String scopeType,
-                                                    String effectiveRoleName) {
-        List<Long> removedGroupIds = mismatchedGroupIds(scopeId, scopeType, effectiveRoleName);
-        if (removedGroupIds.isEmpty()) {
+    public boolean hasAssignmentsInScope(Long userId, Long scopeId, String scopeType) {
+        List<Long> scopeGroupIds = mismatchedGroupIds(scopeId, scopeType, null);
+        if (scopeGroupIds.isEmpty()) {
             return false;
         }
-        List<Long> assigned = userPermissionGroupRepository.findByUserId(userId).stream()
-                .map(UserPermissionGroupEntity::getGroupId)
-                .filter(removedGroupIds::contains)
-                .toList();
-        if (assigned.isEmpty()) {
-            return false;
-        }
-        List<Long> permissionIds = assigned.stream()
-                .flatMap(id -> permissionGroupPermissionRepository.findByGroupId(id).stream())
-                .map(PermissionGroupPermissionEntity::getPermissionId)
-                .distinct()
-                .toList();
-        if (permissionIds.isEmpty()) {
-            return false;
-        }
-        return permissionRepository.findByIdIn(permissionIds).stream()
-                .map(PermissionEntity::getName)
-                .anyMatch(PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains);
+        return userPermissionGroupRepository.existsByUserIdAndGroupIdIn(userId, scopeGroupIds);
     }
 
     private List<Long> mismatchedGroupIds(Long scopeId, String scopeType, String effectiveRoleName) {

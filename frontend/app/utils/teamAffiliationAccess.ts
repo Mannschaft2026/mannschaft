@@ -32,7 +32,16 @@ export function canManageOrgAffiliation(input: OrgAffiliationAccessInput): boole
 }
 
 /**
- * 権限グループ画面・メンバー一覧の割当を出してよいか（チーム ADMIN 割当・管理レンズ ON のみ。設計書 §3.2）。
+ * 権限グループ画面（一覧）を出してよいか（CMP-261211-1354）。BE の一覧 API と同じく ADMIN・DEPUTY_ADMIN（scopeAdminOrDeputy）
+ * かつ管理レンズ ON。副管理者は閲覧だけで、作成・編集・削除・割当は canManagePermissionGroups 側（ADMIN 本人）に限る。
+ */
+export function canViewPermissionGroups(input: { adminLens: boolean, isScopeAdminOrDeputy: boolean }): boolean {
+  return input.adminLens && input.isScopeAdminOrDeputy
+}
+
+/**
+ * 権限グループの操作（作成・編集・メンバー一覧の割当）を出してよいか（チーム ADMIN 割当・管理レンズ ON のみ。設計書 §3.2）。
+ * 実際の操作可否はさらに canGrantAdminOnlyPermissions（BE の checkScopeAdminOnly。SYSTEM_ADMIN 兼任者は不可）で絞る。
  * SYSTEM_ADMIN を含む isAdmin ではなく isScopeAdmin で判定する（ADMIN 割当の無い運営者は一覧 API が 403）。
  */
 export function canManagePermissionGroups(input: { adminLens: boolean, isScopeAdmin: boolean }): boolean {

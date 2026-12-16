@@ -96,7 +96,14 @@ public enum RoleErrorCode implements ErrorCode {
     /**
      * CMP-261107-1833 PR3: 仮発行した招待の有効化に失敗した。保留は PENDING で、次の参照で EXPIRED になり再依頼できる。→ 500。
      */
-    ROLE_019("ROLE_019", "招待の有効化に失敗しました", Severity.ERROR);
+    ROLE_019("ROLE_019", "招待の有効化に失敗しました", Severity.ERROR),
+
+    /**
+     * CMP-261211-1354（マスター裁定 2026-12-15）: 権限グループの割当を 1 件でも持つメンバーの除名・ロール変更・ブロックは
+     * スコープの ADMIN 本人だけ。ADMIN 以外（DEPUTY_ADMIN・SYSTEM_ADMIN 兼任者）が試みたとき。→ 403。
+     * 他の権限不足（COMMON_002）と区別し、FE が理由（割当を持つメンバーは管理者だけが操作できる）を出せるようにする。
+     */
+    ROLE_020("ROLE_020", "権限グループの割当を持つメンバーの除名・ロール変更・ブロックは管理者だけが行えます", Severity.WARN);
 
     private final String code;
     private final String message;

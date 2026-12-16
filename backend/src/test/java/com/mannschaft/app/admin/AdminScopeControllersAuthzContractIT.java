@@ -43,8 +43,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * AdminMemberPermission）の認可を、<b>実 Security フィルタ</b>と実 MySQL を通して 3 区分＋未認証で保証する。
  *
  * <p>最低ロール（判断の正本: docs/security/03_role_authority_model.md §3.7）:
- * feedbacks / dashboard / permission-groups は対象スコープの ADMIN・DEPUTY_ADMIN、
- * member-permissions は対象スコープの ADMIN のみ。</p>
+ * feedbacks / dashboard / permission-groups の GET は対象スコープの ADMIN・DEPUTY_ADMIN、
+ * member-permissions と権限グループの作成・更新・複製・削除・割当・外しは対象スコープの ADMIN のみ
+ * （権限グループ操作は CMP-261211-1354 で ADMIN 専用化）。</p>
  *
  * <ul>
  *   <li>AC-2: 権限なし（非メンバー・一般メンバー）は 403（400 ではない）。respond/status は存在秘匿の 404</li>
@@ -175,17 +176,7 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
                 new Ep("GET /admin/dashboard/users", s -> h(get("/api/v1/admin/dashboard/users")
                         .param("scopeType", "TEAM").param("scopeId", s.toString()))),
                 new Ep("GET /admin/permission-groups", s -> h(get("/api/v1/admin/permission-groups")
-                        .param("scopeType", "TEAM").param("scopeId", s.toString()))),
-                new Ep("POST /admin/permission-groups", s -> h(post("/api/v1/admin/permission-groups")
-                        .param("scopeType", "TEAM").param("scopeId", s.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(String.format(JSON_GROUP, permissionId)))),
-                new Ep("PATCH /admin/permission-groups/{id}/assign/{userId}",
-                        s -> h(patch("/api/v1/admin/permission-groups/" + groupAId + "/assign/" + memberAId)
-                                .param("scopeType", "TEAM").param("scopeId", s.toString()))),
-                new Ep("PATCH /admin/permission-groups/{id}/unassign/{userId}",
-                        s -> h(patch("/api/v1/admin/permission-groups/" + groupAId + "/unassign/" + memberAId)
-                                .param("scopeType", "TEAM").param("scopeId", s.toString()))));
+                        .param("scopeType", "TEAM").param("scopeId", s.toString()))));
     }
 
     /** group の所属スコープ（entity 由来）で認可する EP。scopeId 引数を持たない。 */
@@ -211,9 +202,22 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
                         .param("roleId", deputyRoleId.toString()))));
     }
 
-    /** ADMIN 限定（DEPUTY_ADMIN は不可）の EP。 */
+    /**
+     * ADMIN 限定（DEPUTY_ADMIN は不可）の EP。権限グループの作成・割当・外しは CMP-261211-1354 で
+     * 含む権限にかかわらずスコープの ADMIN 専用になった（DEPUTY_ADMIN は 403）。
+     */
     private List<Ep> adminOnlyEndpoints() {
         return List.of(
+                new Ep("POST /admin/permission-groups", s -> h(post("/api/v1/admin/permission-groups")
+                        .param("scopeType", "TEAM").param("scopeId", s.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(String.format(JSON_GROUP, permissionId)))),
+                new Ep("PATCH /admin/permission-groups/{id}/assign/{userId}",
+                        s -> h(patch("/api/v1/admin/permission-groups/" + groupAId + "/assign/" + memberAId)
+                                .param("scopeType", "TEAM").param("scopeId", s.toString()))),
+                new Ep("PATCH /admin/permission-groups/{id}/unassign/{userId}",
+                        s -> h(patch("/api/v1/admin/permission-groups/" + groupAId + "/unassign/" + memberAId)
+                                .param("scopeType", "TEAM").param("scopeId", s.toString()))),
                 new Ep("GET /admin/member-permissions", s -> h(get("/api/v1/admin/member-permissions")
                         .param("scopeType", "TEAM").param("scopeId", s.toString()))),
                 new Ep("PUT /admin/member-permissions", s -> h(put("/api/v1/admin/member-permissions")
@@ -264,7 +268,7 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    @DisplayName("AC-2: DEPUTY_ADMIN は ADMIN 限定の member-permissions で403")
+    @DisplayName("AC-2: DEPUTY_ADMIN は ADMIN 限定の member-permissions・権限グループの作成/割当/外しで403")
     void deputyCannotUseAdminOnly() throws Exception {
         for (Ep ep : adminOnlyEndpoints()) {
             assertStatus(ep, deputyAId, teamAId, 403, "COMMON_002", "deputy");
@@ -366,18 +370,18 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    @DisplayName("AC-4: DEPUTY_ADMIN は ADMIN/DEPUTY 共用 EP・グループの PUT/DELETE/duplicate・feedback の respond/status で2xx")
+    @DisplayName("AC-4: DEPUTY_ADMIN は ADMIN/DEPUTY 共用 EP・feedback の respond/status で2xx。グループの PUT/DELETE/duplicate は403（CMP-261211-1354）")
     void deputyKeepsWorking() throws Exception {
         for (Ep ep : merge(adminOrDeputyEndpoints(), feedbackByIdEndpoints())) {
             assertSuccess(ep, deputyAId);
         }
         for (Ep ep : groupByIdEndpoints()) {
-            assertSuccess(ep, deputyAId);
+            assertStatus(ep, deputyAId, teamAId, 403, "COMMON_002", "deputy");
         }
     }
 
     @Test
-    @DisplayName("AC-4（§3.7 副規則）: ADMIN 専用権限を含む変更は DEPUTY_ADMIN で403、ADMIN は2xx")
+    @DisplayName("AC-4（§3.7）: 委譲権限を含む変更も DEPUTY_ADMIN で403、ADMIN は2xx")
     void adminOnlyPermissionNeedsAdmin() throws Exception {
         for (Ep ep : groupByIdEndpoints(groupAId, adminOnlyPermissionId)) {
             if (ep.label().startsWith("PUT")) {
@@ -405,7 +409,7 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    @DisplayName("AC-2（§3.7 マスター裁可 2026-12-02）: SYSTEM_ADMIN を併有するチームADMINは member-permissions の GET/PUT で403 COMMON_002")
+    @DisplayName("AC-2（§3.7 マスター裁可 2026-12-02）: SYSTEM_ADMIN を併有するチームADMINは member-permissions の GET/PUT・権限グループの作成/割当/外しで403 COMMON_002")
     void teamAdminWithSystemAdminCannotUseMemberPermissions() throws Exception {
         Long adminWithSysId = insertUser("adm4-admin-sys-a@example.com");
         MembershipTestHelper.insertMembership(em, adminWithSysId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);

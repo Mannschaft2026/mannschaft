@@ -8,11 +8,9 @@ import { permissionLabel } from '~/utils/permissionLabel'
  * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
  *
  * チーム ADMIN 割当・管理レンズ ON のときだけ親（permission-groups）が開く。権限は権限カタログ
- * （GET /api/v1/permissions）から選ぶ。加盟操作権限（MANAGE_ORG_AFFILIATION）などチーム ADMIN だけが
- * 含められる権限には印を付ける（DEPUTY_ADMIN が含めると BE が 403 にする）。
- * BE は ADMIN 専用権限が変更の前後どちらかに含まれる更新・作成を、チーム ADMIN 本人（SYSTEM_ADMIN 不可）だけに許す。
- * 付与できない操作者（SYSTEM_ADMIN 兼任など）には ADMIN 専用権限を選べなくし、既に ADMIN 専用権限を含む
- * グループは外す操作も含めて編集させない（理由を表示）。
+ * （GET /api/v1/permissions）から選ぶ。BE は権限グループの作成・更新を、含む権限を問わずスコープの ADMIN 本人
+ * （SYSTEM_ADMIN 不可）だけに許す（CMP-261211-1354）。操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）には
+ * 全体を読み取り専用にして保存させない（理由を表示）。
  * 保存後は成功表示に切り替え、メンバー一覧（割当の入口）への案内を出す（作成→割当の導線）。
  */
 const props = defineProps<{
@@ -106,20 +104,18 @@ function toggle(id: number, checked: boolean) {
   selected.value = next
 }
 
-/** 付与できない操作者が、既に ADMIN 専用権限を含むグループを開いた（外す操作も BE は 403）。 */
-const lockedByAdminOnly = computed(() => {
-  if (props.canGrantAdminOnly || !props.group) return false
-  const adminOnlyNames = new Set(catalog.value.filter(i => i.adminOnlyGrantable).map(i => i.name))
-  return props.group.permissions.some(name => adminOnlyNames.has(name))
-})
-const hasAdminOnlyItems = computed(() => !props.canGrantAdminOnly && catalog.value.some(i => i.adminOnlyGrantable))
 /**
- * チェックボックスの無効判定。制約に反する選択（ADMIN 専用権限・対象ロールに付与できない権限）を新規に加えることはできないが、
+ * 権限グループを操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）。BE は作成・更新を権限名を問わずスコープの ADMIN 本人だけに
+ * 許すため（CMP-261211-1354）、全体を読み取り専用にして保存させない。
+ */
+const lockedByAdminOnly = computed(() => !props.canGrantAdminOnly)
+/**
+ * チェックボックスの無効判定。制約に反する選択（対象ロールに付与できない権限）を新規に加えることはできないが、
  * 既に選択されている不適合な権限は外せる（既存の違反を解消する方向の操作は許す）。外した後は再チェックできない。
  */
 const isItemDisabled = (item: PermissionCatalogItem) =>
   lockedByAdminOnly.value
-  || (!selected.value.has(item.id) && ((!props.canGrantAdminOnly && item.adminOnlyGrantable) || !roleAllows(item)))
+  || (!selected.value.has(item.id) && !roleAllows(item))
 
 /** 選択中の対象ロールに付与できない権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
 const roleAllows = (item: PermissionCatalogItem) =>
@@ -254,13 +250,6 @@ async function save() {
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pf-role-reason-${item.id}`"
               >{{ t('teamAffiliations.group_form.role_reason') }}</span>
-              <Tag
-                v-if="item.adminOnlyGrantable"
-                :value="t('teamAffiliations.group_form.admin_only')"
-                severity="warn"
-                class="ml-2 text-xs"
-                :data-testid="`pf-admin-only-${item.id}`"
-              />
             </span>
           </label>
         </fieldset>
@@ -277,11 +266,8 @@ async function save() {
           {{ t('teamAffiliations.group_form.chart_role_notice') }}
         </Message>
 
-        <Message v-if="lockedByAdminOnly" severity="warn" data-testid="pf-admin-only-locked">
+        <Message v-if="lockedByAdminOnly" severity="info" data-testid="pf-admin-only-locked">
           {{ t('teamAffiliations.group_form.admin_only_locked') }}
-        </Message>
-        <Message v-else-if="hasAdminOnlyItems" severity="info" data-testid="pf-admin-only-reason">
-          {{ t('teamAffiliations.group_form.admin_only_reason') }}
         </Message>
 
         <Message v-if="saveFailed" severity="error" data-testid="pf-error">
