@@ -6,20 +6,11 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
-// シェル配下なら親が解決済みの組織を使う。シェル外（未 provide）でも落とさず、下の resolveScopeId が slug から解決する。
-const org = (() => {
-  try {
-    return useOrgShellContext().org
-  } catch {
-    // 握りつぶす正当な理由: シェル未 provide は「親が組織を解決していない」だけで、取得失敗ではない。下の resolveScopeId が slug から解決し、失敗はそちらで error 面に出す。
-    // eslint-disable-next-line no-restricted-syntax
-    return null
-  }
-})()
+const { org } = useOrgShellContext()
 // URLと一致したシェルの内部IDだけを送る。未解決時に前スコープのIDを使わない。
 const shellScopeId = computed(() => {
-  const id = org?.value?.numericId
-  return org?.value?.id === orgSlug.value && id != null && Number.isSafeInteger(id) && id > 0
+  const id = org.value?.numericId
+  return org.value?.id === orgSlug.value && id != null && Number.isSafeInteger(id) && id > 0
     ? id
     : null
 })
