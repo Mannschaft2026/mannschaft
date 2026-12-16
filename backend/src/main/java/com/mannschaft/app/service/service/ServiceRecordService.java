@@ -75,6 +75,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -351,13 +352,17 @@ public class ServiceRecordService {
 
         BulkCreateMode mode = EnumInputParser.parse(BulkCreateMode.class, request.getMode(), "mode");
 
-        // CMP-261216-1048: 担当者の検証は入口で 1 回の一括判定にまとめる（ループで 1 件ずつ DB を引かない）
+        // CMP-261216-1048: 担当者の検証は入口で 1 回の一括判定にまとめる（ループで 1 件ずつ DB を引かない）。
+        // records の要素は @NotNull でないため null が混ざりうる。集計では null 要素を除き、その行の失敗は従来どおり
+        // 行ごとの処理に任せる（BEST_EFFORT はその行だけ FAILED、ALL_OR_NOTHING は全体が失敗して 1 行も残らない）。
         Set<Long> eligibleStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId,
-                request.getRecords().stream().map(CreateServiceRecordRequest::getStaffUserId).toList());
+                request.getRecords().stream().filter(Objects::nonNull)
+                        .map(CreateServiceRecordRequest::getStaffUserId).toList());
 
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
             // 1 件でも担当者になれない人がいれば、1 行も保存せずに 422
-            request.getRecords().forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
             return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff);
@@ -912,8 +917,10 @@ public class ServiceRecordService {
 
         for (int i = 0; i < records.size(); i++) {
             try {
-                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）
-                requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
+                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
+                if (records.get(i) != null) {
+                    requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
+                }
                 ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
                 results.add(BulkCreateResponse.BulkResultEntry.builder()
                         .index(i)

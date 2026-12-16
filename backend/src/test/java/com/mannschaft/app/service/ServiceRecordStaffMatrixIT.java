@@ -26,7 +26,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -119,6 +122,7 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private ServiceRecordRepository serviceRecordRepository;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @PersistenceContext private EntityManager em;
 
@@ -221,6 +225,47 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
             expectStaffNotInTeam(result, op.getKey() + " 複製（省略）");
             assertThat(recordCount()).as("%s: 行が増えない", op.getKey()).isEqualTo(before);
         }
+    }
+
+    @Test
+    @DisplayName("一括作成 BEST_EFFORT: 正常な行と null の行を混ぜると、正常な行は作られ null の行だけ FAILED（担当者の事前集計で 500 にしない）")
+    void bulk_bestEffort_nullElement_onlyThatRowFails() throws Exception {
+        setAuth(operator);
+        long before = recordCount();
+        MvcResult result = mockMvc.perform(bulkWithNullElement("BEST_EFFORT")).andReturn();
+        String body = body(result);
+        assertThat(result.getResponse().getStatus()).as(body).isEqualTo(207);
+        assertThat((String) JsonPath.read(body, "$.data.results[0].status")).isEqualTo("SUCCESS");
+        assertThat((String) JsonPath.read(body, "$.data.results[1].status")).isEqualTo("FAILED");
+        assertThat((String) JsonPath.read(body, "$.data.results[2].status")).isEqualTo("SUCCESS");
+        assertThat(recordCount()).as("正常な 2 行だけ増える").isEqualTo(before + 2);
+        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
+        assertThat(status.isRollbackOnly()).as("BEST_EFFORT はロールバック指定にならない（正常な行は確定する）").isFalse();
+        transactionManager.commit(status);
+    }
+
+    @Test
+    @DisplayName("一括作成 ALL_OR_NOTHING: null の行が混ざると従来どおり 500 で、トランザクションはロールバック（1 行も残らない）")
+    void bulk_allOrNothing_nullElement_unchangedBehavior() throws Exception {
+        setAuth(operator);
+        MvcResult result = mockMvc.perform(bulkWithNullElement("ALL_OR_NOTHING")).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(500);
+        // 従来（修正前の main）どおり、前の行を保存した後に null の行で失敗し、bulkCreate のトランザクションごと
+        // ロールバックされる。本テストはテストのトランザクションに参加しているので行数ではなく、ロールバック指定で確かめる。
+        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
+        assertThat(status.isRollbackOnly()).as("一括作成のトランザクションがロールバック指定になる").isTrue();
+        transactionManager.rollback(status);
+    }
+
+    private MockHttpServletRequestBuilder bulkWithNullElement(String mode) throws Exception {
+        List<Map<String, Object>> records = new ArrayList<>();
+        records.add(recordBody(operator));
+        records.add(null);
+        records.add(recordBody(null));
+        Map<String, Object> req = new HashMap<>();
+        req.put("mode", mode);
+        req.put("records", records);
+        return json(post("/api/v1/teams/{teamId}/service-records/bulk", teamA), req);
     }
 
     // ═════════════════════════════════════════════════════════════════════
