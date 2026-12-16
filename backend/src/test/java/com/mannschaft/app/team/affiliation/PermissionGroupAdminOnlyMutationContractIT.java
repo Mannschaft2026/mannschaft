@@ -808,6 +808,21 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
+        @DisplayName("SYSTEM_ADMIN 単独（所属なし）が割当持ちメンバーをブロックすると、他テナントの ADMIN と同じ 403 COMMON_002 で状態は変わらない"
+                + "（手前の checkAdminOrAbove で止まり、割当の判定に届かない）")
+        void SYSTEM_ADMIN単独のブロックは部外者と同じ(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            List<String> before = assignmentsSnapshot(f);
+            for (long actor : new long[] {sysOnly, f.otherAdmin()}) {
+                assertForbidden(block(f, actor, f.groupedMember()), "block actor=" + actor);
+            }
+            assertThat(blocked(f, f.groupedMember())).isFalse();
+            assertThat(hasActiveMembership(f, f.groupedMember())).isTrue();
+            assertThat(assignmentsSnapshot(f)).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
         @DisplayName("回帰: 割当を持たないメンバーは DEPUTY_ADMIN がブロックできる（201）")
         void 割当なしメンバーのブロックは従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);

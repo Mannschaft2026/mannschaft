@@ -252,18 +252,19 @@ class BlockServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: SYSTEM_ADMIN 兼任者による割当持ち対象のブロックは、checkScopeAdminOnly と同じ COMMON_002（ROLE_020 にしない）")
-        void blockUser_割当持ちをSYSTEM_ADMIN兼任者がブロックするとCOMMON_002() {
+        @DisplayName("異常系: 割当持ち対象のブロックをスコープ ADMIN 本人でない者が試みたときは、SYSTEM_ADMIN かを見ずに ROLE_020 に一本化する"
+                + "（運営アカウントはチーム・組織に所属できず、所属の無い SYSTEM_ADMIN は手前の checkAdminOrAbove で COMMON_002）")
+        void blockUser_割当持ちの拒否はSYSTEM_ADMINかを見ずにROLE_020() {
             BlockRequest req = createBlockRequest();
             stubRoleHierarchy_blockerIsHigher("TEAM");
             given(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.canActAsScopeAdminOnly(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(true);
 
             assertThatThrownBy(() -> blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("COMMON_002"));
+                            .isEqualTo("ROLE_020"));
+            verify(accessControlService, never()).isSystemAdmin(any());
             verify(teamBlockRepository, never()).save(any());
             verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
         }
