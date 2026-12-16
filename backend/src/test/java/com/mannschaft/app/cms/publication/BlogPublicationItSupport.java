@@ -189,7 +189,7 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
         return x;
     }
 
-    private void teamRole(Long userId, String role, Long teamId) {
+    protected void teamRole(Long userId, String role, Long teamId) {
         MembershipTestHelper.insertUserRole(em, userId, role, teamId, null);
         MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
     }
@@ -199,7 +199,7 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
         MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
     }
 
-    private Long saveUser(String key, String label, String lastName, String firstName) {
+    protected Long saveUser(String key, String label, String lastName, String firstName) {
         UserEntity entity = UserEntity.builder().email("pr-" + label + "-" + key + "@example.com")
                 .lastName(lastName).firstName(firstName).displayName("掲載申請 " + label).isSearchable(true)
                 .locale("ja").timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build();
