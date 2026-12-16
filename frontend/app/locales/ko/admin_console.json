@@ -136,6 +136,7 @@
       "scopeOrganization": "대상 조직: {name}",
       "create": "새로 만들기",
       "loadError": "권한 그룹을 불러오지 못했습니다",
+      "listRetry": "다시 불러오기",
       "saved": "권한 그룹을 저장했습니다",
       "saveError": "저장하지 못했습니다",
       "duplicated": "권한 그룹을 복제했습니다",

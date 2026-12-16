@@ -10,6 +10,9 @@ import { getLoadErrorHttpStatus } from '~/utils/loadError'
  * 権限名を問わずスコープの ADMIN 本人（SYSTEM_ADMIN 不可）だけ（CMP-261211-1354。BE は checkScopeAdminOnly）。
  * 判定は BE の /me/permissions の canGrantAdminOnlyPermissions を使う。未所属・403/404（権限なし）は閲覧専用。
  * 確認の取得が通信断・5xx 等で失敗したときは権限なしに倒さず、取得失敗として理由と再試行を出し、確認できるまで操作は出さない。
+ * 一覧の取得に失敗したときは空表示や切替前の一覧を出さず、表の代わりに取得失敗と再試行を出す。
+ * スコープを切り替えたら、編集・割当ダイアログ・入力・対象・一覧を捨て、切替前に始めたカタログ取得の応答も捨てる
+ * （切替前のグループへ保存したり、古い入力のまま切替先へ作成したりしない）。
  * 選べる権限は権限カタログ API（GET /api/v1/permissions）由来で、保存は BE の PermissionGroupRequest
  * （name・targetRole・permissionIds）で送る。
  */
@@ -64,6 +67,8 @@ const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 const groups = ref<PermissionGroup[]>([])
 const loading = ref(false)
+/** 一覧の取得に失敗したか（表の代わりに取得失敗と再試行を出す）。 */
+const listFailed = ref(false)
 /**
  * 操作可否の確認状態。editable: スコープの ADMIN 本人／readonly: 未所属・権限なし／failed: 確認の取得に失敗／
  * checking: 確認中。操作は editable のときだけ出す。
@@ -93,6 +98,8 @@ const roleOptions = computed(() => [
 ])
 
 let loadSeq = 0
+/** カタログ取得の世代。スコープ切替・取り直しで進め、古い取得の応答を捨てる。 */
+let catalogSeq = 0
 
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
@@ -136,6 +143,7 @@ async function load() {
   if (!ready.value || !hasValidScope.value) return
   const seq = ++loadSeq
   loading.value = true
+  listFailed.value = false
   editableState.value = 'checking'
   try {
     const [res, state] = await Promise.all([
@@ -153,7 +161,11 @@ async function load() {
     editableState.value = state
   }
   catch {
-    if (seq === loadSeq) showError(t('adminConsole.permissionGroups.loadError'))
+    // 取得失敗は空の一覧と区別する（前のスコープの一覧も残さない）。表の代わりに理由と再試行を出す。
+    if (seq === loadSeq) {
+      groups.value = []
+      listFailed.value = true
+    }
   }
   finally {
     if (seq === loadSeq) loading.value = false
@@ -162,20 +174,42 @@ async function load() {
 
 async function loadCatalog() {
   if (apiScopeType.value === null || apiScopeId.value === null) return
+  const seq = ++catalogSeq
   catalogLoading.value = true
   catalogFailed.value = false
   try {
-    catalog.value = await listPermissionCatalog(apiScopeType.value, apiScopeId.value)
+    const items = await listPermissionCatalog(apiScopeType.value, apiScopeId.value)
+    if (seq !== catalogSeq) return
+    catalog.value = items
     const names = new Set(editingGroup.value?.permissions ?? [])
     selected.value = new Set(catalog.value.filter(i => names.has(i.name)).map(i => i.id))
   }
   catch {
+    if (seq !== catalogSeq) return
     catalog.value = []
     catalogFailed.value = true
   }
   finally {
-    catalogLoading.value = false
+    if (seq === catalogSeq) catalogLoading.value = false
   }
+}
+
+/** スコープ切替時に、切替前のスコープに結びついた編集・割当の状態と一覧を捨てる。 */
+function resetScopedState() {
+  catalogSeq++
+  showForm.value = false
+  editingGroup.value = null
+  formName.value = ''
+  formTargetRole.value = 'MEMBER'
+  selected.value = new Set()
+  catalog.value = []
+  catalogLoading.value = false
+  catalogFailed.value = false
+  showAssignDialog.value = false
+  assignTarget.value = null
+  assignUserId.value = null
+  groups.value = []
+  listFailed.value = false
 }
 
 function openForm(group: PermissionGroup | null) {
@@ -282,7 +316,10 @@ async function assignToUser() {
   }
 }
 
-watch([apiScopeType, apiScopeId], load)
+watch([apiScopeType, apiScopeId], () => {
+  resetScopedState()
+  void load()
+})
 whenAdminGuardReady(ready, load)
 </script>
 
@@ -307,6 +344,26 @@ whenAdminGuardReady(ready, load)
     <PersonalScopeUnsupportedNotice v-if="!hasValidScope" />
 
     <PageLoading v-else-if="loading" />
+
+    <Message
+      v-else-if="listFailed"
+      severity="error"
+      class="mb-4"
+      data-testid="permission-groups-load-error"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span>{{ t('adminConsole.permissionGroups.loadError') }}</span>
+        <Button
+          :label="t('adminConsole.permissionGroups.listRetry')"
+          icon="pi pi-refresh"
+          size="small"
+          severity="secondary"
+          class="shrink-0 whitespace-nowrap"
+          data-testid="permission-groups-load-retry"
+          @click="load"
+        />
+      </div>
+    </Message>
 
     <template v-else>
       <Message

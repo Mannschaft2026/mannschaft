@@ -846,7 +846,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             Fx f = fx.get(scope);
             assertThat(userRoleName(f, f.groupedMember())).as("前提: user_roles 行が無い").isNull();
             List<String> before = assignmentsSnapshot(f);
-            for (String role : List.of("DEPUTY_ADMIN", "GUEST")) {
+            for (String role : List.of("DEPUTY_ADMIN", "MEMBER")) {
                 assertThatThrownBy(() -> roleService.assignRole(
                         f.scopeId(), f.scopeType(), f.groupedMember(), roleId(role), f.deputy()))
                         .as(role)

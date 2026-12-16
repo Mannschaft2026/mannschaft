@@ -252,10 +252,10 @@ public class RoleService {
         if (existingAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
         }
-        if (existingRole.isPresent()) {
-            // 上書き付与はロール変更と同じ（CMP-261211-1354）: 割当を持つ対象のロールを変えるのはスコープの ADMIN だけ。
-            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, grantedBy);
-        }
+        // 上書き付与はロール変更と同じ（CMP-261211-1354）: 割当を持つ対象のロールを変えるのはスコープの ADMIN だけ。
+        // user_roles 行の有無で分けない: 在籍だけ（memberships のみ）のメンバーも実効ロールで割当を受けられ、末尾の
+        // removeMismatched が付与後のロールに合わない割当を外すため（Codex 3 回目 1）。
+        requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, grantedBy);
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
 
         // 既存ロール存在チェック → 上書き

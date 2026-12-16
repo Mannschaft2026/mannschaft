@@ -136,6 +136,7 @@
       "scopeOrganization": "Organización: {name}",
       "create": "Crear",
       "loadError": "No se pudieron cargar los grupos de permisos",
+      "listRetry": "Volver a cargar",
       "saved": "Grupo de permisos guardado",
       "saveError": "No se pudo guardar",
       "duplicated": "Grupo de permisos duplicado",

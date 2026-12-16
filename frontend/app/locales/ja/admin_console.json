@@ -136,6 +136,7 @@
       "scopeOrganization": "対象組織: {name}",
       "create": "新規作成",
       "loadError": "権限グループの取得に失敗しました",
+      "listRetry": "再読み込み",
       "saved": "権限グループを保存しました",
       "saveError": "保存に失敗しました",
       "duplicated": "権限グループを複製しました",

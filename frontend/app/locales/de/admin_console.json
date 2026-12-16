@@ -136,6 +136,7 @@
       "scopeOrganization": "Organisation: {name}",
       "create": "Erstellen",
       "loadError": "Berechtigungsgruppen konnten nicht geladen werden",
+      "listRetry": "Neu laden",
       "saved": "Berechtigungsgruppe gespeichert",
       "saveError": "Speichern fehlgeschlagen",
       "duplicated": "Berechtigungsgruppe dupliziert",
