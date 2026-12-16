@@ -140,6 +140,10 @@
       "scopeIdUnresolved": {
         "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
         "message": "Die Kennung dieses Teams oder dieser Organisation konnte in deinen Mitgliedschaften nicht bestätigt werden, daher werden die Links zu den Verwaltungsseiten ausgeblendet. Bitte versuche es später erneut."
+      },
+      "modulesLoadError": {
+        "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
+        "message": "Wir konnten nicht laden, welche Funktionen aktiviert sind. Daher werden Links zu funktionsabhängigen Einstellungen ausgeblendet. Bitte versuche es erneut."
       }
     },
     "personReports": {

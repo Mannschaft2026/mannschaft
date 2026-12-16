@@ -140,6 +140,10 @@
       "scopeIdUnresolved": {
         "title": "No se pudieron mostrar algunos elementos del menú de administración",
         "message": "No pudimos confirmar el identificador de este equipo u organización en tus membresías, por lo que se ocultan los enlaces a las páginas de administración. Inténtalo de nuevo más tarde."
+      },
+      "modulesLoadError": {
+        "title": "No se pueden mostrar algunos elementos del menú de administración",
+        "message": "No pudimos cargar qué funciones están activadas, por lo que se ocultan los enlaces a los ajustes que dependen de ellas. Inténtalo de nuevo."
       }
     },
     "personReports": {

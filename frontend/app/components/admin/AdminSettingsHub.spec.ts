@@ -33,6 +33,7 @@ mockNuxtImport('useAlignedScopeNumericId', () => () => ({
   numericScopeId: ref(null),
   alignedNumericScopeId: ref(null),
   scopeName: ref(''),
+  loadError: ref(null),
   ensureLoaded: state.ensureNumericId,
   align: () => {},
 }))

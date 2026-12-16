@@ -140,6 +140,10 @@
       "scopeIdUnresolved": {
         "title": "无法显示部分管理菜单",
         "message": "无法从您的所属信息中确认该团队或组织的编号，因此未显示管理页面的链接。请稍后重试。"
+      },
+      "modulesLoadError": {
+        "title": "无法显示部分管理菜单",
+        "message": "无法获取功能的启用状态，因此无法显示依赖于功能的设置链接。请重试。"
       }
     },
     "personReports": {

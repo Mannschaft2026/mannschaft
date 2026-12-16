@@ -4,32 +4,21 @@ import type { MaybeRefOrGetter } from 'vue'
  * サイドバー（TeamSidebar / OrganizationSidebar）の /admin/* 項目のための数値スコープ ID の解決（CMP-260902-1016）。
  *
  * - 数値 ID は `useAlignedScopeNumericId` で解決し、current がこのスコープに揃っている間だけ返す（AC-7）。
- * - 所属一覧の取得失敗は、通知だけで項目を消さず `loadError` として保持し、`retry` で同じスコープを取り直せる
- *   （AC-10。Codex6 P2-b。権限・モジュールの取得が成功していても、所属一覧だけ失敗すると /admin/* 項目が消えるため）。
- * - 古い応答は捨てる: 取得中にスコープ（slug）が変わった・後から別の取得を始めた・破棄された場合、
- *   その応答でエラー状態を書き換えない。
+ * - 所属一覧の取得失敗は、通知だけで項目を消さず `loadError` として出し、`retry` で取り直せる（AC-10。Codex6 P2-b）。
+ * - `loadError` はサイドバー自身の取得結果ではなく、所属一覧ストアの最新の取得成否から導く（Codex7 P2-a）。
+ *   別経路（ScopeNavDropdown 等）の再取得が失敗して /admin/* 項目が消えればエラーと再試行を出し、
+ *   別経路の取得で復旧すればエラーも消す。古い応答はストアが世代（fetchRequestId）で捨てる。
  */
 export function useSidebarAdminMenuScope(scopeType: 'team' | 'organization', slug: MaybeRefOrGetter<string>) {
-  const { alignedNumericScopeId, ensureLoaded } = useAlignedScopeNumericId(scopeType, slug)
-  const loadError = ref<unknown>(null)
+  const { alignedNumericScopeId, loadError, ensureLoaded } = useAlignedScopeNumericId(scopeType, slug)
 
-  let latestRequest = 0
-  let disposed = false
-  onScopeDispose(() => {
-    disposed = true
-  })
-
-  async function resolveNumericScopeId(): Promise<void> {
-    const request = ++latestRequest
-    const requestedSlug = toValue(slug)
-    loadError.value = null
-    const result = await ensureLoaded()
-    if (disposed || request !== latestRequest || toValue(slug) !== requestedSlug) return
-    loadError.value = result.ok ? null : result.error
+  async function retry(): Promise<void> {
+    // 成否は loadError（ストアの最新の取得成否）へ反映される。
+    await ensureLoaded()
   }
 
-  onMounted(resolveNumericScopeId)
-  watch(() => toValue(slug), resolveNumericScopeId)
+  onMounted(retry)
+  watch(() => toValue(slug), retry)
 
-  return { alignedNumericScopeId, loadError, retry: resolveNumericScopeId }
+  return { alignedNumericScopeId, loadError, retry }
 }

@@ -31,21 +31,36 @@ const hubAccess = computed(() => scopeManagerAccess.value)
 // 確定・変化したら同期し、破棄後・別団体のルートへ移った後は書き込まない（useAlignedScopeNumericId）。
 const {
   alignedNumericScopeId,
+  loadError: scopeListError,
   ensureLoaded: ensureNumericScopeId,
 } = useAlignedScopeNumericId(props.scopeType, slug, () => !loading.value && loadError.value === null && scopeManagerAccess.value)
 const { getTeamModules } = useModuleApi()
 const { getOrganizationModules } = useOrganizationModuleApi()
 const enabledModuleSlugs = ref<ReadonlySet<string>>(new Set())
-// モジュール・所属一覧の取得失敗。権限取得の失敗（loadError）と違い、取得できた範囲の項目は出し続けて再試行を促す。
-const partialError = shallowRef<unknown>(null)
-// 所属一覧に slug はあるのに数値 ID が不正（取り直しても直らない）なら、/admin/* を黙って消さず理由を示す（AC-10 Codex再検分P2）。
-const partialErrorText = computed(() => partialError.value instanceof ScopeNumericIdUnresolvedError
+// モジュール・所属一覧の取得失敗は、権限取得の失敗（loadError）と違い、取得できた範囲の項目は出し続けて再試行を促す。
+// 両者は箇所ごとに別々に表示し、どちらも状態コード（403・404 を含む）に関わらず再試行できる（AC-10 Codex7 P2-b）。
+// - モジュール: このハブ自身の取得結果（古い応答は loadSequence で捨てる）。
+// - 所属一覧: ストアの最新の取得成否（どの経路の取得でも更新される。Codex7 P2-a）。所属一覧に slug はあるのに
+//   数値 ID が不正（取り直しても直らない）なら、/admin/* を黙って消さず理由を示す（AC-10 Codex再検分P2）。
+const modulesError = shallowRef<unknown>(null)
+const modulesErrorText = computed(() => ({
+  title: t('adminConsole.settingsHub.modulesLoadError.title'),
+  message: t('adminConsole.settingsHub.modulesLoadError.message'),
+}))
+const scopeListErrorText = computed(() => scopeListError.value instanceof ScopeNumericIdUnresolvedError
   ? {
       title: t('adminConsole.settingsHub.scopeIdUnresolved.title'),
       message: t('adminConsole.settingsHub.scopeIdUnresolved.message'),
-      showRetry: true,
     }
-  : {})
+  : {
+      title: t('adminConsole.sidebarAdminMenu.loadError.title'),
+      message: t('adminConsole.sidebarAdminMenu.loadError.message'),
+    })
+
+/** 所属一覧だけを取り直す（モジュールの取得状態に関わらず、常に再取得できる）。成否は scopeListError に反映される。 */
+async function retryScopeList(): Promise<void> {
+  await ensureNumericScopeId()
+}
 
 const menuScope = computed(() => ({
   scopeType: props.scopeType,
@@ -114,7 +129,7 @@ async function loadPage() {
   loadError.value = null
   confirmedScopeManager.value = false
   enabledModuleSlugs.value = new Set()
-  partialError.value = null
+  modulesError.value = null
   try {
     const result = await loadPermissions()
     if (!isCurrent()) return
@@ -141,14 +156,14 @@ async function loadPage() {
     }
     if (scopeManagerAccess.value) {
       // モジュール有効状態と数値スコープ ID は各 1 回だけ取得する（項目数に比例させない）。
-      const [modulesResult, numericIdResult] = await Promise.all([
+      // 所属一覧の成否はストア経由で scopeListError に反映されるため、ここでは結果を読まない。
+      const [modulesResult] = await Promise.all([
         fetchEnabledModules(requestedSlug),
         ensureNumericScopeId(),
       ])
       if (!isCurrent()) return
       if (modulesResult.ok) enabledModuleSlugs.value = modulesResult.slugs
-      const failure = !modulesResult.ok ? modulesResult.error : (!numericIdResult.ok ? numericIdResult.error : null)
-      if (failure !== null) partialError.value = failure
+      else modulesError.value = modulesResult.error
     }
   } catch (error) {
     if (isCurrent()) loadError.value = error
@@ -176,7 +191,12 @@ onBeforeUnmount(() => {
       :message="t('adminConsole.middleware.accessDeniedBody')"
     />
     <template v-else>
-      <DashboardErrorState v-if="partialError" :error="partialError" v-bind="partialErrorText" @retry="loadPage" />
+      <div v-if="modulesError" data-testid="admin-settings-hub-modules-error">
+        <DashboardErrorState :error="modulesError" v-bind="modulesErrorText" :show-retry="true" @retry="loadPage" />
+      </div>
+      <div v-if="scopeListError !== null" data-testid="admin-settings-hub-scope-list-error">
+        <DashboardErrorState :error="scopeListError" v-bind="scopeListErrorText" :show-retry="true" @retry="retryScopeList" />
+      </div>
       <AdminMenuCardGroups :items="menuItems" />
     </template>
   </div>

@@ -148,3 +148,44 @@ describe.each(['team', 'organization'] as const)('AC-10 Codex6 P2-b サイドバ
     expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
   })
 })
+
+describe.each(['team', 'organization'] as const)('AC-10 Codex7 P2-a サイドバー（%s）: 所属一覧の最新の取得成否に同期する', (scope) => {
+  const ERROR = '[data-testid="scope-sidebar-admin-menu-error"]'
+  const RETRY = '[data-testid="scope-sidebar-admin-menu-error-retry"]'
+
+  // ScopeNavDropdown.onPopoverShow と同じ、結果を返さない経路での再取得
+  async function refetchLikeDropdown() {
+    if (scope === 'team') await useTeamStore().fetchMyTeams()
+    else await useOrganizationStore().fetchMyOrganizations()
+  }
+
+  it('AC-10 Codex7 P2-a: 表示成功後に別経路の再取得が失敗したら、/admin/* を消すだけでなく再試行可能なエラーを出し、再試行で戻す', async () => {
+    const wrapper = await mountSidebar(scope)
+    expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+
+    myScopesFail = true
+    await refetchLikeDropdown()
+    await settle()
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+    expect(wrapper.find(ERROR).exists()).toBe(true)
+    expect(wrapper.find(RETRY).exists()).toBe(true)
+
+    myScopesFail = false
+    await wrapper.find(RETRY).trigger('click')
+    await settle()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
+  })
+
+  it('AC-10 Codex7 P2-a: 自身の取得が失敗した後、別経路の再取得で復旧したら以前のエラーを残さない', async () => {
+    myScopesFail = true
+    const wrapper = await mountSidebar(scope)
+    expect(wrapper.find(ERROR).exists()).toBe(true)
+    myScopesFail = false
+    await refetchLikeDropdown()
+    await settle()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(wrapper.findAll('a[href^="/admin/"]').length).toBeGreaterThan(0)
+  })
+})

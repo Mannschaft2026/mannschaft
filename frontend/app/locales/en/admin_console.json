@@ -140,6 +140,10 @@
       "scopeIdUnresolved": {
         "title": "Some admin menu items could not be shown",
         "message": "We could not confirm the ID of this team or organization from your memberships, so links to admin pages are hidden. Please try again later."
+      },
+      "modulesLoadError": {
+        "title": "Some admin menu items cannot be shown",
+        "message": "We could not load which features are enabled, so links to feature-dependent settings are hidden. Please try again."
       }
     },
     "personReports": {

@@ -8,6 +8,11 @@ import type { MaybeRefOrGetter } from 'vue'
  * 所属一覧は既存のストア（useTeamStore / useOrganizationStore）を共有し、進行中の取得は 1 本にまとまる。
  * 一覧に slug が無い・id が正の安全整数でない場合は null（slug を数値 ID の代わりに流さない）。
  * 取得済みの判定は「有効な数値 ID が得られたか」で行う（id だけ壊れた一覧を取得済みとみなさない。AC-10）。
+ *
+ * 取得失敗（loadError）は、呼び出し元自身の ensureLoaded の結果ではなく、所属一覧ストアの「最新の取得の成否」
+ * （lastFetchError。どの経路の取得でも更新され、古い応答はストアが捨てる）から導く（AC-10 Codex7 P2-a）。
+ * 別経路（ScopeNavDropdown 等）の再取得が失敗して一覧が空になれば数値 ID と同時にエラーが立ち、
+ * 別経路の取得で復旧すればエラーも消える（リンク表示とエラー表示が食い違わない）。
  */
 export interface ScopeNumericIdEntry {
   numericScopeId: number | null
@@ -44,6 +49,19 @@ export function useMyScopeNumericId(scopeType: 'team' | 'organization', slug: Ma
   const numericScopeId = computed(() => entry.value?.numericScopeId ?? null)
 
   /**
+   * 数値 ID を得られない理由（再試行可能なエラー）。無ければ null。
+   * - 所属一覧の最新の取得が失敗している → その失敗
+   * - 最新の一覧に slug はあるのに id が不正 → ScopeNumericIdUnresolvedError（取得中は取り直しの結果を待つ）
+   * slug が一覧に無い（所属していない）のは失敗ではない。
+   */
+  const loadError = computed<unknown>(() => {
+    const store = scopeType === 'team' ? teamStore : organizationStore
+    if (store.lastFetchError !== null) return store.lastFetchError
+    if (store.loading || entry.value === null || entry.value.numericScopeId !== null) return null
+    return new ScopeNumericIdUnresolvedError(scopeType, toValue(slug))
+  })
+
+  /**
    * 有効な数値 ID（正の安全整数）が得られていないときだけ所属一覧を取得する（得られていれば API を呼ばない）。
    * 一覧に slug があっても id が不正なら取得済みとはみなさず取り直す。取り直しても slug はあるのに id が不正なら
    * ScopeNumericIdUnresolvedError を返す（再試行で再び取り直す）。slug が一覧に無い（所属していない）のは失敗ではない。
@@ -62,5 +80,5 @@ export function useMyScopeNumericId(scopeType: 'team' | 'organization', slug: Ma
     return { ok: true }
   }
 
-  return { numericScopeId, scopeName: computed(() => entry.value?.name ?? ''), ensureLoaded }
+  return { numericScopeId, scopeName: computed(() => entry.value?.name ?? ''), loadError, ensureLoaded }
 }

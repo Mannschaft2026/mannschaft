@@ -24,7 +24,7 @@ export function useAlignedScopeNumericId(
 ) {
   const scopeStore = useScopeStore()
   const router = useRouter()
-  const { numericScopeId, scopeName, ensureLoaded } = useMyScopeNumericId(scopeType, slug)
+  const { numericScopeId, scopeName, loadError, ensureLoaded } = useMyScopeNumericId(scopeType, slug)
 
   let disposed = false
   onScopeDispose(() => {
@@ -56,5 +56,5 @@ export function useAlignedScopeNumericId(
   // 数値 ID の確定・変化（別経路の所属一覧再取得を含む）、前提条件の成立、ルートの変化に合わせて同期する。
   watch([numericScopeId, canAlign, () => router.currentRoute.value.path], align, { immediate: true })
 
-  return { numericScopeId, alignedNumericScopeId, scopeName, ensureLoaded, align }
+  return { numericScopeId, alignedNumericScopeId, scopeName, loadError, ensureLoaded, align }
 }

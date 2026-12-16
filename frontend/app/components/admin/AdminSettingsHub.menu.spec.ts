@@ -456,3 +456,96 @@ describe('AC-11: 項目数に比例する API 呼び出しが無い', () => {
     expect(unexpected).toEqual([])
   })
 })
+
+describe('AC-10 Codex7 P2-a: 設定ハブは所属一覧の最新の取得成否に同期する', () => {
+  const LIST_ERROR = '[data-testid="admin-settings-hub-scope-list-error"]'
+
+  it('AC-10 Codex7 P2-a: 表示成功後に別経路（ScopeNavDropdown）の再取得が失敗したら、再試行可能なエラーを出し、再試行で /admin/* を戻す', async () => {
+    const wrapper = await mountHub('team')
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(false)
+
+    myScopes = new Error('offline')
+    await useTeamStore().fetchMyTeams()
+    await flushPromises()
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(true)
+    expect(wrapper.find(`${LIST_ERROR} [data-testid="load-error-state-retry"]`).exists()).toBe(true)
+    // settings/* は slug で動くので出し続ける
+    expect(href(wrapper, 'public-settings')).toBe('/teams/sample/settings/public-settings')
+
+    myScopes = [{ id: 42, slug: 'sample' }]
+    await wrapper.get(`${LIST_ERROR} [data-testid="load-error-state-retry"]`).trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(false)
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
+  })
+
+  it('AC-10 Codex7 P2-a: 自身の取得が失敗した後、別経路の再取得で復旧したら以前のエラーを残さない', async () => {
+    myScopes = new Error('offline')
+    const wrapper = await mountHub('organization')
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(true)
+    myScopes = [{ id: 7, slug: 'sample' }]
+    await useOrganizationStore().fetchMyOrganizations()
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=organizations&scopeId=7')
+  })
+})
+
+describe('AC-10 Codex7 P2-b: モジュールと所属一覧の取得失敗を個別に扱い、どちらも再試行できる', () => {
+  const MODULES_ERROR = '[data-testid="admin-settings-hub-modules-error"]'
+  const LIST_ERROR = '[data-testid="admin-settings-hub-scope-list-error"]'
+  const RETRY = '[data-testid="load-error-state-retry"]'
+  const httpError = (statusCode: number) => Object.assign(new Error(`HTTP ${statusCode}`), { statusCode })
+
+  it.each([403, 404])('AC-10 Codex7 P2-b: モジュール取得が %s でも再試行ボタンを出し、再試行で回復する', async (status) => {
+    modulesBySlug.sample = httpError(status)
+    const wrapper = await mountHub('team')
+    expect(wrapper.find(MODULES_ERROR).exists()).toBe(true)
+    expect(wrapper.find(`${MODULES_ERROR} ${RETRY}`).exists()).toBe(true)
+    modulesBySlug.sample = ALL_MODULES
+    await wrapper.get(`${MODULES_ERROR} ${RETRY}`).trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.find(MODULES_ERROR).exists()).toBe(false)
+    expect(href(wrapper, 'bulletin-categories')).toBe('/admin/bulletin-categories?scope=teams&scopeId=42')
+  })
+
+  it.each([403, 404])('AC-10 Codex7 P2-b: 所属一覧の取得が %s でも再試行ボタンを出し、再試行で回復する', async (status) => {
+    myScopes = httpError(status)
+    const wrapper = await mountHub('team')
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(true)
+    expect(wrapper.find(`${LIST_ERROR} ${RETRY}`).exists()).toBe(true)
+    myScopes = [{ id: 42, slug: 'sample' }]
+    await wrapper.get(`${LIST_ERROR} ${RETRY}`).trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(false)
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
+  })
+
+  it('AC-10 Codex7 P2-b: モジュール（403）と所属一覧（通信失敗）が両方失敗したら両方のエラーを出し、所属一覧だけを再取得できる', async () => {
+    modulesBySlug.sample = httpError(403)
+    myScopes = new Error('offline')
+    const wrapper = await mountHub('team')
+    expect(wrapper.find(MODULES_ERROR).exists()).toBe(true)
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(true)
+    expect(wrapper.find(`${LIST_ERROR} ${RETRY}`).exists()).toBe(true)
+    const modulesBefore = calls(/\/modules$/).length
+    const listBefore = calls(/^\/api\/v1\/me\/teams$/).length
+    myScopes = [{ id: 42, slug: 'sample' }]
+    await wrapper.get(`${LIST_ERROR} ${RETRY}`).trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(calls(/^\/api\/v1\/me\/teams$/).length).toBeGreaterThan(listBefore)
+    expect(calls(/\/modules$/)).toHaveLength(modulesBefore)
+    expect(wrapper.find(LIST_ERROR).exists()).toBe(false)
+    // モジュール側の失敗は残す（直っていない失敗を隠さない）
+    expect(wrapper.find(MODULES_ERROR).exists()).toBe(true)
+    expect(href(wrapper, 'member-permissions')).toBe('/admin/member-permissions?scope=teams&scopeId=42')
+  })
+})
