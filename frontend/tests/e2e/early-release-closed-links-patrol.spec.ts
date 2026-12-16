@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { waitForHydration } from './helpers/wait'
 import { mockExtendedScopeOpen } from './helpers/feature-flags'
 // 閉鎖先の判定は、実装と同じ生成定数（正本 scope-out-routes.txt から生成）と判定関数をそのまま使う。
@@ -18,8 +18,8 @@ import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants
  *     判定が常に隠すだけの壊れ方（閉鎖中も開放中も出ない）を検出する。
  *  3. 公開フラグ API の失敗（500）: 閉鎖中と同じく 0 件（fail-closed）。
  *
- * 画面が空のまま 0 件になる偽の緑を防ぐため、どの状態でも「範囲内リンク（`inScope`）が描かれていること」を
- * 先に待つ。機能別キー（GATE_ROUTE_MAP）は全て ON にして、隠れる原因を閉鎖キーだけに絞る。
+ * 画面が空のまま 0 件になる偽の緑を防ぐため、どの状態でも画面固有の要素（`ready`。`<main>` 内の見出し・data-testid・
+ * 画面本体のリンク）が描かれ、範囲内リンク（`inScope`）が `<main>` 内に出ていることを先に待つ。共通ナビのリンクは根拠にしない。機能別キー（GATE_ROUTE_MAP）は全て ON にして、隠れる原因を閉鎖キーだけに絞る。
  *
  * SSR 側の閉鎖状態取得（Nitro middleware が BE の公開フラグ API を叩く）は BE が無いので失敗し、`unknown`（隠す側）で
  * 描画される。クライアントが `app:mounted` 後にブラウザ経由で取り直すので、その取得をここのモックが決める。
@@ -34,68 +34,84 @@ type ClosureMode = 'open' | 'closed' | 'fail'
 interface PatrolScreen {
   /** 巡回する画面のパス。 */
   path: string
-  /** 画面の見出し（描画済みの目印にしない。診断メッセージ用）。 */
+  /** 診断メッセージ用の画面名。 */
   name: string
   /** SYSTEM_ADMIN で入る画面。 */
   systemAdmin?: boolean
-  /** どの状態でも描かれているべき範囲内リンク（空描画の偽の緑を防ぐ）。 */
+  /**
+   * 画面本体が描画されたことを示す、その画面固有の要素（`<main>` の中の見出し・data-testid）。
+   * 共通ナビ（グローバルサイドバー）だけが残って画面本体が描かれていない状態を、3 状態とも合格にしないため。
+   */
+  ready: (page: Page) => Locator
+  /** どの状態でも `<main>` の中に描かれているべき範囲内リンク（画面本体のリンク）。 */
   inScope: string[]
-  /** 開放中に出るべき閉鎖先リンク（従来から出していたもの。根拠は各行のコメント）。 */
+  /** 開放中に `<main>` の中へ出るべき閉鎖先リンク（従来から出していたもの。根拠は各行のコメント）。 */
   openLinks: string[]
+  /** `openLinks` が空の画面について、画面固有の閉鎖先 `a[href]` を作れない理由。 */
+  noOpenLinksReason?: string
 }
 
-const PERSONAL_NAV_CLOSED = '/my/team-point-requests'
+const heading = (name: string) => (page: Page) => page.locator('main').getByRole('heading', { level: 1, name })
+const mainLink = (href: string) => (page: Page) => page.locator(`main a[href="${href}"]`).first()
+const testId = (id: string) => (page: Page) => page.locator('main').getByTestId(id).first()
 
 const SCREENS: PatrolScreen[] = [
   // マイページのカード（pages/my/index.vue の filterAvailable）。
-  { path: '/my', name: 'マイページ', inScope: ['/my/member-qr'], openLinks: ['/my/charts', '/my/reservations'] },
+  {
+    path: '/my', name: 'マイページ', ready: heading('マイページ'),
+    inScope: ['/my/join-requests', '/my/projects'], openLinks: ['/my/charts', '/my/reservations', '/my/onboarding'],
+  },
   // 設定ハブ（pages/settings/index.vue の filterAvailable。牧場の入口）。
-  { path: '/settings', name: '設定ハブ', inScope: ['/settings/account'], openLinks: ['/my/ranch'] },
-  // カレンダー: 画面に固有の閉鎖先リンクは振り返り（予定データが要る）なので、グローバルナビの導線で開放中の出し分けを見る。
-  { path: '/calendar', name: 'カレンダー', inScope: ['/my/member-qr'], openLinks: [PERSONAL_NAV_CLOSED] },
+  { path: '/settings', name: '設定ハブ', ready: heading('設定'), inScope: ['/settings/account'], openLinks: ['/my/ranch'] },
+  // カレンダー: 閉鎖先への遷移（振り返り）は予定データのクリックで router.push するだけで、`a[href]` が無い。
+  {
+    path: '/calendar', name: 'カレンダー', ready: testId('calendar-body'), inScope: [], openLinks: [],
+    noOpenLinksReason: '画面固有の閉鎖先 a[href] が無い（振り返りへの遷移はクリックハンドラ。判定は単体テストが担う）',
+  },
   // ヘルプ Q&A のチュートリアル誘導バナー（pages/help/qa.vue の isRouteAvailable）。
-  { path: '/help/qa', name: 'ヘルプ Q&A', inScope: ['/my/member-qr'], openLinks: ['/my/onboarding'] },
+  { path: '/help/qa', name: 'ヘルプ Q&A', ready: heading('よくある質問（Q&A）'), inScope: [], openLinks: ['/my/onboarding'] },
   // ソーシャルプロフィールのフォロワー・フォロー中（GuardedLink）。
-  { path: '/social/yamada', name: 'ソーシャルプロフィール', inScope: ['/my/member-qr'], openLinks: ['/users/1/followers', '/users/1/following'] },
+  { path: '/social/yamada', name: 'ソーシャルプロフィール', ready: heading('山田'), inScope: [], openLinks: ['/users/1/followers', '/users/1/following'] },
   // チーム詳細のタブ（pages/teams/[slug].vue の filterAvailable。サポーター・予約）とヘッダーの課金導線。
   {
-    path: '/teams/midori',
-    name: 'チーム詳細',
+    path: '/teams/midori', name: 'チーム詳細', ready: mainLink('/teams/midori/members'),
     inScope: ['/teams/midori/members', '/teams/midori/info'],
     openLinks: ['/teams/midori/supporters', '/teams/midori/reservations', '/teams/midori/settings/billing'],
   },
   // チーム管理系の画面（情報タブ。管理者のタブ群が並ぶ）。
   {
-    path: '/teams/midori/info',
-    name: 'チーム情報',
+    path: '/teams/midori/info', name: 'チーム情報', ready: mainLink('/teams/midori/members'),
     inScope: ['/teams/midori/members', '/teams/midori/modules'],
     openLinks: ['/teams/midori/supporters', '/teams/midori/reservations'],
   },
   // 組織詳細のタブ（pages/organizations/[slug].vue。サポーター）。
   {
-    path: '/organizations/org1',
-    name: '組織詳細',
+    path: '/organizations/org1', name: '組織詳細', ready: mainLink('/organizations/org1/members'),
     inScope: ['/organizations/org1/members', '/organizations/org1/info'],
     openLinks: ['/organizations/org1/supporters'],
   },
   {
-    path: '/organizations/org1/info',
-    name: '組織情報',
+    path: '/organizations/org1/info', name: '組織情報', ready: mainLink('/organizations/org1/members'),
     inScope: ['/organizations/org1/members', '/organizations/org1/modules'],
     openLinks: ['/organizations/org1/supporters'],
   },
   // 運営コンソールのクイックリンク（SystemAdminQuickLinks の filterAvailable）。広告・課金・通報・村など範囲外が多い。
   {
-    path: '/system-admin',
-    name: '運営コンソール',
-    systemAdmin: true,
+    path: '/system-admin', name: '運営コンソール', systemAdmin: true, ready: heading('システム管理ダッシュボード'),
     inScope: ['/admin/users', '/admin/feature-flags', '/admin/audit-logs'],
     openLinks: ['/admin/reports', '/admin/advertiser-accounts', '/admin/moderation', '/system-admin/billing'],
   },
-  // 管理ダッシュボード: 画面固有の閉鎖先リンクは通報タブ（ボタン）なので、グローバルナビの導線で見る。
-  { path: '/admin/dashboard', name: '管理ダッシュボード', systemAdmin: true, inScope: ['/system-admin'], openLinks: [PERSONAL_NAV_CLOSED] },
-  // ダッシュボード（個人ウィジェット群を載せるシェル）。
-  { path: '/dashboard', name: 'ダッシュボード', inScope: ['/my/member-qr'], openLinks: [PERSONAL_NAV_CLOSED] },
+  // 管理ダッシュボード: 画面固有の閉鎖先は通報タブ（ボタン）で `a[href]` が無い。
+  {
+    path: '/admin/dashboard', name: '管理ダッシュボード', systemAdmin: true, ready: heading('管理者ダッシュボード'),
+    inScope: ['/teams', '/organizations'], openLinks: [],
+    noOpenLinksReason: '画面固有の閉鎖先 a[href] が無い（通報タブはボタン。判定は単体テストが担う）',
+  },
+  // ダッシュボード（個人ウィジェット群を載せるシェル）。閉鎖先リンクを出すウィジェットはデータ依存で、モックでは作れない。
+  {
+    path: '/dashboard', name: 'ダッシュボード', ready: testId('scope-carousel'), inScope: ['/notifications'], openLinks: [],
+    noOpenLinksReason: '閉鎖先リンクを出すウィジェットは API データ依存で、この巡回のモックでは出せない',
+  },
 ]
 
 const PERMISSIONS = { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrant: true }
@@ -174,10 +190,13 @@ async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: C
   return page
 }
 
-/** 描画後の `a[href]`（自サイトのパスのみ）。クエリ・ハッシュは落とす。 */
+/**
+ * 描画後の `<main>` 内の `a[href]`（自サイトのパスのみ）。クエリ・ハッシュは落とす。
+ * 共通ナビ（サイドバー・ヘッダー）は画面ごとの出し分けでなく全画面共通なので数えない（画面本体のリンクだけを見る）。
+ */
 async function renderedPaths(page: Page): Promise<string[]> {
   const origin = new URL(page.url()).origin
-  const hrefs = await page.$$eval('a[href]', anchors => anchors.map(a => a.getAttribute('href') ?? ''))
+  const hrefs = await page.$$eval('main a[href]', anchors => anchors.map(a => a.getAttribute('href') ?? ''))
   const paths = new Set<string>()
   for (const href of hrefs) {
     const url = new URL(href, page.url())
@@ -202,14 +221,16 @@ test.describe('先行リリース動的番人: 範囲内の代表画面に閉鎖
 
       // AC-2: 開放中は従来どおり閉鎖先リンクが出る（常に隠すだけの壊れ方を検出する）。
       const open = await openScreen(context, screen, 'open')
+      await expect(screen.ready(open), `${screen.path}（open）: 画面本体が描画されること`).toBeVisible()
       await expect.poll(async () => closedPaths(await renderedPaths(open)), { message: `${screen.path}: 開放中に出るべき閉鎖先リンク` })
         .toEqual(expect.arrayContaining(screen.openLinks))
-      expect(await renderedPaths(open), `${screen.path}: 開放中も範囲内リンクが描かれていること`).toEqual(expect.arrayContaining(screen.inScope))
+      await expect.poll(() => renderedPaths(open), { message: `${screen.path}: 開放中も範囲内リンクが描かれていること` }).toEqual(expect.arrayContaining(screen.inScope))
       await open.close()
 
       // AC-1（閉鎖中）と AC-4（取得失敗）: 範囲内リンクが描かれたうえで、閉鎖先リンクが 0 件。
       for (const mode of ['closed', 'fail'] as const) {
         const page = await openScreen(context, screen, mode)
+        await expect(screen.ready(page), `${screen.path}（${mode}）: 画面本体が描画されること`).toBeVisible()
         await expect.poll(() => renderedPaths(page), { message: `${screen.path}（${mode}）: 範囲内リンクが描かれるまで待つ` })
           .toEqual(expect.arrayContaining(screen.inScope))
         // 閉鎖状態が反映される猶予（クライアントの取り直し・再描画）を待ってから数える。
