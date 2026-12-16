@@ -469,8 +469,11 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
     private final class RealUrls implements UrlFactory {
         private final Fixture f;
-        private final Map<String, HandlerMethod> index = new HashMap<>();
-        private final Set<String> multipartKeys = new HashSet<>();
+        /** 同じ method・パスに JSON 用と multipart 用の 2 つのハンドラがあるときは、登録の順序に依存せず JSON 用を選ぶ。 */
+        private record Entry(HandlerMethod handler, boolean multipart) {
+        }
+
+        private final Map<String, Entry> index = new HashMap<>();
 
         RealUrls(Fixture f) {
             this.f = f;
@@ -481,12 +484,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 for (String pattern : e.getKey().getPatternValues()) {
                     for (RequestMethod m : methods) {
                         String key = m.name() + " " + pattern;
-                        // 同じ method・パスが複数あるときは、consumes を持つ（JSON と multipart の分割）ものを後勝ちにしない
-                        if (!index.containsKey(key) || !multipart) {
-                            index.put(key, e.getValue());
-                            if (multipart) {
-                                multipartKeys.add(key);
-                            }
+                        Entry old = index.get(key);
+                        if (old == null || (old.multipart() && !multipart)) {
+                            index.put(key, new Entry(e.getValue(), multipart));
                         }
                     }
                 }
@@ -494,13 +494,14 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
 
         HandlerMethod handler(PatrolRow row) {
-            return index.get(row.method() + " " + row.path());
+            Entry entry = index.get(row.method() + " " + row.path());
+            return entry == null ? null : entry.handler();
         }
 
         @Override
         public boolean multipart(PatrolRow row) {
-            return multipartKeys.contains(row.method() + " " + row.path())
-                    && !row.handlers().isEmpty() && handler(row) != null;
+            Entry entry = index.get(row.method() + " " + row.path());
+            return entry != null && entry.multipart();
         }
 
         @Override
