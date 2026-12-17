@@ -11,6 +11,9 @@ import com.mannschaft.app.recruitment.repository.RecruitmentCategoryRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,6 +70,8 @@ class RecruitmentCreatePermissionContractIT extends AbstractMySqlIntegrationTest
     private RecruitmentCategoryRepository categoryRepository;
     @Autowired
     private RecruitmentTemplateRepository templateRepository;
+    @Autowired
+    private UserRepository userRepository;
 
     @MockitoBean
     private com.mannschaft.app.payment.stripe.StripePaymentProvider stripePaymentProvider;
@@ -96,15 +101,10 @@ class RecruitmentCreatePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @BeforeEach
     void setUp() {
-        teamAId = insertTeam("CRPERM チームA");
-        teamBId = insertTeam("CRPERM チームB");
-        orgId = insertOrganization("CRPERM 組織");
-        orgBId = insertOrganization("CRPERM 他組織");
-
-        // 試験基盤は Flyway のシードが無いため、本番マイグレーション（V183）の写しで権限カタログを用意する
-        em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
-                + "SELECT 'MANAGE_RECRUITMENTS', '募集（札）管理', 'TEAM', NOW(), NOW() FROM DUAL "
-                + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'MANAGE_RECRUITMENTS')").executeUpdate();
+        teamAId = TeamOrgFixtureHelper.insertTeam(em, "CRPERM チームA", "crp-a-" + System.nanoTime());
+        teamBId = TeamOrgFixtureHelper.insertTeam(em, "CRPERM チームB", "crp-b-" + System.nanoTime());
+        orgId = TeamOrgFixtureHelper.insertOrganization(em, "CRPERM 組織", "crp-o-" + System.nanoTime());
+        orgBId = TeamOrgFixtureHelper.insertOrganization(em, "CRPERM 他組織", "crp-ob-" + System.nanoTime());
 
         adminId = insertUser("crperm-admin@example.com");
         grantedDeputyId = insertUser("crperm-granted@example.com");
@@ -348,50 +348,9 @@ class RecruitmentCreatePermissionContractIT extends AbstractMySqlIntegrationTest
     }
 
     private Long insertUser(String email) {
-        em.createNativeQuery(
-                        "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
-                                + "is_searchable, handle_searchable, contact_approval_required, "
-                                + "online_visibility, dm_receive_from, encryption_key_version, "
-                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                                + "care_notification_enabled, offline_only, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:email, 'CRPERM', 'テスト', 'CRPERM テスト', 'ACTIVE', "
-                                + "1, 1, 1, "
-                                + "'NOBODY', 'ANYONE', 1, "
-                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                                + "1, 0, "
-                                + "NOW(), NOW())")
-                .setParameter("email", email)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
-    }
-
-    private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('crp-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
-    }
-
-    private Long insertOrganization(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('crp-o-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return userRepository.saveAndFlush(UserEntity.builder()
+                .email(email).lastName("CRPERM").firstName("テスト").displayName("CRPERM テスト")
+                .status(UserEntity.UserStatus.ACTIVE).isSearchable(false)
+                .locale("ja").timezone("Asia/Tokyo").build()).getId();
     }
 }

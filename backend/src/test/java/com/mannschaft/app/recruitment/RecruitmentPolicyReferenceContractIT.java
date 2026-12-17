@@ -107,11 +107,7 @@ class RecruitmentPolicyReferenceContractIT extends AbstractMySqlIntegrationTest 
             MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", team, null);
             MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, org);
             // 募集の作成（テンプレート経由を含む）は MANAGE_RECRUITMENTS 保有者のみ（CMP-261005-2105 ⑧。
-            // 仕様どおり ADMIN 自動付与・DEPUTY_ADMIN は手動付与）。本テストの副管理者は権限グループで付与済みとして扱う。
-            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
-                    + "SELECT 'MANAGE_RECRUITMENTS', '募集（札）管理', 'TEAM', NOW(), NOW() FROM DUAL "
-                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'MANAGE_RECRUITMENTS')")
-                    .executeUpdate();
+            // 仕様どおり ADMIN 自動付与・DEPUTY_ADMIN は手動付与）。本テストの副管理者は権限グループで付与済みとして扱う（grantTeamDeputyPermission が権限カタログ行も用意する）。
             MembershipTestHelper.grantTeamDeputyPermission(em, deputy, team, "MANAGE_RECRUITMENTS");
             MembershipTestHelper.grantOrganizationDeputyPermission(em, deputy, org, "MANAGE_RECRUITMENTS");
         });
