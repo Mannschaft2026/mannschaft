@@ -149,7 +149,20 @@ CLOSURE_GUARDED_CALLS = {
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # 帰省は範囲外（陣 A4-5 T5）。メンバー表は閉鎖中（未取得・取得失敗を含む）に帰省の列を描かず、一括取得を呼ばない。
+    ("components/MemberTable.vue", "GET", "/api/v1/teams/{slug}/members/return-stay-plans"):
+        "閉鎖中は帰省の列を描かず一括取得しない（MemberTable.closure.spec.ts）",
+    # 自分の帰省の登録・更新・削除（POST/PUT/DELETE /me/return-stay-plans）は、メンバー表の型 import（TeamReturnStayPlan）と
+    # 識別子の名前衝突（create・update・remove）で同じファイルが到達に入って数えられていたもの。メンバー表は呼ばない
+    # （呼ぶのは範囲外のダッシュボード用ウィジェットだけ）。メンバー表を切ると届かなくなる画面でだけ外す。
+    ("components/MemberTable.vue", "POST", "/api/v1/me/return-stay-plans"):
+        "メンバー表は自分の帰省を登録しない。名前衝突による過大計上（MemberTable.closure.spec.ts）",
+    ("components/MemberTable.vue", "PUT", "/api/v1/me/return-stay-plans/{planId}"):
+        "メンバー表は自分の帰省を更新しない。名前衝突による過大計上（MemberTable.closure.spec.ts）",
+    ("components/MemberTable.vue", "DELETE", "/api/v1/me/return-stay-plans/{planId}"):
+        "メンバー表は自分の帰省を削除しない。名前衝突による過大計上（MemberTable.closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 

@@ -28,7 +28,6 @@ GET	/api/v1/system-admin/yabai/unflag-requests	FEATURE_GATE_001	A4	範囲内画�
 GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（notification）
 GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（performance）
 GET	/api/v1/system-admin/promotion-billing	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（promotion）
-GET	/api/v1/teams/{slug}/members/return-stay-plans	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（returnstayplan）
 GET	/api/v1/users/{userId}/seals/scope-defaults	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（seal）
 GET	/api/v1/users/{userId}/stamps	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す。陣 A4-5 T9。A4-5 T1 の抽出是正で検出）（seal）
 GET	/api/v1/system-admin/tournament-presets	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（tournament）

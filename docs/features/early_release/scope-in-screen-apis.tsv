@@ -1050,10 +1050,6 @@ GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	out	performance	Pe
 POST	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk	out	performance	PerformanceScheduleController	A4	11
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
-POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4	2
-DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
-PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
-GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	1
