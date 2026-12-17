@@ -4,6 +4,9 @@ import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.template.repository.*;
 import com.mannschaft.app.template.service.ModuleService;
 import org.junit.jupiter.api.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.sql.DataSource;
@@ -19,18 +22,15 @@ import static org.assertj.core.api.Assertions.*;
  * サイドバーの各条件が通常のスコープ利用者に対して成立可能かを実シードで検証する。
  *
  * <p>項目定義は TeamSidebar / OrganizationSidebar の {@code { labelKey: ... }} 行に加え、管理系項目の
- * 展開 {@code ...adminItems('<key>'),}（CMP-260902-1016）を扱う。展開は共通定義
- * {@code useScopeAdminMenuItems.ts} の {@code adminPageItem(...)} / {@code settingsItem(...)} 呼び出しから
- * 該当キーの項目（スコープ別: {@code if (isTeam)} 限定の項目は組織側では生成されず、{@code isTeam ? A : B} のロールは
- * 対象スコープの値。コメントアウトされた呼び出しは無視する）（path・moduleSlug・requiredRole・access）を取り出して同じ検査にかける。
- * 共通定義に無いキー・形式を解釈できない呼び出しは「未認識」として失敗させる（検査は緩めない）。</p>
+ * 展開 {@code ...adminItems('<key>'),}（CMP-260902-1016）を扱う。展開は共通定義 {@code useScopeAdminMenuItems.ts} の
+ * {@code getScopeAdminMenuItems} を<strong>実際に実行した結果</strong>のスナップショット
+ * {@code frontend/tests/unit/guards/scope-admin-menu-items.json}（スコープ → 展開キー → path・moduleSlug・requiredRole・access）
+ * で解決し、同じ検査にかける。TS ソースを正規表現で読む方式は書式の変化（改行・ブロック・filter 内の条件・CRLF 等）で
+ * 空振りしたためやめた。スナップショットと共通定義の一致は FE の番人
+ * {@code frontend/tests/unit/guards/scope-admin-menu-items-snapshot.spec.ts} が検査する（不一致は再生成コマンドを示して赤）。</p>
  *
- * <p>共通定義の項目生成部（{@code getScopeAdminMenuItems} 本体）で番人が解釈できるスコープ条件の形式は次だけ（安全側＝fail-closed）:
- * 無条件の呼び出し（{@code items.push(settingsItem(...))} / 配列要素の {@code adminPageItem(...)}）、同じ行の
- * {@code if (isTeam) items.push(settingsItem(...))} / {@code if (!isTeam) items.push(settingsItem(...))}、ロール指定の
- * {@code isTeam ? 'A' : 'B'}、/admin/* 群を囲む {@code if (isValidNumericId(scope.numericScopeId)) \{}。
- * 改行・ブロック {@code \{}、{@code else}、三項・{@code &&} によるスコープ分岐、その他の {@code if (} / {@code isTeam} /
- * {@code scope.scopeType} の使用は「未認識のスコープ条件」として赤にする（黙って両スコープ扱いにしない）。</p>
+ * <p>fail-closed: スナップショットが読めない・空・形式不正（TEAM / ORGANIZATION 以外のスコープ、空のスコープ、
+ * 属性の欠落・余剰・型違い）は赤。そのスコープのスナップショットに無いキーの展開は「未認識の展開」として赤。</p>
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
@@ -41,8 +41,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private static final long EMPTY_SCOPE_ID = Long.MAX_VALUE;
     /** 領収書の管理（CMP-261208-1107）の access 種別。 */
     private static final String RECEIPT_MANAGE_ACCESS = "receipt-manage";
-    /** 管理系項目の共通定義（TeamSidebar / OrganizationSidebar が adminItems で展開する）。 */
-    private static final String SHARED_ADMIN_MENU_SOURCE = "frontend/app/composables/useScopeAdminMenuItems.ts";
+    /** 管理系項目の共通定義の実行結果（TeamSidebar / OrganizationSidebar が adminItems で展開する。FE の番人が生成・ドリフト検査する）。 */
+    private static final String SHARED_ADMIN_MENU_SNAPSHOT = "frontend/tests/unit/guards/scope-admin-menu-items.json";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private Map<String, Definition> definitions;
     private Map<String, Boolean> teamDefaults;
     private Map<String, Boolean> orgDefaults;
@@ -117,51 +118,48 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String reordered = visibility.replace(gate, "").replace("  if (item.access === 'scope-admin')", gate + "  if (item.access === 'scope-admin')");
         assertThat(reordered).isNotEqualTo(visibility);
         assertThatThrownBy(() -> verifyVisibilityOrder(reordered)).isInstanceOf(AssertionError.class);
-        String shared = Files.readString(root.resolve(SHARED_ADMIN_MENU_SOURCE));
+        String shared = Files.readString(root.resolve(SHARED_ADMIN_MENU_SNAPSHOT));
         assertThat(problems("TEAM", parseItems("fixture", mutated, shared), definitions, teamDefaults))
                 .anyMatch(message -> message.contains("chat") && message.contains("unknown_guard_slug"));
-        // 展開経由の項目（共通定義側）の変異も検出できること: モジュール指定の差し替え
-        String sharedMutated = shared.replace("'payment', 'DEPUTY_ADMIN', 'receipt-manage'", "'unknown_guard_slug', 'DEPUTY_ADMIN', 'receipt-manage'");
-        assertThat(sharedMutated).isNotEqualTo(shared);
-        assertThat(problems("TEAM", parseItems("fixture", source, sharedMutated), definitions, teamDefaults))
-                .anyMatch(message -> message.contains("receipts") && message.contains("unknown_guard_slug"));
         // 展開の解決不能（共通定義に無いキー）は未認識として失敗する
         String unknownKey = source.replaceFirst("\\.\\.\\.adminItems\\('receipts'\\)", "...adminItems('no-such-key')");
         assertThat(unknownKey).isNotEqualTo(source);
         assertThatThrownBy(() -> parseItems("fixture", unknownKey, shared)).isInstanceOf(AssertionError.class);
-        // 組織側にチーム限定キー（shift）を展開すると、共通定義がそのスコープで生成しないため失敗する
+        // (a) 組織側にチーム限定キー（shift）を展開すると、共通定義がそのスコープで生成しないため失敗する
         String orgSource = Files.readString(root.resolve("frontend/app/components/OrganizationSidebar.vue"));
         assertThatCode(() -> parseItems("fixture", "ORGANIZATION", orgSource, shared)).doesNotThrowAnyException();
         String orgWithTeamOnly = orgSource.replaceFirst("(\\.\\.\\.adminItems\\('[^']+'\\),)", "$1\n      ...adminItems('shift'),");
         assertThat(orgWithTeamOnly).isNotEqualTo(orgSource);
         assertThatThrownBy(() -> parseItems("fixture", "ORGANIZATION", orgWithTeamOnly, shared)).isInstanceOf(AssertionError.class);
-        // 共通定義の項目をコメントアウトすると解決できず失敗する（// 行・/* */ の両方。総数検査もコメントを数えない）
-        String commented = shared.replace("      adminPageItem('receipts',", "      // adminPageItem('receipts',");
-        assertThat(commented).isNotEqualTo(shared);
-        assertThatThrownBy(() -> parseItems("fixture", source, commented)).isInstanceOf(AssertionError.class);
-        String blockCommented = shared.replace("      adminPageItem('receipt-settings',", "      /* adminPageItem('receipt-settings',")
-                .replace("page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'),", "page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'), */");
-        assertThat(blockCommented).isNotEqualTo(shared);
-        assertThat(parseSharedAdminItems(blockCommented).get("TEAM")).doesNotContainKey("receipt-settings");
-        // 解釈できないスコープ条件は黙って両スコープ扱いにせず赤にする（fail-closed）
-        String settingsLine = "  items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))";
-        assertThat(shared).contains("  if (!isTeam) items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
-        String guarded = "  if (!isTeam) items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))";
-        String blockForm = shared.replace(guarded, "  if (!isTeam) {\n" + settingsLine + "\n  }");
-        assertThat(blockForm).isNotEqualTo(shared);
-        assertThatThrownBy(() -> parseSharedAdminItems(blockForm)).isInstanceOf(AssertionError.class);
-        String nextLineForm = shared.replace(guarded, "  if (!isTeam)\n" + settingsLine);
-        assertThat(nextLineForm).isNotEqualTo(shared);
-        assertThatThrownBy(() -> parseSharedAdminItems(nextLineForm)).isInstanceOf(AssertionError.class);
-        String elseForm = shared.replace(guarded, "  if (isTeam) items.push(settingsItem('x', 'operations', 'a.b', 'pi pi-x', 'ADMIN'))\n  else items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
-        assertThatThrownBy(() -> parseSharedAdminItems(elseForm)).isInstanceOf(AssertionError.class);
-        String andForm = shared.replace(guarded, "  !isTeam && items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
-        assertThatThrownBy(() -> parseSharedAdminItems(andForm)).isInstanceOf(AssertionError.class);
-        // 共通定義を読めない（空）場合も展開が解決できず失敗する
-        assertThatThrownBy(() -> parseItems("fixture", source, "")).isInstanceOf(AssertionError.class);
+        // (b) 展開経由の項目（スナップショット側）のモジュール指定を未知値へ差し替えると検出する
+        ObjectNode unknownModule = (ObjectNode) JSON.readTree(shared);
+        ((ObjectNode) unknownModule.get("TEAM").get("receipts")).put("moduleSlug", "unknown_guard_slug");
+        assertThat(problems("TEAM", parseItems("fixture", source, JSON.writeValueAsString(unknownModule)), definitions, teamDefaults))
+                .anyMatch(message -> message.contains("receipts") && message.contains("unknown_guard_slug"));
+        // (c) スナップショットから項目を消すと展開が解決できず失敗する
+        ObjectNode removed = (ObjectNode) JSON.readTree(shared);
+        assertThat(((ObjectNode) removed.get("TEAM")).remove("receipts")).isNotNull();
+        assertThatThrownBy(() -> parseItems("fixture", source, JSON.writeValueAsString(removed))).isInstanceOf(AssertionError.class);
+        // 属性の欠落・余剰・型違いも形式不正として失敗する
+        ObjectNode missingRole = (ObjectNode) JSON.readTree(shared);
+        ((ObjectNode) missingRole.get("TEAM").get("receipts")).remove("requiredRole");
+        assertThatThrownBy(() -> parseSharedAdminItems(JSON.writeValueAsString(missingRole))).isInstanceOf(AssertionError.class);
+        ObjectNode extraField = (ObjectNode) JSON.readTree(shared);
+        ((ObjectNode) extraField.get("TEAM").get("receipts")).put("unexpected", "x");
+        assertThatThrownBy(() -> parseSharedAdminItems(JSON.writeValueAsString(extraField))).isInstanceOf(AssertionError.class);
+        ObjectNode wrongType = (ObjectNode) JSON.readTree(shared);
+        ((ObjectNode) wrongType.get("TEAM").get("receipts")).put("moduleSlug", 1);
+        assertThatThrownBy(() -> parseSharedAdminItems(JSON.writeValueAsString(wrongType))).isInstanceOf(AssertionError.class);
+        ObjectNode emptyScope = (ObjectNode) JSON.readTree(shared);
+        emptyScope.set("ORGANIZATION", JSON.createObjectNode());
+        assertThatThrownBy(() -> parseSharedAdminItems(JSON.writeValueAsString(emptyScope))).isInstanceOf(AssertionError.class);
+        // (d) スナップショットが空・空オブジェクト・壊れた JSON・配列なら失敗する（fail-closed）
+        for (String broken : List.of("", "  \n", "{}", "{\"TEAM\":", "[]", "null")) {
+            assertThatThrownBy(() -> parseItems("fixture", source, broken)).as("壊れたスナップショット: [%s]", broken).isInstanceOf(AssertionError.class);
+        }
     }
 
-    @Test void mutationsAndControls() {
+    @Test void mutationsAndControls() throws Exception {
         Map<String, Definition> defs = Map.of("optional", new Definition("OPTIONAL", true, Map.of("TEAM", false)),
                 "default", new Definition("DEFAULT", true, Map.of("TEAM", false)));
         Item optional = new Item("optional link", "x", "optional", "MEMBER", null);
@@ -185,7 +183,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 .anyMatch(x -> x.contains("receipt") && x.contains("このスコープでは有効化不可"));
         assertThat(problems("TEAM", List.of(new Item("receipt", "x", "default", "DEPUTY_ADMIN", RECEIPT_MANAGE_ACCESS)), defs, Map.of("default", true))).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("receipt", "x", null, "SYSTEM_ADMIN", RECEIPT_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
-        assertThatThrownBy(() -> parseItems("fixture", "items: [\n{ path: 'x', labelKey: 'x', moduleSlug: null, requiredRole: 'MEMBER' },\n]"))
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String shared = Files.readString(root.resolve(SHARED_ADMIN_MENU_SNAPSHOT));
+        assertThatThrownBy(() -> parseItems("fixture", "items: [\n{ path: 'x', labelKey: 'x', moduleSlug: null, requiredRole: 'MEMBER' },\n]", shared))
                 .isInstanceOf(AssertionError.class);
     }
 
@@ -330,131 +330,59 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
         String name = scope.equals("TEAM") ? "TeamSidebar.vue" : "OrganizationSidebar.vue";
         String source = Files.readString(root.resolve("frontend/app/components/" + name));
-        return parseItems(name, scope, source, Files.readString(root.resolve(SHARED_ADMIN_MENU_SOURCE)));
+        return parseItems(name, scope, source, Files.readString(root.resolve(SHARED_ADMIN_MENU_SNAPSHOT)));
     }
 
     private static final Pattern ADMIN_EXPANSION = Pattern.compile("\\.\\.\\.adminItems\\('([^']+)'\\),");
-    private static final Pattern ADMIN_PAGE_ITEM = Pattern.compile(
-            "adminPageItem\\(\\s*'([^']+)',\\s*'[^']+',\\s*(?:sidebarKey\\('[^']+'\\)|'[^']+'),\\s*'[^']+',\\s*page\\('([^']+)'\\),\\s*(null|'[^']*'),\\s*'([A-Z_]+)'(?:,\\s*'([^']+)')?\\s*\\)");
-    private static final Pattern SETTINGS_ITEM = Pattern.compile(
-            "settingsItem\\(\\s*'([^']+)',\\s*'[^']+',\\s*'[^']+',\\s*'[^']+',\\s*(?:'([A-Z_]+)'|isTeam \\? '([A-Z_]+)' : '([A-Z_]+)')\\s*\\)");
-
-    /** 行頭から呼び出し位置までのスコープ条件（{@code if (isTeam)} / {@code if (!isTeam)}）。 */
-    private static final Pattern TEAM_ONLY_GUARD = Pattern.compile("if \\(isTeam\\)\\s*(?:items\\.push\\()?$");
-    private static final Pattern ORG_ONLY_GUARD = Pattern.compile("if \\(!isTeam\\)\\s*(?:items\\.push\\()?$");
-
-    /** 呼び出しの行内で解釈できる前置き（無条件 / 同じ行の if (isTeam)・if (!isTeam) / items.push( の組合せ）。 */
-    private static final Pattern CALL_PREFIX = Pattern.compile("^(?:if \\(!?isTeam\\) )?(?:items\\.push\\()?$");
-    private static final Pattern ROLE_TERNARY = Pattern.compile("isTeam \\? '[A-Z_]+' : '[A-Z_]+'");
-    private static final Pattern SCOPE_CONSTRUCT = Pattern.compile("\\bif\\s*\\(|\\belse\\b|\\bswitch\\b|\\bcase\\b|\\bisTeam\\b|\\bscopeType\\b|\\bwhile\\b|\\bfor\\s*\\(");
-    private static final Pattern KNOWN_NON_CALL_LINE = Pattern.compile(
-            "^(?:const isTeam = scope\\.scopeType === 'team'|const sidebarKey = \\(name: string\\) => \\(isTeam \\? `teamSidebar\\.item\\.\\$\\{name\\}` : `orgSidebar\\.\\$\\{name\\}`\\)"
-                    + "|if \\(isValidNumericId\\(scope\\.numericScopeId\\)\\) \\{|const query = buildAdminScopeQuery\\(scope\\.scopeType, scope\\.numericScopeId\\))$");
+    /** スナップショットの項目が持つ属性（過不足は形式不正）。 */
+    private static final Set<String> SNAPSHOT_FIELDS = Set.of("labelKey", "path", "absolutePath", "moduleSlug", "requiredRole", "access");
 
     /**
-     * 項目生成部（getScopeAdminMenuItems 本体）にスコープ条件として解釈できない構文があれば失敗させる（fail-closed）。
-     * 解釈できるのは Javadoc に挙げた形式だけで、それ以外（改行・ブロック・else・三項・&&・他の if など）は黙って通さない。
+     * 共通定義の実行結果スナップショット（scope-admin-menu-items.json）を「スコープ → 展開キー → 項目」で読む。
+     * 読めない・空・形式不正は失敗させる（fail-closed）。項目の path は遷移先（absolutePath があればそれ、無ければスコープ相対の path）。
      */
-    private static void assertOnlyUnderstoodScopeConditions(String shared) {
-        int start = shared.indexOf("export function getScopeAdminMenuItems(");
-        boolean hasCalls = Pattern.compile("(?:adminPageItem|settingsItem)\\(\\s*'").matcher(shared).find();
-        if (start < 0) {
-            assertThat(hasCalls).as("項目生成関数 getScopeAdminMenuItems が見つからない").isFalse();
-            return;
+    private Map<String, Map<String, Item>> parseSharedAdminItems(String snapshot) {
+        JsonNode root;
+        try {
+            root = JSON.readTree(snapshot);
+        } catch (Exception e) {
+            throw new AssertionError("共通定義のスナップショットを JSON として読めない: " + SHARED_ADMIN_MENU_SNAPSHOT, e);
         }
-        int end = shared.indexOf("\n}\n", start);
-        String body = shared.substring(start, end < 0 ? shared.length() : end);
-        String[] lines = body.split("\n", -1);
-        int bodyStart = 0;
-        while (bodyStart < lines.length && !lines[bodyStart].trim().startsWith("): ScopeAdminMenuItem[] {")) bodyStart++;
-        for (int i = bodyStart + 1; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty() || line.equals("]") || line.equals("],") || line.equals("return items") || line.equals("}")
-                    || line.equals("const items: ScopeAdminMenuItem[] = []")
-                    || line.startsWith("const adminPages: ScopeAdminMenuItem[] = [")
-                    || line.startsWith("const page = (path: string) => ")
-                    || line.startsWith("items.push(...adminPages.filter(")) continue;
-            Matcher call = Pattern.compile("(?:adminPageItem|settingsItem)\\(").matcher(line);
-            if (call.find()) {
-                String prefix = line.substring(0, call.start()).trim();
-                String rest = ROLE_TERNARY.matcher(line.substring(call.start())).replaceAll("");
-                assertThat(CALL_PREFIX.matcher(prefix).matches() && !SCOPE_CONSTRUCT.matcher(rest).find())
-                        .as("共通定義に未認識のスコープ条件がある（解釈できるのは無条件・同じ行の if (isTeam)/if (!isTeam)・ロール三項のみ）: %s", line).isTrue();
-            } else if (!KNOWN_NON_CALL_LINE.matcher(line).matches()) {
-                assertThat(SCOPE_CONSTRUCT.matcher(line).find() || line.contains("&&") || line.endsWith("{") || line.endsWith("("))
-                        .as("共通定義に未認識のスコープ条件がある: %s", line).isFalse();
-            }
-        }
-    }
-
-    /** 文字列リテラル（' " `）の外にある // と /* *​/ のコメントを除去する（改行は保つ）。 */
-    static String stripComments(String src) {
-        StringBuilder out = new StringBuilder();
-        int i = 0, n = src.length();
-        while (i < n) {
-            char c = src.charAt(i);
-            if (c == '\'' || c == '"' || c == '`') {
-                int j = i + 1;
-                while (j < n && src.charAt(j) != c) j += src.charAt(j) == '\\' ? 2 : 1;
-                int end = Math.min(j + 1, n);
-                out.append(src, i, end);
-                i = end;
-            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
-                while (i < n && src.charAt(i) != '\n') i++;
-            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
-                int close = src.indexOf("*/", i + 2);
-                int end = close < 0 ? n : close + 2;
-                for (int k = i; k < end; k++) if (src.charAt(k) == '\n') out.append('\n');
-                i = end;
-            } else {
-                out.append(c);
-                i++;
-            }
-        }
-        return out.toString();
-    }
-
-    /**
-     * 共通定義（useScopeAdminMenuItems.ts）の項目を「スコープ → キー → 項目」で取り出す。コメントは除外する。
-     * {@code if (isTeam)} / {@code if (!isTeam)} 付きの settingsItem はそのスコープだけ、{@code isTeam ? 'A' : 'B'} の
-     * ロールはスコープごとの値、/admin/* の項目は両スコープに登録する。呼び出し箇所を一つでも解釈できなければ失敗する。
-     */
-    private Map<String, Map<String, Item>> parseSharedAdminItems(String sharedWithComments) {
-        String shared = stripComments(sharedWithComments);
-        assertOnlyUnderstoodScopeConditions(shared);
+        assertThat(root != null && root.isObject()).as("共通定義のスナップショットがオブジェクトでない（空・壊れている）").isTrue();
+        Set<String> scopes = new HashSet<>();
+        root.fieldNames().forEachRemaining(scopes::add);
+        assertThat(scopes).as("スナップショットのスコープ").containsExactlyInAnyOrder("TEAM", "ORGANIZATION");
         Map<String, Map<String, Item>> byScope = new HashMap<>();
-        byScope.put("TEAM", new HashMap<>());
-        byScope.put("ORGANIZATION", new HashMap<>());
-        Matcher pages = ADMIN_PAGE_ITEM.matcher(shared);
-        int parsed = 0;
-        while (pages.find()) {
-            String module = pages.group(3).equals("null") ? null : pages.group(3).replace("'", "");
-            Item item = new Item(pages.group(1), pages.group(2), module, pages.group(4), pages.group(5));
-            byScope.get("TEAM").put(item.label(), item);
-            byScope.get("ORGANIZATION").put(item.label(), item);
-            parsed++;
+        for (String scope : scopes) {
+            JsonNode entries = root.get(scope);
+            assertThat(entries.isObject() && !entries.isEmpty()).as(scope + " の項目が空・オブジェクトでない").isTrue();
+            Map<String, Item> items = new HashMap<>();
+            entries.fields().forEachRemaining(entry -> {
+                String key = entry.getKey();
+                JsonNode node = entry.getValue();
+                String where = scope + " の " + key;
+                assertThat(node.isObject()).as(where + " がオブジェクトでない").isTrue();
+                Set<String> fields = new HashSet<>();
+                node.fieldNames().forEachRemaining(fields::add);
+                assertThat(fields).as(where + " の属性").isEqualTo(SNAPSHOT_FIELDS);
+                String labelKey = text(node, "labelKey", false, where);
+                assertThat(labelKey).as(where + " の labelKey").isNotBlank();
+                String path = text(node, "path", false, where);
+                String absolutePath = text(node, "absolutePath", true, where);
+                String role = text(node, "requiredRole", false, where);
+                items.put(key, new Item(key, absolutePath != null ? absolutePath : path,
+                        text(node, "moduleSlug", true, where), role, text(node, "access", true, where)));
+            });
+            byScope.put(scope, items);
         }
-        Matcher settings = SETTINGS_ITEM.matcher(shared);
-        while (settings.find()) {
-            int lineStart = shared.lastIndexOf('\n', settings.start()) + 1;
-            String before = shared.substring(lineStart, settings.start()).trim();
-            boolean teamOnly = TEAM_ONLY_GUARD.matcher(before).find();
-            boolean orgOnly = ORG_ONLY_GUARD.matcher(before).find();
-            String key = settings.group(1);
-            String teamRole = settings.group(2) != null ? settings.group(2) : settings.group(3);
-            String orgRole = settings.group(2) != null ? settings.group(2) : settings.group(4);
-            // settings/* はスコープ相対・モジュールなし。
-            if (!orgOnly) byScope.get("TEAM").put(key, new Item(key, "settings/" + key, null, teamRole, null));
-            if (!teamOnly) byScope.get("ORGANIZATION").put(key, new Item(key, "settings/" + key, null, orgRole, null));
-            parsed++;
-        }
-        long calls = Pattern.compile("(?:adminPageItem|settingsItem)\\(\\s*'").matcher(shared).results().count();
-        assertThat(parsed).as("共通定義の項目呼び出しをすべて解釈する").isEqualTo((int) calls);
         return byScope;
     }
 
-    private List<Item> parseItems(String name, String source) {
-        return parseItems(name, source, "");
+    private static String text(JsonNode node, String field, boolean nullable, String where) {
+        JsonNode value = node.get(field);
+        if (nullable && value.isNull()) return null;
+        assertThat(value.isTextual()).as(where + " の " + field + " は文字列" + (nullable ? "か null" : "")).isTrue();
+        return value.asText();
     }
 
     private List<Item> parseItems(String name, String source, String shared) {
