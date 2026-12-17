@@ -252,7 +252,7 @@ beforeEach(() => {
   // 本文の描画に成功応答が必要な一覧は空の結果を返し、それ以外の本文 API は呼び出しだけを観測する。
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
-      return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+      return { data: { roleName: 'ADMIN', permissions: ['MANAGE_RECRUITMENTS'], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
     }
     if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/permissions')) {
       return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }

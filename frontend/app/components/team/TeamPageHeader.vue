@@ -27,6 +27,8 @@ const props = defineProps<{
   roleName: string | null
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  /** 募集（札）を作成できるか（MANAGE_RECRUITMENTS 保有。CMP-261005-2105）。未指定・取得中は false。 */
+  canCreateListing?: boolean
   /** ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。お知らせ配信の BLOG_POST チャネル用。CMP-261207-0832）。 */
   canPostBlog?: boolean
   followStatus: FollowUiStatus
@@ -110,7 +112,7 @@ const overflowMenuItems = computed(() => {
       command: () => navigateTo(`/teams/${props.team.slug}/market`),
     })
   }
-  if (props.isAdminOrDeputy && canOpenListingNew.value) {
+  if (props.canCreateListing && canOpenListingNew.value) {
     items.push({
       key: 'listing-new',
       label: t('market.action.post'),
@@ -302,7 +304,7 @@ const overflowMenuItems = computed(() => {
         <!-- 低頻度アクション（市場出品導線・チーム内告知・チームから退出）:
              デスクトップ(sm以上)は従来どおりインライン表示 -->
         <Button
-          v-if="isAdminOrDeputy && canOpenListingNew"
+          v-if="canCreateListing && canOpenListingNew"
           :label="$t('market.action.post')"
           icon="pi pi-tag"
           severity="secondary"
