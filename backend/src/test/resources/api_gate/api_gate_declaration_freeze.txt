@@ -4,6 +4,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoController|16|16
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController|1|1
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoSettingsController|2|2
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
+HTTP|com.mannschaft.app.activity.controller.ActivityAttachmentController|0|2
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5
@@ -163,7 +164,7 @@ HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogScopeSettingsController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogTagController|4|4
-HTTP|com.mannschaft.app.cms.controller.PersonalBlogController|13|13
+HTTP|com.mannschaft.app.cms.controller.PersonalBlogController|11|11
 HTTP|com.mannschaft.app.committee.controller.CommitteeController|0|9
 HTTP|com.mannschaft.app.committee.controller.CommitteeDistributionController|0|3
 HTTP|com.mannschaft.app.committee.controller.CommitteeInvitationController|0|5

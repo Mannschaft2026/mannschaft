@@ -315,6 +315,8 @@
       "line_linked_at": "連携日: {date}",
       "line_unlink_button": "LINE連携を解除",
       "line_not_linked": "LINEアカウントは連携されていません",
+      "line_loading": "LINE連携の状態を読み込み中です",
+      "line_load_failed": "LINE連携の状態を取得できませんでした",
       "line_link_instruction": "LINE連携はLINEアプリから行ってください",
       "toast": {
         "load_error": "連携情報の取得に失敗しました",
@@ -322,6 +324,7 @@
         "unlink_error": "連携解除に失敗しました",
         "line_unlink_success": "LINE連携を解除しました",
         "line_unlink_error": "LINE連携の解除に失敗しました",
+        "line_load_error": "LINE連携の状態を取得できませんでした",
         "link_success": "{provider}と連携しました",
         "link_error": "連携URLの取得に失敗しました",
         "already_linked": "このアカウントはすでに{provider}と連携されています",
@@ -426,7 +429,9 @@
         "regenerate_success": "印鑑を再生成しました",
         "regenerate_error": "再生成に失敗しました（1時間に3回まで）",
         "save_defaults_success": "デフォルト設定を保存しました",
-        "save_defaults_error": "設定の保存に失敗しました"
+        "save_defaults_error": "設定の保存に失敗しました",
+        "load_error": "印鑑情報の取得に失敗しました",
+        "load_defaults_error": "デフォルト設定の取得に失敗しました"
       },
       "scope_defaults": {
         "section_title": "スコープ別デフォルト印鑑",
@@ -582,7 +587,8 @@
         "description": "ログイン・認証の履歴"
       },
       "linkedAccounts": {
-        "description": "OAuth・LINE連携管理"
+        "description": "OAuth・LINE連携管理",
+        "descriptionOauthOnly": "OAuth連携の管理"
       },
       "appearance": {
         "description": "テーマ・背景色・表示設定"

@@ -2,6 +2,9 @@ package com.mannschaft.app.notification.confirmable.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.SecurityUtils;
@@ -46,6 +49,8 @@ public class TeamConfirmableNotificationDraftController {
 
     private final ConfirmableNotificationDraftService draftService;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159 PR-ALIC2: 非公開チームの親チーム上限（在籍の無いロールを管理者扱いしない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "確認通知の作成フォームの入力途中を失わないための基盤機能として常時提供するため")
@@ -105,6 +110,13 @@ public class TeamConfirmableNotificationDraftController {
     /** 確認通知の送信と同じ権限で認可し、本人の userId を返す。 */
     private Long authorize(Long teamId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159 PR-ALIC2（F00 §20.2 規則 9）: 管理者の判定は user_roles だけを見るため、非公開チームでは在籍を失って
+        // ロールだけが残った元管理者が通り、一覧は 200（空）・詳細は 404 と、部外者（403）と応答が食い違って「以前ロールを持っていた」
+        // 手がかりになっていた。親チーム上限（区分 (b)。docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を越える人には
+        // 部外者と同じ 403 COMMON_002 を返す。下書きの検索・書き込みより前に判定する。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(currentUserId, teamId, ScopeType.TEAM.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         accessControlService.checkAdminOrHasPermissionInScope(
                 currentUserId, teamId, ScopeType.TEAM.name(), SEND_NOTIFICATION);
         return currentUserId;

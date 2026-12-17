@@ -72,9 +72,19 @@ export function useJobCheckInApi() {
     return queue.enqueue(payload)
   }
 
-  /** キュー内の未送信チェックインを順次送信する。 */
-  async function flushQueue() {
-    return queue.flushAll((p) => postCheckInRaw(p))
+  /**
+   * キュー内の未送信チェックインを順次送信する。
+   *
+   * @param opts.canSend 各件を送る直前に確かめる。`false` なら送らず、その件から先をキューに残したまま止める
+   *                     （先行リリースの閉鎖が途中で確定したときに、残りを送らないため）。
+   */
+  async function flushQueue(opts?: { canSend?: () => boolean }) {
+    return queue.flushAll((p) => {
+      if (opts?.canSend && !opts.canSend()) {
+        return Promise.reject(new Error('チェックインの送信は現在できません（範囲外機能が閉鎖中）'))
+      }
+      return postCheckInRaw(p)
+    })
   }
 
   return {

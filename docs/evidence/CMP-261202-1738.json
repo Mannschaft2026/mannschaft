@@ -14,7 +14,7 @@
       "tests": [
         {
           "name": "teamId・organizationId の両方が null は 400 COMMON_001 で、共有行はできない（500 にならない）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         }
       ]
     },
@@ -24,7 +24,7 @@
       "tests": [
         {
           "name": "空オブジェクト {} は 400 COMMON_001 で、共有行はできない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         }
       ]
     },
@@ -34,7 +34,7 @@
       "tests": [
         {
           "name": "両方指定は適格同士でも 400 COMMON_001 で、共有行はできない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         }
       ]
     },
@@ -44,15 +44,15 @@
       "tests": [
         {
           "name": "両方指定は不適格・不在を含んでも同じ 400 で、共有先の存否を漏らさない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         },
         {
           "name": "チームと組織を同時指定したら、共有先の適否に関わらず同一の 400 で共有行は作られない（CMP-261202-1738）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "同時指定でチームが不適格ならチームの拒否（CMS_024）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogShareTargetGuardTest.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/service/BlogShareTargetGuardTest.java"
         }
       ]
     },
@@ -62,15 +62,15 @@
       "tests": [
         {
           "name": "teamId だけ（適格）は 201 を維持する",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         },
         {
           "name": "organizationId だけ（適格）は 201 を維持する",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         },
         {
           "name": "未ログインは 401 を維持する",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/1e3a25a7b9da5dd2e3cea1b128e88026037f6aa4/backend/src/test/java/com/mannschaft/app/cms/BlogShareRequestValidationIT.java"
         }
       ]
     }

@@ -380,6 +380,25 @@ class BlogPublicationRequestApplyIT extends BlogPublicationItSupport {
         }
 
         @Test
+        @DisplayName("CMP-261216-1649 AC-61d: 運営（SYSTEM_ADMIN。サッカー部・協会に未所属）が自分の個人記事を申請すると、"
+                + "サッカー部へは 404 CMS_024、協会へは 404 CMS_025 で、申請の行は作られない（SYSTEM_ADMIN も特別扱いしない）")
+        void ac61d_システム管理者でも未所属の掲載先は404() throws Exception {
+            long adminPost = personalPost(c.sysAdmin);
+
+            MvcResult team = apply(c.sysAdmin, adminPost, toTeam(c.soccer, "MEMBERS_ONLY"));
+            assertThat(outcome(team)).isEqualTo("404 CMS_024");
+            assertThat(errorMessage(team)).as("不存在のチームと同じ応答")
+                    .isEqualTo(errorMessage(apply(c.yamada, personalPost(c.yamada), toTeam(MISSING_ID, "MEMBERS_ONLY"))));
+
+            MvcResult org = apply(c.sysAdmin, adminPost, toOrg(c.association, "MEMBERS_ONLY"));
+            assertThat(outcome(org)).isEqualTo("404 CMS_025");
+            assertThat(errorMessage(org)).as("不存在の組織と同じ応答")
+                    .isEqualTo(errorMessage(apply(c.yamada, personalPost(c.yamada), toOrg(MISSING_ID, "MEMBERS_ONLY"))));
+
+            assertThat(requestsOf(adminPost)).isEmpty();
+        }
+
+        @Test
         @DisplayName("AC-6: 記事が不存在・チームの直接記事・写し・見えない他人の下書きは、どれも同一の 404 CMS_001")
         void ac6_記事の門は404() throws Exception {
             long teamPost = scopePost(c.soccer, null, c.bucho, PostStatus.PUBLISHED, Visibility.PUBLIC,

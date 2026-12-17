@@ -315,6 +315,8 @@
       "line_linked_at": "Conectado: {date}",
       "line_unlink_button": "Desconectar LINE",
       "line_not_linked": "No hay cuenta LINE conectada",
+      "line_loading": "Cargando el estado de la conexión de LINE",
+      "line_load_failed": "No se pudo cargar el estado de la conexión de LINE",
       "line_link_instruction": "Conecte LINE desde la aplicación LINE",
       "toast": {
         "load_error": "Error al cargar las cuentas vinculadas",
@@ -322,6 +324,7 @@
         "unlink_error": "Error al desconectar",
         "line_unlink_success": "LINE desconectado",
         "line_unlink_error": "Error al desconectar LINE",
+        "line_load_error": "No se pudo cargar el estado de la conexión de LINE",
         "link_success": "Vinculado con {provider}",
         "link_error": "Error al obtener URL de vinculación",
         "already_linked": "Esta cuenta ya está vinculada a {provider}",
@@ -426,7 +429,9 @@
         "regenerate_success": "Sello regenerado",
         "regenerate_error": "Error al regenerar (hasta 3 veces por hora)",
         "save_defaults_success": "Configuración predeterminada guardada",
-        "save_defaults_error": "Error al guardar la configuración"
+        "save_defaults_error": "Error al guardar la configuración",
+        "load_error": "No se pudieron cargar tus sellos.",
+        "load_defaults_error": "No se pudo cargar la configuración predeterminada."
       },
       "scope_defaults": {
         "section_title": "Sellos predeterminados por ámbito",
@@ -582,7 +587,8 @@
         "description": "Historial de inicio de sesión y autenticación"
       },
       "linkedAccounts": {
-        "description": "Gestionar conexiones OAuth y LINE"
+        "description": "Gestionar conexiones OAuth y LINE",
+        "descriptionOauthOnly": "Gestionar conexiones OAuth"
       },
       "appearance": {
         "description": "Tema, color de fondo, configuración de visualización"

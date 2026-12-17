@@ -145,8 +145,15 @@ function _denialGroup(destination: string): string[] {
       destination,
     )
   if (lobbyMatch) {
-    const base = `/villages/${lobbyMatch[1]}/lobby/presence`
-    return [`/topic${base}`, `/app${base}/join`, `/app${base}/heartbeat`, `/app${base}/leave`]
+    // 宛先は完全な文字列で書く（`/villages/...` だけの基底文字列にすると、画面遷移先と誤認する静的番人
+    // （scope_in_closed_links.py）の誤検出になる。陣 A4-5 T8）
+    const villageId = lobbyMatch[1]
+    return [
+      `/topic/villages/${villageId}/lobby/presence`,
+      `/app/villages/${villageId}/lobby/presence/join`,
+      `/app/villages/${villageId}/lobby/presence/heartbeat`,
+      `/app/villages/${villageId}/lobby/presence/leave`,
+    ]
   }
   return [destination]
 }
