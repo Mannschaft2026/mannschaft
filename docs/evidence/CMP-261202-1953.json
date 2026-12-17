@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1953",
+  "scope": "app",
+  "implementation": {
+    "pr": 5176,
+    "sha": "484494c1f1619819ad8ff76b1efd445acb0e8e5c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "/system-admin/batches でジョブごとに成功・失敗・実行中を含む過去の実行をページングで遡れる（新しい順・size 1〜100・範囲外は 400・未登録 404・0 件は空配列・SYSTEM_ADMIN 限定）",
+      "tests": [
+        {
+          "name": "SystemAdminBatchHistoryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/controller/SystemAdminBatchHistoryIT.java"
+        },
+        {
+          "name": "SystemAdminBatchControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/controller/SystemAdminBatchControllerTest.java"
+        },
+        {
+          "name": "BatchHistoryPanel.spec.ts",
+          "evidence": "frontend/tests/unit/components/system-admin/BatchHistoryPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "BATCH_FAILED 通知のリンクが実在画面 /system-admin/batches?job=<名前> を開き、対象ジョブ詳細に到達する。旧 URL は新画面へ転送される",
+      "tests": [
+        {
+          "name": "BatchEventListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/BatchEventListenerTest.java"
+        },
+        {
+          "name": "batches.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/batches.spec.ts"
+        },
+        {
+          "name": "batch-jobs-redirect.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/batch-jobs-redirect.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "API Gate 台帳・総数の番人が main の現在値と一致する",
+      "tests": [
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機で通知クリック遷移と今回の実行の履歴記録を確認する",
+      "tests": [
+        {
+          "name": "g3457-admin-batch-real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/g3457-admin-batch-real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47659318028
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5176"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1953-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1953-real.md"
+    }
+  },
+  "regressions": []
+}

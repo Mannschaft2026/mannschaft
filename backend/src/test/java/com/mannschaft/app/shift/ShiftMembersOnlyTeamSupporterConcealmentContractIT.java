@@ -10,10 +10,12 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftChangeRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.entity.ShiftSwapRequestEntity;
+import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -77,6 +79,7 @@ class ShiftMembersOnlyTeamSupporterConcealmentContractIT extends AbstractMySqlIn
     @Autowired private ShiftSlotRepository slotRepository;
     @Autowired private ShiftRequestRepository requestRepository;
     @Autowired private ShiftSwapRequestRepository swapRepository;
+    @Autowired private ShiftChangeRequestRepository changeRequestRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
     @PersistenceContext private EntityManager em;
@@ -191,6 +194,73 @@ class ShiftMembersOnlyTeamSupporterConcealmentContractIT extends AbstractMySqlIn
                 CommonErrorCode.COMMON_002, "シフト希望の提出");
         assertError(perform(publicTeam.supporterId(), swapCreate(publicTeam)), 403,
                 CommonErrorCode.COMMON_002, "交代の作成");
+    }
+
+    // ───────── 論理削除済みの親（CMP-261124-0159 PR-W5。新しい native クエリを実 DB で検証） ─────────
+
+    /** 親スケジュールが論理削除済みの、サポーター本人の変更依頼と交代。 */
+    private record DeletedParent(Long changeRequestId, Long swapId) {
+    }
+
+    private DeletedParent deletedParentOwnedBySupporter(Fixture f) {
+        Long scheduleId = scheduleRepository.save(ShiftScheduleEntity.builder()
+                .teamId(f.teamId()).title("削除済み親").periodType(ShiftPeriodType.WEEKLY)
+                .startDate(LocalDate.of(2030, 2, 1)).endDate(LocalDate.of(2030, 2, 7))
+                .status(ShiftScheduleStatus.COLLECTING).createdBy(f.adminId()).build()).getId();
+        Long slotId = slotRepository.save(ShiftSlotEntity.builder()
+                .scheduleId(scheduleId).slotDate(LocalDate.of(2030, 2, 2))
+                .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(12, 0)).requiredCount(1)
+                .assignedUserIds("[" + f.supporterId() + "]").build()).getId();
+        Long changeId = changeRequestRepository.save(ShiftChangeRequestEntity.builder()
+                .scheduleId(scheduleId).requestType(ChangeRequestType.PRE_CONFIRM_EDIT)
+                .requestedBy(f.supporterId()).reason("回帰").build()).getId();
+        Long swapId = swapRepository.save(ShiftSwapRequestEntity.builder()
+                .slotId(slotId).requesterId(f.supporterId()).status(SwapRequestStatus.PENDING)
+                .reason("回帰").isOpenCall(true).recipientMode("OPEN_CALL").build()).getId();
+        em.flush();
+        em.createNativeQuery("UPDATE shift_schedules SET deleted_at = UTC_TIMESTAMP() WHERE id = :id")
+                .setParameter("id", scheduleId).executeUpdate();
+        em.flush();
+        em.clear();
+        return new DeletedParent(changeId, swapId);
+    }
+
+    private static void assertSameAsAbsent(MvcResult actual, MvcResult absent, String label) throws Exception {
+        String a = actual.getResponse().getContentAsString();
+        String b = absent.getResponse().getContentAsString();
+        assertThat(actual.getResponse().getStatus()).as("%s ステータス: %s", label, a)
+                .isEqualTo(absent.getResponse().getStatus());
+        assertThat((String) JsonPath.read(a, "$.error.code")).as("%s エラーコード", label)
+                .isEqualTo(JsonPath.read(b, "$.error.code"));
+        assertThat((String) JsonPath.read(a, "$.error.message")).as("%s メッセージ", label)
+                .isEqualTo(JsonPath.read(b, "$.error.message"));
+    }
+
+    @Test
+    @DisplayName("親が論理削除済み: 非公開チームで上限を越える依頼者本人の詳細・取下げ・交代取消は、不在 ID と同じステータス・エラーコードで、書き込みもしない")
+    void 親が論理削除済みでも上限を越える本人は不在と同一応答() throws Exception {
+        DeletedParent d = deletedParentOwnedBySupporter(privateTeam);
+        Long absent = 987654321L;
+
+        assertSameAsAbsent(perform(privateTeam.supporterId(), get(SHIFTS + "/change-requests/{id}", d.changeRequestId())),
+                perform(privateTeam.supporterId(), get(SHIFTS + "/change-requests/{id}", absent)), "変更依頼の詳細");
+        assertSameAsAbsent(perform(privateTeam.supporterId(), delete(SHIFTS + "/change-requests/{id}", d.changeRequestId())),
+                perform(privateTeam.supporterId(), delete(SHIFTS + "/change-requests/{id}", absent)), "変更依頼の取下げ");
+        assertSameAsAbsent(perform(privateTeam.supporterId(), delete(SHIFTS + "/swap-requests/{id}", d.swapId())),
+                perform(privateTeam.supporterId(), delete(SHIFTS + "/swap-requests/{id}", absent)), "交代の取消");
+
+        em.clear();
+        assertThat(changeRequestRepository.findById(d.changeRequestId()).orElseThrow().getStatus())
+                .as("取下げは書き込まれない").isEqualTo(ChangeRequestStatus.OPEN);
+        assertThat(swapRepository.findById(d.swapId()).orElseThrow().getStatus())
+                .as("取消は書き込まれない").isEqualTo(SwapRequestStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("対照: 公開チームでは、親が論理削除済みでも本人の取下げ・取消は従来どおり成功する")
+    void 公開チームは親が論理削除済みでも本人は従来どおり() throws Exception {
+        DeletedParent d = deletedParentOwnedBySupporter(publicTeam);
+        assertSuccess(perform(publicTeam.supporterId(), delete(SHIFTS + "/swap-requests/{id}", d.swapId())), "交代の取消");
     }
 
     // ───────── リクエスト ─────────

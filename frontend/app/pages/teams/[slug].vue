@@ -24,6 +24,7 @@ import type { ScopeTab } from '~/types/scopeShell'
 import type { TeamResponse } from '~/types/team'
 import TeamSidebar from '~/components/TeamSidebar.vue'
 import { provideTeamShellContext } from '~/composables/useTeamShellContext'
+import { TEAM_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import {
   canManageOrgAffiliation as resolveCanManageOrgAffiliation,
   canManagePermissionGroups as resolveCanManagePermissionGroups,
@@ -80,7 +81,15 @@ const {
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
+  can,
 } = useRoleAccess('team', teamSlug)
+
+/**
+ * ブログへ直接書けるスコープ管理者か（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN。ブログ一覧の canWriteBlog と同じ判定）。
+ * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
+ */
+const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
 const {
   settings: widgetVisibilitySettings,
@@ -88,16 +97,20 @@ const {
 } = useDashboardWidgetVisibility('team', teamSlug)
 
 const reservationEnabled = ref(false)
+const memberIntroductionEnabled = ref(false)
 
-async function fetchReservationEnabled() {
+/** サイドバーと同じモジュール有効条件を、上部の紹介導線にも適用する。 */
+async function fetchModuleAvailability() {
   try {
     const { getTeamModules } = useModuleApi()
     const res = await getTeamModules(teamSlug.value)
     reservationEnabled.value = res.data.some(m => m.moduleSlug === 'reservation' && m.isEnabled)
+    memberIntroductionEnabled.value = res.data.some(m => m.moduleSlug === 'member_intro' && m.isEnabled)
   }
   catch {
     // 取得失敗はモジュール未有効と同義（false フォールバック）
     reservationEnabled.value = false
+    memberIntroductionEnabled.value = false
   }
 }
 
@@ -126,14 +139,15 @@ const {
   },
   roleAccess: { roleName, loadPermissions },
   refreshDetail: fetchTeam,
+  // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
+  extendedScopeOpen: useExtendedScopeOpen(),
 })
 
 // =============================================================================
 // MEMBER 参加申請（柱③-A・CMP-260901-1538）
 // =============================================================================
 /**
- * PUBLIC & ACTIVE チームへの MEMBER 参加申請。取り下げ API は BE 未実装（PR #3139）のため
- * 対処療法で偽装せず、PENDING 表示のみ提供する（対処療法禁止の原則）。
+ * PUBLIC & ACTIVE チームへの MEMBER 参加申請。申請者本人は PENDING 中に取り消せる（CMP-260909-1033）。
  *
  * 自分の申請状態の取得・送信は `useJoinRequestSelfStatus` に一本化している
  * （Codex 検分 CMP-260901-1538 第1巡 P1-1: 取得失敗を NONE に潰す fail-open を是正）。
@@ -141,8 +155,10 @@ const {
 const {
   joinRequestStatus,
   joinRequestLoading,
+  withdrawLoading: joinRequestWithdrawLoading,
   fetchJoinRequestStatus: fetchJoinRequestStatusRaw,
   applyJoinRequest: applyJoinRequestRaw,
+  withdrawPendingJoinRequest,
 } = useJoinRequestSelfStatus('team')
 
 async function fetchJoinRequestStatus() {
@@ -155,6 +171,11 @@ async function fetchJoinRequestStatus() {
 async function applyJoinRequest() {
   if (!team.value?.numericId) return
   await applyJoinRequestRaw(team.value.numericId)
+}
+
+async function withdrawJoinRequest() {
+  if (!team.value?.numericId) return
+  await withdrawPendingJoinRequest(team.value.numericId)
 }
 
 // =============================================================================
@@ -291,6 +312,7 @@ async function refresh() {
 const SEGMENT_TO_TAB: Record<string, string> = {
   info: 'info',
   members: 'members',
+  'member-profiles': 'members',
   affiliations: 'affiliations',
   'permission-groups': 'permission-groups',
   invites: 'invites',
@@ -422,7 +444,7 @@ async function loadShellData() {
     if (shellDenied.value) return
     await fetchFollowStatus()
     await fetchJoinRequestStatus()
-    // ウィジェット可視性設定と予約モジュール有効フラグを並列取得。
+    // ウィジェット可視性設定とモジュール有効フラグを並列取得。
     // 非メンバー・サポーターは 403/401 が想定内（装飾的な visible:false のみ失われ、ロールゲートは
     // defaultMinRole で生存）なので静かにフォールバック。それ以外の実エラーはログで表面化する。
     fetchWidgetVisibility().catch((e) => {
@@ -433,7 +455,7 @@ async function loadShellData() {
         console.warn('[shell] ウィジェット可視性の取得に失敗（既定表示にフォールバック）', e)
       }
     })
-    fetchReservationEnabled()
+    fetchModuleAvailability()
   }
   finally {
     shellSlowLoading.value = false
@@ -503,6 +525,7 @@ watch(teamSlug, () => {
   // followStatus の初期化は useScopeFollowWiring が slug 変更時に同期的に行う。
   joinRequestStatus.value = 'UNKNOWN'
   reservationEnabled.value = false
+  memberIntroductionEnabled.value = false
   if (isShellRoute.value) void loadShellData()
 })
 
@@ -541,17 +564,22 @@ const canManagePermissionGroups = computed(() => resolveCanManagePermissionGroup
   isScopeAdmin: isScopeAdmin.value,
 }))
 
-/** 管理系タブ key（レンズ OFF・非管理者では滞在させない）。 */
-const ADMIN_ONLY_SEGMENTS = new Set(['invites', 'supporters', 'join-requests', 'modules'])
-
 /**
- * 管理者レンズ OFF、または管理権限を失った状態で管理ルートに滞在している場合は
+ * 管理者レンズ OFF、または管理権限が無い状態で管理ルート（招待/サポーター/参加申請/機能設定）に居る場合は
  * ダッシュボード（/teams/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
+ * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
+ * 以後はレンズ・権限・タブの変化で再判定する（CMP-260910-1056）。ready 前は判定しない
+ * （roleName 未確定で isAdminOrDeputy=false に見えるため、正当な管理者を追い返さない）。
  */
-watch([adminLens, isAdminOrDeputy, () => route.path], () => {
-  if (ADMIN_ONLY_SEGMENTS.has(activeTab.value) && (!adminLens.value || !isAdminOrDeputy.value)) {
-    navigateTo(`/teams/${teamSlug.value}`)
-  }
+useAdminSegmentGuard({
+  tab: () => activeTab.value,
+  ready: () => teamLoaded.value && roleResolved.value && !roleLoading.value,
+  adminLens: () => adminLens.value,
+  isAdmin: () => isAdmin.value,
+  isAdminOrDeputy: () => isAdminOrDeputy.value,
+  policy: TEAM_ADMIN_SEGMENT_POLICY,
+  // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
+  leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),
 })
 
 /**
@@ -577,11 +605,70 @@ watch(
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
-const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
+/**
+ * 機能の表示設定（feature-display-policies）は、シェルの判定（チーム詳細の取得）が終わって閲覧できると決まってから取得する
+ * （CMP-261124-0159 PR-E2EFIX・AC-0159-98: 拒否のとき子の API は 0 本）。判定前・拒否（team=null）の間は実ロールを渡さない
+ * （渡すと SUPPORTER 等の実ロールだけで取得が走り、拒否されるチームに要求を撃つ）。
+ */
+const featureVisibility = useScopeFeatureVisibility(
+  'team',
+  teamSlug,
+  () => (team.value !== null ? roleName.value : null),
+  () => !adminLens.value,
+)
 
-const tabs = computed<ScopeTab[]>(() => {
+/**
+ * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
+ * それ以外は member_intro が有効な場合だけ紹介導線を出す。
+ */
+const canViewMemberProfiles = computed(() =>
+  featureVisibility.isVisible('member-profiles')
+  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+)
+const canViewMembers = computed(() => featureVisibility.isVisible('members'))
+
+/**
+ * 子ページ（NuxtPage）を描かずに、シェルが最終的な表示を出しているか（テンプレートの分岐と同じ条件）。
+ * 非シェルルートは子の拒否（ScopeNotFound）のとき。シェルルートは読み込みを終えて、詳細の拒否・取得失敗（team=null）
+ * または子の拒否のとき。このとき遷移の読み込み表示をシェルが終える（CMP-261124-0159 PR-E2EFIX）。
+ */
+const childPageSkipped = computed(() => {
+  if (!isShellRoute.value) return childNotFound.value
+  // シェルの読み込みを始める前（setup 直後）と読み込み中は、まだ判定していない
+  if (!teamLoaded.value || loading.value || roleLoading.value) return false
+  return team.value === null || childNotFound.value
+})
+useSettleNavigationWithoutChildPage(() => childPageSkipped.value)
+const memberTabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
   return [
+    {
+      key: 'members',
+      to: `${base}/members`,
+      icon: 'pi pi-users',
+      labelKey: 'teamShell.tab.members',
+      visible: canViewMembers.value,
+    },
+    {
+      key: 'member-profiles',
+      to: `${base}/member-profiles`,
+      icon: 'pi pi-id-card',
+      labelKey: 'teamSidebar.item.member_profiles',
+      visible: canViewMemberProfiles.value,
+    },
+  ]
+})
+const hasMemberTab = computed(() => memberTabs.value.some(tab => tab.visible !== false))
+const memberTabActive = computed(() =>
+  matchedShellSegment.value === 'member-profiles' ? 'member-profiles' : 'members',
+)
+
+const { filterAvailable } = useRouteAvailability()
+const tabs = computed<ScopeTab[]>(() => {
+  const base = `/teams/${teamSlug.value}`
+  // 範囲外（閉鎖中の supporters・reservations など）への導線は共通部品で絞る（陣 A4-2・CMP-261201-2347）。
+  // ScopePageShell も同じ判定で絞るが、タブ表の側でも通して静的番人（scope_in_closed_links.py）の型にそろえる。
+  return filterAvailable([
     {
       key: 'dashboard',
       to: base,
@@ -597,10 +684,10 @@ const tabs = computed<ScopeTab[]>(() => {
     },
     {
       key: 'members',
-      to: `${base}/members`,
+      to: memberTabs.value.find(tab => tab.visible !== false)?.to ?? `${base}/members`,
       icon: 'pi pi-users',
       labelKey: 'teamShell.tab.members',
-      visible: featureVisibility.isVisible('members'),
+      visible: hasMemberTab.value,
     },
     {
       key: 'invites',
@@ -658,7 +745,7 @@ const tabs = computed<ScopeTab[]>(() => {
       labelKey: 'nav.tab',
       visible: (!!roleName.value) && featureVisibility.isVisible('nav'),
     },
-  ]
+  ], tab => tab.to)
 })
 
 // =============================================================================
@@ -682,6 +769,7 @@ const teamMutators = {
   updateTeamTimezone: (timezone: string) => {
     if (team.value) team.value.timezone = timezone
   },
+  replaceTeam: (next: TeamResponse) => { team.value = next },
 }
 
 provideTeamShellContext({
@@ -692,6 +780,7 @@ provideTeamShellContext({
   roleLoadFailed,
   isAdmin,
   isAdminOrDeputy,
+  canManageScope,
   canManageOrgAffiliation,
   canManagePermissionGroups,
   canGrantAdminOnlyPermissions,
@@ -739,6 +828,9 @@ provideTeamShellContext({
         v-else-if="team"
         :tabs="tabs"
         :active-tab="activeTab"
+        :member-tabs="activeTab === 'members' ? memberTabs : []"
+        :member-tab-active="memberTabActive"
+        member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
         :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
         :show-sidebar="showSidebar"
@@ -753,11 +845,13 @@ provideTeamShellContext({
             :role-name="roleName"
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
+            :can-post-blog="canPostBlog"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"
             :join-request-status="joinRequestStatus"
             :join-request-loading="joinRequestLoading"
+            :join-request-withdraw-loading="joinRequestWithdrawLoading"
             :template-label="templateLabel"
             @back="navigateTo('/dashboard')"
             @apply-supporter="applySupporter"
@@ -766,6 +860,7 @@ provideTeamShellContext({
             @retry-follow-permission-sync="retryFollowPermissionSync"
             @apply-join-request="applyJoinRequest"
             @retry-join-request-status="fetchJoinRequestStatus"
+            @withdraw-join-request="withdrawJoinRequest"
             @show-cancel-confirm="showCancelSupporterConfirm = true"
             @show-leave-confirm="showLeaveConfirm = true"
             @icon-updated="teamMutators.updateTeamIcon"

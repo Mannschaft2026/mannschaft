@@ -119,6 +119,33 @@ jobs:
         with:
           fetch-depth: 0
 
+      # checked-in OpenAPI の operationId は、生成ドリフトとは独立に常時検査する。
+      # PR / merge_group では checkout 済みの合成 head と event の base blob を比べるため、
+      # PR 純差分の head や path metadata を根拠にせず、同じ HTTP method + path の履歴を判定できる。
+      # workflow_dispatch は現行ファイル同士を渡し、head 内の正確な重複を検査する。
+      - name: Check OpenAPI operationId consistency
+        working-directory: ${{ github.workspace }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "pull_request" ] || [ "${EVENT_NAME}" = "merge_group" ]; then
+            if ! [[ "${BASE_SHA}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "::error title=OpenAPI 比較不能::event base SHA が空または不正です (${BASE_SHA})"
+              exit 1
+            fi
+            BASE_OPENAPI=$(mktemp)
+            trap 'rm -f "${BASE_OPENAPI}"' EXIT
+            if ! git show "${BASE_SHA}:docs/openapi.json" > "${BASE_OPENAPI}"; then
+              echo "::error title=OpenAPI 比較不能::event base SHA の docs/openapi.json を取得できません (${BASE_SHA})"
+              exit 1
+            fi
+          else
+            BASE_OPENAPI=docs/openapi.json
+          fi
+          node .github/scripts/check-openapi-operation-ids.mjs --base "${BASE_OPENAPI}" --head docs/openapi.json
+
       # -----------------------------------------------------------------------
       # 関連変更パス検出（旧 on.pull_request.paths と同一の 6 パターン）
       #

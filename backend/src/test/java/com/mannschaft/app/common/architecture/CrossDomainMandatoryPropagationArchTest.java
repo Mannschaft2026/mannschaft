@@ -105,6 +105,14 @@ class CrossDomainMandatoryPropagationArchTest {
             "com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter#com.mannschaft.app.organization.service.OrganizationWaiverScopeLockAdapter.lockForWaiver(java.lang.Long)"
                     + " -> com.mannschaft.app.recruitment.service.OrganizationWaiverScopeLock.lockForWaiver(java.lang.Long)");
 
+    /** CMP-260902-1454 は組織側の更新を伴わず、Stripe 操作に必要な組織の共有ロックだけを保持する。 */
+    static final String AUDITED_NOTIFICATION_CREDIT_ORGANIZATION_LOCK_PORT =
+            "com.mannschaft.app.organization.service.NotificationCreditOrganizationScopeLockAdapter"
+                    + "#com.mannschaft.app.organization.service.NotificationCreditOrganizationScopeLockAdapter"
+                    + ".lockActiveSlugById(java.lang.Long)"
+                    + " -> com.mannschaft.app.notification.credit.service.NotificationCreditOrganizationScopeLock"
+                    + ".lockActiveSlugById(java.lang.Long)";
+
     // =====================================================================
     // 本番コードへの規則
     // =====================================================================
@@ -138,7 +146,7 @@ class CrossDomainMandatoryPropagationArchTest {
                             + "（docs/architecture/notification_outbox.md）")
                     .as("D-3P-3 notification tx-participating entry dependency");
 
-    /** OG03: D-3P-1/3 は0件。D-3P-2 は加盟・公開世代・C09 の監査済みロックだけ。 */
+    /** OG03: D-3P-1/3 は0件。D-3P-2 は監査済みロックだけ。 */
     @ArchTest
     static void og03_D3P1とD3P3は0件でD3P2は監査済みの辺だけ(JavaClasses classes) {
         List<Violation> d3p1 = collect(classes, CrossDomainMandatoryPropagationArchTest::findMandatoryCallViolations);
@@ -153,7 +161,9 @@ class CrossDomainMandatoryPropagationArchTest {
                 .containsExactlyInAnyOrderElementsOf(AUDITED_REVERSE_PORTS.keySet());
         assertThat(d3p2).filteredOn(v -> !AUDITED_REVERSE_PORTS.containsKey(v.auditKey()))
                 .extracting(Violation::reversePortEdge)
-                .containsExactlyInAnyOrderElementsOf(AUDITED_WAIVER_SCOPE_LOCK_PORTS);
+                .containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.concat(
+                        AUDITED_WAIVER_SCOPE_LOCK_PORTS.stream(),
+                        java.util.stream.Stream.of(AUDITED_NOTIFICATION_CREDIT_ORGANIZATION_LOCK_PORT)).toList());
     }
 
     /** OG03: 旧経路（コミット前の越境 enqueue・コミット後の通知ドメイン tx での登録）が削除されている。 */
@@ -258,7 +268,8 @@ class CrossDomainMandatoryPropagationArchTest {
 
     static boolean isAuditedReversePort(Violation violation) {
         return AUDITED_REVERSE_PORTS.containsKey(violation.auditKey())
-                || AUDITED_WAIVER_SCOPE_LOCK_PORTS.contains(violation.reversePortEdge());
+                || AUDITED_WAIVER_SCOPE_LOCK_PORTS.contains(violation.reversePortEdge())
+                || AUDITED_NOTIFICATION_CREDIT_ORGANIZATION_LOCK_PORT.equals(violation.reversePortEdge());
     }
 
     /** D-3P-3: notification 以外のクラスが、通知ドメインの tx 参加型の入口に依存している。 */

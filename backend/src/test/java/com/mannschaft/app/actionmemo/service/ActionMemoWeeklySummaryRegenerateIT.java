@@ -345,33 +345,45 @@ class ActionMemoWeeklySummaryRegenerateIT extends AbstractMySqlIntegrationTest {
     /**
      * 相手のトランザクション（接続 ID {@code blockingConnectionId}）が保持するロックを、
      * {@code blog_posts} への文（先頭が {@code statementPrefix} の INSERT・UPDATE）が実際に待っている状態になるまで待つ。
-     * {@code performance_schema.data_lock_waits} / {@code data_locks} はアプリ用ユーザーに SELECT 権限が無いため、root で参照する。
+     * {@code performance_schema} はアプリ用ユーザーに SELECT 権限が無いため、root で参照する。
      *
-     * <p>{@code information_schema.innodb_trx} は InnoDB が内部キャッシュから返し、そのキャッシュは
-     * <b>直前の読み取りから 0.1 秒以上空いたときにしか更新されない</b>。間隔を詰めて問い合わせ続けると、
-     * 最初に読んだ時点（こちらの再生成がまだ読み取りだけで、更新するトランザクションになる前）の内容のまま
-     * 固まり、実際にはロック待ちに入っていても検出できない（ロック待ち自体は {@code performance_schema} 側に
-     * 出ているのに 30 秒待って失敗する、負荷の高いときだけの不安定さの原因だった）。そのため 0.2 秒間隔で問い合わせる。</p>
+     * <p>照会は {@code performance_schema} の表（{@code data_lock_waits}・{@code data_locks}・{@code threads}）だけで組み、
+     * {@code information_schema.innodb_trx} は使わない。{@code innodb_trx} は InnoDB が内部キャッシュから返し、
+     * そのキャッシュは<b>サーバー全体で直前の読み取りから 0.1 秒以上空いたときにしか更新されない</b>
+     * （{@code trx0i_s.cc} の {@code CACHE_MIN_REFRESH_TIME}）。0.1 秒未満の間隔で読み続けると、最初に読んだ時点
+     * （こちらの再生成がまだロック待ちに入る前）の内容のまま固まり、{@code data_lock_waits} にはロック待ちが出ているのに
+     * 結合が成り立たず 30 秒待って失敗する。問い合わせ間隔を 0.1 秒より空けても、同じ MySQL を読む他の接続の読み取りで
+     * 鮮度が左右されるので、観測の成否がキャッシュの更新規則に依存しないよう、常に現在の状態を返す
+     * {@code performance_schema} だけで照合する。</p>
+     *
+     * <ul>
+     *   <li>保持側: 挿入時の暗黙ロックは待つ側のスレッドが明示ロックへ変換するため、{@code data_lock_waits} の
+     *       {@code BLOCKING_THREAD_ID} は待つ側を指すことがある。そこで保持側はトランザクション ID で照合し、
+     *       そのトランザクション ID は保持側の接続（{@code threads.PROCESSLIST_ID} = {@code CONNECTION_ID()}）自身が
+     *       作ったロック（{@code blog_posts} の表ロック IX など）の {@code ENGINE_TRANSACTION_ID} から引く。</li>
+     *   <li>待つ側: 待っているロックは待つ側のスレッドが作るので {@code REQUESTING_THREAD_ID} は確かであり、
+     *       実行中の文はそのスレッドの {@code threads.PROCESSLIST_INFO} で確かめる。</li>
+     * </ul>
      */
     private void awaitLockWait(Future<?> contender, long blockingConnectionId, String statementPrefix)
             throws SQLException {
-        // 挿入時の暗黙ロックは待つ側のスレッドが明示ロックへ変換するため、data_lock_waits の BLOCKING_THREAD_ID は
-        // 待つ側を指すことがある。保持側はトランザクション ID から innodb_trx の接続 ID で識別する。
         String sql = "SELECT COUNT(*) FROM performance_schema.data_lock_waits w "
-                + "JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
-                + "JOIN information_schema.innodb_trx blocking ON blocking.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID "
-                + "JOIN information_schema.innodb_trx requesting "
-                + "ON requesting.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID "
+                + "JOIN performance_schema.data_locks l "
+                + "ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+                + "JOIN performance_schema.threads requesting ON requesting.THREAD_ID = w.REQUESTING_THREAD_ID "
                 + "WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'blog_posts' "
-                + "AND blocking.trx_mysql_thread_id = ? "
-                + "AND LOWER(requesting.trx_query) LIKE CONCAT(?, '%')";
+                + "AND w.BLOCKING_ENGINE_TRANSACTION_ID IN ("
+                + "SELECT held.ENGINE_TRANSACTION_ID FROM performance_schema.data_locks held "
+                + "JOIN performance_schema.threads holder ON holder.THREAD_ID = held.THREAD_ID "
+                + "WHERE holder.PROCESSLIST_ID = ?) "
+                + "AND LOWER(requesting.PROCESSLIST_INFO) LIKE CONCAT(?, '%')";
         try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              PreparedStatement statement = root.prepareStatement(sql)) {
             statement.setLong(1, blockingConnectionId);
             statement.setString(2, statementPrefix);
             await("再生成の " + statementPrefix + " が相手のロック待ちに入る")
                     .atMost(Duration.ofSeconds(30))
-                    .pollInterval(Duration.ofMillis(200))
+                    .pollInterval(Duration.ofMillis(50))
                     .failFast("ロック待ちに入る前に再生成が終わった（競合を再現できていない）", contender::isDone)
                     .until(() -> {
                         try (ResultSet rs = statement.executeQuery()) {

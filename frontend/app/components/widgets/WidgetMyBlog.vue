@@ -15,11 +15,13 @@ const statusLabel = computed<Record<string, string>>(() => ({
   DRAFT: t('dashboard.widgets.myBlog.status.draft'),
   PUBLISHED: t('dashboard.widgets.myBlog.status.published'),
   SCHEDULED: t('dashboard.widgets.myBlog.status.scheduled'),
+  UNPUBLISHED: t('dashboard.widgets.myBlog.status.unpublished'),
 }))
 const statusSeverity: Record<string, string> = {
   DRAFT: 'secondary',
   PUBLISHED: 'success',
   SCHEDULED: 'info',
+  UNPUBLISHED: 'warn',
 }
 
 async function load() {

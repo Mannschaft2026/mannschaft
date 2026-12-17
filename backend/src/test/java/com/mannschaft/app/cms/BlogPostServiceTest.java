@@ -18,6 +18,7 @@ import com.mannschaft.app.cms.service.BlogPostRevisionService;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostShareService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
@@ -103,8 +104,20 @@ class BlogPostServiceTest {
     private OrganizationService organizationService;
     @Mock
     private AccessControlService accessControlService;
+
     @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;    @Mock
     private PaymentGateService paymentGateService;
+    /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
+    @Mock
+    private org.springframework.context.MessageSource messageSource;
+
+    /** CMP-261207-0834: 掲載元の個人記事の削除の連動。 */
+
+    @Mock
+
+    private com.mannschaft.app.cms.service.BlogPublicationCascadeService publicationCascadeService;
+
 
     @InjectMocks
     private BlogPostService service;
@@ -120,10 +133,32 @@ class BlogPostServiceTest {
                 .thenReturn(new GateCheckResponse(true, false, List.of()));
     }
 
+    /** 複製タイトルの接尾辞（CMP-261206-2114）。複製の経路を通るテストの既定は ja の形「{0}（コピー）」。 */
+    @BeforeEach
+    void stubDuplicateTitleByDefault() {
+        lenient().when(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                .thenAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
+    }
+
     // 検分第2巡 残存経路チェック（BlogPostService#assertScopeNotProvisioned）: Mockito の
     // boolean mock は既定で false を返すため、teamService/organizationService.isProvisioned() は
     // 未 stub のままで「PROVISIONED ではない」既定値になる。PROVISIONED を検証する専用テストのみ
     // 個別に true を stub する。
+
+
+    /**
+     * CMP-261207-0832: チーム・組織の記事を直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT の DEPUTY_ADMIN）だけ
+     * （作者本人であることでは通さない）。既定では作者 {@code USER_ID} をそのスコープの管理者として扱う。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void 作者はスコープ管理者() {
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.hasScopeAdminOrPermission(
+                org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
+                .thenReturn(true);
+    }
 
     private static final Long TEAM_ID = 1L;
     private static final String TEAM_ID_STR = TEAM_ID.toString();
@@ -225,14 +260,14 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> security = Mockito.mockStatic(SecurityUtils.class)) {
                 security.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 security.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1));
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 1), false);
 
                 assertThat(result.getContent()).singleElement()
                         .extracting(BlogPostResponse::getAccessState)
                         .isEqualTo(ContentAccessState.LOCKED.name());
                 assertThat(result.getTotalElements()).isEqualTo(2);
                 assertThat(result.getTotalPages()).isEqualTo(2);
-                verify(accessControlService).isSystemAdmin(VIEWER_ID);
+                verify(accessControlService, never()).isSystemAdmin(any());
             }
         }
 
@@ -256,7 +291,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
@@ -275,9 +310,7 @@ class BlogPostServiceTest {
             Page<BlogPostEntity> page = new PageImpl<>(List.of(entity));
 
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            TeamEntity mockTeam = TeamEntity.builder().build();
-            org.springframework.test.util.ReflectionTestUtils.setField(mockTeam, "id", TEAM_ID);
-            given(teamRepository.findBySlugAndDeletedAtIsNull(teamSlug)).willReturn(java.util.Optional.of(mockTeam));
+            given(teamService.findIdBySlug(teamSlug)).willReturn(java.util.Optional.of(TEAM_ID));
             given(postRepository.findByTeamIdOrderByPinnedDescCreatedAtDesc(eq(TEAM_ID), any(Pageable.class)))
                     .willReturn(page);
             given(cmsMapper.toBlogPostResponse(any(BlogPostEntity.class))).willReturn(createPostResponse());
@@ -290,11 +323,11 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(teamSlug, pageable, false);
 
                 // Then
                 assertThat(result).hasSize(1);
-                verify(teamRepository).findBySlugAndDeletedAtIsNull(teamSlug);
+                verify(teamService).findIdBySlug(teamSlug);
                 // CMP-261007-2052 AC-16: 一覧はメンバー限定を外した（可視性は F00 で判定する）。
                 verify(accessControlService, never()).checkMembership(any(), any(), any());
             }
@@ -329,7 +362,7 @@ class BlogPostServiceTest {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
                 // When
-                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable);
+                Page<BlogPostResponse> result = service.listByTeam(TEAM_ID_STR, pageable, false);
 
                 // Then: 可視の1件のみ・件数も可視件数のみ（下書きは列挙しない）
                 assertThat(result.getContent()).hasSize(1);
@@ -358,7 +391,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
             }
         }
@@ -376,7 +409,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> securityUtils = Mockito.mockStatic(SecurityUtils.class)) {
                 securityUtils.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
 
-                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10)))
+                assertThatThrownBy(() -> service.listByTeam(TEAM_ID_STR, PageRequest.of(0, 10), false))
                         .isInstanceOf(IllegalStateException.class);
                 verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any(Map.class));
             }
@@ -498,7 +531,7 @@ class BlogPostServiceTest {
                 assertThatThrownBy(() -> service.getBySlug(TEAM_ID, null, null, "secret-slug"))
                         .isInstanceOf(BusinessException.class)
                         .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                                .isEqualTo(CmsErrorCode.POST_NOT_FOUND));
+                                .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
                 verify(cmsMapper, never()).toBlogPostResponse(any(BlogPostEntity.class));
             }
         }
@@ -550,8 +583,69 @@ class BlogPostServiceTest {
 
             // Then
             assertThat(result).isNotNull();
-            verify(postRepository).saveAndFlush(any(BlogPostEntity.class));
-            verify(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
+            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT");
+        }
+
+        @Test
+        @DisplayName("個人新規記事はvisibility未指定ならPRIVATEで保存する")
+        void 個人新規_可視性未指定はPRIVATEで保存() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, null, null, "個人記事", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.PRIVATE);
+            assertThat(captor.getValue().getUserId()).isEqualTo(USER_ID);
+            assertThat(captor.getValue().getTeamId()).isNull();
+            assertThat(captor.getValue().getOrganizationId()).isNull();
+        }
+
+        @Test
+        @DisplayName("個人新規記事はvisibilityを明示すればその値を維持する")
+        void 個人新規_可視性明示値を維持() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, null, null, "個人公開記事", null, "本文",
+                    null, null, null, "PUBLIC", null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.PUBLIC);
+        }
+
+        @Test
+        @DisplayName("組織新規記事はvisibility未指定なら従来どおりMEMBERS_ONLYで保存する")
+        void 組織新規_可視性未指定はMEMBERSONLYで保存() {
+            CreateBlogPostRequest request = new CreateBlogPostRequest(
+                    null, "2", null, "組織記事", null, "本文",
+                    null, null, null, null, null, null, null, null, null, null, null);
+            BlogPostEntity savedEntity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(savedEntity);
+            given(cmsMapper.toBlogPostResponse(savedEntity)).willReturn(createPostResponse());
+
+            service.createPost(USER_ID, request);
+
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
+            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, 2L, "ORGANIZATION", "MANAGE_CONTENT");
         }
 
         @Test
@@ -608,9 +702,9 @@ class BlogPostServiceTest {
         void 更新_正常_記事保存() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -626,10 +720,10 @@ class BlogPostServiceTest {
         void 更新_新ラダー可視性_500にならず反映() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, "MEMBERS_AND_ABOVE",
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -646,9 +740,9 @@ class BlogPostServiceTest {
         void 更新_公開済み_リビジョン委譲() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.PUBLISHED);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
 
@@ -660,23 +754,42 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 非所有者かつ非ADMINの更新は403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる記事を非所有者かつ非ADMINが更新すると403(COMMON_002)")
         void 更新_非所有者非ADMIN_例外() {
-            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。実際は非所有者かつ非ADMINなので拒否。
+            // Given: entity.authorId=USER_ID, teamId=TEAM_ID。非所有者かつ非ADMINで、記事は閲覧できる（assertCanView 通過）。
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(otherUserId, TEAM_ID, "TEAM");
+            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, null);
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);
 
             // When / Then
             assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
+            verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系(CMP-261125-2033): 閲覧できない記事を非所有者かつ非ADMINが更新すると不存在と同一の404(CMS_001)")
+        void 更新_非所有者非ADMIN_閲覧不可は404() {
+            BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
+            Long otherUserId = 999L;
+            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            // 閲覧判定（canView）は既定で false＝閲覧不可。
+            UpdateBlogPostRequest request = new UpdateBlogPostRequest(
+                    "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);
+
+            assertThatThrownBy(() -> service.updatePost(POST_ID, otherUserId, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(com.mannschaft.app.cms.CmsErrorCode.POST_NOT_FOUND));
             verify(postRepository, never()).saveAndFlush(any(BlogPostEntity.class));
         }
     }
@@ -701,12 +814,12 @@ class BlogPostServiceTest {
         void 更新_大文字小文字だけの変更は自分を除いて判定() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "TEST-ARTICLE", POST_ID)).willReturn(false);
             given(postRepository.saveAndFlush(entity)).willReturn(entity);
             given(cmsMapper.toBlogPostResponse(entity)).willReturn(createPostResponse());
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "タイトル", "TEST-ARTICLE", "本文", null, null, null, null, null, null, null, null, null, null);
+                    "タイトル", "TEST-ARTICLE", "本文", null, null, null, null, null, null, null, null, null, 1);
 
             service.updatePost(POST_ID, USER_ID, request);
 
@@ -720,10 +833,10 @@ class BlogPostServiceTest {
         void 更新_別記事のslugは409() {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             ReflectionTestUtils.setField(entity, "id", POST_ID);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             given(postRepository.existsByTeamIdAndSlugAndIdNot(TEAM_ID, "taken", POST_ID)).willReturn(true);
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, null);
+                    "タイトル", "taken", "本文", null, null, null, null, null, null, null, null, null, 1);
 
             assertThatThrownBy(() -> service.updatePost(POST_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
@@ -816,7 +929,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 却下理由なしでCMS_014例外")
+        @DisplayName("異常系（CMP-261207-0832 で改訂）: チーム記事を REJECTED へは、却下理由の有無より先に遷移表で 409 CMS_008")
         void ステータス変更_却下_理由なし_例外() {
             // Given
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
@@ -827,7 +940,7 @@ class BlogPostServiceTest {
             assertThatThrownBy(() -> service.changeStatus(POST_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("CMS_014"));
+                            .isEqualTo("CMS_008"));
         }
     }
 
@@ -854,7 +967,7 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系(認可根治Wave3-B7): 個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
+        @DisplayName("異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が削除しようとすると403(COMMON_002)")
         void 削除_個人記事_非所有者_例外() {
             BlogPostEntity entity = BlogPostEntity.builder()
                     .userId(USER_ID).authorId(USER_ID)
@@ -863,6 +976,9 @@ class BlogPostServiceTest {
                     .priority(PostPriority.NORMAL).status(PostStatus.DRAFT)
                     .readingTimeMinutes((short) 1).build();
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(999L))).willReturn(true);
 
             assertThatThrownBy(() -> service.deletePost(POST_ID, 999L))
                     .isInstanceOf(BusinessException.class)
@@ -885,16 +1001,30 @@ class BlogPostServiceTest {
         void 複製_正常_新記事作成() {
             // Given
             BlogPostEntity original = createPostEntity(PostStatus.PUBLISHED);
+            ReflectionTestUtils.setField(original, "socialProfileId", 77L);
+            // CMP-261202-1736: 複製元が発行済みのプレビュートークンを持っていても、複製へは引き継がない
+            ReflectionTestUtils.setField(original, "previewTokenHash", "a".repeat(64));
+            ReflectionTestUtils.setField(original, "previewTokenExpiresAt", java.time.LocalDateTime.of(2026, 12, 31, 0, 0));
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(original));
             given(postRepository.saveAndFlush(any(BlogPostEntity.class))).willReturn(original);
             given(postTagRepository.findByBlogPostId(POST_ID)).willReturn(List.of());
             given(cmsMapper.toBlogPostResponse(any())).willReturn(createPostResponse());
+            // 接尾辞の訳（CMP-261206-2114）: 「{0}（コピー）」の形で元のタイトルを差し込む
+            given(messageSource.getMessage(eq("blog.post.duplicate.title"), any(Object[].class), any(java.util.Locale.class)))
+                    .willAnswer(inv -> java.text.MessageFormat.format("{0}（コピー）", (Object[]) inv.getArgument(1)));
 
             // When
             BlogPostResponse result = service.duplicatePost(POST_ID, USER_ID);
 
             // Then
             assertThat(result).isNotNull();
+            org.mockito.ArgumentCaptor<BlogPostEntity> captor = org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getTitle()).isEqualTo("テスト記事（コピー）");
+            assertThat(captor.getValue().getSocialProfileId()).as("名義を引き継ぐ").isEqualTo(77L);
+            assertThat(captor.getValue().getStatus()).isEqualTo(PostStatus.DRAFT);
+            assertThat(captor.getValue().getPreviewTokenHash()).as("プレビュートークンは引き継がない").isNull();
+            assertThat(captor.getValue().getPreviewTokenExpiresAt()).isNull();
         }
     }
 
@@ -940,10 +1070,11 @@ class BlogPostServiceTest {
         @Test
         @DisplayName("issuePreviewToken: shareService に委譲される")
         void プレビュートークン発行_委譲() {
-            BlogPostResponse expected = createPostResponse();
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse expected = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
             given(shareService.issuePreviewToken(POST_ID, USER_ID)).willReturn(expected);
 
-            BlogPostResponse result = service.issuePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
 
             assertThat(result).isSameAs(expected);
             verify(shareService).issuePreviewToken(POST_ID, USER_ID);
@@ -1126,7 +1257,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(true, false, List.of()));
 
@@ -1143,7 +1273,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(true, false,
                                 List.of(new GateCheckResponse.RequiredItem(1L, "月会費", null, true))));
@@ -1161,7 +1290,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, false,
                                 List.of(new GateCheckResponse.RequiredItem(1L, "月会費", null, false))));
@@ -1183,7 +1311,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, true, List.of()));
 
@@ -1213,18 +1340,21 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin → ゲート無視で全文（checkAccess を呼ばない）")
-        void AC8_SystemAdmin_全文バイパス() {
+        @DisplayName("AC-8: SystemAdmin 単独も課金結果に従う（未課金は本文なし。ゲート無視の全文は返さない・戦役 Z-A PR4）")
+        void AC8_SystemAdmin_課金結果に従う() {
             BlogPostEntity entity = postWithId();
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(true);
+                given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
+                        .willReturn(new GateCheckResponse(false, false, List.of()));
 
                 BlogPostResponse result = service.getById(POST_ID);
 
-                assertThat(result.getContent().body()).isEqualTo((String) "有料本文フルテキスト");
-                verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
+                assertThat(result.getContent().body()).isNull();
+                assertThat(result.getAccessState()).isEqualTo(ContentAccessState.LOCKED.name());
+                verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class));
+                verify(accessControlService, never()).isSystemAdmin(any());
             }
         }
 
@@ -1235,7 +1365,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, false, List.of()));
 
@@ -1253,7 +1382,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willThrow(new RuntimeException("判定不能"));
 
@@ -1271,7 +1399,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willThrow(new RuntimeException("判定不能"));
                 assertThatThrownBy(() -> service.getById(POST_ID))
@@ -1288,7 +1415,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(null);
 
@@ -1306,7 +1432,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(null);
 
@@ -1338,7 +1463,7 @@ class BlogPostServiceTest {
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserId).thenReturn(VIEWER_ID);
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                result = service.listByTeam(TEAM_ID_STR, pageable);
+                result = service.listByTeam(TEAM_ID_STR, pageable, false);
             }
 
             assertThat(result.getContent()).hasSize(1);
@@ -1348,25 +1473,6 @@ class BlogPostServiceTest {
             assertThat(result.getContent().get(0).getAccessState()).isEqualTo(ContentAccessState.LOCKED.name());
             // 一覧でも title / excerpt は残る
             assertThat(result.getContent().get(0).getContent().title()).isEqualTo("タイトル");
-        }
-
-        @Test
-        @DisplayName("AC-15: preview-token 経路 → ゲート適用（未課金で body=null）")
-        void AC15_プレビュートークン経路_ゲート適用() {
-            BlogPostEntity entity = postWithId();
-            given(postRepository.findByTeamIdAndSlug(TEAM_ID, "slug")).willReturn(Optional.of(entity));
-            given(cmsMapper.toBlogPostResponse(entity)).willReturn(responseWithBody());
-            try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
-                su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
-                given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
-                        .willReturn(new GateCheckResponse(false, false, List.of()));
-
-                BlogPostResponse result = service.getBySlugWithPreviewToken(
-                        TEAM_ID, null, null, "slug", "tok-123");
-
-                assertThat(result.getContent().body()).isEqualTo((String) null);
-            }
         }
 
         @Test

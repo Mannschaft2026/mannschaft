@@ -56,7 +56,7 @@ class ShiftHourlyRateServiceTest {
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
         // 参照の認可は ShiftHourlyRateFacade（tx の外）の責務で、ShiftHourlyRateFacadeTest が固定する。
         shiftHourlyRateService = new ShiftHourlyRateService(hourlyRateRepository, shiftMapper,
-                new com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer(accessControlService, manageGate,
+                new com.mannschaft.app.shift.service.ShiftHourlyRateAuthorizer(manageGate,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())));
     }
 

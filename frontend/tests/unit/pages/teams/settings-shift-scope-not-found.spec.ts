@@ -16,6 +16,8 @@ const { mainApi, notifyError, handleApiError } = vi.hoisted(() => ({
 }))
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {}, path: '/teams/team-a/settings/shift' }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
 mockNuxtImport('useTeamShiftSettingsApi', () => () => ({ getShiftSettings: mainApi, updateShiftSettings: vi.fn() }))
 // 権限の判定本体は useShiftPermission（別 spec で検証済み）。ここでは設定 API の 403/404/500 の扱いだけを見る（CMP-261125-2114）。
 mockNuxtImport('useShiftPermission', () => () => ({

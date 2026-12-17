@@ -64,6 +64,40 @@ nightly と deploy の上限は上記の既存値を維持する。
   重複実行はしない。同 step 群は `gradlew -p build-logic test`（`ShardAssignment` / `ShardBalanceGuard` / `CompiledTestClassScanner` の単体テスト）と
   `python3 -m unittest scripts/test_regen_shard_weights.py` も実行する。
 
+### Spring テストコンテキスト構成を考慮した割り当て（CMP-261108-1103）
+
+`backend/src/test/resources/shard-context-groups.properties` があると、`assignShards` は**同じ Spring テストコンテキスト構成の
+クラスを同じ shard に寄せる**（無ければ上の従来どおりクラス単位の LPT）。
+
+- **なぜ**: `:test` の時間の約 7 割はコンテキストの読み込み（1 回 約 1 分）。クラス単位の LPT は同じ構成のクラスを複数 shard に
+  散らすので、同じ構成を shard ごとに読み直していた（2026-12-08 nightly: 構成 331 種に対し (shard, 構成) の組 443、読み込み延べ 655 回）。
+  また重み表の値には「その run でたまたま最初にその構成を使ったクラス」に読み込み時間が乗っているため、割り当てが変わると
+  読み込みの乗る位置も変わり、重みの合計を均しても実時間は均されなかった（同 run の shard 実時間 48〜81 分）。
+- **塊の重さ**: Σ（クラスの重み − そのクラスで観測した読み込み秒 `load.<FQCN>`、0 未満は 0）＋ 構成の読み込み 1 回分 `cost.<構成キー>`。
+  正味には 1 クラスあたりの固定費 `PER_CLASS_OVERHEAD_SECONDS`（0.43 秒 = forkEvery の表の「JVM 1 個増あたり約 1.28 分」÷ 180 クラス）を足す
+  （無いと、読み込みを差し引いて正味 0 秒になった多数のクラスが合計の増えない同じ shard に積み上がり、その shard だけ JVM の作り直しが増える）。
+  構成キーの無いクラス（Spring 非使用・ネストごとに構成が違う・未計測）は 1 クラス 1 塊。
+- **大きな構成の分割**: 塊の正味が 1 shard の目安（全体 / shard 数）の `GROUP_CHUNK_FRACTION`（0.5）を超える構成（全 IT 共通の基底など）は、
+  塊を複数に分けて（塊の中も LPT）複数 shard へ配る。
+- **LPT**: 塊を重い順（同じ重みは塊内の最小 FQCN 昇順）に、その時点で合計が最小の shard（同じなら index の小さい方）へ置く。
+  shard の合計は `predictedShardSeconds` と同じ数え方（同じ shard に同じ構成が既にあれば読み込みは足さない）。
+  `verifyShardCoverage` のログと番人の予測 max/avg 比もこの関数で求める。
+- **限界**: shard 内では `forkEvery`（180 クラス/ワーカー）ごとに JVM を作り直すため、同じ構成でも JVM の数だけ読み直す
+  （全 IT 共通の構成は shard あたり 7〜12 回）。割り当てではこれは減らない。
+- **再生成**: `regen-shard-weights.sh` は新しい重み表をいったん一時ファイルへ書き、それを来歴に
+  `scripts/regen-shard-context-groups.py --weights <一時ファイル>` が**同じ run・同じ attempt** の各 shard ジョブのログ
+  （attempt 指定の jobs API。別 attempt・別 head のジョブが混じれば拒否）の `[ci-ctx]` 行から対応表を一時ファイルへ作る。
+  **両方の生成が成功してから**対応表・重み表の順に置換し、どちらかが失敗したら既存の両表は変わらない
+  （単独でも `cd backend && GITHUB_REPOSITORY=owner/repo python3 scripts/regen-shard-context-groups.py`。既定で重み表ヘッダーの
+  `# run=<ID> head=<SHA> attempt=<N>` を使う）。対応表にも同じ形の来歴行を書き、重み表と run・head・attempt のどれかが違うと
+  `scripts/test_regen_shard_context_groups.py`（`WeightsAndGroupsSameRunTest`、CI の detect が実行）が赤になる。
+- **再生成の防御**: 部分再実行の attempt（step 名の「/ N」とジョブ数が合わない）と、形の合わない来歴行は拒否する。
+  重み表の置換が失敗したら対応表を元の版へ戻す（`scripts/test_regen_shard_context_groups.py` の `RegenWeightsShellTest` が確認）。
+- **load を載せるクラス**: `load.<FQCN>` は対応表に載せる（構成キーが 1 つの）クラスだけ。複数キーのクラスは単独割当で構成の
+  `cost` が足し戻されないため、読み込みを差し引くと予測が過小になる（2026-12-16 Codex 検分の指摘。実例 5 クラス）。
+- 単体テスト: `build-logic/src/test/kotlin/ShardContextGroupsTest.kt`（従来経路との一致・寄せる・大きな構成の分割・決定性・
+  予測秒・不正値の拒否・実データで (shard, 構成) の組が減り偏り比が上限内）。
+
 ### 番人（重み表の鮮度と shard 偏り）
 
 `verifyShardCoverage` は上の取りこぼし検査に続けて `ShardBalanceGuard`（`build-logic`）を呼び、違反でタスクを失敗させる。
@@ -114,7 +148,7 @@ MFAの固定prefix数値ログとMFA/billingのcase窓のみ追加採取し、�
 - 数クラス程度の日常的な増減では、既定重み（中央値）が自動的に吸収するため都度の再生成は不要。
   未掲載数が番人の閾値（100）を超える前に再生成する。
 
-再生成手順: `cd backend && ./scripts/regen-shard-weights.sh [RUN_ID[,RUN_ID...]] [nightly-full]`（`gh` CLI 必須。既定で
+再生成手順: `cd backend && ./scripts/regen-shard-weights.sh [RUN_ID[,RUN_ID...]] [nightly-full]`（`gh` CLI 必須。リポジトリは `GITHUB_REPOSITORY`（`owner/repo`）があればそれを使い、無ければ `gh repo view`（GraphQL）で解決する。GraphQL を通せない環境では `GITHUB_REPOSITORY=Mannschaft2026/mannschaft` を付けて実行する。既定で
 **backend-nightly-full.yml** の直近成功 run の小さい runtime artifact から再構築する。
 `RUN_ID` は**カンマ区切りで複数**渡せ、クラスごとに「観測できた run」だけで平均する（ある run で観測されなかったクラスを
 0 秒として分母に入れない。観測 run が全 run より少ないクラスは重み表ヘッダーに `observed=k/n` を残す）。

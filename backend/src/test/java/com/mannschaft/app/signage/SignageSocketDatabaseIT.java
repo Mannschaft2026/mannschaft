@@ -140,7 +140,7 @@ class SignageSocketDatabaseIT extends SignageSocketIntegrationFixture {
             statement.execute("LOCK TABLES signage_access_tokens WRITE");
             try {
                 var headers = new StompHeaders();
-                headers.set("X-Signage-Token", token.plaintext());
+                headers.setPasscode(token.plaintext());
                 headers.set("X-Test-Connection-Marker", marker);
                 var handshake = new WebSocketHttpHeaders();
                 handshake.setOrigin("http://localhost:3000");

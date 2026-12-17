@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1045",
+  "scope": "app",
+  "implementation": {
+    "pr": 5168,
+    "sha": "266e9fc266954811692d8f84b90a37b2772aa43f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "リビジョン復元（restoreRevision）が readOnly 取引で失敗せず成功し、DB に反映される",
+      "tests": [
+        {
+          "name": "restoreRevision: リビジョンから復元でき、記事の題が書き戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDelegatedWriteTxIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "共有の作成・取消（sharePost / revokeShare）が成功し、DB に反映される（作成で行ができ、取消で行が消える）",
+      "tests": [
+        {
+          "name": "sharePost / revokeShare: 共有を作成でき、取り消すと行が消える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDelegatedWriteTxIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "プレビュートークンの発行・無効化（issuePreviewToken / revokePreviewToken）が成功し、トークンが DB に保存され、無効化で消える",
+      "tests": [
+        {
+          "name": "issuePreviewToken / revokePreviewToken: トークンが DB に書かれ、無効化で消える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDelegatedWriteTxIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "再発防止の静的ガード: BlogPostService の public メソッドが書込可能な @Transactional を持つ委譲先を呼ぶなら、自身も readOnly でない @Transactional を持つことを検査する",
+      "tests": [
+        {
+          "name": "書込委譲メソッドは書込可能なTransactionalを持つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/architecture/BlogPostServiceDelegatedWriteTxArchTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46953529900,
+      "note": "実装PR head 266e9fc に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 46953530493,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 46953529674,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 46953529539,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 46953523481,
+      "note": "実装PR head に対する Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5168"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1045-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1045-real.md"
+    }
+  },
+  "regressions": []
+}

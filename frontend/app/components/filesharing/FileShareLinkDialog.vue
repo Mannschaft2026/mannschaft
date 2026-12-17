@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { SharedFile, PublicFileLink } from '~/types/filesharing'
 import type { components } from '~/types/generated'
 
@@ -30,6 +31,11 @@ const reissueTargetId = ref<number | null>(null)
 
 // 発行フォーム
 const expiresAt = ref<Date | null>(null)
+const {
+  invalid: expiryInvalid,
+  listeners: expiryListeners,
+  reset: resetExpiryValidation,
+} = useDatePickerManualValidation('yy/mm/dd', { showTime: true })
 const downloadAllowed = ref(false)
 const password = ref('')
 
@@ -79,6 +85,7 @@ async function loadLinks() {
 }
 
 async function onCreate() {
+  if (expiryInvalid.value) return
   if (!expiresAt.value) {
     showError(t('file_sharing.publicLink.errors.expiryInvalid'))
     return
@@ -136,6 +143,7 @@ async function onCreate() {
 
 /** 再発行: 旧リンクの設定（期限・DL可否）を発行フォームへ入れる。パスワードは再入力してもらう。 */
 function onReissue(link: PublicFileLink) {
+  resetExpiryValidation()
   reissueTargetId.value = link.id
   downloadAllowed.value = link.downloadAllowed
   password.value = ''
@@ -162,11 +170,20 @@ async function onDelete(link: PublicFileLink) {
   }
 }
 
-// ダイアログが開かれるたびに最新のリンク一覧を読み込む
+// ダイアログが開かれるたびに最新のリンク一覧を読み込む。
+// 呼び出し元（FileBrowser）は activeFile と visible を同じティックで立てるため、本コンポーネントは
+// visible=true のままマウントされうる。immediate で「開いた状態でのマウント」も初回の読み込み対象にする。
 watch(visible, (open) => {
   if (open) loadLinks()
-  else reissueTargetId.value = null
-})
+  else {
+    reissueTargetId.value = null
+    if (expiryInvalid.value) {
+      expiresAt.value = null
+      resetExpiryValidation()
+    }
+  }
+}, { immediate: true })
+const shareLinkExpiryDescription = datePickerInputDescription('share-link-expiry-error')
 </script>
 
 <template>
@@ -206,6 +223,8 @@ watch(visible, (open) => {
               </label>
               <DatePicker
                 v-model="expiresAt"
+                :invalid="expiryInvalid"
+                :pt="shareLinkExpiryDescription"
                 class="w-full"
                 show-time
                 hour-format="24"
@@ -215,7 +234,11 @@ watch(visible, (open) => {
                 :max-date="maxDate"
                 :placeholder="t('file_sharing.publicLink.expiresPlaceholder')"
                 data-testid="share-link-expires"
+                v-on="expiryListeners"
               />
+              <small v-if="expiryInvalid" id="share-link-expiry-error" class="text-sm text-red-600" role="alert">
+                {{ t('common.dateTimeInputInvalid') }}
+              </small>
               <p class="mt-1 text-xs text-surface-500 dark:text-surface-400">
                 {{ t('file_sharing.publicLink.expiresHelp') }}
               </p>

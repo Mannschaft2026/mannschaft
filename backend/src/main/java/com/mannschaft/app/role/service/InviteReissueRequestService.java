@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.PendingInviteStatus;
 import com.mannschaft.app.auth.dto.PendingReissueRequestRow;
@@ -95,6 +96,7 @@ public class InviteReissueRequestService {
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 再招待で付与するロール（設計 d）。招待で付与できるロール（{@link InviteRolePolicy#isInvitable}: MEMBER/SUPPORTER。
@@ -224,15 +226,24 @@ public class InviteReissueRequestService {
 
     private Long grantRoleId(String originalTokenHash) {
         String grant = resolveGrantRole(inviteTokenRepository.findRoleNameByTokenHash(originalTokenHash).orElse(null));
+        // 閉鎖中は応援者の再招待を作らない（陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(grant, extendedScopeGate);
         return roleRepository.findByName(grant)
                 .map(RoleEntity::getId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
     }
 
-    private void activateOrFail(UUID pendingId, Long tokenId, Long requester) {
+    /** テストから直接呼ぶため package-private。 */
+    void activateOrFail(UUID pendingId, Long tokenId, Long requester) {
         boolean activated;
         try {
             activated = issuer.activateStaged(tokenId, requester);
+        } catch (BusinessException e) {
+            // 業務上の拒否（非公開化による TEAM_073 など）はサーバー障害に畳まず、そのまま伝える。
+            // 仮発行の印のままの招待は誰も使えず、窓を過ぎた次の参照で失効する。
+            log.warn("再招待の招待を有効化しなかった（業務上の拒否。保留は PENDING）: pendingId={}, tokenId={}, code={}",
+                    pendingId, tokenId, e.getErrorCode().getCode());
+            throw e;
         } catch (RuntimeException e) {
             log.error("再招待の招待を有効化できなかった（保留は PENDING。窓を過ぎた次の参照で EXPIRED になり再依頼できる）: "
                     + "pendingId={}, tokenId={}", pendingId, tokenId, e);

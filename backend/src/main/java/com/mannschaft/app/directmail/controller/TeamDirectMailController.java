@@ -1,7 +1,11 @@
 package com.mannschaft.app.directmail.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.directmail.dto.CreateDirectMailRequest;
 import com.mannschaft.app.directmail.dto.DirectMailRecipientResponse;
 import com.mannschaft.app.directmail.dto.DirectMailResponse;
@@ -33,6 +37,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チームダイレクトメールコントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/direct-mails")
 @Tag(name = "チームダイレクトメール", description = "F09.6 チームDM配信")
@@ -40,6 +45,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class TeamDirectMailController {
 
     private final DirectMailService directMailService;
+    /** 親チーム上限の門（CMP-261124-0159 PR-W7）。DirectMailService は凍結ストアの照合キーに載るため、門はトランザクションの外のここで通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
 
     /**
@@ -62,6 +69,7 @@ public class TeamDirectMailController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<PagedResponse<DirectMailResponse>> listMails(
             @PathVariable Long teamId, @PageableDefault(size = 20) Pageable pageable) {
+        requireContentAccess(teamId);
         PagedResponse<DirectMailResponse> response =
                 directMailService.listMails("TEAM", teamId, SecurityUtils.getCurrentUserId(), pageable);
         return ResponseEntity.ok(response);
@@ -75,6 +83,7 @@ public class TeamDirectMailController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<DirectMailResponse>> getMail(
             @PathVariable Long teamId, @PathVariable Long id) {
+        requireContentAccess(teamId);
         DirectMailResponse response =
                 directMailService.getMail("TEAM", teamId, SecurityUtils.getCurrentUserId(), id);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -143,6 +152,7 @@ public class TeamDirectMailController {
     public ResponseEntity<PagedResponse<DirectMailRecipientResponse>> listRecipients(
             @PathVariable Long teamId, @PathVariable Long id,
             @PageableDefault(size = 50) Pageable pageable) {
+        requireWithinTeamContentCap(teamId);
         PagedResponse<DirectMailRecipientResponse> response =
                 directMailService.listRecipients("TEAM", teamId, SecurityUtils.getCurrentUserId(), id, pageable);
         return ResponseEntity.ok(response);
@@ -156,6 +166,7 @@ public class TeamDirectMailController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<DirectMailStatsResponse>> getStats(
             @PathVariable Long teamId, @PathVariable Long id) {
+        requireContentAccess(teamId);
         DirectMailStatsResponse response =
                 directMailService.getStats("TEAM", teamId, SecurityUtils.getCurrentUserId(), id);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -169,6 +180,7 @@ public class TeamDirectMailController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "プレビュー生成成功")
     public ResponseEntity<ApiResponse<PreviewMailResponse>> preview(
             @PathVariable Long teamId, @Valid @RequestBody PreviewMailRequest request) {
+        requireContentAccess(teamId);
         PreviewMailResponse response =
                 directMailService.preview("TEAM", teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -182,8 +194,24 @@ public class TeamDirectMailController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "見積成功")
     public ResponseEntity<ApiResponse<EstimateRecipientsResponse>> estimateRecipients(
             @PathVariable Long teamId, @Valid @RequestBody EstimateRecipientsRequest request) {
+        requireWithinTeamContentCap(teamId);
         EstimateRecipientsResponse response =
                 directMailService.estimateRecipients("TEAM", teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /** 読み取り（一覧・詳細・統計・プレビュー）の入口で親チーム上限を判定する（存在確認より先。拒否は部外者と同一の 403 COMMON_002）。 */
+    private void requireContentAccess(Long teamId) {
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
+    }
+
+    /**
+     * 管理者専用の読み取り（受信者一覧・配信対象見積）にも親チーム上限を重ねる。
+     * 在籍を失い user_roles だけに ADMIN が残った者を、非公開チームの宛先情報へ通さない。
+     */
+    private void requireWithinTeamContentCap(Long teamId) {
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

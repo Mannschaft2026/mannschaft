@@ -105,6 +105,19 @@ describe('CMP-261021-0020 フォロー中一覧', () => {
     expect(w.emitted('refresh')).toHaveLength(1)
     expect(mocks.error).not.toHaveBeenCalled()
   })
+  it('取消409 SOCIAL_108は失敗を明示して一覧を揃え、Undoを出さない', async () => {
+    const conflict = { statusCode: 409, data: { error: { code: 'SOCIAL_108' } } }
+    mocks.list.mockResolvedValue(result())
+    mocks.unfollow.mockRejectedValueOnce(conflict)
+    const w = await mountList()
+
+    await acceptCancel(w)
+
+    expect(mocks.error).toHaveBeenCalledExactlyOnceWith(conflict)
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(mocks.toast).not.toHaveBeenCalled()
+  })
   it('AC16: 補正先の取得失敗でもページを変更せず、元ページから再試行する', async () => {
     mocks.list.mockResolvedValueOnce(result([row], 41)).mockResolvedValueOnce(result([], 21))
       .mockRejectedValueOnce({ statusCode: 500 }).mockResolvedValueOnce(result([], 0))

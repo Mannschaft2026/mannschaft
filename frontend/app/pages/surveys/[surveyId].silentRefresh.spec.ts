@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 mockNuxtImport('definePageMeta', () => () => undefined)
 mockNuxtImport('useRoute', () => () => ({
   params: { surveyId: '42' },
-  query: { scope: 'TEAM', scopeId: '5' },
+  query: { scope: 'TEAM', scopeSlug: '5' },
 }))
 mockNuxtImport('navigateTo', () => vi.fn())
 mockNuxtImport('useSurveyApi', () => () => ({
@@ -58,7 +58,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 
 type SurveyDetail = SurveyDetailResponse['data']
 
-function publishedSurvey(): SurveyDetail {
+function publishedSurvey(responseCount = 0, targetCount: number | null = null, viewerCanViewResults = false): SurveyDetail {
   return {
     id: 42,
     status: 'PUBLISHED',
@@ -81,11 +81,11 @@ function publishedSurvey(): SurveyDetail {
       nextRemindableAt: null,
     },
     schedule: { startsAt: null, expiresAt: null, publishedAt: null, closedAt: null },
-    stats: { responseCount: 0, targetCount: null },
+    stats: { responseCount, targetCount },
     audit: { version: 0, createdBy: 1, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' },
     questions: [],
     hasResponded: false,
-    viewerCanViewResults: false,
+    viewerCanViewResults,
     viewerCanManage: true,
     viewerCanViewTeamBreakdown: false,
   } as SurveyDetail
@@ -94,7 +94,13 @@ function publishedSurvey(): SurveyDetail {
 const RespondentsStub = defineComponent({
   name: 'SurveyRespondentsList',
   emits: ['reminded', 'refresh'],
-  template: '<div data-testid="respondents-stub" />',
+  template: '<div data-testid="respondents-stub"><button data-testid="respondents-refresh" @click="$emit(\'refresh\')">再読込</button></div>',
+})
+
+const ResultsStub = defineComponent({
+  name: 'SurveyResultsPanel',
+  emits: ['refresh'],
+  template: '<button data-testid="survey-results-refresh" @click="$emit(\'refresh\')">再読込</button>',
 })
 
 const PassThrough = defineComponent({
@@ -130,7 +136,7 @@ async function mountPage(): Promise<VueWrapper> {
           SurveyScopeContext: true,
           Badge: true,
           NuxtLink: true,
-          SurveyResultsPanel: true,
+          SurveyResultsPanel: ResultsStub,
           SurveyResponseForm: true,
           SurveyTeamBreakdownPanel: true,
           SurveyRespondentsList: RespondentsStub,
@@ -190,5 +196,82 @@ describe('アンケート詳細: 督促の失敗時・再読込時の取り直�
 
     expect(mocks.getSurvey).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="respondents-stub"]').exists()).toBe(true)
+  })
+})
+
+describe('アンケート詳細: 部分再読込後の回答数同期（CMP-261003-0121）', () => {
+  it('回答者一覧の再読込が成功したら最新回答数へ更新し、targetCountは維持する', async () => {
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(0, 3) })
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="survey-respondents-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('回答: 0 / 3')
+
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(2, 3) })
+    await wrapper.get('[data-testid="respondents-refresh"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('回答: 2 / 3')
+    expect(wrapper.text()).not.toContain('回答: 2 / 2')
+  })
+
+  it('結果の再読込成功後に詳細も取り直し、上部回答数を同期する', async () => {
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(0, 3, true) })
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('回答: 0 / 3')
+
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(2, 3, true) })
+    await wrapper.get('[data-testid="survey-results-refresh"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('回答: 2 / 3')
+    expect(wrapper.text()).not.toContain('回答: 2 / 2')
+  })
+
+  it('詳細の古い応答が遅れて返っても、後から取得した回答数へ巻き戻らない', async () => {
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(0, 3, true) })
+    const wrapper = await mountPage()
+    let resolveOlderRequest!: (value: { data: SurveyDetail }) => void
+
+    mocks.getSurvey.mockReturnValueOnce(new Promise((resolve) => { resolveOlderRequest = resolve }))
+    await wrapper.get('[data-testid="survey-results-refresh"]').trigger('click')
+    await flushPromises()
+
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(2, 3, true) })
+    await wrapper.get('[data-testid="survey-results-refresh"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('回答: 2 / 3')
+
+    resolveOlderRequest({ data: publishedSurvey(1, 3, true) })
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('回答: 2 / 3')
+    expect(wrapper.text()).not.toContain('回答: 1 / 3')
+  })
+
+  it('結果の再読込後に詳細取得が失敗したら旧値を保持し、再試行成功で更新する', async () => {
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(1, 3, true) })
+    const wrapper = await mountPage()
+
+    mocks.getSurvey.mockRejectedValueOnce(new Error('HTTP 500'))
+    await wrapper.get('[data-testid="survey-results-refresh"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('回答: 1 / 3')
+    expect(wrapper.find('[data-testid="survey-detail-refresh-retry"]').exists()).toBe(true)
+
+    mocks.getSurvey.mockResolvedValueOnce({ data: publishedSurvey(2, 3, true) })
+    await wrapper.get('[data-testid="survey-detail-refresh-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('回答: 2 / 3')
+    expect(wrapper.find('[data-testid="survey-detail-refresh-retry"]').exists()).toBe(false)
   })
 })

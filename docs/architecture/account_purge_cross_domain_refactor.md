@@ -841,6 +841,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 を持つ表がこの一覧に無い場合と、一覧に残った表が実装から消えた場合の両方を CI で失敗させる。新しい表を
 追加したら、判断と理由を添えて一覧へ1行足すこと。
 
+通知クレジットの `notification_credit_card_registrations.actor_id` はカード保存に同意した操作者の内部参照である。退会受付・即時匿名化の同じ取引内で、期限内かつカード紐付け予約前の登録を取り消し、紐付け予約済みで登録中のカードは失効・取り外しの対象にする。同意の版と Stripe SetupIntent・カード行の対応は、登録の監査と取り外しの再試行に使うため保持する。カード番号・セキュリティコード・SetupIntent のクライアントシークレットは保存しない。`actor_id` は機械照合対象の `*_user_id` に該当しないため、ここに取扱いを記録する。
+
 <!-- PERSONAL_OWNER_TABLE_LEDGER_START -->
 | 表 | 所有列 | 判断 | 理由・経路 |
 | --- | --- | --- | --- |
@@ -893,6 +895,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `coin_toss_results` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `committee_invitations` | `invitee_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `committee_members` | `user_id` | 保持 | membership・参加の共有契約（既決の除外対象。RolePurge が権限を除去） |
+| `confirmable_notification_drafts` | `user_id` | 強消去 | CMP-261126-1558（2026-11-26 御裁可済）。確認通知の作成フォームの本人の下書き（未送信の本文を含む）。退会30日後の強匿名化で所有列一括DELETE。notification.confirmable ドメイン `ConfirmableNotificationDraftPurgeEventListener`（購読・完了記録・再試行の配線済み） |
 | `confirmable_notification_recipients` | `user_id` | 保持 | 発信側が参照する既読・確認状況（共同業務の記録） |
 | `contact_invite_tokens` | `user_id` | 要裁可 | 外部連携・購読トークン（本人以外に用途がないが既存弱側の対象外） |
 | `contact_request_blocks` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
@@ -971,6 +974,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `monitoring_committee_visits` | `subject_user_id` / `visitor_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `my_scope_folders` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_credit_purchases` | `purchased_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `notification_credit_saved_cards` | `registered_by_user_id` / `owner_id` / `confirmed_by_user_id` / `revoked_by_user_id` | 保持 | CMP-260902-1454。登録・法人確認・失効の監査と Stripe 取り外しの再試行に必要。退会者に紐づくカードと退会者が登録中のカードは退会受付または即時匿名化と同じ取引内で失効し、Stripe からの取り外しを予約する。継続確認済みの組織名義カードは後任管理者が利用でき、確認・失効の証跡を残す |
 | `notification_labels` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_preferences` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_settings` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
@@ -1085,7 +1089,10 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `shared_folders` | `user_id` | 保持 | 共同コンテンツ（既決の除外対象） |
 | `shift_assignments` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `shift_budget_consumptions` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `shift_budget_closing_day_changes` | `actor_user_id` | 保持 | 会計設定の変更履歴（締め日の変更者・理由を追記専用で残す監査記録。会計・契約・決済記録に準ずる保存） |
+| `shift_budget_monthly_close_events` | `actor_user_id` | 保持 | 会計締めの実施記録（締めを起動した利用者。仕訳の根拠として保存。会計・契約・決済記録に準ずる） |
 | `shift_hourly_rates` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `shift_overlap_assignment_purges` | `user_id` | 保持 | 一回きりの移行（CMP-261125-2115 重なり割当の削除）の運用記録。外した（枠, 人）と件数・復元の手がかりで、`shift_assignments` と同じ業務記録の扱い。氏名・連絡先等は持たず、本人の物理削除後の `user_id` は誰も指さない（退会時に消さず残す） |
 | `shift_requests` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `shift_swap_requests` | `target_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `stripe_connect_accounts` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
@@ -1098,6 +1105,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `survey_result_viewers` | `user_id` | 要裁可 | 既知の境界案件: 結果閲覧者の指定（調査主催者側の権限設定か本人データか） |
 | `survey_targets` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `team_blocks` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `team_friend_follow_operations` | `actor_user_id` | 保持 | CMP-261021-1328 の取消・再送を調停する期限付き操作。裁可済みの方針に従い、発行15分後に失効し、期限から24時間を過ぎた行を物理削除する。同じ実効権限を再確認した操作者だけが利用できる。 |
 | `team_loyalty_accounts` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_award_requests` | `terminal_actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `team_loyalty_transactions` | `actor_user_id` / `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
@@ -1189,4 +1197,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `workflow_request_approvers` | `approver_user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `workflow_request_comments` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
 | `yabai_unflag_requests` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
+| `receipt_recipient_defaults` | `recipient_user_id` | 弱消去 | 退会申請コミット後に次回入力用の宛名を削除し、匿名化・強消去時にも再削除。領収書原本は法定保存する |
+| `receipt_manual_requests` | `recipient_user_id` | 弱消去 | 退会申請コミット後に手動発行の再送照合記録を削除し、匿名化・強消去時にも再削除する。領収書原本は法定保存する |
+| `person_reports` | `reporter_user_id`, `target_user_id` | 匿名化 | 退会受付と同じトランザクションで双方のID・理由・補足を消し、未対応を受付終了。対応済みの結果は保持し、取消時に復元しない |
+| `person_report_history` | `actor_user_id` | 匿名化 | 退会者の対応者IDを退会受付時に消し、操作と時刻を保持する |
 <!-- PERSONAL_OWNER_TABLE_LEDGER_END -->

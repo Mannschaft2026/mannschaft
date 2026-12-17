@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
 import com.mannschaft.app.shift.dto.SwapRequestResponse;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * シフト交代リクエストコントローラー。交代申請・承諾・承認フローAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/swap-requests")
 @Tag(name = "シフト交代リクエスト管理", description = "F03.5 シフト交代リクエストの申請・承認フロー")
@@ -89,6 +91,12 @@ public class ShiftSwapController {
     @PostMapping("/{swapId}/resolve")
     @Operation(summary = "交代リクエスト承認・却下")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "処理成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "承認時に、受諾者が同じシフト表の時間が重なる別の枠にいる、またはその枠にすでにいる（SHIFT_042）。"
+                    + "重なる相手の枠を error.details.conflicts で返し、交代依頼・枠・履歴のどれも変えない。"
+                    + "ほかに状態競合の 409 もある（その場合 details は conflicts を持たない）",
+            content = @io.swagger.v3.oas.annotations.media.Content(schema = @io.swagger.v3.oas.annotations.media.Schema(
+                    implementation = com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse.class)))
     public ResponseEntity<ApiResponse<SwapRequestResponse>> resolveSwapRequest(
             @PathVariable Long swapId,
             @Valid @RequestBody ResolveSwapRequestRequest request) {

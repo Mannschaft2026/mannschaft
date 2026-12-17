@@ -79,6 +79,9 @@ class ShiftSwapServiceTest {
     private UserStatusLookupService userStatusLookupService;
 
     @Mock
+    private com.mannschaft.app.common.NameResolverService nameResolverService;
+
+    @Mock
     private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
 
     @Spy
@@ -103,7 +106,7 @@ class ShiftSwapServiceTest {
                         teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService,
                                 teamIds -> java.util.Set.of())),
-                accessControlService, userStatusLookupService);
+                accessControlService, userStatusLookupService, nameResolverService);
     }
 
     // ========================================
@@ -277,6 +280,65 @@ class ShiftSwapServiceTest {
     class ListSwapRequests {
 
         @Test
+        void 関係する依頼だけの枠と氏名を一括解決する() {
+            givenTeamMemberForList(ACCEPTER_ID);
+            ShiftSwapRequestEntity visible = swapSpecificTo(ACCEPTER_ID);
+            ShiftSwapRequestEntity hidden = swapOfOthers().toBuilder().slotId(999L).requesterId(OTHER_MEMBER_ID).build();
+            given(swapRepository.findByTeamIdOrderByCreatedAtAsc(TEAM_ID)).willReturn(List.of(hidden, visible));
+            SwapRequestResponse row = SwapRequestResponse.builder().slotId(SLOT_ID)
+                    .requesterId(REQUESTER_ID).accepterId(ACCEPTER_ID).build();
+            given(shiftMapper.toSwapResponseList(List.of(visible))).willReturn(List.of(row, row));
+            ShiftSlotEntity slot = ShiftSlotEntity.builder().id(SLOT_ID).scheduleId(SCHEDULE_ID)
+                    .slotDate(LocalDate.of(2026, 3, 1)).startTime(LocalTime.of(22, 0))
+                    .endTime(LocalTime.of(2, 0)).endsNextDay(true).build();
+            given(slotRepository.findAllByIdIn(List.of(SLOT_ID))).willReturn(List.of(slot));
+            given(nameResolverService.resolveUserFullNames(List.of(REQUESTER_ID, ACCEPTER_ID)))
+                    .willReturn(java.util.Map.of(REQUESTER_ID, "申請者", ACCEPTER_ID, "交代相手"));
+
+            List<SwapRequestResponse> result = swapFacade.listSwapRequests(TEAM_ID, null, ACCEPTER_ID);
+
+            assertThat(result).hasSize(2).allSatisfy(item -> {
+                assertThat(item.getRequesterName()).isEqualTo("申請者");
+                assertThat(item.getAccepterName()).isEqualTo("交代相手");
+                assertThat(item.getSlotDate()).isEqualTo(LocalDate.of(2026, 3, 1));
+                assertThat(item.getEndsNextDay()).isTrue();
+            });
+            verify(slotRepository).findAllByIdIn(List.of(SLOT_ID));
+            verify(nameResolverService).resolveUserFullNames(List.of(REQUESTER_ID, ACCEPTER_ID));
+        }
+
+        @Test
+        void 空一覧は枠も氏名も取得しない() {
+            givenTeamAdminForList(ADMIN_ID);
+            given(swapRepository.findByTeamIdOrderByCreatedAtAsc(TEAM_ID)).willReturn(List.of());
+            given(shiftMapper.toSwapResponseList(List.of())).willReturn(List.of());
+
+            assertThat(swapFacade.listSwapRequests(TEAM_ID, null, ADMIN_ID)).isEmpty();
+            verifyNoInteractions(nameResolverService);
+            verify(slotRepository, org.mockito.Mockito.never()).findAllByIdIn(any());
+        }
+
+        @Test
+        void 枠と氏名が解決できなくても既存情報を返す() {
+            givenTeamAdminForList(ADMIN_ID);
+            ShiftSwapRequestEntity entity = createPendingSwap();
+            given(swapRepository.findByTeamIdOrderByCreatedAtAsc(TEAM_ID)).willReturn(List.of(entity));
+            SwapRequestResponse row = SwapRequestResponse.builder().id(SWAP_ID).slotId(SLOT_ID)
+                    .requesterId(REQUESTER_ID).reason("理由").build();
+            given(shiftMapper.toSwapResponseList(List.of(entity))).willReturn(List.of(row));
+            given(slotRepository.findAllByIdIn(List.of(SLOT_ID))).willReturn(List.of());
+            given(nameResolverService.resolveUserFullNames(List.of(REQUESTER_ID))).willReturn(java.util.Map.of());
+
+            SwapRequestResponse result = swapFacade.listSwapRequests(TEAM_ID, null, ADMIN_ID).get(0);
+            assertThat(result.getId()).isEqualTo(SWAP_ID);
+            assertThat(result.getReason()).isEqualTo("理由");
+            assertThat(result.getRequesterName()).isNull();
+            assertThat(result.getAccepterName()).isNull();
+            assertThat(result.getSlotDate()).isNull();
+            assertThat(result.getEndsNextDay()).isNull();
+        }
+
+        @Test
         @DisplayName("交代リクエスト一覧_ステータス指定_当該チームのフィルタ結果返却")
         void 交代リクエスト一覧_ステータス指定_当該チームのフィルタ結果返却() {
             // Given
@@ -437,7 +499,8 @@ class ShiftSwapServiceTest {
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
                     ShiftScheduleEntity.builder().teamId(TEAM_ID).title("公開済みの作成対象")
                             .periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.of(2026, 3, 1))
-                            .endDate(LocalDate.of(2026, 3, 7)).status(ShiftScheduleStatus.PUBLISHED).build()));
+                            .endDate(LocalDate.of(2026, 3, 7)).status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
         }
 
         @Test
@@ -590,7 +653,8 @@ class ShiftSwapServiceTest {
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(userStatusLookupService.isActive(ACCEPTER_ID)).willReturn(true);
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(
-                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED).build()));
+                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
             given(swapRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toSwapResponse(entity)).willReturn(response);
 

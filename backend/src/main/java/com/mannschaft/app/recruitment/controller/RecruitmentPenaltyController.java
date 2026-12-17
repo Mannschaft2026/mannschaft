@@ -2,7 +2,9 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.RecruitmentPenaltySettingResponse;
@@ -30,6 +32,7 @@ import java.util.List;
 /**
  * F03.11 Phase 5b: ペナルティ設定・管理 Controller (§9.5)。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "F03.11 募集型予約 / ペナルティ管理", description = "ペナルティ設定・適用・解除")
@@ -38,6 +41,8 @@ public class RecruitmentPenaltyController {
 
     private final RecruitmentPenaltySettingService settingService;
     private final RecruitmentPenaltyService penaltyService;
+    /** 管理者専用の閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9。ロールだけが残った元管理者を弾く）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ペナルティ設定取得。
@@ -48,6 +53,10 @@ public class RecruitmentPenaltyController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId) {
         RecruitmentScopeType scope = RecruitmentScopeType.valueOf(scopeType.toUpperCase());
+        // 在籍を失いロールだけが残った管理者に、非公開チーム（MEMBERS_AND_ABOVE）の中身を読ませない（拒否は従来と同じ 403 COMMON_002）。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scope.name())) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         RecruitmentPenaltySettingEntity entity =
                 settingService.getSetting(scope, scopeId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(toSettingResponse(entity)));
@@ -86,6 +95,10 @@ public class RecruitmentPenaltyController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         RecruitmentScopeType scope = RecruitmentScopeType.valueOf(scopeType.toUpperCase());
+        // 在籍を失いロールだけが残った管理者に、非公開チーム（MEMBERS_AND_ABOVE）の中身を読ませない（拒否は従来と同じ 403 COMMON_002）。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scope.name())) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         List<RecruitmentUserPenaltyEntity> penalties =
                 penaltyService.getActivePenalties(scope, scopeId, SecurityUtils.getCurrentUserId());
 

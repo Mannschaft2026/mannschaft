@@ -4,22 +4,26 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.PaymentItemService;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.service.StripeWebhookService;
+import com.mannschaft.app.payment.service.MemberPaymentWebhookService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -44,8 +48,15 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
-    @InjectMocks
     private StripeWebhookService service;
+
+    @BeforeEach
+    void setUp() {
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
+        service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
+                escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+    }
 
     @Nested
     @DisplayName("handleWebhook")
@@ -155,6 +166,21 @@ class StripeWebhookServiceTest {
         }
 
         @Test
+        void 通知購入確定の一時失敗はWebhookの再送へ委ねる() {
+            StripePaymentProvider.WebhookEventInfo event = new StripePaymentProvider.WebhookEventInfo(
+                    "payment_intent.succeeded", null, "pi_notice", null, null,
+                    null, null, null, null, null, 42L);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            willThrow(new IllegalStateException("DB commit failed"))
+                    .given(notificationCreditCheckoutService).handlePurchaseCompleted(event);
+
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class)
+                    .hasCauseInstanceOf(IllegalStateException.class);
+            verify(escrowWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
         @DisplayName("AC-39: 署名検証失敗は billing 委譲にも到達しない（既存の WEBHOOK_SIGNATURE_INVALID 400 が billing イベントでも有効）")
         void 署名検証失敗はbilling委譲に到達しない() {
             given(stripePaymentProvider.constructEvent(any(), any()))
@@ -223,6 +249,72 @@ class StripeWebhookServiceTest {
             // escrow が処理したため会員費の返金処理には一切流れない。
             verify(memberPaymentRepository, never()).findByStripePaymentIntentId(any());
             verify(memberPaymentRepository, never()).save(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("customer.subscription.updated の振り分け（CMP-261203-2043）")
+    class SubscriptionUpdatedRouting {
+
+        private void givenEvent(String type) {
+            given(stripePaymentProvider.constructEvent(any(), any())).willReturn(new StripePaymentProvider.WebhookEventInfo(
+                    type, null, null, null, "sub_x", null, null, null, null, null, null));
+        }
+
+        @Test
+        @DisplayName("AC11: billing が所有する updated は billing が処理し、会費側にも保留記録にも回さない")
+        void billing所有はbillingが処理() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(true);
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService, never()).handleSubscriptionUpdatedIfMembership(any(), any());
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+            verify(billingPayloadParser, never()).parseEnvelope(any());
+        }
+
+        @Test
+        @DisplayName("billing が所有せず会費側が所有する updated は会費側の handler が処理し、保留記録しない")
+        void 会費所有は会費側が処理() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(membershipSubscriptionWebhookService.handleSubscriptionUpdatedIfMembership("payload", "sig"))
+                    .willReturn(true);
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService).handleSubscriptionUpdatedIfMembership("payload", "sig");
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+            verify(billingPayloadParser, never()).parseEnvelope(any());
+        }
+
+        @Test
+        @DisplayName("AC9: 誰も所有しない updated は従来どおり RECEIVED のまま保留記録する（会費側の汎用 handler へ渡さない）")
+        void 誰も所有しなければ保留() {
+            givenEvent("customer.subscription.updated");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(membershipSubscriptionWebhookService.handleSubscriptionUpdatedIfMembership("payload", "sig"))
+                    .willReturn(false);
+            given(billingPayloadParser.parseEnvelope("payload")).willReturn(Optional.empty());
+
+            service.handleWebhook("payload", "sig");
+
+            verify(billingPayloadParser).parseEnvelope("payload");
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
+        @DisplayName("pending_update_expired は会費側の所有判定に回さず、billing が所有しなければ保留する（従来どおり）")
+        void pendingUpdateExpiredは会費側へ回さない() {
+            givenEvent("customer.subscription.pending_update_expired");
+            given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling("payload", "sig")).willReturn(false);
+            given(billingPayloadParser.parseEnvelope("payload")).willReturn(Optional.empty());
+
+            service.handleWebhook("payload", "sig");
+
+            verify(membershipSubscriptionWebhookService, never()).handleSubscriptionUpdatedIfMembership(any(), any());
+            verify(billingPayloadParser).parseEnvelope("payload");
         }
     }
 }

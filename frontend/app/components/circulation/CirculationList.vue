@@ -145,37 +145,39 @@ defineExpose({ refresh: loadItems })
       <div
         v-for="item in items"
         :key="item.id"
-        class="flex items-center gap-2 rounded-xl border border-surface-300 bg-surface-0 transition-shadow hover:shadow-sm"
+        :data-testid="`circulation-item-${item.id}`"
+        class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 transition-shadow hover:shadow-sm sm:flex-row sm:items-center sm:gap-2"
       >
       <button
         type="button"
-        class="flex min-w-0 flex-1 items-center gap-4 p-4 text-left"
+        class="flex min-w-0 flex-1 flex-col gap-2 p-4 text-left sm:flex-row sm:items-center sm:gap-4"
         @click="emit('select', item)"
       >
         <div class="min-w-0 flex-1">
-          <div class="mb-1 flex items-center gap-2">
-            <span :class="getStatusClass(item.status)" class="rounded px-2 py-0.5 text-xs font-medium">
+          <div class="mb-1 flex items-start gap-2">
+            <span :class="getStatusClass(item.status)" class="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium">
               {{ getStatusLabel(item.status) }}
             </span>
-            <h3 class="truncate text-sm font-semibold">{{ item.title }}</h3>
+            <h3 class="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold [overflow-wrap:anywhere]">{{ item.title }}</h3>
           </div>
-          <div class="flex items-center gap-3 text-xs text-surface-400">
+          <div data-testid="circulation-meta" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400 [&>span]:whitespace-nowrap">
             <span v-if="item.createdByName">{{ item.createdByName }}</span>
             <span>{{ relativeTime(item.createdAt) }}</span>
             <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ item.dueDate }}</span>
           </div>
         </div>
-        <div class="text-right text-sm">
+        <div data-testid="circulation-stamp" class="flex shrink-0 items-baseline gap-1 whitespace-nowrap text-sm sm:block sm:text-right">
           <div class="font-medium">{{ item.stampedCount }}/{{ item.totalRecipientCount }}</div>
           <div class="text-xs text-surface-400">押印済み</div>
         </div>
       </button>
-        <div v-if="canCancel(item) || canDelete(item)" class="flex shrink-0 gap-1 pr-3">
+        <div v-if="canCancel(item) || canDelete(item)" class="flex shrink-0 flex-wrap gap-2 px-4 pb-4 sm:gap-1 sm:px-0 sm:pb-0 sm:pr-3">
           <Button
             v-if="canCancel(item)"
             :data-testid="`circulation-cancel-${item.id}`"
             :label="t('circulation.list.cancel.button')"
             icon="pi pi-ban"
+            class="min-h-11 whitespace-nowrap sm:min-h-0"
             size="small"
             severity="secondary"
             outlined
@@ -186,6 +188,7 @@ defineExpose({ refresh: loadItems })
             :data-testid="`circulation-delete-${item.id}`"
             :label="t('circulation.list.delete.button')"
             icon="pi pi-trash"
+            class="min-h-11 whitespace-nowrap sm:min-h-0"
             size="small"
             severity="danger"
             outlined

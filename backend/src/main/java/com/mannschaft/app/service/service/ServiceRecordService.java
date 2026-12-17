@@ -1,6 +1,8 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
@@ -73,7 +75,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -99,6 +103,7 @@ public class ServiceRecordService {
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final DomainEventPublisher eventPublisher;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
@@ -130,7 +135,7 @@ public class ServiceRecordService {
                                                     String titleLike, String status,
                                                     Map<Long, String> customFieldFilters,
                                                     Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         Specification<ServiceRecordEntity> spec =
                 (root, query, cb) -> cb.equal(root.get("teamId"), teamId);
@@ -162,9 +167,10 @@ public class ServiceRecordService {
      * サービス履歴詳細を取得する。
      */
     public ServiceRecordResponse getRecord(Long teamId, Long id, Long actorUserId) {
+        // 認可（読み取りの共通の門）を存在確認より先に行い、非所属者には対象の有無によらず同一応答にする
+        // （取得は findRecordOrThrow で path の teamId に束縛されるため、認可対象と取得対象のスコープは一致する）。
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
-        // BOLA厳禁: entity 由来（fetch 済みentityのteamId）で認可する（path teamId 鵜呑み禁止）。
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         return toRecordResponse(entity, null);
     }
 
@@ -175,8 +181,17 @@ public class ServiceRecordService {
     public ServiceRecordResponse createRecord(Long teamId, Long currentUserId,
                                                CreateServiceRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
+        // CMP-261216-1048: 担当者は null でなければ検証する（不成立は 422 SERVICE_RECORD_023。権限の 403 の後）
+        requireStaffInTeam(request.getStaffUserId(), teamId);
+        return createRecordAuthorized(teamId, request);
+    }
 
+    /**
+     * 認可済みの入口（単件作成・一括作成）から呼ぶ作成処理。認可は入口で 1 回だけ行い、ここでは行わない
+     * （一括作成のループから件数分の認可・上限判定を走らせない）。
+     */
+    private ServiceRecordResponse createRecordAuthorized(Long teamId, CreateServiceRecordRequest request) {
         ServiceRecordStatus recordStatus = request.getStatus() != null
                 ? EnumInputParser.parse(ServiceRecordStatus.class, request.getStatus(), "status")
                 : ServiceRecordStatus.DRAFT;
@@ -210,7 +225,10 @@ public class ServiceRecordService {
                                                UpdateServiceRecordRequest request) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        // CMP-261216-1048: 送られた担当者は、変えていなくても null でなければ毎回検証する
+        //（カルテと同じ裁定。不成立は 422 SERVICE_RECORD_023 で行は変えない。記録の 404・権限の 403 の後）
+        requireStaffInTeam(request.getStaffUserId(), entity.getTeamId());
 
         entity.update(
                 request.getMemberUserId(),
@@ -238,7 +256,7 @@ public class ServiceRecordService {
     public ConfirmResponse confirmRecord(Long teamId, Long id, Long actorUserId) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
 
         if (entity.getStatus() == ServiceRecordStatus.CONFIRMED) {
             throw new BusinessException(ServiceRecordErrorCode.ALREADY_CONFIRMED);
@@ -265,7 +283,7 @@ public class ServiceRecordService {
     public void deleteRecord(Long teamId, Long id, Long actorUserId) {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         attachmentRepository.findByServiceRecordIdOrderBySortOrder(id).forEach(this::releaseAttachment);
         entity.softDelete();
         recordRepository.save(entity);
@@ -280,12 +298,15 @@ public class ServiceRecordService {
                                                   DuplicateServiceRecordRequest request) {
         ServiceRecordEntity original = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する（複製は新規作成に相当するため checkAdminOrAbove）。
-        accessControlService.checkAdminOrAbove(currentUserId, original.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, original.getTeamId(), SCOPE_TEAM);
 
         LocalDate serviceDate = request != null && request.getServiceDate() != null
                 ? request.getServiceDate() : LocalDate.now();
         Long staffUserId = request != null && request.getStaffUserId() != null
                 ? request.getStaffUserId() : currentUserId;
+        // CMP-261216-1048: 省略時に入る操作者も含めて検証する（操作者が担当者になれない人なら 422 SERVICE_RECORD_023。
+        // 担当者を黙って外したり別人に差し替えたりしない。設計書 F07.1「担当者（staff_user_id）の条件」）
+        requireStaffInTeam(staffUserId, teamId);
 
         ServiceRecordEntity duplicate = ServiceRecordEntity.builder()
                 .teamId(teamId)
@@ -323,7 +344,7 @@ public class ServiceRecordService {
                                           BulkCreateServiceRecordRequest request) {
         // bulkCreateBestEffort は例外を個別レコードのFAILED扱いに丸めてしまうため、
         // 認可はここで先に検証し top-level 403 として即座に拒否する。
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TEAM);
+        requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
 
         if (request.getRecords().size() > MAX_BULK_RECORDS) {
             throw new BusinessException(ServiceRecordErrorCode.BULK_LIMIT_EXCEEDED);
@@ -331,10 +352,20 @@ public class ServiceRecordService {
 
         BulkCreateMode mode = EnumInputParser.parse(BulkCreateMode.class, request.getMode(), "mode");
 
+        // CMP-261216-1048: 担当者の検証は入口で 1 回の一括判定にまとめる（ループで 1 件ずつ DB を引かない）。
+        // records の要素は @NotNull でないため null が混ざりうる。集計では null 要素を除き、その行の失敗は従来どおり
+        // 行ごとの処理に任せる（BEST_EFFORT はその行だけ FAILED、ALL_OR_NOTHING は全体が失敗して 1 行も残らない）。
+        Set<Long> eligibleStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId,
+                request.getRecords().stream().filter(Objects::nonNull)
+                        .map(CreateServiceRecordRequest::getStaffUserId).toList());
+
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
+            // 1 件でも担当者になれない人がいれば、1 行も保存せずに 422
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
-            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords());
+            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff);
         }
     }
 
@@ -343,7 +374,7 @@ public class ServiceRecordService {
      */
     public Page<ServiceRecordResponse> getMemberHistory(Long teamId, Long userId, Long actorUserId,
                                                          Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         Page<ServiceRecordEntity> page = recordRepository.findByTeamIdAndMemberUserId(teamId, userId, pageable);
         return page.map(entity -> toRecordResponse(entity, null));
     }
@@ -352,7 +383,7 @@ public class ServiceRecordService {
      * 特定メンバーの履歴サマリーを取得する。
      */
     public ServiceHistorySummaryResponse getMemberSummary(Long teamId, Long userId, Long actorUserId, int months) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         LocalDate fromDate = LocalDate.now().minusMonths(months);
         List<ServiceRecordEntity> records = recordRepository.findForSummary(teamId, userId, fromDate);
 
@@ -520,7 +551,8 @@ public class ServiceRecordService {
     public ReactionResponse addReaction(Long teamId, Long recordId, Long userId, ReactionRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する（本人確認は下の NOT_OWN_RECORD チェックが別途行う）。
-        accessControlService.checkMembership(userId, record.getTeamId(), SCOPE_TEAM);
+        // 本人の記録へのリアクション（応答もリアクション 1 件のみ）。中身を返さない書き込み用の在籍確認。
+        scopeContentAccessGate.checkMembershipForWrite(userId, record.getTeamId(), SCOPE_TEAM);
 
         // ダッシュボード共有・リアクション有効チェック
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
@@ -571,7 +603,7 @@ public class ServiceRecordService {
     public void deleteReaction(Long teamId, Long recordId, Long userId) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する（削除自体は userId 紐付けで自ユーザー分のみ）。
-        accessControlService.checkMembership(userId, record.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, record.getTeamId(), SCOPE_TEAM);
         reactionRepository.deleteByServiceRecordIdAndUserId(recordId, userId);
         log.info("リアクション削除: recordId={}, userId={}", recordId, userId);
     }
@@ -586,7 +618,7 @@ public class ServiceRecordService {
                                                 UploadUrlRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         // ブロックリスト優先（危険な MIME タイプを明示排除）
         if (FileTypeValidator.isBlocked(request.getContentType())) {
@@ -627,7 +659,7 @@ public class ServiceRecordService {
                                                   RegisterAttachmentRequest request) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
 
         long currentCount = attachmentRepository.countByServiceRecordId(recordId);
         if (currentCount >= MAX_ATTACHMENTS) {
@@ -658,7 +690,7 @@ public class ServiceRecordService {
     public void deleteAttachment(Long teamId, Long recordId, Long attachmentId, Long actorUserId) {
         ServiceRecordEntity record = findRecordOrThrow(teamId, recordId);
         // BOLA厳禁: entity 由来 teamId で認可する。
-        accessControlService.checkAdminOrAbove(actorUserId, record.getTeamId(), SCOPE_TEAM);
+        requireAdminWithinCap(actorUserId, record.getTeamId(), SCOPE_TEAM);
         ServiceRecordAttachmentEntity attachment = attachmentRepository
                 .findByIdAndServiceRecordId(attachmentId, recordId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.ATTACHMENT_NOT_FOUND));
@@ -863,7 +895,7 @@ public class ServiceRecordService {
                                                        List<CreateServiceRecordRequest> records) {
         List<BulkCreateResponse.BulkRecordEntry> entries = new ArrayList<>();
         for (CreateServiceRecordRequest req : records) {
-            ServiceRecordResponse response = createRecord(teamId, currentUserId, req);
+            ServiceRecordResponse response = createRecordAuthorized(teamId, req);
             entries.add(BulkCreateResponse.BulkRecordEntry.builder()
                     .id(response.getId())
                     .title(response.getTitle())
@@ -877,14 +909,19 @@ public class ServiceRecordService {
     }
 
     private BulkCreateResponse bulkCreateBestEffort(Long teamId, Long currentUserId,
-                                                     List<CreateServiceRecordRequest> records) {
+                                                     List<CreateServiceRecordRequest> records,
+                                                     Set<Long> eligibleStaff) {
         List<BulkCreateResponse.BulkResultEntry> results = new ArrayList<>();
         int created = 0;
         int failed = 0;
 
         for (int i = 0; i < records.size(); i++) {
             try {
-                ServiceRecordResponse response = createRecord(teamId, currentUserId, records.get(i));
+                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
+                if (records.get(i) != null) {
+                    requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
+                }
+                ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
                 results.add(BulkCreateResponse.BulkResultEntry.builder()
                         .index(i)
                         .status("SUCCESS")
@@ -907,5 +944,45 @@ public class ServiceRecordService {
                 .failedCount(failed)
                 .results(results)
                 .build();
+    }
+
+    /**
+     * 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN であることを要求する（CMP-261216-1048）。
+     * 満たさなければ 422（SERVICE_RECORD_023）。存在しない利用者・他チーム・脱退・SUPPORTER・MEMBER・ACTIVE でない利用者も
+     * 同じ 422 にし、利用者の有無や理由を漏らさない。null は「担当者なし」として照会せずに通す。
+     *
+     * <p>判定はカルテの担当者と同じ {@link ScopeContentAccessGate#isActiveTeamStaff}（マスター裁定 2026-12-16。判定を二重に書かない）。
+     * 判定から保存までの間に担当者の在籍・ロールが変わる競合（TOCTOU）は扱わない（設計書 F07.1「担当者（staff_user_id）の条件」）。</p>
+     */
+    private void requireStaffInTeam(Long staffUserId, Long teamId) {
+        if (staffUserId == null) {
+            return;
+        }
+        if (!scopeContentAccessGate.isActiveTeamStaff(staffUserId, teamId)) {
+            throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
+
+    /**
+     * 一括判定の結果（{@link ScopeContentAccessGate#filterActiveTeamStaff}）で担当者を検証する（一括作成用。照会しない）。
+     */
+    private static void requireStaffIn(Set<Long> eligibleStaff, Long staffUserId) {
+        if (staffUserId != null && !eligibleStaff.contains(staffUserId)) {
+            throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
+
+    /**
+     * 管理者権限（ロール）の確認に、親チーム上限（F00 §20.5.1）を AND する。
+     * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
+     * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
+     */
+    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+        // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
+        // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
+        // 非公開チームの上限（在籍の無いロールだけの管理者の拒否）は門の isScopeAdminOrAbove が AND する（CMP-261124-0159 PR-SA）。
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

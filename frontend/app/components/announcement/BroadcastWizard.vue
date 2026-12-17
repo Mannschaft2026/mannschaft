@@ -19,6 +19,8 @@ const props = defineProps<{
   scopeType: AnnouncementScopeType
   scopeId: string
   isAdmin?: boolean
+  /** ブログ記事チャネルを出すか（スコープ管理者だけ。CMP-261207-0832）。 */
+  canPostBlog?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -31,6 +33,7 @@ const notification = useNotification()
 const { broadcast, broadcasting, broadcastError } = useAnnouncementBroadcast(props.scopeType, props.scopeId)
 
 const currentStep = ref<WizardStep>(1)
+const contentStep = ref<{ validateDates?: () => boolean; hasInvalidDateInput?: () => boolean } | null>(null)
 
 /** 使い方モーダルの表示状態 */
 const showHelp = ref(false)
@@ -107,6 +110,7 @@ function onNext() {
 }
 
 function onBack() {
+  if (currentStep.value === 3 && contentStep.value?.hasInvalidDateInput?.()) return
   if (currentStep.value > 1) {
     currentStep.value = (currentStep.value - 1) as WizardStep
     formState.value = { ...formState.value, step: currentStep.value }
@@ -114,6 +118,7 @@ function onBack() {
 }
 
 async function handleSubmit() {
+  if (contentStep.value?.validateDates?.() === false) return
   const { selectedChannel, targetRole, templateId, priority, expiresAt, content } = formState.value
   if (!selectedChannel) return
 
@@ -262,11 +267,13 @@ watch(
       <BroadcastStep2Channel
         v-else-if="currentStep === 2"
         v-model="formState"
+        :can-post-blog="canPostBlog"
         @back="onBack"
         @next="onNext"
       />
       <BroadcastStep3Content
         v-else
+        ref="contentStep"
         v-model="formState"
         :scope-type="scopeType"
         :scope-id="scopeId"

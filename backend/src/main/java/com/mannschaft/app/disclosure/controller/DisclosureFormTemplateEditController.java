@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.disclosure.dto.DisclosureCustomTemplateRequest;
 import com.mannschaft.app.disclosure.dto.DisclosureFormTemplateResponse;
 import com.mannschaft.app.disclosure.service.DisclosureFormTemplateEditService;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  * を {@link DisclosureFormTemplateEditService} 側で検証する（当該組織の ADMIN/DEPUTY_ADMIN のみ変更可）。
  * DEPUTY_ADMIN の Permission 単位細分化は引き続き Phase 2-β-5 以降の課題として残す。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{organizationId}/disclosure-templates")
 @RequiredArgsConstructor

@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1737",
+  "scope": "app",
+  "implementation": {
+    "pr": 5285,
+    "sha": "f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a",
+    "note": "sha は実装 PR #5285 の head（完了証拠ゲートは PR head SHA と照合する）。main 上の squash commit は 00dbf2a4f5e413be5a470afe917f997c18229400"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作者が MEMBER 以上（ADMIN を含む）で所属する、存在し ACTIVE でアーカイブされていないチーム・組織への共有は 201 で共有行ができる",
+      "tests": [
+        {
+          "name": "MEMBER で所属するチームへの共有は 201 で行ができる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "MEMBER で所属する組織への共有は 201 で行ができる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "ADMIN で所属するチーム・組織への共有は 201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "存在しない共有先は、チームが 404 CMS_024、組織が 404 CMS_025 で、共有行は作られない",
+      "tests": [
+        {
+          "name": "チーム: 存在しない ID の応答は 404 CMS_024",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "組織: 存在しない ID の応答は 404 CMS_025",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他テナント（未所属）・SUPPORTER のみ・論理削除済み・アーカイブ済みの共有先は、不在と status・code・message まで同一の 404 で、共有行は作られない（存在オラクルにならない）",
+      "tests": [
+        {
+          "name": "チーム: 他テナント・SUPPORTER のみ・論理削除済み・アーカイブ済みは不在と本文まで同一の 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "組織: 他テナント・SUPPORTER のみ・論理削除済み・アーカイブ済みは不在と本文まで同一の 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "SYSTEM_ADMIN も特別扱いせず、所属していない共有先へは共有できない",
+      "tests": [
+        {
+          "name": "SYSTEM_ADMIN でも所属していない共有先へは共有できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "チームと組織を同時に指定した場合は両方が適格であること。片方が不適格なら（両方向とも）共有行は作られず、不適格な側の不在と同一の 404 になる",
+      "tests": [
+        {
+          "name": "チームと組織を同時指定してどちらかが不適格なら共有行は作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "チームが不適格で組織が適格なら、チームの不在と同一の 404 CMS_024 で共有行は作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "共有先の拒否は記事の門より先に行われ、記事の存否・他人の記事かどうかで応答が変わらない",
+      "tests": [
+        {
+          "name": "他人の記事の ID を指しても、拒否の応答は共有先の適否だけで決まり記事の存否を漏らさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        },
+        {
+          "name": "正常系: 記事が共有される (201)（門が assertShareable を呼ぶこと）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "未ログインは 401",
+      "tests": [
+        {
+          "name": "未ログインは 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "既存の認可契約 IT・書込オラクル IT が、共有先を実在チームにし操作者を所属させたフィクスチャでも期待値を変えずに通る",
+      "tests": [
+        {
+          "name": "共有まわりの既存認可契約（フィクスチャ修正のみ、期待値は不変）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsBlogPostWriteScopeContractIT.java"
+        },
+        {
+          "name": "共有まわりの既存認可契約（フィクスチャ修正のみ、期待値は不変）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsAuthzScopeContractIT.java"
+        },
+        {
+          "name": "共有の書込オラクル（フィクスチャ修正のみ、期待値は不変）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47328153079,
+      "note": "実装PR head f6b0aee に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47328152898,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47328153064,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 47328153009,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47328152925,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5285"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1737-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1737-real.md"
+    }
+  },
+  "regressions": []
+}

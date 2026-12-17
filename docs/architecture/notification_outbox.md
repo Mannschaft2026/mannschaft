@@ -197,6 +197,8 @@ RELAYED は `relayed_at` から7日、DEAD は `dead_at` から30日を過ぎた
 - 検出の陽性・陰性は検体（test ソースの `*.mandatoryport`）で `CrossDomainMandatoryPropagationGuardConditionTest` が固定する（OG01・OG02）。
 - ingest が独立した tx であることは静的には見ず、契約テスト（OB15・OB16）で確かめる。
 
+通知クレジットの Stripe 操作（CMP-260902-1454）は、`NotificationCreditOrganizationScopeLockAdapter#lockActiveSlugById` の逆向きポートを経由する。組織アーカイブ・論理削除とカード登録・決済を直列化するため、通知側の取引で組織行の共有ロックを保持する。組織側の動作は `SELECT ... FOR SHARE` と有効な組織の slug 返却に限る。D-3P-2 はこの実装メソッドとポートメソッドの組だけを監査済みとして明示する。
+
 ### 8.1 0718 公開世代の行ロック監査例外（2026-11-06 追加裁可）
 
 P1時点の上表は履歴として保持する。現在の `AUDITED_REVERSE_PORTS` は、既存のQ4裁可
@@ -217,8 +219,8 @@ P1時点の上表は履歴として保持する。現在の `AUDITED_REVERSE_POR
 
 | 項目 | 理由・扱い |
 |---|---|
-| 確認通知 `CommitteeDistributionService#distribute`・`PaymentRequestService#send` → `ConfirmableNotificationService#send`（REQUIRED）| 既存の監査済み例外（`NotificationTransactionBoundaryGuardTest` の `AUDITED_EXCEPTIONS`、D-3T 凍結ストアに記載）|
-| family → notification（`EventCareNotificationTriggerListener` → `CareEventNotificationService` → `NotificationService`）| 既存の監査済み例外（`AUDITED_EXCEPTIONS`・凍結リスト）|
+| 確認通知 `CommitteeDistributionService#distribute`・`PaymentRequestService#send` → `ConfirmableNotificationService#send`（REQUIRED）| 既存の監査済み例外（`NotificationTransactionBoundaryGuardTest` の `AUDITED_ROLLBACK_COUPLED_CALLERS`、D-3T 凍結ストアに記載）|
+| family → notification（`EventCareNotificationTriggerListener` → `CareEventNotificationService` → `NotificationService`）| `CareEventNotificationService` は「自身のみ対象外」（`SELF_EXEMPT_NOTIFICATION_SERVICES`。CMP-261002-1603 でクラス単位免除 `AUDITED_EXCEPTIONS` を廃止）・凍結リスト|
 | team → auth の監査（`TeamAffiliationAuditRecorder` → `AuditLogService.recordSync`。呼び出し側 tx に参加）| Q4。別の小 PR でコミット後へ移す |
 | team → organization の行ロック（`lockForAffiliation`）| Q4。直列化に必要なので D-3P-2 の監査済み例外 |
 | メール outbox `EmailOutboxServiceImpl#enqueue`（REQUIRED、20か所以上）| Q5。台帳を起こす |

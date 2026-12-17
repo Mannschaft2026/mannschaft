@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-1603",
+  "scope": "app",
+  "implementation": {
+    "pr": 5538,
+    "sha": "b762fbf42711ffbe2f26d0d7e0b7561c6f21474f",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48063628837,
+        "baseEvidenceRunIds": [
+          48063933878,
+          48063050518
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "通知境界の番人からクラス単位の免除を廃止し、新規違反ゼロ",
+      "tests": [
+        {
+          "name": "NotificationTransactionBoundaryGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/NotificationTransactionBoundaryGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "フレンド通知・不在確認・広告プッシュは業務TXコミット後に送る",
+      "tests": [
+        {
+          "name": "FriendNotificationSendListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/event/FriendNotificationSendListenerTest.java"
+        },
+        {
+          "name": "CareAbsentAlertBatchServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/service/CareAbsentAlertBatchServiceTest.java"
+        },
+        {
+          "name": "EventCareNotificationTriggerListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/event/listener/EventCareNotificationTriggerListenerTest.java"
+        },
+        {
+          "name": "AdPushDeliveryListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/event/AdPushDeliveryListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機: フレンド通知 202 で受信側に届く、MEMBER 403",
+      "tests": [
+        {
+          "name": "実機E2E #5538",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48063628838,
+      "note": "PR #5538: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48063628775,
+      "note": "PR #5538: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48063628976,
+      "note": "PR #5538: Backend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5538"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

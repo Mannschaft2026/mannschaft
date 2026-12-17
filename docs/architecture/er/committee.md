@@ -134,6 +134,10 @@ erDiagram
 | `default_confirmation_mode` | `varchar(10)` | NO | `OPTIONAL` | 伝達時のデフォルト確認ボタン設定: NONE / OPTIONAL / REQUIRED |
 | `default_announcement_enabled` | `tinyint(1)` | NO | `1` | 伝達時にお知らせ投下するかのデフォルト |
 | `default_distribution_scope` | `varchar(30)` | NO | `COMMITTEE_ONLY` | 伝達時のデフォルト配信先: COMMITTEE_ONLY / PARENT_ORG / PARENT_ORG_AND_CHILDREN |
+| `disclose_status` | `tinyint(1)` | NO | `0` | 非委員の組織メンバーに状態を見せるか |
+| `disclose_period` | `tinyint(1)` | NO | `0` | 非委員の組織メンバーに活動期間(開始日・終了日)を見せるか |
+| `disclose_purpose_tag` | `tinyint(1)` | NO | `0` | 非委員の組織メンバーに目的タグを見せるか(NAME_AND_PURPOSEは常に見せる) |
+| `disclose_description` | `tinyint(1)` | NO | `0` | 非委員の組織メンバーに説明文を見せるか(NAME_AND_PURPOSEは常に見せる) |
 | `archived_at` | `datetime` | YES | NULL | ARCHIVED に遷移した日時 |
 | `created_by` | `bigint unsigned` | YES | NULL | FK → users（ON DELETE SET NULL）設立者 |
 | `deleted_at` | `datetime` | YES | NULL | 論理削除日時 |

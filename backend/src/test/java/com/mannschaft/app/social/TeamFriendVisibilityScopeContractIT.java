@@ -332,20 +332,35 @@ class TeamFriendVisibilityScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 一覧は所属境界とSUPPORTER公開子IDを維持する() throws Exception {
-        for (String label : List.of("A-member", "A-supporter")) {
-            MvcResult result = list(actors.get(label), a);
-            assertThat(result.getResponse().getStatus()).isEqualTo(200);
-            List<Long> ids = new ArrayList<>();
-            json(result).path("data").forEach(row -> ids.add(row.path("teamFriendId").asLong()));
-            assertThat(ids).contains(foreignPublic);
-            if (label.equals("A-supporter")) { assertThat(ids).doesNotContain(ownPrivate); }
-            else { assertThat(ids).contains(ownPrivate); }
-        }
+        MvcResult member = list(actors.get("A-member"), a);
+        assertThat(member.getResponse().getStatus()).isEqualTo(200);
+        assertThat(friendIds(member)).contains(foreignPublic, ownPrivate);
         MvcResult outsider = list(actors.get("outsider"), a);
         MvcResult missing = list(actors.get("outsider"), MISSING);
         assertThat(outsider.getResponse().getStatus()).isEqualTo(403);
         assertThat(missing.getResponse().getStatus()).isEqualTo(403);
         assertThat(json(outsider)).isEqualTo(json(missing));
+        // CMP-261124-0159: A は非公開チーム（MEMBERS_AND_ABOVE）。在籍サポーター（是正前データ）は親チーム上限で部外者と同一応答
+        MvcResult cappedSupporter = list(actors.get("A-supporter"), a);
+        assertThat(cappedSupporter.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(cappedSupporter)).isEqualTo(json(outsider));
+        // 公開チームでは SUPPORTER の公開子 ID だけの一覧を従来どおり維持する
+        tx(() -> em.createNativeQuery("UPDATE teams SET visibility = 'SUPPORTERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", a).executeUpdate());
+        try {
+            MvcResult supporter = list(actors.get("A-supporter"), a);
+            assertThat(supporter.getResponse().getStatus()).isEqualTo(200);
+            assertThat(friendIds(supporter)).contains(foreignPublic).doesNotContain(ownPrivate);
+        } finally {
+            tx(() -> em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                    .setParameter("id", a).executeUpdate());
+        }
+    }
+
+    private List<Long> friendIds(MvcResult result) throws Exception {
+        List<Long> ids = new ArrayList<>();
+        json(result).path("data").forEach(row -> ids.add(row.path("teamFriendId").asLong()));
+        return ids;
     }
 
     private void assertError(MvcResult result, String code, String message) throws Exception {

@@ -38,7 +38,9 @@ const { fetchPublicOrgActivities } = useActivityPublicApi()
 const rawId = Array.isArray(route.params.slug) ? route.params.slug[0] : route.params.slug
 const orgSlug = String(rawId)
 
-if (!orgSlug) {
+// 予約語（search 等）は同じパス位置の公開 API（/api/v1/public/organizations/search 等）に当たり
+// 別の応答を組織として描画してしまうため、取得せず存在しない組織と同じ 404 にする（CMP-261010-1813）。
+if (!orgSlug || isReservedSlug(orgSlug)) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),
@@ -62,6 +64,10 @@ if (orgError.value || !organization.value) {
 
 const currentPage = ref(0)
 const pageSize = 20
+
+// 先行リリース A4-2: 公開イベント・FAQ は範囲外機能。閉鎖中・閉鎖状態が未取得のときはタブも節も出さず API も呼ばない（fail-closed）。
+// 閉鎖状態は起動時プラグインが SSR でも取るので、SSR 出力にも反映される。ページは閉鎖中も 200 のまま。
+const extendedOpen = useExtendedScopeOpen()
 
 const { data: postsPage, refresh: refreshPosts } = await useAsyncData<SpringPage<PublicPostSummary>>(
   `public-org-${orgSlug}-posts`,
@@ -103,13 +109,13 @@ async function goTimelinePage(next: number) {
 const eventCurrentPage = ref(0)
 const { data: eventsPage, refresh: refreshEvents } = await useAsyncData<SpringPage<PublicEventResponse>>(
   `public-org-${orgSlug}-events`,
-  () => organization.value?.publicEventsEnabled
+  () => extendedOpen.value && organization.value?.publicEventsEnabled
     ? fetchPublicOrgEvents(orgSlug, eventCurrentPage.value, pageSize)
     : Promise.resolve({ content: [], totalElements: 0, totalPages: 0, number: 0, size: pageSize, first: true, last: true, empty: true, numberOfElements: 0 }),
-  { watch: [eventCurrentPage] },
+  { watch: [eventCurrentPage, extendedOpen] },
 )
 
-const events = computed(() => eventsPage.value?.content ?? [])
+const events = computed(() => (extendedOpen.value ? eventsPage.value?.content : undefined) ?? [])
 const eventsTotalPages = computed(() => eventsPage.value?.totalPages ?? 1)
 const eventsTotalElements = computed(() => eventsPage.value?.totalElements ?? 0)
 
@@ -148,10 +154,10 @@ function activityDetailHref(activityId: number): string {
 const { fetchPublicOrgFaqs } = useFaqApi()
 const { data: faqsData } = await useAsyncData<PublicFaqItem[]>(
   `public-org-${orgSlug}-faqs`,
-  () => fetchPublicOrgFaqs(orgSlug),
-  { default: () => [] },
+  () => (extendedOpen.value ? fetchPublicOrgFaqs(orgSlug) : Promise.resolve([] as PublicFaqItem[])),
+  { default: () => [], watch: [extendedOpen] },
 )
-const faqs = computed((): PublicFaqItem[] => faqsData.value ?? [])
+const faqs = computed((): PublicFaqItem[] => (extendedOpen.value ? faqsData.value : undefined) ?? [])
 
 /**
  * 公開 FAQ 1 件の表示用質問文を解決する。
@@ -291,7 +297,7 @@ const activeTab = ref('posts')
       <TabList>
         <Tab value="posts">{{ t('public.tabs.posts') }}</Tab>
         <Tab v-if="organization.timelinePostsPublic" value="timeline">{{ t('public.tabs.timeline') }}</Tab>
-        <Tab v-if="organization.publicEventsEnabled" value="events">{{ t('public.tabs.events') }}</Tab>
+        <Tab v-if="extendedOpen && organization.publicEventsEnabled" value="events">{{ t('public.tabs.events') }}</Tab>
         <Tab value="activities">{{ t('public.tabs.activities') }}</Tab>
       </TabList>
       <TabPanels>
@@ -409,7 +415,7 @@ const activeTab = ref('posts')
         </TabPanel>
 
         <!-- F19.1 Phase 7: イベントタブ（publicEventsEnabled = true の場合のみ表示） -->
-        <TabPanel v-if="organization.publicEventsEnabled" value="events">
+        <TabPanel v-if="extendedOpen && organization.publicEventsEnabled" value="events">
           <section
             data-testid="public-events-section"
             aria-labelledby="public-org-events-heading"

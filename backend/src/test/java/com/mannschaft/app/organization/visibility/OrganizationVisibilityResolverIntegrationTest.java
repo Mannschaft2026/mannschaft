@@ -110,8 +110,8 @@ class OrganizationVisibilityResolverIntegrationTest extends AbstractMySqlIntegra
         assertThat(checker.canView(ReferenceType.ORGANIZATION, privateOrgId, null)).isFalse();
         // MEMBER ロールで MEMBERS_ONLY に届く（自組織は閲覧可）
         assertThat(checker.canView(ReferenceType.ORGANIZATION, privateOrgId, memberUserId)).isTrue();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.ORGANIZATION, privateOrgId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.ORGANIZATION, privateOrgId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================

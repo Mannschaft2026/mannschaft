@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-1118",
+  "scope": "app",
+  "implementation": {
+    "pr": 4960,
+    "sha": "20dc0d64220771f896b81aedfb67a62b152b93b9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "他チームの管理者・部外者が見えない実在の求人（OPEN・DRAFT・CANCELLED）と存在しない ID を GET /api/v1/jobs/{id} で引くと、status・code・message・本文が一致する 404 JOB_NOT_FOUND になり、実在の有無を判別できない（実装前は実在で 403 VISIBILITY_001、不在で 404 だった）",
+      "tests": [
+        {
+          "name": "JobDetailExistenceOracleParityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/jobmatching/JobDetailExistenceOracleParityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "見えない求人の詳細取得の存在秘匿が、公開チームと非公開チームの両方の組で、他チーム・非メンバーに対して固定されている（main の非公開チーム上限 #4893 との組み合わせで失敗した fixture を公開チームに直し、非公開チームの組を追加した）",
+      "tests": [
+        {
+          "name": "JobDetailExistenceOracleParityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/jobmatching/JobDetailExistenceOracleParityContractIT.java"
+        },
+        {
+          "name": "JobDetailScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/jobmatching/JobDetailScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "求人・応募の書き込み系 API でも、見えない求人に対する拒否の応答本文が存在しない ID と一致する",
+      "tests": [
+        {
+          "name": "JobPostingApplicationWriteBodyParityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/jobmatching/JobPostingApplicationWriteBodyParityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "FE の求人詳細（応募者向け・チーム管理向け・編集）は 404 で ScopeNotFound（見つかりません）を表示し、トーストも管理ボタンも出さない",
+      "tests": [
+        {
+          "name": "detail-not-found.spec.ts（WJD-001/002・JD-004）",
+          "evidence": "frontend/tests/unit/pages/jobs/detail-not-found.spec.ts"
+        },
+        {
+          "name": "jobs-detail.spec.ts",
+          "evidence": "frontend/tests/unit/pages/teams/jobs-detail.spec.ts"
+        },
+        {
+          "name": "jobs-edit-not-found.spec.ts",
+          "evidence": "frontend/tests/unit/pages/teams/jobs-edit-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機で、他チームの ADMIN・部外者・未ログイン・正当な閲覧者の横断を確認する（見えない実在求人と不在 ID はバイト単位で一致する 404、未ログインは 401、正当な閲覧者は 200）",
+      "tests": [
+        {
+          "name": "実機E2E 2026-12-01（手動。専用の自動 spec なし）",
+          "evidence": "docs/evidence/CMP-261127-1118-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 45975104165 },
+    { "runId": 45975103766 },
+    { "runId": 45975104029 },
+    { "runId": 45975103751 },
+    { "runId": 45975104515 },
+    { "runId": 45975108779 },
+    { "runId": 45975104132 },
+    { "runId": 45975103848 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4960"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1118-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-1118-exploratory.md"
+    }
+  },
+  "regressions": []
+}

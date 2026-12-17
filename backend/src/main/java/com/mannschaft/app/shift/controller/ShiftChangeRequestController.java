@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.ChangeRequestResponse;
 import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
 import com.mannschaft.app.shift.dto.ReviewChangeRequestRequest;
@@ -29,6 +30,7 @@ import java.util.List;
  * シフト変更依頼コントローラー。
  * A-1確定前変更・A-2個別交代・A-3オープンコールの依頼 API を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/change-requests")
 @Tag(name = "シフト変更依頼管理", description = "F03.5 シフト変更依頼の申請・審査フロー")

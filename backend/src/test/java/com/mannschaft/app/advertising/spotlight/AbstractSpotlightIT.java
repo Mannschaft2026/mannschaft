@@ -2,6 +2,7 @@ package com.mannschaft.app.advertising.spotlight;
 
 import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -66,6 +67,11 @@ abstract class AbstractSpotlightIT extends AbstractMySqlIntegrationTest {
         // 戻り値型の既定値（Integer なら null）が返って NPE で落ちる
         // （実測: CI shard 1 の ac3_8_freqcap が expireStaleReservations() の null で落ちた）。
         lenient().when(featureFlagService.isEnabled("FEATURE_PROMOTION_ENABLED")).thenReturn(true);
+        // 先行リリースの範囲外 API の閉鎖キー（陣 A1）。advertising は範囲外で、Controller はクラス単位の
+        // @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") で閉じる。テストの既定 ON は全体リスナー
+        // （ExtendedScopeClosureTestExecutionListener）が feature_flags の行で行うが、本基底は
+        // FeatureFlagService をモックしているため行が効かない。既定 ON と同じ状態をここでスタブする。
+        lenient().when(featureFlagService.isEnabled(ExtendedScopeClosed.CLOSURE_KEY)).thenReturn(true);
         SecurityContextHolder.clearContext();
     }
 

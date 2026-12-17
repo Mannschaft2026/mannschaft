@@ -3,6 +3,7 @@ package com.mannschaft.app.actionmemo.controller;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.service.ActionMemoAdminService;
 import com.mannschaft.app.actionmemo.service.ActionMemoAnalyticsService;
+import com.mannschaft.app.actionmemo.service.ActionMemoPostTargetService;
 import com.mannschaft.app.actionmemo.service.ActionMemoPublishingService;
 import com.mannschaft.app.actionmemo.service.ActionMemoScopeService;
 import com.mannschaft.app.actionmemo.service.ActionMemoService;
@@ -62,6 +63,9 @@ class ActionMemoAuditControllerTest {
 
     @MockitoBean
     private ActionMemoScopeService actionMemoScopeService;
+
+    @MockitoBean
+    private ActionMemoPostTargetService actionMemoPostTargetService;
 
     @MockitoBean
     private ActionMemoAnalyticsService actionMemoAnalyticsService;

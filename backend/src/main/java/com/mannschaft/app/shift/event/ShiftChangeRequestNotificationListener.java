@@ -167,7 +167,7 @@ public class ShiftChangeRequestNotificationListener {
         } catch (Exception e) {
             log.warn("変更依頼通知の遷移先 slug の解決に失敗（通知一覧へ）: teamId={}, error={}", teamId, e.getMessage());
         }
-        return slug != null ? "/teams/" + slug + "/shifts/" + scheduleId + "/change-requests" : "/notifications";
+        return ShiftNotificationLinks.changeRequests(slug, scheduleId);
     }
 
     private void deliver(String type, Long changeRequestId, Long teamId, List<Long> recipients,

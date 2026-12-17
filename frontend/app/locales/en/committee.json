@@ -27,7 +27,10 @@
       "start_date": "Start Date",
       "end_date": "End Date",
       "member_count": "Members",
-      "chair": "Chairperson"
+      "chair": "Chairperson",
+      "status": "Status",
+      "period": "Activity period",
+      "period_separator": "to"
     },
     "visibility": {
       "HIDDEN": "Hidden",
@@ -44,7 +47,9 @@
       "archive": "Archive",
       "leave": "Leave committee",
       "remove_member": "Remove member",
-      "remove_member_confirm": "Remove {name} from the committee?"
+      "remove_member_confirm": "Remove {name} from the committee?",
+      "edit": "Edit committee details",
+      "edit_saved": "Committee details updated"
     },
     "distributions": {
       "title": "Distribution History",
@@ -108,6 +113,15 @@
       "ELECTION": "Election",
       "PROJECT": "Project",
       "OTHER": "Other"
+    },
+    "disclose": {
+      "title": "Details shown to organization members",
+      "hint": "The committee name is always visible. Other items are shown to organization members outside the committee only if you select them.",
+      "status": "Status",
+      "period": "Activity period",
+      "purpose_tag": "Purpose tag",
+      "description": "Description",
+      "always_on": "With this visibility setting, the purpose tag and description are always shown."
     }
   }
 }

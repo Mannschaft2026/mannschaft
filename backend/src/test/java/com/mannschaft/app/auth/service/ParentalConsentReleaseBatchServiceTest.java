@@ -19,6 +19,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -63,8 +65,8 @@ class ParentalConsentReleaseBatchServiceTest {
     /** 本番実装と同じページサイズ（飢餓テスト用）。*/
     private static final int PAGE_SIZE = 500;
 
-    /** 本番実装と同じ日付基準タイムゾーン。*/
-    private static final ZoneId BATCH_ZONE = ZoneId.of("Asia/Tokyo");
+    /** 既存ケースの子ユーザーの TZ（{@code users.timezone}）。年齢判定はこの TZ の暦日で行われる。*/
+    private static final ZoneId CHILD_ZONE = ZoneId.of("Asia/Tokyo");
 
     @InjectMocks
     private ParentalConsentReleaseBatchService releaseBatchService;
@@ -78,6 +80,12 @@ class ParentalConsentReleaseBatchServiceTest {
     @Mock
     private EmailOutboxService emailOutboxService;
 
+    /** バッチの現在時刻。既定はテスト開始時の実時刻で固定し、境界ケースは個別に差し替える。*/
+    @Mock
+    private Clock clock;
+
+    private Instant now = Instant.now();
+
     /** DB を模したリンク一覧（id 昇順）。*/
     private final List<ParentalConsentLinkEntity> links = new ArrayList<>();
 
@@ -87,8 +95,8 @@ class ParentalConsentReleaseBatchServiceTest {
     /** 連番 id 採番用。*/
     private long nextLinkSeq = 1L;
 
-    private static LocalDate today() {
-        return LocalDate.now(BATCH_ZONE);
+    private LocalDate today() {
+        return LocalDate.ofInstant(now, CHILD_ZONE);
     }
 
     // ========================================
@@ -103,13 +111,18 @@ class ParentalConsentReleaseBatchServiceTest {
      * @return 生成した APPROVED リンク
      */
     private ParentalConsentLinkEntity givenChildWithApprovedLink(Long childUserId, LocalDate birthDate) {
+        return givenChildWithApprovedLink(childUserId, birthDate, "Asia/Tokyo");
+    }
+
+    private ParentalConsentLinkEntity givenChildWithApprovedLink(Long childUserId, LocalDate birthDate,
+            String timezone) {
         UserEntity user = UserEntity.builder()
                 .email("child" + childUserId + "@example.com")
                 .lastName("山田")
                 .firstName("太郎")
                 .displayName("たろう")
                 .locale("ja")
-                .timezone("Asia/Tokyo")
+                .timezone(timezone)
                 .status(UserEntity.UserStatus.ACTIVE)
                 .isSearchable(true)
                 .birthDate(birthDate.toString())
@@ -159,8 +172,15 @@ class ParentalConsentReleaseBatchServiceTest {
                             .toList();
                 });
 
-        lenient().when(userRepository.findById(any()))
-                .thenAnswer(invocation -> Optional.ofNullable(users.get(invocation.<Long>getArgument(0))));
+        // 子ユーザーはページ単位で一括取得する（N+1 にしない）。行が無い id は結果に含まれない
+        lenient().when(userRepository.findAllById(any()))
+                .thenAnswer(invocation -> {
+                    Iterable<Long> ids = invocation.getArgument(0);
+                    List<UserEntity> found = new ArrayList<>();
+                    ids.forEach(id -> Optional.ofNullable(users.get(id)).ifPresent(found::add));
+                    return found;
+                });
+        lenient().when(clock.instant()).thenAnswer(invocation -> now);
     }
 
     // ========================================
@@ -181,7 +201,7 @@ class ParentalConsentReleaseBatchServiceTest {
             releaseBatchService.execute();
 
             // then: ユーザー取得・メール送信は呼ばれない
-            verify(userRepository, never()).findById(any());
+            verify(userRepository, never()).findAllById(any());
             verify(emailOutboxService, never()).enqueue(any());
         }
 
@@ -293,7 +313,7 @@ class ParentalConsentReleaseBatchServiceTest {
         }
 
         @Test
-        @DisplayName("SQL へ渡す生年の上限は AgeGroupCalculator の閾値の年である")
+        @DisplayName("SQL へ渡す生年の上限は、最も暦日が進んだ TZ（UTC+18）の今日に対する AgeGroupCalculator の閾値の年である")
         void 生年上限はAgeGroupCalculatorの閾値年() {
             // given
             stubRepository();
@@ -306,8 +326,8 @@ class ParentalConsentReleaseBatchServiceTest {
             verify(parentalConsentLinkRepository).findAdultCandidateLinksAfterId(
                     eq(ParentalConsentLinkStatus.APPROVED), yearCaptor.capture(),
                     any(UUID.class), any(Pageable.class));
-            assertThat(yearCaptor.getValue())
-                    .isEqualTo(AgeGroupCalculator.adultBirthDateThreshold(today()).getYear());
+            assertThat(yearCaptor.getValue()).isEqualTo(AgeGroupCalculator
+                    .adultBirthDateThreshold(LocalDate.ofInstant(now, java.time.ZoneOffset.MAX)).getYear());
         }
 
         @Test
@@ -356,6 +376,108 @@ class ParentalConsentReleaseBatchServiceTest {
             // then
             assertThat(adultLinks).allMatch(l -> l.getStatus() == ParentalConsentLinkStatus.REVOKED);
             verify(emailOutboxService, org.mockito.Mockito.times(PAGE_SIZE + 10)).enqueue(any());
+        }
+    }
+
+    // ========================================
+    // 利用者ごとの TZ で判定する（CMP-261122-2356 マスター裁可）
+    // ========================================
+
+    @Nested
+    @DisplayName("利用者ごとの users.timezone の暦日で 18 歳到達を判定する（CMP-261122-2356）")
+    class PerUserZone {
+
+        /** 各利用者の TZ の暦日で 2026-06-15 に 18 歳になる。 */
+        private final LocalDate birthDate = LocalDate.of(2008, 6, 15);
+
+        @Test
+        @DisplayName("UTC 6/14 10:00: Kiritimati（現地 6/15 0:00）は解放、Tokyo（6/14 19:00）と Pago_Pago（6/13 23:00）は解放しない")
+        void キリティマティだけ現地誕生日で解放される() {
+            now = Instant.parse("2026-06-14T10:00:00Z");
+            ParentalConsentLinkEntity kiritimati = givenChildWithApprovedLink(1L, birthDate, "Pacific/Kiritimati");
+            ParentalConsentLinkEntity tokyo = givenChildWithApprovedLink(2L, birthDate, "Asia/Tokyo");
+            ParentalConsentLinkEntity pagoPago = givenChildWithApprovedLink(3L, birthDate, "Pacific/Pago_Pago");
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            assertThat(kiritimati.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+            assertThat(tokyo.getStatus()).isEqualTo(ParentalConsentLinkStatus.APPROVED);
+            assertThat(pagoPago.getStatus()).isEqualTo(ParentalConsentLinkStatus.APPROVED);
+        }
+
+        @Test
+        @DisplayName("UTC 6/15 10:59: Pago_Pago（現地 6/14 23:59）は解放しない、Tokyo（6/15 19:59）は解放")
+        void パゴパゴは現地前日なら解放されない() {
+            now = Instant.parse("2026-06-15T10:59:00Z");
+            ParentalConsentLinkEntity tokyo = givenChildWithApprovedLink(2L, birthDate, "Asia/Tokyo");
+            ParentalConsentLinkEntity pagoPago = givenChildWithApprovedLink(3L, birthDate, "Pacific/Pago_Pago");
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            assertThat(tokyo.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+            assertThat(pagoPago.getStatus()).isEqualTo(ParentalConsentLinkStatus.APPROVED);
+        }
+
+        @Test
+        @DisplayName("timezone 未設定・不正値の子は Asia/Tokyo とみなす")
+        void TZ未設定と不正値はJST() {
+            now = Instant.parse("2026-06-14T15:00:00Z"); // JST 6/15 0:00
+            ParentalConsentLinkEntity unset = givenChildWithApprovedLink(4L, birthDate, null);
+            ParentalConsentLinkEntity invalid = givenChildWithApprovedLink(5L, birthDate, "Mars/Olympus");
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            assertThat(unset.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+            assertThat(invalid.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+        }
+
+        @Test
+        @DisplayName("年またぎ: JST 12/31 19:00 でも Kiritimati では 1/1 → 1/1 生まれの子は SQL の粗い絞り込みで落とさず解放")
+        void 年またぎでもSQL絞り込みで取りこぼさない() {
+            now = Instant.parse("2026-12-31T10:00:00Z"); // Kiritimati 2027-01-01 00:00
+            ParentalConsentLinkEntity kiritimati =
+                    givenChildWithApprovedLink(6L, LocalDate.of(2009, 1, 1), "Pacific/Kiritimati");
+            ParentalConsentLinkEntity tokyo = givenChildWithApprovedLink(7L, LocalDate.of(2009, 1, 1), "Asia/Tokyo");
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            assertThat(kiritimati.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+            assertThat(tokyo.getStatus()).isEqualTo(ParentalConsentLinkStatus.APPROVED);
+        }
+
+        @Test
+        @DisplayName("2/29 生まれ: 平年は各自の TZ の 2/28 で解放（UTC 2/27 10:00 で Kiritimati のみ）")
+        void うるう日生まれは平年の2月28日に解放() {
+            now = Instant.parse("2026-02-27T10:00:00Z"); // Kiritimati 2/28 0:00、Tokyo 2/27 19:00
+            ParentalConsentLinkEntity kiritimati =
+                    givenChildWithApprovedLink(8L, LocalDate.of(2008, 2, 29), "Pacific/Kiritimati");
+            ParentalConsentLinkEntity tokyo = givenChildWithApprovedLink(9L, LocalDate.of(2008, 2, 29), "Asia/Tokyo");
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            assertThat(kiritimati.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
+            assertThat(tokyo.getStatus()).isEqualTo(ParentalConsentLinkStatus.APPROVED);
+        }
+
+        @Test
+        @DisplayName("N+1 にしない: 1 ページの子ユーザー（TZ 込み）は findAllById 1 回で取得し、findById は呼ばない")
+        void 子ユーザーはページ単位で一括取得する() {
+            now = Instant.parse("2026-06-14T10:00:00Z");
+            for (long i = 1; i <= 5; i++) {
+                givenChildWithApprovedLink(100L + i, LocalDate.of(1980, 1, 1), i % 2 == 0 ? "Pacific/Pago_Pago" : "Asia/Tokyo");
+            }
+            stubRepository();
+
+            releaseBatchService.execute();
+
+            verify(userRepository, org.mockito.Mockito.times(1)).findAllById(any());
+            verify(userRepository, never()).findById(any());
+            verify(emailOutboxService, org.mockito.Mockito.times(5)).enqueue(any());
         }
     }
 }

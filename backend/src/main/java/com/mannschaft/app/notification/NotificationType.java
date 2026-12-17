@@ -35,6 +35,14 @@ public enum NotificationType {
     TIMELINE_MENTION(NotificationPriority.NORMAL, "TIMELINE_POST"),
     TIMELINE_REPLY(NotificationPriority.LOW, "TIMELINE_POST"),
     BLOG_PUBLISHED(NotificationPriority.NORMAL, "BLOG_POST"),
+    /** 個人記事の掲載申請が届いた旨のスコープ管理者向け通知（CMP-261207-0834）。 */
+    BLOG_PUBLICATION_REQUESTED(NotificationPriority.NORMAL, "BLOG_POST"),
+    /** 承認不要設定により個人記事が即時に掲載された旨のスコープ管理者向け通知（CMP-261207-0834）。 */
+    BLOG_PUBLICATION_AUTO_PUBLISHED(NotificationPriority.NORMAL, "BLOG_POST"),
+    /** 掲載申請が承認された旨の申請者向け通知（CMP-261207-0834）。 */
+    BLOG_PUBLICATION_APPROVED(NotificationPriority.NORMAL, "BLOG_POST"),
+    /** 掲載申請が却下された旨の申請者向け通知（理由つき。CMP-261207-0834）。 */
+    BLOG_PUBLICATION_REJECTED(NotificationPriority.NORMAL, "BLOG_POST"),
     ANNOUNCEMENT(NotificationPriority.HIGH, "BLOG_POST"),
     SURVEY_CREATED(NotificationPriority.NORMAL, "SURVEY"),
     SAFETY_CHECK(NotificationPriority.URGENT, "SAFETY_CHECK"),

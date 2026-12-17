@@ -3,14 +3,17 @@
  *
  * 対象 API:
  *   GET    /api/v1/tournaments/{tId}/matches/{matchId}/rosters/me
+ *   GET    /api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/candidates （選手候補・代表者のみ）
  *   PUT    /api/v1/tournaments/{tId}/matches/{matchId}/rosters/me
  *   POST   /api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/apply-template
  *   GET    /api/v1/tournaments/{tId}/matches/{matchId}/rosters          （主催者）
  *   PATCH  /api/v1/tournaments/{tId}/matches/{matchId}                  （締切設定）
  */
 import { toValue, type MaybeRefOrGetter } from 'vue'
+import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
 import type {
   FixtureRosterResponse,
+  RosterCandidate,
   OrganizerRosterView,
   SubmitRosterRequest,
   ApplyRosterTemplateRequest,
@@ -25,7 +28,17 @@ import type {
 export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<number | null>) {
   const api = useApi()
   const notification = useNotification()
-  const { t } = useI18n()
+  const { t, te } = useI18n()
+
+  /**
+   * 提出・テンプレ適用の失敗文言。TOUR_021（在籍外）/ 063（重複）/ 064（相手チームが登録済み）は固有文言、
+   * それ以外は従来の汎用文言（unresolvedKey）に落とす。
+   */
+  function rosterErrorMessage(err: unknown, genericKey: string): string {
+    const code = (err as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+    if (!code) return t(genericKey)
+    return resolveApiErrorMessage({ t, te }, code, undefined, undefined, genericKey)
+  }
 
   /** 呼び出し時点の試合 ID でベース URL を組み立てる（未選択なら例外） */
   function basePath(): string {
@@ -60,6 +73,13 @@ export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<n
     }
   }
 
+  // ===== 選手候補（代表者のみ・提出者のチームの割当可能メンバー） =====
+
+  async function getCandidates(): Promise<RosterCandidate[]> {
+    const res = await api<{ data: RosterCandidate[] }>(`${basePath()}/rosters/me/candidates`)
+    return res.data
+  }
+
   // ===== 自チームメンバー表提出 =====
 
   async function submitMyRoster(request: SubmitRosterRequest): Promise<FixtureRosterResponse> {
@@ -73,7 +93,7 @@ export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<n
       notification.success(t('tournament.roster.submit_success'))
       return res.data
     } catch (err) {
-      notification.error(t('tournament.roster.error.submit_failed'))
+      notification.error(rosterErrorMessage(err, 'tournament.roster.error.submit_failed'))
       throw err
     } finally {
       submitting.value = false
@@ -91,9 +111,13 @@ export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<n
       })
       myRoster.value = res.data
       notification.success(t('tournament.roster.apply_template_success'))
+      const skipped = res.data.skippedPlayerCount ?? 0
+      if (skipped > 0) {
+        notification.warn(t('tournament.roster.skipped_players', { count: skipped }))
+      }
       return res.data
     } catch (err) {
-      notification.error(t('tournament.roster.error.apply_template_failed'))
+      notification.error(rosterErrorMessage(err, 'tournament.roster.error.apply_template_failed'))
       throw err
     } finally {
       applyingTemplate.value = false
@@ -151,6 +175,7 @@ export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<n
     applyingTemplate,
     updatingDeadline,
     getMyRoster,
+    getCandidates,
     submitMyRoster,
     applyTemplate,
     getAllRosters,

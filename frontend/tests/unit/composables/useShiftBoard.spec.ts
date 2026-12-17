@@ -5,7 +5,7 @@ import { useShiftBoard } from '~/composables/useShiftBoard'
 import type { ShiftSlotResponse } from '~/types/shift'
 
 /** useShiftBoard — CMP-261125-1336: 409/5xx の後は枠を再取得し、次の操作が最新の版で成功する。 */
-const api = vi.hoisted(() => ({ getShiftSlots: vi.fn(), patchSlotAssignments: vi.fn() }))
+const api = vi.hoisted(() => ({ getShiftSlots: vi.fn(), patchSlotAssignments: vi.fn(), moveSlotAssignment: vi.fn() }))
 mockNuxtImport('useShiftApi', () => () => api)
 
 function slot(version: number, assigned: number[]): ShiftSlotResponse {
@@ -87,5 +87,50 @@ describe('useShiftBoard 失敗後の再取得', () => {
     api.patchSlotAssignments.mockImplementation(async () => ({ data: slot(4, [9]) }))
     await board.addUser(5, 9)
     expect(api.patchSlotAssignments).toHaveBeenLastCalledWith(5, { addUserIds: [9], slotVersion: 3 })
+  })
+})
+
+describe('useShiftBoard ドラッグ移動 (CMP-261125-2115)', () => {
+  function at(id: number, start: string, end: string, assigned: number[]): ShiftSlotResponse {
+    return { ...slot(0, assigned), id, time: { slotDate: '2027-03-09', startTime: start, endTime: end, endsNextDay: false } }
+  }
+
+  it('移動は move API の 1 回で行い、409 でも移動元の割当は消えない', async () => {
+    const slots = ref<ShiftSlotResponse[]>([at(5, '09:00:00', '10:00:00', [9]), at(6, '12:00:00', '13:00:00', [])])
+    const board = useShiftBoard(ref(1), slots)
+    board.localAssignments.value = { 5: [9], 6: [] }
+    api.moveSlotAssignment.mockRejectedValueOnce(Object.assign(new Error('conflict'), { statusCode: 409 }))
+    api.getShiftSlots.mockResolvedValueOnce({ data: [at(5, '09:00:00', '10:00:00', [9]), at(6, '12:00:00', '13:00:00', [])] })
+
+    await expect(board.moveUser(5, 6, 9)).rejects.toThrow('conflict')
+    expect(api.moveSlotAssignment).toHaveBeenCalledTimes(1)
+    expect(api.patchSlotAssignments).not.toHaveBeenCalled()
+    expect(board.localAssignments.value[5]).toEqual([9])
+    expect(slots.value.find((s) => s.id === 5)!.assignedUserIds).toEqual([9])
+  })
+
+  it('findDropConflict: 移動元の枠は除いて、重なる別の枠を返す', async () => {
+    const slots = ref<ShiftSlotResponse[]>([
+      at(5, '09:00:00', '13:00:00', [9]),
+      at(6, '12:00:00', '15:00:00', []),
+      at(7, '14:00:00', '16:00:00', [9]),
+    ])
+    const board = useShiftBoard(ref(1), slots)
+    board.localAssignments.value = { 5: [9], 6: [], 7: [9] }
+    // 5 -> 6: 5 自身とは重なるが移動元なので除外。7 とは 14:00-15:00 で重なる
+    expect(board.findDropConflict(5, 6, 9)?.id).toBe(7)
+    // 7 -> 6 は 5 と重なる
+    expect(board.findDropConflict(7, 6, 9)?.id).toBe(5)
+    // 別のメンバーなら重ならない
+    expect(board.findDropConflict(5, 6, 3)).toBeNull()
+  })
+
+  it('findDropConflict: 移動元を除くと重なりが無ければ null（元の枠の時間と重なるだけでは拒否しない）', async () => {
+    const slots = ref<ShiftSlotResponse[]>([at(5, '09:00:00', '13:00:00', [9]), at(6, '12:00:00', '15:00:00', [])])
+    const board = useShiftBoard(ref(1), slots)
+    board.localAssignments.value = { 5: [9], 6: [] }
+    expect(board.findDropConflict(5, 6, 9)).toBeNull()
+    // メンバー欄からの追加（移動元なし）は 5 と重なる
+    expect(board.findDropConflict(null, 6, 9)?.id).toBe(5)
   })
 })

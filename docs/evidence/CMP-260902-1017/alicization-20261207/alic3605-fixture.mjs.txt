@@ -1,0 +1,16 @@
+
+import { chromium } from '@playwright/test'
+import { API, login, q, typeName, SCR } from './alic3605-lib.mjs'
+import { readFileSync, writeFileSync } from 'node:fs'
+const man=JSON.parse(readFileSync(SCR+'/alic-manifest.json','utf8'))
+const br=await chromium.launch(); const A={}; for (const k of ['owner','foreign']) A[k]=await login(br,k)
+man.users={}; for (const k in A) man.users[k]=A[k].me.id
+for(const s of man.scopes){ const st=await A[s.owner].page.request.patch(API+'/api/v1/admin/receipt-settings?'+q(s),{data:{issuerName:s.name,isQualifiedInvoicer:false,receiptNumberPrefix:'A3605-'}}); console.log('settings',s.slug,st.status()) }
+async function rc(s,label){ const name=s.name+'-'+label
+  const r=await A[s.owner].page.request.post(API+'/api/v1/admin/receipts?'+q(s),{data:{status:'ISSUED',recipientName:name,description:'ALIC3605',amount:1100,taxRate:10,sealStamp:false}})
+  if(r.status()!==201) throw new Error('receipt '+r.status()+await r.text())
+  const d=(await r.json()).data; man.receipts.push({scopeId:s.id,scopeType:typeName(s),id:d.id,recipientName:name}); writeFileSync(SCR+'/alic-manifest.json',JSON.stringify(man,null,1)); console.log('receipt',s.slug,label,d.id) }
+const [t,tf,o]=man.scopes
+for(const l of ['A1','A2','A3','A4','A5']) await rc(t,l)
+await rc(tf,'F1'); await rc(o,'O1'); await rc(o,'O2')
+await br.close()

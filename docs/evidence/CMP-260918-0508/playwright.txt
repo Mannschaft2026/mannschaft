@@ -1,0 +1,6 @@
+Running 4 tests using 1 worker
+[1/4] tests/e2e/real/cmp-260918-0508-historical-profiles.real.spec.ts:79:1 › 管理者の許可がある本人だけが自己紹介を編集できる
+[2/4] tests/e2e/real/cmp-260918-0508-historical-profiles.real.spec.ts:129:1 › 個別削除は紹介管理を委任された副管理者だけに表示され、対象外カードが残る
+[3/4] tests/e2e/real/cmp-260918-0508-historical-profiles.real.spec.ts:153:1 › 非所属者は紹介の直URLを開けず、退会確認も紹介の掲載選択を追加しない
+[4/4] tests/e2e/real/cmp-260918-0508-historical-profiles.real.spec.ts:183:1 › チーム退出後も公開中の年度紹介は残り、元会員はチームへ入れない
+4 passed (2.6m)

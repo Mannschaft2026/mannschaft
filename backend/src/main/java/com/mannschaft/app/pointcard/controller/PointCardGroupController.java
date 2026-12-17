@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.pointcard.dto.CreateGroupRequest;
@@ -42,6 +43,7 @@ import java.util.UUID;
  * <p>IDOR 対策は Service 層 {@code findByIdAndUserId} で実施し、他人のグループへの参照には
  * {@code POINT_CARD_006 CARD_NOT_FOUND} (404) を返す（カードと同じコードで設計書整合）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/point-cards/groups")
 @Tag(name = "ポイントカードグループ", description = "F18 個人ポイントカードウォレット — グループ CRUD と提示モード")

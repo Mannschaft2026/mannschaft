@@ -151,6 +151,27 @@ class ReportActionServiceAdditionalTest {
         }
 
         @Test
+        @DisplayName("正常系: 復元すると通報の非表示フラグも同時に解除される")
+        void 復元すると非表示フラグも解除される() throws Exception {
+            // given
+            ContentReportEntity report = createPendingReport();
+            report.hideContent();
+            report.resolve(USER_ID);
+            ReportActionEntity action = createAction(ReportActionType.REOPEN);
+
+            given(reportRepository.findById(REPORT_ID)).willReturn(Optional.of(report));
+            given(actionRepository.save(any(ReportActionEntity.class))).willReturn(action);
+            given(reportRepository.save(any(ContentReportEntity.class))).willReturn(report);
+
+            // when
+            reportActionService.restoreContent(REPORT_ID, "復元理由", USER_ID);
+
+            // then
+            assertThat(report.getContentHidden()).isFalse();
+            assertThat(report.getStatus()).isEqualTo(ReportStatus.REVIEWING);
+        }
+
+        @Test
         @DisplayName("異常系: PENDING状態のコンテンツは復元不可")
         void PENDING状態のコンテンツは復元不可() {
             // given

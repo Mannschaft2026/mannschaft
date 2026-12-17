@@ -1,6 +1,7 @@
 package com.mannschaft.app.memberinfo.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.memberinfo.MemberInfoErrorCode;
@@ -44,6 +45,8 @@ class MemberInfoFieldServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private MemberInfoMapper mapper;

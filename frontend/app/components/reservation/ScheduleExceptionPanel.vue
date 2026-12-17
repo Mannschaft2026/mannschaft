@@ -21,6 +21,7 @@
  * （'MONDAY' 等のフルネーム混入は無音ゼロ生成の地雷）。
  */
 import dayjs from 'dayjs'
+import { toLocalDateString } from '~/utils/localDate'
 import type { components } from '~/types/generated'
 import { RESERVATION_DAY_OPTIONS } from '~/composables/useReservationDayOptions'
 import type { ReservationDayOfWeekCode } from '~/composables/useReservationApi'
@@ -48,10 +49,6 @@ const { userTimezone } = useDatetime()
 /** 臨時営業の上限（BE ReservationSlotGenerationService.SINGLE_DAY_MAX_AHEAD_DAYS と一致）。 */
 const SPECIAL_OPEN_MAX_AHEAD_DAYS = 90
 
-function formatDate(date: Date): string {
-  return dayjs(date).tz(userTimezone.value).format('YYYY-MM-DD')
-}
-
 /** 3文字正準コード（useReservationDayOptions は JS Date.getDay()=0(日)始まりと同じ並び）。 */
 function dayOfWeekCodeOf(date: Date): ReservationDayOfWeekCode {
   return RESERVATION_DAY_OPTIONS[date.getDay()]!.value
@@ -64,7 +61,7 @@ function dayOfWeekLabel(code: ReservationDayOfWeekCode): string {
 
 /** ダイアログ見出し用（ロケール非依存の ISO 日付＋i18n化した曜日略称）。 */
 function formatDateLabel(date: Date): string {
-  return `${formatDate(date)} (${dayOfWeekLabel(dayOfWeekCodeOf(date))})`
+  return `${toLocalDateString(date)} (${dayOfWeekLabel(dayOfWeekCodeOf(date))})`
 }
 
 // === カレンダー本体 ===
@@ -72,7 +69,7 @@ const todayDate = new Date()
 const calendarModel = ref<Date | null>(null)
 /** 日クリックで選ばれた対象日（2択ダイアログ〜各ダイアログで共有）。 */
 const chosenDate = ref<Date | null>(null)
-const chosenDateStr = computed(() => (chosenDate.value ? formatDate(chosenDate.value) : ''))
+const chosenDateStr = computed(() => (chosenDate.value ? toLocalDateString(chosenDate.value) : ''))
 const chosenDateLabel = computed(() => (chosenDate.value ? formatDateLabel(chosenDate.value) : ''))
 
 const showChoiceDialog = ref(false)
