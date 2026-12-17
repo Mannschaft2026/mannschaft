@@ -179,6 +179,26 @@ class ShiftMyServiceTest {
     }
 
     @Test
+    @DisplayName("越境: 他チームのポジションを参照する既存枠は positionName なし（他チーム名を返さない）。自チームのポジション名は返す")
+    void 他チームのポジション名は返さない() {
+        given(slotRepository.findAllAssignedToUser(USER_ID)).willReturn(List.of(
+                slot(1L, 1L, BASE_DATE, LocalTime.NOON, 10L),
+                slot(2L, 2L, BASE_DATE, LocalTime.of(13, 0), 20L)));
+        given(scheduleRepository.findAllById(anySet())).willReturn(List.of(
+                schedule(1L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT),
+                schedule(2L, ShiftScheduleStatus.PUBLISHED, PUBLISHED_AT)));
+        given(teamRepository.findAllById(anySet())).willReturn(List.of());
+        ShiftPositionEntity foreign = ShiftPositionEntity.builder().teamId(TEAM_ID + 1).name("他チームの会計").build();
+        ReflectionTestUtils.setField(foreign, "id", 20L);
+        given(positionRepository.findAllById(anySet())).willReturn(List.of(position(10L, "受付"), foreign));
+
+        List<MyConfirmedSlotResponse> result = shiftMyService.getMyConfirmedSlots(USER_ID);
+
+        assertThat(result).extracting(MyConfirmedSlotResponse::getPositionName)
+                .containsExactly("受付", null);
+    }
+
+    @Test
     @DisplayName("返却順は入力順によらず日付、開始時刻の昇順になる")
     void 日付と開始時刻で並べる() {
         given(slotRepository.findAllAssignedToUser(USER_ID)).willReturn(List.of(
