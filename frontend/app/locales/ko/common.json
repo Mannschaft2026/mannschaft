@@ -2505,6 +2505,7 @@
       "noParticipants": "등록된 참가자가 없습니다",
       "attachments": "첨부 파일",
       "attachment": "첨부 파일 {id}",
+      "attachmentUnavailable": "열람할 수 없는 첨부 파일",
       "sourceSchedule": "원래 일정",
       "openSchedule": "일정 열기",
       "scheduleUnavailable": "원래 일정은 열람할 수 없습니다",

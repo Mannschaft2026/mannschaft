@@ -12,6 +12,8 @@ GET	/api/v1/activities/export	in	activity	ActivityStatsController		2
 GET	/api/v1/activities/stats	in	activity	ActivityStatsController		2
 GET	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
 PUT	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
+GET	/api/v1/activities/{activityId}/attachments	in	activity	ActivityAttachmentController		1
+GET	/api/v1/activities/{activityId}/attachments/{fileId}/download-url	in	activity	ActivityAttachmentController		1
 GET	/api/v1/activities/{id}	in	activity	ActivityController		1
 PUT	/api/v1/activities/{id}	in	activity	ActivityController		1
 POST	/api/v1/activities/{id}/publish	in	activity	ActivityController		1
@@ -645,9 +647,6 @@ POST	/api/v1/events/{eventId}/timetable	out	event	EventTimetableController	A4	1
 POST	/api/v1/me/favorites	out	favorite	FavoriteController	A4	3
 GET	/api/v1/me/favorites/check	out	favorite	FavoriteController	A4	3
 DELETE	/api/v1/me/favorites/{favoriteId}	out	favorite	FavoriteController	A4	3
-POST	/api/v1/files/folders	out	filesharing	SharedFolderController	A4	1
-POST	/api/v1/files/presign-upload	out	filesharing	SharedFileController	A4	1
-GET	/api/v1/files/{fileId}/download-url	out	filesharing	SharedFileController	A4	1
 POST	/api/v1/{scopeType}/{scopeId}/form-submissions	out	forms	FormSubmissionController	A4	14
 DELETE	/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}	out	forms	FormSubmissionController	A4	9
 GET	/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}	out	forms	FormSubmissionController	A4	9

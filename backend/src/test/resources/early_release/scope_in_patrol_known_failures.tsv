@@ -7,7 +7,6 @@ GET	/api/v1/events/{eventId}/channel	FEATURE_GATE_001	A4	範囲内画面に残�
 GET	/api/v1/events/{eventId}/checkins	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/events/{eventId}/delegations	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（event）
 GET	/api/v1/me/favorites/check	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（favorite）
-GET	/api/v1/files/{fileId}/download-url	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（filesharing）
 GET	/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（forms）
 GET	/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（forms）
 GET	/api/v1/users/me/line/status	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（line）
