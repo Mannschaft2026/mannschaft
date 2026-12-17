@@ -10197,7 +10197,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -19400,7 +19400,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -49518,6 +49518,40 @@ export interface paths {
          * @description 全ての年齢区分の設定を取得する（SYSTEM_ADMIN のみ）
          */
         get: operations["getAll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activities/{activityId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付一覧（一括メタ） */
+        get: operations["listActivityAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付の DL URL */
+        get: operations["getActivityAttachmentDownloadUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -81483,6 +81517,7 @@ export interface components {
             data?: components["schemas"]["EffectivePermissionsResponse"];
         };
         EffectivePermissionsResponse: {
+            canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -86829,6 +86864,45 @@ export interface components {
             scopeType?: string;
             status?: string;
         };
+        MyPaymentListMoney: {
+            amountPaid?: number;
+            currency?: string;
+        };
+        MyPaymentListResponse: {
+            audit?: components["schemas"]["PaymentAuditDto"];
+            /** Format: int64 */
+            id?: number;
+            money?: components["schemas"]["MyPaymentListMoney"];
+            paymentItem: components["schemas"]["PaymentItemDisplay"] | null;
+            /** Format: int64 */
+            paymentItemId?: number;
+            paymentMethod?: string;
+            refund?: components["schemas"]["PaymentRefundDto"];
+            scope: components["schemas"]["ScopeDisplay"] | null;
+            statusInfo?: components["schemas"]["PaymentStatusDto"];
+            /** Format: int64 */
+            userId?: number;
+            userName?: string;
+        };
+        PagedResponseMyPaymentListResponse: {
+            data?: components["schemas"]["MyPaymentListResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PaymentItemDisplay: {
+            amount?: number;
+            currency?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
+        };
+        ScopeDisplay: {
+            /** Format: int64 */
+            id?: number;
+            /** @description 削除済みスコープではnull */
+            name?: string | null;
+            type?: string;
+        };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
         };
@@ -89646,6 +89720,36 @@ export interface components {
         };
         ApiResponseListActivityCommentResponse: {
             data?: components["schemas"]["ActivityCommentResponse"][];
+        };
+        /** @description 活動記録の添付 1 件 */
+        ActivityAttachmentResponse: {
+            /** @description 閲覧できるか */
+            available: boolean;
+            /** @description DL 禁止（閲覧できるときだけ） */
+            downloadDisabled: boolean | null;
+            /**
+             * Format: int64
+             * @description 添付のファイル ID（記録の保存順）
+             */
+            fileId: number;
+            /** @description ファイル名（閲覧できるときだけ） */
+            name: string | null;
+        };
+        ApiResponseListActivityAttachmentResponse: {
+            data?: components["schemas"]["ActivityAttachmentResponse"][];
+        };
+        /** @description 活動記録の添付の DL 用署名 URL */
+        ActivityAttachmentDownloadUrlResponse: {
+            /** @description 署名付き URL */
+            downloadUrl: string;
+            /**
+             * Format: int64
+             * @description 有効期限（秒）
+             */
+            expiresInSeconds: number;
+        };
+        ApiResponseActivityAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["ActivityAttachmentDownloadUrlResponse"];
         };
         ActivityStatsResponse: {
             /** @description 平均参加人数（小数 1 桁）。対象 0 件なら null */
@@ -177682,7 +177786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
+                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
                 };
             };
         };
@@ -182874,6 +182978,51 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListAgeGroupSettingsResponse"];
+                };
+            };
+        };
+    };
+    listActivityAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityAttachmentResponse"];
+                };
+            };
+        };
+    };
+    getActivityAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+                fileId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivityAttachmentDownloadUrlResponse"];
                 };
             };
         };

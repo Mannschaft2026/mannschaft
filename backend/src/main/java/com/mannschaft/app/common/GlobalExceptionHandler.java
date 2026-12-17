@@ -2072,6 +2072,7 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_020", HttpStatus.CONFLICT),           // ATTACHMENT_NOT_DELETABLE
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
+            Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2086,6 +2087,9 @@ public class GlobalExceptionHandler {
             Map.entry("ACTIVITY_009", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_022", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_023", HttpStatus.CONFLICT),
+            // CMP-261201-2347 A4-5: 添付の検証。他スコープ・不在・閲覧不可の添付は 403、記録の添付外は 404（重複 ACTIVITY_028 は既定 400）
+            Map.entry("ACTIVITY_026", HttpStatus.FORBIDDEN),             // ATTACHMENT_NOT_ALLOWED
+            Map.entry("ACTIVITY_027", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND
 
             // F02.2 ダッシュボード: チャットフォルダの不在/所有者不一致・アイテム不在は 404/403、
             // 同名フォルダ重複は 409（Severity.WARN 既定 400 を上書き）
@@ -2242,6 +2246,7 @@ public class GlobalExceptionHandler {
             Map.entry("SEAL_005", HttpStatus.NOT_FOUND),                    // STAMP_LOG_NOT_FOUND
             Map.entry("SEAL_006", HttpStatus.CONFLICT),                     // ALREADY_REVOKED
             Map.entry("SEAL_009", HttpStatus.CONFLICT),                     // SEAL_DELETED
+            Map.entry("SEAL_011", HttpStatus.TOO_MANY_REQUESTS),            // REGENERATE_RATE_LIMITED（1 時間 3 回。A4-5 T9）
 
             // F04.3 プッシュ通知: 通知/購読不在は404。購読の重複登録は409。
             Map.entry("NOTIFICATION_001", HttpStatus.NOT_FOUND),            // NOTIFICATION_NOT_FOUND

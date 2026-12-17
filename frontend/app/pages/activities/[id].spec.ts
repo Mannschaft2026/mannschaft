@@ -1,21 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import ActivityDetailPage from './[id].vue'
 import ActivityStatusBadges from '~/components/activity/ActivityStatusBadges.vue'
 import type { ActivityDetailResponse } from '~/types/activity'
 
-const mocks = vi.hoisted(() => ({ getActivity: vi.fn(), metadata: vi.fn(), error: vi.fn() }))
-mockNuxtImport('useRoute', () => () => ({ params: { id: '7' } }))
+const mocks = vi.hoisted(() => ({
+  getActivity: vi.fn(),
+  attachments: vi.fn(),
+  downloadUrl: vi.fn(),
+  fileSharing: vi.fn(),
+  error: vi.fn(),
+  route: { value: { params: { id: '7' } } as { params: { id: string } } },
+}))
+mockNuxtImport('useRoute', () => () => mocks.route.value)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useActivityApi', () => () => ({
   getActivity: mocks.getActivity,
+  getActivityAttachments: mocks.attachments,
+  getActivityAttachmentDownloadUrl: mocks.downloadUrl,
   publishActivity: vi.fn(),
 }))
+// 汎用のファイル共有 API（閉鎖中は 403）は使わない（A4-5 T7 AC-4a）。呼ばれたら検出する。
 mockNuxtImport('useFileSharingApi', () => () => ({
-  getFileMetadata: mocks.metadata,
-  getDownloadUrl: vi.fn(),
+  getFileMetadata: mocks.fileSharing,
+  getDownloadUrl: mocks.fileSharing,
 }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn() }))
@@ -84,7 +94,12 @@ const options = {
       PageHeader: { props: ['title'], template: '<h1>{{ title }}</h1>' },
       SectionCard: { props: ['title'], template: '<section>{{ title }}<slot /></section>' },
       Tag: { props: ['value'], template: '<span>{{ value }}</span>' },
-      Button: { props: ['label'], template: '<button>{{ label }}</button>' },
+      Button: {
+        props: ['label', 'disabled'],
+        emits: ['click'],
+        template:
+          '<button :disabled="disabled || undefined" v-bind="$attrs" @click="$emit(\'click\')">{{ label }}</button>',
+      },
       NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       ActivityEditDialog: true,
       DashboardEmptyState: true,
@@ -95,7 +110,10 @@ const options = {
 }
 
 describe('活動詳細の予定metadata表示', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.route.value = reactive({ params: { id: '7' } })
+  })
   it.each([true, false])(
     '予定フラグ%sでも未公開案内を保ち実績欄と能力操作を表示しない',
     async (isPlanned) => {
@@ -131,7 +149,9 @@ describe('活動詳細の予定metadata表示', () => {
       }
       expect(wrapper.text()).not.toContain('private')
       expect(wrapper.text()).not.toContain('activity.detail.noParticipants')
-      expect(mocks.metadata).not.toHaveBeenCalled()
+      // P2-3: metadata だけの詳細では添付 API を 1 本も要求しない
+      expect(mocks.attachments).not.toHaveBeenCalled()
+      expect(mocks.fileSharing).not.toHaveBeenCalled()
       expect(mocks.error).not.toHaveBeenCalled()
       expect(wrapper.find('[data-testid="activity-source-schedule"]').attributes('href')).toBe(
         '/teams/own-team/schedule?eventId=2',
@@ -172,5 +192,123 @@ describe('活動詳細の予定metadata表示', () => {
     expect(wrapper.find('[data-testid="activity-delete"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="activity-edit-draft"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('activity.statusLabel.PUBLISHED')
+  })
+})
+
+function attachment(fileId: number, overrides: Record<string, unknown> = {}) {
+  return {
+    fileId,
+    available: true,
+    name: `file-${fileId}.pdf`,
+    downloadDisabled: false,
+    ...overrides,
+  }
+}
+
+describe('活動詳細の添付（A4-5 T7: 活動記録の専用の口）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.route.value = reactive({ params: { id: '7' } })
+  })
+
+  it('AC-4h-1: 添付10件でも一括の1本だけを要求し、汎用のファイル共有 API は呼ばない', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 100 + i)
+    mocks.getActivity.mockResolvedValue({
+      data: record({ attachments: JSON.stringify({ file_ids: ids }) }),
+    })
+    mocks.attachments.mockResolvedValue({ data: ids.map((id) => attachment(id)) })
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    expect(mocks.attachments).toHaveBeenCalledTimes(1)
+    expect(mocks.attachments).toHaveBeenCalledWith(7)
+    expect(mocks.fileSharing).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[data-testid="activity-attachment"]')).toHaveLength(10)
+    expect(wrapper.text()).toContain('file-100.pdf')
+  })
+
+  it('AC-4g: 添付が null なら添付 API を呼ばず、添付節を出さない', async () => {
+    mocks.getActivity.mockResolvedValue({ data: record({ attachments: null }) })
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    expect(mocks.attachments).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('activity.detail.attachments')
+  })
+
+  it('AC-4i: 見られない1件は操作できない行として出し、ファイルごとのトーストを出さない', async () => {
+    mocks.getActivity.mockResolvedValue({ data: record({ attachments: '{"file_ids":[1,2]}' }) })
+    mocks.attachments.mockResolvedValue({
+      data: [
+        attachment(1),
+        attachment(2, { available: false, name: null, downloadDisabled: null }),
+      ],
+    })
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="activity-attachment"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.attributes('disabled')).toBeUndefined()
+    expect(rows[1]!.attributes('disabled')).toBeDefined()
+    expect(rows[1]!.text()).toBe('activity.detail.attachmentUnavailable')
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  it('P2-3: 一括取得が 500 でも本文を維持し、添付取得失敗を1回だけ通知する', async () => {
+    mocks.getActivity.mockResolvedValue({ data: record({ attachments: '{"file_ids":[1,2,3]}' }) })
+    const failure = Object.assign(new Error('500'), { statusCode: 500 })
+    mocks.attachments.mockRejectedValue(failure)
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    expect(wrapper.text()).toContain('private description')
+    expect(mocks.error).toHaveBeenCalledTimes(1)
+    expect(mocks.error).toHaveBeenCalledWith(failure, '活動記録添付情報')
+    expect(wrapper.findAll('[data-testid="activity-attachment"]')).toHaveLength(0)
+  })
+
+  it('P2-3: A の添付取得中に B へ遷移しても、A の名前を B に表示しない', async () => {
+    let resolveA: (value: unknown) => void = () => {}
+    mocks.getActivity.mockImplementation(async (id: number) => ({
+      data: record({ id, title: `record-${id}`, attachments: '{"file_ids":[1]}' }),
+    }))
+    mocks.attachments.mockImplementation((id: number) =>
+      id === 7
+        ? new Promise((resolve) => {
+            resolveA = resolve
+          })
+        : Promise.resolve({ data: [attachment(2, { name: 'b-file.pdf' })] }),
+    )
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    mocks.route.value.params.id = '8'
+    await flushPromises()
+    resolveA({ data: [attachment(1, { name: 'a-secret.pdf' })] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('record-8')
+    expect(wrapper.text()).toContain('b-file.pdf')
+    expect(wrapper.text()).not.toContain('a-secret.pdf')
+  })
+
+  it('DL は活動記録の口で署名 URL を取り、取れたときだけ開く。失敗時は開かない', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    mocks.getActivity.mockResolvedValue({ data: record({ attachments: '{"file_ids":[1]}' }) })
+    mocks.attachments.mockResolvedValue({ data: [attachment(1)] })
+    mocks.downloadUrl.mockResolvedValueOnce({
+      data: { downloadUrl: 'https://signed.example/1', expiresInSeconds: 900 },
+    })
+    const wrapper = await mountSuspended(ActivityDetailPage, options)
+    await flushPromises()
+    await wrapper.find('[data-testid="activity-attachment"]').trigger('click')
+    await flushPromises()
+    expect(mocks.downloadUrl).toHaveBeenCalledWith(7, 1)
+    expect(open).toHaveBeenCalledWith('https://signed.example/1', '_blank', 'noopener,noreferrer')
+
+    open.mockClear()
+    const denied = new Error('403')
+    mocks.downloadUrl.mockRejectedValueOnce(denied)
+    await wrapper.find('[data-testid="activity-attachment"]').trigger('click')
+    await flushPromises()
+    expect(open).not.toHaveBeenCalled()
+    expect(mocks.error).toHaveBeenCalledWith(denied, '活動記録添付閲覧')
+    expect(mocks.fileSharing).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 })

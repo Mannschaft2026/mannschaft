@@ -103,6 +103,19 @@
       "downloadButton": "ダウンロード",
       "viewOnly": "このファイルは閲覧のみで、ダウンロードはできません。",
       "footer": "このリンクはファイル共有機能により発行された公開リンクです。"
+    },
+    "browser": {
+      "root": "ルート",
+      "createFolder": "フォルダ作成",
+      "folderNamePlaceholder": "フォルダ名",
+      "empty": "ファイルがありません",
+      "fileCount": "{count}ファイル",
+      "loadFailed": "フォルダの読み込みに失敗しました",
+      "downloadFailed": "ダウンロードに失敗しました",
+      "fileDeleted": "ファイルを削除しました",
+      "deleteFailed": "削除に失敗しました",
+      "folderCreated": "フォルダを作成しました",
+      "createFailed": "作成に失敗しました"
     }
   }
 }

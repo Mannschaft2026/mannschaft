@@ -4,6 +4,8 @@ import type { OAuthProviderResponse, UserLineStatusResponse } from '~/types/user
 defineProps<{
   oauthProviders: OAuthProviderResponse[]
   lineStatus: UserLineStatusResponse | null
+  /** LINE の取得状態。loaded で未連携と確定したときだけ「未連携」の案内を出す。 */
+  lineLoadState: 'idle' | 'loading' | 'loaded' | 'failed'
 }>()
 
 defineEmits<{
@@ -12,6 +14,8 @@ defineEmits<{
   linkOAuth: [provider: string]
 }>()
 
+// LINE 連携は範囲外（先行リリース A4-5 T4）。閉鎖・未取得・取得失敗では LINE の節を描かない。
+const scopeOpen = useExtendedScopeOpen()
 const { formatDateTime } = useDatetime()
 
 function formatDate(dateStr: string | null): string {
@@ -89,7 +93,7 @@ function providerIcon(provider: string) {
     </div>
   </SectionCard>
 
-  <SectionCard :title="$t('settings.linked_accounts.line_section_title')">
+  <SectionCard v-if="scopeOpen" :title="$t('settings.linked_accounts.line_section_title')">
     <div v-if="lineStatus?.isLinked" class="space-y-4">
       <div class="flex items-center gap-4">
         <img
@@ -119,6 +123,12 @@ function providerIcon(provider: string) {
           @click="$emit('unlinkLine')"
         />
       </div>
+    </div>
+    <div v-else-if="lineLoadState === 'loading' || lineLoadState === 'idle'" class="py-4 text-center text-surface-400" data-testid="line-loading">
+      {{ $t('settings.linked_accounts.line_loading') }}
+    </div>
+    <div v-else-if="lineLoadState === 'failed'" class="py-4 text-center text-surface-400" data-testid="line-load-failed">
+      {{ $t('settings.linked_accounts.line_load_failed') }}
     </div>
     <div v-else class="py-4 text-center">
       <p class="mb-2 text-surface-400">{{ $t('settings.linked_accounts.line_not_linked') }}</p>

@@ -472,7 +472,8 @@
         "noSealMessage": "No seal is set. Please set up a seal before stamping.",
         "goToSealSettings": "Go to seal settings",
         "stampSuccess": "Stamped successfully",
-        "stampError": "Failed to stamp"
+        "stampError": "Failed to stamp",
+        "sealLoadError": "Could not load your seals. You cannot stamp right now, but you can skip."
       },
       "surveyModal": {
         "loadError": "Failed to load survey"

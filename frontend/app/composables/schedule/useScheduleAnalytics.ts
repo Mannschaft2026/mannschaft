@@ -1,16 +1,14 @@
 /**
- * 年次計画 / パフォーマンス記録 / 出欠統計（チーム・組織・個人）。
+ * 年次計画 / 出欠統計（チーム・組織・個人）。
  *
  * 提供する関数:
  * - 年次計画:        getAnnualSchedules / previewAnnualCopy / executeAnnualCopy / getAnnualCopyLogs
- * - パフォーマンス:  getSchedulePerformance / bulkCreatePerformanceRecords
  * - 出欠統計:        getTeamAttendanceStats / exportTeamAttendanceStats / getOrgAttendanceStats / exportOrgAttendanceStats / getMyAttendanceStats
  */
 import type {
   AnnualScheduleParams,
   AnnualCopyPreviewParams,
   ExecuteCopyRequest,
-  ScheduleBulkRecordRequest,
 } from '~/types/schedule'
 
 export function useScheduleAnalytics() {
@@ -65,22 +63,6 @@ export function useScheduleAnalytics() {
     return api<{ data: unknown[] }>(`${buildBase(scopeType, scopeId)}/schedules/annual/copy-logs`)
   }
 
-  // === Performance (teams only) ===
-  async function getSchedulePerformance(teamId: string, scheduleId: number) {
-    return api<{ data: unknown }>(`/api/v1/teams/${teamId}/schedules/${scheduleId}/performance`)
-  }
-
-  async function bulkCreatePerformanceRecords(
-    teamId: string,
-    scheduleId: number,
-    body: ScheduleBulkRecordRequest,
-  ) {
-    return api(`/api/v1/teams/${teamId}/schedules/${scheduleId}/performance/records/bulk`, {
-      method: 'POST',
-      body,
-    })
-  }
-
   // === Attendance Stats ===
   async function getTeamAttendanceStats(teamId: string, params?: { from?: string; to?: string }) {
     const query = new URLSearchParams()
@@ -127,8 +109,6 @@ export function useScheduleAnalytics() {
     previewAnnualCopy,
     executeAnnualCopy,
     getAnnualCopyLogs,
-    getSchedulePerformance,
-    bulkCreatePerformanceRecords,
     getTeamAttendanceStats,
     exportTeamAttendanceStats,
     getOrgAttendanceStats,
