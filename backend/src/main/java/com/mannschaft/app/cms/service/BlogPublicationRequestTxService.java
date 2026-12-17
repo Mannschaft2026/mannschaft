@@ -330,8 +330,12 @@ public class BlogPublicationRequestTxService {
             }
             BlogPublicationMediaService.CopyPlan plan = planCopy(request, pinnedKeys);
             existing.replacePublicationContent(request.getId(), request.getSnapshotTitle(),
-                    plan.body(), request.getSnapshotExcerpt(), plan.cover(), visibility, authorRealNameSnapshot);
+                    plan.body(), request.getSnapshotExcerpt(), plan.cover(), visibility);
             BlogPostEntity replaced = postRepository.saveAndFlush(existing);
+            // 本名の写しは通常の更新から外した列（退会の匿名化を古いエンティティで書き戻さないため。CMP-261217-1530）。
+            // 写しの行ロックの下で明示的に取り直す。申請者は承認の状態遷移（PENDING のみ）で退会していないことが
+            // 保証される（退会申請が PENDING を取り消す）ので、退会者の本名をここで再び書くことはない
+            postRepository.replaceAuthorRealNameSnapshot(replaced.getId(), authorRealNameSnapshot);
             mediaService.executeCopy(plan, replaced.getId(), true);
             return replaced;
         }

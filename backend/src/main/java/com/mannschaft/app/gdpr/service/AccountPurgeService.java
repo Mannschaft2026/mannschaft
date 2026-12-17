@@ -247,7 +247,10 @@ public class AccountPurgeService {
                 // CMP-261126-1558: 確認通知の下書き（本人の作成フォーム保存）の強消去
                 "confirmabledraft", "member",
                 // CMP-261115-1834: 再開監査の匿名化が未完了なら管理画面から再試行できるようにする。
-                "moduleevent");
+                "moduleevent",
+                // CMP-261217-1530: 退会30日後の本名スナップショット匿名化（投稿・コメント・名義切替ログ）。
+                // cms/timeline は既存キー、publicview（コメント・名義切替ログ）と event（イベント主催者）は新設。
+                "publicview", "event");
         LocalDateTime purgeAttemptedAt = LocalDateTime.now();
         purgeTargetDomains.forEach(domain -> {
             AccountPurgeCompletionStatusEntity pending = new AccountPurgeCompletionStatusEntity();
