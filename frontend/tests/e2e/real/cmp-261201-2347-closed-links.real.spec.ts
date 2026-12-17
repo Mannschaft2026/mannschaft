@@ -6,6 +6,7 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
 // 閉鎖先の判定は実装と同じ生成定数・判定関数を使う（パターンを spec に写すと閉鎖表の変更に追従しない）。
@@ -38,18 +39,22 @@ import { matchesExtendedScopeClosure } from '../../../app/constants/featureGates
  * - LP: SSR の HTML に札が出て、JSON-LD は SoftwareApplication だけ、og:description は閉鎖用の文（AC-8m）。
  *   開放中は /product・/use-cases/school も札 0 件で、/product は 8 リンク＋/pricing（AC-8l の対照）。
  * - 印鑑・回覧板（Q1）: 閉鎖中に一般メンバーが /settings/seals で印鑑を再生成し（既定・押印履歴のタブは無く、範囲外の
- *   印鑑 API を要求しない）、回覧板の受信文書を画面で自分の印鑑で押印できる。対照として開放中も同じ印鑑で画面から
- *   押印でき、印鑑設定に既定・押印履歴のタブが出る（開放中の再生成は回数制限の枠のため流さない。下記）。認可は API 直叩きで 3 区分（本人は成功、他人・他テナントの印鑑 ID は同じ 400
- *   CIRCULATION_023 で受信者行が変わらない、他人・他テナントの利用者の印鑑 API は 403 COMMON_002、未認証は 401）。
+ *   印鑑 API を要求しない）、回覧板の受信文書を画面で自分の印鑑で押印できる。対照として開放中も同じ流れ（再生成→押印）が
+ *   通り、印鑑設定に既定・押印履歴のタブが出る。認可は API 直叩きで 3 区分（本人は成功、他人・他テナントの印鑑 ID は
+ *   同じ 400 CIRCULATION_023 で受信者行が変わらない、他人・他テナントの利用者の印鑑 API は 403 COMMON_002、未認証は 401）。
  * - URL 直打ち: /settings/seals は範囲内で開く（一般メンバー・管理者・他テナント。未ログインはログインへ）。
  *   隣の範囲外 /settings/ad-preferences は閉鎖表示（404）のまま（AC-0d）。
  * - 活動記録の添付（Q3）は実機では見ない: seed（seed-e2e-data.js）に添付付きの活動記録が無く、この検証環境に
  *   R2 互換ストレージ（MinIO）も無いため。BE の IT（ストレージの presign はモック）とモック巡回
  *   （early-release-closed-links-patrol.spec.ts）で担保する。
- * 印鑑の再生成は 1 時間に 3 回まで（SEAL_011・429。陣 A4-5 T9）なので、1 回の実行で利用者ごとに 1 回だけ再生成する
- * （一般メンバーは閉鎖中の画面から、管理者・他テナントの利用者は認可の前提として API で）。1 時間に 4 回以上流すと赤になる。
- * 印鑑・回覧板の前提データ（回覧 3 件・利用者 3 人の印鑑）はこの spec が作ったものだけを終了時に消す
- * （回覧は取消→削除、印鑑は開始前に無かった ID だけを削除。削除 API は閉鎖中は 403 なので、閉鎖キーを開いた間に行う）。
+ * 印鑑の再生成は利用者ごとに 1 時間に 3 回まで（SEAL_011・429。陣 A4-5 T9）で、印鑑を消しても枠は戻らない。
+ * そこで印鑑を作る利用者（押印する一般メンバー・同じチームの他人・他テナントの利用者）は実行ごとに新しく作り、
+ * 実行をまたいで枠を共有しない（1 実行で 1 人あたり最大 2 回）。何度続けて流しても回数制限に当たらない。
+ * 専用利用者は seed と同じく MySQL へ直接作る（`docker exec`。コンテナ名は CMP2347_MYSQL_CONTAINER、既定 mannschaft-mysql）。
+ * 印鑑のテストは 1 本ずつ --grep で単独に流せる（専用利用者・印鑑・回覧はテストの中で用意する）。
+ * 前提データ（回覧・印鑑・専用利用者）はこの spec が作ったものだけを終了時に片付ける: 回覧は取消→削除、印鑑は削除、
+ * 専用利用者はチームから外して招待トークンを消し、退会させる（退会は受付直後に個人情報を消去し、30 日後に物理削除される）。
+ * 削除 API の一部は閉鎖中は 403 なので、閉鎖キーを開いた間に行う。
  */
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -270,17 +275,96 @@ async function listSeals(req: APIRequestContext, userId: number): Promise<Seal[]
   return ((await res.json()) as { data: Seal[] }).data
 }
 
-/** 本人の印鑑を API で用意する（無ければ初回生成）。この spec が新たに作った ID は後始末の対象に載せる。 */
-async function ensureOwnSeals(browser: Browser, account: Account): Promise<{ userId: number; seals: Seal[] }> {
-  return withApi(browser, account, async (req) => {
-    const userId = await myUserId(req)
-    const before = new Set((await listSeals(req, userId)).map((x) => x.sealId))
-    const res = await req.post(`${API}/api/v1/users/${userId}/seals/regenerate`)
-    expect(res.status(), `${account.label} の印鑑の再生成（本人）`).toBe(200)
+// ---- 実行ごとの専用利用者 ----
+// 印鑑の再生成は利用者ごとに 1 時間 3 回まで（SEAL_011・429。陣 A4-5 T9）。seed の利用者で再生成すると、印鑑を消しても
+// 枠は戻らず、続けて流すと 429 で赤になる。そこで印鑑を作る利用者は実行ごとに新しく作り（枠を共有しない）、終了時に
+// チームから外して退会させる。作成は seed と同じく MySQL へ直接入れる（登録 API は確認メールと IP 単位の回数制限が
+// あり、回数制限を共有する点で同じ問題になるため）。パスワードと暗号化済みの氏名は seed の利用者 e2e-dummy-1 から写す
+// （印影は写した氏名で作られる）。コンテナ名は CMP2347_MYSQL_CONTAINER で変えられる。
+const MYSQL_CONTAINER = process.env.CMP2347_MYSQL_CONTAINER ?? 'mannschaft-mysql'
+const MYSQL_DATABASE = process.env.CMP2347_MYSQL_DATABASE ?? 'mannschaft'
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+/** fc-a（OTHER_TEAM）の ADMIN（他テナントの専用利用者を招くためだけに使う）。 */
+const OTHER_TEAM_ADMIN: Account = { label: '他テナントのチーム管理者', email: 'e2e-dummy-10@test.mannschaft.local' }
+
+function sql(statement: string): string {
+  return execFileSync(
+    'docker',
+    ['exec', '-i', MYSQL_CONTAINER, 'sh', '-c', `MYSQL_PWD="\${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B "${MYSQL_DATABASE}"`],
+    { input: statement, encoding: 'utf8', timeout: 60_000 },
+  ).trim()
+}
+
+interface RunActor extends Account {
+  userId: number
+}
+interface RunActors {
+  /** fc-u-18 の一般メンバー（押印する本人）。 */
+  member: RunActor
+  /** fc-u-18 の一般メンバー（同じチームの他人）。 */
+  peer: RunActor
+  /** fc-a の一般メンバー（他テナント）。 */
+  outsider: RunActor
+}
+/** 後始末の記録（作った順）。 */
+const createdUsers: RunActor[] = []
+const createdMemberships: { admin: Account; teamSlug: string; userId: number; tokenId: number }[] = []
+let runActors: Promise<RunActors> | null = null
+
+function insertRunUser(role: string): RunActor {
+  const email = `e2e-a45-${role}-${RUN}@test.mannschaft.local`
+  const display = `A45${role}${RUN}`
+  sql(`INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, encryption_key_version,
+         locale, timezone, status, reporting_restricted, created_at, updated_at)
+       SELECT '${email}', password_hash, last_name, first_name, '${display}', 0, encryption_key_version,
+         'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()
+       FROM users WHERE email = 'e2e-dummy-1@test.mannschaft.local' AND deleted_at IS NULL;`)
+  const userId = Number(sql(`SELECT id FROM users WHERE email = '${email}';`))
+  expect(userId, `専用利用者 ${email} を作れた`).toBeGreaterThan(0)
+  const actor = { label: `専用利用者（${role}）`, email, userId }
+  createdUsers.push(actor)
+  return actor
+}
+
+/** 管理者が招待トークン（MEMBER・1 回限り）を出し、専用利用者が参加する。 */
+async function joinTeam(browser: Browser, admin: Account, teamSlug: string, actor: RunActor): Promise<void> {
+  const issued = await withApi(browser, admin, async (req) => {
+    const res = await req.post(`${API}/api/v1/teams/${teamSlug}/invite-tokens`, { data: { roleId: 4, maxUses: 1, expiresIn: '1d' } })
+    expect(res.status(), `${teamSlug} の招待トークン`).toBe(201)
+    return ((await res.json()) as { data: { id: number; token: string } }).data
+  })
+  createdMemberships.push({ admin, teamSlug, userId: actor.userId, tokenId: issued.id })
+  await withApi(browser, actor, async (req) => {
+    const res = await req.post(`${API}/api/v1/invite/${issued.token}/join`)
+    expect(res.status(), `${actor.label} が ${teamSlug} に参加`).toBe(200)
+  })
+}
+
+/** この実行の専用利用者（初めて要るときに作る。--grep でどのテストを単独で流しても用意される）。 */
+function runActorsOf(browser: Browser): Promise<RunActors> {
+  runActors ??= (async () => {
+    const member = insertRunUser('member')
+    const peer = insertRunUser('peer')
+    const outsider = insertRunUser('outsider')
+    await joinTeam(browser, ADMIN, OWN_TEAM, member)
+    await joinTeam(browser, ADMIN, OWN_TEAM, peer)
+    await joinTeam(browser, OTHER_TEAM_ADMIN, OTHER_TEAM, outsider)
+    return { member, peer, outsider }
+  })()
+  return runActors
+}
+
+/** 本人の印鑑を API で取る。無ければ再生成（初回生成）して用意する。この spec が作った ID は後始末の対象に載せる。 */
+async function ensureOwnSeals(browser: Browser, actor: RunActor): Promise<Seal[]> {
+  return withApi(browser, actor, async (req) => {
+    const current = await listSeals(req, actor.userId)
+    if (current.length > 0) return current
+    const res = await req.post(`${API}/api/v1/users/${actor.userId}/seals/regenerate`)
+    expect(res.status(), `${actor.label} の印鑑の再生成（本人）`).toBe(200)
     const seals = ((await res.json()) as { data: Seal[] }).data
-    expect(seals.length, `${account.label} の印鑑が 1 件以上ある`).toBeGreaterThan(0)
-    rememberCreatedSeals(account, userId, seals, before)
-    return { userId, seals }
+    expect(seals.length, `${actor.label} の印鑑が 1 件以上ある`).toBeGreaterThan(0)
+    rememberCreatedSeals(actor, actor.userId, seals, new Set())
+    return seals
   })
 }
 
@@ -495,7 +579,11 @@ test.afterAll(async ({ browser, request }) => {
   // 閉鎖キーの復元は、ほかの手順の成否にかかわらず必ず最後に行う（finally）。
   const steps: { name: string; run: () => Promise<void> }[] = []
   const needsOpen =
-    originalFaqs.size > 0 || originalPublicSettings.size > 0 || createdCirculations.length > 0 || createdSeals.length > 0
+    originalFaqs.size > 0 ||
+    originalPublicSettings.size > 0 ||
+    createdCirculations.length > 0 ||
+    createdSeals.length > 0 ||
+    createdUsers.length > 0
   if (needsOpen) {
     steps.push({ name: '閉鎖キーを一時的に開く（FAQ の復元・印鑑の削除のため）', run: () => writeClosureFlag(browser, true) })
     // 回覧（受信者行が印鑑 ID を持つ）を先に消し、そのあと印鑑を消す
@@ -512,6 +600,29 @@ test.afterAll(async ({ browser, request }) => {
           withApi(browser, seal.account, async (req) => {
             const res = await req.delete(`${API}/api/v1/users/${seal.userId}/seals/${seal.sealId}`)
             expect([204, 200, 404], `印鑑 ${seal.sealId} の削除`).toContain(res.status())
+          }),
+      })
+    }
+    // 専用利用者: チームから外し、招待トークンを消し、退会させる（退会は受付直後に個人情報を消去し、30 日後に物理削除される）
+    for (const m of createdMemberships) {
+      steps.push({
+        name: `${m.teamSlug} から利用者 ${m.userId} を外し、招待トークン ${m.tokenId} を消す`,
+        run: () =>
+          withApi(browser, m.admin, async (req) => {
+            const removed = await req.delete(`${API}/api/v1/teams/${m.teamSlug}/members/${m.userId}`)
+            expect([200, 204, 404], `${m.teamSlug} から ${m.userId} を外す`).toContain(removed.status())
+            const token = await req.delete(`${API}/api/v1/teams/${m.teamSlug}/invite-tokens/${m.tokenId}`)
+            expect([200, 204, 404], `招待トークン ${m.tokenId} を消す`).toContain(token.status())
+          }),
+      })
+    }
+    for (const user of createdUsers) {
+      steps.push({
+        name: `${user.label}（${user.userId}）を退会させる`,
+        run: () =>
+          withApi(browser, user, async (req) => {
+            const res = await req.delete(`${API}/api/v1/users/me`, { data: { currentPassword: PASSWORD } })
+            expect(res.status(), `${user.label} の退会`).toBe(200)
           }),
       })
     }
@@ -844,24 +955,24 @@ test.describe('URL 直打ち: /settings/seals は範囲内で開き、隣の範�
 const OUT_OF_SCOPE_SEAL_API = /^\/api\/v1\/(users\/\d+\/(seals\/(?!regenerate$).+|stamps(\/.*)?)|admin\/seals(\/.*)?)$/
 
 /**
- * 一般メンバーが画面で印鑑を（regenerate のときは再生成してから）確かめ、回覧板の受信文書を画面で自分の印鑑で押印する。
+ * 一般メンバー（この実行の専用利用者）が画面で印鑑を再生成し、回覧板の受信文書を画面で自分の印鑑で押印する。
  * 押印した印鑑と、範囲外の印鑑 API の要求を返す。open は開放中（既定・押印履歴のタブが出る）か。
  */
 async function stampOnScreen(
   browser: Browser,
+  actor: RunActor,
   documentId: number,
   title: string,
-  { open, regenerate }: { open: boolean; regenerate: boolean },
-): Promise<{ stamped: Seal; memberId: number; outOfScopeCalls: string[] }> {
-  let result: { stamped: Seal; memberId: number; outOfScopeCalls: string[] } | null = null
-  await withPage(browser, MEMBER, async ({ page }) => {
+  { open }: { open: boolean },
+): Promise<{ stamped: Seal; outOfScopeCalls: string[] }> {
+  let result: { stamped: Seal; outOfScopeCalls: string[] } | null = null
+  await withPage(browser, actor, async ({ page }) => {
     const outOfScope: string[] = []
     page.on('request', (r) => {
       const { pathname } = new URL(r.url())
       if (OUT_OF_SCOPE_SEAL_API.test(pathname)) outOfScope.push(`${r.method()} ${pathname}`)
     })
-    const memberId = await myUserId(page.context().request)
-    const before = new Set((await listSeals(page.context().request, memberId)).map((x) => x.sealId))
+    const before = new Set((await listSeals(page.context().request, actor.userId)).map((x) => x.sealId))
 
     // 印鑑設定: プレビューと再生成（開放中だけ既定・押印履歴のタブ）
     const res = await page.goto('/settings/seals', { waitUntil: 'domcontentloaded' })
@@ -870,22 +981,15 @@ async function stampOnScreen(
     await expect(page.getByTestId('seal-tab-preview')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('seal-tab-defaults')).toHaveCount(open ? 1 : 0)
     await expect(page.getByTestId('seal-tab-history')).toHaveCount(open ? 1 : 0)
-    let seals: Seal[]
-    if (regenerate) {
-      const regenerated = page.waitForResponse(
-        (r) => r.url().endsWith(`/api/v1/users/${memberId}/seals/regenerate`) && r.request().method() === 'POST',
-      )
-      await page.getByTestId('seal-regenerate').click()
-      const regenerateRes = await regenerated
-      // 再生成は 1 時間に 3 回まで（SEAL_011・429）。この spec は 1 回の実行で利用者ごとに 1 回だけ再生成する。
-      expect(regenerateRes.status(), '画面からの再生成は 200（429 なら 1 時間以内に 4 回目を流している）').toBe(200)
-      seals = ((await regenerateRes.json()) as { data: Seal[] }).data
-      expect(seals.length, '再生成で印鑑が 1 件以上できる').toBeGreaterThan(0)
-      rememberCreatedSeals(MEMBER, memberId, seals, before)
-    } else {
-      seals = await listSeals(page.context().request, memberId)
-      expect(seals.length, '前段で作った印鑑がある').toBeGreaterThan(0)
-    }
+    const regenerated = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/v1/users/${actor.userId}/seals/regenerate`) && r.request().method() === 'POST',
+    )
+    await page.getByTestId('seal-regenerate').click()
+    const regenerateRes = await regenerated
+    expect(regenerateRes.status(), '画面からの再生成は 200').toBe(200)
+    const seals = ((await regenerateRes.json()) as { data: Seal[] }).data
+    expect(seals.length, '再生成で印鑑が 1 件以上できる').toBeGreaterThan(0)
+    rememberCreatedSeals(actor, actor.userId, seals, before)
     await expect(page.locator('main svg').first(), '印鑑のプレビューが出る').toBeVisible()
 
     // 回覧板: 受信文書を開き、自分の印鑑を選んで押印する
@@ -907,21 +1011,22 @@ async function stampOnScreen(
     await page.getByTestId('stamp-submit').click()
     expect((await stampRes).status(), '画面からの押印は 200').toBe(200)
     await page.waitForLoadState('networkidle')
-    result = { stamped: target, memberId, outOfScopeCalls: [...outOfScope] }
+    result = { stamped: target, outOfScopeCalls: [...outOfScope] }
   })
   return result!
 }
 
 test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e・3k・3l）', () => {
+  // 各テストは単独で流せる（--grep）。必要な専用利用者・印鑑・回覧はテストの中で用意する。
   test('閉鎖中: 一般メンバーが /settings/seals で印鑑を再生成し、回覧板の受信文書に自分の印鑑で押印できる', async ({ browser }) => {
+    const { member } = await runActorsOf(browser)
     const adminId = await withApi(browser, ADMIN, myUserId)
-    const memberId = await withApi(browser, MEMBER, myUserId)
-    const title = `CMP2347-A45 閉鎖中の押印 ${Date.now()}`
-    const documentId = await createActiveCirculation(browser, title, [memberId, adminId])
+    const title = `CMP2347-A45 閉鎖中の押印 ${RUN}`
+    const documentId = await createActiveCirculation(browser, title, [member.userId, adminId])
 
-    const { stamped, outOfScopeCalls } = await stampOnScreen(browser, documentId, title, { open: false, regenerate: true })
+    const { stamped, outOfScopeCalls } = await stampOnScreen(browser, member, documentId, title, { open: false })
     expect(outOfScopeCalls, '閉鎖中は範囲外の印鑑 API（既定・押印履歴ほか）を要求しない').toEqual([])
-    const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === memberId)
+    const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === member.userId)
     expect(row?.status, '一般メンバーの受信者行が押印済みになる').toBe('STAMPED')
     expect(row?.sealId, '受信者行に自分の印鑑が入る').toBe(stamped.sealId)
     expect(row?.sealVariant, 'バリアントは印鑑の値').toBe(stamped.variant)
@@ -931,44 +1036,40 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
     browser,
     playwright,
   }) => {
-    // 一般メンバーの印鑑は前段で画面から作ったもの（再生成の回数制限の枠を使い切らない）
-    const member = await withApi(browser, MEMBER, async (req) => {
-      const userId = await myUserId(req)
-      const seals = await listSeals(req, userId)
-      expect(seals.length, '一般メンバーの印鑑が前段でできている').toBeGreaterThan(0)
-      return { userId, seals }
-    })
-    const admin = await ensureOwnSeals(browser, ADMIN)
-    const other = await ensureOwnSeals(browser, OTHER)
-    const title = `CMP2347-A45 押印の認可 ${Date.now()}`
-    const documentId = await createActiveCirculation(browser, title, [member.userId, admin.userId])
-    const pendingRow = async () => (await recipientsOf(browser, documentId)).find((r) => r.userId === member.userId)
+    const { member, peer, outsider } = await runActorsOf(browser)
+    const memberSeals = await ensureOwnSeals(browser, member)
+    const peerSeals = await ensureOwnSeals(browser, peer)
+    const outsiderSeals = await ensureOwnSeals(browser, outsider)
+    const adminId = await withApi(browser, ADMIN, myUserId)
+    const title = `CMP2347-A45 押印の認可 ${RUN}`
+    const documentId = await createActiveCirculation(browser, title, [member.userId, adminId])
+    const memberRow = async () => (await recipientsOf(browser, documentId)).find((r) => r.userId === member.userId)
 
-    await withApi(browser, MEMBER, async (req) => {
-      // 他人（同じチームの管理者）・他テナントの利用者・存在しない ID の印鑑は、区別なく同じ 400 で拒否する
+    await withApi(browser, member, async (req) => {
+      // 他人（同じチームのメンバー）・他テナントの利用者・存在しない ID の印鑑は、区別なく同じ 400 で拒否する
       for (const [label, sealId] of [
-        ['他人（同じチームの管理者）の印鑑', admin.seals[0]!.sealId],
-        ['他テナントの利用者の印鑑', other.seals[0]!.sealId],
+        ['他人（同じチームのメンバー）の印鑑', peerSeals[0]!.sealId],
+        ['他テナントの利用者の印鑑', outsiderSeals[0]!.sealId],
         ['存在しない印鑑 ID', 2_000_000_000],
       ] as const) {
         const res = await req.post(`${API}/api/v1/circulations/${documentId}/stamp`, { data: { sealId, sealVariant: 'LAST_NAME' } })
         expect(res.status(), `${label}で押印すると 400`).toBe(400)
         expect(await errorCodeOf(res), `${label}: 存在を区別しない同じコード`).toBe('CIRCULATION_023')
-        const row = await pendingRow()
+        const row = await memberRow()
         expect(row?.status, `${label}: 受信者行は変わらない`).toBe('PENDING')
         expect(row?.sealId ?? null).toBeNull()
       }
       // 他人の利用者 ID で印鑑の一覧・再生成を呼ぶと 403（印鑑は作られない）
       for (const res of [
-        await req.get(`${API}/api/v1/users/${admin.userId}/seals`),
-        await req.post(`${API}/api/v1/users/${admin.userId}/seals/regenerate`),
+        await req.get(`${API}/api/v1/users/${peer.userId}/seals`),
+        await req.post(`${API}/api/v1/users/${peer.userId}/seals/regenerate`),
       ]) {
         expect(res.status(), '他人の印鑑 API は 403').toBe(403)
         expect(await errorCodeOf(res)).toBe('COMMON_002')
       }
     })
 
-    await withApi(browser, OTHER, async (req) => {
+    await withApi(browser, outsider, async (req) => {
       // 他テナントの利用者: 一般メンバーの印鑑 API は 403、受信者でない文書へ自分の印鑑で押印しても通らない
       for (const res of [
         await req.get(`${API}/api/v1/users/${member.userId}/seals`),
@@ -978,14 +1079,14 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
         expect(await errorCodeOf(res)).toBe('COMMON_002')
       }
       const res = await req.post(`${API}/api/v1/circulations/${documentId}/stamp`, {
-        data: { sealId: other.seals[0]!.sealId, sealVariant: other.seals[0]!.variant },
+        data: { sealId: outsiderSeals[0]!.sealId, sealVariant: outsiderSeals[0]!.variant },
       })
       expect(res.status(), '他テナントの利用者は受信者でない文書に押印できない').toBeGreaterThanOrEqual(400)
       expect(res.status()).toBeLessThan(500)
     })
-    expect((await pendingRow())?.status, '他テナントの押印の試みで受信者行は変わらない').toBe('PENDING')
-    expect((await withApi(browser, ADMIN, (req) => listSeals(req, admin.userId))).length, '他人の再生成の試みで管理者の印鑑は増えない')
-      .toBe(admin.seals.length)
+    expect((await memberRow())?.status, '他テナントの押印の試みで受信者行は変わらない').toBe('PENDING')
+    expect((await withApi(browser, peer, (req) => listSeals(req, peer.userId))).length, '他人の再生成の試みで印鑑は増えない')
+      .toBe(peerSeals.length)
 
     // 未認証は 401
     const anonymous = await playwright.request.newContext()
@@ -997,28 +1098,27 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
     }
 
     // 本人: 自分の印鑑なら通り、受信者行に入る（クライアントが送ったバリアントでなく印鑑の値が入る）
-    const own = member.seals[0]!
+    const own = memberSeals[0]!
     const wrongVariant = own.variant === 'LAST_NAME' ? 'FIRST_NAME' : 'LAST_NAME'
-    await withApi(browser, MEMBER, async (req) => {
+    await withApi(browser, member, async (req) => {
       const res = await req.post(`${API}/api/v1/circulations/${documentId}/stamp`, { data: { sealId: own.sealId, sealVariant: wrongVariant } })
       expect(res.status(), '本人の印鑑での押印は 200').toBe(200)
     })
-    const row = await pendingRow()
+    const row = await memberRow()
     expect(row?.status).toBe('STAMPED')
     expect(row?.sealId).toBe(own.sealId)
     expect(row?.sealVariant, 'バリアントは印鑑の値（クライアントの値を使わない）').toBe(own.variant)
   })
 
-  test('対照（開放中）: 同じ印鑑で押印でき、印鑑設定には既定・押印履歴のタブも出る', async ({ browser, request }) => {
+  test('対照（開放中）: 同じ流れで再生成・押印でき、印鑑設定には既定・押印履歴のタブも出る', async ({ browser, request }) => {
+    const { member } = await runActorsOf(browser)
     await setClosure(browser, request, true)
     try {
       const adminId = await withApi(browser, ADMIN, myUserId)
-      const memberId = await withApi(browser, MEMBER, myUserId)
-      const title = `CMP2347-A45 開放中の押印 ${Date.now()}`
-      const documentId = await createActiveCirculation(browser, title, [memberId, adminId])
-      // 再生成は閉鎖中の段で済ませている（回数制限 1 時間 3 回の枠を 1 実行 1 回に抑える）。開放中は 3 タブと押印を見る。
-      const { stamped } = await stampOnScreen(browser, documentId, title, { open: true, regenerate: false })
-      const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === memberId)
+      const title = `CMP2347-A45 開放中の押印 ${RUN}`
+      const documentId = await createActiveCirculation(browser, title, [member.userId, adminId])
+      const { stamped } = await stampOnScreen(browser, member, documentId, title, { open: true })
+      const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === member.userId)
       expect(row?.status).toBe('STAMPED')
       expect(row?.sealId).toBe(stamped.sealId)
     } finally {
