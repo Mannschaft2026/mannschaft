@@ -68,6 +68,8 @@ export default defineConfig({
         '**/real/g3457-admin-batch-real.spec.ts',
         // 専用設定 playwright-cmp261201-2347-closure.config.ts でのみ実行（閉鎖キー・機能別キーを管理 API で切り替えるため、BE を共有する他 spec と並べない）
         '**/real/cmp-261201-2347-route-closure.real.spec.ts',
+        // 同上（A4-2 の導線閉鎖の実機E2E。閉鎖キーと公開 FAQ・公開設定を切り替えるため専用設定でだけ流す）
+        '**/real/cmp-261201-2347-closed-links.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
         // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する

@@ -1,5 +1,7 @@
 package com.mannschaft.app.common.architecture;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -95,6 +97,22 @@ class OrphanPageGuardTest {
             "TeamSidebar.vue", "/teams/[slug]/",
             "OrganizationSidebar.vue", "/organizations/[slug]/"
     );
+
+    /**
+     * チーム/組織の管理メニューの共通定義（useScopeAdminMenuItems.ts）の実行結果スナップショット。
+     * サイドバーと管理コンソール設定ハブはこの共通定義を描画するため、各 .vue に遷移先の文字列が直書きされない。
+     * 文字列走査では導線が見えないので、スナップショットを「共通定義経由のリンク元」として読む。
+     */
+    private static final Path ADMIN_MENU_SNAPSHOT =
+            Paths.get("frontend", "tests", "unit", "guards", "scope-admin-menu-items.json");
+
+    /** スナップショットのスコープ → 相対 path を絶対ルートへ変換する prefix。 */
+    private static final Map<String, String> SNAPSHOT_SCOPE_PREFIX = Map.of(
+            "TEAM", "/teams/[slug]/",
+            "ORGANIZATION", "/organizations/[slug]/"
+    );
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final Pattern CMP_ID = Pattern.compile("^CMP-\\d{6}-\\d{4}$|^CMP-\\d{3,}$");
 
@@ -203,6 +221,9 @@ class OrphanPageGuardTest {
             String content = Files.readString(f, StandardCharsets.UTF_8);
             reachableLinks.addAll(extractLinks(f.getFileName().toString(), content));
         }
+        Path snapshot = FeatureGateRouteMapGuardTest.resolveFromRepoRoot(ADMIN_MENU_SNAPSHOT);
+        assertThat(Files.isRegularFile(snapshot)).as("管理メニュー共通定義のスナップショットが見つからない: " + snapshot).isTrue();
+        reachableLinks.addAll(extractSnapshotLinks(Files.readString(snapshot, StandardCharsets.UTF_8)));
         assertThat(reachableLinks)
                 .as("自己検証: アプリ全体からリンクが1件も抽出できなかった — 走査が壊れている")
                 .isNotEmpty();
@@ -299,6 +320,44 @@ class OrphanPageGuardTest {
                 if (value == null || value.isBlank()) continue;
                 links.add(normalizeLink(prefix + value));
             }
+        }
+        return links;
+    }
+
+    /**
+     * 管理メニュー共通定義のスナップショット（スコープ → 展開キー → 項目）から導線の遷移先を取り出す。
+     * absolutePath があればそれ（クエリを除く）、無ければスコープ prefix + 相対 path。
+     * 読めない・空・形式不正は黙って通さず失敗させる（fail-closed）。
+     */
+    static Set<String> extractSnapshotLinks(String snapshot) {
+        JsonNode root;
+        try {
+            root = JSON.readTree(snapshot);
+        } catch (Exception e) {
+            throw new AssertionError("管理メニュー共通定義のスナップショットを JSON として読めない", e);
+        }
+        assertThat(root != null && root.isObject() && !root.isEmpty())
+                .as("管理メニュー共通定義のスナップショットが空・オブジェクトでない").isTrue();
+        Set<String> links = new LinkedHashSet<>();
+        for (Map.Entry<String, String> scope : SNAPSHOT_SCOPE_PREFIX.entrySet()) {
+            JsonNode entries = root.get(scope.getKey());
+            assertThat(entries != null && entries.isObject() && !entries.isEmpty())
+                    .as("スナップショットに " + scope.getKey() + " の項目が無い").isTrue();
+            entries.fields().forEachRemaining(entry -> {
+                JsonNode node = entry.getValue();
+                String where = scope.getKey() + " の " + entry.getKey();
+                assertThat(node != null && node.isObject()).as(where + " がオブジェクトでない").isTrue();
+                JsonNode absolute = node.get("absolutePath");
+                JsonNode relative = node.get("path");
+                if (absolute != null && absolute.isTextual() && !absolute.asText().isBlank()) {
+                    assertThat(absolute.asText()).as(where + " の absolutePath は / 始まり").startsWith("/");
+                    links.add(normalizeLink(absolute.asText()));
+                } else {
+                    assertThat(relative != null && relative.isTextual() && !relative.asText().isBlank())
+                            .as(where + " に absolutePath も path も無い").isTrue();
+                    links.add(normalizeLink(scope.getValue() + relative.asText()));
+                }
+            });
         }
         return links;
     }
@@ -445,5 +504,25 @@ class OrphanPageGuardTest {
         assertThat(links).doesNotContain("/teams/[slug]/");
         // '/' で始まらない to: は拾わない。
         assertThat(links).doesNotContain("ちがう文字列");
+    }
+
+    @Test
+    @DisplayName("自己検証: 共通定義スナップショットから絶対/相対の遷移先を抽出し、壊れた入力は失敗させること")
+    void スナップショットのリンク抽出() {
+        String snapshot = """
+                {"TEAM":{"a":{"path":"","absolutePath":"/admin/sns-settings?scope=teams&scopeId=1"},
+                         "b":{"path":"settings/shift","absolutePath":null}},
+                 "ORGANIZATION":{"c":{"path":"","absolutePath":"/admin/schedule-settings?scope=organizations&scopeId=1"}}}
+                """;
+        assertThat(extractSnapshotLinks(snapshot)).containsExactlyInAnyOrder(
+                "/admin/sns-settings", "/teams/[slug]/settings/shift", "/admin/schedule-settings");
+        // 項目を消せば導線も消える（変異検知）。
+        String mutated = snapshot.replace("\"a\":{\"path\":\"\",\"absolutePath\":\"/admin/sns-settings?scope=teams&scopeId=1\"},", "");
+        assertThat(mutated).isNotEqualTo(snapshot);
+        assertThat(extractSnapshotLinks(mutated)).doesNotContain("/admin/sns-settings");
+        org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> extractSnapshotLinks("{}"));
+        org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class, () -> extractSnapshotLinks("not json"));
+        org.junit.jupiter.api.Assertions.assertThrows(AssertionError.class,
+                () -> extractSnapshotLinks("{\"TEAM\":{\"a\":{\"path\":\"\"}},\"ORGANIZATION\":{\"c\":{\"path\":\"x\"}}}"));
     }
 }

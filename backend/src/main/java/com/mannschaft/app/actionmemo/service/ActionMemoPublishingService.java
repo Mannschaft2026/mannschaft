@@ -16,6 +16,7 @@ import com.mannschaft.app.actionmemo.enums.ActionMemoCategory;
 import com.mannschaft.app.actionmemo.repository.ActionMemoDailyPostRepository;
 import com.mannschaft.app.actionmemo.repository.ActionMemoRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.security.HtmlSanitizer;
 import com.mannschaft.app.role.service.PermissionScopeQueryService;
 import com.mannschaft.app.timeline.PostScopeType;
@@ -63,6 +64,7 @@ public class ActionMemoPublishingService {
     private final ActionMemoSettingsService settingsService;
     private final ActionMemoMetrics metrics;
     private final TodoService todoService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     @Qualifier("wallClock")
     private final Clock wallClock;
 
@@ -223,7 +225,11 @@ public class ActionMemoPublishingService {
         Long teamId = resolveTeamId(request.getTeamId(), userId);
 
         // 5. チームメンバーシップ検証（IDOR 対策: 非メンバーは 404）
-        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)) {
+        // 非公開チームは正式メンバー以上だけ（共通の門の区分 (b)。SYSTEM_ADMIN の免除なし。CMP-261124-0159 PR-E2EFIX）。
+        // 在籍を失ってロールだけが残った元管理者は非所属と同じ 404。投稿先の候補（ActionMemoPostTargetService）も同じ区分で絞る。
+        // 判定は private メソッドに切り出さない（クラス単位の @Transactional のため、切り出すと新しい入口として D-3T に数えられる）
+        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)
+                || scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TEAM_NOT_FOUND);
         }
 
@@ -268,7 +274,11 @@ public class ActionMemoPublishingService {
         Long teamId = resolveTeamId(request.getTeamId(), userId);
 
         // チームメンバーシップ検証
-        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)) {
+        // 非公開チームは正式メンバー以上だけ（共通の門の区分 (b)。SYSTEM_ADMIN の免除なし。CMP-261124-0159 PR-E2EFIX）。
+        // 在籍を失ってロールだけが残った元管理者は非所属と同じ 404。投稿先の候補（ActionMemoPostTargetService）も同じ区分で絞る。
+        // 判定は private メソッドに切り出さない（クラス単位の @Transactional のため、切り出すと新しい入口として D-3T に数えられる）
+        if (!permissionScopeQueryService.existsByUserIdAndTeamId(userId, teamId)
+                || scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TEAM_NOT_FOUND);
         }
 

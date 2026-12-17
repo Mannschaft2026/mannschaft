@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * CMP-261201-2347 陣 A4-1（先行リリースの範囲外ルート閉鎖）の実機E2E 専用設定。
+ * CMP-261201-2347 陣 A4-1（先行リリースの範囲外ルート閉鎖）と陣 A4-2（範囲内画面から閉鎖先への導線を消す）の実機E2E 専用設定。
  * 検証用 BE 8081 / 検証用 FE 3001 を既定にする（本陣 8080/3000 は使わない）。ログインは spec 内で行うため setup プロジェクトは持たない。
  *
  * playwright-real.config.ts（chromium-real）から外して、この設定でだけ流す理由:
@@ -17,7 +17,11 @@ process.env.BASE_URL ||= 'http://localhost:3001'
 
 export default defineConfig({
   testDir: './tests/e2e/real',
-  testMatch: ['cmp-261201-2347-route-closure.real.spec.ts'],
+  testMatch: ['cmp-261201-2347-route-closure.real.spec.ts', 'cmp-261201-2347-closed-links.real.spec.ts'],
+  // 並列にしない理由: 2 本の spec はどちらも BE 全体で共有する閉鎖キー（と機能別キー・公開 FAQ・公開設定）を管理 API で
+  // 書き換え、FE サーバーの閉鎖判定（5 秒 TTL）が切り替わるのを待ってから画面を見る。ワーカーを並べると、片方が開いた
+  // 閉鎖キーの下で他方が「閉鎖中」の検証を走らせて互いの前提を壊す。各 spec の中も serial（前段の状態を後段が使う）。
+  // よってこの設定の既定ワーカー数は 1 で、TEST_CONVENTION.md §9 の「既定ワーカー数での成功」もこの値で確かめる。
   fullyParallel: false,
   retries: 0,
   workers: 1,

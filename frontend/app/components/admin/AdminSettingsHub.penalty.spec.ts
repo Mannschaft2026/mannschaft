@@ -14,28 +14,39 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  * ペナルティ設定（/scopes/{TYPE}/{数値ID}/penalty-settings）へ到達できること。
  *
  * /scopes/ 配下の scopeId には ScopeSlugIdConverter がかかり、slug は TEAM として解決されるため、
- * 導線は slug ではなく数値 ID（TeamResponse / OrganizationResponse の numericId）を渡す。
- * 数値 ID の取得経路は問わない（useApi 層で詳細 API の応答だけを固定する）。
+ * 導線は slug ではなく、共通の数値スコープ ID 解決（useAlignedScopeNumericId）が確認済みの数値 ID を渡す。
+ * この spec では解決結果（alignedNumericScopeId）を固定して、導線側の条件だけを検証する。
  */
 const state = vi.hoisted(() => ({
   role: 'ADMIN',
   permissions: vi.fn(),
   probe: vi.fn(),
-  api: vi.fn(),
+  numericId: null as number | null,
+  listError: null as unknown,
   recruitmentEnabled: true,
 }))
 
-mockNuxtImport('useTeamApi', () => () => ({
-  getTeam: (slug: string) => state.api(`/api/v1/teams/${slug}`),
-}))
-mockNuxtImport('useOrganizationApi', () => () => ({
-  getOrganization: (slug: string) => state.api(`/api/v1/organizations/${slug}`),
-}))
 mockNuxtImport('useRoleAccess', () => () => ({
   roleName: ref(state.role),
   isScopeAdmin: ref(state.role === 'ADMIN'),
+  can: () => false,
   loadPermissions: state.permissions,
 }))
+mockNuxtImport('useAlignedScopeNumericId', () => () => ({
+  numericScopeId: ref(state.numericId),
+  alignedNumericScopeId: ref(state.numericId),
+  scopeName: ref(''),
+  loadError: ref(state.listError),
+  ensureLoaded: vi.fn(),
+  align: () => {},
+}))
+mockNuxtImport('useScopeStore', () => () => ({
+  current: { type: 'personal', id: null, name: '' },
+  setTeamScope: vi.fn(),
+  setOrganizationScope: vi.fn(),
+}))
+mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: async () => ({ data: [] }) }))
+mockNuxtImport('useOrganizationModuleApi', () => () => ({ getOrganizationModules: async () => [] }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
   // 閉鎖状態の取得済み（open）。共通部品 useRouteAvailability が参照する
   closureState: 'open',
@@ -47,8 +58,7 @@ mockNuxtImport('useScopeTabApi', () => () => ({ getAdminActionRequired: state.pr
 
 const AdminSettingsHub = (await import('./AdminSettingsHub.vue')).default
 
-const TEAM_NUMERIC_ID = 42
-const ORG_NUMERIC_ID = 77
+const NUMERIC_ID = 42
 
 async function mountHub(scopeType: 'team' | 'organization') {
   const router = createRouter({ history: createMemoryHistory(), routes: [] })
@@ -74,8 +84,8 @@ async function mountHub(scopeType: 'team' | 'organization') {
 }
 
 const cases = [
-  ['team', 'TEAM', TEAM_NUMERIC_ID],
-  ['organization', 'ORGANIZATION', ORG_NUMERIC_ID],
+  ['team', 'TEAM', NUMERIC_ID],
+  ['organization', 'ORGANIZATION', NUMERIC_ID],
 ] as const
 
 describe('無断欠席・ペナルティ管理への導線（CMP-261005-2103）', () => {
@@ -84,15 +94,8 @@ describe('無断欠席・ペナルティ管理への導線（CMP-261005-2103）'
     state.recruitmentEnabled = true
     state.permissions.mockReset().mockResolvedValue({ ok: true })
     state.probe.mockReset().mockRejectedValue({ statusCode: 403 })
-    state.api.mockReset().mockImplementation((url: string) => {
-      if (url === '/api/v1/teams/sample') {
-        return Promise.resolve({ data: { id: 'sample', slug: 'sample', numericId: TEAM_NUMERIC_ID } })
-      }
-      if (url === '/api/v1/organizations/sample') {
-        return Promise.resolve({ data: { id: 'sample', slug: 'sample', numericId: ORG_NUMERIC_ID } })
-      }
-      return Promise.resolve({ data: [] })
-    })
+    state.numericId = NUMERIC_ID
+    state.listError = null
   })
 
   describe.each(['ADMIN', 'DEPUTY_ADMIN'])('I1: %s', (role) => {
@@ -126,24 +129,24 @@ describe('無断欠席・ペナルティ管理への導線（CMP-261005-2103）'
   })
 
   describe('機能ゲート・失敗の局所化', () => {
-    it.each(cases)('%s: 募集機能フラグ OFF では ADMIN でも導線を出さず、詳細 API も呼ばない', async (scopeType) => {
+    it.each(cases)('%s: 募集機能フラグ OFF では ADMIN でも導線を出さない', async (scopeType) => {
       state.recruitmentEnabled = false
       const wrapper = await mountHub(scopeType)
       const scopePath = scopeType === 'team' ? 'teams' : 'organizations'
       expect(wrapper.find(`a[href="/${scopePath}/sample/settings/public-settings"]`).exists()).toBe(true)
       expect(wrapper.find('a[href$="/no-shows"]').exists()).toBe(false)
       expect(wrapper.find('a[href$="/penalty-settings"]').exists()).toBe(false)
-      expect(state.api).not.toHaveBeenCalled()
     })
 
-    it.each(cases)('%s: numericId 取得失敗でも既存リンクは残り、募集区画だけエラー表示になる', async (scopeType) => {
-      state.api.mockReset().mockRejectedValue({ statusCode: 500 })
+    it.each(cases)('%s: 数値 ID を確認できない間（所属一覧の取得失敗）も既存リンクは残り、導線だけ消えてエラーが出る', async (scopeType) => {
+      state.numericId = null
+      state.listError = { statusCode: 500 }
       const wrapper = await mountHub(scopeType)
       const scopePath = scopeType === 'team' ? 'teams' : 'organizations'
       expect(wrapper.find(`a[href="/${scopePath}/sample/settings/public-settings"]`).exists()).toBe(true)
       expect(wrapper.find('a[href$="/no-shows"]').exists()).toBe(false)
       expect(wrapper.find('a[href$="/penalty-settings"]').exists()).toBe(false)
-      expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="admin-settings-hub-scope-list-error"]').exists()).toBe(true)
     })
 
     it.each(cases)('%s: 純 SYSTEM_ADMIN（スコープ管理権なし）には導線を出さない', async (scopeType) => {
@@ -151,7 +154,6 @@ describe('無断欠席・ペナルティ管理への導線（CMP-261005-2103）'
       const wrapper = await mountHub(scopeType)
       expect(wrapper.find('a[href$="/no-shows"]').exists()).toBe(false)
       expect(wrapper.find('a[href$="/penalty-settings"]').exists()).toBe(false)
-      expect(state.api).not.toHaveBeenCalled()
     })
   })
 })

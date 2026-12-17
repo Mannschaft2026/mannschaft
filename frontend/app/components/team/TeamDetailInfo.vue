@@ -122,6 +122,9 @@ async function onVisibilityConfirm() {
 
 function onVisibilityCancel() {
   resetVisibilityFlow()
+  // 保存していない選択は確定済みの値へ戻す（戻さないと選択欄だけが変わったままになる）。
+  // resetVisibilityFlow() は選択が変わって流れを破棄するときにも呼ばれるため、ここでだけ戻す。
+  selectedVisibility.value = props.visibility
 }
 
 /** PATCH。version は事前問い合わせの値をそのまま使う（古い version では再送しない）。 */

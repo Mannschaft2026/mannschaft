@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1603",
+  "scope": "app",
+  "implementation": {
+    "pr": 4924,
+    "sha": "613e618da43b8070537a596f7d25d4c5ecdc06b3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "権限の無い利用者（MEMBER・MANAGE_SHIFTS 無しの副管理者）にポジション管理タブの見出しが表示されない",
+      "tests": [
+        {
+          "name": "DEPUTY（権限なし・切替 OFF）: 管理者専用のポジション管理タブは出ない（tab 0件）",
+          "evidence": "frontend/tests/e2e/real/cmp-261125-2114-shift-manage-permission.real.spec.ts"
+        },
+        {
+          "name": "MEMBER: 管理者専用のポジション管理タブは出ない（tab 0件）",
+          "evidence": "frontend/tests/e2e/real/cmp-261125-2114-shift-manage-permission.real.spec.ts"
+        },
+        {
+          "name": "ADMIN・DEPUTY＋MANAGE_SHIFTS にはポジション管理タブが出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261125-2114-shift-manage-permission.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45987074483
+    },
+    {
+      "runId": 45987074621
+    },
+    {
+      "runId": 45987074497
+    },
+    {
+      "runId": 45987074426
+    },
+    {
+      "runId": 45987074499
+    },
+    {
+      "runId": 45987074418
+    },
+    {
+      "runId": 45987074620
+    },
+    {
+      "runId": 45987074356
+    },
+    {
+      "runId": 45987074480
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4924"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-exploratory.md"
+    }
+  },
+  "regressions": []
+}
