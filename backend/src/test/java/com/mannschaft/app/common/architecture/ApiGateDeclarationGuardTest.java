@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3850);   // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
+                .isEqualTo(3848);   // 3848 = 3850 − CMP-261216-1649 旧共有 API の共有 POST・取消 DELETE の2本
+                                    //   （PersonalBlogController。掲載申請へ移行済みの旧経路を撤去。13|13 → 11|11）。
+                                    // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
                                     //   一覧・再生成の 2 本に @AlwaysReachable(CORE)、残り 6 本にメソッド単位の閉鎖キーを付けた。
                                     //   本数は増えず（3850 のまま）、未宣言も 0 のまま（SealController 0|8 不変）。
                                     // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
