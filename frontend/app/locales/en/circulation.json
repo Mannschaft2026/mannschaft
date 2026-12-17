@@ -35,7 +35,10 @@
         "comment_placeholder": "Stamp comment (optional)",
         "submit": "Stamp",
         "success": "Stamped",
-        "failed": "Failed to stamp"
+        "failed": "Failed to stamp",
+        "seal_load_failed": "Could not load your seals. You cannot stamp right now, but you can skip.",
+        "go_to_seal_settings": "Go to seal settings",
+        "comment_failed": "Your stamp was recorded, but the comment could not be saved."
       },
       "comment": {
         "placeholder": "Enter a comment",

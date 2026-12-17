@@ -426,7 +426,9 @@
         "regenerate_success": "Sello regenerado",
         "regenerate_error": "Error al regenerar (hasta 3 veces por hora)",
         "save_defaults_success": "Configuración predeterminada guardada",
-        "save_defaults_error": "Error al guardar la configuración"
+        "save_defaults_error": "Error al guardar la configuración",
+        "load_error": "No se pudieron cargar tus sellos.",
+        "load_defaults_error": "No se pudo cargar la configuración predeterminada."
       },
       "scope_defaults": {
         "section_title": "Sellos predeterminados por ámbito",

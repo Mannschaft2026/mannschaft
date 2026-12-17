@@ -426,7 +426,9 @@
         "regenerate_success": "印鑑を再生成しました",
         "regenerate_error": "再生成に失敗しました（1時間に3回まで）",
         "save_defaults_success": "デフォルト設定を保存しました",
-        "save_defaults_error": "設定の保存に失敗しました"
+        "save_defaults_error": "設定の保存に失敗しました",
+        "load_error": "印鑑情報の取得に失敗しました",
+        "load_defaults_error": "デフォルト設定の取得に失敗しました"
       },
       "scope_defaults": {
         "section_title": "スコープ別デフォルト印鑑",

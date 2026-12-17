@@ -426,7 +426,9 @@
         "regenerate_success": "도장이 재생성되었습니다",
         "regenerate_error": "재생성에 실패했습니다（1시간에 최대 3회）",
         "save_defaults_success": "기본 설정이 저장되었습니다",
-        "save_defaults_error": "설정 저장에 실패했습니다"
+        "save_defaults_error": "설정 저장에 실패했습니다",
+        "load_error": "도장 정보를 불러오지 못했습니다.",
+        "load_defaults_error": "기본 설정을 불러오지 못했습니다."
       },
       "scope_defaults": {
         "section_title": "범위별 기본 인감",

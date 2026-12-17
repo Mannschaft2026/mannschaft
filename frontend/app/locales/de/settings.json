@@ -426,7 +426,9 @@
         "regenerate_success": "Siegel neu generiert",
         "regenerate_error": "Neu generieren fehlgeschlagen (bis zu 3 Mal pro Stunde)",
         "save_defaults_success": "Standardeinstellungen gespeichert",
-        "save_defaults_error": "Einstellungen konnten nicht gespeichert werden"
+        "save_defaults_error": "Einstellungen konnten nicht gespeichert werden",
+        "load_error": "Ihre Siegel konnten nicht geladen werden.",
+        "load_defaults_error": "Die Standardeinstellungen konnten nicht geladen werden."
       },
       "scope_defaults": {
         "section_title": "Standard-Stempel pro Bereich",

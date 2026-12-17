@@ -143,13 +143,22 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
         "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    ("pages/settings/seals.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
 }
 # 範囲内画面から部品・composable を経て「閉鎖キーが開いているときだけ」呼ぶ API（陣 A4-5 T1 で新設。Codex P2-7）。
 # (閉鎖判定を持つ部品・composable の FE 相対パス, メソッド, BE のパス): 理由。CLOSURE_GUARDED_CALLS が画面単位なのに対し、
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    ("composables/useAccountSeals.ts", "GET", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 一覧と別に取り、閉鎖中・未取得・失敗は既定を取得しない（useAccountSeals.spec.ts・settings-seals-closure.spec.ts）",
+    ("composables/useAccountSeals.ts", "PUT", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 既定の保存は閉鎖中は描かない「デフォルト設定」タブからだけ呼ぶ（settings-seals-closure.spec.ts）",
+    ("components/settings/SettingsSealSection.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 

@@ -426,7 +426,9 @@
         "regenerate_success": "印章已重新生成",
         "regenerate_error": "重新生成失败（每小时最多3次）",
         "save_defaults_success": "默认设置已保存",
-        "save_defaults_error": "保存设置失败"
+        "save_defaults_error": "保存设置失败",
+        "load_error": "获取印章信息失败。",
+        "load_defaults_error": "获取默认设置失败。"
       },
       "scope_defaults": {
         "section_title": "按范围设置的默认印章",

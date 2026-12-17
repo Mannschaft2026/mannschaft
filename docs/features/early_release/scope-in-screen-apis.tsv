@@ -675,8 +675,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		24
-GET	/api/v1/me/teams	in	role	MeController		26
+GET	/api/v1/me/organizations	in	role	MeController		25
+GET	/api/v1/me/teams	in	role	MeController		27
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -792,8 +792,8 @@ DELETE	/api/v1/me/scope-folders/{folderId}	in	scopefolder	MyScopeFolderControlle
 PUT	/api/v1/me/scope-folders/{folderId}	in	scopefolder	MyScopeFolderController		14
 POST	/api/v1/me/scope-folders/{folderId}/items	in	scopefolder	MyScopeFolderController		5
 DELETE	/api/v1/me/scope-folders/{folderId}/items/{scopeId}	in	scopefolder	MyScopeFolderController		20
-GET	/api/v1/users/{userId}/seals	in	seal	SealController		4
-POST	/api/v1/users/{userId}/seals/regenerate	in	seal	SealController		1
+GET	/api/v1/users/{userId}/seals	in	seal	SealController		5
+POST	/api/v1/users/{userId}/seals/regenerate	in	seal	SealController		2
 GET	/api/v1/search	in	search	GlobalSearchController		2
 GET	/api/v1/search/suggestions	in	search	GlobalSearchController		1
 GET	/api/v1/announcements/me	in	social	PersonalAnnouncementController		3
@@ -1054,9 +1054,6 @@ POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4
 DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
-GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
-PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
-GET	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	1
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
