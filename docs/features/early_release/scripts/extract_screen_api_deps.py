@@ -161,6 +161,13 @@ CLOSURE_GUARDED_SOURCES = {
     # 広告のケバブ（広告主の非表示）は閉鎖中は出さず、広告設定を取得・更新しない（Q4。SpotlightSlot.closure.spec.ts）。
     ("components/spotlight/SpotlightSlot.vue", "GET", "/api/v1/me/ad-preferences"):
         "閉鎖中は広告主の非表示メニューを出さず広告設定を取得しない（SpotlightSlot.closure.spec.ts）",
+    # お気に入りは範囲外（陣 A4-5 T3）。トグルボタンは閉鎖中（未取得・取得失敗を含む）に描かず、状態取得・登録・解除を呼ばない。
+    ("components/favorites/FavoriteToggleButton.vue", "GET", "/api/v1/me/favorites/check"):
+        "閉鎖中はお気に入りボタンを描かず状態を取得しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "POST", "/api/v1/me/favorites"):
+        "閉鎖中はお気に入りボタンを描かず登録しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "DELETE", "/api/v1/me/favorites/{favoriteId}"):
+        "閉鎖中はお気に入りボタンを描かず解除しない（FavoriteToggleButton.closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
