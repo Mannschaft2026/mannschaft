@@ -149,7 +149,18 @@ CLOSURE_GUARDED_CALLS = {
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # 試合は範囲外（陣 A4-5 T6）。予定詳細の「この試合を記録」は閉鎖中（未取得・取得失敗を含む）に描かず、
+    # 組織解決・既存試合の照会（by-schedule）・作成（POST matches）を呼ばない（EventDetailPanel.matchClosure.spec.ts）。
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 

@@ -1024,10 +1024,6 @@ POST	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}/reject	out	loyalt
 GET	/api/v1/teams/{teamId}/loyalty/operation-catalog	out	loyalty	LoyaltyController	A4	4
 POST	/api/v1/teams/{teamId}/loyalty/scan-previews	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/settings	out	loyalty	LoyaltyController	A4	4
-POST	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
-GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}	out	match	MatchRecordController	A4	4
-POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
-GET	/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}	out	match	MatchRecordController	A4	4
 GET	/api/v1/system-admin/moderation/dashboard	out	moderation	SystemAdminModerationController	A4	11
 GET	/api/v1/system-admin/moderation/settings	out	moderation	SystemAdminModerationController	A4	11
 GET	/api/v1/system-admin/moderation/settings/history	out	moderation	SystemAdminModerationController	A4	11
@@ -1046,8 +1042,6 @@ PATCH	/api/v1/system-admin/yabai/unflag-requests/{id}/review	out	moderation	Syst
 POST	/api/v1/organizations/{orgId}/notification-credits/payment-intents	out	notification	NotificationCreditPaymentIntentController	A4	1
 GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	out	notification	NotificationCreditSavedCardController	A4	1
 POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
-GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	out	performance	PerformanceStatsController	A4	11
-POST	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk	out	performance	PerformanceScheduleController	A4	11
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
 POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4	2
