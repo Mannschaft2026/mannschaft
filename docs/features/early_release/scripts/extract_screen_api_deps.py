@@ -27,6 +27,7 @@ BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲�
 - composable は関数単位で絞る（画面側が名前を使った関数と、その関数が同じファイル内で呼ぶ関数だけを数える）。
   名前の衝突（list・create 等）で過大に拾うことはあるが、取りこぼしよりは安全側に倒す。
 - 先頭が未解決の変数（`${base}/x` で base がファイル内の文字列で解けないもの）は数えず、件数だけ出す。
+- HTTP メソッドは呼び出しの引数の中だけで決める（陣 A4-5 T1。以前は URL の後ろ 300 文字を見て次の関数のメソッドを拾っていた）。
 """
 import os
 import re
@@ -1407,7 +1408,13 @@ def emit_section(d):
     o.append("- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）"
              "に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API"
              "（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: "
-             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。")
+             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。"
+             "部品・composable が閉鎖判定を持つものは `CLOSURE_GUARDED_SOURCES`（呼び出し経路単位。部品を切った経路でも届く画面では外さない）で外す"
+             + (": " + "、".join(f"`{m} {pa}`（`{c}`）" for (c, m, pa) in sorted(CLOSURE_GUARDED_SOURCES)) if CLOSURE_GUARDED_SOURCES else "（現在 0 件）")
+             + "。")
+    o.append("- メソッドは呼び出しの引数の中だけで判定する（`method:` が無ければ `api`・`$fetch` 等は GET、同じファイルのラッパー関数はその中の呼び出しのメソッド）。"
+             "先頭が `${X}`・`${X(...)}` の文字列はファイル内の基底パス（定数・関数・三項式を返す関数）で解き、束縛名を第 1 引数に渡す呼び出しも数える。"
+             "タグ名は `.vue` のテンプレート部からだけ拾う。照合は FE の変数を BE のパス変数に優先して当て、変数と固定語のたすき掛けは捨てる（陣 A4-5 T1）。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"
