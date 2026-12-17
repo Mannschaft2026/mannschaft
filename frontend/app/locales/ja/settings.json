@@ -322,6 +322,7 @@
         "unlink_error": "連携解除に失敗しました",
         "line_unlink_success": "LINE連携を解除しました",
         "line_unlink_error": "LINE連携の解除に失敗しました",
+        "line_load_error": "LINE連携の状態を取得できませんでした",
         "link_success": "{provider}と連携しました",
         "link_error": "連携URLの取得に失敗しました",
         "already_linked": "このアカウントはすでに{provider}と連携されています",
@@ -582,7 +583,8 @@
         "description": "ログイン・認証の履歴"
       },
       "linkedAccounts": {
-        "description": "OAuth・LINE連携管理"
+        "description": "OAuth・LINE連携管理",
+        "descriptionOauthOnly": "OAuth連携の管理"
       },
       "appearance": {
         "description": "テーマ・背景色・表示設定"

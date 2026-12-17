@@ -149,7 +149,18 @@ CLOSURE_GUARDED_CALLS = {
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # LINE 連携は範囲外機能（陣 A4-5 T4）。account.vue・linked-accounts.vue は composable 経由で LINE の状態取得・解除を呼ぶが、
+    # 閉鎖中（未取得・取得失敗を含む）は呼ばない。OAuth の取得・解除は範囲内で、LINE とは独立に呼ぶ。
+    ("composables/useAccountLinkedAccounts.ts", "GET", "/api/v1/users/me/line/status"):
+        "閉鎖中は LINE の状態を取得しない（useAccountLinkedAccounts.closure.spec.ts）",
+    ("composables/useAccountLinkedAccounts.ts", "DELETE", "/api/v1/users/me/line/link"):
+        "閉鎖中は LINE の連携を解除しない（useAccountLinkedAccounts.closure.spec.ts）",
+    # 連携節は emit 名 `unlinkLine` が API 関数名と衝突して account.vue から DELETE に届くと数えられる（名前の衝突）。節自体は API を呼ばず、
+    # 閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）。
+    ("components/settings/SettingsLinkedAccountsSection.vue", "DELETE", "/api/v1/users/me/line/link"):
+        "名前の衝突（emit 名）。閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 

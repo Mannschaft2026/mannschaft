@@ -322,6 +322,7 @@
         "unlink_error": "Failed to disconnect",
         "line_unlink_success": "LINE disconnected",
         "line_unlink_error": "Failed to disconnect LINE",
+        "line_load_error": "Failed to load the LINE connection status",
         "link_success": "Linked with {provider}",
         "link_error": "Failed to get link URL",
         "already_linked": "This account is already linked to {provider}",
@@ -582,7 +583,8 @@
         "description": "Login and authentication history"
       },
       "linkedAccounts": {
-        "description": "Manage OAuth and LINE connections"
+        "description": "Manage OAuth and LINE connections",
+        "descriptionOauthOnly": "Manage OAuth connections"
       },
       "appearance": {
         "description": "Theme, background color, display settings"

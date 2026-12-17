@@ -322,6 +322,7 @@
         "unlink_error": "연동 해제에 실패했습니다",
         "line_unlink_success": "LINE 연동이 해제되었습니다",
         "line_unlink_error": "LINE 연동 해제에 실패했습니다",
+        "line_load_error": "LINE 연동 상태를 불러오지 못했습니다",
         "link_success": "{provider}와(과) 연동되었습니다",
         "link_error": "연동 URL을 가져오지 못했습니다",
         "already_linked": "이 계정은 이미 {provider}와(과) 연동되어 있습니다",
@@ -582,7 +583,8 @@
         "description": "로그인・인증 이력"
       },
       "linkedAccounts": {
-        "description": "OAuth・LINE 연동 관리"
+        "description": "OAuth・LINE 연동 관리",
+        "descriptionOauthOnly": "OAuth 연동 관리"
       },
       "appearance": {
         "description": "테마・배경색・표시 설정"

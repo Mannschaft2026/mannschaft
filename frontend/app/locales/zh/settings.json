@@ -322,6 +322,7 @@
         "unlink_error": "解除连接失败",
         "line_unlink_success": "已解除 LINE 连接",
         "line_unlink_error": "解除 LINE 连接失败",
+        "line_load_error": "无法获取LINE连接状态",
         "link_success": "已与 {provider} 关联",
         "link_error": "获取关联 URL 失败",
         "already_linked": "此账户已与 {provider} 关联",
@@ -582,7 +583,8 @@
         "description": "登录和身份验证历史记录"
       },
       "linkedAccounts": {
-        "description": "管理OAuth和LINE连接"
+        "description": "管理OAuth和LINE连接",
+        "descriptionOauthOnly": "管理OAuth连接"
       },
       "appearance": {
         "description": "主题、背景色、显示设置"

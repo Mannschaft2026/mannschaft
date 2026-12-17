@@ -322,6 +322,7 @@
         "unlink_error": "Error al desconectar",
         "line_unlink_success": "LINE desconectado",
         "line_unlink_error": "Error al desconectar LINE",
+        "line_load_error": "No se pudo cargar el estado de la conexión de LINE",
         "link_success": "Vinculado con {provider}",
         "link_error": "Error al obtener URL de vinculación",
         "already_linked": "Esta cuenta ya está vinculada a {provider}",
@@ -582,7 +583,8 @@
         "description": "Historial de inicio de sesión y autenticación"
       },
       "linkedAccounts": {
-        "description": "Gestionar conexiones OAuth y LINE"
+        "description": "Gestionar conexiones OAuth y LINE",
+        "descriptionOauthOnly": "Gestionar conexiones OAuth"
       },
       "appearance": {
         "description": "Tema, color de fondo, configuración de visualización"

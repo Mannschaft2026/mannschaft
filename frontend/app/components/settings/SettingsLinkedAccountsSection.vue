@@ -12,6 +12,8 @@ defineEmits<{
   linkOAuth: [provider: string]
 }>()
 
+// LINE 連携は範囲外（先行リリース A4-5 T4）。閉鎖・未取得・取得失敗では LINE の節を描かない。
+const scopeOpen = useExtendedScopeOpen()
 const { formatDateTime } = useDatetime()
 
 function formatDate(dateStr: string | null): string {
@@ -89,7 +91,7 @@ function providerIcon(provider: string) {
     </div>
   </SectionCard>
 
-  <SectionCard :title="$t('settings.linked_accounts.line_section_title')">
+  <SectionCard v-if="scopeOpen" :title="$t('settings.linked_accounts.line_section_title')">
     <div v-if="lineStatus?.isLinked" class="space-y-4">
       <div class="flex items-center gap-4">
         <img
