@@ -39,7 +39,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const superseded = navigationSupersededChecker(nuxtApp, to)
 
   // 数値 ID の URL（/teams/1/admin/...）: me/permissions は slug 専用（数値だと 404）なので、権限判定の前に
-  // 所属一覧から slug を解決して slug 版の同じ path へ replace で寄せる（path 後半・query・hash を保持）。
+  // 所属一覧から slug を解決して slug 版の同じ path へ寄せる（path 後半・query・hash を保持）。
   // BE は数字だけの slug を禁止している（SlugValidator）ため slug と取り違えない。
   // 所属外・存在しない ID は権限なしと同じ扱い（管理 API・me/permissions は呼ばない）。
   let numericNotMember = false
@@ -62,10 +62,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
       // エンコード済みの数値 ID（%31）も同じ数値 ID として解決する（別の URL は決して作らない）。
       const segments = to.path.split('/')
       segments[2] = encodeURIComponent(resolved)
-      return navigateTo(
-        { path: segments.join('/'), query: to.query, hash: to.hash },
-        { replace: true },
-      )
+      // replace は指定しない: ガード内のリダイレクトは元の遷移の replace/push を引き継ぐ。数値 ID 版は元の遷移の
+      // エントリごと slug 版に置き換わって履歴に残らず、SPA の push では直前のページ（dashboard 等）が残る。
+      // （replace: true を付けると push 前の現在エントリを上書きし、戻るで直前のページへ戻れなくなる）
+      return navigateTo({ path: segments.join('/'), query: to.query, hash: to.hash })
     }
     if (!resolved) numericNotMember = true
   }
