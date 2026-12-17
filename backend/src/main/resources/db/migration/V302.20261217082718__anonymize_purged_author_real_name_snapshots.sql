@@ -8,6 +8,10 @@
 ALTER TABLE team_name_disclosure_change_logs MODIFY COLUMN changed_by BIGINT NULL;
 ALTER TABLE organization_name_disclosure_change_logs MODIFY COLUMN changed_by BIGINT NULL;
 
+-- 1b. 退会者ごとの changed_by の NULL 化（publicview の強匿名化リスナー）が全走査にならないよう索引を張る
+CREATE INDEX idx_tndcl_changed_by ON team_name_disclosure_change_logs (changed_by);
+CREATE INDEX idx_ondcl_changed_by ON organization_name_disclosure_change_logs (changed_by);
+
 -- 2. 本名の写しの匿名化
 UPDATE blog_posts
    SET author_real_name_snapshot = '退会済みユーザー', updated_at = updated_at
