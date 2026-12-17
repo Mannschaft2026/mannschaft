@@ -7,7 +7,6 @@ import com.mannschaft.app.event.visibility.EventVisibilityProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -288,15 +287,4 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
 
         Byte getReminderCount();
     }
-
-    /**
-     * 退会30日後の強匿名化: 本人が作成したイベントの本名スナップショットを固定文字列へ上書きする（論理削除行も対象）。
-     * ネイティブクエリで @SQLRestriction を回避し、updated_at・version は変えない。作成者 ID は孤児 ID のまま残す。
-     *
-     * @return 更新した行数
-     */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "UPDATE events SET author_real_name_snapshot = :label, updated_at = updated_at "
-            + "WHERE created_by = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
-    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("label") String label);
 }

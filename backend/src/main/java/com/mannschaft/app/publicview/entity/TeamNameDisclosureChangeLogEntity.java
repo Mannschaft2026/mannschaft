@@ -33,8 +33,8 @@ public class TeamNameDisclosureChangeLogEntity extends UuidV7Entity {
     @Column(name = "team_id", nullable = false)
     private Long teamId;
 
-    /** 変更を行ったユーザー ID。FK 制約なし（クロスドメイン FK 禁止原則に従う）。 */
-    @Column(name = "changed_by", nullable = false)
+    /** 変更を行ったユーザー ID。変更者の退会30日後に NULL になる（CMP-261217-1530）。FK 制約なし（クロスドメイン FK 禁止原則に従う）。 */
+    @Column(name = "changed_by")
     private Long changedBy;
 
     /** 変更前の表示モード。 */

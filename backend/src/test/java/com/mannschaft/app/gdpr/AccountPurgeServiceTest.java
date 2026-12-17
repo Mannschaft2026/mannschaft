@@ -239,7 +239,7 @@ class AccountPurgeServiceTest {
                     "knowledgebase", "favorite", "membership", "weather", "inbox",
                     "timetable.notes", "seal", "visibility", "ranch", "diagnosis",
                     "shift", "parking", "advertising", "property", "village", "effortrecord",
-                    "confirmabledraft", "activity", "member", "moduleevent");
+                    "confirmabledraft", "activity", "member", "moduleevent", "publicview", "event");
             verify(completionStatusRepository, org.mockito.Mockito.times(expectedDomains.size()))
                     .save(any(AccountPurgeCompletionStatusEntity.class));
             for (String domain : expectedDomains) {
