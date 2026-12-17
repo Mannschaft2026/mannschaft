@@ -134,6 +134,23 @@ public class ShiftBudgetCorrectionQueryService {
         return live;
     }
 
+    /**
+     * 訂正行の勤務枠（最新のコミット済み行を、別の読取専用 TX で読む）。訂正の書込み TX が、訂正行をロックする前に
+     * 勤務枠をロックするために使う（Codex r5 P1: 勤務枠 → 訂正行の順にそろえ、公開・再公開の予定記録とのデッドロックを防ぐ）。
+     *
+     * <p>書込み TX の中の通常 SELECT は、年度行ロックより前に決まった REPEATABLE READ のスナップショットを読むため、
+     * ロック待ちの間に確定した訂正行（直前の取消など）が見えない。ロック付き読み取りは勤務枠より先に訂正行をロックしてしまう。
+     * そのため別 TX（{@link Propagation#REQUIRES_NEW}。行ロックを取らない）で読む。訂正行は追記のみで勤務枠は変わらないので、
+     * 読んだ後に変わることはない（対象の存在・最新性は、勤務枠のロック後に書込み TX がロック付き読み取りで再検証する）。</p>
+     *
+     * @return 勤務枠 ID。訂正行が無い・勤務枠の無い明細なら空
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public Optional<Long> slotOfCorrection(UUID correctionId, UUID closeRecordId) {
+        return correctionRepository.findByIdAndCloseRecordId(correctionId, closeRecordId)
+                .map(BudgetMonthlyCloseCorrectionEntity::getSlotId);
+    }
+
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */
     public ShiftBudgetCorrectionOverlay overlay(Long allocationId) {
         List<BudgetMonthlyCloseRecordEntity> records = recordRepository.findByAllocationId(allocationId);
@@ -210,6 +227,11 @@ public class ShiftBudgetCorrectionQueryService {
         BudgetTransactionEntity journal = journals.get(0);
         Optional<BudgetMonthlyCloseRecordEntity> found = recordRepository.findByOriginalTransactionId(journal.getId());
         if (found.isEmpty()) {
+            // 締め記録の作成（訂正の登録）と同じ明細集合の整合性検査（Codex r5 P2）。印の無い旧締め（LEGACY_IMPORT）が
+            // 同じ割当に複数あると、close_event_id の無い確定明細がすべての旧締めに数えられ、元件数を誤る。特定できなければ 409。
+            if (!facts.matchesJournal(journal.getAmount())) {
+                throw new BusinessException(BudgetErrorCode.BUDGET_033);
+            }
             return new ShiftBudgetCorrectionHistoryView(new ShiftBudgetCloseView(journal.getAmount(),
                     facts.lines().size(), facts.closedAt() != null ? facts.closedAt()
                             : journal.getCreatedAt().atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant(),

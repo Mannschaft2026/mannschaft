@@ -73,7 +73,8 @@ public class ShiftBudgetAllocationReadFacade {
      * 金額欄を訂正後の値にし、差額合計を添える（訂正が無くても確定額が消化額を超えない式を適用する）。
      *
      * <p>確定額の基準は生存 CONFIRMED 明細の生合計（端数込み）なので、重ねるのは丸め前の差額。
-     * 予定額部分は消化額キャッシュ（円単位）から、同じ生合計を円に丸めた値を引いて出す（集計列 confirmed_amount は
+     * 予定額部分は消化額キャッシュ（明細ごとに円へ丸めて加減算）から、同じ丸め単位の「生存 CONFIRMED 明細を明細ごとに
+     * 円へ丸めた合計」（割当の読取と同じ TX で集計した内部値）を引いて出す（Codex r5 P1。集計列 confirmed_amount は
      * 使わない。CMP-260910-1558 AC-1: 集計列が 0 のままずれた割当で予定額を水増ししない）。
      * 応答の {@code correction_delta_total} は仕訳ベース（丸め済み）の差額。</p>
      */
@@ -81,8 +82,8 @@ public class ShiftBudgetAllocationReadFacade {
         BigDecimal confirmed = CorrectedAmounts.confirmed(base.confirmedAmount(), delta.exact());
         return base.toBuilder()
                 .confirmedAmount(confirmed)
-                .consumedAmount(CorrectedAmounts.consumedOver(base.consumedAmount(),
-                        CorrectedAmounts.yenOf(base.confirmedAmount()), confirmed))
+                .consumedAmount(CorrectedAmounts.consumedOver(base.consumedAmount(), base.confirmedYenAmount(),
+                        confirmed))
                 .correctionDeltaTotal(delta.posted())
                 .build();
     }

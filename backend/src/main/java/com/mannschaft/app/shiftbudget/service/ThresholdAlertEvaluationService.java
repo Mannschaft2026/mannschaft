@@ -179,7 +179,8 @@ public class ThresholdAlertEvaluationService {
     /**
      * 訂正後の消化額（reader と同じ式。F08.7 §6.8）。確定額の基準は生存 CONFIRMED 消化の生合計（集計列
      * confirmed_amount は CMP-260910-1556 の部分適用で 0 のままずれた実例があるため使わない）、重ねる差額は丸め前の差額。
-     * 予定額部分は消化額キャッシュから同じ生合計を円に丸めた値を引いて出す。
+     * 予定額部分は消化額キャッシュ（明細ごとに円へ丸めて加減算）から、同じ丸め単位の「生存 CONFIRMED 明細を明細ごとに
+     * 円へ丸めた合計」を引いて出す（Codex r5 P1）。
      */
     private BigDecimal correctedConsumed(ShiftBudgetAllocationEntity allocation, BigDecimal correctionDelta) {
         if (allocation.getConsumedAmount() == null) {
@@ -190,7 +191,13 @@ public class ThresholdAlertEvaluationService {
                 .filter(java.util.Objects::nonNull)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
-        return CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), CorrectedAmounts.yenOf(liveConfirmed),
+        BigDecimal liveConfirmedYen = consumptionRepository.aggregateLiveConfirmedYen(List.of(allocation.getId()))
+                .stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedYenRow::getConfirmedYen)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+        return CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), liveConfirmedYen,
                 CorrectedAmounts.confirmed(liveConfirmed, correctionDelta));
     }
 

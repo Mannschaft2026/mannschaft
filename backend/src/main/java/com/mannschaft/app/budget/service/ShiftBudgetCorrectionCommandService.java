@@ -87,6 +87,8 @@ public class ShiftBudgetCorrectionCommandService {
     private final BudgetFiscalYearRepository fiscalYearRepository;
     private final BudgetMonthlyCloseRecordRepository recordRepository;
     private final BudgetMonthlyCloseCorrectionRepository correctionRepository;
+    /** 訂正行の勤務枠を別 TX で読む（勤務枠 → 訂正行のロック順のため。Codex r5 P1）。 */
+    private final ShiftBudgetCorrectionQueryService slotLocator;
 
     /** 明細1行の現在値。 */
     private record LineState(String lineKind, Long consumptionId, UUID addedLineId, Long userId, Long slotId,
@@ -237,6 +239,9 @@ public class ShiftBudgetCorrectionCommandService {
                 return new Transition(KIND_ADD, null, before, after);
             }
             case KIND_MODIFY -> {
+                // 勤務枠 → 訂正行の順に取る（取消済みの明細の訂正＝復活では、続く重複検査が勤務枠を取る。訂正行を先に取ると、
+                // 勤務枠 → 訂正行の順に取る公開・再公開の予定記録とデッドロックする。Codex r5 P1）
+                lockSlot(slotOfLine(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId()));
                 LineState cur = currentState(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId());
                 BigDecimal hours = scale2(cmd.hours());
                 BigDecimal rate = scale2(cmd.hourlyRate());
@@ -251,6 +256,8 @@ public class ShiftBudgetCorrectionCommandService {
                 return new Transition(KIND_MODIFY, null, cur, after);
             }
             case KIND_CANCEL -> {
+                // 取消は勤務枠×人の計上を増やさないが、全経路で「勤務枠 → 訂正行」の順にそろえる（Codex r5 P1）
+                lockSlot(slotOfLine(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId()));
                 LineState cur = currentState(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId());
                 if (!cur.live()) {
                     throw new BusinessException(BudgetErrorCode.BUDGET_034);
@@ -260,6 +267,9 @@ public class ShiftBudgetCorrectionCommandService {
                 return new Transition(KIND_CANCEL, null, cur, after);
             }
             case KIND_REVERSAL -> {
+                // 復活対象の勤務枠を先に特定してロックし、その後で訂正行をロックして最新状態を再検証する（Codex r5 P1）。
+                // 対象の訂正行の勤務枠は作成後に変わらない（訂正行は追記のみ）ので、別 TX の最新のコミット済み行で特定する。
+                lockSlot(slotLocator.slotOfCorrection(cmd.reversesCorrectionId(), record.getId()).orElse(null));
                 BudgetMonthlyCloseCorrectionEntity target = correctionRepository
                         .findByIdAndCloseRecordIdForUpdate(cmd.reversesCorrectionId(), record.getId())
                         .orElseThrow(() -> new BusinessException(BudgetErrorCode.BUDGET_028));
@@ -281,6 +291,36 @@ public class ShiftBudgetCorrectionCommandService {
             }
             default -> throw new BusinessException(BudgetErrorCode.BUDGET_035);
         }
+    }
+
+    /** 勤務枠の行ロック（勤務枠の無い明細は何もしない）。同じ TX での再取得は待たない。 */
+    private void lockSlot(Long slotId) {
+        if (slotId != null) {
+            correctionRepository.lockShiftSlot(slotId);
+        }
+    }
+
+    /**
+     * 明細の勤務枠（行ロックを取らない読取。勤務枠は明細の作成後に変わらない: 元の明細は締めた時点の消化行の勤務枠、
+     * 追加明細は ADD 行の勤務枠を以後の訂正行も引き継ぐ）。訂正行をロックする前に勤務枠をロックするために使う。
+     * 特定できなければ null（続く現在値の取得が 404 にする）。
+     */
+    private Long slotOfLine(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd, String lineKind,
+                            Long consumptionId, UUID addedLineId) {
+        if (LINE_ORIGINAL.equals(lineKind) && consumptionId != null) {
+            return cmd.snapshot().lines().stream()
+                    .filter(l -> Objects.equals(l.consumptionId(), consumptionId))
+                    .map(ClosedLine::slotId)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (LINE_ADDED.equals(lineKind) && addedLineId != null) {
+            // ADD 行の ID が追加明細ID。この TX のスナップショットではロック待ちの間に確定した ADD が見えないため、
+            // 別 TX の最新のコミット済み行で読む
+            return slotLocator.slotOfCorrection(addedLineId, record.getId()).orElse(null);
+        }
+        return null;
     }
 
     private static LineState withValues(LineState base, BigDecimal hours, BigDecimal rate, BigDecimal amount,
@@ -427,9 +467,8 @@ public class ShiftBudgetCorrectionCommandService {
 
     private BudgetMonthlyCloseRecordEntity createRecord(ShiftBudgetCorrectionCommand cmd,
                                                         BudgetTransactionEntity journal) {
-        BigDecimal exact = cmd.snapshot().lines().stream().map(ClosedLine::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
-        if (exact.setScale(0, RoundingMode.HALF_UP).compareTo(journal.getAmount()) != 0) {
+        BigDecimal exact = cmd.snapshot().exactTotal();
+        if (!cmd.snapshot().matchesJournal(journal.getAmount())) {
             // 複数月を締めた割当など、確定明細の合計が原仕訳と合わないものは月を特定できない。誤った訂正を作らない。
             log.warn("締め後訂正: 確定明細の合計が原仕訳と一致しない: allocId={}, month={}, lines={}, journal={}",
                     cmd.allocationId(), cmd.targetMonth(), exact, journal.getAmount());

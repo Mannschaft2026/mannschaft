@@ -72,6 +72,24 @@ public interface ShiftBudgetConsumptionRepository
             + "GROUP BY c.allocationId")
     List<ConfirmedAggregateRow> aggregateLiveConfirmed(@Param("allocationIds") Collection<Long> allocationIds);
 
+    /**
+     * CMP-260909-2152（Codex r5 P1）: 割当ごとの生存 CONFIRMED 消化を<b>明細ごとに円へ丸めて</b>合計した値。
+     *
+     * <p>消化額キャッシュ {@code consumed_amount}（DECIMAL(12,0)）は明細ごとに円へ丸めて加減算されるため、そこから
+     * 予定額部分を出すときに引く確定額も同じ丸め単位（明細ごとの円）でなければならない。明細合計を1回だけ丸めた値を引くと、
+     * 100.51円×3件（キャッシュ303円・合計の丸め302円）で全件を取り消しても予定の無い1円が残る。
+     * MySQL の ROUND（DECIMAL は 0.5 を0から遠ざける）はキャッシュへの格納時の丸めと同じ。</p>
+     *
+     * <p>CONFIRMED が 1 件も無い割当は結果に現れない（呼び出し側で 0 円として扱う）。</p>
+     */
+    @Query("SELECT c.allocationId AS allocationId, SUM(ROUND(c.amount, 0)) AS confirmedYen "
+            + "FROM ShiftBudgetConsumptionEntity c "
+            + "WHERE c.allocationId IN :allocationIds "
+            + "AND c.status = com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED "
+            + "AND c.deletedAt IS NULL "
+            + "GROUP BY c.allocationId")
+    List<ConfirmedYenRow> aggregateLiveConfirmedYen(@Param("allocationIds") Collection<Long> allocationIds);
+
     /** CMP-260910-1558: 割当の生存 CONFIRMED 消化を ID 順で返す（確定済み消化の一覧・解除用）。 */
     List<ShiftBudgetConsumptionEntity> findByAllocationIdAndStatusAndDeletedAtIsNullOrderByIdAsc(
             Long allocationId, ShiftBudgetConsumptionStatus status);
@@ -369,6 +387,13 @@ public interface ShiftBudgetConsumptionRepository
         Long getConfirmedCount();
 
         BigDecimal getConfirmedAmount();
+    }
+
+    /** {@link #aggregateLiveConfirmedYen(Collection)} の射影。 */
+    interface ConfirmedYenRow {
+        Long getAllocationId();
+
+        BigDecimal getConfirmedYen();
     }
 
     /** claim前の不変スナップショット。clearAutomaticallyで失効するEntityを持ち回らない。 */

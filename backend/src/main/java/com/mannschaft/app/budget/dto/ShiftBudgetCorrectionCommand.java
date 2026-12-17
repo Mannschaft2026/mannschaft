@@ -64,6 +64,22 @@ public record ShiftBudgetCorrectionCommand(
             plannedSlotUsers = plannedSlotUsers == null ? Set.of() : Set.copyOf(plannedSlotUsers);
             otherCloseConfirmed = otherCloseConfirmed == null ? Map.of() : Map.copyOf(otherCloseConfirmed);
         }
+
+        /** 確定明細の合計（端数込み。小数2桁）。 */
+        public BigDecimal exactTotal() {
+            return lines.stream().map(ClosedLine::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+
+        /**
+         * 確定明細の集合がこの締めの原仕訳と一致するか（合計を円に丸めた値が原仕訳の金額と等しいか）。
+         * 一致しなければ、この締めの明細を特定できない（印の無い旧締めが同じ割当に複数あるなど）。
+         * 訂正の登録（締め記録の作成）と、訂正前の履歴の取得で同じ検査を使う（Codex r5 P2）。
+         */
+        public boolean matchesJournal(BigDecimal journalAmount) {
+            return journalAmount != null
+                    && exactTotal().setScale(0, java.math.RoundingMode.HALF_UP).compareTo(journalAmount) == 0;
+        }
     }
 
     /** 締めで確定した消化明細1行（元の値。訂正は別表に追記するためここは変わらない）。 */

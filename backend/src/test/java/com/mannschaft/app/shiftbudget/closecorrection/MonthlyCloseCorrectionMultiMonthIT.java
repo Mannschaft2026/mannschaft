@@ -253,6 +253,81 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         assertThat(consumptionRows(allocationId)).isEqualTo(consumptionsBefore);
     }
 
+    @Test
+    @DisplayName("試練67 Codex r5 P2 印の無い旧締めが2回ある割当は、訂正前の履歴でも明細集合を特定できず BUDGET_033（409）。"
+            + "close_event_id の無い確定明細を両方の旧締めに数えて元件数を誤らない")
+    void 試練67_印の無い旧締めが2回ある割当の履歴は特定できず拒否される() throws Exception {
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
+        consumption(allocationId, nextSlot(), workerId, "1200", "4", ShiftBudgetConsumptionStatus.CONFIRMED);
+        consumption(allocationId, nextSlot(), workerId, "1300", "4", ShiftBudgetConsumptionStatus.CONFIRMED);
+        Long aprilJournal = legacyJournal(allocationId, LocalDate.of(2026, 4, 30), "4800");
+        Long mayJournal = legacyJournal(allocationId, LocalDate.of(2026, 5, 31), "5200");
+        legacyCloseEvent(allocationId, "2026-04", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30),
+                LocalDate.of(2026, 4, 30), aprilJournal);
+        legacyCloseEvent(allocationId, "2026-05", LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31),
+                LocalDate.of(2026, 5, 31), mayJournal);
+
+        for (String periodKey : List.of("2026-04", "2026-05")) {
+            mvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get(base(allocationId, periodKey) + "/corrections"), adminId, orgId))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        }
+        assertThat(recordCount(allocationId, "2026-04")).isZero();
+        assertThat(recordCount(allocationId, "2026-05")).isZero();
+    }
+
+    @Test
+    @DisplayName("試練66 Codex r5 P1 取消済みの締め後追加の勤務枠で、再公開の予定記録と取消の取消（復活）が並行しても"
+            + "デッドロックしない（両経路とも勤務枠 → 訂正行の順にロックする）。復活が成功し、予定は作られない")
+    void 試練66_再公開と復活の並行でデッドロックしない() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        closePeriod(APRIL);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        String added = data(correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1],
+                slot[0], "2", "1000", 0, "4月の追加")).andExpect(status().isCreated())).path("added_line_id").asText();
+        String cancel = data(correct(allocationId, "2026-04", cancelAdded(added, 1, "4月の追加を取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+        // 勤務枠が未締めの 5月へ移る（再公開を待つ）
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
+                Long.class, slot[0]);
+        int failedBefore = jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_failed_events", Integer.class);
+
+        CompletableFuture<Void> republish;
+        CompletableFuture<Integer> revival;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            // 勤務枠の訂正行（追加・取消）を別接続で握る。先に送る復活は訂正行の手前で、後から走る再公開は
+            // 勤務枠を取った後の訂正行の共有ロックで待つ。訂正行を先に取る実装（訂正行 → 勤務枠）だと、解放後に
+            // 復活が訂正行を取って勤務枠を待ち、再公開が勤務枠を持ったまま訂正行を待つ循環になる
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "SELECT id FROM budget_monthly_close_corrections WHERE slot_id = ? FOR UPDATE")) {
+                ps.setLong(1, slot[1]);
+                ps.executeQuery().close();
+            }
+            revival = CompletableFuture.supplyAsync(() -> revive(allocationId, "2026-04", cancel));
+            Thread.sleep(2000);
+            republish = CompletableFuture.runAsync(() -> recordListener.onShiftPublished(
+                    new ShiftPublishedEvent(slot[0], teamId, adminId, null, generation)));
+            Thread.sleep(2000);
+            assertThat(republish.isDone() || revival.isDone()).as("両者ともロックを待つはず").isFalse();
+            holder.commit();
+        }
+        republish.get(60, TimeUnit.SECONDS);
+        assertThat(revival.get(60, TimeUnit.SECONDS)).as("復活はデッドロックで落ちずに成功する").isEqualTo(201);
+        List<Map<String, Object>> failed = jdbc.queryForList("SELECT event_type, source_id, error_message "
+                + "FROM shift_budget_failed_events ORDER BY id");
+        assertThat(failed.size() - failedBefore).as("再公開の予定記録もデッドロックで失敗しない: %s", failed).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ? "
+                + "AND user_id = ? AND status IN ('PLANNED', 'CONFIRMED') AND deleted_at IS NULL", Integer.class,
+                slot[1], workerId)).as("復活した締め後追加で計上済みなので予定は作らない").isZero();
+    }
+
     // ───────────── Codex 検分（β）P1-1・P1-3 の回帰 ─────────────
 
     @Test

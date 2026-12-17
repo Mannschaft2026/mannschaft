@@ -38,6 +38,12 @@ public interface BudgetMonthlyCloseCorrectionRepository
      * 1000 だけ減る等）。ロック付き読み取りは最新のコミット済み行を読む。各明細の最新は呼出側が revision で選ぶ。
      */
 
+    /**
+     * 訂正行（締め記録の中に限る）。ロック無しの読取。訂正の書込み TX の中では使わない（勤務枠の特定は
+     * {@code ShiftBudgetCorrectionQueryService#slotOfCorrection} が別 TX で行う）。
+     */
+    Optional<BudgetMonthlyCloseCorrectionEntity> findByIdAndCloseRecordId(UUID id, UUID closeRecordId);
+
     /** 取消（REVERSAL）の対象の訂正行を、ロック付き読み取りで読む（締め記録の中に限る）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.id = :id AND c.closeRecordId = :closeRecordId")

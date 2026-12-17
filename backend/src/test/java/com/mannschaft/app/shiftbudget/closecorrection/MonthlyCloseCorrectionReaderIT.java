@@ -117,15 +117,16 @@ class MonthlyCloseCorrectionReaderIT extends MonthlyCloseCorrectionTestBase {
         postCorrection(adminId, allocationId, cancel(l2, 1, "取消2")).andExpect(status().isCreated());
         postCorrection(adminId, allocationId, cancel(l3, 2, "取消3")).andExpect(status().isCreated());
 
-        // max(0, 800 − 301) + 0 = 499（予定額部分の既存端数ずれは範囲外）
-        assertAllocationAmounts(adminId, allocationId, "499", "0", "-301");
+        // 予定額部分は、キャッシュ（明細ごとに円で丸めて加算: 100+100+100+500=800）から、同じ丸め単位の
+        // 「確定明細を明細ごとに円へ丸めた合計」（100×3=300）を引く（Codex r5 P1）。max(0, 800 − 300) + 0 = 500（予定の 500 円だけ）
+        assertAllocationAmounts(adminId, allocationId, "500", "0", "-301");
         JsonNode s = data(summary(adminId, allocationId).andExpect(status().isOk()));
-        assertNumber(s, "consumed_amount", "499");
+        assertNumber(s, "consumed_amount", "500");
         assertNumber(s, "confirmed_amount", "0");
-        assertNumber(s, "remaining_amount", "9501");
+        assertNumber(s, "remaining_amount", "9500");
         for (JsonNode item : data(list(adminId).andExpect(status().isOk())).path("items")) {
             if (item.path("id").asLong() == allocationId) {
-                assertNumber(item, "consumed_amount", "499");
+                assertNumber(item, "consumed_amount", "500");
                 assertNumber(item, "confirmed_amount", "0");
             }
         }
@@ -146,6 +147,35 @@ class MonthlyCloseCorrectionReaderIT extends MonthlyCloseCorrectionTestBase {
         JsonNode s = data(summary(adminId, allocationId).andExpect(status().isOk()));
         assertNumber(s, "consumed_amount", "301.47");
         assertNumber(s, "confirmed_amount", "301.47");
+    }
+
+    @Test
+    @DisplayName("試練68 Codex r5 P1 明細ごとに切り上がる端数（100.51円×3件: キャッシュ303円・合計の丸め302円）を全件取消すと、"
+            + "予定が無いので割当・summary・一覧の消化額は 0（丸め単位の違う値を差し引いて1円を残さない）")
+    void 試練68_明細ごとの丸め差を予定消化額として残さない() throws Exception {
+        Long allocationId = allocation("10000");
+        Long l1 = planned(allocationId, workerId, "100.51", "1");
+        Long l2 = planned(allocationId, workerId, "100.51", "1");
+        Long l3 = planned(allocationId, workerId, "100.51", "1");
+        closeJune();
+        assertThat(allocationCache(allocationId).get("consumed_amount").toString())
+                .as("キャッシュは明細ごとに円へ丸めて加算される（101×3）").isEqualTo("303");
+
+        postCorrection(adminId, allocationId, cancel(l1, 0, "取消1")).andExpect(status().isCreated());
+        postCorrection(adminId, allocationId, cancel(l2, 1, "取消2")).andExpect(status().isCreated());
+        postCorrection(adminId, allocationId, cancel(l3, 2, "取消3")).andExpect(status().isCreated());
+
+        assertAllocationAmounts(adminId, allocationId, "0", "0", "-302");
+        JsonNode s = data(summary(adminId, allocationId).andExpect(status().isOk()));
+        assertNumber(s, "consumed_amount", "0");
+        assertNumber(s, "confirmed_amount", "0");
+        assertNumber(s, "remaining_amount", "10000");
+        for (JsonNode item : data(list(adminId).andExpect(status().isOk())).path("items")) {
+            if (item.path("id").asLong() == allocationId) {
+                assertNumber(item, "consumed_amount", "0");
+                assertNumber(item, "confirmed_amount", "0");
+            }
+        }
     }
 
     // ───────────── 試練13 クエリ数（AC12） ─────────────

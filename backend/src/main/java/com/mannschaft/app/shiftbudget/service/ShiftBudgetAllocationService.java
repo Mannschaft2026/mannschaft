@@ -90,10 +90,11 @@ public class ShiftBudgetAllocationService {
                 allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
                         organizationId, pageable);
 
-        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(
-                entities.stream().map(ShiftBudgetAllocationEntity::getId).toList());
+        List<Long> ids = entities.stream().map(ShiftBudgetAllocationEntity::getId).toList();
+        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(ids);
+        Map<Long, BigDecimal> confirmedYen = confirmedYen(ids);
         List<AllocationResponse> items = entities.stream()
-                .map(entity -> toResponse(entity, entity.getId(), confirmed))
+                .map(entity -> toResponse(entity, entity.getId(), confirmed, confirmedYen))
                 .toList();
 
         // 厳密な total は別 count クエリで取れるが、Phase 9-β では items.size() で簡易表示
@@ -121,7 +122,8 @@ public class ShiftBudgetAllocationService {
         requireBudgetView(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
-        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -267,7 +269,8 @@ public class ShiftBudgetAllocationService {
                 null, null, null,
                 buildUpdateMetadata(entity, beforeAmount));
 
-        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -363,14 +366,34 @@ public class ShiftBudgetAllocationService {
                 .collect(Collectors.toMap(ConfirmedAggregateRow::getAllocationId, Function.identity()));
     }
 
+    /**
+     * 割当ごとの生存 CONFIRMED 消化を明細ごとに円へ丸めた合計（CMP-260909-2152 Codex r5 P1）。訂正後の消化額の予定額部分を、
+     * 明細ごとに円で丸めて加減算される消化額キャッシュと同じ丸め単位で出すために、割当の読取と同じ TX で集計する。
+     */
+    private Map<Long, BigDecimal> confirmedYen(List<Long> allocationIds) {
+        if (allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> yen = new java.util.HashMap<>();
+        for (ShiftBudgetConsumptionRepository.ConfirmedYenRow row
+                : consumptionRepository.aggregateLiveConfirmedYen(allocationIds)) {
+            if (row.getAllocationId() != null && row.getConfirmedYen() != null) {
+                yen.put(row.getAllocationId(), row.getConfirmedYen());
+            }
+        }
+        return yen;
+    }
+
     private static AllocationResponse toResponse(ShiftBudgetAllocationEntity entity, Long allocationId,
-                                                 Map<Long, ConfirmedAggregateRow> confirmed) {
+                                                 Map<Long, ConfirmedAggregateRow> confirmed,
+                                                 Map<Long, BigDecimal> confirmedYen) {
         ConfirmedAggregateRow row = allocationId == null ? null : confirmed.get(allocationId);
+        BigDecimal yen = allocationId == null ? BigDecimal.ZERO : confirmedYen.getOrDefault(allocationId, BigDecimal.ZERO);
         if (row == null) {
-            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO);
+            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO, yen);
         }
         BigDecimal amount = row.getConfirmedAmount() == null ? BigDecimal.ZERO : row.getConfirmedAmount();
-        return AllocationResponse.from(entity, row.getConfirmedCount(), amount);
+        return AllocationResponse.from(entity, row.getConfirmedCount(), amount, yen);
     }
 
     /**
