@@ -366,7 +366,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column :header="t('schedule.memberColor.column')" style="width: 170px">
+    <Column :header="t('schedule.memberColor.column')" header-class="whitespace-nowrap" style="min-width: 170px">
       <template #body="{ data }">
         <div class="flex items-center gap-2">
           <span
