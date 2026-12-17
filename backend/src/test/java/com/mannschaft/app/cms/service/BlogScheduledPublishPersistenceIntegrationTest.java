@@ -6,7 +6,6 @@ import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.PublishRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
@@ -44,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <ul>
  *   <li><b>AC-4</b>: 予約中（DRAFT ＋ 未来 published_at）の記事は公開一覧に出現しない</li>
  *   <li><b>AC-5</b>: 同記事は sitemap・RSS/Atom・公開プロフィール投稿一覧にも出現しない</li>
- *   <li><b>AC-6</b>: 同記事は共有不可・公開コメント不可</li>
+ *   <li><b>AC-6</b>: 同記事は公開コメント不可（共有不可の確認は、旧共有 API とともに CMP-261216-1649 で撤去）</li>
  *   <li><b>AC-7</b>: バッチが対象を拾い PUBLISHED へ遷移させる</li>
  *   <li><b>AC-8</b>: 遷移後は公開一覧に出現する</li>
  *   <li><b>AC-9</b>: 境界値 —（基準時刻と同値なら遷移する／1 秒先は遷移しない）</li>
@@ -77,8 +76,6 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     private BlogPostRevisionService revisionService;
     @Autowired
     private BlogPostRevisionRepository revisionRepository;
-    @Autowired
-    private BlogPostShareService shareService;
     @Autowired
     private PublicPostCommentService publicPostCommentService;
     @Autowired
@@ -202,25 +199,16 @@ class BlogScheduledPublishPersistenceIntegrationTest extends AbstractMySqlIntegr
     }
 
     // ────────────────────────────────────────────────────────────
-    // AC-6: 共有・公開コメント
+    // AC-6: 公開コメント
     // ────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("AC-6: 予約中記事は共有できず、公開コメントも受け付けない")
-    void ac6_予約中は共有もコメントもできない() {
-        // 共有（個人用の共有経路）は個人記事専用（CMP-261202-1740）。チーム記事を土台にすると
-        // 予約の判定より前に「個人スコープでない」404 CMS_001 で落ち、予約の拒否を確かめられない。
+    @DisplayName("AC-6: 予約中記事は公開コメントを受け付けない")
+    void ac6_予約中はコメントできない() {
         Long authorId = nextId();
         BlogPostEntity scheduled =
                 seedPersonalPost(authorId, PostStatus.DRAFT, LocalDateTime.now().plusHours(3));
         Long postId = scheduled.getId();
-
-        assertThatThrownBy(() ->
-                shareService.sharePost(postId, authorId, new SharePostRequest(nextId(), null)))
-                .as("公開前（予約中）の記事を他スコープへ共有させてはならない")
-                .isInstanceOf(BusinessException.class)
-                .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                        .isEqualTo(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED));
 
         assertThatThrownBy(() -> publicPostCommentService.postComment(
                 postId, authorId, new PublicPostCommentRequest("コメント")))
