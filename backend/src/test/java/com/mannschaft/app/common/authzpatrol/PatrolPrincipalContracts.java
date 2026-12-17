@@ -38,6 +38,14 @@ final class PatrolPrincipalContracts {
     }
 
     static void register(PatrolWritePolicy.Builder b, PatrolDelegations delegations) {
+        register(b, delegations, Map.of());
+    }
+
+    /**
+     * 本文の表（{@code メソッド\tパス} → 本文。資源隊の {@link PatrolResourceControls#bodies}）つき。委譲の書き込み行の正常対照は
+     * 表にある本文で叩き、無い行は既定の空の JSON。
+     */
+    static void register(PatrolWritePolicy.Builder b, PatrolDelegations delegations, Map<String, String> bodies) {
         // B4
         b.withControl("POST", B4, Subject.ADMIN, B4_BODY);
         b.withContract("POST", B4, Subject.SUPPORTER, B4_BODY, 403);
@@ -58,10 +66,11 @@ final class PatrolPrincipalContracts {
             if ("GET".equals(d.method()) || ("POST".equals(d.method()) && T6.equals(d.path()))) {
                 continue;
             }
-            b.withControl(d.method(), d.path(), Subject.ADMIN, null);
-            b.withControl(d.method(), d.path(), Subject.DEPUTY_ADMIN_DELEGATED, null);
+            String body = bodies.get(d.key());
+            b.withControl(d.method(), d.path(), Subject.ADMIN, body);
+            b.withControl(d.method(), d.path(), Subject.DEPUTY_ADMIN_DELEGATED, body);
             if (d.plainDeputy() != PatrolDelegations.PlainDeputy.DENY) {
-                b.withControl(d.method(), d.path(), Subject.DEPUTY_ADMIN, null);
+                b.withControl(d.method(), d.path(), Subject.DEPUTY_ADMIN, body);
             }
         }
     }

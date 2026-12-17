@@ -27,7 +27,10 @@ enum PatrolResourceKind {
     CONFIRMABLE_NOTIFICATION("確認通知", Shape.LONG),
     MEMBER_CARD("会員証", Shape.LONG),
     CHAT_CHANNEL("チャットチャンネル", Shape.LONG),
-    CHAT_MESSAGE("チャットメッセージ", Shape.LONG);
+    CHAT_MESSAGE("チャットメッセージ", Shape.LONG),
+    /** 統合隊で追加（委譲 DEPUTY の正常対照 AC-16 の資源 ID）。 */
+    CONFIRMABLE_TEMPLATE("確認通知テンプレート", Shape.LONG),
+    CONFIRMABLE_RECIPIENT_GROUP("確認通知の受信者グループ", Shape.UUID);
 
     /** 値の形。 */
     enum Shape {LONG, UUID, TOKEN}

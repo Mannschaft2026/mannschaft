@@ -45,6 +45,10 @@ final class PatrolResourceValues {
             r("/bulletin/categories/{categoryId}", "categoryId", PatrolResourceKind.BULLETIN_CATEGORY),
             r("/bulletin/threads/{threadId}", "threadId", PatrolResourceKind.BULLETIN_THREAD),
             r("/bulletin/replies/{replyId}", "replyId", PatrolResourceKind.BULLETIN_REPLY),
+            // 統合隊で追加（委譲 DEPUTY の正常対照 AC-16・子資源の検査 AC-12・13 の資源 ID）
+            r("/bulletin/threads/{threadId}/replies/{replyId}", "replyId", PatrolResourceKind.BULLETIN_REPLY),
+            r("/bulletin/archive/threads/{threadId}", "threadId", PatrolResourceKind.BULLETIN_THREAD),
+            r("/bulletin/archive/folders/{folderId}", "folderId", PatrolResourceKind.BULLETIN_FOLDER),
             // スケジュール
             r("/me/schedules/{id}", "id", PatrolResourceKind.SCHEDULE, Holder.USER),
             r("/schedules/{scheduleId}/comments/{commentId}", "commentId", PatrolResourceKind.SCHEDULE_COMMENT),
@@ -52,6 +56,7 @@ final class PatrolResourceValues {
             // ブログ
             slug("/users/{userId}/blog/posts/{slug}", "slug", PatrolResourceKind.BLOG_POST, Holder.USER),
             slug("/blog/posts/{slug}", "slug", PatrolResourceKind.BLOG_POST, null),
+            r("/blog/posts/{id}", "id", PatrolResourceKind.BLOG_POST),
             // チャット
             r("/chat/channels/{channelId}", "channelId", PatrolResourceKind.CHAT_CHANNEL),
             r("/chat/messages/{messageId}", "messageId", PatrolResourceKind.CHAT_MESSAGE),
@@ -63,6 +68,8 @@ final class PatrolResourceValues {
             // 確認通知・会員証
             r("/confirmable-notifications/{notificationId}", "notificationId", PatrolResourceKind.CONFIRMABLE_NOTIFICATION),
             r("/member-cards/{id}", "id", PatrolResourceKind.MEMBER_CARD),
+            r("/confirmable-notification-templates/{templateId}", "templateId", PatrolResourceKind.CONFIRMABLE_TEMPLATE),
+            r("/confirmable-recipient-groups/{groupId}", "groupId", PatrolResourceKind.CONFIRMABLE_RECIPIENT_GROUP),
             // アンケート
             r("/surveys/{surveyId}", "surveyId", PatrolResourceKind.SURVEY),
             // チームページ・メンバー
@@ -84,6 +91,15 @@ final class PatrolResourceValues {
     }
 
     static Optional<String> valueFor(PatrolResources resources, PatrolRow row, String varName, String prevSegment, UrlSpec spec) {
+        return valueFor(resources, row, varName, prevSegment, spec, true);
+    }
+
+    /**
+     * @param allowPublic false なら PUBLIC 区分の行でも公開テナント D でなく A の（非公開の）資源を引く。子資源の存在秘匿（AC-12・13）は
+     *                    「非公開の実在資源」と「不在」を比べるので false で引く（公開資源は 200 が正しく、比べる意味がない）。
+     */
+    static Optional<String> valueFor(PatrolResources resources, PatrolRow row, String varName, String prevSegment, UrlSpec spec,
+                                     boolean allowPublic) {
         for (Rule rule : RULES) {
             if (!rule.var().equals(varName) || !(rule.pathContains().startsWith("/") ? row.path().contains(rule.pathContains())
                     : queryRule(row, rule))) {
@@ -91,7 +107,7 @@ final class PatrolResourceValues {
             }
             Holder holder = rule.holder() != null ? rule.holder() : holderOf(row, spec);
             // PUBLIC 区分の行は公開テナント D の資源（公開範囲の成立する資源）を使う
-            PatrolResources.Side side = "PUBLIC".equals(row.classification()) && resources.hasPublicTenant()
+            PatrolResources.Side side = allowPublic && "PUBLIC".equals(row.classification()) && resources.hasPublicTenant()
                     ? PatrolResources.Side.D : PatrolResources.Side.A;
             return resources.field(rule.kind(), holder, spec.tenant(), rule.field(), side);
         }

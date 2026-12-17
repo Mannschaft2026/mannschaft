@@ -383,6 +383,11 @@ final class PatrolResources implements PatrolResourceIds {
         return PatrolResourceValues.valueFor(this, row, varName, prevSegment, spec);
     }
 
+    /** 公開テナント D を使わず、A・B の（非公開の）資源から引く（子資源の存在秘匿 AC-12・13 用）。 */
+    Optional<String> privateValueFor(PatrolRow row, String varName, String prevSegment, UrlSpec spec) {
+        return PatrolResourceValues.valueFor(this, row, varName, prevSegment, spec, false);
+    }
+
     @Override
     public Optional<String> freshId(PatrolResourceKind kind, Holder holder) {
         for (Spec s : specs) {

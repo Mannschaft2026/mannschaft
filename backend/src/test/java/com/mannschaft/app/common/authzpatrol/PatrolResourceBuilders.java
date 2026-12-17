@@ -102,6 +102,8 @@ final class PatrolResourceBuilders {
         specs.add(new Spec(PatrolResourceKind.MEMBER_CARD, TEAM_ORG, PatrolResourceBuilders::memberCard));
         specs.add(new Spec(PatrolResourceKind.CHAT_CHANNEL, TEAM_ORG, PatrolResourceBuilders::chatChannel));
         specs.add(new Spec(PatrolResourceKind.CHAT_MESSAGE, TEAM_ORG, PatrolResourceBuilders::chatMessage));
+        specs.add(new Spec(PatrolResourceKind.CONFIRMABLE_TEMPLATE, TEAM_ORG, PatrolResourceBuilders::confirmableTemplate));
+        specs.add(new Spec(PatrolResourceKind.CONFIRMABLE_RECIPIENT_GROUP, TEAM_ORG, PatrolResourceBuilders::confirmableRecipientGroup));
         return specs;
     }
 
@@ -197,7 +199,8 @@ final class PatrolResourceBuilders {
         c.em.persist(e);
         c.em.flush();
         c.recordLong("blog_posts", e.getId());
-        return Made.of(Map.of("id", String.valueOf(e.getId()), "slug", slug), c.admin());
+        // version は更新系の本文（PUT・自動保存）の楽観ロックに要る（AC-16 の正常対照）
+        return Made.of(Map.of("id", String.valueOf(e.getId()), "slug", slug, "version", String.valueOf(e.getVersion())), c.admin());
     }
 
     /** プレビュー用の下書き記事（トークンの SHA-256 hex を持つ。未公開の下書きだけがプレビューで読める。契約表 §5.2）。 */
@@ -388,5 +391,45 @@ final class PatrolResourceBuilders {
         c.em.flush();
         c.recordLong("chat_messages", e.getId());
         return Made.ofId(e.getId(), c.admin());
+    }
+
+    // ---- 確認通知のテンプレート・受信者グループ（統合隊。委譲 DEPUTY の正常対照 AC-16 の資源 ID） --------
+
+    private static com.mannschaft.app.membership.ScopeType membershipScope(Context c) {
+        return c.holder == Holder.TEAM ? com.mannschaft.app.membership.ScopeType.TEAM
+                : com.mannschaft.app.membership.ScopeType.ORGANIZATION;
+    }
+
+    private static Made confirmableTemplate(Context c) {
+        com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationTemplateEntity e =
+                com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationTemplateEntity.builder()
+                        .scopeType(membershipScope(c)).scopeId(c.scopeId()).name("巡回テンプレート").title("巡回テンプレートの件名")
+                        .defaultPriority(ConfirmableNotificationPriority.NORMAL)
+                        .createdBy(c.em.getReference(com.mannschaft.app.auth.entity.UserEntity.class, c.admin())).build();
+        c.em.persist(e);
+        c.em.flush();
+        c.recordLong("confirmable_notification_templates", e.getId());
+        return Made.ofId(e.getId(), c.admin());
+    }
+
+    /** 受信者グループと、その宛先（自スコープ 1 件）。 */
+    private static Made confirmableRecipientGroup(Context c) {
+        com.mannschaft.app.notification.confirmable.entity.ConfirmableRecipientGroupEntity g =
+                com.mannschaft.app.notification.confirmable.entity.ConfirmableRecipientGroupEntity.builder()
+                        .scopeType(membershipScope(c)).scopeId(c.scopeId()).name("巡回グループ").createdBy(c.admin()).build();
+        c.em.persist(g);
+        c.em.flush();
+        c.recordUuid("confirmable_recipient_groups", g.getId());
+        com.mannschaft.app.notification.confirmable.entity.ConfirmableRecipientGroupTargetEntity t =
+                com.mannschaft.app.notification.confirmable.entity.ConfirmableRecipientGroupTargetEntity.builder()
+                        .groupId(g.getId())
+                        .targetType(c.holder == Holder.TEAM
+                                ? com.mannschaft.app.notification.confirmable.entity.ConfirmableTargetType.TEAM
+                                : com.mannschaft.app.notification.confirmable.entity.ConfirmableTargetType.ORGANIZATION)
+                        .targetId(c.scopeId()).build();
+        c.em.persist(t);
+        c.em.flush();
+        c.recordUuid("confirmable_recipient_group_targets", t.getId());
+        return Made.ofId(g.getId(), c.admin());
     }
 }
