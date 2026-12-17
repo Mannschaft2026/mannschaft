@@ -35,7 +35,10 @@
         "comment_placeholder": "날인 댓글 (선택)",
         "submit": "날인",
         "success": "날인했습니다",
-        "failed": "날인에 실패했습니다"
+        "failed": "날인에 실패했습니다",
+        "seal_load_failed": "도장을 불러오지 못했습니다. 지금은 날인할 수 없지만 건너뛸 수는 있습니다.",
+        "go_to_seal_settings": "도장 설정으로 이동",
+        "comment_failed": "날인은 완료되었지만 댓글을 저장하지 못했습니다."
       },
       "comment": {
         "placeholder": "댓글 입력",

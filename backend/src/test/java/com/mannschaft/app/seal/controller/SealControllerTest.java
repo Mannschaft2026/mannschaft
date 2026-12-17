@@ -5,6 +5,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.seal.dto.CreateSealRequest;
 import com.mannschaft.app.seal.dto.SealResponse;
 import com.mannschaft.app.seal.dto.UpdateSealRequest;
+import com.mannschaft.app.seal.service.SealRegenerateRateLimit;
 import com.mannschaft.app.seal.service.SealService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,10 @@ class SealControllerTest {
 
     @Mock
     private SealService sealService;
+
+    /** 再生成の回数制限（A4-5 T9）。既定の no-op で通す。 */
+    @Mock
+    private SealRegenerateRateLimit regenerateRateLimit;
 
     @InjectMocks
     private SealController controller;
@@ -177,6 +182,7 @@ class SealControllerTest {
             assertThat(response.getBody()).isNotNull();
             assertThat(response.getBody().getData()).hasSize(1);
             verify(sealService).regenerateSeals(USER_ID);
+            verify(regenerateRateLimit).consume(USER_ID);
         }
     }
 

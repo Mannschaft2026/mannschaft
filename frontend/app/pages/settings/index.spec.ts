@@ -99,7 +99,7 @@ describe('設定ハブの常時表示する本人牧場入口', () => {
 
 describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）', () => {
   const closedLinks = ['/my/ranch', '/my/ranch/results']
-  const closedHubItems = ['/settings/billing', '/settings/ad-preferences', '/settings/seals']
+  const closedHubItems = ['/settings/billing', '/settings/ad-preferences']
 
   async function mountWith(closure: ClosureState) {
     useFeatureFlagStore().$patch({ closureState: closure, flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
@@ -109,7 +109,7 @@ describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）
     return wrapper
   }
 
-  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では牧場入口と billing・広告・印鑑の項目を出さない', async closure => {
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では牧場入口と billing・広告の項目を出さない', async closure => {
     const wrapper = await mountWith(closure)
     for (const href of [...closedLinks, ...closedHubItems]) {
       expect(wrapper.find(`a[href="${href}"]`).exists(), href).toBe(false)
@@ -129,6 +129,12 @@ describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）
   it('閉鎖が開なら連携の説明に LINE を出す', async () => {
     const wrapper = await mountWith('open')
     expect(wrapper.get('a[href="/settings/linked-accounts"]').text()).toContain('LINE')
+  })
+
+  // 先行リリース A4-5 T9（AC-3l）: 印鑑の一覧・再生成は範囲内へ編入した（マスター裁可 2026-12-17 Q1）ので、閉鎖中も出す
+  it.each<ClosureState>(['closed', 'unknown', 'open'])('閉鎖状態 %s でも印鑑の項目（/settings/seals）を出す', async closure => {
+    const wrapper = await mountWith(closure)
+    expect(wrapper.find('a[href="/settings/seals"]').exists()).toBe(true)
   })
 
   it('閉鎖が開なら従来どおり出す', async () => {

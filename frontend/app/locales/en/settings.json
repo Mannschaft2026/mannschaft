@@ -429,7 +429,9 @@
         "regenerate_success": "Seal regenerated",
         "regenerate_error": "Failed to regenerate (up to 3 times per hour)",
         "save_defaults_success": "Default settings saved",
-        "save_defaults_error": "Failed to save settings"
+        "save_defaults_error": "Failed to save settings",
+        "load_error": "Failed to load your seals.",
+        "load_defaults_error": "Failed to load the default seal settings."
       },
       "scope_defaults": {
         "section_title": "Default seals by scope",
