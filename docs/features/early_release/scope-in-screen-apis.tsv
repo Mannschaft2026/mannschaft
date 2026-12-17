@@ -504,6 +504,7 @@ GET	/api/v1/teams/{teamPublicId}/schedules	in	schedule	TeamScheduleController		1
 PATCH	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/attendances/bulk	in	schedule	TeamScheduleController		11
 POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite	in	schedule	TeamScheduleController		11
 DELETE	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite/{invitationId}	in	schedule	TeamScheduleController		11
+POST	/api/v1/users/{userId}/seals/regenerate	in	seal	SealController		1
 GET	/api/v1/search	in	search	GlobalSearchController		2
 GET	/api/v1/search/suggestions	in	search	GlobalSearchController		1
 GET	/api/v1/announcements/me	in	social	PersonalAnnouncementController		3
@@ -680,7 +681,6 @@ DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanCo
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
 POST	/api/v1/users/{userId}/seals	out	seal	SealController	A4	4
-POST	/api/v1/users/{userId}/seals/regenerate	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
