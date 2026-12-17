@@ -60,6 +60,9 @@ final class PatrolResourceValues {
             r("/public/blog-posts/{postId}", "postId", PatrolResourceKind.BLOG_POST, Holder.TEAM),
             r("/posts/{postId}", "postId", PatrolResourceKind.BLOG_POST),
             r("/public/activities/{id}", "id", PatrolResourceKind.ACTIVITY_RESULT, Holder.TEAM),
+            // 確認通知・会員証
+            r("/confirmable-notifications/{notificationId}", "notificationId", PatrolResourceKind.CONFIRMABLE_NOTIFICATION),
+            r("/member-cards/{id}", "id", PatrolResourceKind.MEMBER_CARD),
             // アンケート
             r("/surveys/{surveyId}", "surveyId", PatrolResourceKind.SURVEY),
             // チームページ・メンバー

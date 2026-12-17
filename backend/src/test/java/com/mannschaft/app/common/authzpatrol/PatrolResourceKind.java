@@ -24,6 +24,8 @@ enum PatrolResourceKind {
     QUICK_MEMO("クイックメモ", Shape.LONG),
     ACTIVITY_RESULT("活動記録", Shape.LONG),
     BLOG_POST_PREVIEW("ブログ記事（プレビュー用の下書き）", Shape.LONG),
+    CONFIRMABLE_NOTIFICATION("確認通知", Shape.LONG),
+    MEMBER_CARD("会員証", Shape.LONG),
     CHAT_CHANNEL("チャットチャンネル", Shape.LONG),
     CHAT_MESSAGE("チャットメッセージ", Shape.LONG);
 

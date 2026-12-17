@@ -28,7 +28,11 @@ import com.mannschaft.app.common.authzpatrol.PatrolResources.Spec;
 import com.mannschaft.app.member.PageType;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
-import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.bulletin.ScopeType;
+import com.mannschaft.app.membership.CardStatus;
+import com.mannschaft.app.membership.entity.MemberCardEntity;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
+import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.quickmemo.entity.QuickMemoEntity;
 import com.mannschaft.app.schedule.EventType;
 import com.mannschaft.app.schedule.MinViewRole;
@@ -94,6 +98,8 @@ final class PatrolResourceBuilders {
         specs.add(new Spec(PatrolResourceKind.TIMELINE_POST, ALL, PatrolResourceBuilders::timelinePost));
         specs.add(new Spec(PatrolResourceKind.QUICK_MEMO, USER_ONLY, PatrolResourceBuilders::quickMemo));
         specs.add(new Spec(PatrolResourceKind.ACTIVITY_RESULT, TEAM_ORG, PatrolResourceBuilders::activityResult, WITH_PUBLIC));
+        specs.add(new Spec(PatrolResourceKind.CONFIRMABLE_NOTIFICATION, TEAM_ORG, PatrolResourceBuilders::confirmableNotification));
+        specs.add(new Spec(PatrolResourceKind.MEMBER_CARD, TEAM_ORG, PatrolResourceBuilders::memberCard));
         specs.add(new Spec(PatrolResourceKind.CHAT_CHANNEL, TEAM_ORG, PatrolResourceBuilders::chatChannel));
         specs.add(new Spec(PatrolResourceKind.CHAT_MESSAGE, TEAM_ORG, PatrolResourceBuilders::chatMessage));
         return specs;
@@ -153,7 +159,7 @@ final class PatrolResourceBuilders {
                 .createdBy(c.admin());
         switch (c.holder) {
             case TEAM -> b.teamId(c.teamId());
-            case ORG -> b.organizationId(c.orgId()).includeSupporters(false);
+            case ORG -> b.organizationId(c.orgId()).includeSupporters(false).teamBreakdownEnabled(true);
             case USER -> b.userId(c.admin());
         }
         ScheduleEntity e = b.build();
@@ -323,6 +329,32 @@ final class PatrolResourceBuilders {
         c.em.persist(e);
         c.em.flush();
         c.recordLong("activity_results", e.getId());
+        return Made.ofId(e.getId(), c.admin());
+    }
+
+    // ---- 確認通知・会員証 ------------------------------------------------
+
+    private static Made confirmableNotification(Context c) {
+        ConfirmableNotificationEntity e = ConfirmableNotificationEntity.builder()
+                .scopeType(c.holder == Holder.TEAM ? com.mannschaft.app.membership.ScopeType.TEAM
+                        : com.mannschaft.app.membership.ScopeType.ORGANIZATION)
+                .scopeId(c.scopeId()).title("巡回確認通知").priority(ConfirmableNotificationPriority.NORMAL).totalRecipientCount(0).build();
+        c.em.persist(e);
+        c.em.flush();
+        c.recordLong("confirmable_notifications", e.getId());
+        return Made.ofId(e.getId(), c.admin());
+    }
+
+    private static Made memberCard(Context c) {
+        MemberCardEntity e = MemberCardEntity.builder().userId(c.admin())
+                .scopeType(c.holder == Holder.TEAM ? com.mannschaft.app.membership.ScopeType.TEAM
+                        : com.mannschaft.app.membership.ScopeType.ORGANIZATION)
+                .scopeId(c.scopeId()).cardCode(java.util.UUID.randomUUID().toString()).cardNumber("P-" + c.admin() + "-" + c.holder)
+                .displayName("巡回会員証").qrSecret("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                .status(CardStatus.ACTIVE).build();
+        c.em.persist(e);
+        c.em.flush();
+        c.recordLong("member_cards", e.getId());
         return Made.ofId(e.getId(), c.admin());
     }
 
