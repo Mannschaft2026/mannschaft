@@ -35,7 +35,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -132,7 +135,11 @@ public class ShiftSlotService {
         }
         List<ShiftSlotEntity> entities = slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId);
         final boolean maskAssignments = masked;
-        return entities.stream().map(e -> applyMask(toSlotResponse(e), maskAssignments)).toList();
+        // ポジション名は枠ごとに引かず一括取得する（CMP-261005-2105 AC-20。枠数に比例した SELECT を出さない）
+        Map<Long, String> positionNames = loadPositionNames(entities);
+        return entities.stream()
+                .map(e -> applyMask(toSlotResponse(e, positionNames), maskAssignments))
+                .toList();
     }
 
     /**
@@ -192,7 +199,8 @@ public class ShiftSlotService {
 
         entities = slotRepository.saveAll(entities);
         log.info("シフト枠一括作成: scheduleId={}, count={}", scheduleId, entities.size());
-        return entities.stream().map(this::toSlotResponse).toList();
+        Map<Long, String> positionNames = loadPositionNames(entities);
+        return entities.stream().map(e -> toSlotResponse(e, positionNames)).toList();
     }
 
     /**
@@ -651,15 +659,40 @@ public class ShiftSlotService {
     }
 
     /**
-     * エンティティをレスポンスDTOに変換する。
+     * 枠群が参照するポジション名を 1 クエリで取得する（参照欠損のポジションはマップに含まれない）。
+     */
+    private Map<Long, String> loadPositionNames(List<ShiftSlotEntity> entities) {
+        List<Long> positionIds = entities.stream()
+                .map(ShiftSlotEntity::getPositionId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (positionIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> names = new HashMap<>();
+        positionRepository.findAllById(positionIds).forEach(p -> names.put(p.getId(), p.getName()));
+        return names;
+    }
+
+    /**
+     * エンティティをレスポンスDTOに変換する（単体取得・更新系。ポジション名は 1 件ぶんだけ引く）。
      */
     private ShiftSlotResponse toSlotResponse(ShiftSlotEntity entity) {
-        String positionName = null;
+        Map<Long, String> positionNames = new HashMap<>();
         if (entity.getPositionId() != null) {
-            positionName = positionRepository.findById(entity.getPositionId())
+            positionRepository.findById(entity.getPositionId())
                     .map(ShiftPositionEntity::getName)
-                    .orElse(null);
+                    .ifPresent(name -> positionNames.put(entity.getPositionId(), name));
         }
+        return toSlotResponse(entity, positionNames);
+    }
+
+    /**
+     * エンティティをレスポンスDTOに変換する（ポジション名は呼び出し側が一括取得したマップから引く）。
+     */
+    private ShiftSlotResponse toSlotResponse(ShiftSlotEntity entity, Map<Long, String> positionNames) {
+        String positionName = entity.getPositionId() == null ? null : positionNames.get(entity.getPositionId());
 
         return ShiftSlotResponse.builder()
                 .id(entity.getId())

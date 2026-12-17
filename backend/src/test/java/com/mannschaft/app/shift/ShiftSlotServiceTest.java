@@ -128,10 +128,13 @@ class ShiftSlotServiceTest {
     }
 
     private ShiftPositionEntity createPositionEntity() {
-        return ShiftPositionEntity.builder()
+        ShiftPositionEntity position = ShiftPositionEntity.builder()
                 .teamId(1L)
                 .name("キッチン")
                 .build();
+        // 一括取得（findAllById）の結果は id で突き合わせるため id を持たせる
+        ReflectionTestUtils.setField(position, "id", POSITION_ID);
+        return position;
     }
 
     // ========================================
@@ -149,8 +152,8 @@ class ShiftSlotServiceTest {
             ShiftSlotEntity entity = createSlotEntity();
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
                     .willReturn(List.of(entity));
-            given(positionRepository.findById(POSITION_ID))
-                    .willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findAllById(List.of(POSITION_ID)))
+                    .willReturn(List.of(createPositionEntity()));
 
             // When
             List<ShiftSlotResponse> result = shiftSlotService.listSlots(SCHEDULE_ID, true);
@@ -278,7 +281,7 @@ class ShiftSlotServiceTest {
             ReflectionTestUtils.setField(slot, "assignedUserIds", "[7]");
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
                     .willReturn(List.of(slot));
-            given(positionRepository.findById(POSITION_ID)).willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findAllById(List.of(POSITION_ID))).willReturn(List.of(createPositionEntity()));
 
             // 未公開
             given(scheduleRepository.findById(SCHEDULE_ID))
@@ -374,8 +377,8 @@ class ShiftSlotServiceTest {
 
             ShiftSlotEntity savedEntity = createSlotEntity();
             given(slotRepository.saveAll(anyList())).willReturn(List.of(savedEntity, savedEntity));
-            given(positionRepository.findById(POSITION_ID))
-                    .willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findAllById(List.of(POSITION_ID)))
+                    .willReturn(List.of(createPositionEntity()));
 
             // When
             List<ShiftSlotResponse> result = shiftSlotService.bulkCreateSlots(SCHEDULE_ID, req);

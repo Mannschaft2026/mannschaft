@@ -1,6 +1,8 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.config.PdfFontConfig;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
@@ -48,7 +50,7 @@ class ShiftPdfTeamContentTest {
     private ShiftSlotService slotService;
     private NameResolverService nameResolver;
     private PdfGeneratorService pdfGenerator;
-    private ShiftPdfService service;
+    private ShiftPdfFacade facade;
 
     @BeforeEach
     void setUp() {
@@ -66,7 +68,16 @@ class ShiftPdfTeamContentTest {
         slotService = mock(ShiftSlotService.class);
         nameResolver = mock(NameResolverService.class);
         pdfGenerator = spy(new PdfGeneratorService(engine, fontConfig));
-        service = new ShiftPdfService(scheduleService, slotService, pdfGenerator, nameResolver);
+        // 認可は通る前提（管理者の形・在籍あり・非 SUPPORTER）。認可そのものは ShiftPdfFacadeAuthzTest が固定する。
+        ShiftManageAccessGate manageGate = mock(ShiftManageAccessGate.class);
+        AccessControlService accessControl = mock(AccessControlService.class);
+        when(scheduleService.resolveScope(SCHEDULE_ID)).thenReturn(
+                new ShiftScheduleScope(SCHEDULE_ID, TEAM_ID, ShiftScheduleStatus.PUBLISHED, true));
+        when(manageGate.canView(99L, TEAM_ID)).thenReturn(true);
+        when(manageGate.canAccessContent(99L, TEAM_ID)).thenReturn(true);
+        facade = new ShiftPdfFacade(scheduleService,
+                new ShiftPdfService(scheduleService, slotService, pdfGenerator), accessControl, manageGate,
+                nameResolver);
 
         when(scheduleService.getSchedule(SCHEDULE_ID, true)).thenReturn(ShiftScheduleResponse.builder()
                 .id(SCHEDULE_ID).teamId(TEAM_ID)
@@ -92,7 +103,7 @@ class ShiftPdfTeamContentTest {
 
     private String teamPdfText(ShiftSlotResponse... slots) throws Exception {
         when(slotService.listSlots(SCHEDULE_ID, true)).thenReturn(List.of(slots));
-        byte[] pdf = service.generateTeamPdf(SCHEDULE_ID, 99L, true);
+        byte[] pdf = facade.generateTeamPdf(SCHEDULE_ID, 99L);
         try (PDDocument document = Loader.loadPDF(pdf)) {
             return new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
         }
@@ -143,7 +154,7 @@ class ShiftPdfTeamContentTest {
         when(slotService.listSlots(SCHEDULE_ID, true)).thenReturn(List.of(
                 slot(1L, LocalTime.of(9, 0), LocalTime.of(17, 0), false, 5L, "レジ", List.of(7L))));
 
-        assertThatThrownBy(() -> service.generateTeamPdf(SCHEDULE_ID, 99L, true))
+        assertThatThrownBy(() -> facade.generateTeamPdf(SCHEDULE_ID, 99L))
                 .isInstanceOf(IllegalStateException.class);
         verify(pdfGenerator, never()).generateFromTemplate(anyString(), any());
     }
