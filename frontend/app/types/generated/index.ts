@@ -8211,6 +8211,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/blog/posts/{id}/publication-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 掲載申請 */
+        post: operations["applyBlogPublicationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/blocks": {
         parameters: {
             query?: never;
@@ -32692,6 +32709,40 @@ export interface paths {
         patch: operations["update_72"];
         trace?: never;
     };
+    "/api/v1/blog/publication-requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 掲載申請の却下 */
+        patch: operations["rejectBlogPublicationRequest"];
+        trace?: never;
+    };
+    "/api/v1/blog/publication-requests/{requestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 掲載申請の承認 */
+        patch: operations["approveBlogPublicationRequest"];
+        trace?: never;
+    };
     "/api/v1/blog/posts/{id}/publish": {
         parameters: {
             query?: never;
@@ -49917,6 +49968,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/blog/publication-requests/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 掲載申請の取消 */
+        delete: operations["cancelBlogPublicationRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
         parameters: {
             query?: never;
@@ -51515,6 +51583,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["deleteAttachment_6"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blog/publications/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 掲載の取り下げ */
+        delete: operations["withdrawBlogPublication"];
         options?: never;
         head?: never;
         patch?: never;
@@ -61417,6 +61502,46 @@ export interface components {
             shareId?: number;
             /** Format: int64 */
             teamId?: number;
+        };
+        PublicationRequestApplyRequest: {
+            /** Format: int64 */
+            organizationId?: number;
+            /** @enum {string} */
+            requestedVisibility: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
+            /** Format: int64 */
+            teamId?: number;
+        };
+        ApiResponsePublicationRequestResponse: {
+            data?: components["schemas"]["PublicationRequestResponse"];
+        };
+        PublicationRequestResponse: {
+            /** @enum {string} */
+            approvedVisibility?: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
+            autoApproved?: boolean;
+            canCancel?: boolean;
+            /** Format: int64 */
+            copyPostId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            rejectionReason?: string;
+            /** @enum {string} */
+            requestedVisibility?: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: date-time */
+            scheduledAt?: string;
+            /** Format: int64 */
+            sourcePostId?: number;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            /** Format: int64 */
+            teamId?: number;
+            /** Format: int32 */
+            version?: number;
         };
         BlockRequest: {
             /** Format: int64 */
@@ -76764,6 +76889,19 @@ export interface components {
             scopeType?: string;
             /** Format: date */
             startDate: string;
+        };
+        PublicationRequestRejectRequest: {
+            rejectionReason?: string;
+            /** Format: int32 */
+            version: number;
+        };
+        PublicationRequestApproveRequest: {
+            /** Format: date-time */
+            scheduledAt?: string;
+            /** Format: int32 */
+            version: number;
+            /** @enum {string} */
+            visibility: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
         };
         UpdatePublicVisibleRequest: {
             publicVisible: boolean;
@@ -111136,6 +111274,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSharePostResponse"];
+                };
+            };
+        };
+    };
+    applyBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequestApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description 申請成功（承認不要なら即掲載） */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
                 };
             };
         };
@@ -158836,6 +159000,58 @@ export interface operations {
             };
         };
     };
+    rejectBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequestRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description 却下成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
+                };
+            };
+        };
+    };
+    approveBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequestApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description 承認成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
+                };
+            };
+        };
+    };
     changeStatus_10: {
         parameters: {
             query?: never;
@@ -183338,6 +183554,26 @@ export interface operations {
             };
         };
     };
+    cancelBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取消成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     revokeShare: {
         parameters: {
             query?: never;
@@ -185409,6 +185645,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    withdrawBlogPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取り下げ成功 */
             204: {
                 headers: {
                     [name: string]: unknown;

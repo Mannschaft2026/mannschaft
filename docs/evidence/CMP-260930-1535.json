@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-1535",
+  "scope": "app",
+  "implementation": {
+    "pr": 4515,
+    "sha": "2460c35d8fa5df0cb57dcc6e047c0e336fccaa42"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "common.back が6言語のロケールに存在し、解決される（生キー表示にならない）",
+      "tests": [
+        {
+          "name": "%s は common.back を解決し言語切替にも追従する（6言語）",
+          "evidence": "frontend/app/locales/common-back.i18n.spec.ts"
+        },
+        {
+          "name": "%s は既存 button.back の文言を保持する（6言語）",
+          "evidence": "frontend/app/locales/common-back.i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "朝の点呼の欠席理由が翻訳済みラベル（文字列）で表示される（選択肢のラベルが関数の文字列にならない）",
+      "tests": [
+        {
+          "name": "DailyRollCallSheet: ABSENT 行の理由 Select が BE の値を持つ（label が string であることを検査）",
+          "evidence": "frontend/tests/unit/components/school/DailyRollCallSheet.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44621565147
+    },
+    {
+      "runId": 44621565138
+    },
+    {
+      "runId": 44621565426
+    },
+    {
+      "runId": 44621565156
+    },
+    {
+      "runId": 44621565368
+    },
+    {
+      "runId": 44621565423
+    },
+    {
+      "runId": 44621565237
+    },
+    {
+      "runId": 44621565122
+    },
+    {
+      "runId": 44621565163
+    },
+    {
+      "runId": 44621565157
+    },
+    {
+      "runId": 44621565219
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4515"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4515"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4515"
+    }
+  },
+  "regressions": []
+}

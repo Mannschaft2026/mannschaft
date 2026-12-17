@@ -25,6 +25,12 @@ export const useTeamStore = defineStore('team', {
     myTeams: [] as MyTeam[],
     loading: false,
     fetchRequestId: 0,
+    /**
+     * 最新の取得（後から始めた取得が優先）の失敗。成功・clear で null に戻る。どの経路（fetchMyTeams・
+     * fetchMyTeamsShared・fetchMyTeamsWithResult）の取得でも更新し、失敗で一覧が空になった理由を
+     * 一覧の利用者（管理メニュー等）が共有できるようにする（CMP-260902-1016 AC-10 Codex7 P2-a）。
+     */
+    lastFetchError: null as unknown,
   }),
 
   getters: {
@@ -67,10 +73,16 @@ export const useTeamStore = defineStore('team', {
         const response = await api<{ data: MyTeam[] }>('/api/v1/me/teams', {
           signal: options.signal,
         })
-        if (requestId === this.fetchRequestId) this.myTeams = response.data
+        if (requestId === this.fetchRequestId) {
+          this.myTeams = response.data
+          this.lastFetchError = null
+        }
         return { ok: true }
       } catch (error) {
-        if (requestId === this.fetchRequestId) this.myTeams = []
+        if (requestId === this.fetchRequestId) {
+          this.myTeams = []
+          this.lastFetchError = error
+        }
         return { ok: false, error }
       } finally {
         if (requestId === this.fetchRequestId) this.loading = false
@@ -82,6 +94,7 @@ export const useTeamStore = defineStore('team', {
       inFlightByStore.delete(this)
       this.myTeams = []
       this.loading = false
+      this.lastFetchError = null
     },
   },
 })

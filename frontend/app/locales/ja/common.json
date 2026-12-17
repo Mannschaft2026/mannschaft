@@ -504,6 +504,14 @@
     "copy_error": "コピーに失敗しました",
     "copy_success": "前年度の行事をコピーしました"
   },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}、{name}さん",
+    "defaultUserName": "ユーザー"
+  },
+  "teamChat": {
+    "pageTitle": "チャット",
+    "selectChannel": "チャンネルを選択してください"
+  },
   "greeting": {
     "earlyMorning": "おはようございます",
     "morning": "おはようございます",
@@ -3118,6 +3126,7 @@
     "roleChangeFailed": "ロール変更に失敗しました",
     "removed": "メンバーを除外しました",
     "removeFailed": "メンバー除外に失敗しました",
+    "removeAria": "{name}をメンバーから除外",
     "remove": {
       "confirmTitle": "メンバーの除外",
       "confirmMessage": "{name} をメンバーから除外しますか？"

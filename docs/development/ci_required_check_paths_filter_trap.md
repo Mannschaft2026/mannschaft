@@ -110,11 +110,12 @@ FE だけの PR、ドキュメントだけの PR がすべて足止め**され�
 | `Compile & Test` | `.github/workflows/backend-ci.yml`（集約ゲートジョブ `gate`） | 全 PR・全 merge group 起動 + detect ジョブ + shard skip |
 | `OpenAPI Drift Check` | `.github/workflows/openapi-drift-check.yml`（ジョブ `drift-check`） | 全 PR・全 merge group 起動 + ステップ `if` skip |
 | `ER Diagram Drift Check` | `.github/workflows/er-diagram-drift-check.yml`（ジョブ `drift-check`） | 全 PR・全 merge group・main push 起動 + ステップ `if` skip |
+| `Secret Scan (gitleaks)` | `.github/workflows/pr-light-checks.yml`（ジョブ `secret-scan`） | 全 PR・全 merge group 起動（paths フィルタ・job-level `if` 無し）。PR 差分は PR の base..head、merge group は `merge_group.base_sha..head_sha` を走査。2026-12-16 マスター裁可で必須化（#5721 が赤のまま main に入った事故の再発防止） |
 | `Task-List PR Gate` | PR: `.github/workflows/task-list-pr-gate.yml`（`workflow_run`。受付は `task-list-pr-gate-trigger.yml`）／merge queue: `task-list-pr-gate-merge-group.yml` | 台帳ゲート。PR 側はジョブではなく checks API で PR の head にチェックランを作る（CMP-261203-1110）。改名するときはスクリプト内のチェックラン名も直す |
 
-**この 4 つのジョブ名 / workflow 名は Ruleset 登録名と結び付いている。改名は全 PR の恒久ブロックを意味する。**
+**この 5 つのジョブ名 / workflow 名は Ruleset 登録名と結び付いている。改名は全 PR の恒久ブロックを意味する。**
 どうしても改名する場合は、先に Ruleset 側の required 登録を新名で追加してから workflow を変えること。
-（2026-11-21 時点で `gh api repos/{owner}/{repo}/rules/branches/main` の required_status_checks を実測して更新）
+（2026-11-21 時点で `gh api repos/{owner}/{repo}/rules/branches/main` の required_status_checks を実測して更新。2026-12-16 に `Secret Scan (gitleaks)` を追加し5本）
 
 ---
 
@@ -154,15 +155,15 @@ CI の遅さの主因は、実行数秒のジョブが GitHub ランナーの順
 | `harness-ci.yml`（Harness CI） | `[Harness]` step 群（Node 24） | main 向け PR |
 | `worktree-cleanup.yml`（Worktree cleanup guard） | `[Worktree guard]` step 群（Node 22） | main 向け PR |
 | `frontend-lockfile-verify.yml`（変更検出 / 内容検査 / glibc / musl） | `[lockfile]` step 群（musl は `docker run node:22.23.2-alpine`） | main 向け PR かつ `frontend/package-lock.json`・`package.json` に変更あり |
-| `secret-scan.yml` の PR 差分スキャン | `[gitleaks]` step 群 | 全 PR |
+| `secret-scan.yml` の PR 差分スキャン | 独立ジョブ `secret-scan`（check 名 `Secret Scan (gitleaks)`。必須チェック）の `[gitleaks]` step 群。2026-12-16 に `light-checks` から切り出した | 全 PR・全 merge group |
 
 - 旧3 workflow は PR 以外の trigger が無かったため削除した。`secret-scan.yml` は main push 差分と週次全履歴のために残している（PR 起動のみ外した）。
 - 起動範囲は step の `if`（ジョブの `env.TARGETS_MAIN`・lockfile 変更判定 step の出力）で従来と同じに保つ。対象外は step を skip しジョブは成功する。`TARGETS_MAIN` は pull_request なら `github.base_ref == 'main'`、merge_group なら `merge_group.base_ref == 'refs/heads/main'` で真になる（merge_group で `github.base_ref` を見ると空になり、main 限定の検査が skip のまま緑に化けるため直接参照しない）。
 - 各 step は `!cancelled()` 付きで、1つ失敗しても残りを走らせ、最後にジョブが赤になる。lockfile の変更判定 step が失敗した場合も、判定 step 自身が赤のままジョブを失敗させる。
 - concurrency は `cancel-in-progress: false` のまま。秘密情報スキャンは、後続の push（force push を含む）で範囲から外れうるコミットも走査し切るため、従来から走りかけを捨てない方針で、統合ジョブはこれに合わせた。旧 Harness / Worktree guard / lockfile 検証は `cancel-in-progress: true` だったので、連続 push 時は古い run も最後まで走る点が変わる（1 run は数分）。
 - 旧4 workflow のチェック名（`Harness CI` 等）は main の必須チェックではなかった。新ジョブ名は `PR 軽量検査`。
-- 新しい軽量検査は、ここへ step として足す（別 workflow・別ジョブを増やさない）。重い検査（backend-ci・frontend-ci 等）は従来どおり別 workflow。
-- `scripts/test-secret-scan.py` は、PR 差分は `pr-light-checks.yml`、main push 差分と全履歴は `secret-scan.yml` を読んで3経路を検証する。
+- 新しい軽量検査は、ここへ step として足す（別 workflow・別ジョブを増やさない）。例外は必須チェックにする検査で、`PR 軽量検査` 全体を必須にせず独立ジョブにする（`Secret Scan (gitleaks)`）。重い検査（backend-ci・frontend-ci 等）は従来どおり別 workflow。
+- `scripts/test-secret-scan.py` は、PR 差分は `pr-light-checks.yml` のジョブ `secret-scan`、main push 差分と全履歴は `secret-scan.yml` を読んで3経路を検証する。
 
 ### 範囲内画面 API 一覧の照合は Compile & Test に同居（CMP-261212-1245）
 
