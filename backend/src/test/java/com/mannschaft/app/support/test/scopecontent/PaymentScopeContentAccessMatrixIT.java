@@ -136,7 +136,7 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
     }
 
     @Test
-    @DisplayName("AC-0159-25: 不在 ID への応答は公開範囲によらず一致する（上限の判定を存在確認より先にしない。F00 §20.4）")
+    @DisplayName("AC-0159-25: 不在 ID への応答は公開範囲によらず一致する（正当な閲覧者についての契約。CSV は上限を存在確認より先に判定するため元管理者を除く）")
     void 不在IDの応答は公開範囲で変わらない() throws Exception {
         List<String> absentPaths = List.of(
                 "/api/v1/teams/{teamId}/payment-requests/" + UUID.randomUUID(),
@@ -145,7 +145,13 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
         for (String path : absentPaths) {
             ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("absent", "GET", path, Map.of(), Map.of());
             // 在籍の無い利用者（部外者・在籍なし・ロール残存の ADMIN）。在籍サポーターは公開チームでは会員として扱われるため対象外
-            for (Long user : List.of(staleAdminId, fixture.user(Actor.OUTSIDER))) {
+            // CSV（R-payment-9）は上限を項目を探すより前に判定する（PR-ALIC-BE の裁定）。元管理者は非公開チームでは
+            // 実在・不在によらず部外者と同じ拒否になるため、この契約は正当な閲覧者（MEMBER 以上）について見る
+            List<Long> users = path.endsWith("/payments/export")
+                    ? List.of(fixture.user(Actor.ADMIN), fixture.user(Actor.DEPUTY_ADMIN), fixture.user(Actor.MEMBER),
+                            fixture.user(Actor.OUTSIDER))
+                    : List.of(staleAdminId, fixture.user(Actor.OUTSIDER));
+            for (Long user : users) {
                 Response capped = performAsUser(route, user);
                 setTeamVisibility("SUPPORTERS_AND_ABOVE");
                 Response open;
@@ -158,6 +164,21 @@ class PaymentScopeContentAccessMatrixIT extends AbstractScopeContentStaleAdminMa
                         .as("%s 利用者 %s: 不在 ID の応答は公開範囲で変わらない capped=%s open=%s", path, user, capped, open)
                         .isTrue();
             }
+        }
+    }
+
+    @Test
+    @DisplayName("PR-ALIC-BE R-payment-9: 非公開チームの支払い明細 CSV は、元管理者が実在・不在どちらの項目 ID を引いても部外者と同一応答（実在を推測させない）")
+    void 元管理者のCSVは実在不在によらず部外者と同一応答() throws Exception {
+        String csv = "/api/v1/teams/{teamId}/payment-items/%d/payments/export";
+        for (Long id : List.of(itemId, Long.MAX_VALUE)) {
+            ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("csv-" + id, "GET",
+                    csv.formatted(id), Map.of(), Map.of());
+            Response outsider = perform(route, Actor.OUTSIDER);
+            Response stale = performAsUser(route, staleAdminId);
+            assertThat(isRejection(stale)).as("項目 %d 元管理者は拒否: %s", id, stale).isTrue();
+            assertThat(sameAsOutsider(stale, outsider))
+                    .as("項目 %d 元管理者は部外者と同一応答: stale=%s outsider=%s", id, stale, outsider).isTrue();
         }
     }
 

@@ -620,6 +620,28 @@ public interface TeamRepository
             """, nativeQuery = true)
     long countLiveMembers(@Param("teamId") Long teamId);
 
+    /**
+     * {@link #countLiveMembers} と同じ定義で、公開範囲を引数で明示して数える（1 本。CMP-261124-0159 PR-ALIC-BE）。
+     *
+     * <p>非公開化（{@code TeamVisibilityTransitionFacade}）は、チーム行の公開範囲を書き換える前に在籍数を確定する。
+     * チーム行の公開範囲を見る {@link #countLiveMembers} ではまだ変更前の公開範囲で数え、在籍の無い元管理者を
+     * {@code member_count} に含めてしまうため、遷移先の公開範囲をここで渡す。</p>
+     *
+     * @param visibility 数えるときの公開範囲（{@code TeamEntity.Visibility#name()}）
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM (
+                SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND :visibility <> 'MEMBERS_AND_ABOVE'
+                UNION
+                SELECT ms.user_id AS user_id FROM memberships ms
+                  WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
+            ) cand
+            JOIN users u ON u.id = cand.user_id
+            WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+            """, nativeQuery = true)
+    long countLiveMembersAs(@Param("teamId") Long teamId, @Param("visibility") String visibility);
+
     /** 在籍数を確定値で書き込む（{@link #lockForMemberCount} の下で {@link #countLiveMembers} の結果を入れる）。 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "UPDATE teams SET member_count = :count WHERE id = :teamId AND deleted_at IS NULL", nativeQuery = true)

@@ -197,6 +197,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
                     jdbc.update("DELETE FROM notifications WHERE user_id = ?", userId);
                 }
                 for (Long userId : extraUsers) {
+                    jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
                     jdbc.update("DELETE FROM memberships WHERE user_id = ?", userId);
                     jdbc.update("DELETE FROM users WHERE id = ?", userId);
                 }
@@ -584,6 +585,33 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         assertThat(sqls.stream().filter(sql -> sql.toLowerCase(java.util.Locale.ROOT)
                 .contains("role_permission_cache_generations")).count())
                 .as("認可キャッシュ世代は後始末では 0 本").isZero();
+    }
+
+    @Test
+    @DisplayName("PR-ALIC-BE: 非公開化の直後、在籍の無い元管理者（ロールだけ）を数えず、詳細・メンバー一覧・teams.member_count の人数がそろう")
+    void 非公開化の直後に人数がそろう() throws Exception {
+        Long roleOnlyAdmin = tx.execute(t -> {
+            Long id = newUser();
+            MembershipTestHelper.insertUserRole(em, id, "ADMIN", fixture.teamId, null);
+            return id;
+        });
+
+        assertThat(perform(patchJson(fixture.teamSlug, body("MEMBERS_AND_ABOVE", true,
+                teamVersion(fixture.teamId))), Actor.ADMIN).status()).isEqualTo(200);
+        int stored = memberCount();
+        awaitEventPoolIdle();
+
+        Resp members = perform(get("/api/v1/teams/{slug}/members?size=100", fixture.teamSlug), Actor.ADMIN);
+        assertThat(members.status()).isEqualTo(200);
+        List<Long> ids = new ArrayList<>();
+        members.data().forEach(m -> ids.add(m.path("userId").asLong()));
+        assertThat(ids).as("元管理者は一覧に出ない").doesNotContain(roleOnlyAdmin);
+        Resp detail = perform(get("/api/v1/teams/{slug}", fixture.teamSlug), Actor.ADMIN);
+        int detailCount = detail.data().path("metadata").path("memberCount").asInt(-1);
+
+        assertThat(stored).as("非公開化と同じトランザクションで確定した member_count は一覧の人数と同じ").isEqualTo(ids.size());
+        assertThat(detailCount).as("詳細の人数は一覧と同じ").isEqualTo(ids.size());
+        assertThat(memberCount()).as("後始末の後も member_count は一覧と同じ").isEqualTo(ids.size());
     }
 
     @Test

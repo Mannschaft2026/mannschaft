@@ -120,7 +120,8 @@ class TeamVisibilityTransitionFacadeTest {
                 .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(21L, 22L, 23L), List.of(31L)));
         given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
                 .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(31L), 1));
-        given(teamRepository.countLiveMembers(TEAM_ID)).willReturn(5L);
+        // 公開範囲の書き換え前に数えるので、遷移先の公開範囲を明示して数える（PR-ALIC-BE）
+        given(teamRepository.countLiveMembersAs(TEAM_ID, "MEMBERS_AND_ABOVE")).willReturn(5L);
         given(supporterTransition.rejectPendingApplications(TEAM_ID)).willReturn(2);
         UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
         given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
