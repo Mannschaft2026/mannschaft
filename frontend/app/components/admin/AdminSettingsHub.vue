@@ -124,10 +124,11 @@ const recruitmentItems = computed<AdminMenuCardItem[]>(() => {
   if (!scopeManagerAccess.value || numericId === null) return []
   // 公開フラグ未取得の間は募集の導線を出さない
   if (!flags.publicLoaded) return []
-  const base = `/scopes/${recruitmentScopeType.value}/${numericId}`
+  // 注意: パスはテンプレートの先頭を `${...}` にしない（ページ棚卸し page_inventory.py が API の接尾辞リテラルと誤認し、範囲内外が混在して「要判断」になる）。
+  const scopeType = recruitmentScopeType.value
   const entries: Array<{ key: AdminMenuCardItem['key'], labelKey: string, icon: string, to: string }> = [
-    { key: 'no-shows', labelKey: 'recruitment.noShow.adminPageTitle', icon: 'pi pi-user-minus', to: `${base}/no-shows` },
-    { key: 'penalty-settings', labelKey: 'recruitment.penalty.pageTitle', icon: 'pi pi-ban', to: `${base}/penalty-settings` },
+    { key: 'no-shows', labelKey: 'recruitment.noShow.adminPageTitle', icon: 'pi pi-user-minus', to: `/scopes/${scopeType}/${numericId}/no-shows` },
+    { key: 'penalty-settings', labelKey: 'recruitment.penalty.pageTitle', icon: 'pi pi-ban', to: `/scopes/${scopeType}/${numericId}/penalty-settings` },
   ]
   // 募集の機能別キー・閉鎖先が OFF の画面は案内しない（判定は共通部品に一本化）。
   return entries
