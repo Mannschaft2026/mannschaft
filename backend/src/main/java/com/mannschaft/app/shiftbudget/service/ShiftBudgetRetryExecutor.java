@@ -12,9 +12,13 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepositor
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +34,11 @@ import java.util.Objects;
  *
  * <p>各実行は独立トランザクション ({@link Propagation#REQUIRES_NEW}) で動かし、
  * 1 件の失敗が他のリトライ処理を巻き戻さないようにする。</p>
+ *
+ * <p>CMP-260909-2152（Codex r3 P1-A）: {@code THRESHOLD_ALERT}／{@code WORKFLOW_START} の再試行も、ほかの入口と同じく
+ * 月次締め後訂正を反映した<b>訂正後の消化額</b>で閾値を判定する。訂正差額は budget の値なので、再試行の TX に入る前
+ * （{@link #execute} の冒頭、TX の外）で取得し、値だけを TX の中へ持ち込む（TX の中で他ドメインを呼ばない）。
+ * TX の入口を注釈ではなく {@link TransactionTemplate} で開くのはそのため。</p>
  */
 @Slf4j
 @Component
@@ -43,14 +52,47 @@ public class ShiftBudgetRetryExecutor {
     private final ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     private final ShiftBudgetNotificationResendService notificationResendService;
     private final ObjectMapper objectMapper;
+    /** 訂正差額合計の読取口（TX の外で読む）。 */
+    private final ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 呼び出し元が選んだ世代の失敗イベントを再実行する。
      *
+     * <p>閾値の再判定に使う訂正差額を TX の外で読み、そのあと独立トランザクション（REQUIRES_NEW）で再実行する。</p>
+     *
      * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）false
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean execute(ShiftBudgetFailedEventEntity snapshot) {
+        BigDecimal correctionDelta = correctionDeltaOf(snapshot);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return Boolean.TRUE.equals(template.execute(status -> executeInTransaction(snapshot, correctionDelta)));
+    }
+
+    /**
+     * 閾値の再判定の対象割当の訂正差額合計（丸め前）。対象割当の無い種別・payload を読めない行は 0
+     * （実行時に従来どおり失敗として記録される）。
+     */
+    private BigDecimal correctionDeltaOf(ShiftBudgetFailedEventEntity snapshot) {
+        Long allocationId = switch (snapshot.getEventType() == null ? ShiftBudgetFailedEventType.NOTIFICATION_SEND
+                : snapshot.getEventType()) {
+            case THRESHOLD_ALERT -> snapshot.getSourceId();
+            case WORKFLOW_START -> allocationIdOfPayload(snapshot);
+            default -> null;
+        };
+        return allocationId == null ? BigDecimal.ZERO : correctionDeltaReader.totalOf(allocationId);
+    }
+
+    private Long allocationIdOfPayload(ShiftBudgetFailedEventEntity snapshot) {
+        try {
+            return toLong(parsePayload(snapshot).get("allocation_id"));
+        } catch (IllegalStateException e) {
+            return null;
+        }
+    }
+
+    private boolean executeInTransaction(ShiftBudgetFailedEventEntity snapshot, BigDecimal correctionDelta) {
         ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
         if (!sameGeneration(snapshot, entity) || !canRetryManually(entity)) {
@@ -62,8 +104,8 @@ public class ShiftBudgetRetryExecutor {
 
         try {
             switch (entity.getEventType()) {
-                case THRESHOLD_ALERT -> retryThresholdAlert(entity);
-                case WORKFLOW_START -> retryWorkflowStart(entity);
+                case THRESHOLD_ALERT -> retryThresholdAlert(entity, correctionDelta);
+                case WORKFLOW_START -> retryWorkflowStart(entity, correctionDelta);
                 case NOTIFICATION_SEND -> retryNotificationSend(entity);
                 default -> throw new IllegalStateException(
                         "Unknown event type: " + entity.getEventType());
@@ -145,15 +187,15 @@ public class ShiftBudgetRetryExecutor {
                 && Objects.equals(snapshot.getLastRetriedAt(), entity.getLastRetriedAt());
     }
 
-    private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity) {
+    private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity, BigDecimal correctionDelta) {
         Long allocationId = entity.getSourceId();
         if (allocationId == null) {
             throw new IllegalStateException("THRESHOLD_ALERT failed event has no source_id");
         }
-        thresholdAlertEvaluationService.evaluateOnCachedAmounts(allocationId);
+        thresholdAlertEvaluationService.evaluateWithCorrection(allocationId, correctionDelta);
     }
 
-    private void retryWorkflowStart(ShiftBudgetFailedEventEntity entity) {
+    private void retryWorkflowStart(ShiftBudgetFailedEventEntity entity, BigDecimal correctionDelta) {
         // WORKFLOW_START のリトライは閾値再評価と同じ allocation 経路で行う。
         // tryStartWorkflow は既に発火済 alert に対しては UNIQUE で skip されるため冪等。
         Map<String, Object> payload = parsePayload(entity);
@@ -161,7 +203,7 @@ public class ShiftBudgetRetryExecutor {
         if (allocationId == null) {
             throw new IllegalStateException("WORKFLOW_START payload has no allocation_id");
         }
-        thresholdAlertEvaluationService.evaluateOnCachedAmounts(allocationId);
+        thresholdAlertEvaluationService.evaluateWithCorrection(allocationId, correctionDelta);
     }
 
     /**

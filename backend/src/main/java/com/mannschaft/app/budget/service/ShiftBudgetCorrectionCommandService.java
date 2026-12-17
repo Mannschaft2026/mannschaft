@@ -206,8 +206,8 @@ public class ShiftBudgetCorrectionCommandService {
     }
 
     /**
-     * 同じ command の保存済みの結果（再送の判定）。段取り役が、勤務者の所属・勤務枠の日付など&lt;b&gt;後から変わりうる
-     * 業務条件を検査する前&lt;/b&gt;に呼ぶ（登録後に勤務者が退会・勤務枠が移動しても、同じ要求の再送は1回目と同じ結果を返す）。
+     * 同じ command の保存済みの結果（再送の判定）。段取り役が、勤務者の所属・勤務枠の日付など<b>後から変わりうる
+     * 業務条件を検査する前</b>に呼ぶ（登録後に勤務者が退会・勤務枠が移動しても、同じ要求の再送は1回目と同じ結果を返す）。
      * 内容が違えば 409（BUDGET_032）。未登録なら空。
      */
     @Transactional(readOnly = true)
@@ -333,52 +333,51 @@ public class ShiftBudgetCorrectionCommandService {
 
     /**
      * 非生存→生存になる操作（ADD・取消の取消・取消済み明細の訂正）の重複検査。
-     * 同じ勤務枠・同じ人の実質生存明細と、予定（PLANNED）の消化が無いこと。実質生存明細は&lt;b&gt;割当内の全締め期間&lt;/b&gt;で見る
-     * （この締めの元の明細、他の締めで確定した元の明細、どの締めの追加明細も。勤務枠の日付が別の締め期間へ移った後に
-     * 同じ枠×人を別の締めへ追加して二重計上しないため）。各明細の生死は最新の訂正行で判定し、割当内の締め記録・
-     * 明細数に依らず2クエリで読む。勤務枠の無い追加は検査しない。
+     * 同じ勤務枠・同じ人の実質生存明細と、予定（PLANNED）の消化が無いこと。<b>割当・締め期間を問わず</b>勤務枠×人で見る
+     * （勤務枠の日付が別の締め期間・別の割当の期間へ移った後に、同じ枠×人を別の締めへ追加して二重計上しないため。
+     * Codex r3 P1-B）。元の確定明細の生死は最新の訂正行で判定する。勤務枠の無い追加は検査しない。
      *
-     * <p>締め記録と訂正行はロック付き読み取りで読む（Codex r2 P1-3）。この TX は年度行ロックより前の通常 SELECT で
-     * REPEATABLE READ のスナップショットが決まっているため、通常 SELECT ではロック待ちの間に別の締め期間で確定した
-     * 復活・追加が見えず、同じ枠×人を2つの締めで同時に生存させてしまう。</p>
+     * <p>最初に勤務枠の行ロックを取る（Codex r3 P1-C）。公開・再公開の予定記録（shiftbudget の記録 TX）も自分の検査より前に
+     * 同じ行を取るので、両経路の「勤務枠×人の計上」はここで直列化される。以降の読取はすべてロック付き読み取りで、
+     * この TX の REPEATABLE READ のスナップショット（年度行ロックより前の通常 SELECT で決まる）ではなく、ロック待ちの間に
+     * 確定した予定・追加・復活まで含む最新のコミット済み行を読む。明細数・締め記録数に依らず4クエリ。</p>
      */
+    /** shiftbudget の消化行の「予定」状態（{@code shift_budget_consumptions.status}。重複検査のロック付き読取で使う）。 */
+    private static final String CONSUMPTION_PLANNED = "PLANNED";
+
     private void requireNoLiveDuplicate(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd,
                                         Long slotId, Long userId, Long selfConsumptionId, UUID selfAddedLineId) {
         if (slotId == null || userId == null) {
             return;
         }
-        if (cmd.snapshot().plannedSlotUsers().contains(slotId + ":" + userId)) {
-            throw new BusinessException(BudgetErrorCode.BUDGET_031);
-        }
-        List<UUID> recordIds = new ArrayList<>();
-        recordIds.add(record.getId());
-        for (BudgetMonthlyCloseRecordEntity r : recordRepository.findByAllocationIdForUpdate(cmd.allocationId())) {
-            if (!recordIds.contains(r.getId())) {
-                recordIds.add(r.getId());
+        correctionRepository.lockShiftSlot(slotId);
+        List<Long> confirmedIds = new ArrayList<>();
+        for (Object[] row : correctionRepository.findLiveConsumptionsOfSlotUserForShare(slotId, userId)) {
+            Long consumptionId = ((Number) row[0]).longValue();
+            if (CONSUMPTION_PLANNED.equals(String.valueOf(row[1]))) {
+                throw new BusinessException(BudgetErrorCode.BUDGET_031);
+            }
+            if (!consumptionId.equals(selfConsumptionId)) {
+                confirmedIds.add(consumptionId);
             }
         }
-        Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginal = new HashMap<>();
-        for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(
-                correctionRepository.findAllByCloseRecordIdsForUpdate(recordIds))) {
-            if (LINE_ORIGINAL.equals(c.getLineKind()) && c.getConsumptionId() != null) {
+        if (!confirmedIds.isEmpty()) {
+            Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginal = new HashMap<>();
+            for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(
+                    correctionRepository.findAllByConsumptionIdsForUpdate(confirmedIds))) {
                 latestOriginal.put(c.getConsumptionId(), c);
-            } else if (LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
-                    && Objects.equals(c.getSlotId(), slotId) && Objects.equals(c.getUserId(), userId)
+            }
+            for (Long consumptionId : confirmedIds) {
+                if (originalLive(latestOriginal.get(consumptionId))) {
+                    throw new BusinessException(BudgetErrorCode.BUDGET_030);
+                }
+            }
+        }
+        for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(correctionRepository.findAddedBySlotIdForUpdate(slotId))) {
+            if (c.isAfterLive() && Objects.equals(c.getUserId(), userId)
                     && !Objects.equals(c.getAddedLineId(), selfAddedLineId)) {
                 throw new BusinessException(BudgetErrorCode.BUDGET_030);
             }
-        }
-        for (ClosedLine line : cmd.snapshot().lines()) {
-            if (Objects.equals(line.slotId(), slotId) && Objects.equals(line.userId(), userId)
-                    && !Objects.equals(line.consumptionId(), selfConsumptionId)
-                    && originalLive(latestOriginal.get(line.consumptionId()))) {
-                throw new BusinessException(BudgetErrorCode.BUDGET_030);
-            }
-        }
-        Long otherClose = cmd.snapshot().otherCloseConfirmed().get(slotId + ":" + userId);
-        if (otherClose != null && !otherClose.equals(selfConsumptionId)
-                && originalLive(latestOriginal.get(otherClose))) {
-            throw new BusinessException(BudgetErrorCode.BUDGET_030);
         }
     }
 

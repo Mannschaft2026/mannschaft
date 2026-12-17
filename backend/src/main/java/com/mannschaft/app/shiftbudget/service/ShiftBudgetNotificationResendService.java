@@ -23,7 +23,7 @@ import java.util.Map;
  * （運用者が管理 API / リトライバッチから「あの通知をもう一度送れ」と命じる経路）。したがって
  * 番人 {@code NotificationTransactionBoundaryGuardTest} の {@code AUDITED_EXCEPTION_METHODS}（メソッド粒度）に登録し、
  * 「業務コミット後に配送せよ」という契約の適用対象から外す。
- * リトライ結果は同期 API {@code ShiftBudgetFailedEventService#retry} の応答
+ * リトライ結果は同期 API {@code ShiftBudgetFailedEventRetryCoordinator#retry} の応答
  * （success / 新ステータス）としてそのまま返す契約なので、{@code AFTER_COMMIT} へ移すと
  * 応答時点で結果が確定せず API 契約が壊れる。</p>
  *
@@ -40,7 +40,7 @@ import java.util.Map;
  * {@code retry_count} 据え置きのまま残るので、{@code MAX_RETRY} に永久に到達せず
  * 15 分毎のリトライバッチが同じイベントを無限に拾い続ける。しかも例外は
  * {@code execute} の catch の<b>外側</b>（プロキシの commit）で起きるため
- * {@code ShiftBudgetFailedEventService#retry} まで伝播し、その業務トランザクション
+ * {@code ShiftBudgetFailedEventRetryCoordinator#retry} まで伝播し、その業務トランザクション
  * （監査ログ {@code FAILED_EVENT_RETRIED}）も巻き添えにして管理 API が 500 になる。</p>
  *
  * <p>{@link Propagation#NOT_SUPPORTED} は呼び出し元のトランザクションを<b>中断</b>するので、

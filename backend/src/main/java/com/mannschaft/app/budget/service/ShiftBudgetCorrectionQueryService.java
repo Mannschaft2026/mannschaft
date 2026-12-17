@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import com.mannschaft.app.common.paging.PageRequests;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * CMP-260909-2152 月次締め後訂正の読取（budget ドメインの読取 TX）。
@@ -75,25 +77,16 @@ public class ShiftBudgetCorrectionQueryService {
 
     /**
      * 未計上の勤務の候補から除く「生存する締め後追加（ADD）の勤務枠×人」と、対象の締め期間の現在の訂正番号（ADD の
-     * expected_revision）。追加明細は&lt;b&gt;割当内の全締め期間&lt;/b&gt;から集める（勤務枠の日付が別の締め期間へ移った追加済みの
-     * 勤務を、移動先の締めの候補に再び出して二重計上させないため）。締め記録がまだ無い期間の番号は 0。明細数に依らず2クエリ。
+     * expected_revision）。追加明細は候補の勤務枠について<b>割当・締め期間を問わず</b>集める（勤務枠の日付が別の締め期間・
+     * 別の割当の期間へ移った追加済みの勤務を、移動先の締めの候補に再び出して二重計上させないため。Codex r3 P1-B。
+     * 重複検査 {@code ShiftBudgetCorrectionCommandService} と同じ範囲）。締め記録がまだ無い期間の番号は 0。
+     * 勤務枠数・明細数に依らず2クエリ。
      */
-    public ShiftBudgetAddedSlotUsers addedSlotUsers(Long allocationId, String targetMonth) {
-        List<BudgetMonthlyCloseRecordEntity> records = recordRepository.findByAllocationId(allocationId);
-        if (records.isEmpty()) {
-            return ShiftBudgetAddedSlotUsers.EMPTY;
-        }
-        long revision = records.stream().filter(r -> targetMonth.equals(r.getTargetMonth()))
+    public ShiftBudgetAddedSlotUsers addedSlotUsers(Long allocationId, String targetMonth, Collection<Long> slotIds) {
+        long revision = recordRepository.findByAllocationId(allocationId).stream()
+                .filter(r -> targetMonth.equals(r.getTargetMonth()))
                 .mapToLong(BudgetMonthlyCloseRecordEntity::getRevision).findFirst().orElse(0L);
-        List<ShiftBudgetAddedSlotUsers.SlotUser> slotUsers = new ArrayList<>();
-        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository
-                .findLatestPerLine(records.stream().map(BudgetMonthlyCloseRecordEntity::getId).toList())) {
-            if (BudgetMonthlyCloseCorrectionEntity.LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
-                    && c.getSlotId() != null) {
-                slotUsers.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
-            }
-        }
-        return new ShiftBudgetAddedSlotUsers(revision, slotUsers);
+        return new ShiftBudgetAddedSlotUsers(revision, List.copyOf(liveAddedSlotUsers(slotIds)));
     }
 
     /**
@@ -107,6 +100,33 @@ public class ShiftBudgetCorrectionQueryService {
         }
         Set<ShiftBudgetAddedSlotUsers.SlotUser> live = new HashSet<>();
         for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestAddedBySlotIds(slotIds)) {
+            if (c.isAfterLive()) {
+                live.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
+            }
+        }
+        return live;
+    }
+
+    /**
+     * {@link #liveAddedSlotUsers} の、呼出側の TX に参加して最新のコミット済み行を共有ロック付きで読む版（Codex r3 P1-C）。
+     *
+     * <p>公開・再公開の予定記録（shiftbudget の記録 TX）が、勤務枠の行ロック（締め後追加・取消の取消と共有する直列化点）を
+     * 取った後に呼ぶ。記録 TX の REPEATABLE READ のスナップショットではなく、ロック待ちの間に確定した追加・復活まで読むため、
+     * ロック付き読み取りにする（副問合せはロック付き読み取りでもスナップショットを読むので、各明細の最新は revision で選ぶ）。
+     * 書込みはしない。呼出側の記録 TX に参加する（{@link Propagation#REQUIRED}。読み取り専用にしない＝参加先の書込み TX の
+     * 中でロック付き読み取りをするため）。ドメインをまたぐ {@code MANDATORY} 呼び出しは D-3P-1 で禁じられているため使わない。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Set<ShiftBudgetAddedSlotUsers.SlotUser> liveAddedSlotUsersLocked(Collection<Long> slotIds) {
+        if (slotIds == null || slotIds.isEmpty()) {
+            return Set.of();
+        }
+        Map<UUID, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findAddedBySlotIdsForShare(slotIds)) {
+            latest.merge(c.getAddedLineId(), c, (a, b) -> a.getRevision() >= b.getRevision() ? a : b);
+        }
+        Set<ShiftBudgetAddedSlotUsers.SlotUser> live = new HashSet<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : latest.values()) {
             if (c.isAfterLive()) {
                 live.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
             }

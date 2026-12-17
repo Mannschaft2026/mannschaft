@@ -145,10 +145,10 @@ public class ShiftBudgetCorrectionSnapshotService {
         if (shiftId != null && !shiftId.equals(slotShift)) {
             throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_SLOT_NOT_FOUND);
         }
+        // 組織全体の割当は、勤務日ごとの計上先の規則で判定する（未計上一覧と同じ条件。Codex r3 P2-D）
         boolean mine = allocation.getTeamId() != null
                 ? allocation.getTeamId().equals(slotTeam)
-                : rateQueryRepository.findOrgWideTeamIds(organizationId, allocation.getPeriodStart(),
-                        allocation.getPeriodEnd()).contains(slotTeam);
+                : rateQueryRepository.countOrgWideSlot(organizationId, slotId) > 0;
         if (!mine) {
             throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_SLOT_NOT_FOUND);
         }

@@ -269,6 +269,8 @@ const addTarget = ref<UncountedShift | null>(null)
 const addRate = ref('')
 const addReason = ref('')
 const addSubmitting = ref(false)
+/** 訂正番号の競合（別の管理者が同じ締め期間を訂正した）後に、一覧と訂正番号を取り直して再操作を待っている。 */
+const addConflict = ref(false)
 
 /**
  * 割当と重なる締め期間の期間キー（YYYY-MM）。締め日が末日でない組織では締め期間は暦月と一致しない
@@ -367,7 +369,36 @@ function openAdd(item: UncountedShift) {
   addTarget.value = item
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
   addReason.value = ''
+  addConflict.value = false
   addVisible.value = true
+}
+
+/**
+ * ADD が訂正番号の競合（409 BUDGET_026）になったとき: 一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログで
+ * 最新の訂正番号のまま再操作させる。既に計上済み（別の管理者が追加した等）なら閉じて再操作させない。取り直しに失敗したら
+ * 一覧側のエラー表示（再試行つき）に任せてダイアログを閉じる（CMP-260909-2152 Codex r3 P2-E）。
+ */
+async function recoverAddConflict() {
+  const target = addTarget.value
+  await loadUncounted()
+  if (uncountedError.value || uncountedNotClosed.value) {
+    addVisible.value = false
+    addTarget.value = null
+    addConflict.value = false
+    return
+  }
+  const fresh = target
+    ? uncountedItems.value.find(i => i.slot_id === target.slot_id && i.user_id === target.user_id)
+    : undefined
+  if (fresh && fresh.add_available) {
+    addTarget.value = fresh
+    addConflict.value = true
+    return
+  }
+  addVisible.value = false
+  addTarget.value = null
+  addConflict.value = false
+  notification.warn(t('shiftBudget.uncounted.conflictGone'))
 }
 
 const addRateValue = computed(() => Number(addRate.value))
@@ -402,10 +433,16 @@ async function confirmAdd() {
     notification.success(t('shiftBudget.uncounted.addSuccess'))
     addVisible.value = false
     addTarget.value = null
+    addConflict.value = false
     // 追加した勤務は一覧から消え、割当の金額（訂正後）も更新される
     await Promise.all([loadUncounted(), load()])
   }
-  catch {
+  catch (error) {
+    const info = parseApiError(error)
+    if (info.status === 409 && info.code === 'BUDGET_026') {
+      await recoverAddConflict()
+      return
+    }
     notification.error(t('shiftBudget.uncounted.addError'))
   }
   finally {
@@ -684,6 +721,9 @@ whenAdminGuardReady(ready, load)
       modal
     >
       <div v-if="addTarget" class="flex flex-col gap-3">
+        <Message v-if="addConflict" severity="warn" :closable="false" data-testid="uncounted-add-conflict">
+          {{ t('shiftBudget.uncounted.conflictRetry') }}
+        </Message>
         <p class="text-sm text-surface-600">
           {{ t('shiftBudget.uncounted.addSummary', {
             id: addTarget.user_id, date: addTarget.work_date, hours: addTarget.hours,

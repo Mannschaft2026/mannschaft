@@ -73,7 +73,9 @@ public class ShiftBudgetClosePeriodFacade {
         boolean budgetAdmin = policy.isBudgetAdmin(userId, organizationId);
         List<ShiftBudgetUncountedShiftService.UncountedShift> shifts =
                 uncountedShiftService.list(organizationId, allocationId, periodKey);
-        ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString());
+        // 追加済みの判定は割当をまたいで勤務枠×人で見る（別の割当の締めで追加した勤務枠が移ってきても候補に出さない。Codex r3 P1-B）
+        ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString(),
+                shifts.stream().map(ShiftBudgetUncountedShiftService.UncountedShift::slotId).distinct().toList());
         Set<ShiftBudgetAddedSlotUsers.SlotUser> addedSet = new HashSet<>(added.slotUsers());
         List<ShiftBudgetUncountedShiftService.UncountedShift> remaining = shifts.stream()
                 .filter(s -> !addedSet.contains(new ShiftBudgetAddedSlotUsers.SlotUser(s.slotId(), s.userId())))

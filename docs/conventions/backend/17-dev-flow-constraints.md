@@ -111,7 +111,7 @@ AFTER_COMMIT + @Async("event-pool") の通知配送リスナー
 
 **監査済み例外（メソッド粒度・基準が上とは異なる）** — 上の `AUDITED_ROLLBACK_COUPLED_CALLERS` は「業務TXと通知を**同時にロールバックさせることが正しい**」経路だが、こちらは逆に**業務TXと通知を意図的に切り離す**経路である。共通するのは「通知の作成・確定こそがユースケースの本体で、業務コミットを待つ対象が存在しない」ことだけなので、リストを分けてある（番人: `AUDITED_EXCEPTION_METHODS`）:
 
-- `shiftbudget.service.ShiftBudgetNotificationResendService#resend`（Issue #2990 L13。`NOTIFICATION_SEND` 失敗イベントの再送。運用者が管理 API / リトライバッチから「あの通知をもう一度送れ」と命じる経路であり、同期 API `ShiftBudgetFailedEventService#retry` の応答として結果を返す契約のため `AFTER_COMMIT` へは移せない）
+- `shiftbudget.service.ShiftBudgetNotificationResendService#resend`（Issue #2990 L13。`NOTIFICATION_SEND` 失敗イベントの再送。運用者が管理 API / リトライバッチから「あの通知をもう一度送れ」と命じる経路であり、同期 API `ShiftBudgetFailedEventRetryCoordinator#retry` の応答として結果を返す契約のため `AFTER_COMMIT` へは移せない）
 
 **免除はクラス単位にしてはならない。** クラス粒度の免除は (i) そのクラスへ委譲するあらゆる呼び出し元を `TX_NOTIFY_VIA_DELEGATE` から外し、(ii) そのクラスに将来足される任意のメソッドを無条件で契約の外に出す。免除したい1メソッドの周りで起きた回帰まで永久に緑になる。
 

@@ -123,15 +123,17 @@ public class ThresholdAlertEvaluationService {
     }
 
     /**
-     * 訂正差額を見ずに、割当のキャッシュ（未訂正の消化額）だけで閾値を判定する。
+     * 呼出側が TX の外で取得済みの訂正差額（{@link ShiftBudgetCorrectionDeltaReader#totalOf}）で、訂正後の消化額を出して
+     * 閾値を判定する（式は {@link #evaluateAndTrigger} と同じ）。
      *
-     * <p>{@code @Transactional} を持つ入口（失敗イベントの再試行 {@code ShiftBudgetRetryExecutor#execute} など）は、
-     * {@link #evaluateAndTrigger} を呼ぶと訂正差額の取得（budget の読取）を TX の中から辿ってしまう
-     * （D-3T の新しい凍結キーになる）。そのため再試行の入口は本メソッドを使う。再試行の TX 分離は別 PR（#4559）で
-     * 段取り役に移し、そこで {@link #evaluateAndTrigger}（訂正後の消化額）へ切り替える。</p>
+     * <p>失敗イベントの再試行（{@code ShiftBudgetRetryExecutor#execute}）は、再試行の TX に入る前に差額を読んでから
+     * 本メソッドを TX の中で呼ぶ（TX の中で budget を読まない。CMP-260909-2152 Codex r3 P1-A）。</p>
+     *
+     * @param correctionDelta 丸め前の訂正差額合計（訂正の無い割当は 0）
      */
-    public void evaluateOnCachedAmounts(Long allocationId) {
-        inNewTransaction(() -> evaluate(allocationId, BigDecimal.ZERO));
+    public void evaluateWithCorrection(Long allocationId, BigDecimal correctionDelta) {
+        BigDecimal delta = correctionDelta == null ? BigDecimal.ZERO : correctionDelta;
+        inNewTransaction(() -> evaluate(allocationId, delta));
     }
 
     private void inNewTransaction(Runnable action) {

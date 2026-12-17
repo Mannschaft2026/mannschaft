@@ -47,6 +47,11 @@ class ShiftBudgetRetryExecutorTest {
     private ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     @Mock
     private ShiftBudgetNotificationResendService notificationResendService;
+    @Mock
+    private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    /** TransactionTemplate の入口（モックの TX マネージャは何もしない）。 */
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private ShiftBudgetRetryExecutor executor;
 
@@ -54,7 +59,7 @@ class ShiftBudgetRetryExecutorTest {
     void setUp() {
         executor = new ShiftBudgetRetryExecutor(
                 repository, thresholdAlertEvaluationService, notificationResendService,
-                new ObjectMapper());
+                new ObjectMapper(), correctionDeltaReader, transactionManager);
     }
 
     private ShiftBudgetFailedEventEntity entity(ShiftBudgetFailedEventType type,
@@ -216,13 +221,15 @@ class ShiftBudgetRetryExecutorTest {
     }
 
     @Test
-    @DisplayName("THRESHOLD_ALERT → 閾値再評価へ委譲し SUCCEEDED になる")
+    @DisplayName("THRESHOLD_ALERT → TX の外で読んだ訂正差額を添えて閾値再評価へ委譲し SUCCEEDED になる（CMP-260909-2152 r3 P1-A）")
     void 閾値再評価() {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
 
+        given(correctionDeltaReader.totalOf(ALLOCATION_ID)).willReturn(new java.math.BigDecimal("-4200.00"));
+
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateOnCachedAmounts(ALLOCATION_ID);
+        verify(thresholdAlertEvaluationService).evaluateWithCorrection(ALLOCATION_ID, new java.math.BigDecimal("-4200.00"));
         assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
     }
 
@@ -243,8 +250,10 @@ class ShiftBudgetRetryExecutorTest {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.WORKFLOW_START, 900L, "{\"allocation_id\":42}");
 
+        given(correctionDeltaReader.totalOf(ALLOCATION_ID)).willReturn(new java.math.BigDecimal("1500.50"));
+
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateOnCachedAmounts(ALLOCATION_ID);
+        verify(thresholdAlertEvaluationService).evaluateWithCorrection(ALLOCATION_ID, new java.math.BigDecimal("1500.50"));
     }
 
     @Test

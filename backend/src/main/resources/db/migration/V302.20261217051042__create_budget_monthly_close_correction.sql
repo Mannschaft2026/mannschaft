@@ -74,6 +74,8 @@ CREATE TABLE budget_monthly_close_corrections (
     UNIQUE KEY uq_bmcc_transaction (budget_transaction_id),
     INDEX idx_bmcc_consumption_revision (consumption_id, revision),
     INDEX idx_bmcc_added_line (added_line_id, revision),
+    -- 勤務枠×人の重複検査（割当をまたぐ生存追加明細のロック付き読取）と、公開側の予定記録の検査で引く
+    INDEX idx_bmcc_slot_user (slot_id, user_id),
     CONSTRAINT chk_bmcc_kind CHECK (kind IN ('MODIFY', 'CANCEL', 'ADD', 'REVERSAL')),
     CONSTRAINT chk_bmcc_line_kind CHECK (
         (line_kind = 'ORIGINAL' AND consumption_id IS NOT NULL AND added_line_id IS NULL)

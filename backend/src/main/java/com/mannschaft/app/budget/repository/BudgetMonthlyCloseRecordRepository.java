@@ -28,15 +28,6 @@ public interface BudgetMonthlyCloseRecordRepository extends JpaRepository<Budget
     List<BudgetMonthlyCloseRecordEntity> findByAllocationId(Long allocationId);
 
     /**
-     * 割当の全締め記録を行ロック付きで読む（ID 昇順）。ロック付き読み取りは REPEATABLE READ のスナップショットではなく
-     * 最新のコミット済み行を読むため、年度行ロックを待つ間に別の締め期間で確定した締め記録を取りこぼさない
-     * （Codex r2 P1-3: 締め期間をまたぐ重複検査）。
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT r FROM BudgetMonthlyCloseRecordEntity r WHERE r.allocationId = :allocationId ORDER BY r.id")
-    List<BudgetMonthlyCloseRecordEntity> findByAllocationIdForUpdate(@Param("allocationId") Long allocationId);
-
-    /**
      * 割当ごとの訂正差額合計。割当数に依らず1クエリ。
      * 戻り値は [allocationId, 仕訳ベースの差額合計（丸め済みの月合計の増減）, 丸め前の差額合計] の組。
      */

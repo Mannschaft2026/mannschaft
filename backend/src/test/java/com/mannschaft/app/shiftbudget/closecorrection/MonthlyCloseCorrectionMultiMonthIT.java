@@ -403,6 +403,139 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         assertThat(liveAdded).as("生存する追加明細は1件だけ").isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("試練57 Codex r3 P1-B 4月の割当で締め後に追加（ADD）した勤務枠が、5月の別の割当の期間へ移って締められても、"
+            + "5月の未計上一覧に出さず、5月の割当への ADD も 409 BUDGET_030（重複検査・候補の除外は割当をまたいで勤務枠×人で見る）")
+    void 試練57_割当をまたぐ締め後追加の二重計上を防ぐ() throws Exception {
+        closingDay(0);
+        Long april = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30));
+        Long may = allocationBetween("90000", LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31));
+        planned(april, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        planned(may, workerId, "1300", "4", LocalDate.of(2026, 5, 10));
+        closePeriod(APRIL);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        correct(april, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1], slot[0], "2", "1000", 0,
+                "4/25 の勤務の追加")).andExpect(status().isCreated());
+
+        // 勤務枠が 5月（別の割当の期間）へ移り、5月が締められる
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        closePeriod(MAY);
+
+        com.fasterxml.jackson.databind.JsonNode items = data(uncounted(adminId, may, "2026-05")
+                .andExpect(status().isOk())).path("items");
+        for (com.fasterxml.jackson.databind.JsonNode item : items) {
+            assertThat(item.path("slot_id").asLong() == slot[1] && item.path("user_id").asLong() == workerId)
+                    .as("4月の割当で追加済みの枠×人を5月の未計上一覧に出さない: %s", item).isFalse();
+        }
+        int before = correctionCount(may);
+        correct(may, "2026-05", add(workerId, LocalDate.of(2026, 5, 12), slot[1], slot[0], "2", "1000", 0,
+                "5月の割当への追加")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_030"));
+        assertThat(correctionCount(may)).as("5月の割当に訂正を作らない").isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("試練58 Codex r3 P1-C 取消済みの締め後追加の勤務枠が未締めの期間へ移ったあと、再公開の予定記録と取消の取消が同時に走っても、"
+            + "勤務枠×人を計上するのは片方だけ（両経路が勤務枠の行ロックで直列化され、後の側は先の計上を最新のコミット済みで読む）")
+    void 試練58_再公開の予定記録と取消の取消の並行は片方だけ計上する() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        closePeriod(APRIL);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        String added = data(correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1],
+                slot[0], "2", "1000", 0, "4月の追加")).andExpect(status().isCreated())).path("added_line_id").asText();
+        String cancel = data(correct(allocationId, "2026-04", cancelAdded(added, 1, "4月の追加を取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+        // 勤務枠が未締めの 5月へ移る（再公開を待つ）
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
+                Long.class, slot[0]);
+
+        CompletableFuture<Void> republish;
+        CompletableFuture<Integer> revival;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            // 公開側は親のスケジュール行、訂正側は年度行で待たせ、両者が自分の検査を済ませた状態で同時に放つ
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "SELECT id FROM shift_schedules WHERE id = ? FOR UPDATE")) {
+                ps.setLong(1, slot[0]);
+                ps.executeQuery().close();
+            }
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "SELECT id FROM budget_fiscal_years WHERE id = ? FOR UPDATE")) {
+                ps.setLong(1, fiscalYearId);
+                ps.executeQuery().close();
+            }
+            republish = CompletableFuture.runAsync(() -> recordListener.onShiftPublished(
+                    new ShiftPublishedEvent(slot[0], teamId, adminId, null, generation)));
+            revival = CompletableFuture.supplyAsync(() -> revive(allocationId, "2026-04", cancel));
+            Thread.sleep(2000);
+            assertThat(republish.isDone() || revival.isDone()).as("両者ともロックを待つはず").isFalse();
+            holder.commit();
+        }
+        republish.get(60, TimeUnit.SECONDS);
+        int revived = revival.get(60, TimeUnit.SECONDS);
+        Integer planned = jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ? "
+                + "AND user_id = ? AND status IN ('PLANNED', 'CONFIRMED') AND deleted_at IS NULL", Integer.class,
+                slot[1], workerId);
+        assertThat(revived).as("取消の取消は成功か 409").isIn(201, 409);
+        assertThat((revived == 201 ? 1 : 0) + planned)
+                .as("同じ勤務枠×人を予定と締め後追加の両方で計上しない（復活=%s, 予定=%s）", revived, planned)
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("試練59 Codex r3 P2-D 組織全体の割当では、勤務日ごとの計上先の規則（その日にチーム個別の割当があればそちら）で、"
+            + "未計上一覧と ADD の対象を同じに判定する（一覧に出た勤務は ADD でき、チーム個別の割当の日の勤務は一覧にも出ず ADD は 404）")
+    void 試練59_組織全体の割当の未計上一覧とADDの対象は同じ規則() throws Exception {
+        closingDay(0);
+        Long orgWide = allocation(orgId, null, fiscalYearId, categoryId, "90000");
+        jdbc.update("UPDATE shift_budget_allocations SET period_start = ?, period_end = ? WHERE id = ?",
+                LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31), orgWide);
+        Long team2 = tx.execute(s -> {
+            Long t = insertTeam();
+            insertTeamOrgMembership(t, orgId);
+            em.flush();
+            return t;
+        });
+        // チーム2は 5月だけチーム個別の割当を持つ（4月の勤務は組織全体の割当、5月の勤務はチーム個別の割当へ計上される）
+        Long team2May = allocation(orgId, team2, fiscalYearId, categoryId, "90000");
+        jdbc.update("UPDATE shift_budget_allocations SET period_start = ?, period_end = ? WHERE id = ?",
+                LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31), team2May);
+        planned(orgWide, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        planned(orgWide, workerId, "1200", "4", LocalDate.of(2026, 5, 10));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+        long[] aprilSlot = publishedSlot(team2, LocalDate.of(2026, 4, 20), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        long[] maySlot = publishedSlot(team2, LocalDate.of(2026, 5, 20), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, team2, "1000", LocalDate.of(2026, 1, 1));
+
+        assertThat(slotUsers(uncounted(adminId, orgWide, "2026-04")))
+                .as("その日にチーム個別の割当が無いチーム2の4月の勤務は、組織全体の割当の未計上").contains(aprilSlot[1] + ":" + workerId);
+        correct(orgWide, "2026-04", add(workerId, LocalDate.of(2026, 4, 20), aprilSlot[1], aprilSlot[0], "2", "1000", 0,
+                "一覧に出た勤務の追加")).andExpect(status().isCreated());
+
+        assertThat(slotUsers(uncounted(adminId, orgWide, "2026-05")))
+                .as("チーム個別の割当がある日の勤務は、組織全体の割当の未計上に出さない").doesNotContain(maySlot[1] + ":" + workerId);
+        correct(orgWide, "2026-05", add(workerId, LocalDate.of(2026, 5, 20), maySlot[1], maySlot[0], "2", "1000", 0,
+                "チーム個別の割当の日の勤務")).andExpect(status().isNotFound());
+    }
+
+    private List<String> slotUsers(org.springframework.test.web.servlet.ResultActions result) throws Exception {
+        List<String> keys = new java.util.ArrayList<>();
+        for (com.fasterxml.jackson.databind.JsonNode item : data(result.andExpect(status().isOk())).path("items")) {
+            keys.add(item.path("slot_id").asLong() + ":" + item.path("user_id").asLong());
+        }
+        return keys;
+    }
+
     private int revive(Long allocationId, String periodKey, String cancelId) {
         try {
             return postReversal(adminId, orgId, allocationId, periodKey, cancelId, reversal(2, "取消の取消"))

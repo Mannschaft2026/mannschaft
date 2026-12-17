@@ -28,9 +28,10 @@ const listUncountedShifts = vi.fn()
 const listAllocationClosePeriods = vi.fn()
 const createMonthlyCloseCorrection = vi.fn()
 const notifySuccess = vi.fn()
+const notifyWarn = vi.fn()
 
 mockNuxtImport('useScopeStore', () => () => scope)
-mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: notifySuccess, info: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: notifySuccess, info: vi.fn(), warn: notifyWarn }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
   listAllocations,
   createAllocation: vi.fn(),
@@ -92,6 +93,7 @@ beforeEach(async () => {
   listAllocationClosePeriods.mockReset().mockResolvedValue(periods(['2026-06', '2026-06-01', '2026-06-30']))
   createMonthlyCloseCorrection.mockReset().mockResolvedValue({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
   notifySuccess.mockReset()
+  notifyWarn.mockReset()
 })
 
 describe('締め後に未計上の勤務のワンクリック追加', () => {
@@ -344,5 +346,61 @@ describe('締め後に未計上の勤務の取得失敗', () => {
     expect(listAllocationClosePeriods).toHaveBeenCalledTimes(2)
     expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+  })
+})
+
+
+// CMP-260909-2152 Codex r3 P2-E: 一覧を開いた後に別の管理者が同じ締め期間を訂正すると、ADD は訂正番号の競合（409 BUDGET_026）になる。
+// 競合時は一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログから最新の訂正番号で再操作でき、既に計上済みなら再操作させない
+// （古い訂正番号を送り続けて永久に失敗する状態にしない。失敗を握りつぶさない）。
+describe('締め後追加の訂正番号の競合', () => {
+  const conflict = () => Object.assign(new Error('409'), {
+    statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } },
+  })
+
+  async function openAndConfirm() {
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('競合後は一覧と訂正番号を取り直し、まだ未計上なら同じダイアログから最新の訂正番号で再操作できる', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ ...candidates(), revision: 3 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, expected_revision: 1,
+    }))
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-add-conflict"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(2)
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, user_id: 6, expected_revision: 3,
+    }))
+  })
+
+  it('競合後に対象が既に計上済みなら、ダイアログを閉じて一覧から消し、再操作させない', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ items: [candidates().items[1]], revision: 2 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
   })
 })

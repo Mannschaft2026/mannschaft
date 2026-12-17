@@ -79,6 +79,8 @@ class ShiftBudgetConsumptionServiceTest {
     private ShiftBudgetPublicationPort publicationPort;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueryService;
 
     private ShiftBudgetConsumptionService service;
 
@@ -86,7 +88,7 @@ class ShiftBudgetConsumptionServiceTest {
     void setUp() {
         service = new ShiftBudgetConsumptionService(consumptionRepository, allocationRepository, eventRepository,
                 deferralRepository, rateQueryRepository, failedEventService, hooks, new ObjectMapper(), publicationPort,
-                FIXED_WALL_CLOCK, transactionManager);
+                FIXED_WALL_CLOCK, transactionManager, correctionQueryService);
     }
 
     private void publishedAt(long generation) {

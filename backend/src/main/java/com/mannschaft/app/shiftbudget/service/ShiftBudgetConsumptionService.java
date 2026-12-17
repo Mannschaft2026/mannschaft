@@ -53,6 +53,8 @@ import java.util.UUID;
  * <ol>
  *   <li>スケジュール行を FOR UPDATE（公開中かつイベントの公開世代が現在世代と一致しなければ記録しない）</li>
  *   <li>時給の検証（正数のみ）</li>
+ *   <li>勤務枠の行を FOR UPDATE（budget の締め後追加・取消の取消と共有する直列化点）し、生存する締め後追加（ADD）の
+ *       枠×人なら記録しない（SKIPPED_COUNTED。CMP-260909-2152 Codex r3 P1-C）</li>
  *   <li>発見（通常 SELECT。ロック集合の決定にのみ使う）</li>
  *   <li>L ＝ {計上先 T} ∪ {発見割当} を ID 昇順で FOR UPDATE</li>
  *   <li>枠×人の生存行を FOR UPDATE で再読し、割当が L 外なら {@link ShiftBudgetLockSetChangedException}（TX 全体ロールバック）</li>
@@ -84,6 +86,10 @@ public class ShiftBudgetConsumptionService {
     private final ShiftBudgetLockStepHooks hooks;
     private final ObjectMapper objectMapper;
     private final ShiftBudgetPublicationPort publicationPort;
+    /**
+     * 締め後に追加（ADD）済みの勤務枠×人の読取（budget の読取。記録 TX に参加してロック付きで読む。CMP-260909-2152 Codex r3 P1-C）。
+     */
+    private final com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueryService;
     /** 既存 LocalDateTime 列と同じ業務壁時計。 */
     private final Clock wallClock;
     /** 記録 TX（名前は試練がトランザクション名で記録 TX を識別するため）。 */
@@ -103,7 +109,9 @@ public class ShiftBudgetConsumptionService {
                                          ObjectMapper objectMapper,
                                          ShiftBudgetPublicationPort publicationPort,
                                          @Qualifier("wallClock") Clock wallClock,
-                                         PlatformTransactionManager transactionManager) {
+                                         PlatformTransactionManager transactionManager,
+                                         com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService
+                                                 correctionQueryService) {
         this.consumptionRepository = consumptionRepository;
         this.allocationRepository = allocationRepository;
         this.eventRepository = eventRepository;
@@ -113,6 +121,7 @@ public class ShiftBudgetConsumptionService {
         this.hooks = hooks;
         this.objectMapper = objectMapper;
         this.publicationPort = publicationPort;
+        this.correctionQueryService = correctionQueryService;
         this.wallClock = wallClock;
         this.recordTx = requiresNew(transactionManager, "recordSingleConsumption");
         this.cancelTx = requiresNew(transactionManager, "cancelForShift");
@@ -229,6 +238,17 @@ public class ShiftBudgetConsumptionService {
                 throw new IllegalArgumentException("hourlyRate must be positive: slot=" + slotId + ", user=" + userId);
             }
             BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
+
+            // (0') 勤務枠×人の計上の直列化点（CMP-260909-2152 Codex r3 P1-C）。budget の締め後追加・取消の取消も、自分の
+            // 重複検査より前に同じ勤務枠の行を取る。行を取った後に、締め後に追加（ADD）済みの枠×人かをロック付きで読み直し、
+            // 生存する ADD があれば予定を作らない（勤務枠が未締めの期間へ移っても、締め後の追加として計上済み。二重計上になる）。
+            // 越境の理由: 2つのドメインの TX が同じ勤務枠×人を計上するため、検査と記録を同じ直列化点の内側で行う必要がある。
+            // budget の値は読むだけで、budget の表へは書かない（budget の公開 Service 経由。呼出側の TX に参加する MANDATORY）。
+            rateQueryRepository.lockSlotForCounting(slotId);
+            if (correctionQueryService.liveAddedSlotUsersLocked(List.of(slotId)).contains(
+                    new com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser(slotId, userId))) {
+                return RecordResult.SKIPPED_COUNTED;
+            }
 
             // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
             List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
