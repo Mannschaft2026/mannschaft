@@ -589,21 +589,21 @@ PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	O
 GET	/api/v1/organizations/{slug}/profile	in	organization	OrganizationExtendedProfileController		2
 PATCH	/api/v1/organizations/{slug}/profile	in	organization	OrganizationExtendedProfileController		1
 PUT	/api/v1/organizations/{slug}/slug	in	organization	OrganizationController		2
-GET	/api/v1/organizations/{slug}/team-affiliation-restrictions	in	organization	OrgTeamAffiliationRestrictionController		2
-DELETE	/api/v1/organizations/{slug}/team-affiliation-restrictions/{restrictionId}	in	organization	OrgTeamAffiliationRestrictionController		2
+GET	/api/v1/organizations/{slug}/team-affiliation-restrictions	in	organization	OrgTeamAffiliationRestrictionController		1
+DELETE	/api/v1/organizations/{slug}/team-affiliation-restrictions/{restrictionId}	in	organization	OrgTeamAffiliationRestrictionController		1
 GET	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamAffiliationSettingsController		1
 PUT	/api/v1/organizations/{slug}/team-affiliation-settings	in	organization	TeamAffiliationSettingsController		1
 GET	/api/v1/organizations/{slug}/team-application-form	in	organization	TeamAffiliationSettingsController		2
-GET	/api/v1/organizations/{slug}/team-applications	in	organization	OrgTeamApplicationController		2
+GET	/api/v1/organizations/{slug}/team-applications	in	organization	OrgTeamApplicationController		1
 POST	/api/v1/organizations/{slug}/team-applications/{membershipId}/approve	in	organization	OrgTeamApplicationController		1
 POST	/api/v1/organizations/{slug}/team-applications/{membershipId}/reject	in	organization	OrgTeamApplicationController		1
-PUT	/api/v1/organizations/{slug}/team-group-assignments	in	organization	OrgTeamGroupAssignmentController		2
+PUT	/api/v1/organizations/{slug}/team-group-assignments	in	organization	OrgTeamGroupAssignmentController		1
 GET	/api/v1/organizations/{slug}/team-groups	in	organization	OrgTeamGroupController		3
 POST	/api/v1/organizations/{slug}/team-groups	in	organization	OrgTeamGroupController		1
 PUT	/api/v1/organizations/{slug}/team-groups/order	in	organization	OrgTeamGroupController		1
 DELETE	/api/v1/organizations/{slug}/team-groups/{groupId}	in	organization	OrgTeamGroupController		1
 PATCH	/api/v1/organizations/{slug}/team-groups/{groupId}	in	organization	OrgTeamGroupController		1
-GET	/api/v1/organizations/{slug}/team-invites	in	organization	OrgTeamInviteController		2
+GET	/api/v1/organizations/{slug}/team-invites	in	organization	OrgTeamInviteController		1
 POST	/api/v1/organizations/{slug}/team-invites	in	organization	OrgTeamInviteController		1
 DELETE	/api/v1/organizations/{slug}/team-invites/{teamSlug}	in	organization	OrgTeamInviteController		1
 GET	/api/v1/organizations/{slug}/teams	in	organization	OrganizationController		4
@@ -1043,10 +1043,6 @@ GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	out	performance	Pe
 POST	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk	out	performance	PerformanceScheduleController	A4	11
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
-POST	/api/v1/me/return-stay-plans	out	returnstayplan	ReturnStayPlanController	A4	2
-DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
-PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
-GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	1

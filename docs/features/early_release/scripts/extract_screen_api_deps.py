@@ -178,6 +178,9 @@ CLOSURE_GUARDED_SOURCES = {
     # 閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）。
     ("components/settings/SettingsLinkedAccountsSection.vue", "DELETE", "/api/v1/users/me/line/link"):
         "名前の衝突（emit 名）。閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）",
+    # 帰省は範囲外（陣 A4-5 T5）。メンバー表は閉鎖中（未取得・取得失敗を含む）に帰省の列を描かず、一括取得を呼ばない。
+    ("components/MemberTable.vue", "GET", "/api/v1/teams/{slug}/members/return-stay-plans"):
+        "閉鎖中は帰省の列を描かず一括取得しない（MemberTable.closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
@@ -214,6 +217,33 @@ EXPORT_RES = [
     re.compile(r"\bexport\s+(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)"),
 ]
 IMPORT_RE = re.compile(r"""import\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]""")
+IMPORT_CLAUSE_RE = re.compile(r"""import\s+(?P<type>type\s+)?(?:(?P<clause>[^'";]*?)\s+from\s+)?['"](?P<spec>[^'"]+)['"]""")
+
+
+def _is_type_only_import(m):
+    clause = m.group("clause")
+    if m.group("type"):
+        return True
+    if clause and "{" in clause:
+        head, _, rest = clause.partition("{")
+        members = [x.strip() for x in rest.rpartition("}")[0].split(",") if x.strip()]
+        return not head.strip().strip(",") and bool(members) and all(re.match(r"type\s", x) for x in members)
+    return False
+
+
+def value_import_specs(text):
+    """値の import の指定子（型だけの import は含めない。陣 A4-5 T5）。型だけの import は実行時に何も束縛せず、
+    その先のファイルへの到達を作らない: `import type ...`、および `import { type A, type B } from`（全指定子が type）。
+    副作用 import（`import 'x'`）は値として数える。"""
+    return [m.group("spec") for m in IMPORT_CLAUSE_RE.finditer(text) if not _is_type_only_import(m)]
+
+
+def strip_type_only_imports(text):
+    """型だけの import 文を取り除いた本文。.vue の識別子は素の本文から拾うので、型の import の指定子の文字列
+    （`~/composables/useXxxApi` の `useXxxApi` など）が識別子として到達を作らないようにする。"""
+    return IMPORT_CLAUSE_RE.sub(lambda m: " " if _is_type_only_import(m) else m.group(0), text)
+
+
 IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 TAG_RE = re.compile(r"<([A-Za-z][\w-]*)")
 CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*\(")
@@ -455,9 +485,9 @@ class Src:
         self.exports = set()
         for rx in EXPORT_RES:
             self.exports.update(rx.findall(self.masked))
-        self.imports = [m.group(1) for m in IMPORT_RE.finditer(text)]
+        self.imports = value_import_specs(text)
         # .vue はテンプレートの属性値（文字列）にも識別子が出るので素の本文から拾う
-        self.idents = set(IDENT_RE.findall(text if self.is_vue else self.masked))
+        self.idents = set(IDENT_RE.findall(strip_type_only_imports(text) if self.is_vue else self.masked))
         self.tags = set(TAG_RE.findall(template_text(text))) if self.is_vue else set()
         self.layout = None
         if self.is_vue:
