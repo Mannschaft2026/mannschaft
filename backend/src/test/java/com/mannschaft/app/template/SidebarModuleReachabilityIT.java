@@ -24,6 +24,13 @@ import static org.assertj.core.api.Assertions.*;
  * 該当キーの項目（スコープ別: {@code if (isTeam)} 限定の項目は組織側では生成されず、{@code isTeam ? A : B} のロールは
  * 対象スコープの値。コメントアウトされた呼び出しは無視する）（path・moduleSlug・requiredRole・access）を取り出して同じ検査にかける。
  * 共通定義に無いキー・形式を解釈できない呼び出しは「未認識」として失敗させる（検査は緩めない）。</p>
+ *
+ * <p>共通定義の項目生成部（{@code getScopeAdminMenuItems} 本体）で番人が解釈できるスコープ条件の形式は次だけ（安全側＝fail-closed）:
+ * 無条件の呼び出し（{@code items.push(settingsItem(...))} / 配列要素の {@code adminPageItem(...)}）、同じ行の
+ * {@code if (isTeam) items.push(settingsItem(...))} / {@code if (!isTeam) items.push(settingsItem(...))}、ロール指定の
+ * {@code isTeam ? 'A' : 'B'}、/admin/* 群を囲む {@code if (isValidNumericId(scope.numericScopeId)) \{}。
+ * 改行・ブロック {@code \{}、{@code else}、三項・{@code &&} によるスコープ分岐、その他の {@code if (} / {@code isTeam} /
+ * {@code scope.scopeType} の使用は「未認識のスコープ条件」として赤にする（黙って両スコープ扱いにしない）。</p>
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
@@ -136,6 +143,20 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 .replace("page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'),", "page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'), */");
         assertThat(blockCommented).isNotEqualTo(shared);
         assertThat(parseSharedAdminItems(blockCommented).get("TEAM")).doesNotContainKey("receipt-settings");
+        // 解釈できないスコープ条件は黙って両スコープ扱いにせず赤にする（fail-closed）
+        String settingsLine = "  items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))";
+        assertThat(shared).contains("  if (!isTeam) items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
+        String guarded = "  if (!isTeam) items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))";
+        String blockForm = shared.replace(guarded, "  if (!isTeam) {\n" + settingsLine + "\n  }");
+        assertThat(blockForm).isNotEqualTo(shared);
+        assertThatThrownBy(() -> parseSharedAdminItems(blockForm)).isInstanceOf(AssertionError.class);
+        String nextLineForm = shared.replace(guarded, "  if (!isTeam)\n" + settingsLine);
+        assertThat(nextLineForm).isNotEqualTo(shared);
+        assertThatThrownBy(() -> parseSharedAdminItems(nextLineForm)).isInstanceOf(AssertionError.class);
+        String elseForm = shared.replace(guarded, "  if (isTeam) items.push(settingsItem('x', 'operations', 'a.b', 'pi pi-x', 'ADMIN'))\n  else items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
+        assertThatThrownBy(() -> parseSharedAdminItems(elseForm)).isInstanceOf(AssertionError.class);
+        String andForm = shared.replace(guarded, "  !isTeam && items.push(settingsItem('notification-credits', 'communication', 'notificationCredit.title', 'pi pi-bell', 'ADMIN'))");
+        assertThatThrownBy(() -> parseSharedAdminItems(andForm)).isInstanceOf(AssertionError.class);
         // 共通定義を読めない（空）場合も展開が解決できず失敗する
         assertThatThrownBy(() -> parseItems("fixture", source, "")).isInstanceOf(AssertionError.class);
     }
@@ -322,6 +343,50 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private static final Pattern TEAM_ONLY_GUARD = Pattern.compile("if \\(isTeam\\)\\s*(?:items\\.push\\()?$");
     private static final Pattern ORG_ONLY_GUARD = Pattern.compile("if \\(!isTeam\\)\\s*(?:items\\.push\\()?$");
 
+    /** 呼び出しの行内で解釈できる前置き（無条件 / 同じ行の if (isTeam)・if (!isTeam) / items.push( の組合せ）。 */
+    private static final Pattern CALL_PREFIX = Pattern.compile("^(?:if \\(!?isTeam\\) )?(?:items\\.push\\()?$");
+    private static final Pattern ROLE_TERNARY = Pattern.compile("isTeam \\? '[A-Z_]+' : '[A-Z_]+'");
+    private static final Pattern SCOPE_CONSTRUCT = Pattern.compile("\\bif\\s*\\(|\\belse\\b|\\bswitch\\b|\\bcase\\b|\\bisTeam\\b|\\bscopeType\\b|\\bwhile\\b|\\bfor\\s*\\(");
+    private static final Pattern KNOWN_NON_CALL_LINE = Pattern.compile(
+            "^(?:const isTeam = scope\\.scopeType === 'team'|const sidebarKey = \\(name: string\\) => \\(isTeam \\? `teamSidebar\\.item\\.\\$\\{name\\}` : `orgSidebar\\.\\$\\{name\\}`\\)"
+                    + "|if \\(isValidNumericId\\(scope\\.numericScopeId\\)\\) \\{|const query = buildAdminScopeQuery\\(scope\\.scopeType, scope\\.numericScopeId\\))$");
+
+    /**
+     * 項目生成部（getScopeAdminMenuItems 本体）にスコープ条件として解釈できない構文があれば失敗させる（fail-closed）。
+     * 解釈できるのは Javadoc に挙げた形式だけで、それ以外（改行・ブロック・else・三項・&&・他の if など）は黙って通さない。
+     */
+    private static void assertOnlyUnderstoodScopeConditions(String shared) {
+        int start = shared.indexOf("export function getScopeAdminMenuItems(");
+        boolean hasCalls = Pattern.compile("(?:adminPageItem|settingsItem)\\(\\s*'").matcher(shared).find();
+        if (start < 0) {
+            assertThat(hasCalls).as("項目生成関数 getScopeAdminMenuItems が見つからない").isFalse();
+            return;
+        }
+        int end = shared.indexOf("\n}\n", start);
+        String body = shared.substring(start, end < 0 ? shared.length() : end);
+        String[] lines = body.split("\n", -1);
+        int bodyStart = 0;
+        while (bodyStart < lines.length && !lines[bodyStart].trim().startsWith("): ScopeAdminMenuItem[] {")) bodyStart++;
+        for (int i = bodyStart + 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty() || line.equals("]") || line.equals("],") || line.equals("return items") || line.equals("}")
+                    || line.equals("const items: ScopeAdminMenuItem[] = []")
+                    || line.startsWith("const adminPages: ScopeAdminMenuItem[] = [")
+                    || line.startsWith("const page = (path: string) => ")
+                    || line.startsWith("items.push(...adminPages.filter(")) continue;
+            Matcher call = Pattern.compile("(?:adminPageItem|settingsItem)\\(").matcher(line);
+            if (call.find()) {
+                String prefix = line.substring(0, call.start()).trim();
+                String rest = ROLE_TERNARY.matcher(line.substring(call.start())).replaceAll("");
+                assertThat(CALL_PREFIX.matcher(prefix).matches() && !SCOPE_CONSTRUCT.matcher(rest).find())
+                        .as("共通定義に未認識のスコープ条件がある（解釈できるのは無条件・同じ行の if (isTeam)/if (!isTeam)・ロール三項のみ）: %s", line).isTrue();
+            } else if (!KNOWN_NON_CALL_LINE.matcher(line).matches()) {
+                assertThat(SCOPE_CONSTRUCT.matcher(line).find() || line.contains("&&") || line.endsWith("{") || line.endsWith("("))
+                        .as("共通定義に未認識のスコープ条件がある: %s", line).isFalse();
+            }
+        }
+    }
+
     /** 文字列リテラル（' " `）の外にある // と /* *​/ のコメントを除去する（改行は保つ）。 */
     static String stripComments(String src) {
         StringBuilder out = new StringBuilder();
@@ -356,6 +421,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
      */
     private Map<String, Map<String, Item>> parseSharedAdminItems(String sharedWithComments) {
         String shared = stripComments(sharedWithComments);
+        assertOnlyUnderstoodScopeConditions(shared);
         Map<String, Map<String, Item>> byScope = new HashMap<>();
         byScope.put("TEAM", new HashMap<>());
         byScope.put("ORGANIZATION", new HashMap<>());
