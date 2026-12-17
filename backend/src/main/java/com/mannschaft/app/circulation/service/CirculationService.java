@@ -799,6 +799,13 @@ public class CirculationService {
         // 統計集計は当該スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ許可する。
         // getStats は文書エンティティを介さない集計 API のため、path 由来の scopeType/scopeId で直接判定する。
         checkScopeAdminAccess(scopeType, scopeId, SecurityUtils.getCurrentUserId());
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: checkAdminOrAbove は user_roles だけを見るため、非公開チームでは
+        // 在籍を失ってロールだけが残った元管理者も通っていた。統計（件数）もチームの中身なので親チーム上限を AND する
+        // （区分 (b)。docs/security/03 §3.6 により新しく上限を付ける入口では SYSTEM_ADMIN も免除しない）。拒否は
+        // checkAdminOrAbove と同じ 403 COMMON_002（部外者と同一応答）。公開側のチーム・組織では上限は効かない（挙動不変）。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         // CMP-261126-2258: 下書き件数は、管理権限者（DEPUTY_ADMIN 以上）には全件、それ以外（管理権限なしの SYSTEM_ADMIN）には
         // 本人の分だけ数える（件数から他人の下書きの存在を推測させない）。

@@ -1,6 +1,8 @@
 package com.mannschaft.app.effortrecord.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -43,5 +45,20 @@ public class EffortTeamAccessGuard {
     /** 既存の TEAM テンプレート管理権限（ADMIN・DEPUTY_ADMIN）を要求する（MEMBER・非所属は 403）。 */
     public void requireTemplateManager(Long userId, Long teamId) {
         accessControl.checkAdminOrAbove(userId, teamId, TEAM);
+    }
+
+    /**
+     * 読み取り（テンプレートの指標設定の取得）用の {@link #requireTemplateManager}（CMP-261124-0159 PR-ALIC-BE。F00 §20.2 規則 9）。
+     *
+     * <p>{@code checkAdminOrAbove} は {@code user_roles} だけを見るため、非公開チームで在籍を失ってロールだけが残った元管理者にも
+     * テンプレートの定義を返していた。親チーム上限（区分 (b)。docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を
+     * テンプレートの検索より前に AND し、越える人は部外者と同じ 403（COMMON_002。テンプレートの実在で応答を変えない）。
+     * 更新は {@link #requireTemplateManager}（書き込みの管理者判定は従来どおり）。</p>
+     */
+    public void requireTemplateManagerForRead(Long userId, Long teamId) {
+        accessControl.checkAdminOrAbove(userId, teamId, TEAM);
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

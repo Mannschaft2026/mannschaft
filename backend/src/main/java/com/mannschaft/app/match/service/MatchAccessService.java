@@ -107,6 +107,14 @@ public class MatchAccessService {
         return beyond;
     }
 
+    /**
+     * 閲覧者が親チーム上限を越えるか（共通の門の区分 (b)。SYSTEM_ADMIN も免除しない。CMP-261124-0159 PR-ALIC-BE）。
+     * 他者の個人統計を管理者として読む経路で、{@code user_roles} だけを見る管理者判定に AND する（docs/security/03 §3.6）。
+     */
+    public boolean isBeyondTeamContentCap(Long userId, Long teamId) {
+        return scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, SCOPE_TEAM);
+    }
+
     /** チーム試合一覧の閲覧不可（非メンバー）なら 403 でスローする。 */
     public void assertCanListTeamMatches(Long userId, Long teamId) {
         if (!canListTeamMatches(userId, teamId)) {
