@@ -2,6 +2,9 @@ import type { BlogPostResponse, BlogReactionResponse, BlogTag, BlogSeries, BlogR
 import type { components } from '~/types/generated'
 import { parseBlogPostReadQuery } from '~/utils/blogPostReadQuery'
 
+/** プレビュー用リンクの発行応答（BE `BlogPreviewTokenResponse`。生成型が正準）。 */
+export type BlogPreviewToken = components['schemas']['BlogPreviewTokenResponse']
+
 /** BE `PublishRequest`（生成型が正準）。 */
 export type BlogPublishRequest = components['schemas']['PublishRequest']
 
@@ -155,8 +158,9 @@ export function useBlogApi() {
     })
   }
 
+  /** プレビュー用リンクを発行する（平文トークンは応答の1回だけ。再発行で旧リンクは失効する。CMP-261202-1736）。 */
   async function createPreviewToken(postId: number) {
-    return api<{ data: { token: string } }>(`/api/v1/blog/posts/${postId}/preview-token`, {
+    return api<{ data: BlogPreviewToken }>(`/api/v1/blog/posts/${postId}/preview-token`, {
       method: 'POST',
     })
   }
@@ -178,7 +182,7 @@ export function useBlogApi() {
   }
 
   async function autoSave(postId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/blog/posts/${postId}/auto-save`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/auto-save`, { method: 'PATCH', body })
   }
 
   // === Tags ===
@@ -243,8 +247,12 @@ export function useBlogApi() {
     )
   }
 
-  async function getMyPost(postId: number) {
-    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}`)
+  /**
+   * 編集画面用の取得（CMP-261202-1046）。作者本人とスコープ ADMIN が取れる（書込 API と同じ門）。
+   * 本文は生ソース（署名 URL 未解決）で、audit.version を次の保存へ送る。
+   */
+  async function getEditablePost(postId: number) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/edit-source`)
   }
 
   async function createMyPost(body: BlogCreateInput) {
@@ -262,8 +270,9 @@ export function useBlogApi() {
   }
 
   /** 投稿者本人が公開ページへの表示可否を切り替える。 */
-  async function patchPublicVisible(postId: number, publicVisible: boolean): Promise<void> {
-    await api(`/api/v1/blog/posts/${postId}/public-visible`, {
+  async function patchPublicVisible(postId: number, publicVisible: boolean) {
+    // 応答は加算後の記事 version（編集画面が次の保存へ送る version）
+    return api<{ data: { publicVisible: boolean, version: number } }>(`/api/v1/blog/posts/${postId}/public-visible`, {
       method: 'PATCH',
       body: { publicVisible },
     })
@@ -278,11 +287,11 @@ export function useBlogApi() {
    * （ボディ省略・snake_case キーは 400 になる）。ボディは {@link buildBlogPublishBody} で組み立てる。
    */
   async function publishMyPost(postId: number, body: BlogPublishRequest) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/publish`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/publish`, { method: 'PATCH', body })
   }
 
   async function selfReviewPost(postId: number, body: Record<string, unknown>) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
   }
 
   async function sharePost(postId: number, body: Record<string, unknown>) {
@@ -313,8 +322,8 @@ export function useBlogApi() {
     )
   }
 
-  async function getUserPost(userId: number, slug: string) {
-    return api<{ data: BlogPostResponse }>(`/api/v1/users/${userId}/blog/posts/${slug}`)
+  async function getUserPost(userId: string, slug: string) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/${userId}/blog/posts/${encodeURIComponent(slug)}`)
   }
 
   // === Blog Reactions (みたよ！) ===
@@ -354,7 +363,7 @@ export function useBlogApi() {
     updateSeries,
     deleteSeries,
     getMyPosts,
-    getMyPost,
+    getEditablePost,
     createMyPost,
     updateMyPost,
     patchPublicVisible,

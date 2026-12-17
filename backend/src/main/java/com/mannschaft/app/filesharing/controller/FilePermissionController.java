@@ -2,6 +2,7 @@ package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreatePermissionRequest;
 import com.mannschaft.app.filesharing.dto.PermissionResponse;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
@@ -26,6 +27,7 @@ import java.util.List;
 /**
  * ファイル権限コントローラー。ファイル・フォルダの権限管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/file-permissions")
 @Tag(name = "ファイル共有 - 権限", description = "F05.5 ファイル権限管理")

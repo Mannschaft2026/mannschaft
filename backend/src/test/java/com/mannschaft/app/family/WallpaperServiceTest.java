@@ -1,6 +1,7 @@
 package com.mannschaft.app.family;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.dto.CreateWallpaperRequest;
@@ -30,6 +31,7 @@ class WallpaperServiceTest {
 
     @Mock private TemplateWallpaperRepository templateWallpaperRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private WallpaperService service;
 
     @Nested

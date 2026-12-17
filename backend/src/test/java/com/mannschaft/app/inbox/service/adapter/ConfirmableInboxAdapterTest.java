@@ -176,6 +176,77 @@ class ConfirmableInboxAdapterTest {
         }
     }
 
+    /**
+     * CMP-261002-1602（試練 / red 先行）: 確認通知の受信側。
+     *
+     * <ul>
+     *   <li>AC1-1/1-2: actionUrl が無いときの行き先は、受信者の確認画面の正本
+     *       {@code ConfirmableNotificationLinks.receiverPath(親id)}（＝ {@code /confirmations/{親id}}）。</li>
+     *   <li>AC1-9: 名寄せキーは {@code CONFIRMABLE_NOTIFICATION:{親id}}（通知テーブルの行と同じキーにして 1 枚に畳む）。
+     *       受信者行 id の自分自身キー（{@code CONFIRMABLE:{recipientId}}）では畳まれず 2 行出る。</li>
+     *   <li>AC1-7: actionUrl がある通知は actionUrl をそのまま使う。</li>
+     * </ul>
+     */
+    @Nested
+    @DisplayName("CMP-261002-1602 確認通知の受信側（既定 URL・名寄せキー）")
+    class ConfirmReceiver {
+
+        @Test
+        @DisplayName("AC1-1/1-2: actionUrl が無いとき、行き先は ConfirmableNotificationLinks.receiverPath(親id) と一致する")
+        void defaultUrlUsesSingleSourceOfTruth() {
+            ConfirmableNotificationEntity p = parent(
+                    201L, "t", "b", ConfirmableNotificationPriority.NORMAL,
+                    null, null, LocalDateTime.now().minusDays(1));
+            ConfirmableNotificationRecipientEntity r = recipient(701L, USER_ID, p, false, null);
+            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
+                    .willReturn(List.of(r));
+
+            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+
+            String expected = com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks
+                    .receiverPath(201L);
+            assertThat(expected).isEqualTo("/confirmations/201");
+            assertThat(items).singleElement().extracting(InboxItemDto::actionUrl).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("AC1-9: 名寄せキー canonicalRef は CONFIRMABLE_NOTIFICATION:{親id}（受信者行 id の自分自身キーではない）")
+        void canonicalRefIsParentEntityKey() {
+            ConfirmableNotificationEntity p = parent(
+                    202L, "t", "b", ConfirmableNotificationPriority.NORMAL,
+                    null, null, LocalDateTime.now().minusDays(1));
+            ConfirmableNotificationRecipientEntity r = recipient(702L, USER_ID, p, false, null);
+            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
+                    .willReturn(List.of(r));
+
+            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+
+            assertThat(items).singleElement().satisfies(dto -> {
+                assertThat(dto.canonicalRef()).isEqualTo("CONFIRMABLE_NOTIFICATION:202");
+                // id・sourceId は受信者行のまま（既存のトリアージ状態・IDOR 判定の鍵を変えない）
+                assertThat(dto.id()).isEqualTo("CONFIRMABLE:702");
+                assertThat(dto.sourceId()).isEqualTo(702L);
+            });
+        }
+
+        @Test
+        @DisplayName("AC1-7: actionUrl がある通知は、確認画面ではなく actionUrl へ移る")
+        void actionUrlWinsWhenPresent() {
+            ConfirmableNotificationEntity p = parent(
+                    203L, "t", "b", ConfirmableNotificationPriority.NORMAL,
+                    null, "/teams/1/schedules/9", LocalDateTime.now().minusDays(1));
+            ConfirmableNotificationRecipientEntity r = recipient(703L, USER_ID, p, false, null);
+            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
+                    .willReturn(List.of(r));
+
+            assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+                    .satisfies(dto -> {
+                        assertThat(dto.actionUrl()).isEqualTo("/teams/1/schedules/9");
+                        assertThat(dto.canonicalRef()).isEqualTo("CONFIRMABLE_NOTIFICATION:203");
+                    });
+        }
+    }
+
     @Nested
     @DisplayName("isVisibleTo（IDOR）")
     class Visibility {

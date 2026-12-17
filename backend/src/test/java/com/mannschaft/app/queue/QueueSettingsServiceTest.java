@@ -89,23 +89,28 @@ class QueueSettingsServiceTest {
         }
 
         @Test
-        @DisplayName("設定取得_存在しない_デフォルト作成して返却")
-        void 設定取得_存在しない_デフォルト作成して返却() {
+        @DisplayName("設定取得_存在しない_既定値を返しINSERTしない")
+        void 設定取得_存在しない_既定値を返しINSERTしない() {
             // Given
-            QueueSettingsEntity defaultEntity = createSettingsEntity();
             SettingsResponse response = createSettingsResponse();
-
             given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.empty());
-            given(settingsRepository.save(any(QueueSettingsEntity.class))).willReturn(defaultEntity);
-            given(queueMapper.toSettingsResponse(defaultEntity)).willReturn(response);
+            org.mockito.ArgumentCaptor<QueueSettingsEntity> captor =
+                    org.mockito.ArgumentCaptor.forClass(QueueSettingsEntity.class);
+            given(queueMapper.toSettingsResponse(captor.capture())).willReturn(response);
 
             // When
             SettingsResponse result = queueSettingsService.getSettings(SCOPE_TYPE, SCOPE_ID);
 
-            // Then
+            // Then: 既定値のエンティティ（未保存）で応答し、行は作成しない
             assertThat(result).isNotNull();
-            verify(settingsRepository).save(any(QueueSettingsEntity.class));
+            QueueSettingsEntity defaults = captor.getValue();
+            assertThat(defaults.getId()).isNull();
+            assertThat(defaults.getNoShowTimeoutMinutes()).isEqualTo((short) 5);
+            assertThat(defaults.getMaxActiveTicketsPerUser()).isEqualTo((short) 1);
+            org.mockito.Mockito.verify(settingsRepository, org.mockito.Mockito.never()).save(any());
+            org.mockito.Mockito.verify(settingsRepository, org.mockito.Mockito.never())
+                    .insertDefaultIfAbsent(any(), any());
         }
     }
 
@@ -159,8 +164,9 @@ class QueueSettingsServiceTest {
             QueueSettingsEntity defaultEntity = createSettingsEntity();
             SettingsResponse response = createSettingsResponse();
 
+            // upsert 後に行が見つかる（同時作成が重なっても既存行を更新する）
             given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
-                    .willReturn(Optional.empty());
+                    .willReturn(Optional.of(defaultEntity));
             given(settingsRepository.save(any(QueueSettingsEntity.class))).willReturn(defaultEntity);
             given(queueMapper.toSettingsResponse(defaultEntity)).willReturn(response);
 
@@ -169,6 +175,7 @@ class QueueSettingsServiceTest {
 
             // Then
             assertThat(result).isNotNull();
+            verify(settingsRepository).insertDefaultIfAbsent("TEAM", SCOPE_ID);
         }
 
         @Test

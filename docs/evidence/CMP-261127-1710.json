@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-1710",
+  "scope": "app",
+  "implementation": {
+    "pr": 4924,
+    "sha": "613e618da43b8070537a596f7d25d4c5ecdc06b3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト変更依頼の作成（scheduleId が実在しても他チームなら）と取り下げ（変更依頼が実在しても他チームなら）で、運営アカウントも他の越境者と同じ404（create は SHIFT_001、withdraw は SHIFT_030）になり、403 COMMON_002 / SHIFT_019 による存在オラクルが無い。契約テストで固定する",
+      "tests": [
+        {
+          "name": "ShiftChangeRequestScopeContractIT（運営の create 404 SHIFT_001・withdraw 404 SHIFT_030）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftChangeRequestScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45987074483
+    },
+    {
+      "runId": 45987074621
+    },
+    {
+      "runId": 45987074497
+    },
+    {
+      "runId": 45987074426
+    },
+    {
+      "runId": 45987074499
+    },
+    {
+      "runId": 45987074418
+    },
+    {
+      "runId": 45987074620
+    },
+    {
+      "runId": 45987074356
+    },
+    {
+      "runId": 45987074480
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4924",
+      "note": "実装PR #4924（CMP-261125-2114）の検分。CMP-261127-1710 は同PRで解消した派生行"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-real.md",
+      "note": "CMP-261125-2114 の実機E2E（他チームADMIN・チームロール無しSYSTEM_ADMINのAPI直叩き含む）を共有。1710 固有の404はIT固定"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-exploratory.md",
+      "note": "CMP-261125-2114 の住民観測を共有"
+    }
+  },
+  "regressions": []
+}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { computed } from 'vue'
@@ -31,6 +31,7 @@ vi.mock('~/composables/useTeamShellContext', () => ({
 vi.mock('~/composables/team/useTeamMembers', () => ({
   useTeamMembers: () => ({ getPermissionGroups }),
 }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/permission-groups' }))
 
 const stubs = {
@@ -52,6 +53,13 @@ async function mountPage() {
   await flushPromises()
   return w
 }
+
+// 初回マウント（コンポーネントの初回変換）は最初の case の 5 秒に収まらないことがあるため、hook 側で先に済ませる。
+beforeAll(async () => {
+  getPermissionGroups.mockResolvedValue({ data: [] })
+  const warmup = await mountSuspended(TeamPermissionGroupsPage, { global: { stubs } })
+  warmup.unmount()
+})
 
 describe('pages/teams/[slug]/permission-groups.vue', () => {
   beforeEach(() => {

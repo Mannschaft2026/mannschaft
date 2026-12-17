@@ -1,4 +1,8 @@
-import type { ParkingSettingsResponse, ParkingStatsResponse } from '~/types/parking'
+import type {
+  ParkingSettingsResponse,
+  ParkingStatsResponse,
+  UpdateParkingSettingsRequest,
+} from '~/types/parking'
 import { buildBase } from './useParkingApiBase'
 
 export function useParkingSettingsApi() {
@@ -14,7 +18,7 @@ export function useParkingSettingsApi() {
   async function updateParkingSettings(
     scopeType: 'team' | 'organization',
     scopeId: string,
-    body: Record<string, unknown>,
+    body: UpdateParkingSettingsRequest,
   ) {
     return api<{ data: ParkingSettingsResponse }>(
       `${buildBase(scopeType, scopeId)}/parking/settings`,

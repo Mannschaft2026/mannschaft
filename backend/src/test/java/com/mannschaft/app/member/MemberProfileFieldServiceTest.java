@@ -1,6 +1,7 @@
 package com.mannschaft.app.member;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.member.dto.CreateFieldRequest;
 import com.mannschaft.app.member.dto.FieldResponse;
@@ -30,6 +31,7 @@ class MemberProfileFieldServiceTest {
     @Mock private MemberProfileFieldRepository fieldRepository;
     @Mock private MemberMapper memberMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private MemberProfileFieldService service;
 
     @Nested

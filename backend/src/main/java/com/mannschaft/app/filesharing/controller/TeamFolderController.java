@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
 import com.mannschaft.app.filesharing.dto.UpdateFolderRequest;
@@ -26,6 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チームフォルダコントローラー。チームスコープのフォルダCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/folders")
 @Tag(name = "ファイル共有 - チームフォルダ", description = "F05.5 チームフォルダ管理")

@@ -18,6 +18,8 @@ const props = withDefaults(
     scopeName?: string
     scopeTemplate?: string
     viewerRole?: ViewerRole
+    /** The parent confirmed public visibility and finished resolving the viewer role. */
+    publicScope?: boolean
     isAdminOrDeputy?: boolean
     visibilityMap?: WidgetVisibilitySetting[]
   }>(),
@@ -27,6 +29,7 @@ const props = withDefaults(
     scopeName: undefined,
     scopeTemplate: undefined,
     viewerRole: undefined,
+    publicScope: false,
     isAdminOrDeputy: false,
     visibilityMap: () => [],
   },
@@ -40,8 +43,78 @@ const featureVisibility = useScopeFeatureVisibility(
   () => props.scopeType === 'personal' ? undefined : props.scopeId,
   () => props.viewerRole,
 )
-const sortedWidgets = computed(() => allSortedWidgets.value.filter(widget => featureVisibility.isVisible(featureForWidget(widget.key))))
-const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget => featureVisibility.isVisible(featureForWidget(widget.key))))
+const basePath = computed(() => {
+  if (props.scopeType === 'personal' || !props.scopeId) return undefined
+  return props.scopeType === 'team' ? `/teams/${props.scopeId}` : `/organizations/${props.scopeId}`
+})
+
+const { filterAvailable } = useRouteAvailability()
+
+/** ウィジェットキー → 遷移先の対応表（閉鎖中の範囲外ページは下の filterAvailable で落とす）。 */
+const widgetLinkEntries = computed<Array<[string, string]>>(() => {
+  if (props.scopeType === 'personal') {
+    return [
+      ['upcoming-events', '/calendar'],
+      ['todos', '/todos'],
+      ['timeline', '/timeline'],
+      ['chat', '/chat'],
+      ['notifications', '/notifications'],
+      ['blog', '/my/blog'],
+      ['recruitment-feed', '/me/recruitment-feed'],
+      ['my-recruitments', '/me/recruitment-listings'],
+      // F09.8.1 Phase 4: 専用ページは Phase 5 で実装。先行してリンクのみ整える。
+      ['my-corkboard', '/my/corkboard'],
+    ]
+  }
+  const base = basePath.value!
+  return [
+    ['upcoming-events', `${base}/schedule`],
+    ['todos', `${base}/todos`],
+    ['timeline', `${base}/timeline`],
+    ['bulletin', `${base}/bulletin`],
+    ['blog', `${base}/blog`],
+    ['chat', `${base}/chat`],
+    ['schedule', `${base}/schedule`],
+    ['activities', `${base}/activities`],
+    ['gallery', `${base}/gallery`],
+    ['circulation', `${base}/circulation`],
+    ['surveys', `${base}/surveys`],
+    ['survey-results', `${base}/surveys`],
+    ['attendance-results', `${base}/schedule-attendance`],
+    // F14.2: チームメンバー定期更新フォーム
+    ['member-info', `${base}/member-info`],
+    // F08.7.1: 成績ウィジェットの遷移先
+    ['team-standings-record', `${base}/tournaments`],
+    ['team-division-standings', `${base}/tournaments`],
+    ['org-tournament-summary', `${base}/tournaments`],
+    // F08.10: チーム試合サマリ → チーム分析ページ
+    ['team-match-summary', `${base}/match-analytics`],
+    // F02.3: プロジェクト
+    ['projects', `${base}/projects`],
+  ]
+})
+
+/** 遷移先が出せる（閉鎖中の範囲外ではない）ウィジェットだけの対応表。 */
+const widgetLinks = computed(
+  () => new Map(filterAvailable(widgetLinkEntries.value, ([, path]) => path)),
+)
+
+function linkTo(widgetKey: string): string | undefined {
+  return widgetLinks.value.get(widgetKey)
+}
+
+/** 遷移先が閉鎖先（範囲外）で出せないナビ型ウィジェットか。押しても何も起きないカードにしないため一覧から外す。 */
+const closedLinkWidgetKeys = computed(() => {
+  const open = widgetLinks.value
+  return new Set(widgetLinkEntries.value.map(([key]) => key).filter((key) => !open.has(key)))
+})
+
+const sortedWidgets = computed(() => allSortedWidgets.value.filter(widget =>
+  featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
+))
+const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget =>
+  featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
+))
 const ready = computed(() => widgetsReady.value && featureVisibility.ready.value)
 function reorder(from: number, to: number) {
   const source = sortedWidgets.value[from]
@@ -170,57 +243,6 @@ function isDataWidget(key: string): boolean {
   return DATA_WIDGET_KEYS.has(key)
 }
 
-const basePath = computed(() => {
-  if (props.scopeType === 'personal' || !props.scopeId) return undefined
-  return props.scopeType === 'team' ? `/teams/${props.scopeId}` : `/organizations/${props.scopeId}`
-})
-
-function linkTo(widgetKey: string): string | undefined {
-  if (props.scopeType === 'personal') {
-    const personalLinks: Record<string, string> = {
-      'upcoming-events': '/calendar',
-      todos: '/todos',
-      timeline: '/timeline',
-      chat: '/chat',
-      notifications: '/notifications',
-      blog: '/my/blog',
-      'recruitment-feed': '/me/recruitment-feed',
-      'my-recruitments': '/me/recruitment-listings',
-      // F09.8.1 Phase 4: 専用ページは Phase 5 で実装。先行してリンクのみ整える。
-      'my-corkboard': '/my/corkboard',
-    }
-    return personalLinks[widgetKey]
-  }
-  const base = basePath.value!
-  const scopeLinks: Record<string, string> = {
-    'upcoming-events': `${base}/schedule`,
-    todos: `${base}/todos`,
-    timeline: `${base}/timeline`,
-    bulletin: `${base}/bulletin`,
-    blog: `${base}/blog`,
-    chat: `${base}/chat`,
-    schedule: `${base}/schedule`,
-    members: `${base}/member-profiles`,
-    activities: `${base}/activities`,
-    gallery: `${base}/gallery`,
-    circulation: `${base}/circulation`,
-    surveys: `${base}/surveys`,
-    'survey-results': `${base}/surveys`,
-    'attendance-results': `${base}/schedule-attendance`,
-    // F14.2: チームメンバー定期更新フォーム
-    'member-info': `${base}/member-info`,
-    // F08.7.1: 成績ウィジェットの遷移先
-    'team-standings-record': `${base}/tournaments`,
-    'team-division-standings': `${base}/tournaments`,
-    'org-tournament-summary': `${base}/tournaments`,
-    // F08.10: チーム試合サマリ → チーム分析ページ
-    'team-match-summary': `${base}/match-analytics`,
-    // F02.3: プロジェクト
-    projects: `${base}/projects`,
-  }
-  return scopeLinks[widgetKey]
-}
-
 function widgetIndex(key: string): number {
   return visibleWidgets.value.findIndex((widget) => widget.key === key)
 }
@@ -280,6 +302,16 @@ function onDragEnd() {
       }}
     </Message>
 
+    <GuardedLink
+      v-if="publicScope && viewerRole === 'PUBLIC' && basePath"
+      :to="`${basePath}/activities`"
+      class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
+      data-testid="public-activity-access-guide"
+    >
+      <i class="pi pi-info-circle" aria-hidden="true" />
+      {{ $t('activity.accessGuideLink') }}
+    </GuardedLink>
+
     <!-- ウィジェット設定ボタン -->
     <div class="flex justify-end">
       <Button
@@ -308,7 +340,12 @@ function onDragEnd() {
     <!-- 並び順確定後: 保存順で初描画（ここで初めてマウントするためジャンプしない） -->
     <!-- ウィジェットグリッド -->
     <DashboardErrorState v-else-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <DashboardScopeAccordion v-else :widgets="visibleWidgets" @configure="showConfig = true">
+    <DashboardScopeAccordion
+      v-else
+      :widgets="visibleWidgets"
+      :scope-type="scopeType"
+      :scope-id="scopeId"
+      @configure="showConfig = true">
       <template #default="{ widgets }">
         <TransitionGroup
           tag="div"
@@ -334,11 +371,11 @@ function onDragEnd() {
             @dragleave="onDragLeave($event)"
             @drop.prevent="onDrop(w.key)"
             @dragend="onDragEnd"
-            @click="!isDataWidget(w.key) && dragIndex === null && navigateTo(linkTo(w.key) ?? '#')"
+            @click="!isDataWidget(w.key) && dragIndex === null && linkTo(w.key) && navigateTo(linkTo(w.key)!)"
           >
             <!-- ドラッグハンドル（hover時に表示） -->
             <i
-              class="pi pi-grip-vertical absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
+              class="pi pi-ellipsis-v absolute right-3 top-3 cursor-grab text-sm text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-surface-600"
             />
 
             <div
@@ -386,7 +423,7 @@ function onDragEnd() {
               />
               <!-- データウィジェット: ページリンク -->
               <NuxtLink
-                v-else
+                v-else-if="linkTo(w.key)"
                 :to="linkTo(w.key)"
                 class="shrink-0 text-xs text-surface-400 hover:text-primary"
                 :class="w.key === 'attendance-results' ? 'flex min-h-11 min-w-11 items-center justify-center' : ''"
@@ -425,8 +462,10 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- Phase 2: F03.11 募集型予約ウィジェット -->
-                <WidgetRecruitmentFeed v-else-if="w.key === 'recruitment-feed'" />
-                <WidgetMyRecruitments v-else-if="w.key === 'my-recruitments'" />
+                <!-- 先行リリース 陣 A3-3: 範囲外の機能のウィジェットは DashboardExtendedScopeWidget（遅延読み込みの部品表）経由で描画する。
+                     BE のウィジェット一覧に載ったときだけ visibleWidgets に入るため、閉鎖中は描画も API 呼び出しも起きない。 -->
+                <DashboardExtendedScopeWidget v-else-if="w.key === 'recruitment-feed'" widget-key="recruitment-feed" />
+                <DashboardExtendedScopeWidget v-else-if="w.key === 'my-recruitments'" widget-key="my-recruitments" />
                 <!-- スケジュールカレンダー (team/organization スコープのみ) -->
                 <WidgetScheduleCalendar
                   v-else-if="w.key === 'schedule' && scopeId"
@@ -434,8 +473,9 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- F09.8.1 Phase 4: マイコルクボード -->
-                <WidgetMyCorkboard
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'my-corkboard' && scopeType === 'personal'"
+                  widget-key="my-corkboard"
                 />
                 <!-- F14.2: チームメンバー定期更新フォーム -->
                 <WidgetMemberInfo
@@ -444,29 +484,34 @@ function onDragEnd() {
                   :scope-id="scopeId"
                 />
                 <!-- F17.1 §3.12.5: 井戸端ダイジェスト（個人ダッシュボードのみ） -->
-                <WidgetVillageLobbyDigest
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'village-lobby-digest' && scopeType === 'personal'"
+                  widget-key="village-lobby-digest"
                 />
                 <!-- F08.7.1: 自チーム成績（team スコープのみ） -->
-                <WidgetTeamTournamentRecord
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-standings-record' && scopeId && scopeType === 'team'"
+                  widget-key="team-standings-record"
                   :team-id="scopeId"
                 />
                 <!-- F08.7.1: 順位表（team スコープのみ） -->
-                <WidgetTeamDivisionStandings
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-division-standings' && scopeId && scopeType === 'team'"
+                  widget-key="team-division-standings"
                   :team-id="scopeId"
                 />
                 <!-- F08.7.1: 主催大会サマリ（organization スコープのみ） -->
-                <WidgetOrgTournamentSummary
+                <DashboardExtendedScopeWidget
                   v-else-if="
                     w.key === 'org-tournament-summary' && scopeId && scopeType === 'organization'
                   "
+                  widget-key="org-tournament-summary"
                   :org-id="scopeId"
                 />
                 <!-- F08.10: チーム試合サマリ（team スコープのみ） -->
-                <WidgetTeamMatchSummary
+                <DashboardExtendedScopeWidget
                   v-else-if="w.key === 'team-match-summary' && scopeId && scopeType === 'team'"
+                  widget-key="team-match-summary"
                   :team-id="scopeId"
                 />
               </div>

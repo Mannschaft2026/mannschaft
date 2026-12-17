@@ -1,6 +1,10 @@
 package com.mannschaft.app.recruitment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentCategoryEntity;
@@ -17,6 +21,7 @@ import com.mannschaft.app.recruitment.repository.RecruitmentPenaltySettingReposi
 import com.mannschaft.app.recruitment.repository.RecruitmentSubcategoryRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentUserPenaltyRepository;
+import com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -28,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -97,6 +104,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 応答差分から漏れる（実在オラクル）。URL スコープ先行型はいずれも 404 に収束しこの問題がない。
  * 統一の要否は別課題の検討対象として最終報告に挙げる。</p>
  *
+ * <p>#3503 で手動解除の公開 HTTP を退役した。旧解除の認可とデータ契約は内部 Facade で引き続き検証し、
+ * 新しい欠席免除の公開入力と認可は {@link RecruitmentNoShowWaiverScopeContractIT} が固定する。</p>
+ *
  * @see RecruitmentNoShowScopeContractIT NO_SHOW 異議解決の越境穴（根治対象）
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -110,6 +120,9 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private RecruitmentMoneyFacade moneyFacade;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -427,44 +440,25 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 3. POST /scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift
-    //    （ペナルティ手動解除・エンティティ由来型）
+    // 3. 旧ペナルティ手動解除の内部 Facade 契約
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("3. POST /scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift（ペナルティ解除）")
+    @DisplayName("3. RecruitmentMoneyFacade のペナルティ手動解除")
     class LiftPenalty {
 
-        /**
-         * AC-R7: 別スコープの penaltyId を自スコープ URL に差し込んでも越境解除は成立しない。
-         *
-         * <p>{@code RecruitmentPenaltyService#liftPenalty} は URL の {@code scopeType}/{@code scopeId} を
-         * 使わず、ペナルティの発動元設定に保存されたスコープへ {@code checkAdminOrAbove}
-         * する。GLOBAL ペナルティも同じ発動元スコープで認可し、越境は 403 で弾かれる。</p>
-         */
         @Test
-        @DisplayName("AC-R7/W4: 正当ADMINが別スコープのpenaltyIdを差し込むと不在と同一の404（CMP-260923-0954 W4）")
-        void ac_r7_越境penaltyIdは404() throws Exception {
-            setAuth(adminAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, penaltyBId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code")
-                            .value(RecruitmentErrorCode.PENALTY_NOT_FOUND.getCode()));
+        @DisplayName("AC-R7/W4: 正当ADMINが別スコープのpenaltyIdを差し込むと不在と同じエラー")
+        void ac_r7_越境penaltyIdは404() {
+            assertLiftRejected(teamAId, penaltyBId, adminAId,
+                    RecruitmentErrorCode.PENALTY_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
-        /** AC-R7: 遮断時に別スコープのペナルティが解除されていない。 */
         @Test
         @DisplayName("AC-R7: 遮断時に別スコープのペナルティがDB上で解除されていない")
-        void ac_r7_遮断時にペナルティは不変() throws Exception {
-            setAuth(adminAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, penaltyBId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isNotFound());
+        void ac_r7_遮断時にペナルティは不変() {
+            assertLiftRejected(teamAId, penaltyBId, adminAId,
+                    RecruitmentErrorCode.PENALTY_NOT_FOUND, HttpStatus.NOT_FOUND);
 
             em.flush();
             em.clear();
@@ -474,57 +468,35 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
                     .isNull();
         }
 
-        /** AC-R7: 非管理者メンバーは 403。 */
         @Test
-        @DisplayName("AC-R7: 非管理者メンバーは403")
-        void ac_r7_非管理者は403() throws Exception {
-            setAuth(memberAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, penaltyAId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isForbidden());
+        @DisplayName("AC-R7: 非管理者メンバーは COMMON_002")
+        void ac_r7_非管理者は403() {
+            assertLiftRejected(teamAId, penaltyAId, memberAId, CommonErrorCode.COMMON_002, HttpStatus.FORBIDDEN);
         }
 
-        /** AC-R7/W4: 部外者は不在と同一の 404。 */
         @Test
-        @DisplayName("AC-R7/W4: 部外者は不在と同一の404")
-        void ac_r7_部外者は404() throws Exception {
-            setAuth(outsiderId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, penaltyAId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code")
-                            .value(RecruitmentErrorCode.PENALTY_NOT_FOUND.getCode()));
+        @DisplayName("AC-R7/W4: 部外者は不在と同じエラー")
+        void ac_r7_部外者は404() {
+            assertLiftRejected(teamAId, penaltyAId, outsiderId,
+                    RecruitmentErrorCode.PENALTY_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
-        /** AC-R7: 正当 ADMIN のペナルティ解除は 200（非回帰）。 */
         @Test
-        @DisplayName("AC-R7: 正当ADMINのペナルティ解除は200（非回帰）")
-        void ac_r7_正当ADMINは200() throws Exception {
-            setAuth(adminAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, penaltyAId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isOk());
+        @DisplayName("AC-R7: 正当ADMINは手動解除できる")
+        void ac_r7_正当ADMINは解除できる() {
+            assertThat(moneyFacade.liftPenalty("TEAM", teamAId, penaltyAId, adminAId).getLiftReason())
+                    .isEqualTo(PenaltyLiftReason.ADMIN_MANUAL.name());
         }
 
         @Test
         @DisplayName("GLOBAL ペナルティは発動元スコープのADMINが解除できる")
-        void global_発動元ADMINは200() throws Exception {
+        void global_発動元ADMINは解除できる() {
             Long globalPenaltyId = insertPenalty(memberAId, teamAId, true);
             em.flush();
             em.clear();
 
-            setAuth(adminAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, globalPenaltyId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isOk());
+            assertThat(moneyFacade.liftPenalty("TEAM", teamAId, globalPenaltyId, adminAId).getLiftReason())
+                    .isEqualTo(PenaltyLiftReason.ADMIN_MANUAL.name());
 
             em.flush();
             em.clear();
@@ -532,37 +504,28 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
                     .isEqualTo(PenaltyLiftReason.ADMIN_MANUAL);
         }
 
-        /** 是正の契約: user_roles だけの ADMIN / DEPUTY_ADMIN も、memberships の管理者と同じく 200（404 に化けない）。 */
         @Test
-        @DisplayName("CMP-260923-0954: user_rolesのみのADMIN・DEPUTY_ADMINのペナルティ解除は200（既存ADMINと同じ・404に化けない）")
-        void userRolesOnly管理者は200() throws Exception {
+        @DisplayName("CMP-260923-0954: user_rolesのみのADMIN・DEPUTY_ADMINも手動解除できる")
+        void userRolesOnly管理者は解除できる() {
             for (Long actor : List.of(urAdminAId, urDeputyAId)) {
                 Long targetPenaltyId = insertPenalty(memberAId, teamAId);
                 em.flush();
                 em.clear();
 
-                setAuth(actor);
-                mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                                "TEAM", teamAId, targetPenaltyId)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(liftBody())))
-                        .andExpect(status().isOk());
+                assertThat(moneyFacade.liftPenalty("TEAM", teamAId, targetPenaltyId, actor).getLiftReason())
+                        .isEqualTo(PenaltyLiftReason.ADMIN_MANUAL.name());
             }
         }
 
         @Test
-        @DisplayName("GLOBAL ペナルティは別スコープADMINのURL差し替えでも解除されない（W4: 不在と同一の404）")
-        void global_別スコープADMINは404で不変() throws Exception {
+        @DisplayName("GLOBAL ペナルティは別スコープを指定しても解除されない")
+        void global_別スコープADMINは404で不変() {
             Long globalPenaltyId = insertPenalty(memberAId, teamAId, true);
             em.flush();
             em.clear();
 
-            setAuth(adminBId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamBId, globalPenaltyId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isNotFound());
+            assertLiftRejected(teamBId, globalPenaltyId, adminBId,
+                    RecruitmentErrorCode.PENALTY_NOT_FOUND, HttpStatus.NOT_FOUND);
 
             em.flush();
             em.clear();
@@ -814,16 +777,10 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("PENALTY_NOT_FOUND(RECRUITMENT_310): 不在penaltyIdの解除は404")
-        void penalty_不在idの解除は404() throws Exception {
-            setAuth(adminAId);
-            mockMvc.perform(post("/api/v1/scopes/{scopeType}/{scopeId}/penalties/{penaltyId}/lift",
-                            "TEAM", teamAId, 999_999_999L)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(liftBody())))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code")
-                            .value(RecruitmentErrorCode.PENALTY_NOT_FOUND.getCode()));
+        @DisplayName("PENALTY_NOT_FOUND(RECRUITMENT_310): Facade は不在penaltyIdを拒否")
+        void penalty_不在idの解除は404() {
+            assertLiftRejected(teamAId, ABSENT_ID, adminAId,
+                    RecruitmentErrorCode.PENALTY_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
     }
 
@@ -831,11 +788,13 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
-    private Map<String, Object> liftBody() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("liftReason", PenaltyLiftReason.ADMIN_MANUAL.name());
-        body.put("liftNote", "裏目付テスト");
-        return body;
+    private void assertLiftRejected(Long scopeId, Long penaltyId, Long actorId,
+                                    ErrorCode expectedCode, HttpStatus expectedStatus) {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> moneyFacade.liftPenalty("TEAM", scopeId, penaltyId, actorId));
+        assertThat(error.getErrorCode()).isEqualTo(expectedCode);
+        assertThat(error.getHttpStatusOverride()).isNull();
+        assertThat(GlobalExceptionHandler.resolveStatus(error.getErrorCode())).isEqualTo(expectedStatus);
     }
 
     private Map<String, Object> fromTemplateBody(Long templateId) {

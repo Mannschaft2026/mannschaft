@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget;
 
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
@@ -10,6 +11,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -32,6 +34,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
@@ -183,6 +186,8 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
                     ShiftBudgetConsumptionStatus.PLANNED).toBuilder().deletedAt(java.time.LocalDateTime.now()).build()).getId();
         });
 
+        var untouchedBefore = jdbc.queryForList("SELECT * FROM shift_budget_consumptions "
+                        + "WHERE id IN (?, ?, ?) ORDER BY id", unchanged.getFirst(), unchanged.getLast(), deleted);
         assertThat(consumptionService.cancelAllForShift(fixture.shiftId())).isEqualTo(3);
         assertThat(consumptionService.cancelAllForShift(fixture.shiftId())).isZero();
         assertThat(consumptionService.cancelAllForShift(Long.MIN_VALUE)).isZero();
@@ -196,6 +201,10 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
         assertThat(status(unchanged.getFirst())).isEqualTo("CONFIRMED");
         assertThat(status(unchanged.getLast())).isEqualTo("CANCELLED");
         assertThat(status(deleted)).isEqualTo("PLANNED");
+        assertThat(jdbc.queryForList("SELECT * FROM shift_budget_consumptions "
+                        + "WHERE id IN (?, ?, ?) ORDER BY id", unchanged.getFirst(), unchanged.getLast(), deleted))
+                .as("CONFIRMED・CANCELLED・論理削除済み行は取消日時・理由・額を含む全列不変")
+                .isEqualTo(untouchedBefore);
         assertThat(jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE shift_id = ? "
                 + "AND deleted_at IS NULL AND cancel_reason IS NOT NULL", String.class, fixture.shiftId()))
                 .containsExactly("SHIFT_DELETED", "SHIFT_DELETED", "SHIFT_DELETED");
@@ -225,6 +234,37 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
         assertThat(amount()).isEqualByComparingTo(OTHER_SHIFT);
     }
 
+    @Test
+    @DisplayName("AC09 同じ取消TXのmanaged消化はnativeCAS後のflushで元へ戻らない")
+    void 同じ取消TXのmanaged消化はCAS後のflushで戻らない() {
+        Long id = fixture.targetIds().getFirst();
+        var cancelledAt = java.time.LocalDateTime.of(2026, 11, 6, 9, 0);
+        BigDecimal cancelledAmount = transactionTemplate.execute(tx -> {
+            var stale = consumptions.findById(id).orElseThrow();
+            assertThat(em.contains(stale)).isTrue();
+            BigDecimal value = stale.getAmount();
+            assertThat(consumptions.cancelPlannedById(id, ShiftBudgetCancelReason.RE_PUBLISHED, cancelledAt)).isEqualTo(1);
+            assertThat(em.contains(stale)).as("CASは古いPLANNED実体を同じTXのcontextから除く").isFalse();
+            em.flush();
+            var current = consumptions.findById(id).orElseThrow();
+            assertThat(current).isNotSameAs(stale);
+            assertThat(current.getStatus()).isEqualTo(ShiftBudgetConsumptionStatus.CANCELLED);
+            assertThat(current.getCancelledAt()).isEqualTo(cancelledAt);
+            assertThat(current.getCancelReason()).isEqualTo(ShiftBudgetCancelReason.RE_PUBLISHED);
+            assertThat(allocations.decrementConsumedAmount(fixture.allocationId(), value)).isEqualTo(1);
+            em.flush();
+            return value;
+        });
+        assertThat(status(id)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT cancelled_at FROM shift_budget_consumptions WHERE id = ?",
+                java.time.LocalDateTime.class, id)).as("raw JDBCはUTC壁時計の格納値を返す")
+                .isEqualTo(cancelledAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE)
+                        .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
+        assertThat(jdbc.queryForObject("SELECT cancel_reason FROM shift_budget_consumptions WHERE id = ?",
+                String.class, id)).isEqualTo("RE_PUBLISHED");
+        assertThat(amount()).isEqualByComparingTo(TOTAL.subtract(cancelledAmount));
+    }
+
     private Long saveConsumption(Long allocationId, Long shiftId, BigDecimal value, ShiftBudgetConsumptionStatus state) {
         Long slotId = slots.save(ShiftBudgetConsumptionCancelRaceTestFixture.slot(shiftId)).getId();
         return consumptions.save(ShiftBudgetConsumptionCancelRaceTestFixture
@@ -238,6 +278,8 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
 
     private void awaitLockWait(Connection observer, String table, Long id) {
         await().atMost(LIMIT).pollInterval(Duration.ofMillis(50)).untilAsserted(() -> {
+            // LOCK_DATA はページがバッファプールに無いと NULL になる。観測の直前に対象行を読み、ページを載せ直す。
+            LockDataPageResidency.touch(observer, table, id);
             try (var query = observer.prepareStatement("""
                     SELECT COUNT(*) FROM performance_schema.data_lock_waits w
                     JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE
@@ -285,8 +327,18 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
 
     private record WaitSnapshot(int waitingTransactions, List<String> locks) { }
 
-    /** 当fixtureの割当PK/消化2PKのPRIMARY RECORD待機だけを取り出す。 */
+    /**
+     * 当fixtureの割当PK/消化2PK/親スケジュールPKのPRIMARY RECORD待機だけを取り出す。
+     * 取消は最初に親スケジュール行を FOR UPDATE で取る（CMP-260909-2152 α とのロック順統一）ため、後続の取消TXは
+     * 親PKで待つ。どちらで待っても「2つの取消TXが同時に進行中」という前提は同じ。
+     */
     private WaitSnapshot cancellationWaits(Connection observer, long blockerConnectionId) throws SQLException {
+        // 待機中に対象行のページが追い出されると LOCK_DATA が NULL になり、続いている待機が数えられない
+        // （CMP-261212-0237）。観測の直前に 4 種の対象行を読み、ページを載せ直す。
+        LockDataPageResidency.touch(observer, "shift_budget_allocations", fixture.allocationId());
+        LockDataPageResidency.touch(observer, "shift_budget_consumptions",
+                fixture.targetIds().getFirst(), fixture.targetIds().getLast());
+        LockDataPageResidency.touch(observer, "shift_schedules", fixture.shiftId());
         try (var query = observer.prepareStatement("""
                 SELECT w.REQUESTING_ENGINE_TRANSACTION_ID AS requesting_tx,
                        w.BLOCKING_ENGINE_TRANSACTION_ID AS blocking_tx,
@@ -299,13 +351,15 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
                 WHERE l.OBJECT_SCHEMA = ? AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_TYPE = 'RECORD'
                  AND request_thread.PROCESSLIST_ID <> ?
                  AND ((l.OBJECT_NAME = 'shift_budget_allocations' AND l.LOCK_DATA = ?)
-                  OR (l.OBJECT_NAME = 'shift_budget_consumptions' AND l.LOCK_DATA IN (?, ?)))
+                  OR (l.OBJECT_NAME = 'shift_budget_consumptions' AND l.LOCK_DATA IN (?, ?))
+                  OR (l.OBJECT_NAME = 'shift_schedules' AND l.LOCK_DATA = ?))
                 """)) {
             query.setString(1, MYSQL.getDatabaseName());
             query.setLong(2, blockerConnectionId);
             query.setString(3, fixture.allocationId().toString());
             query.setString(4, fixture.targetIds().getFirst().toString());
             query.setString(5, fixture.targetIds().getLast().toString());
+            query.setString(6, fixture.shiftId().toString());
             var transactions = new HashSet<String>();
             var locks = new java.util.ArrayList<String>();
             try (var rows = query.executeQuery()) {

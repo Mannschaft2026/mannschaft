@@ -25,6 +25,13 @@ const ranchDevelopmentClips =
 //     → report-uri は単一の相対値のまま、dev/本番で同一挙動を保てる（絶対URL化は採らない=冗長回避）。
 // 環境変数 NUXT_PUBLIC_CSP_REPORT_URI で差し替え可能（既定は同一オリジンの収集エンドポイントパス）。
 // 設計書: docs/security/03_security_headers_and_csp.md §4.1 / §8
+// トークン入り URL のページに付ける応答ヘッダ（Referer 漏洩・検索登録・キャッシュ保存の防止）。
+const PRIVATE_TOKEN_PAGE_HEADERS = {
+  'Referrer-Policy': 'no-referrer',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'Cache-Control': 'no-store',
+}
+
 const cspReportUri = process.env.NUXT_PUBLIC_CSP_REPORT_URI ?? '/api/v1/security/csp-reports'
 
 // connect-src の許可リストを構成する。
@@ -96,6 +103,13 @@ export default defineNuxtConfig({
   },
   future: {
     compatibilityVersion: 4,
+  },
+
+  // サーバー middleware（server/middleware/extended-scope-closure.ts）が投げる閉鎖の 404 は、Nuxt のエラーハンドラが
+  // クエリ経由でエラーページの描画へ渡すため data が文字列になる。error.vue が data.reason（'FEATURE_DISABLED'）で
+  // 閉鎖表示に分岐できるよう、描画時に data を復元させる（先行リリース A4-1。error.vue は data の中身を描画しない）。
+  experimental: {
+    parseErrorData: true,
   },
 
   components: [{ path: '~/components', pathPrefix: false }],
@@ -456,6 +470,9 @@ export default defineNuxtConfig({
   // これにより CORS プリフライト問題を回避し、Playwright のルートインターセプトが確実に機能する。
   routeRules: {
     '/activities/**': { ssr: false },
+    // 未認証・秘密のトークン入り URL のページ。URL を Referer で漏らさず・検索に載せず・キャッシュさせない（CMP-261202-1736）。
+    '/blog/preview/**': { ssr: false, headers: PRIVATE_TOKEN_PAGE_HEADERS },
+    '/shared/**': { headers: PRIVATE_TOKEN_PAGE_HEADERS },
     // 未公開機能（Gate 基盤工事②）のガード対象パスは SSR 対象外にする。
     // SSR 実行時は公開フラグを取得できない（localStorage のトークンに依存）ため、
     // フラグ未確定のまま未公開ページの HTML がサーバーから出力されるのを防ぐ
@@ -520,6 +537,7 @@ export default defineNuxtConfig({
           'ja/landing.json',
           'ja/help.json',
           'ja/scope_guide.json',
+          'ja/module_catalog.json',
           'ja/action_memo.json',
           'ja/pwa.json',
           'ja/recruitment.ts',
@@ -590,6 +608,8 @@ export default defineNuxtConfig({
           'ja/billing.json',
           'ja/global_nav.json',
           'ja/receipt.json',
+          'ja/parking.json',
+          'ja/chart_record.json',
         ],
       },
       {
@@ -604,6 +624,7 @@ export default defineNuxtConfig({
           'en/landing.json',
           'en/help.json',
           'en/scope_guide.json',
+          'en/module_catalog.json',
           'en/action_memo.json',
           'en/pwa.json',
           'en/recruitment.ts',
@@ -674,6 +695,8 @@ export default defineNuxtConfig({
           'en/billing.json',
           'en/global_nav.json',
           'en/receipt.json',
+          'en/parking.json',
+          'en/chart_record.json',
         ],
       },
       {
@@ -688,6 +711,7 @@ export default defineNuxtConfig({
           'zh/landing.json',
           'zh/help.json',
           'zh/scope_guide.json',
+          'zh/module_catalog.json',
           'zh/action_memo.json',
           'zh/pwa.json',
           'zh/recruitment.ts',
@@ -758,6 +782,8 @@ export default defineNuxtConfig({
           'zh/billing.json',
           'zh/global_nav.json',
           'zh/receipt.json',
+          'zh/parking.json',
+          'zh/chart_record.json',
         ],
       },
       {
@@ -772,6 +798,7 @@ export default defineNuxtConfig({
           'ko/landing.json',
           'ko/help.json',
           'ko/scope_guide.json',
+          'ko/module_catalog.json',
           'ko/action_memo.json',
           'ko/pwa.json',
           'ko/recruitment.ts',
@@ -842,6 +869,8 @@ export default defineNuxtConfig({
           'ko/billing.json',
           'ko/global_nav.json',
           'ko/receipt.json',
+          'ko/parking.json',
+          'ko/chart_record.json',
         ],
       },
       {
@@ -856,6 +885,7 @@ export default defineNuxtConfig({
           'es/landing.json',
           'es/help.json',
           'es/scope_guide.json',
+          'es/module_catalog.json',
           'es/action_memo.json',
           'es/pwa.json',
           'es/recruitment.ts',
@@ -926,6 +956,8 @@ export default defineNuxtConfig({
           'es/billing.json',
           'es/global_nav.json',
           'es/receipt.json',
+          'es/parking.json',
+          'es/chart_record.json',
         ],
       },
       {
@@ -940,6 +972,7 @@ export default defineNuxtConfig({
           'de/landing.json',
           'de/help.json',
           'de/scope_guide.json',
+          'de/module_catalog.json',
           'de/action_memo.json',
           'de/pwa.json',
           'de/recruitment.ts',
@@ -1010,6 +1043,8 @@ export default defineNuxtConfig({
           'de/billing.json',
           'de/global_nav.json',
           'de/receipt.json',
+          'de/parking.json',
+          'de/chart_record.json',
         ],
       },
     ],

@@ -92,10 +92,15 @@ function close() {
         @click="download"
       />
     </div>
-    <div class="mt-4 flex items-center gap-2">
+    <!-- チェックの四角は 20px しかないため、文言を含む行全体（高さ 44px 以上）を label にして押せるようにする（§3b） -->
+    <label
+      for="twoFaBackupSaved"
+      class="mt-4 flex min-h-11 cursor-pointer items-center gap-2"
+      data-testid="two-fa-backup-saved-row"
+    >
       <Checkbox v-model="saved" input-id="twoFaBackupSaved" binary data-testid="two-fa-backup-saved" />
-      <label for="twoFaBackupSaved" class="text-sm">{{ $t('settings.security.two_fa.backup.saved_check') }}</label>
-    </div>
+      <span class="text-sm">{{ $t('settings.security.two_fa.backup.saved_check') }}</span>
+    </label>
     <div class="mt-4 flex justify-end">
       <Button
         translate="no"

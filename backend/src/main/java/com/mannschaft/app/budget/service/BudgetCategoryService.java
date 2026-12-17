@@ -1,6 +1,7 @@
 package com.mannschaft.app.budget.service;
 
 import com.mannschaft.app.budget.BudgetCategoryType;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.budget.BudgetMapper;
 import com.mannschaft.app.budget.dto.CategoryResponse;
@@ -46,6 +47,8 @@ public class BudgetCategoryService {
     private final BudgetFiscalYearRepository fiscalYearRepository;
     private final BudgetMapper budgetMapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認は親チーム上限（非公開チームの中身は ADMIN/DEPUTY_ADMIN/MEMBER だけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * カテゴリを作成する。
@@ -193,7 +196,7 @@ public class BudgetCategoryService {
         BudgetFiscalYearEntity target = findFiscalYearOrThrow(targetFiscalYearId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
 
-        if (!accessControlService.isMember(currentUserId, target.getScopeId(), target.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, target.getScopeId(), target.getScopeType())) {
             throw new BusinessException(BudgetErrorCode.BUDGET_003);
         }
         accessControlService.checkAdminOrAbove(currentUserId, target.getScopeId(), target.getScopeType());

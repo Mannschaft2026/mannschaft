@@ -31,6 +31,14 @@ describe('useJoinRequestApi', () => {
     })
   })
 
+  it('取消は申請者本人用の withdraw パスへ POST する（チーム・組織）', async () => {
+    await useJoinRequestApi().withdrawJoinRequest('team', 12, 'req-1')
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/teams/12/join-requests/req-1/withdraw', { method: 'POST' })
+
+    await useJoinRequestApi().withdrawJoinRequest('organization', 7, 'req-2')
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/organizations/7/join-requests/req-2/withdraw', { method: 'POST' })
+  })
+
   it('自分の申請一覧は /me を叩く', async () => {
     await useJoinRequestApi().listMyJoinRequests('team', 12)
 

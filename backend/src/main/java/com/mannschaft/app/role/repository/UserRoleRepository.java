@@ -218,6 +218,11 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     long countActiveUserById(@Param("userId") Long userId);
 
+    /** 退会と支払いを直列化し、現在も操作できるアカウントだけを返す。 */
+    @Query(value = "SELECT u.id FROM users u "
+            + "WHERE u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockActiveUserId(@Param("userId") Long userId);
+
     /**
      * ユーザーが組織に所属するか（CMP-027: user_roles 権限ロール ∪ memberships 素所属）。
      * {@link #existsByUserIdAndTeamId} の ORGANIZATION 版。
@@ -503,6 +508,30 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     long existsSystemAdminByUserId(@Param("userId") Long userId);
 
     /**
+     * プラットフォームレベルの SYSTEM_ADMIN ロールを持つかを、アカウントの状態（停止・退会待ち等）を問わず数える。
+     * 運営アカウントのテナント所属禁止（戦役 Z-A PR2）の判定用。{@link #existsSystemAdminByUserId} は
+     * ACTIVE・未削除に限るため、停止中の運営アカウントを取りこぼす。
+     */
+    @Query(value = "SELECT COUNT(*) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "WHERE ur.user_id = :userId AND r.name = 'SYSTEM_ADMIN' " +
+            "AND ur.team_id IS NULL AND ur.organization_id IS NULL",
+            nativeQuery = true)
+    long existsPlatformAdminRoleByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定ユーザーのうち、プラットフォームレベルの SYSTEM_ADMIN ロールを持つ者の ID を1回の照会で返す
+     * （{@link #existsPlatformAdminRoleByUserId} の一括版。アカウントの状態は問わない）。
+     * 招集状・一括承認など、複数ユーザーをまとめて判定する入口が1件ずつ照会しないために使う。
+     */
+    @Query(value = "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "WHERE ur.user_id IN (:userIds) AND r.name = 'SYSTEM_ADMIN' " +
+            "AND ur.team_id IS NULL AND ur.organization_id IS NULL",
+            nativeQuery = true)
+    List<Long> findPlatformAdminUserIdsIn(@Param("userIds") Collection<Long> userIds);
+
+    /**
      * プラットフォームレベルの SYSTEM_ADMIN 総数を取得する（退会ブロック判定用）。
      */
     @Query(value = "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
@@ -544,6 +573,19 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p>本メソッドはロール名による限定を持たない「在籍者全員」の照会である。
      * 管理者宛の通知は {@code findAdminUserIdsByOrganizationId} など
      * {@code roles.name} で限定する別系統のクエリを使うこと（一般メンバーを混ぜてはならない）。</p>
+     *
+     * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: {@code scopeType = 'TEAM'} かつ
+     * そのチームが非公開（{@code teams.visibility = 'MEMBERS_AND_ABOVE'}）のときだけ、親チーム上限の内側（正式メンバー以上）で
+     * ない利用者を除く。公開側のチーム・組織スコープは従来どおり（挙動不変）。本メソッドの呼び出し元はすべてチームの中身を知らせる
+     * 宛先・母集団（出欠依頼・アンケート・コマメモ・公開範囲テンプレートのチーム枝・募集の配信対象）であるため、生の母集団を返す
+     * 版は残さない（絞り込みの付け忘れを構造的に無くす。呼び出し元の凍結署名も変えない）。「正式メンバー以上」は共通の門の
+     * 宛先判定 {@code ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（区分 (b)。SYSTEM_ADMIN の免除なし）と同じ規則:
+     * そのチームに在籍（{@code memberships.left_at IS NULL}）し、在籍が {@code role_kind = 'MEMBER'}、または在籍したうえで
+     * 明示の ADMIN / DEPUTY_ADMIN ロールを持つこと。ただし明示の GUEST ロールを持つ人は（GUEST の付与で MEMBER 種別の在籍が
+     * できても）管理者ロールが無い限り入らない（門より狭い側）。サポーター・ゲスト・在籍の無いロールだけの元管理者は入らない
+     * （不変条件「非公開チームにサポーター・ゲストが在籍しない」に頼らない）。門と結果が一致することは
+     * {@code TeamContentAudienceEquivalenceIT} が固定する。公開範囲はキャッシュせず毎回読む。COUNT 版
+     * {@link #countUserIdsByScope} も同じ条件。</p>
      */
     @Query(value =
             "SELECT DISTINCT uid FROM ( " +
@@ -566,7 +608,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
+            ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
+            "WHERE :scopeType <> 'TEAM' " +
+            "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
+            "   OR EXISTS ( SELECT 1 FROM memberships rm " +
+            "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
+            "         AND rm.left_at IS NULL " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
+            "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
+            "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
+            "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
     List<Long> findUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
@@ -602,7 +655,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "    WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL " +
             "      AND m.scope_type IN ('TEAM', 'ORGANIZATION') " +
             "      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
-            ") x",
+            ") x " +
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームでは正式メンバー以上だけ（下の javadoc）
+            "WHERE :scopeType <> 'TEAM' " +
+            "   OR NOT EXISTS ( SELECT 1 FROM teams t WHERE t.id = :scopeId AND t.visibility = 'MEMBERS_AND_ABOVE' ) " +
+            "   OR EXISTS ( SELECT 1 FROM memberships rm " +
+            "       WHERE rm.user_id = x.uid AND rm.scope_type = 'TEAM' AND rm.scope_id = :scopeId " +
+            "         AND rm.left_at IS NULL " +
+            "         AND ( ( rm.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles rg JOIN roles gr ON gr.id = rg.role_id " +
+            "                   WHERE rg.user_id = x.uid AND rg.team_id = :scopeId AND gr.name = 'GUEST' ) ) " +
+            "               OR EXISTS ( SELECT 1 FROM user_roles ra JOIN roles r ON r.id = ra.role_id " +
+            "                   WHERE ra.user_id = x.uid AND ra.team_id = :scopeId AND ra.organization_id IS NULL " +
+            "                     AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') ) ) )",
             nativeQuery = true)
     long countUserIdsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
@@ -881,6 +945,100 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     long countDeputyAdminWithPermissionInTeam(
             @Param("userId") Long userId,
             @Param("teamId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * 指定チームで、{@code excludedUserId} 以外の「ADMIN、または指定 Permission を持つ DEPUTY_ADMIN」の人数を数える
+     * （来場者予約の自己承認の制限。2026-12-09 マスター裁定・CMP-261209-0947）。
+     *
+     * <p>DEPUTY_ADMIN 経路の述語は {@link #countDeputyAdminWithPermissionInTeam(Long, Long, String)} と同一
+     * （{@code rp.is_default = 1}・権限グループは同じチームのもので論理削除されていないもの）。
+     * 「他の承認者がいるか」は許可を狭める方向の判定なので、実際に承認できる人だけを数える:
+     * 退会・非 ACTIVE の利用者とチームを脱退した者（ADMIN も含む）は数えない。
+     * SYSTEM_ADMIN の割当は {@code team_id} を持たないため入らない。</p>
+     */
+    @Query(value =
+            "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :scopeId " +
+            "  AND ur.user_id <> :excludedUserId " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'TEAM' " +
+            "      AND active_ms.scope_id = ur.team_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND ( " +
+            "    r.name = 'ADMIN' " +
+            "    OR ( r.name = 'DEPUTY_ADMIN' AND ( " +
+            "      EXISTS ( " +
+            "        SELECT 1 FROM role_permissions rp " +
+            "        JOIN permissions p ON p.id = rp.permission_id " +
+            "        WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "      ) OR EXISTS ( " +
+            "        SELECT 1 FROM user_permission_groups upg " +
+            "        JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "        JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "        JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "        WHERE upg.user_id = ur.user_id " +
+            "          AND pg.team_id = ur.team_id " +
+            "          AND pg.deleted_at IS NULL " +
+            "          AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "          AND p2.name = :permissionName " +
+            "      ) " +
+            "    ) ) " +
+            "  )",
+            nativeQuery = true)
+    long countOtherAdminOrPermissionHoldersInTeam(
+            @Param("excludedUserId") Long excludedUserId,
+            @Param("scopeId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * {@link #countOtherAdminOrPermissionHoldersInTeam(Long, Long, String)} の ORGANIZATION 版
+     * （配下チームの管理者は数えない。組織自身のロール・権限グループのみ）。
+     */
+    @Query(value =
+            "SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :scopeId " +
+            "  AND ur.user_id <> :excludedUserId " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'ORGANIZATION' " +
+            "      AND active_ms.scope_id = ur.organization_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND ( " +
+            "    r.name = 'ADMIN' " +
+            "    OR ( r.name = 'DEPUTY_ADMIN' AND ( " +
+            "      EXISTS ( " +
+            "        SELECT 1 FROM role_permissions rp " +
+            "        JOIN permissions p ON p.id = rp.permission_id " +
+            "        WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "      ) OR EXISTS ( " +
+            "        SELECT 1 FROM user_permission_groups upg " +
+            "        JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "        JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "        JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "        WHERE upg.user_id = ur.user_id " +
+            "          AND pg.organization_id = ur.organization_id " +
+            "          AND pg.deleted_at IS NULL " +
+            "          AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "          AND p2.name = :permissionName " +
+            "      ) " +
+            "    ) ) " +
+            "  )",
+            nativeQuery = true)
+    long countOtherAdminOrPermissionHoldersInOrganization(
+            @Param("excludedUserId") Long excludedUserId,
+            @Param("scopeId") Long organizationId,
             @Param("permissionName") String permissionName);
 
     /**
@@ -1383,6 +1541,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
             "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeyset(
@@ -1491,6 +1652,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
+            // 和集合の外側の上限は呼び出し側の Pageable（PageRequest.of(0, chunk)）が LIMIT として付ける。各枝は先頭 chunk 件で
+            // 打ち切るため、外側の上限が無いと枝をまたいで chunk 件を超えて返し、末尾の user_id をカーソルにしたときもう一方の枝の
+            // 未返却分を飛ばす（CMP-261124-0159 PR-N で確認。外側の LIMIT をここに書くと Pageable の LIMIT と二重になる）
             "ORDER BY uid ASC",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrganizationRecursiveKeysetSharded(
@@ -1517,10 +1681,18 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * 各枝を {@code ORDER BY ... LIMIT :chunk} で打ち切る（和集合の先頭 chunk 件は必ずいずれかの枝の先頭 chunk 件に含まれる）。
      * 単一シャード（{@code shardCount=1}）では {@code MOD(user_id, 1) = 0} が常に真になり、全件が対象になる。</p>
      *
+     * <p><b>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</b>: 宛先チームのうち公開範囲が非公開
+     * （{@code teams.visibility = 'MEMBERS_AND_ABOVE'}。CTE の {@code members_only = 1}）のチームからは、正式メンバー以上
+     * （在籍したうえで明示の ADMIN / DEPUTY_ADMIN ロールを持つか、在籍が {@code role_kind = 'MEMBER'} で明示の GUEST ロールを
+     * 持たない）利用者だけを母集団に入れる。{@code user_roles} の枝は
+     * 非公開チームの行を見ない（在籍の無いロールだけの元管理者・GUEST を入れない。管理者は在籍の枝から入る）。
+     * 応援者トグルが ON でも非公開チームのサポーターは入らない（不変条件に頼らない）。組織の直属メンバーは従来どおり。
+     * 総数版 {@link #countDistributionUserIdsForOrgTeamsAudience} も同じ条件。</p>
+     *
      * @param audienceId 宛先集合のキー（UUID 文字列。ハイフン付き）
      */
     @Query(value =
-            "WITH scope_teams (team_id) AS ( SELECT DISTINCT nfat.team_id FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
+            "WITH scope_teams (team_id, members_only) AS ( SELECT DISTINCT nfat.team_id, CASE WHEN t.visibility = 'MEMBERS_AND_ABOVE' THEN 1 ELSE 0 END FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
             "SELECT DISTINCT CAST(cand.user_id AS SIGNED) AS uid, cand.locale AS locale FROM ( " +
             "  ( SELECT DISTINCT ur.user_id AS user_id, u.locale AS locale FROM user_roles ur " +
             "      JOIN users u ON u.id = ur.user_id " +
@@ -1528,7 +1700,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        AND ur.user_id > :cursor " +
             "        AND MOD(ur.user_id, :shardCount) = :shardIndex " +
             "        AND ( ur.organization_id = :organizationId " +
-            "              OR ur.team_id IN (SELECT team_id FROM scope_teams) ) " +
+            "              OR ur.team_id IN (SELECT team_id FROM scope_teams WHERE members_only = 0) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sr1 WHERE sr1.user_id = ur.user_id " +
             "            AND sr1.left_at IS NULL AND sr1.role_kind = 'SUPPORTER' AND ( " +
@@ -1547,7 +1719,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        AND ms0.user_id > :cursor " +
             "        AND MOD(ms0.user_id, :shardCount) = :shardIndex " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
-            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN (SELECT team_id FROM scope_teams)) ) " +
+            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +
@@ -1560,7 +1737,9 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) ) " +
             "      ORDER BY user_id ASC LIMIT :chunk ) " +
             ") cand " +
-            "ORDER BY uid ASC",
+            // 和集合の先頭 chunk 件だけを返す（Pageable を持たないため明示する。各枝は先頭 chunk 件で打ち切るため、枝をまたいで chunk 件を超えて返すと、
+            // 呼び出し側が末尾の user_id をカーソルにしたとき、もう一方の枝の未返却分を飛ばしてしまう。CMP-261124-0159 PR-N で根治）
+            "ORDER BY uid ASC LIMIT :chunk",
             nativeQuery = true)
     List<Object[]> findDistributionUserIdsForOrgTeamsAudienceKeyset(
             @Param("organizationId") Long organizationId,
@@ -1576,13 +1755,13 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * （enqueue の自動シャード数算出用。配信と母集団の定義を厳密に一致させる）。
      */
     @Query(value =
-            "WITH scope_teams (team_id) AS ( SELECT DISTINCT nfat.team_id FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
+            "WITH scope_teams (team_id, members_only) AS ( SELECT DISTINCT nfat.team_id, CASE WHEN t.visibility = 'MEMBERS_AND_ABOVE' THEN 1 ELSE 0 END FROM notification_fanout_audience_teams nfat JOIN team_org_memberships tom ON tom.team_id = nfat.team_id AND tom.organization_id = :organizationId AND tom.status = 'ACTIVE' JOIN teams t ON t.id = nfat.team_id AND t.archived_at IS NULL AND t.deleted_at IS NULL WHERE nfat.audience_snapshot_id = UNHEX(REPLACE(:audienceId, '-', '')) ) " +
             "SELECT COUNT(DISTINCT cand.user_id) FROM ( " +
             "  ( SELECT ur.user_id AS user_id FROM user_roles ur " +
             "      JOIN users u ON u.id = ur.user_id " +
             "      WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
             "        AND ( ur.organization_id = :organizationId " +
-            "              OR ur.team_id IN (SELECT team_id FROM scope_teams) ) " +
+            "              OR ur.team_id IN (SELECT team_id FROM scope_teams WHERE members_only = 0) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sr1 WHERE sr1.user_id = ur.user_id " +
             "            AND sr1.left_at IS NULL AND sr1.role_kind = 'SUPPORTER' AND ( " +
@@ -1599,7 +1778,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "      JOIN users u2 ON u2.id = ms0.user_id " +
             "      WHERE u2.deleted_at IS NULL AND u2.status = 'ACTIVE' AND ms0.left_at IS NULL " +
             "        AND ( (ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = :organizationId) " +
-            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN (SELECT team_id FROM scope_teams)) ) " +
+            "              OR (ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
+            "                    SELECT team_id FROM scope_teams WHERE members_only = 0 " +
+            "                    OR EXISTS ( SELECT 1 FROM user_roles oa JOIN roles oar ON oar.id = oa.role_id WHERE oa.user_id = ms0.user_id " +
+            "                        AND oa.team_id = ms0.scope_id AND oa.organization_id IS NULL AND oar.name IN ('ADMIN', 'DEPUTY_ADMIN') ) " +
+            "                    OR ( ms0.role_kind = 'MEMBER' AND NOT EXISTS ( SELECT 1 FROM user_roles og JOIN roles ogr ON ogr.id = og.role_id " +
+            "                        WHERE og.user_id = ms0.user_id AND og.team_id = ms0.scope_id AND ogr.name = 'GUEST' ) ) )) ) " +
             "        AND ( :includeSupporters = TRUE OR NOT ( " +
             "          EXISTS ( SELECT 1 FROM memberships sm1 WHERE sm1.user_id = ms0.user_id " +
             "            AND sm1.left_at IS NULL AND sm1.role_kind = 'SUPPORTER' AND ( " +
@@ -2645,6 +2829,96 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findAdminUserIdsByTeamId(@Param("teamId") Long teamId);
 
     /**
+     * 指定チームの ADMIN のうち、チームに所属中（memberships.left_at IS NULL）のユーザー ID 一覧を取得する。
+     *
+     * <p>{@link #findAdminUserIdsByTeamId} は所属を見ず、ロールだけ残って退会済みの ADMIN も返す（既存の
+     * 呼び出し元の挙動は変えない）。通知の宛先のように「いま所属している管理者」だけが要る場合に使う。
+     * {@link #findDeputyAdminUserIdsByTeamIdAndPermission} の所属条件と同じ形に揃えている。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId " +
+            "AND r.name = 'ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'TEAM' " +
+            "    AND active_ms.scope_id = ur.team_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ")",
+            nativeQuery = true)
+    List<Long> findActiveAdminUserIdsByTeamId(@Param("teamId") Long teamId);
+
+    /**
+     * 指定組織の、いま所属している ADMIN のユーザー ID 一覧（CMP-261207-0834。{@link #findActiveAdminUserIdsByTeamId} の組織版）。
+     *
+     * <p>{@link #findAdminUserIdsByOrganizationId} は ADMIN と DEPUTY_ADMIN を権限で絞らずに返し、所属も見ないため、
+     * 「ADMIN ＋権限つき DEPUTY_ADMIN」の通知宛先には使えない。所属条件はチーム版と同じ形に揃える。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "AND r.name = 'ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'ORGANIZATION' " +
+            "    AND active_ms.scope_id = ur.organization_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ")",
+            nativeQuery = true)
+    List<Long> findActiveAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+
+    /**
+     * 指定組織で特定権限を持つ、いま所属している DEPUTY_ADMIN のユーザー ID 一覧
+     * （CMP-261207-0834。{@link #findDeputyAdminUserIdsByTeamIdAndPermission} の組織版）。
+     *
+     * <p>権限の判定は {@link #countDeputyAdminWithPermissionInOrganization}（認可の門
+     * {@code AccessControlService#hasAdminOrPermissionInScope} の組織経路）と同一: ロール定義は {@code rp.is_default = 1}
+     * の行だけ、権限グループはその組織のもので論理削除されていないもの。通知の宛先と審査できる人を一致させる。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "AND r.name = 'DEPUTY_ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'ORGANIZATION' " +
+            "    AND active_ms.scope_id = ur.organization_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ") " +
+            "AND ( " +
+            "  EXISTS ( " +
+            "    SELECT 1 FROM role_permissions rp " +
+            "    JOIN permissions p ON p.id = rp.permission_id " +
+            "    WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "  ) OR EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.organization_id = ur.organization_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p2.name = :permissionName " +
+            "  ) " +
+            ")",
+            nativeQuery = true)
+    List<Long> findDeputyAdminUserIdsByOrganizationIdAndPermission(@Param("organizationId") Long organizationId,
+                                                                   @Param("permissionName") String permissionName);
+
+    /**
      * 指定チームの DEPUTY_ADMIN ユーザー ID 一覧を全件取得する（F10.7 問い合わせ通知用）。
      */
     @Query(value =
@@ -3112,4 +3386,20 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findTeamIdsWithAdminOrGroupPermission(
             @Param("userId") Long userId,
             @Param("permissionName") String permissionName);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を持つ user_id（1 本）。
+     */
+    @Query("SELECT ur.userId FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId ORDER BY ur.userId")
+    List<Long> findUserIdsByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの指定ロール（GUEST）の割当を一括で削除する（DELETE 1 本・人数に比例しない）。
+     * GUEST だけに使う（最後の ADMIN 保護の対象外。在籍を持たないので在籍系イベントは発行しない）。
+     *
+     * @return 削除した割当の件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId")
+    int deleteAllByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
 }

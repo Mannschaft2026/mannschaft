@@ -29,7 +29,7 @@ public class AutomaticActivityActualPolicy {
             var type = com.mannschaft.app.activity.ActivityScopeType.valueOf(r.scopeType());
             var scope = new com.mannschaft.app.common.visibility.ScopeKey(r.scopeType(), r.scopeId());
             boolean belongs = viewerUserId != null && member.computeIfAbsent(scope,
-                    s -> activityAccess.isMember(viewerUserId, type, r.scopeId()));
+                    s -> activityAccess.canAccessScopeContent(viewerUserId, type, r.scopeId()));
             if (systemAdmin && !belongs) return false;
             boolean editor = belongs
                     && (java.util.Objects.equals(viewerUserId, r.authorUserId()) || admin.computeIfAbsent(scope,

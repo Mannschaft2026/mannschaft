@@ -1,6 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import com.mannschaft.app.admin.batch.event.BatchCompletedEvent;
 import com.mannschaft.app.admin.batch.event.BatchFailedEvent;
 import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.service.BatchJobLogService;
@@ -43,8 +42,8 @@ class BatchExecutionAspectTest {
     }
 
     @Test
-    @DisplayName("正常終了時に completeJob と BatchCompletedEvent が発火する")
-    void shouldCompleteJobAndPublishEventOnSuccess() throws Throwable {
+    @DisplayName("正常終了時に completeJob を記録し通知イベントを発火しない")
+    void shouldCompleteJobWithoutPublishingEventOnSuccess() throws Throwable {
         BatchJobLogEntity logEntity = BatchJobLogEntity.builder().build();
         given(batchJobLogService.startJob("sample-foo")).willReturn(logEntity);
 
@@ -57,10 +56,7 @@ class BatchExecutionAspectTest {
         verify(batchJobLogService).completeJob(eq(logEntity), eq(0));
         verify(batchJobLogService, never()).failJob(any(), any());
 
-        ArgumentCaptor<BatchCompletedEvent> evtCaptor = ArgumentCaptor.forClass(BatchCompletedEvent.class);
-        verify(eventPublisher).publishEvent(evtCaptor.capture());
-        assertThat(evtCaptor.getValue().name()).isEqualTo("sample-foo");
-        assertThat(evtCaptor.getValue().log()).isSameAs(logEntity);
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -128,8 +124,8 @@ class BatchExecutionAspectTest {
     }
 
     @Test
-    @DisplayName("(G7-b) 完了ログ(completeJob)が失敗しても成功イベントは 1 回だけ発火し、結果は返る")
-    void completeJob失敗でも成功イベントは1回() throws Throwable {
+    @DisplayName("(G7-b) 完了ログ(completeJob)が失敗しても通知イベントを発火せず、結果は返る")
+    void completeJob失敗でも通知イベントを発火しない() throws Throwable {
         BatchJobLogEntity logEntity = BatchJobLogEntity.builder().build();
         given(batchJobLogService.startJob("sample-foo")).willReturn(logEntity);
         org.mockito.Mockito.doThrow(new IllegalStateException("log down"))
@@ -140,9 +136,7 @@ class BatchExecutionAspectTest {
         Object result = aspect.aroundBatchEndpoint(pjp);
 
         assertThat(result).isEqualTo(3);
-        ArgumentCaptor<Object> evt = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher, org.mockito.Mockito.times(1)).publishEvent(evt.capture());
-        assertThat(evt.getValue()).isInstanceOf(BatchCompletedEvent.class);
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test

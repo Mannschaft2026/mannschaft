@@ -3,6 +3,7 @@ package com.mannschaft.app.sync.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.sync.dto.ConflictDetailResponse;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  * F11.1 オフライン同期コントローラー。
  * オフラインキューの一括同期とコンフリクト管理の5エンドポイントを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/sync")
 @Tag(name = "オフライン同期", description = "F11.1 オフラインキューの同期とコンフリクト管理")

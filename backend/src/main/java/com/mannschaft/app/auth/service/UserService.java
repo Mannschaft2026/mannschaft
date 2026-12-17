@@ -37,7 +37,6 @@ import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.timezone.UserTimezoneCache;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -46,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -113,7 +113,6 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final DomainEventPublisher eventPublisher;
     private final EncryptionService encryptionService;
-    private final UserRoleRepository userRoleRepository;
     private final ParentalConsentService parentalConsentService;
     private final AccessControlService accessControlService;
     private final com.mannschaft.app.role.service.RoleSuccessionService roleSuccessionService;
@@ -123,6 +122,7 @@ public class UserService {
     private final MediaUrlResolver mediaUrlResolver;
     private final UserTimezoneCache userTimezoneCache;
     private final UserLocaleCache userLocaleCache;
+    private final Clock clock;
 
     /**
      * ISO 3166-1 alpha-2 国コード: アルファベット大文字2文字
@@ -273,9 +273,7 @@ public class UserService {
                 .map(oa -> oa.getProvider().name())
                 .collect(Collectors.toList());
 
-        // TODO: userRoleRepository.isSystemAdmin() は role ドメイン直接参照。
-        //   将来は accessControlService.isSystemAdmin(userId) に移行予定（既存 API の変更影響を考慮し現状維持）
-        String systemRole = userRoleRepository.isSystemAdmin(userId) > 0 ? "SYSTEM_ADMIN" : null;
+        String systemRole = accessControlService.isSystemAdmin(userId) ? "SYSTEM_ADMIN" : null;
 
         UserProfileResponse response = new UserProfileResponse(
                 user.getId(),
@@ -373,7 +371,6 @@ public class UserService {
                 req.getNickname() != null ? req.getNickname() : user.getDisplayName(),
                 req.getNickname2() != null ? req.getNickname2() : user.getNickname2(),
                 req.getIsSearchable() != null ? req.getIsSearchable() : user.getIsSearchable(),
-                req.getAvatarUrl() != null ? req.getAvatarUrl() : user.getAvatarUrl(),
                 newPhoneNumber,
                 req.getPostalCode() != null ? req.getPostalCode() : user.getPostalCode(),
                 encryptionService.hmac(newLastName),
@@ -642,6 +639,7 @@ public class UserService {
 
         // 直接ミューテート（toBuilder().build() は id 欠落で INSERT 化→email 一意制約500。PR #1643 と同型の根治）
         user.updateEmail(emailChangeToken.getNewEmail());
+        user.markEmailVerified(clock.instant());
         userRepository.save(user);
 
         // トークンを使用済みにする
@@ -692,6 +690,8 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
+        // 通報受付と決済設定の変更を、退会の確定まで同じ利用者行のロックで直列化する。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 2. パスワード検証（OAuth専用ユーザーはスキップ）
@@ -776,6 +776,7 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 匿名化前にメールアドレスを保持（イベント発行用）

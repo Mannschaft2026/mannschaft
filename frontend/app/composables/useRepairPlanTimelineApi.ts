@@ -5,7 +5,7 @@ export function useRepairPlanTimelineApi() {
 
   async function getTimeline(
     scope: string,
-    scopeId: string,
+    scopeId: number,
     params?: { yearFrom?: number; yearTo?: number },
   ): Promise<RepairPlanTimelineResponse> {
     const query = new URLSearchParams()

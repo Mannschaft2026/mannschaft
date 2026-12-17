@@ -18,21 +18,38 @@ import { defineComponent, nextTick } from 'vue'
  *   SUB-010: router.replace が reject しても加入が完了し console.warn が呼ばれる
  *   SUB-011: 3DS 復帰クエリの beneficiaryUserId が switchableChildren に無い → finalizeSubscription 呼ばれず・受益者ステップ表示・warn
  *   SUB-012: children API 失敗（mockRejected）＋クエリ ben=100 → finalizeSubscription 呼ばれず・受益者ステップ表示・warn
+ *
+ * CMP-261202-0850（受益者スコープ所属チェック・FE 側 AC1/2/9）:
+ *   SUB-013: GET /payment-items/{id} が 404（PAYMENT_001）→ itemUnavailable 表示・手順/カード欄なし・子一覧取得なし・loading なし
+ *   SUB-014: GET が 403 → 同上
+ *   SUB-015: GET が 404/403 以外（500）→ 握りつぶさず genericError 表示でフロー停止
+ *   SUB-016: GET 成功 → 従来どおり受益者選択・次へ・加入まで通る（AC1）
+ *   SUB-017: 保護者（子選択）ケースで GET 成功 → 子 ID で subscribe（AC2）
+ *   SUB-018: subscribe 応答 PAYMENT_001 → itemUnavailable に写像
+ *   SUB-019: subscribe 応答 MEMBERSHIP_BILLING_001 → errorPayerNotAuthorized に写像
  */
 
 // ── Stripe / API / guardianship / auth / notification のモック ──
 const mockCreateSetupIntent = vi.fn()
 const mockConfirmPaymentMethod = vi.fn()
 const mockSubscribe = vi.fn()
+const mockListMySubscriptions = vi.fn()
 vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
   useMembershipSubscriptionApi: () => ({
     createSetupIntent: mockCreateSetupIntent,
     confirmPaymentMethod: mockConfirmPaymentMethod,
     subscribe: mockSubscribe,
-    listMySubscriptions: vi.fn(),
+    listMySubscriptions: mockListMySubscriptions,
     cancelSubscription: vi.fn(),
     skipSubscription: vi.fn(),
     resumeSubscription: vi.fn(),
+  }),
+}))
+
+const mockGetPaymentItemById = vi.fn()
+vi.mock('~/composables/usePaymentApi', () => ({
+  usePaymentApi: () => ({
+    getPaymentItemById: mockGetPaymentItemById,
   }),
 }))
 
@@ -121,9 +138,13 @@ beforeEach(() => {
   mockCreateSetupIntent.mockReset()
   mockConfirmPaymentMethod.mockReset()
   mockSubscribe.mockReset()
+  mockListMySubscriptions.mockReset().mockResolvedValue({ data: [] })
   mockListSwitchableChildren.mockReset()
   mockRetrieveSetupIntent.mockReset()
   mockRouterReplace.mockReset().mockResolvedValue(undefined)
+  mockGetPaymentItemById.mockReset().mockResolvedValue({
+    data: { id: 7, meta: { type: 'RECURRING' }, term: null },
+  })
 
   mockListSwitchableChildren.mockResolvedValue({ data: { children: [], blockedChildren: [] } })
   mockCreateSetupIntent.mockResolvedValue({ data: { clientSecret: 'seti_secret_1', setupIntentId: 'seti_1', status: 'requires_payment_method' } })
@@ -254,8 +275,8 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
       setup_intent_client_secret: 'seti_secret_3ds',
       beneficiaryUserId: '42',
     })
-    // onMounted の復帰処理を待つ。
-    await flush()
+    // onMounted の項目取得 → 復帰処理を待つ。
+    await flush(10)
 
     expect(mockRetrieveSetupIntent).toHaveBeenCalledWith('seti_secret_3ds')
     expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ paymentMethodId: 'pm_3ds' })
@@ -401,6 +422,297 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
     // childrenLoaded: 0 が含まれること（API 失敗で空配列の場合）。
     expect(JSON.stringify(warnArgs)).toContain('"childrenLoaded":0')
 
+    warnSpy.mockRestore()
+  })
+})
+
+describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () => {
+  /** $fetch(ofetch) 由来のエラー形（status と data.error.code）。 */
+  function apiError(status: number, code: string) {
+    return { statusCode: status, status, data: { error: { code } } }
+  }
+
+  function expectBlocked(wrapper: Wrapper): void {
+    // 手順・カード欄・次へボタンが描画されない。
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="radio"]').exists()).toBe(false)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(wrapper.find('ol[aria-label="steps"]').exists()).toBe(false)
+    // 無限 loading にならない。
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
+    // 子一覧取得もしない。
+    expect(mockListSwitchableChildren).not.toHaveBeenCalled()
+    // 課金系 API も呼ばない。
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(mockSubscribe).not.toHaveBeenCalled()
+  }
+
+  it('SUB-013: GET 404（PAYMENT_001）→ itemUnavailable・手順/カード欄なし・子一覧取得なし・loading なし', async () => {
+    mockGetPaymentItemById.mockRejectedValue(apiError(404, 'PAYMENT_001'))
+    const wrapper = await mountWith()
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('This fee could not be found, or it is not available to you')
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').text()).toContain('Back to dashboard')
+    // 404 は再試行しても結果が変わらないため再試行ボタンを出さない。
+    expect(wrapper.find('[data-testid="subscribe-retry"]').exists()).toBe(false)
+    expectBlocked(wrapper)
+  })
+
+  it('SUB-014: GET 403（COMMON_002）→ itemUnavailable で同様に停止', async () => {
+    mockGetPaymentItemById.mockRejectedValue(apiError(403, 'COMMON_002'))
+    const wrapper = await mountWith()
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('This fee could not be found, or it is not available to you')
+    expectBlocked(wrapper)
+  })
+
+  it('SUB-015: GET が 404/403 以外（500）→ 握りつぶさず genericError を表示してフロー停止', async () => {
+    mockGetPaymentItemById.mockRejectedValue(apiError(500, 'COMMON_999'))
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('An error occurred while processing the payment')
+    expectBlocked(wrapper)
+    warnSpy.mockRestore()
+  })
+
+  it('SUB-016: GET 成功 → 従来どおり受益者選択から加入まで通る（AC1）', async () => {
+    const wrapper = await mountWith()
+    await flush(10)
+
+    expect(mockGetPaymentItemById).toHaveBeenCalledWith(7)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(mockListSwitchableChildren).toHaveBeenCalledTimes(1)
+
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_ok')
+    await flush()
+
+    expect(subscribeBody().beneficiaryUserId).toBe(42)
+    expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
+  })
+
+  it('SUB-017: 保護者（子選択）でも GET 成功なら子 ID で加入できる（AC2）', async () => {
+    mockListSwitchableChildren.mockResolvedValue({
+      data: {
+        children: [{ childUserId: 99, displayName: '子 花子', stageKey: 'elementary', switchAllowed: true }],
+        blockedChildren: [],
+      },
+    })
+    const wrapper = await mountWith()
+    await flush(10)
+
+    const radios = wrapper.findAll('input[type="radio"]')
+    expect(radios.length).toBe(2)
+    await radios[1]!.setValue()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_guardian')
+    await flush()
+
+    expect(subscribeBody().beneficiaryUserId).toBe(99)
+    expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
+  })
+
+  it('SUB-018: subscribe 応答 404 PAYMENT_001 → itemUnavailable に写像', async () => {
+    mockSubscribe.mockRejectedValue(apiError(404, 'PAYMENT_001'))
+    const wrapper = await mountWith()
+    await flush(10)
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_x')
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('This fee could not be found, or it is not available to you')
+  })
+
+  it('SUB-019: subscribe 応答 403 MEMBERSHIP_BILLING_001 → errorPayerNotAuthorized に写像', async () => {
+    mockSubscribe.mockRejectedValue(apiError(403, 'MEMBERSHIP_BILLING_001'))
+    const wrapper = await mountWith()
+    await flush(10)
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_y')
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('You are not authorized to pay for this member')
+  })
+
+  it('SUB-020: GET 500 → 再試行ボタン表示・押下で項目取得からやり直し成功すると加入フローへ進む', async () => {
+    mockGetPaymentItemById.mockRejectedValueOnce(apiError(500, 'COMMON_999'))
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush(10)
+
+    const retry = wrapper.find('[data-testid="subscribe-retry"]')
+    expect(retry.exists()).toBe(true)
+    expect(mockListSwitchableChildren).not.toHaveBeenCalled()
+
+    await retry.trigger('click')
+    await flush(10)
+
+    expect(mockGetPaymentItemById).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-retry"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
+    expect(mockListSwitchableChildren).toHaveBeenCalledTimes(1)
+    warnSpy.mockRestore()
+  })
+
+  // ── CMP-261203-1520 AC8（FE）: 期末解約予約中の再加入 ──
+  it('SUB-022: （最後の砦）subscribe 409 MEMBERSHIP_BILLING_026 → 一覧の validUntil で期末日入り文言・カード入力に戻さない', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
+    })
+    // 事前検知は通過（競合で直後に予約された想定）→ 409 の最後の砦で一覧から期末日を取る。
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end')
+    await flush(10)
+
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-023: 一覧から期末日を取れない（空・失敗）場合は日付なしの専用文言を出す', async () => {
+    mockSubscribe.mockRejectedValue({
+      statusCode: 409,
+      data: { error: { code: 'MEMBERSHIP_BILLING_026' } },
+    })
+    mockListMySubscriptions.mockResolvedValueOnce({ data: [] })
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    emitCardSuccess(wrapper, 'pm_card_end2')
+    await flush(10)
+
+    expect(errorText(wrapper)).toContain('end of the billing period')
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    warnSpy.mockRestore()
+  })
+
+  // ── アリシゼーション ALC-5/ALC-7: カード欄の前に期末解約予約を検知・導線 ──
+  it('SUB-024: 受益者を選んで次へ → 同じ項目・受益者の予約中契約があればカード欄の前に案内（SetupIntent を作らない）', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [
+        { id: 's0', paymentItemId: 99, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-05-31' },
+        { id: 's2', paymentItemId: 7, beneficiaryUserId: 77, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2027-06-30' },
+        { id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' },
+        { id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' },
+      ],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    await flush(5)
+
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-028: 期末を過ぎて CANCELLED になった契約（cancelAtPeriodEnd=true が残る）は予約中と見なさず加入へ進める', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's9', paymentItemId: 7, beneficiaryUserId: 42, status: 'CANCELLED', cancelAtPeriodEnd: true, validUntil: '2026-10-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it.each(['PENDING', 'PAST_DUE'])('SUB-028b: status=%s の予約中契約も予約中と見なして止める', async (status) => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's8', paymentItemId: 7, beneficiaryUserId: 42, status, cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(true)
+  })
+
+  it('SUB-029: 予約中で止められても受益者の選択に戻れる（別の受益者を選び直せる）', async () => {
+    mockListMySubscriptions.mockResolvedValueOnce({
+      data: [{ id: 's1', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: true, validUntil: '2026-12-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    const reselect = wrapper.find('[data-testid="subscribe-reselect"]')
+    expect(reselect.exists()).toBe(true)
+    await reselect.trigger('click')
+    await flush(5)
+    expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(true)
+  })
+
+  it('SUB-025: 一覧に予約中契約が無ければ従来どおりカード欄へ進む', async () => {
+    mockListMySubscriptions.mockResolvedValue({
+      data: [{ id: 's3', paymentItemId: 7, beneficiaryUserId: 42, status: 'ACTIVE', cancelAtPeriodEnd: false, validUntil: '2027-07-31' }],
+    })
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+  })
+
+  it('SUB-026: 一覧の取得に失敗してもカード欄へ進める（BE の 409 が最後の砦）', async () => {
+    mockListMySubscriptions.mockRejectedValue({ statusCode: 500 })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith()
+    await flush()
+    await clickNext(wrapper)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+    warnSpy.mockRestore()
+  })
+
+  it('SUB-027: itemUnavailable（404）でもダッシュボードに加えて契約一覧へのリンクを出す', async () => {
+    mockGetPaymentItemById.mockRejectedValue({ statusCode: 404, status: 404, data: { error: { code: 'PAYMENT_001' } } })
+    const wrapper = await mountWith()
+    await flush(10)
+    expect(wrapper.find('[data-testid="subscribe-back-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subscribe-subscriptions-link"]').exists()).toBe(true)
+  })
+
+  it('SUB-021: 3DS 復帰時の GET 一時失敗（500）→ 再試行で復帰処理が続行し加入が完了する', async () => {
+    mockGetPaymentItemById.mockRejectedValueOnce(apiError(500, 'COMMON_999'))
+    mockRetrieveSetupIntent.mockResolvedValue({
+      status: 'ok',
+      setupIntent: { id: 'seti_1', status: 'succeeded', payment_method: 'pm_retry3ds' },
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountWith({ setup_intent_client_secret: 'seti_secret_retry', beneficiaryUserId: '42' })
+    await flush(10)
+
+    expect(mockSubscribe).not.toHaveBeenCalled()
+    await wrapper.find('[data-testid="subscribe-retry"]').trigger('click')
+    await flush(15)
+
+    expect(mockSubscribe).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
     warnSpy.mockRestore()
   })
 })

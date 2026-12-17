@@ -50,6 +50,8 @@ class TodoStatusLabelServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private AuditLogService auditLogService;
 

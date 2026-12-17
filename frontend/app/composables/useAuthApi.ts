@@ -25,6 +25,13 @@ export type MfaVerificationMethod = NonNullable<Schemas['ValidateTotpLoginReques
 export type MfaLoginTokenResponse = Schemas['MfaLoginTokenResponse']
 export type MfaEmailSendResponse = Schemas['MfaEmailSendResponse']
 
+/** パスキー再認証の用途。BE の ReauthPurpose に対応し、challenge に束ねられる（用途違いの再認証は使えない）。 */
+export type ReauthPurpose = Schemas['WebAuthnReauthenticateBeginRequest']['purpose']
+/** パスキー登録・削除前の再認証手段（GET /reauthenticate-method）。 */
+export type PasskeyManageReauthMethod = NonNullable<Schemas['PasskeyManageReauthMethodResponse']['method']>
+/** パスワード／2FA 要素／メールOTP による再認証の本文（POST /reauthenticate-factor）。 */
+export type PasskeyManageReauthRequest = Schemas['PasskeyManageReauthRequest']
+
 export interface MfaValidateRequest {
   mfaSessionToken: string
   method: MfaVerificationMethod
@@ -130,10 +137,10 @@ export function useAuthApi() {
     })
   }
 
-  async function beginWebAuthnLogin(email: string) {
+  async function beginWebAuthnLogin(email?: string) {
     return api<{ data: WebAuthnLoginBeginResponse }>('/api/v1/auth/webauthn/login/begin', {
       method: 'POST',
-      query: { email },
+      query: email ? { email } : undefined,
     })
   }
 
@@ -149,13 +156,36 @@ export function useAuthApi() {
    *
    * <p>認証済みユーザーが提示モード起動前に行う本人確認。サーバー側で 5 分 TTL の
    * チャレンジを記録し、完了 API で「再認証済みフラグ」を立てる。
-   * 既存の {@code beginWebAuthnLogin} と異なり email パラメータを取らない。
+   * email パラメータは取らず、認証済みセッションを対象にする。
    */
-  async function beginWebAuthnReauthenticate() {
+  async function beginWebAuthnReauthenticate(purpose: ReauthPurpose) {
     return api<{ data: WebAuthnReauthenticateBeginResponse }>(
       '/api/v1/auth/webauthn/reauthenticate-begin',
-      { method: 'POST' },
+      { method: 'POST', body: { purpose } },
     )
+  }
+
+  /** パスキー登録・削除前の再認証手段を取得する（パスキー保有→PASSKEY / パスワード→PASSWORD 系 / いずれも無し→EMAIL_OTP）。 */
+  async function getPasskeyManageReauthMethod(forRegistration = false) {
+    return api<{ data: { method?: PasskeyManageReauthMethod } }>(
+      '/api/v1/auth/webauthn/reauthenticate-method',
+      forRegistration ? { query: { forRegistration: true } } : undefined,
+    )
+  }
+
+  /** パスキー登録・削除前の再認証（パスワード／パスワード＋2FA 要素／メールOTP）。成功で PASSKEY_MANAGE のフラグが5分立つ。 */
+  async function reauthenticateForPasskeyManage(body: PasskeyManageReauthRequest, forRegistration = false) {
+    return api<{ data: WebAuthnReauthenticateCompleteResponse }>(
+      '/api/v1/auth/webauthn/reauthenticate-factor',
+      { method: 'POST', body, ...(forRegistration ? { query: { forRegistration: true } } : {}) },
+    )
+  }
+
+  /** パスキー登録・削除前の再認証用メールOTP（REAUTH）を本人の登録アドレスへ送る（手段が EMAIL_OTP の利用者のみ）。 */
+  async function sendPasskeyManageReauthEmailOtp(forRegistration = false) {
+    return api<{ data: MfaEmailSendResponse }>('/api/v1/auth/webauthn/reauthenticate-email-otp', {
+      method: 'POST', ...(forRegistration ? { query: { forRegistration: true } } : {}),
+    })
   }
 
   /**
@@ -188,10 +218,10 @@ export function useAuthApi() {
    * OAuth ログイン。BE は認可コードを @RequestParam で受けるため、クエリで送る（本文では 400 になる）。
    * 応答は TokenResponse / MfaRequiredResponse / OAuthConflictResponse のいずれか（呼び出し側で分岐する）。
    */
-  async function loginWithOAuth(provider: string, params: { code: string }) {
+  async function loginWithOAuth(provider: string, params: { code: string, state: string }) {
     return api<{ data: OAuthLoginResponse }>(`/api/v1/auth/oauth/${provider}`, {
       method: 'POST',
-      query: { code: params.code },
+      query: { code: params.code, state: params.state },
     })
   }
 
@@ -208,12 +238,11 @@ export function useAuthApi() {
 
   // === Email Verification ===
   async function resendVerificationEmail(email: string) {
-    return api<{ data: MessageResponse }>(
-      `/api/v1/auth/verify-email/resend?email=${encodeURIComponent(email)}`,
-      {
-        method: 'POST',
-      },
-    )
+    // BE（ResendVerificationRequest）は body の email を読む。クエリでは 400 になる
+    return api<{ data: MessageResponse }>('/api/v1/auth/verify-email/resend', {
+      method: 'POST',
+      body: { email },
+    })
   }
 
   return {
@@ -235,6 +264,9 @@ export function useAuthApi() {
     completeWebAuthnLogin,
     beginWebAuthnReauthenticate,
     completeWebAuthnReauthenticate,
+    getPasskeyManageReauthMethod,
+    reauthenticateForPasskeyManage,
+    sendPasskeyManageReauthEmailOtp,
     verifyTotpSetup,
     getGoogleAuthUrl,
     loginWithOAuth,

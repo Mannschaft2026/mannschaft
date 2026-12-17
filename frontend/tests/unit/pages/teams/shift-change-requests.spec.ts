@@ -30,9 +30,13 @@ const mocks = await vi.hoisted(async () => {
     loadPermissions: vi.fn(),
     isAdminOrDeputy: ref(false),
     handleApiError: vi.fn(),
+    getAllMembers: vi.fn(),
   }
 })
 
+vi.mock('~/composables/team/useTeamMembers', () => ({
+  useTeamMembers: () => ({ getAllMembers: mocks.getAllMembers }),
+}))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a', scheduleId: '10' } }))
 mockNuxtImport('useShiftApi', () => () => ({
   getSchedule: mocks.getSchedule,
@@ -42,8 +46,11 @@ mockNuxtImport('useShiftApi', () => () => ({
   withdrawChangeRequest: mocks.withdrawChangeRequest,
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
-mockNuxtImport('useRoleAccess', () => () => ({
-  roleName: computed(() => (mocks.isAdminOrDeputy.value ? 'ADMIN' : 'MEMBER')),
+// 判定本体は useShiftPermission（別 spec で検証済み）。isAdminOrDeputy は「審査できる（管理操作の権限がある）」の意味。
+mockNuxtImport('useShiftPermission', () => () => ({
+  canManageShift: computed(() => mocks.isAdminOrDeputy.value),
+  canViewShift: computed(() => mocks.isAdminOrDeputy.value),
+  isDeputyWithoutManage: computed(() => false),
   loadPermissions: mocks.loadPermissions,
 }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn() }))
@@ -63,6 +70,7 @@ function schedule(status: ShiftScheduleResponse['status']['status'] = 'COLLECTIN
 function request(id: number, requestedBy: number): ChangeRequest {
   return {
     id,
+    version: 1,
     scheduleId: 10,
     slotId: null,
     requestInfo: { requestType: 'PRE_CONFIRM_EDIT', reason: '理由', requestedBy },
@@ -90,10 +98,11 @@ beforeEach(() => {
   mocks.getTeam.mockResolvedValue({ data: { numericId: 12 } })
   mocks.listChangeRequests.mockResolvedValue([request(1, 7), request(2, 5)])
   mocks.loadPermissions.mockResolvedValue({ ok: true })
+  mocks.getAllMembers.mockResolvedValue({ data: [] })
 })
 
 describe('change-requests.vue 審査ボタンの判定（AC-A1 / AC-A2）', () => {
-  it('AC-A1: チーム ADMIN / DEPUTY_ADMIN（useRoleAccess.isAdminOrDeputy）は他人の依頼に承認・却下を見る', async () => {
+  it('AC-A1: チーム ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN（canManageShift）は他人の依頼に承認・却下を見る', async () => {
     mocks.isAdminOrDeputy.value = true
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="change-request-approve-1"]').exists()).toBe(true)

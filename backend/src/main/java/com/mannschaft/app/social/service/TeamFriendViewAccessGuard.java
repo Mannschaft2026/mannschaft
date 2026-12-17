@@ -2,6 +2,7 @@ package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.entity.TeamFriendEntity;
 import com.mannschaft.app.social.repository.TeamFriendRepository;
@@ -40,6 +41,7 @@ public class TeamFriendViewAccessGuard {
 
     private final TeamFriendRepository teamFriendRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * パスのチームの ADMIN が、フレンド関係を閲覧できることを確かめる。
@@ -82,9 +84,23 @@ public class TeamFriendViewAccessGuard {
         return ROLE_SUPPORTER.equals(accessControlService.getRoleName(userId, teamId, SCOPE_TEAM));
     }
 
-    /** 一覧と同じ規則: 所属者のみ。SUPPORTER のみの者は公開済みの関係に限る。 */
+    /**
+     * フレンド一覧（{@code GET /teams/{id}/friends}）の読み取りを要求する（CMP-261124-0159）。
+     *
+     * <p>共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess} で判定する。非公開チームではそのチームの正式メンバー
+     * 以上に限り、在籍サポーター・ロールだけ残った元管理者は部外者と同一の 403（COMMON_002。従来の {@code checkMembership}
+     * の非所属拒否と同じ応答）。公開側のチームでは従来の所属判定と同一。</p>
+     *
+     * @param userId 閲覧者ユーザーID
+     * @param teamId 一覧のチームID
+     */
+    public void requireListAccess(Long userId, Long teamId) {
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TEAM);
+    }
+
+    /** 一覧と同じ規則: 所属者のみ（非公開チームは正式メンバー以上。共通の門）。SUPPORTER のみの者は公開済みの関係に限る。 */
     private boolean canSeeFrom(Long teamId, boolean isPublic, Long userId) {
-        if (!accessControlService.isMember(userId, teamId, SCOPE_TEAM)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, teamId, SCOPE_TEAM)) {
             return false;
         }
         return isPublic || !listsPublicOnly(userId, teamId);

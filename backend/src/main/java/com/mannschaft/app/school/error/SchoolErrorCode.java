@@ -21,6 +21,9 @@ public enum SchoolErrorCode implements ErrorCode {
     /** 同日の日次出欠レコードが既に存在する */
     DAILY_RECORD_DUPLICATE("SCHOOL_DAILY_RECORD_DUPLICATE", "指定日の日次出欠レコードが既に存在します", Severity.WARN),
 
+    /** 初回の日次または時限点呼が同じ記録キーで並行して保存された（409）。 */
+    INITIAL_ATTENDANCE_SAVE_CONFLICT("SCHOOL_INITIAL_ATTENDANCE_SAVE_CONFLICT", "他の利用者が先に出欠を記録しました。最新の状態を確認して再度保存してください", Severity.WARN),
+
     /** 時限別出欠レコードが見つからない */
     PERIOD_RECORD_NOT_FOUND("SCHOOL_PERIOD_RECORD_NOT_FOUND", "時限別出欠レコードが見つかりません", Severity.WARN),
 
@@ -38,6 +41,12 @@ public enum SchoolErrorCode implements ErrorCode {
 
     /** 保護者連絡がクラス・生徒・対象日のいずれかと一致しない（400。存在しない連絡も同じ応答にして存在を秘匿） */
     FAMILY_NOTICE_MISMATCH("SCHOOL_FAMILY_NOTICE_MISMATCH", "保護者連絡がこのクラス・生徒・対象日と一致しません", Severity.WARN),
+
+    /** 出欠 CSV の出力期間で開始日が終了日より後（400。CMP-261002-0802） */
+    EXPORT_DATE_RANGE_INVALID("SCHOOL_EXPORT_DATE_RANGE_INVALID", "出力期間の開始日が終了日より後です", Severity.WARN),
+
+    /** 出欠 CSV の出力期間が上限（両端含む 366 日）を超える（400。CMP-261002-0802） */
+    EXPORT_DATE_RANGE_TOO_LONG("SCHOOL_EXPORT_DATE_RANGE_TOO_LONG", "出力期間は最大366日です", Severity.WARN),
 
     /** 移動検知アラートが見つからない */
     TRANSITION_ALERT_NOT_FOUND("SCHOOL_TRANSITION_ALERT_NOT_FOUND", "移動検知アラートが見つかりません", Severity.WARN),

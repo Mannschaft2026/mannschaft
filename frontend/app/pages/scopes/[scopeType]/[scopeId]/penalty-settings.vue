@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import ScopeWaiverLink from '~/components/recruitment/ScopeWaiverLink.vue'
 import { ref, computed, onMounted } from 'vue'
 import type {
   RecruitmentPenaltySettingResponse,
   RecruitmentUserPenaltyResponse,
   UpsertPenaltySettingRequest,
-  LiftPenaltyRequest,
 } from '~/types/recruitment'
 
 const route = useRoute()
+// 種類が変数のパス（/scopes/{scopeType}/{scopeId}）は BE が数値 ID のみ受けるため、URL の識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
@@ -35,15 +37,10 @@ const penaltiesPage = ref(0)
 const penaltiesPageSize = ref(20)
 const penaltiesTotalElements = ref(0)
 
-// 解除ダイアログ
-const liftDialogVisible = ref(false)
-const liftingPenalty = ref<RecruitmentUserPenaltyResponse | null>(null)
-const liftSubmitting = ref(false)
-
 async function loadSetting() {
   settingLoading.value = true
   try {
-    const result = await api.getPenaltySetting(scopeType.value, scopeId.value)
+    const result = await api.getPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value))
     setting.value = result.data
     syncFormFromSetting(result.data)
   }
@@ -75,7 +72,7 @@ async function saveSetting() {
       autoNoShowDetection: formAutoNoShowDetection.value,
       disputeAllowedDays: formDisputeAllowedDays.value,
     }
-    const result = await api.upsertPenaltySetting(scopeType.value, scopeId.value, body)
+    const result = await api.upsertPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), body)
     setting.value = result.data
     success(t('recruitment.penalty.saveButton'))
   }
@@ -92,7 +89,7 @@ async function loadPenalties() {
   try {
     const result = await api.getScopePenalties(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       penaltiesPage.value,
       penaltiesPageSize.value,
     )
@@ -119,35 +116,6 @@ function penaltyStatusSeverity(p: RecruitmentUserPenaltyResponse): string {
   return 'danger'
 }
 
-function openLiftDialog(p: RecruitmentUserPenaltyResponse) {
-  liftingPenalty.value = p
-  liftDialogVisible.value = true
-}
-
-async function submitLift() {
-  if (!liftingPenalty.value) return
-  liftSubmitting.value = true
-  try {
-    const body: LiftPenaltyRequest = { liftReason: 'ADMIN_MANUAL' }
-    const result = await api.liftPenalty(
-      scopeType.value,
-      scopeId.value,
-      liftingPenalty.value.id,
-      body,
-    )
-    const idx = penalties.value.findIndex(p => p.id === liftingPenalty.value!.id)
-    if (idx >= 0) penalties.value[idx] = result.data
-    success(t('recruitment.penalty.liftButton'))
-    liftDialogVisible.value = false
-  }
-  catch (e) {
-    error(String(e))
-  }
-  finally {
-    liftSubmitting.value = false
-  }
-}
-
 async function onPenaltiesPageChange(event: { page: number }) {
   penaltiesPage.value = event.page
   await loadPenalties()
@@ -163,6 +131,7 @@ onMounted(async () => {
     <!-- ペナルティ設定フォーム -->
     <section class="mb-8">
       <PageHeader :title="t('recruitment.penalty.pageTitle')" />
+      <ScopeWaiverLink :scope-type="scopeType" :scope-id="scopeId" />
 
       <div v-if="settingLoading" class="flex justify-center p-8">
         <LoadingBounce />
@@ -290,16 +259,10 @@ onMounted(async () => {
                 <span v-if="penalty.expiresAt"> ~ {{ penalty.expiresAt }}</span>
               </div>
               <div v-if="penalty.liftReason" class="text-xs text-gray-500">
-                {{ penalty.liftReason }}
+                {{ penalty.liftReason === 'NO_SHOW_WAIVER' ? t('recruitment.waiver.title') : penalty.liftReason }}
               </div>
             </div>
-            <Button
-              v-if="penalty.active && !penalty.liftedAt"
-              :label="t('recruitment.penalty.liftButton')"
-              severity="secondary"
-              size="small"
-              @click="openLiftDialog(penalty)"
-            />
+
           </div>
         </div>
       </div>
@@ -313,29 +276,5 @@ onMounted(async () => {
       />
     </section>
 
-    <!-- ペナルティ解除ダイアログ -->
-    <Dialog
-      v-model:visible="liftDialogVisible"
-      :header="t('recruitment.penalty.liftDialog.title')"
-      modal
-      :style="{ width: '360px' }"
-    >
-      <p class="text-sm text-gray-600">
-        {{ t('recruitment.penalty.liftDialog.adminManual') }}
-      </p>
-      <template #footer>
-        <Button
-          :label="t('recruitment.action.cancel')"
-          severity="secondary"
-          @click="liftDialogVisible = false"
-        />
-        <Button
-          :label="t('recruitment.penalty.liftButton')"
-          :loading="liftSubmitting"
-          severity="danger"
-          @click="submitLift"
-        />
-      </template>
-    </Dialog>
   </div>
 </template>

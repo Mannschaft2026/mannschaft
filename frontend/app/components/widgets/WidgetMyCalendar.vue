@@ -5,6 +5,7 @@ import type { CalendarEventItem } from '~/composables/useCalendarEvents'
 import { eventOccupiesDate } from '~/utils/calendarWeek'
 
 const { t } = useI18n()
+const { isRouteAvailable } = useRouteAvailability()
 interface PersonalScheduleRaw {
   id: number
   content: { title: string; description: string | null; eventType: string; color: string | null; location: string | null }
@@ -77,13 +78,18 @@ async function onCreated() {
 
 /** reflection の参照種別に応じて既存の想起・テーマ・エントリ画面へ移動する。 */
 function onReflectionClick(referenceUuid: string, referenceKind: string) {
+  // 遷移先（振り返り）は範囲外。閉鎖中は遷移しない（A4-2）
   if (referenceKind === 'REFLECTION_RECALL') {
-    navigateTo(`/reflections/recall?entry=${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/recall?entry=${referenceUuid}`)) {
+      navigateTo(`/reflections/recall?entry=${referenceUuid}`)
+    }
   }
   else if (referenceKind === 'REFLECTION_PRE_EXAM') {
-    navigateTo(`/reflections/themes/${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/themes/${referenceUuid}`)) {
+      navigateTo(`/reflections/themes/${referenceUuid}`)
+    }
   }
-  else {
+  else if (isRouteAvailable(`/reflections/entries/${referenceUuid}`)) {
     navigateTo(`/reflections/entries/${referenceUuid}`)
   }
 }

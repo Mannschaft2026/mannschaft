@@ -76,7 +76,7 @@ export function provideInitialPersonalActionRequired() {
 
 // camelCase に変換した型
 export interface PersonalActionItem {
-  itemType: string // 'CIRCULATION' | 'SURVEY' | 'ATTENDANCE'
+  itemType: string // 'CIRCULATION' | 'SURVEY' | 'ATTENDANCE' | 'CONFIRMABLE'（CONFIRMABLE の deadline は確認期限）
   scopeType: 'TEAM' | 'ORGANIZATION'
   scopeId: number
   scopeSlug: string

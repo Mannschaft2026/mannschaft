@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "Carné de socio con código QR",
+      "description": "Emisión de carnés de socio con código QR"
+    },
+    "payment": {
+      "name": "Pagos",
+      "description": "Pagos en línea y cobros con emisión de recibos"
+    },
+    "reservation": {
+      "name": "Reservas",
+      "description": "Reserva de instalaciones y servicios"
+    },
+    "service_record": {
+      "name": "Historial de servicios",
+      "description": "Gestión del historial de tratamientos y servicios"
+    },
+    "equipment": {
+      "name": "Gestión de equipamiento",
+      "description": "Gestión de equipos e instalaciones"
+    },
+    "gallery": {
+      "name": "Galería",
+      "description": "Galería de fotos y vídeos"
+    },
+    "shift": {
+      "name": "Gestión de turnos",
+      "description": "Creación y gestión de turnos"
+    },
+    "voting": {
+      "name": "Votaciones",
+      "description": "Recuento de votaciones y encuestas, incluidos los votos por representación y las delegaciones de voto"
+    },
+    "resident_register": {
+      "name": "Registro de residentes",
+      "description": "Gestión de residentes y miembros"
+    },
+    "parking": {
+      "name": "Gestión de plazas de aparcamiento",
+      "description": "Asignación y gestión de plazas de aparcamiento"
+    },
+    "medical_record": {
+      "name": "Historias clínicas",
+      "description": "Gestión de historias clínicas médicas y de tratamientos"
+    },
+    "gamification": {
+      "name": "Gamificación",
+      "description": "Funciones de puntos, insignias y clasificaciones"
+    },
+    "knowledge_base": {
+      "name": "Base de conocimientos",
+      "description": "Base de conocimientos, wiki y preguntas frecuentes"
+    },
+    "incident_management": {
+      "name": "Gestión de incidencias y mantenimiento",
+      "description": "Gestión de incidencias y calendarios de mantenimiento"
+    },
+    "webhook_api": {
+      "name": "Integración con webhooks y APIs externas",
+      "description": "Conexión con servicios externos mediante webhooks y gestión de claves de API"
+    },
+    "digital_signage": {
+      "name": "Señalización digital",
+      "description": "Gestión de señalización digital"
+    },
+    "multilingual_content": {
+      "name": "Contenido multilingüe",
+      "description": "Gestión de contenido multilingüe y traducciones"
+    },
+    "property_history": {
+      "name": "Historial de inmuebles",
+      "description": "Registro cronológico de reformas, reparaciones, incidentes e inspecciones de edificios e instalaciones"
+    },
+    "real_estate_disclosure": {
+      "name": "Información inmobiliaria para la venta",
+      "description": "Generación de documentos informativos para la compraventa de viviendas, en PDF, Excel o Word"
+    },
+    "repair_longterm_plan": {
+      "name": "Planificación de mantenimiento a largo plazo",
+      "description": "Panel integral para planes de mantenimiento a largo plazo, simulación del fondo de reserva, un tablero Kanban para comparar presupuestos y PDF de traspaso"
+    },
+    "village": {
+      "name": "Aldea",
+      "description": "Comunidad para el intercambio entre organizaciones y equipos"
+    },
+    "tournament": {
+      "name": "Torneos",
+      "description": "Gestión de torneos y competiciones"
+    },
+    "event": {
+      "name": "Eventos",
+      "description": "Planificación, organización y gestión de participantes"
+    },
+    "budget": {
+      "name": "Gestión presupuestaria",
+      "description": "Planificación, ejecución y seguimiento de presupuestos"
+    },
+    "school_attendance": {
+      "name": "Asistencia y gestión escolar",
+      "description": "Gestión de la asistencia y de la vida escolar"
+    },
+    "timetable": {
+      "name": "Horario",
+      "description": "Creación y gestión de horarios"
+    },
+    "recruitment": {
+      "name": "Convocatorias y solicitudes",
+      "description": "Publicación de convocatorias y gestión de solicitudes de miembros y participantes"
+    },
+    "job_matching": {
+      "name": "Empleo y trabajos a tiempo parcial",
+      "description": "Publicación de ofertas de empleo y conexión con personas candidatas"
+    },
+    "committee": {
+      "name": "Comités y juntas directivas",
+      "description": "Gestión de comités y juntas directivas"
+    },
+    "promotion": {
+      "name": "Promociones y cupones",
+      "description": "Gestión y difusión de cupones y campañas"
+    },
+    "point_card": {
+      "name": "Tarjetas de puntos",
+      "description": "Emisión de tarjetas de puntos y asignación de puntos"
+    },
+    "blog_cms": {
+      "name": "Blog y CMS",
+      "description": "Creación y publicación de entradas de blog y contenidos"
+    },
+    "memo": {
+      "name": "Notas",
+      "description": "Registro de notas y apuntes rápidos"
+    },
+    "contact": {
+      "name": "Contactos y consultas",
+      "description": "Gestión de contactos y recepción de consultas"
+    },
+    "social": {
+      "name": "Funciones sociales",
+      "description": "Funciones sociales como seguir a otras personas y consultar una línea de tiempo"
+    },
+    "reflection": {
+      "name": "Reflexión sobre actividades",
+      "description": "Registro de reflexiones sobre actividades"
+    },
+    "family": {
+      "name": "Familia y hogar",
+      "description": "Gestión de familias y miembros del hogar"
+    },
+    "succession": {
+      "name": "Sucesión empresarial",
+      "description": "Planificación y gestión de la sucesión empresarial"
+    },
+    "market": {
+      "name": "Mercado de productos",
+      "description": "Publicación de productos para la venta y gestión de compraventas"
+    },
+    "form": {
+      "name": "Formularios y solicitudes",
+      "description": "Creación y recepción de formularios y solicitudes"
+    },
+    "workflow": {
+      "name": "Flujo de solicitudes y aprobaciones",
+      "description": "Gestión de flujos genéricos de solicitud y aprobación"
+    },
+    "ticket": {
+      "name": "Bonos y venta de entradas",
+      "description": "Venta de bonos y entradas y gestión de su uso"
+    }
+  }
+}

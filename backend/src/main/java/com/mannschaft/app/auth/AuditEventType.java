@@ -14,6 +14,10 @@ public enum AuditEventType {
     WEBAUTHN_LOGIN_FAILED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REGISTERED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REMOVED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: パスキー登録・削除／F18 提示モード前の再認証の成功。 */
+    REAUTH_SUCCEEDED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: 同・失敗（失敗 TX のロールバックでも残る）。 */
+    REAUTH_FAILED(AuditEventCategory.AUTH),
     LOGOUT(AuditEventCategory.AUTH),
     LOGOUT_SESSION(AuditEventCategory.AUTH),
     LOGOUT_ALL_SESSIONS(AuditEventCategory.AUTH),
@@ -105,6 +109,10 @@ public enum AuditEventType {
     TEAM_MEMBERSHIP_INVITE_DECLINED(AuditEventCategory.TEAM),
     TEAM_MEMBERSHIP_INVITE_CANCELLED(AuditEventCategory.TEAM),
     TEAM_MEMBERSHIP_INVITE_COMPENSATED(AuditEventCategory.TEAM),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼に応じて新しい招待を発行した（metadata: pending_id・token_id）。 */
+    TEAM_INVITE_REISSUED(AuditEventCategory.TEAM),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼を見送った（metadata: pending_id）。 */
+    TEAM_INVITE_REISSUE_DECLINED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: チームの加盟操作者が組織へ加盟を申請した（metadata: 組織・加盟 ID・希望グループ）。 */
     TEAM_ORG_APPLICATION_SUBMITTED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: チームの加盟操作者が加盟申請を取り下げた（metadata: 組織・加盟 ID）。 */
@@ -150,6 +158,10 @@ public enum AuditEventType {
     ORGANIZATION_MEMBERSHIP_INVITE_DECLINED(AuditEventCategory.ORGANIZATION),
     ORGANIZATION_MEMBERSHIP_INVITE_CANCELLED(AuditEventCategory.ORGANIZATION),
     ORGANIZATION_MEMBERSHIP_INVITE_COMPENSATED(AuditEventCategory.ORGANIZATION),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼に応じて新しい招待を発行した（metadata: pending_id・token_id）。 */
+    ORGANIZATION_INVITE_REISSUED(AuditEventCategory.ORGANIZATION),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼を見送った（metadata: pending_id）。 */
+    ORGANIZATION_INVITE_REISSUE_DECLINED(AuditEventCategory.ORGANIZATION),
 
     // ─── PAYMENT (Phase 3+) ───────────────────────────────────
     PAYMENT_COMPLETED(AuditEventCategory.PAYMENT),
@@ -393,6 +405,12 @@ public enum AuditEventType {
     // ─── SHIFT (F03.5 シフト管理) ──────────────────────────────
     /** 管理者がシフト希望未提出者に手動でリマインドを送信した。 */
     SHIFT_MANUAL_REMINDER_SENT(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を新規入力した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_CREATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を変更した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_UPDATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を削除した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_DELETED(AuditEventCategory.SHIFT),
 
     // ─── SECURITY_RATE_LIMIT (F15.4 組織内チーム検索) ───────────
     /** 組織内チーム検索 API がレート制限に到達した（429 応答）。 */
@@ -488,6 +506,9 @@ public enum AuditEventType {
      * 免除は金銭債権を消す操作であり、誰がいつ何円を消したかを後から追える記録が唯一の手がかりになる。
      */
     RECRUITMENT_CANCELLATION_FEE_WAIVED(AuditEventCategory.ADMIN_ACTION),
+
+    /** F03.11の欠席免除。確定原本の操作参照を中央監査に残す。 */
+    RECRUITMENT_NO_SHOW_WAIVED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── GUARDIANSHIP_SWITCH (F08.9 P3c 後見切替セッション) ─────────────
     /**
@@ -637,6 +658,10 @@ public enum AuditEventType {
      * <b>例外メッセージ本文は含めない</b>（AC-139）。
      */
     BILLING_PLAN_CHANGE_FAILED(AuditEventCategory.BILLING),
+    /** 未確定アップグレードの取消受付（変更開始者と取消担当者を区別）。 */
+    BILLING_PLAN_CHANGE_CANCEL_REQUESTED(AuditEventCategory.BILLING),
+    /** 取消の決着。利用者 void・自然失効・支払い成立は metadata の理由で区別。 */
+    BILLING_PLAN_CHANGE_CANCEL_SETTLED(AuditEventCategory.BILLING),
 
     // ─── BILLING (価格改定 price-revisions・L群) ──────────────────────────────
     /**
@@ -684,7 +709,19 @@ public enum AuditEventType {
      * F06.4.1 本人が頑張り記録の原本を削除した。metadata は recordId・version のみ
      * （体重・科目・メモ・snapshot は含めない。AC-61）。
      */
-    EFFORT_RECORD_DELETED(AuditEventCategory.EFFORT);
+    EFFORT_RECORD_DELETED(AuditEventCategory.EFFORT),
+
+    /**
+     * F06.4.1 本人がチーム共有を取り消した（原本削除に伴う取消を含まない）。metadata は recordId・shareId・teamId・
+     * shareVersion のみ（値・note・token は含めない。AC-61）。
+     */
+    EFFORT_SHARE_REVOKED(AuditEventCategory.EFFORT),
+
+    /**
+     * F06.4.1 チーム管理者（ADMIN・委任 DEPUTY_ADMIN）が共有を非表示（MODERATED）にした。
+     * metadata は shareId・teamId・version のみ（値・note は含めない。AC-61）。
+     */
+    EFFORT_SHARE_MODERATED(AuditEventCategory.EFFORT);
 
     private final AuditEventCategory category;
 }

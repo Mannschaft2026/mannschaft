@@ -1,3 +1,10 @@
+import type { components } from '~/types/generated'
+
+/** 努力由来の投稿の共有内容（生成型。API §4.2 の SharedRecord）。 */
+export type EffortSharedRecord = components['schemas']['EffortSharedRecord']
+/** 投稿の由来。努力由来だけ非 null。 */
+export type EffortTimelineSourceType = 'PERSONAL_EFFORT_SHARE'
+
 export type TimelineScopeType = 'TEAM' | 'ORGANIZATION' | 'PUBLIC' | 'VILLAGE'
 export type TimelinePostStatus = 'PUBLISHED' | 'DRAFT' | 'SCHEDULED'
 export type TimelineAttachmentType = 'IMAGE' | 'VIDEO_FILE' | 'VIDEO_LINK' | 'LINK_PREVIEW'
@@ -207,6 +214,10 @@ export interface TimelinePostResponse {
    * 表示名・アバターは i18n の固定表示（`village.systemPost.authorName`）にフォールバックする。
    */
   systemPostType?: SystemPostType | null
+  /** 投稿の由来。努力由来（頑張り記録のチーム共有）だけ `PERSONAL_EFFORT_SHARE`。通常の投稿は null/未設定（F06.4.1 API §4.2）。 */
+  sourceType?: EffortTimelineSourceType | null
+  /** 努力由来の投稿の共有内容。`sourceType` が非 null のときだけ載る。 */
+  effortShare?: EffortSharedRecord | null
   // --- フィード固有の enrichment フィールド（バックエンドから付加されるが PostResponse 外） ---
   user: TimelineUser | null
   postedAs: PostedAs | null

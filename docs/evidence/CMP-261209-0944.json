@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-0944",
+  "scope": "app",
+  "implementation": {
+    "pr": 5584,
+    "sha": "ba48305558ce072aed2021b3d1210eff32b60bd7",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48620941467,
+        "baseEvidenceRunIds": [48620974604, 48620817491, 48621066874],
+        "fixPr": 5645,
+        "reason": "main 側の PR 軽量検査の赤（範囲内画面→API 一覧 scope-in-screen-apis.tsv の再生成漏れ）に巻き込まれた。失敗ステップは「先行リリースのページ棚卸しの整合」「先行リリースの範囲内画面→API 正本の整合」の 2 つで、同じ時間帯の別ブランチ（ledger-bot/fold）と merge_group の run でも同じ 2 ステップが落ちている。#5584 の変更とは無関係で、#5645 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "サブリースの支払い一覧（GET .../parking/subleases/{id}/payments）は、出品者・借り手・ADMIN・MANAGE_PARKING を保有する DEPUTY_ADMIN が 200 で閲覧できる（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "ParkingSubleasePaymentsAccessContractIT（TEAM。出品者・借り手・ADMIN・権限あり DEPUTY は 200。14 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSubleasePaymentsAccessContractIT.java" },
+        { "name": "ParkingOrgSubleasePaymentsAccessContractIT（ORGANIZATION。同上。14 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgSubleasePaymentsAccessContractIT.java" },
+        { "name": "AbstractParkingSubleasePaymentsAccessContractIT（両スコープ共通の契約。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_PARKING を持たない DEPUTY_ADMIN・無関係な MEMBER・SUPPORTER・選ばれなかった申込者は 403 COMMON_002 で拒否され、件数・総数からも漏れない",
+      "tests": [
+        { "name": "AbstractParkingSubleasePaymentsAccessContractIT（権限なし DEPUTY・第三者 MEMBER・SUPPORTER・選ばれなかった申込者は 403。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" },
+        { "name": "ParkingSubleaseServiceTest（Service が Controller から渡された判定結果に従う。30 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingSubleaseServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "非所属者・他スコープの ADMIN は 403 COMMON_002。自スコープ URL に他スコープのサブリース ID を指定した場合と不在 ID は同じ 404 で、存在が漏れない（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "AbstractParkingSubleasePaymentsAccessContractIT（非所属者・他スコープ ADMIN は 403、他スコープ ID と不在 ID は同一の 404。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "管理者判定は ParkingSubleasePaymentAccessPolicy の hasAdminOrPermissionInScope(MANAGE_PARKING)（ParkingApplicationAccessPolicy#canViewAll と同じ判定）で行い、両スコープの Controller 入口で判定して結果の boolean を Service へ渡す。設計書 F09.3 の認可・エラー表・変更履歴を新仕様へ更新した",
+      "tests": [
+        { "name": "ParkingSubleasePaymentsAccessContractIT・ParkingOrgSubleasePaymentsAccessContractIT（Controller 入口で判定した結果で 200／403 が分かれる）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" },
+        { "name": "設計書 F09.3 のサブリース決済履歴の認可節・エラー表・変更履歴", "evidence": "docs/features/F09.3_parking.md" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機（実 BE・実 DB・モックなし。チーム・組織の両スコープ、権限付与の前後、ロール横断）128 項目 PASS。ADMIN・出品者・借り手は常に 200、権限あり DEPUTY は付与前 403 から付与後 200、権限なし DEPUTY・無関係 MEMBER・他テナントは 403 COMMON_002、未認証は 401。不在 ID は所属者に 404 PARKING_025、他テナントに 403。ブラウザ cookie の fetch でも同じ。FE にサブリース・支払いの画面は無く、URL 直打ちは「このページは見つかりませんでした」。支払い行を作る手段が無いため、返る項目（金額・手数料・支払月）の実値は未確認で、認可の可否のみ検証した",
+      "tests": [
+        { "name": "実機E2E（API 権限マトリクス 128 項目・画面導線と URL 直打ちの確認）", "evidence": "docs/evidence/CMP-261209-0944-real.md" },
+        { "name": "アリシゼーション（権限あり DEPUTY × 素直・権限なし DEPUTY × 隙間狙い・出品者 MEMBER 390px × 素直の住民 3 体。導線の欠落を確定し台帳へ起票）", "evidence": "docs/evidence/CMP-261209-0944-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48620941480, "note": "実装 PR #5584 head ba48305 に対する Backend — CI (PR Check) が success" },
+    { "runId": 48620941427, "note": "PR #5584: OpenAPI Drift Check success" },
+    { "runId": 48620941586, "note": "PR #5584: ER Diagram Drift Check success" },
+    { "runId": 48620941476, "note": "PR #5584: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5584" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0944-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0944-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、サブリースの支払い一覧を DEPUTY_ADMIN に一律で許可しておらず、MANAGE_PARKING を持つ DEPUTY_ADMIN も 403 になっていた（2026-12-09 のユーザー仕様決定に反する）",
+      "test": "ParkingSubleasePaymentsAccessContractIT・ParkingOrgSubleasePaymentsAccessContractIT の「MANAGE_PARKING を持つ DEPUTY_ADMIN は 200」（実装前はチーム・組織の各 1 件が失敗: expected 200 but was 403）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5584",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java"
+    }
+  ]
+}

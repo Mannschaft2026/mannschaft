@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.VillageEventArchiveResponse;
 import com.mannschaft.app.village.entity.enums.VillageEventArchiveSourceType;
 import com.mannschaft.app.village.service.VillageEventArchiveService;
@@ -42,6 +43,7 @@ import java.util.UUID;
  *       村史一覧（{@code archived_at} 降順・ページング・種別絞り込み可）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/event-archives")
 @Tag(name = "村史 (F17.2 Wave2 ⑦)",
