@@ -41,7 +41,7 @@ PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	in	admin	AdminPermiss
 POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGroupController		1
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
-GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		2
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		3
 GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11
@@ -1009,12 +1009,10 @@ POST	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperCon
 DELETE	/api/v1/system-admin/template-wallpapers/{id}	out	family	SystemAdminWallpaperController	A4	11
 GET	/api/v1/files/{fileId}	out	filesharing	SharedFileController	A4	1
 GET	/api/v1/files/{fileId}/download-url	out	filesharing	SharedFileController	A4	1
-POST	/api/v1/jobs/check-ins	out	jobmatching	JobCheckInController	A4	1
 POST	/api/v1/loyalty/award-requests/{requestId}/cancel/me	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	out	loyalty	LoyaltyController	A4	2
 POST	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}/reject	out	loyalty	LoyaltyController	A4	2
-GET	/api/v1/teams/{teamId}/loyalty/operation-catalog	out	loyalty	LoyaltyController	A4	4
 POST	/api/v1/teams/{teamId}/loyalty/scan-previews	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/settings	out	loyalty	LoyaltyController	A4	4
 GET	/api/v1/system-admin/moderation/dashboard	out	moderation	SystemAdminModerationController	A4	11

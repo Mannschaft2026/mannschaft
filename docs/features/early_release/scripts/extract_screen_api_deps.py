@@ -146,6 +146,10 @@ CLOSURE_GUARDED_CALLS = {
     # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。チームのお知らせ画面は閉鎖中に枠もスケルトンも出さず取得しない。
     ("pages/teams/[slug]/announcements.vue", "GET", "/api/v1/spotlight/content"):
         "閉鎖中は広告枠もスケルトンも出さず取得しない（announcements.spotlightClosure.spec.ts）",
+    # 求人のチェックイン待ち行列は範囲外（陣 A4-5 T8）。プラグインは閉鎖中（未取得・取得失敗を含む）に起動時・再接続時・
+    # 開放確定時のどの経路でも送らず、開放が確定したらオンラインのときだけ再送する。
+    ("plugins/jobCheckInOnlineFlush.client.ts", "POST", "/api/v1/jobs/check-ins"):
+        "閉鎖中は求人チェックインの待ち行列を送らず保持する（tests/unit/plugins/jobCheckInOnlineFlush.spec.ts）",
 }
 # 範囲内画面から部品・composable を経て「閉鎖キーが開いているときだけ」呼ぶ API（陣 A4-5 T1 で新設。Codex P2-7）。
 # (閉鎖判定を持つ部品・composable の FE 相対パス, メソッド, BE のパス): 理由。CLOSURE_GUARDED_CALLS が画面単位なのに対し、
@@ -191,6 +195,10 @@ CLOSURE_GUARDED_SOURCES = {
         "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
     ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
         "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    # ロイヤルティは範囲外（陣 A4-5 T8）。SYSTEM_ADMIN 兼任の導線判定は、閉鎖中（未取得・取得失敗を含む）にチーム取得も
+    # カタログ取得も行わず、開放が確定したら取り直す。
+    ("composables/useLoyaltyStaffAccess.ts", "GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog"):
+        "閉鎖中はロイヤルティの導線判定でカタログを取得しない（useLoyaltyStaffAccess.closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)

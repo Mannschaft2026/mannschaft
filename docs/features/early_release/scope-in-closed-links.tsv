@@ -6,4 +6,3 @@
 # 再生成（既存行の理由は保つ）: python3 docs/features/early_release/scripts/scope_in_closed_links.py --write
 # 照合キーは (ファイル, リテラル)。行番号は揺れるので持たない。同じファイルに同じリテラルが複数あれば件数で数える。
 ファイル	リテラル	件数	理由
-composables/chat/useChatWebSocket.ts	/villages/${lobbyMatch[1]}/lobby/presence	1	STOMP の購読宛先（画面遷移ではない。誤検出として残す）
