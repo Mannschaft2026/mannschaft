@@ -1,7 +1,7 @@
 # 認可の機械巡回試験（authz matrix patrol）
 
 > 戦役: CMP-261216-0851「認可の根治 第一陣」
-> 入力: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（先行リリース範囲内の全 API 624 行の5区分。説明は [`authz_scope_in_classification.md`](authz_scope_in_classification.md)）
+> 入力: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（先行リリース範囲内の全 API 625 行の5区分。説明は [`authz_scope_in_classification.md`](authz_scope_in_classification.md)）
 > 区分の定義: 絵図隊の `docs/security/authz_entry_contract_map.md` §1（PR #5860）。**本書は分類台帳（PR #5862）と上記の定義が main に入っていることを前提にする。**
 
 ## 目的

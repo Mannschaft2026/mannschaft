@@ -4,7 +4,7 @@
 
 ## 抽出規則
 
-- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の 55 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。
+- 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の 55 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。陣 A4-5（マスター裁可 2026-12-17 Q1）で `seal` の `SealController` を Controller 単位で範囲内にした（一覧・再生成の 2 メソッドだけ。残りは [`scope-in-method-closures.txt`](scope-in-method-closures.txt) でメソッド単位に閉じる）。`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。
 - 対象: 範囲外パッケージ 67 件。
 - (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。
 - (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、`ALWAYS` のもの（閉鎖中も動かし続ける。陣 A2b で F 区分 25 件を監査し、21 件を前者へ切り替え 4 件を K2 へ移したため、区分 F の行は 0。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。
@@ -68,7 +68,7 @@
 | `resume` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SKILL_RESUME_ENABLED` → `skill-resume` |
 | `returnstayplan` | 2 | 2 | 0 | 1 | 1 | 2 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `school` | 13 | 13 | 0 | 2 | 2 | 5 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_FAMILY_CARE_ENABLED` → `family-care` |
-| `seal` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `seal` | 2 | 2 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `securityincident` | 1 | 1 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `service` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `shift` | 12 | 12 | 0 | 4 | 4 | 15 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
@@ -85,7 +85,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（67 パッケージ）** | **504** | **504** | **0** | **93** | **93** | **156** | **33** | |
+| **合計（67 パッケージ）** | **503** | **503** | **0** | **93** | **93** | **156** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -175,9 +175,9 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは必須チェック Compile & Test の同居検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **67 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 63
+範囲内画面→範囲外 API: **66 件**（HTTP メソッドとパスの組）。陣別: A3-2 4、A4 62
 
-パッケージ別: `event` 9、`forms` 8、`property` 8、`workflow` 8、`advertising` 5、`seal` 5、`match` 4、`returnstayplan` 4、`billing` 3、`favorite` 3、`filesharing` 3、`line` 2、`performance` 2、`jobmatching` 1、`loyalty` 1、`payment` 1
+パッケージ別: `event` 9、`forms` 8、`property` 8、`workflow` 8、`advertising` 5、`match` 4、`returnstayplan` 4、`seal` 4、`billing` 3、`favorite` 3、`filesharing` 3、`line` 2、`performance` 2、`jobmatching` 1、`loyalty` 1、`payment` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
@@ -236,7 +236,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | PUT | `/api/v1/me/return-stay-plans/{planId}` | `returnstayplan`（ReturnStayPlanController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanApi.ts` |
 | A4 |  | GET | `/api/v1/teams/{slug}/members/return-stay-plans` | `returnstayplan`（ReturnStayPlanTeamController） | 2 | `pages/organizations/[slug]/members.vue`, `pages/teams/[slug]/members.vue` | `composables/returnStayPlan/useReturnStayPlanTeamApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/seals` | `seal`（SealController） | 4 | `pages/dashboard.vue`, `pages/organizations/[slug]/circulation.vue`, `pages/settings/account.vue` ほか | `composables/useSealApi.ts` |
-| A4 |  | POST | `/api/v1/users/{userId}/seals/regenerate` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
 | A4 |  | GET | `/api/v1/users/{userId}/seals/scope-defaults` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
 | A4 |  | PUT | `/api/v1/users/{userId}/seals/scope-defaults` | `seal`（SealController） | 1 | `pages/settings/account.vue` | `composables/useSealApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/stamps` | `seal`（SealStampController） | 2 | `pages/organizations/[slug]/circulation.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
@@ -327,7 +326,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
 | 範囲外パッケージ数 | 67 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 504 | クラス単位 `@RequireFeature` 済 504、メソッド単位のみ 0、未付与 0 |
+| (a) 範囲外 `@RestController` ファイル数 | 503 | クラス単位 `@RequireFeature` 済 503、メソッド単位のみ 0、未付与 0 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 93 | `@BackgroundFeaturePolicy` 済 93（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 31（ALWAYS。[一覧](background-keep-running.txt)） |
 | (c) 範囲外 EventListener 数 | 156 | |
 | (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 54 は除く。手動判定 4、照合不能 0 |
@@ -337,6 +336,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 ### 注意事項
 
 - (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 504 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 504 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
+- (a') の 503 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 503 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
 - `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
 - Controller を持たない permitAll パス（Swagger・OpenAPI 文書・STOMP 端点）は (d) 節の手動判定表で範囲を確定した（陣 A3-6）。新しい permitAll パスが照合不能のまま増えると `test_extract_inventory.py` が赤にする。
