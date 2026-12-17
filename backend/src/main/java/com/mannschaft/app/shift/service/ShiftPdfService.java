@@ -98,7 +98,8 @@ public class ShiftPdfService {
      * チーム全体表 PDF の元データを読む（tx の中でスケジュール・枠を読み直し、公開状態を再判定する）。
      *
      * @param scheduleId スケジュール ID
-     * @param privileged 管理者側（SYSTEM_ADMIN または当該チームの ADMIN 以上）なら true
+     * @param privileged 管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・閲覧切替 ON の DEPUTY_ADMIN。ShiftPdfFacade が判定。
+     *                   SYSTEM_ADMIN は特別扱いしない）なら true
      * @return 元データ
      */
     public TeamPdfSource loadTeamPdfSource(Long scheduleId, boolean privileged) {
