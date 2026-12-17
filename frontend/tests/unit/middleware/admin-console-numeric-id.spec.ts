@@ -63,14 +63,19 @@ beforeEach(() => {
 })
 
 describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
-  it('AC-NUM-1: 所属する数値 ID は slug 版へ replace リダイレクト（path 後半・query・hash 保持）', async () => {
+  it('AC-NUM-1: 所属する数値 ID は slug 版へリダイレクト（path 後半・query・hash 保持。replace/push は元の遷移を引き継ぐ）', async () => {
     mocks.scopeSlug = 'my-team'
     await run(route('/teams/1/admin/settings', '1', { tab: 'a' }, '#x'))
     expect(mocks.navigateTo).toHaveBeenCalledWith(
       { path: '/teams/my-team/admin/settings', query: { tab: 'a' }, hash: '#x' },
-      { replace: true },
     )
     expect(mocks.loadPermissions).not.toHaveBeenCalled()
+  })
+
+  it('AC-NUM-1b: リダイレクトは replace を指定しない（SPA の push で直前の履歴を上書きしない）', async () => {
+    mocks.scopeSlug = 'my-team'
+    await run(route('/teams/1/admin/settings', '1'))
+    expect(mocks.navigateTo.mock.calls[0]).toHaveLength(1)
   })
 
   it('AC-NUM-1: 組織も同様', async () => {
@@ -78,7 +83,6 @@ describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
     await run(route('/organizations/1/admin/settings', '1'))
     expect(mocks.navigateTo).toHaveBeenCalledWith(
       { path: '/organizations/my-org/admin/settings', query: {}, hash: '' },
-      { replace: true },
     )
   })
 
@@ -149,7 +153,6 @@ describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
     await run(route('/teams/%31/admin/settings', '1', { tab: 'a' }, '#x'))
     expect(mocks.navigateTo).toHaveBeenCalledWith(
       { path: '/teams/my-team/admin/settings', query: { tab: 'a' }, hash: '#x' },
-      { replace: true },
     )
   })
 
@@ -158,7 +161,6 @@ describe('admin-console: 数値 ID の URL を slug 版へ寄せる', () => {
     await run(route('/teams/1/admin/a%20b', '1'))
     expect(mocks.navigateTo).toHaveBeenCalledWith(
       { path: '/teams/my-team/admin/a%20b', query: {}, hash: '' },
-      { replace: true },
     )
   })
 })

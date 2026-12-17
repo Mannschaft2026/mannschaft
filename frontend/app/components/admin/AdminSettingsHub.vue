@@ -62,6 +62,12 @@ async function retryScopeList(): Promise<void> {
   await ensureNumericScopeId()
 }
 
+// 戻り先は管理コンソール（ハブの親）の固定リンク。history.back だと、ブックマーク・新規タブで直接開いたときに
+// アプリ外や無関係なページへ出てしまう。
+const consolePath = computed(
+  () => `${props.scopeType === 'organization' ? '/organizations' : '/teams'}/${props.slug}/admin`,
+)
+
 const menuScope = computed(() => ({
   scopeType: props.scopeType,
   slug: props.slug,
@@ -182,7 +188,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-6 p-4 md:p-6">
-    <PageHeader :title="t('adminConsole.cards.settings.title')" />
+    <PageHeader :title="t('adminConsole.cards.settings.title')" :back-to="consolePath" />
     <PageLoading v-if="loading" />
     <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="loadPage" />
     <DashboardEmptyState
