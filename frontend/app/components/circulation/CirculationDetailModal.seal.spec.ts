@@ -111,4 +111,33 @@ describe('回覧詳細の押印と印鑑（A4-5 T9）', () => {
     expect(w.emitted('stamped')).toHaveLength(1)
     expect(w.find('[data-testid="stamp-open"]').exists()).toBe(false)
   })
+
+  it('押印の応答待ちに別の回覧へ切り替えても、元の回覧へは押印開始時のコメントだけを投稿し、新しい回覧の入力を消さない', async () => {
+    mocks.getSeals.mockResolvedValue([SEAL_A])
+    let resolveStamp: () => void = () => {}
+    mocks.stamp.mockImplementation(() => new Promise<void>((resolve) => { resolveStamp = resolve }))
+    const w = await setup()
+    await w.get('[data-testid="stamp-open"]').trigger('click')
+    await w.get('textarea').setValue('元の回覧への一言')
+    await w.get('[data-testid="stamp-submit"]').trigger('click')
+    await flushPromises()
+
+    // 押印の応答待ちの間に、同じモーダルで別の回覧（66）を開いてコメントを入力する
+    await w.setProps({ documentId: 66 })
+    await flushPromises()
+    await w.get('[data-testid="stamp-open"]').trigger('click')
+    await w.get('textarea').setValue('新しい回覧への入力')
+    mocks.detail.mockClear()
+    mocks.recipients.mockClear()
+
+    resolveStamp()
+    await flushPromises()
+
+    expect(mocks.comment).toHaveBeenCalledTimes(1)
+    expect(mocks.comment).toHaveBeenCalledWith(55, '元の回覧への一言')
+    expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('新しい回覧への入力')
+    expect(w.find('[data-testid="stamp-submit"]').exists()).toBe(true)
+    // 元の回覧の再取得結果で新しい回覧の表示を上書きしない
+    expect(mocks.detail).not.toHaveBeenCalledWith('team', '5', 66)
+  })
 })

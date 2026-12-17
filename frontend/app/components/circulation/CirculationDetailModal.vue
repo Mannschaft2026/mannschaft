@@ -290,7 +290,13 @@ async function submitStamp() {
     return
   }
   stamping.value = true
+  // 押印の応答待ちにモーダルが別の回覧へ切り替わっても取り違えないよう、対象とコメントを押印開始時に確定する。
   const docId = props.documentId
+  const commentAtStart = stampComment.value.trim()
+  const generation = displayGeneration
+  const scopeType = props.scopeType
+  const scopeId = props.scopeId
+  const isCurrent = () => generation === displayGeneration && props.visible
   try {
     // 押印に使う印鑑は選択した自分の印鑑。バリアントは BE が印鑑の DB の値で決める（送る値は参考）。
     const seal = seals.value.find(s => s.sealId === selectedSealId.value)
@@ -308,18 +314,20 @@ async function submitStamp() {
     // ここから先は押印済み。後続の失敗で押印の失敗を出したり再押印したりしない（AC-3j）。
     showSuccess(t('circulation.detail.stamp.success'))
     // 押印任意コメントが入力されていればコメントとして添える。失敗は押印の成功を覆さず、コメントの失敗として知らせる。
-    const trimmed = stampComment.value.trim()
-    if (trimmed.length > 0) {
+    if (commentAtStart.length > 0) {
       try {
-        await createComment(docId, trimmed)
+        await createComment(docId, commentAtStart)
       } catch {
         showError(t('circulation.detail.stamp.comment_failed'))
       }
     }
-    stampPanelOpen.value = false
-    stampComment.value = ''
-    // 状況を再取得して STAMPED 反映・進捗更新する。
-    await reloadAfterStamp()
+    // 画面のクリアと再取得は、押印した回覧をまだ表示しているときだけ（submitSkip と同じ世代確認）。
+    if (isCurrent()) {
+      stampPanelOpen.value = false
+      stampComment.value = ''
+      // 状況を再取得して STAMPED 反映・進捗更新する。
+      await reloadAfterStamp(isCurrent, docId, scopeType, scopeId)
+    }
     emit('stamped')
   } finally {
     stamping.value = false
