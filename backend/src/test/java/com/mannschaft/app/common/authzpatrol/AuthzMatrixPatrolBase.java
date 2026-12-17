@@ -87,7 +87,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
  * 認可の機械巡回試験（戦役 CMP-261216-0851「認可の根治 第一陣」）の実コンテキスト版の土台。説明と読み方は
  * {@code docs/security/authz_matrix_patrol.md}。
  *
- * <p>先行リリース範囲内の全 API（分類台帳 {@code docs/security/authz_scope_in_classification.tsv} の 624 行）を、実コンテキストの
+ * <p>先行リリース範囲内の全 API（分類台帳 {@code docs/security/authz_scope_in_classification.tsv} の 988 行）を、実コンテキストの
  * MockMvc で複数の主体（未認証／所属なし／対象スコープの MEMBER・ADMIN／別テナントの ADMIN）として叩き、
  * 不変条件（{@link PatrolEngine} の Javadoc）を確かめる。<b>目的は現状の欠陥を数え上げることで、緑にすることではない</b>。
  * 違反は例外台帳 {@value PatrolLedger#LEDGER} に載せ、実測と完全一致で緑にする。製品は直さない。</p>
