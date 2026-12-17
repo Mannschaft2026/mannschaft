@@ -98,7 +98,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-201/HRP-202: 何人いてもメンバー一覧 1 回・時給 1 回しか要求しない', async () => {
     respondWith(membersResponse(250), [1, 2, 3])
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(result.rows).toHaveLength(250)
     // 是正前はページ数ぶん（250 名なら 3 回）メンバー一覧を引いていた
@@ -109,12 +109,12 @@ describe('useHourlyRateMemberPage.loadAll', () => {
 
   it('HRP-203: 人数を 20 倍にしても要求回数は変わらない（総量が人数に比例しない）', async () => {
     respondWith(membersResponse(50))
-    await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
     const callsForFifty = mockFetch.mock.calls.length
 
     mockFetch.mockReset()
     respondWith(membersResponse(1000))
-    await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
     const callsForThousand = mockFetch.mock.calls.length
 
     expect(callsForFifty).toBe(2)
@@ -125,7 +125,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-204: 時給が無いメンバーは rate=null として一覧に残る', async () => {
     respondWith(membersResponse(2), [1])
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(result.rows).toHaveLength(2)
     expect(result.rows[0]!.rate?.hourlyRate).toBe('1200.00')
@@ -136,7 +136,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
     // 時給は 3 人目だけに設定されている。添字で突き合わせる実装だとここで落ちる。
     respondWith(membersResponse(3), [3])
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(result.rows[0]!.rate).toBeNull()
     expect(result.rows[1]!.rate).toBeNull()
@@ -146,7 +146,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-206: 総件数はチーム全体の人数になる（未設定件数を全体の数として出せる）', async () => {
     respondWith(membersResponse(250), [1])
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(result.totalElements).toBe(250)
     expect(result.rows.filter(r => r.rate === null)).toHaveLength(249)
@@ -155,7 +155,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-207: 実 API の URL・クエリで要求する', async () => {
     respondWith(membersResponse(1))
 
-    await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(membersUrlCalls()[0]).toBe('/api/v1/teams/team-alpha/members/all')
     expect(rateUrlCalls()[0]).toBe('/api/v1/shifts/hourly-rates?teamId=3&date=2026-06-15')
@@ -164,7 +164,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-101: 101 人のチームでページャーが表示される（101 人目へ到達できる）', async () => {
     respondWith(membersResponse(101))
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     // 全員が手元にあるので、ページャーは取得済み配列の切り出しに使うだけ
     expect(result.rows).toHaveLength(101)
@@ -175,7 +175,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
   it('HRP-102: ちょうど 100 人ならページャーは出さない（境界）', async () => {
     respondWith(membersResponse(100))
 
-    const result = await useHourlyRateMemberPage().loadAll('team-alpha', '3', '2026-06-15')
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
 
     expect(result.totalElements).toBe(100)
     expect(shouldShowPaginator(result.totalElements)).toBe(false)

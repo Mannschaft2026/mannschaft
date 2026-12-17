@@ -1,0 +1,228 @@
+{
+  "effort": {
+    "title": "頑張り記録",
+    "subtitle": "勉強・運動・体重などを自分だけの記録として残し、振り返ります。",
+    "record": "記録",
+    "review": "振り返り",
+    "template": "種類",
+    "recordedOn": "記録日",
+    "privateNote": "私的メモ",
+    "privateNoteHint": "私的メモは自分だけが見られます。",
+    "privateSave": "自分だけに保存",
+    "newTitle": "新しい記録",
+    "editTitle": "記録を編集",
+    "newRecord": "新規記録に切り替え",
+    "edit": "編集",
+    "saved": "保存しました",
+    "savedReconciled": "保存済みです（再送の結果を確認しました）",
+    "deleted": "削除しました",
+    "status": {
+      "private": "個人記録として保存済み",
+      "pending": "共有準備中",
+      "visible": "共有済み",
+      "failed": "共有に失敗しました",
+      "revoked": "取消済み",
+      "moderated": "管理者により非表示",
+      "revokedMembership": "チームを抜けたため共有は終了しました"
+    },
+    "error": {
+      "required": "{field}は必須です",
+      "recordedOnRequired": "記録日を入力してください",
+      "conflict": "別の編集が先に保存されていました。最新の保存内容を表示しています。",
+      "recordedOnInvalid": "記録日は今日以前の実在する日付で入力してください",
+      "noContent": "少なくとも1項目を入力してください",
+      "templateRetired": "このテンプレートは廃止されたため、新たに共有できません",
+      "shareUnavailable": "この共有は操作できない状態です。最新の状態を確認してください",
+      "interactionDisabled": "この投稿には操作できません。共有をやめるときは、記録の『共有を取り消す』から行ってください",
+      "teamUnavailable": "共有の状態を確認できません。時間をおいて再度お試しください",
+      "shareFailed": "共有に失敗しました。個人の記録は保存されています。再試行してください"
+    },
+    "delete": {
+      "header": "記録の削除",
+      "message": "この記録を削除します。よろしいですか？",
+      "reject": "キャンセル",
+      "accept": "削除"
+    },
+    "list": {
+      "title": "記録の一覧",
+      "empty": "まだ記録がありません",
+      "more": "さらに表示"
+    },
+    "period": {
+      "week": "週",
+      "month": "月",
+      "year": "年",
+      "custom": "任意",
+      "prev": "前の期間",
+      "next": "次の期間",
+      "from": "開始日",
+      "to": "終了日",
+      "invalid": "期間は開始日から終了日まで、366日以内で指定してください。",
+      "invalidMissing": "開始日と終了日の両方を入力してください。",
+      "invalidOrder": "終了日は開始日以降の日付を指定してください。"
+    },
+    "chart": {
+      "kind": "グラフ",
+      "bar": "棒グラフ",
+      "line": "折れ線グラフ",
+      "pie": "円グラフ",
+      "noData": "この期間の記録はありません",
+      "zeroTotal": "合計が0のため円グラフは表示しません",
+      "unspecifiedSubject": "科目未指定",
+      "notRecorded": "未記録",
+      "category": "区分",
+      "value": "値",
+      "share": "割合",
+      "total": "合計",
+      "period": "期間"
+    },
+    "preset": {
+      "study": "勉強",
+      "exercise": "運動",
+      "weight": "体重"
+    },
+    "field": {
+      "subject": "科目",
+      "duration": "時間",
+      "weight": "体重",
+      "intensity": "強度",
+      "menu": "メニュー"
+    },
+    "unit": {
+      "MINUTE": "分",
+      "KILOGRAM": "kg",
+      "RPE": "RPE"
+    },
+    "templateSettings": {
+      "title": "頑張り記録の指標",
+      "description": "メンバーが個人の頑張り記録として共有できるよう、項目ごとの意味・単位・集計方法を設定します。テンプレート本体の保存とは別に保存されます。",
+      "semanticLabel": "意味",
+      "unitLabel": "単位",
+      "aggregationLabel": "集計方法",
+      "durationField": "時間として使う項目",
+      "subjectField": "科目として使う項目",
+      "none": "なし",
+      "noFields": "このテンプレートには項目がありません。",
+      "loadError": "指標設定を取得できませんでした。",
+      "retry": "再試行",
+      "conflict": "他の人が先に更新しました。最新を読み込みます。",
+      "reload": "最新を読み込む",
+      "saveError": "指標設定を保存できませんでした。",
+      "saved": "指標設定を保存しました。",
+      "save": "指標設定を保存",
+      "semantic": {
+        "DURATION": "時間",
+        "WEIGHT": "体重",
+        "INTENSITY": "強度",
+        "SUBJECT": "科目",
+        "MENU": "メニュー",
+        "NUMBER": "数値",
+        "TEXT": "テキスト",
+        "DATE": "日付",
+        "DATETIME": "日時",
+        "CHECKBOX": "チェック"
+      },
+      "aggregation": {
+        "NONE": "集計しない",
+        "SUM": "合計",
+        "LATEST": "最新値"
+      },
+      "seriesNote": "単位や意味を変えると、これまでの記録とは別の系列として集計されます。",
+      "seriesConfirm": {
+        "header": "別の系列になります",
+        "message": "単位または意味を変更して保存すると、これまでの記録とは別の系列として集計されます。保存してよろしいですか？",
+        "accept": "変更して保存",
+        "reject": "キャンセル"
+      },
+      "discard": {
+        "header": "変更の破棄",
+        "message": "保存していない指標の変更があります。破棄してよろしいですか？",
+        "accept": "破棄する",
+        "reject": "戻る"
+      }
+    },
+    "shareSave": "チームに共有する",
+    "sharePreviewSave": "保存して共有内容を確認",
+    "team": "共有先のチーム",
+    "sharedFields": "共有する項目",
+    "preview": "共有内容の確認",
+    "shareConfirm": "この内容を共有",
+    "shareTarget": "この内容を{team}へ共有",
+    "backToInput": "入力へ戻る",
+    "shareAgain": "共有し直す",
+    "share": {
+      "retry": "再試行",
+      "revoke": "共有を取り消す",
+      "change": "共有内容を変更",
+      "changeHint": "共有先のチームは変更できません。別のチームへ共有するときは、先に共有を取り消してください。",
+      "changeCancel": "変更をやめる",
+      "checking": "状態を確認",
+      "pendingHint": "共有を反映しています。しばらくしても変わらないときは「状態を確認」を押してください。",
+      "noTeam": "共有できるチームがありません",
+      "deleteGuide": "共有をやめるときは、記録の『共有を取り消す』から行ってください",
+      "saveFirst": "共有内容の確認前に個人記録を保存します。共有をやめても個人記録は残ります",
+      "template": "共有に使うテンプレート",
+      "noTemplate": "このチームには共有に使えるテンプレートがありません",
+      "source": "入力する値",
+      "sourceNone": "引き継がない（下で入力）",
+      "override": "共有用の値",
+      "overrideNone": "選ばない",
+      "selectTeamFirst": "先にチームを選んでください",
+      "loadError": "共有の準備に失敗しました。時間をおいて再度お試しください。",
+      "templatesLoadError": "テンプレートを読み込めませんでした",
+      "definitionChanged": "テンプレートが変更されました。共有する項目を選び直してください。",
+      "previewInvalidated": "記録の内容を変更したため、保存してから共有内容を確認し直してください。",
+      "needFields": "共有する項目を1つ以上選んでください",
+      "done": "共有を受け付けました",
+      "revoked": "共有を取り消しました",
+      "noSnapshot": "記録を保存してから共有内容を確認できます",
+      "previewNote": "私的メモは共有されません。",
+      "revokeConfirm": {
+        "header": "共有の取消",
+        "message": "チームへの共有を取り消します。個人の記録は残ります。よろしいですか？",
+        "accept": "取り消す",
+        "reject": "キャンセル"
+      },
+      "snapshotLoadError": "チームの記録の項目を読み込めませんでした"
+    },
+    "filter": {
+      "person": "人",
+      "from": "開始日",
+      "to": "終了日",
+      "template": "テンプレート",
+      "allPeople": "全員",
+      "allTemplates": "すべて",
+      "retired": "（廃止）"
+    },
+    "teamHistory": {
+      "title": "頑張りの共有履歴",
+      "subtitle": "チームのメンバーが共有した頑張り記録です。",
+      "empty": "まだ共有された記録がありません",
+      "emptyFiltered": "条件に合う共有記録がありません",
+      "error": "取得に失敗しました。時間をおいて再度お試しください",
+      "more": "さらに表示",
+      "detail": "詳細",
+      "link": "頑張りの共有履歴",
+      "fromTimeline": "活動履歴で見る",
+      "notFound": "この共有は見つかりません",
+      "sharedBy": "{name}さんが頑張り記録を共有しました",
+      "continueHint": "まだ表示できる記録が見つかっていません。続きを読み込むと見つかる場合があります。"
+    },
+    "moderate": {
+      "action": "非表示にする",
+      "done": "共有を非表示にしました",
+      "confirm": {
+        "header": "共有の非表示",
+        "message": "この共有をチームから非表示にします。本人が再共有しても元には戻りません。よろしいですか？",
+        "accept": "非表示にする",
+        "reject": "キャンセル"
+      }
+    },
+    "discard": {
+      "header": "変更の破棄",
+      "message": "保存していない変更があります。破棄してよろしいですか？",
+      "accept": "破棄する",
+      "reject": "戻る"
+    }
+  }
+}

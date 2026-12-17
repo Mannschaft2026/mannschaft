@@ -26,7 +26,8 @@ async function fixture(t) {
   await mkdir(join(root, 'frontend'));
   await mkdir(join(root, 'backend'));
   await writeFile(join(root, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
-  await writeFile(join(root, '.claude', 'hooks', 'block-honjin-git.ps1'), 'hook');
+  await writeFile(join(root, '.claude', 'hooks', 'block-honjin-git.mjs'), 'hook');
+  await writeFile(join(root, '.claude', 'hooks', 'block-honjin-git-core.mjs'), 'hook');
   await writeFile(join(root, 'frontend', 'package.json'), JSON.stringify({ engines: { node: '22.23.2', npm: '10.9.8' } }));
   await writeFile(join(root, 'backend', 'gradlew'), 'gradle wrapper');
   return root;
@@ -127,4 +128,74 @@ test('linked worktreeから共有pre-commitの実行bitを変更しない', asyn
   assert.equal(result.hooks.preCommit, 'not-executable');
   assert.equal(result.hookInstall.status, 'outside-worktree');
   assert.equal((await stat(sharedHook)).mode, beforeMode);
+});
+
+const NODE_CMD = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.mjs"';
+const PS1_CMD = 'powershell -NoProfile -ExecutionPolicy Bypass -File "$CLAUDE_PROJECT_DIR/.claude/hooks/block-honjin-git.ps1"';
+function settingsWith({ bash = { command: NODE_CMD, if: 'Bash(git *)', timeout: 15, onFailure: 'block' }, powershell = { command: NODE_CMD, timeout: 15, onFailure: 'block' }, extra = [] } = {}) {
+  return { hooks: { PreToolUse: [
+    ...(bash ? [{ matcher: 'Bash', hooks: [bash] }] : []),
+    ...(powershell ? [{ matcher: 'PowerShell', hooks: [powershell] }] : []),
+    ...extra,
+  ] } };
+}
+
+test('AC-6: node 版の登録（Bash は if 付き・PowerShell は if なし・両方 onFailure: block）を configured と診断する', async (t) => {
+  const root = await fixture(t);
+  await writeFile(join(root, '.claude', 'settings.local.json'), JSON.stringify(settingsWith()));
+  const result = JSON.parse((await run(root)).stdout);
+  assert.equal(result.claude.localHook, 'configured');
+  assert.deepEqual(result.claude.issues, []);
+  assert.equal(result.requiredFiles['.claude/hooks/block-honjin-git.mjs'], 'available');
+});
+
+test('AC-6: exec 形式（command: node ＋ args）の node 版登録も configured と診断する', async () => {
+  const { diagnoseClaudeHook } = await import('./harness-doctor.mjs');
+  const exec = { command: 'node', args: ['$' + '{CLAUDE_PROJECT_DIR}/.claude/hooks/block-honjin-git.mjs'], timeout: 15, onFailure: 'block' };
+  assert.equal(diagnoseClaudeHook(settingsWith({ bash: { ...exec, if: 'Bash(git *)' }, powershell: exec })).status, 'configured');
+});
+
+test('AC-6: 旧 ps1 登録は legacy-ps1（旧版）と警告し、終了コード 1', async (t) => {
+  const root = await fixture(t);
+  await writeFile(join(root, '.claude', 'settings.local.json'), JSON.stringify(settingsWith({
+    bash: { command: PS1_CMD, if: 'Bash(git *)', timeout: 15 }, powershell: { command: PS1_CMD, timeout: 15 },
+  })));
+  const out = await run(root);
+  const result = JSON.parse(out.stdout);
+  assert.equal(result.claude.localHook, 'legacy-ps1');
+  assert.match(result.claude.issues.join('\n'), /旧版/);
+  assert.equal(out.code, 1);
+  const text = await execFileAsync(process.execPath, [script, '--repo', root], { cwd: root }).catch((error) => error);
+  assert.match(text.stdout, /legacy-ps1（旧版/);
+});
+
+test('AC-6: onFailure 欠落・PowerShell の if・Bash の if 欠落・ps1 との混在は incomplete', async () => {
+  const { diagnoseClaudeHook } = await import('./harness-doctor.mjs');
+  const noFailure = diagnoseClaudeHook(settingsWith({ powershell: { command: NODE_CMD, timeout: 15 } }));
+  assert.equal(noFailure.status, 'incomplete');
+  assert.match(noFailure.issues.join('\n'), /PowerShell.*onFailure/);
+  const psIf = diagnoseClaudeHook(settingsWith({ powershell: { command: NODE_CMD, if: 'PowerShell(git *)', timeout: 15, onFailure: 'block' } }));
+  assert.match(psIf.issues.join('\n'), /if を付けない/);
+  const bashNoIf = diagnoseClaudeHook(settingsWith({ bash: { command: NODE_CMD, timeout: 15, onFailure: 'block' } }));
+  assert.match(bashNoIf.issues.join('\n'), /Bash\(git \*\)/);
+  const mixed = diagnoseClaudeHook(settingsWith({ extra: [{ matcher: 'Bash', hooks: [{ command: PS1_CMD, if: 'Bash(git *)' }] }] }));
+  assert.equal(mixed.status, 'incomplete');
+  assert.match(mixed.issues.join('\n'), /旧版の ps1 登録が残っています/);
+  const onlyBash = diagnoseClaudeHook(settingsWith({ powershell: null }));
+  assert.match(onlyBash.issues.join('\n'), /PowerShell matcher に node 版の登録がありません/);
+  assert.equal(diagnoseClaudeHook({}).status, 'not-configured');
+});
+
+test('AC-6: timeout が 15 でない登録（欠落・短すぎ・長すぎ・文字列）は incomplete（#5230 Codex 検分 P2 の回帰）', async () => {
+  const { diagnoseClaudeHook } = await import('./harness-doctor.mjs');
+  for (const [label, timeout] of [['欠落', undefined], ['1', 1], ['600', 600], ['文字列 "15"', '15']]) {
+    const hook = { command: NODE_CMD, onFailure: 'block', ...(timeout === undefined ? {} : { timeout }) };
+    const bashCase = diagnoseClaudeHook(settingsWith({ bash: { ...hook, if: 'Bash(git *)' } }));
+    assert.equal(bashCase.status, 'incomplete', 'Bash の timeout ' + label);
+    assert.match(bashCase.issues.join('\n'), /Bash matcher の node 版の timeout は 15/);
+    const psCase = diagnoseClaudeHook(settingsWith({ powershell: hook }));
+    assert.equal(psCase.status, 'incomplete', 'PowerShell の timeout ' + label);
+    assert.match(psCase.issues.join('\n'), /PowerShell matcher の node 版の timeout は 15/);
+  }
+  assert.equal(diagnoseClaudeHook(settingsWith()).status, 'configured', '両方 15 なら configured');
 });

@@ -1,0 +1,19 @@
+# CMP-261124-0159 PR-D4（AC-0159-24）コルクボード（チーム）。回帰固定: 権限あり=既存の認可どおり、
+# 権限なし（在籍サポーター・ゲスト・部外者・他チーム・他組織）=部外者と同一応答（一覧は 403 CORKBOARD_009・詳細は 404 CORKBOARD_001）。
+package: corkboard
+routes:
+  - id: R-corkboard-1
+    method: GET
+    path: /api/v1/teams/{teamId}/corkboards/{boardId}
+    params: { boardId: "@board" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-corkboard-2
+    method: GET
+    path: /api/v1/teams/{teamId}/corkboards
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

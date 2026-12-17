@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261115-1834",
+  "scope": "app",
+  "implementation": {
+    "pr": 5252,
+    "sha": "510b88143546fa99d8fa941dfa934051dad8512b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "C6-1",
+      "description": "実際の退会パージで再開監査の本人理由を強匿名化する。別人の監査は保持する。",
+      "tests": [
+        {
+          "name": "ModuleEventResumeGdprIT#actualPurgeRegistersAndCompletesModuleEvent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/ModuleEventResumeGdprIT.java"
+        },
+        {
+          "name": "ModuleEventResumeGdprIT#purgeEventRedactsOnlyOwnerAndMarksSuccess",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/ModuleEventResumeGdprIT.java"
+        }
+      ]
+    },
+    {
+      "id": "C6-2",
+      "description": "PENDINGから完了を追跡し、失敗後は手動で再試行できる。並行失敗は確定済みの成功を上書きしない。",
+      "tests": [
+        {
+          "name": "ModuleEventResumeGdprIT#failedEventKeepsPendingAndRetryRecovers",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/ModuleEventResumeGdprIT.java"
+        },
+        {
+          "name": "ModuleEventResumeGdprIT#concurrentSuccessIsNotOverwrittenByFailedRetry",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/ModuleEventResumeGdprIT.java"
+        }
+      ]
+    },
+    {
+      "id": "C6-3",
+      "description": "audit_logsの本人エクスポートに既存監査と再開監査・actor stateを同梱し、暗号化ZIPを開いて本人境界を確認する。",
+      "tests": [
+        {
+          "name": "DataExportCompletionTransactionIT（暗号化ZIPの監査3ファイルと本人境界）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/DataExportCompletionTransactionIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47268036553
+    },
+    {
+      "runId": 47268036594
+    },
+    {
+      "runId": 47268036612
+    },
+    {
+      "runId": 47268036633
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7397032171"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261115-1834-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261115-1834-exploratory.md"
+    }
+  },
+  "regressions": []
+}

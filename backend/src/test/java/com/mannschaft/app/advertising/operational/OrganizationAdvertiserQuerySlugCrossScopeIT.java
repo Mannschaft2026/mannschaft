@@ -1,0 +1,272 @@
+package com.mannschaft.app.advertising.operational;
+
+import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 組織広告 billing 系 API のクエリ {@code organizationId} に slug を渡したときの越境 IT
+ * （試練 / red 先行。CMP-261125-2124・CMP-261022-0234 ε1 G4/G5）。
+ *
+ * <h3>越境の再現配置</h3>
+ * <ul>
+ *   <li>組織 A: slug = {@code SHARED_SLUG}。利用者 adminAB は ADMIN。</li>
+ *   <li>組織 B: id = X（明示採番）。利用者 adminAB は ADMIN（権限検査は通ってしまう配置）。</li>
+ *   <li>チーム T: id = X（組織 B と同じ数値）、slug = {@code SHARED_SLUG}（組織 A と同名）。</li>
+ * </ul>
+ * <p>現行の {@code ScopeSlugIdConverter} は {@code /api/v1/advertiser/account?organizationId=SHARED_SLUG}
+ * をチーム T の ID（= X）へ解決するため、組織 A を見たつもりの利用者に<b>組織 B</b>の広告主アカウントが返り、
+ * 更新も組織 B に書き込まれる。</p>
+ *
+ * <p>当初（#4921）は「200 なら組織 A、そうでなければ 400」を許容していた。CMP-261126-1100
+ * （slug 解決の許可リスト化・マスター決定 2026-12-02）でクエリの非数値は一切解決せず 400 COMMON_001 に反転した。
+ * クエリ {@code organizationId} はパターン上の直前リテラル teams/organizations の {@code @PathVariable} ではないため。
+ * 組織 A・組織 B のどちらにも届かず、書き込みも起きないことを固定する。</p>
+ */
+@AutoConfigureMockMvc(addFilters = false)
+@Transactional
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@DisplayName("組織広告 billing API のクエリ organizationId slug 越境（CMP-261125-2124 / ε1 G4・G5）")
+class OrganizationAdvertiserQuerySlugCrossScopeIT extends AbstractMySqlIntegrationTest {
+
+    private static final String SHARED_SLUG = "eps1-shared-slug";
+    private static final String COMPANY_A = "ε1組織A広告主";
+    private static final String COMPANY_B = "ε1組織B広告主";
+    private static final String COMPANY_C = "ε1組織C広告主";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @PersistenceContext
+    private EntityManager em;
+
+    private Long orgAId;
+    private Long orgBId;
+    private Long orgCId;
+    private Long adminABId;
+    private Long adminCId;
+
+    @BeforeEach
+    void setUp() {
+        insertRole("ADMIN", "管理者", 2, false);
+        Long adminRoleId = roleId("ADMIN");
+
+        adminABId = insertUser("eps1-admin-ab@example.com");
+        adminCId = insertUser("eps1-admin-c@example.com");
+
+        orgAId = insertOrganization(null, "ε1 組織A", SHARED_SLUG);
+        // 組織 B とチーム T を同じ数値 ID で作る（既存行と衝突しない十分大きい値）
+        long sharedNumericId = nextFreeSharedId();
+        orgBId = insertOrganization(sharedNumericId, "ε1 組織B", "eps1-org-b");
+        Long teamTId = insertTeam(sharedNumericId, "ε1 チームT", SHARED_SLUG);
+        assertThat(teamTId).isEqualTo(orgBId);
+        orgCId = insertOrganization(null, "ε1 組織C", "eps1-org-c");
+
+        insertUserRole(adminABId, adminRoleId, orgAId);
+        insertUserRole(adminABId, adminRoleId, orgBId);
+        insertUserRole(adminCId, adminRoleId, orgCId);
+        MembershipTestHelper.insertMembership(em, adminABId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, adminABId, ScopeType.ORGANIZATION, orgBId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, adminCId, ScopeType.ORGANIZATION, orgCId, RoleKind.MEMBER);
+
+        insertAdvertiserAccount(orgAId, COMPANY_A);
+        insertAdvertiserAccount(orgBId, COMPANY_B);
+        insertAdvertiserAccount(orgCId, COMPANY_C);
+
+        em.flush();
+        em.clear();
+    }
+
+    @Test
+    @DisplayName("G4（CMP-261126-1100 で反転）: 組織 A の ADMIN が account?organizationId=<同名slug> → 400 COMMON_001。組織 A も組織 B も返らない")
+    void G4_同名slugのクエリで別組織の広告主アカウントが返らない() throws Exception {
+        setAuthentication(adminABId);
+
+        MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", SHARED_SLUG))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                .andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).doesNotContain(COMPANY_A).doesNotContain(COMPANY_B);
+    }
+
+    @Test
+    @DisplayName("G4（CMP-261126-1100 で反転）: 組織 A の ADMIN が PATCH account?organizationId=<同名slug> → 400 COMMON_001。組織 A・B とも書き換わらない")
+    void G4_同名slugのクエリ更新で別組織の広告主アカウントが書き換わらない() throws Exception {
+        setAuthentication(adminABId);
+
+        MvcResult result = mockMvc.perform(patch("/api/v1/advertiser/account")
+                        .param("organizationId", SHARED_SLUG)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"companyName\":\"ε1改ざん\"}"))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).as("クエリの非数値は 400（CMP-261126-1100 で反転）").isEqualTo(400);
+        assertThat(JsonPath.<String>read(result.getResponse().getContentAsString(), "$.error.code")).isEqualTo("COMMON_001");
+        em.clear();
+        assertThat(companyNameOf(orgBId)).as("組織 B（同名チームと同じ数値 ID）は不変").isEqualTo(COMPANY_B);
+        assertThat(companyNameOf(orgAId)).as("組織 A も不変（slug は解決しない）").isEqualTo(COMPANY_A);
+    }
+
+    @Test
+    @DisplayName("G4（対照）: 数値の組織 A ID なら従来どおり組織 A の広告主アカウントが 200")
+    void G4_数値IDは従来どおり組織Aを返す() throws Exception {
+        setAuthentication(adminABId);
+
+        mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", orgAId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.companyName").value(COMPANY_A));
+    }
+
+    @Test
+    @DisplayName("G5（CMP-261126-1100 で反転）: 他テナント（組織 C のみの ADMIN）が account?organizationId=<組織A slug> → 400 COMMON_001")
+    void G5_他テナントADMINは組織Aのslugで照会できない() throws Exception {
+        setAuthentication(adminCId);
+
+        mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", SHARED_SLUG))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
+
+    @Test
+    @DisplayName("G5: 他テナント（組織 C のみの ADMIN）が account?organizationId=<組織A 数値ID> → 403/404")
+    void G5_他テナントADMINは組織Aの数値IDで照会できない() throws Exception {
+        setAuthentication(adminCId);
+
+        MvcResult result = mockMvc.perform(get("/api/v1/advertiser/account").param("organizationId", orgAId.toString()))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isIn(403, 404);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ヘルパー
+    // ═════════════════════════════════════════════════════════════════════
+
+    private void setAuthentication(Long userId) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    }
+
+    private long nextFreeSharedId() {
+        Number maxOrg = (Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM organizations").getSingleResult();
+        Number maxTeam = (Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM teams").getSingleResult();
+        return Math.max(maxOrg.longValue(), maxTeam.longValue()) + 1000L;
+    }
+
+    private String companyNameOf(Long orgId) {
+        return (String) em.createNativeQuery(
+                        "SELECT company_name FROM advertiser_accounts WHERE scope_type = 'ORGANIZATION' AND scope_id = :sid")
+                .setParameter("sid", orgId)
+                .getSingleResult();
+    }
+
+    /** roles は seed と同じ priority で用意する（誤った priority を commit して後続 IT を壊さない。RoleSeedSupport 経由のみ許可）。 */
+    private void insertRole(String name, String displayName, int priority, boolean isSystem) {
+        RoleSeedSupport.ensureCanonical(em, name);
+    }
+
+    private Long roleId(String name) {
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
+                .setParameter("name", name)
+                .getSingleResult()).longValue();
+    }
+
+    private Long insertUser(String email) {
+        em.createNativeQuery(
+                        "INSERT INTO users ("
+                                + "email, last_name, first_name, display_name, status, "
+                                + "is_searchable, handle_searchable, contact_approval_required, "
+                                + "online_visibility, dm_receive_from, encryption_key_version, "
+                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
+                                + "care_notification_enabled, offline_only, "
+                                + "created_at, updated_at) "
+                                + "VALUES (:email, 'EPS1', 'テスト', 'EPS1 テスト', 'ACTIVE', "
+                                + "1, 1, 1, "
+                                + "'NOBODY', 'ANYONE', 1, "
+                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
+                                + "1, 0, "
+                                + "NOW(), NOW())")
+                .setParameter("email", email)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
+                .setParameter("email", email)
+                .getSingleResult()).longValue();
+    }
+
+    private Long insertOrganization(Long explicitId, String name, String slug) {
+        // 明示採番が無い場合は AUTO_INCREMENT に任せる（null の型不明バインドを避けて SQL を分ける）
+        String idColumn = explicitId == null ? "" : "id, ";
+        String idValue = explicitId == null ? "" : explicitId + ", ";
+        em.createNativeQuery(
+                        "INSERT INTO organizations (" + idColumn + "name, org_type, visibility, hierarchy_visibility, "
+                                + "supporter_enabled, version, slug, created_at, updated_at) "
+                                + "VALUES (" + idValue + ":name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
+                .setParameter("name", name)
+                .setParameter("slug", slug)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
+                .setParameter("slug", slug)
+                .getSingleResult()).longValue();
+    }
+
+    private Long insertTeam(Long explicitId, String name, String slug) {
+        em.createNativeQuery(
+                        "INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, slug, "
+                                + "created_at, updated_at) "
+                                + "VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
+                .setParameter("id", explicitId)
+                .setParameter("name", name)
+                .setParameter("slug", slug)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                .setParameter("slug", slug)
+                .getSingleResult()).longValue();
+    }
+
+    private void insertUserRole(Long uid, Long roleIdParam, Long orgIdParam) {
+        em.createNativeQuery(
+                        "INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) "
+                                + "VALUES (:uid, :rid, NULL, :oid, NOW(), NOW())")
+                .setParameter("uid", uid)
+                .setParameter("rid", roleIdParam)
+                .setParameter("oid", orgIdParam)
+                .executeUpdate();
+    }
+
+    private void insertAdvertiserAccount(Long orgId, String companyName) {
+        em.createNativeQuery(
+                        "INSERT INTO advertiser_accounts (scope_type, scope_id, status, company_name, "
+                                + "contact_email, billing_method, credit_limit, created_at, updated_at) "
+                                + "VALUES ('ORGANIZATION', :sid, 'ACTIVE', :cn, 'ads@example.com', 'STRIPE', 100000, "
+                                + "NOW(), NOW())")
+                .setParameter("sid", orgId)
+                .setParameter("cn", companyName)
+                .executeUpdate();
+    }
+}

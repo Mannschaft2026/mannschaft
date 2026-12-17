@@ -3,6 +3,7 @@ package com.mannschaft.app.advertising.controller;
 import com.mannschaft.app.advertising.InvoiceStatus;
 import com.mannschaft.app.advertising.entity.AdInvoiceEntity;
 import com.mannschaft.app.advertising.event.AdInvoicePaidEvent;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import org.springframework.context.ApplicationEventPublisher;
 import com.mannschaft.app.advertising.repository.AdInvoiceRepository;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -40,6 +41,7 @@ import java.util.Map;
  * 未設定時は 500 で fail-closed（本ファイル 43-46 行目）。認可根治戦役 Wave5 監査済。</p>
  */
 @AuthorizedInService
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/webhooks/stripe")
 @RequiredArgsConstructor

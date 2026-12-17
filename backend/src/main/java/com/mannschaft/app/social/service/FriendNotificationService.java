@@ -7,16 +7,18 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.repository.NotificationRepository;
-import com.mannschaft.app.notification.service.NotificationService;
+import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.FriendNotificationDeliveryResponse;
 import com.mannschaft.app.social.dto.FriendNotificationSendRequest;
+import com.mannschaft.app.social.event.FriendNotificationSendEvent;
 import com.mannschaft.app.social.repository.TeamFriendFolderMemberRepository;
 import com.mannschaft.app.social.repository.TeamFriendFolderRepository;
 import com.mannschaft.app.social.repository.TeamFriendRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -47,7 +50,8 @@ public class FriendNotificationService {
     private static final String DEFAULT_NOTIFICATION_TYPE = "FRIEND_ANNOUNCEMENT";
 
     private final AccessControlService accessControlService;
-    private final NotificationService notificationService;
+    /** CMP-261002-1603: 通知は業務コミット後に配送リスナーが作る（ここでは publish だけ）。 */
+    private final ApplicationEventPublisher eventPublisher;
     private final NotificationRepository notificationRepository;
     private final NotificationMapper notificationMapper;
     private final TeamFriendRepository teamFriendRepository;
@@ -93,9 +97,12 @@ public class FriendNotificationService {
      *   <li>送信先チーム ID リストを解決（FOLDER → フォルダメンバーから, TEAMS → リクエスト直接）</li>
      *   <li>全送信先がフレンド関係にあることを検証</li>
      *   <li>ADMIN/DEPUTY_ADMIN ユーザー ID を取得</li>
-     *   <li>各ユーザーへ通知を作成</li>
+     *   <li>各ユーザーへの配送要求を組み立て、{@link FriendNotificationSendEvent} を publish する</li>
      * </ol>
      * </p>
+     *
+     * <p>通知の作成・配信は業務コミット後に {@code FriendNotificationSendListener} が宛先ごとに行う
+     * （CMP-261002-1603。業務TX内では通知を作らない）。</p>
      *
      * @param sourceTeamId 送信元チーム ID
      * @param userId       操作ユーザー ID
@@ -103,7 +110,6 @@ public class FriendNotificationService {
      * @return 配信サマリ（202 Accepted 用）
      */
     @Transactional
-    // TODO: SocialドメインとNotificationドメイン・Roleドメインをまたいでいる。将来はFriendNotificationDispatchedEventで分離予定
     public FriendNotificationDeliveryResponse sendFriendNotification(
             Long sourceTeamId, Long userId, FriendNotificationSendRequest request) {
 
@@ -132,12 +138,13 @@ public class FriendNotificationService {
                 : DEFAULT_NOTIFICATION_TYPE;
         NotificationPriority priority = resolvePriority(request.getPriority());
 
-        // 6. 各ターゲットチームの管理者に通知を作成
+        // 6. 各ターゲットチームの管理者への配送要求を組み立てる
         //    scope_id = ターゲットチーム ID（受信側チームの管理者フィード）
+        List<NotificationDeliveryRequest> requests = new ArrayList<>(totalAdmins);
         for (Long targetTeamId : targetTeamIds) {
             List<Long> teamAdminIds = adminsByTeam.getOrDefault(targetTeamId, List.of());
             for (Long adminUserId : teamAdminIds) {
-                notificationService.createNotification(
+                requests.add(new NotificationDeliveryRequest(
                         adminUserId,
                         notificationType,
                         priority,
@@ -148,13 +155,14 @@ public class FriendNotificationService {
                         NotificationScopeType.FRIEND_TEAM,
                         targetTeamId,
                         null,
-                        userId
-                );
+                        userId));
             }
         }
 
         String deliveryId = generateDeliveryId();
-        log.info("フレンド通知送信完了: sourceTeam={}, targets={}, admins={}",
+        // 7. 実配送は業務コミット後（AFTER_COMMIT）。ここではイベントを publish するだけ
+        eventPublisher.publishEvent(new FriendNotificationSendEvent(sourceTeamId, deliveryId, requests));
+        log.info("フレンド通知送信受付: sourceTeam={}, targets={}, admins={}",
                 sourceTeamId, targetTeamIds.size(), totalAdmins);
 
         return FriendNotificationDeliveryResponse.builder()

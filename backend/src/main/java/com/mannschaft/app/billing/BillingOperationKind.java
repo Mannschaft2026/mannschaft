@@ -17,6 +17,8 @@ package com.mannschaft.app.billing;
 public enum BillingOperationKind {
     /** PLAN 変更（UPGRADE/DOWNGRADE。詳細行は {@code billing_contract_changes} に投影）。 */
     PLAN_CHANGE,
+    /** 未確定アップグレードの差額請求書の取消。元の PLAN_CHANGE のポインタを維持する。 */
+    PLAN_CHANGE_VOID,
     /** 契約解約（cancel_at_period_end 予約または即時解約）。 */
     CANCEL,
     /** 解約予約の取消（期末解約 → 継続への復帰）。 */

@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.workflow.ApprovalType;
@@ -43,6 +44,8 @@ public class WorkflowTemplateService {
     private final WorkflowTemplateFieldRepository fieldRepository;
     private final WorkflowMapper workflowMapper;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * スコープ内のテンプレート一覧をページング取得する。
@@ -57,7 +60,7 @@ public class WorkflowTemplateService {
      */
     public Page<WorkflowTemplateResponse> listTemplates(String scopeType, Long scopeId, Long actorUserId,
                                                         Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
         return templateRepository.findByScopeTypeAndScopeIdOrderBySortOrderAsc(scopeType, scopeId, pageable)
                 .map(entity -> {
                     List<WorkflowTemplateStepEntity> steps = stepRepository.findByTemplateIdOrderByStepOrderAsc(entity.getId());
@@ -96,7 +99,7 @@ public class WorkflowTemplateService {
      * @return テンプレートレスポンス
      */
     public WorkflowTemplateResponse getTemplate(String scopeType, Long scopeId, Long templateId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
         WorkflowTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         List<WorkflowTemplateStepEntity> steps = stepRepository.findByTemplateIdOrderByStepOrderAsc(templateId);
         List<WorkflowTemplateFieldEntity> fields = fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId);

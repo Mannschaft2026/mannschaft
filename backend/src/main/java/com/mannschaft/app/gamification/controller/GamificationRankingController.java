@@ -1,6 +1,6 @@
 package com.mannschaft.app.gamification.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -22,6 +22,7 @@ import java.util.List;
  * ゲーミフィケーション・ランキングコントローラー。
  * チームスコープのランキング取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/gamification/rankings")
 @RequiredArgsConstructor
@@ -29,7 +30,7 @@ public class GamificationRankingController {
 
     private final GamificationRankingService gamificationRankingService;
     private final GamificationMapper gamificationMapper;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ランキングを取得する。
@@ -46,7 +47,7 @@ public class GamificationRankingController {
             @RequestParam(defaultValue = "WEEKLY") PeriodType periodType,
             @RequestParam(required = false) String periodLabel) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         String resolvedLabel = (periodLabel != null && !periodLabel.isBlank())
                 ? periodLabel

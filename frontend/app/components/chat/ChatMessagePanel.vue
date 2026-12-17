@@ -13,13 +13,19 @@ import { useChatListSync } from '~/composables/chat/useChatListSync'
 import { isMembershipGatedChannelType } from '~/utils/chatChannelType'
 import type { ActiveThreadItem } from './message-panel/ChatActiveThreadsDrawer.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   channel: ChatChannelResponse
   canPin?: boolean
   canDelete?: boolean
+  /** 送信できるか（既定 true。false なら入力欄を無効化し、スレッド返信も送れない） */
+  canSend?: boolean
   teamId?: string
   organizationId?: string
-}>()
+}>(), {
+  canSend: true,
+  teamId: undefined,
+  organizationId: undefined,
+})
 
 const emit = defineEmits<{
   channelCreated: [channel: ChatChannelResponse]
@@ -47,9 +53,11 @@ const {
   wsConnectionFailed,
   wsUnauthenticated,
   isChannelDenied,
+  isChannelClosed,
 } = useChatApi()
 // 購読拒否（閲覧権限なし）と未認証（再ログインが必要）は別の状態として出し分ける。
 const channelDenied = computed(() => isChannelDenied(props.channel.id))
+const channelClosed = computed(() => isChannelClosed(props.channel.id))
 const { showSuccess, showError } = useNotification()
 const authStore = useAuthStore()
 const { markChannelRead } = useChatReadSync()
@@ -453,6 +461,9 @@ onUnmounted(() => {
     <div v-if="wsUnauthenticated" class="reconnect-warning" role="status">
       <span>{{ $t('chat.connection.unauthenticated') }}</span>
     </div>
+    <div v-else-if="channelClosed" class="reconnect-warning" role="status">
+      <span>{{ $t('chat.connection.closed') }}</span>
+    </div>
     <div v-else-if="channelDenied" class="reconnect-warning" role="status">
       <span>{{ $t('chat.connection.denied') }}</span>
     </div>
@@ -507,7 +518,7 @@ onUnmounted(() => {
         <!-- 入力 -->
         <ChatMessageInput
           :channel-id="channel.id"
-          :disabled="channel.settings.isArchived"
+          :disabled="channel.settings.isArchived || !canSend"
           @sent="onSent"
           @typing="debouncedSendTyping"
         />
@@ -523,6 +534,7 @@ onUnmounted(() => {
             :root-message-id="threadRootMessageId"
             :channel-id="channel.id"
             :can-delete="canDeleteOthers"
+            :can-send="canSend"
             @close="closeThread"
           />
         </div>

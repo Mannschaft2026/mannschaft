@@ -6,12 +6,12 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.advertising.campaign.entity.AdMessagingCampaign;
 import com.mannschaft.app.advertising.campaign.enums.AdCampaignStatus;
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * <h3>実行制御と重複配信防止の担当分離（二重の守り）</h3>
  * <p>{@code @SchedulerLock} は複数ノードでの本メソッド自体の並列起動を防ぐ。
  * {@link #loadActiveCampaigns()} の {@code SELECT ... FOR UPDATE} はロック保持区間が
- * その小さな {@code @Transactional} 内（候補キャンペーン一覧の取得のみ）に限られ、
+ * その小さな {@link TransactionTemplate} 管理の TX 内（候補キャンペーン一覧の取得のみ）に限られ、
  * 後続の {@link #processCampaign} には及ばない。</p>
  *
  * <p>「同一ユーザーへの重複配信を実際に防ぐ」役割は Valkey と DB の二重で担う。
@@ -68,7 +68,6 @@ import java.util.stream.Stream;
  * </ul>
  */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class AdCampaignDeliveryWorker {
 
@@ -79,6 +78,32 @@ public class AdCampaignDeliveryWorker {
     private final AdAudienceResolver audienceResolver;
     private final AdCampaignDeliveryDispatcher dispatcher;
     private final AdCampaignDeliveryClaimService claimService;
+
+    /**
+     * 候補キャンペーン取得を実トランザクションで包むためのテンプレート。
+     *
+     * <p>同一 bean 内の {@code this.xxx()} 呼出しは Spring のプロキシを通らず {@code @Transactional} が
+     * 効かない（{@code FOR UPDATE} が {@code TransactionRequiredException} になる。CMP-261009-0010）。
+     * そのため宣言的 TX ではなくプログラム的 TX で境界を明示する。</p>
+     */
+    private static final int LOAD_TX_TIMEOUT_SECONDS = 10;
+
+    private final TransactionTemplate transactionTemplate;
+
+    public AdCampaignDeliveryWorker(AdMessagingCampaignRepository campaignRepository,
+                                    AdAudienceResolver audienceResolver,
+                                    AdCampaignDeliveryDispatcher dispatcher,
+                                    AdCampaignDeliveryClaimService claimService,
+                                    PlatformTransactionManager transactionManager) {
+        this.campaignRepository = campaignRepository;
+        this.audienceResolver = audienceResolver;
+        this.dispatcher = dispatcher;
+        this.claimService = claimService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        // 候補一覧の SELECT ... FOR UPDATE だけを包む短い TX。行ロック待ちや DB 停止で毎分の配信が
+        // 無期限に詰まらないよう上限を置く（@SchedulerLock の lockAtMostFor=5m より十分短い値）。
+        this.transactionTemplate.setTimeout(LOAD_TX_TIMEOUT_SECONDS);
+    }
 
     /**
      * キャンペーンごとの「直近まで処理した user_id」カーソル（キーセットページング用）。
@@ -97,13 +122,13 @@ public class AdCampaignDeliveryWorker {
      * @Scheduled で 1 分間隔起動。{@code @SchedulerLock} で多重実行防止。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_PROMOTION_ENABLED",
+            gateKeys = {"FEATURE_PROMOTION_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは広告配信そのものであり、広告機能を閉じる目的と一致する。配信カーソルはメモリ上の再開位置に過ぎず既存行の整合性は壊れない")
     @Scheduled(cron = "${mannschaft.ad.delivery.cron:0 * * * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(name = "adCampaignDelivery", lockAtMostFor = "5m", lockAtLeastFor = "30s")
     @BatchEndpoint(name = "ad-campaign-delivery",
-            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する")
-    public void runDelivery() {
+            description = "配信中(DELIVERING)のメッセージ型広告キャンペーンを毎分スキャンし、対象ユーザーへ配信する（処理件数=少なくとも1チャネルが正常完了したキャンペーン×受信者の組数。1組は1件で、BANNERは予約確定を正常完了とみなす）")
+    public Integer runDelivery() {
         long startMs = System.currentTimeMillis();
         log.info("AdCampaignDeliveryWorker 開始");
 
@@ -126,20 +151,22 @@ public class AdCampaignDeliveryWorker {
 
         log.info("AdCampaignDeliveryWorker 完了 所要={}ms 対象={} ユーザー数合計={} 配信成功={}",
                 System.currentTimeMillis() - startMs, targets.size(), totalUsers, totalDelivered);
+        return totalDelivered;
     }
 
     /**
      * 対象キャンペーンを {@code SELECT ... FOR UPDATE} で取得する。
      *
-     * <p>{@code @Transactional} 境界はこのメソッド内で完結し、ロックはトランザクションコミット時に解放される
-     * （ループ全体のロック保持を避け、1 回の実行時間を有界化する）。したがってこのロックは
-     * 候補一覧の取得を DB 側の同時更新から守るものであり、後続の配信処理中の排他は提供しない
+     * <p>{@link TransactionTemplate}（REQUIRED。呼出し元は TX 無しのため新規 TX）の境界はこのメソッド内で完結し、
+     * ロックはトランザクションコミット時に即解放される
+     * （ループ全体のロック保持を避け、1 回の実行時間を有界化する）。したがってこのロックは<b>重複配信防止を担わない</b>。
+     * 実体は、他トランザクションが進行中の更新をコミットするまで待ち、最新のコミット済みデータで候補一覧を
+     * 読むことだけである。重複配信の防止は {@code @SchedulerLock}（多重起動防止）と Claim（DB 一意制約）が担う
      * （クラス Javadoc「実行制御と重複配信防止の担当分離」を参照）。</p>
      */
-    @Transactional
     List<AdMessagingCampaign> loadActiveCampaigns() {
-        return campaignRepository.findActiveDeliveringForUpdate(
-                AdCampaignStatus.DELIVERING, LocalDateTime.now());
+        return transactionTemplate.execute(status -> campaignRepository.findActiveDeliveringForUpdate(
+                AdCampaignStatus.DELIVERING, LocalDateTime.now()));
     }
 
     /**

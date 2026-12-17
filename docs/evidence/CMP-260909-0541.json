@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-0541",
+  "scope": "app",
+  "implementation": {
+    "pr": 5171,
+    "sha": "39026fbb9a14a5f1f6740d87f59038bbee129769"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "Flyway を適用したスキーマ（ddl-auto=none）の上で、組織 ADMIN の一般ユーザーがシフト予算割当の作成・一覧・取得・消化サマリを通せる。権限は Flyway のデータから来る",
+      "tests": [{ "name": "ShiftBudgetAllocationFlywaySchemaIT#割当の作成一覧取得と消化サマリがFlyway実スキーマで通る", "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationFlywaySchemaIT.java" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "組織の一般メンバー（権限なし）は割当の作成が 403 で拒否される",
+      "tests": [{ "name": "ShiftBudgetAllocationFlywaySchemaIT#通常メンバーの作成は拒否される", "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationFlywaySchemaIT.java" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存の SharedFileLinkFlywayColumnIT を共通の土台（AbstractFlywaySchemaIntegrationTest）に寄せ、context-override census の基準線（337）を増やさない",
+      "tests": [{ "name": "AbstractFlywaySchemaIntegrationTest（Flyway 適用スキーマ統合テストの共通土台。ShiftBudgetAllocationFlywaySchemaIT と SharedFileLinkFlywayColumnIT が継承）", "evidence": "backend/src/test/java/com/mannschaft/app/support/test/AbstractFlywaySchemaIntegrationTest.java" }]
+    },
+    {
+      "id": "AC-4",
+      "description": "赤の証拠がある。Entity に @Column(name=\"deleted_at_uq\", insertable=false, updatable=false) を足すと 201 期待に対して 500 になり失敗し、外すと緑に戻る",
+      "tests": [{ "name": "ShiftBudgetAllocationFlywaySchemaIT#割当の作成一覧取得と消化サマリがFlyway実スキーマで通る（Entity へ deleted_at_uq を足して red、外して green を確認）", "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetAllocationFlywaySchemaIT.java" }]
+    }
+  ],
+  "ci": [
+    { "runId": 46934608481 },
+    { "runId": 46934608532 },
+    { "runId": 46934608522 },
+    { "runId": 46934608470 },
+    { "runId": 46934608536 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5171" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260909-0541-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260909-0541-exploratory.md" }
+  },
+  "regressions": []
+}

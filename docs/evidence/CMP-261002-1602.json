@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-1602",
+  "scope": "app",
+  "implementation": {
+    "pr": 5145,
+    "sha": "14a005d15de851d102c7ce1089a50282097a7754"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1602-1",
+      "description": "受信者本人が /confirmations/{id} の確認ページを開け、確認できる。受信者でない人・脱退した人・他テナント・存在しない ID は同じ見つかりませんになる（受信者本人 API を含む）",
+      "tests": [
+        { "name": "MyConfirmableNotificationReceiverApiIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/MyConfirmableNotificationReceiverApiIT.java" },
+        { "name": "confirmation-detail.spec.ts", "evidence": "frontend/tests/unit/pages/confirmations/confirmation-detail.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-1602-2",
+      "description": "インボックスで確認通知の2行が1枚に畳まれ、actionUrl が補われ、ACTIVE でない通知は出ない",
+      "tests": [
+        { "name": "ConfirmableInboxAggregationIT", "evidence": "backend/src/test/java/com/mannschaft/app/inbox/ConfirmableInboxAggregationIT.java" },
+        { "name": "inboxGroup.spec.ts", "evidence": "frontend/app/utils/inboxGroup.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-1602-3",
+      "description": "確認・取り消し・期限切れ・脱退で、ベルの通知の行と受信者行が正しく既読・除外される（上位の組織宛て通知を含む）",
+      "tests": [
+        { "name": "ConfirmableNotificationMembershipLeaveIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/ConfirmableNotificationMembershipLeaveIT.java" },
+        { "name": "ConfirmableNotificationClosedReadIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/ConfirmableNotificationClosedReadIT.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47161562729 },
+    { "runId": 47161562913 },
+    { "runId": 47161562828 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5145"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-1602-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-1602-exploratory.md"
+    }
+  },
+  "regressions": []
+}

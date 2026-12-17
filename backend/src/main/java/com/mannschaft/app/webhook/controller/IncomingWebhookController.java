@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.webhook.service.IncomingWebhookService;
 import com.mannschaft.app.webhook.service.IncomingWebhookService.CreateIncomingWebhookRequest;
@@ -29,6 +30,7 @@ import java.util.Map;
  * 外部サービスからのWebhook受信トークン管理と受信処理APIを提供する。
  * 受信エンドポイント（/incoming/{token}）は認証不要の公開エンドポイント。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequiredArgsConstructor
 @Validated

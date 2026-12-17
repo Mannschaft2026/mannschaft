@@ -1,6 +1,9 @@
 package com.mannschaft.app.skill.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +35,8 @@ public class SkillViewerAccessGuard {
     private static final String TEAM = "TEAM";
 
     private final AccessControlService accessControlService;
+    /** 親チーム上限（CMP-261124-0159 PR-Z4）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * チームの全メンバーの資格を一覧で見てよいかを検証する。違反時は 403（COMMON_002）。
@@ -44,5 +49,10 @@ public class SkillViewerAccessGuard {
             return;
         }
         accessControlService.checkAdminOrHasPermissionInScope(userId, teamId, TEAM, PERMISSION_MANAGE_MEMBER);
+        // CMP-261124-0159 PR-Z4: 管理者・権限の判定は user_roles だけを見るため、非公開チームでは在籍を失ってロールだけが残った
+        // 元管理者にも上限を AND する（部外者と同一の 403 COMMON_002）。SYSTEM_ADMIN は上で通している
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

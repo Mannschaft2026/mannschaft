@@ -3,11 +3,13 @@ package com.mannschaft.app.shift.repository;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
@@ -20,10 +22,28 @@ import java.util.Optional;
  */
 public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEntity, Long> {
 
+    /**
+     * スケジュールの所属チーム ID を、論理削除済みでも解決する（本人経路の親チーム上限の判定用。CMP-261124-0159 PR-W5）。
+     * 通常の読み取りは論理削除を隠すが、親が消えても子（変更依頼）は残るため、認可用のチームは別に引く。
+     */
+    @Query(value = "SELECT team_id FROM shift_schedules WHERE id = :id", nativeQuery = true)
+    Optional<Long> findTeamIdIncludingDeleted(@Param("id") Long id);
+
+    /** 枠 ID から所属チーム ID を、論理削除済みの枠・親でも解決する（交代の本人経路の上限判定用）。 */
+    @Query(value = "SELECT s.team_id FROM shift_slots sl JOIN shift_schedules s ON s.id = sl.schedule_id "
+            + "WHERE sl.id = :slotId", nativeQuery = true)
+    Optional<Long> findTeamIdBySlotIdIncludingDeleted(@Param("slotId") Long slotId);
+
     /** 親削除と子の作成・更新を同じ親行のロックで直列化する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ShiftScheduleEntity s WHERE s.id = :id")
     Optional<ShiftScheduleEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /** 同じ親行をDB内で待たずにロックする。MySQLでは FOR UPDATE NOWAIT。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))
+    @Query("SELECT s FROM ShiftScheduleEntity s WHERE s.id = :id")
+    Optional<ShiftScheduleEntity> findByIdForUpdateNoWait(@Param("id") Long id);
 
     /**
      * チームのシフトスケジュール一覧を開始日降順で取得する。
@@ -50,40 +70,6 @@ public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEnti
      * 特定ステータスのスケジュール一覧を取得する（自動遷移用）。
      */
     List<ShiftScheduleEntity> findByStatus(ShiftScheduleStatus status);
-
-    /**
-     * 横断検索（グローバル検索）用のキーワード検索。閲覧者の所属チームに限定する。
-     *
-     * <p>シフト表は TEAM スコープ専用（{@code teamId} が not-null、組織／個人スコープを持たない）のため、
-     * 閲覧者が所属するチームの ID 集合で絞り込む。</p>
-     *
-     * <p><b>未公開シフト表の遮断（CMP-260826-2127 / AC-6）</b>: 閲覧者が管理者であるチームと
-     * 一般メンバーであるチームを 2 集合に分けて受け取り、後者については
-     * {@link ShiftScheduleEntity#NOT_HIDDEN_JPQL} を満たすものだけをヒットさせる。
-     * <b>絞りは必ず SQL 述語側で行う</b> — 取得後に Java でフィルタすると、上限件数
-     *（{@code SEARCH_LIMIT = 10}）を取ってから削るため結果がさらに痩せる。
-     * 検索対象は {@code title} だけでなく {@code note} も含むため、
-     * note にしか無い語での総当りによる推定もこの述語で封じられる。</p>
-     *
-     * <p>呼び出し側は各 ID 集合が空の場合、{@code IN ()} の発行を避けるため
-     * ダミー値（{@code -1L}）で埋めること。</p>
-     *
-     * @param keyword       検索キーワード
-     * @param adminTeamIds  閲覧者が ADMIN 相当であるチーム ID 集合（全ステータスがヒットする）
-     * @param memberTeamIds 閲覧者が一般メンバーであるチーム ID 集合（未公開はヒットしない）
-     * @param pageable      取得件数
-     * @return 所属チーム内の検索結果
-     */
-    @org.springframework.data.jpa.repository.Query("SELECT s FROM ShiftScheduleEntity s "
-            + "WHERE (s.title LIKE %:keyword% OR s.note LIKE %:keyword%) "
-            + "AND s.deletedAt IS NULL "
-            + "AND (s.teamId IN :adminTeamIds "
-            + "     OR (s.teamId IN :memberTeamIds AND " + ShiftScheduleEntity.NOT_HIDDEN_JPQL + "))")
-    List<ShiftScheduleEntity> searchByKeyword(
-            @org.springframework.data.repository.query.Param("keyword") String keyword,
-            @org.springframework.data.repository.query.Param("adminTeamIds") java.util.Collection<Long> adminTeamIds,
-            @org.springframework.data.repository.query.Param("memberTeamIds") java.util.Collection<Long> memberTeamIds,
-            org.springframework.data.domain.Pageable pageable);
 
     /**
      * 48h リマインド対象: COLLECTING・48hフラグ未送信・期限が now〜now+48h 以内。
@@ -144,16 +130,18 @@ public interface ShiftScheduleRepository extends JpaRepository<ShiftScheduleEnti
     @Query("UPDATE ShiftScheduleEntity s SET s.isReminderSent = FALSE, s.version = s.version + 1 WHERE s.id = :id AND s.status = 'COLLECTING' AND s.isReminderSent = TRUE")
     int releaseReminder24h(@Param("id") Long id);
 
-    /**
-     * 自動アーカイブ対象: PUBLISHED かつ endDate が cutoffDate より前。
-     */
+    /** 予約中の親が先頭の枠を埋めないよう、ロックなしで暫定候補のIDだけを取る。 */
     @Query("""
-            SELECT s FROM ShiftScheduleEntity s
+            SELECT s.id FROM ShiftScheduleEntity s
             WHERE s.status = 'PUBLISHED'
               AND s.endDate < :cutoffDate
               AND s.deletedAt IS NULL
+              AND NOT EXISTS (
+                  SELECT r.id FROM ShiftPublicationReservationEntity r WHERE r.activeScheduleId = s.id
+              )
+            ORDER BY s.id
             """)
-    List<ShiftScheduleEntity> findPublishedExpiredBefore(
+    List<Long> findPublishedExpiredCandidateIds(
             @Param("cutoffDate") LocalDate cutoffDate,
             Pageable pageable);
 

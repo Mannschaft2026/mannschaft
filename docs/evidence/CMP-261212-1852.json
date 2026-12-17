@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-1852",
+  "scope": "app",
+  "implementation": {
+    "pr": 5846,
+    "sha": "5c341af7a2e354d09fa8cb941070a08aadde57ed",
+    "note": "sha は追補の実装 PR #5846 の head。main 上の squash commit は 565fbb0e78bcbf7f1074f3dac2f9ae181c5d5866。本体の修正（ロール変更で memberships.role_kind を変更先にそろえる）は別セッションの #5696（CMP-261124-0159 PR-RC、2026-12-12 マージ、squash 991b80e7e3）で、AC-1 はその上で #5846 の IT が再固定する。head の check は success か skipped（Sidebar module reachability）だけのため baseFailureWaivers は宣言しない"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開チームと公開組織で、MEMBER を SUPPORTER に変えると memberships.role_kind=SUPPORTER になり user_roles の SUPPORTER 行はできず、有効ロールとメンバー限定記事の閲覧判定が SUPPORTER になる（降格後は読めない）。GUEST へ変えると在籍は終わり GUEST 行だけになり読めない。昇格（SUPPORTER・GUEST から MEMBER）も同じく区分がそろう（本体は #5696）",
+      "tests": [
+        {
+          "name": "T7/T8 開放中（1852 の実機の形）: 公開スコープのメンバー限定記事を、MEMBER→SUPPORTER 降格の後は読めない（降格前は読める）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T7/T8 開放中: 管理ダッシュボードから GUEST へ降格しても、公開スコープのメンバー限定記事を読めない（在籍は終わり GUEST 行だけ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "changeRole_所属の区分の整合（PR-RC）: MEMBER→SUPPORTER・MEMBER→GUEST・所属だけのサポーター→MEMBER",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleServiceTest.java"
+        },
+        {
+          "name": "実機 §5 O1・U4: 閉鎖を解除した状態で、部長が管理ダッシュボード入口（組織）と「メンバー」画面（チーム）から山田さんを SUPPORTER にすると 200、在籍 SUPPORTER・SUPPORTER 行なし・有効ロール SUPPORTER・記事は 404（画面でも本文が見えない）。§4 C1・R1: SUPPORTER→MEMBER、GUEST・MEMBER 間の変更で区分がそろう",
+          "evidence": "docs/evidence/CMP-261212-1852-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "先行リリースの閉鎖中は、SUPPORTER への変更がチーム・組織・管理ダッシュボードの 3 入口とも 403 FEATURE_GATE_001 で、user_roles・memberships・認可キャッシュの世代を変えない（対象が MEMBER・DEPUTY_ADMIN・GUEST・所属だけのサポーターでも、非公開チームでも TEAM_073 より先）。他のロール間の変更は従来どおり通る",
+      "tests": [
+        {
+          "name": "T1 閉鎖中: 公開チームの ADMIN が PATCH /teams/{slug}/members/{id}/role で MEMBER→SUPPORTER は 403 FEATURE_GATE_001。ロール・在籍・世代は不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T2 閉鎖中: 公開組織の ADMIN が PATCH /organizations/{slug}/members/{id}/role で MEMBER→SUPPORTER は 403 FEATURE_GATE_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T3 閉鎖中: 管理ダッシュボード PATCH /admin/dashboard/users/{id}/role でも SUPPORTER は 403 FEATURE_GATE_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T1' 閉鎖中: 所属だけのサポーター・DEPUTY_ADMIN を SUPPORTER にする変更も 403 FEATURE_GATE_001。T1'' 非公開チームでも FEATURE_GATE_001（TEAM_073 より先）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T4 閉鎖中でも MEMBER→DEPUTY_ADMIN→MEMBER・MEMBER→GUEST は従来どおり 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "changeRole_閉鎖中の SUPPORTER への変更: 副作用（ロール行・在籍・権限グループ・イベント）より前に 403 FEATURE_GATE_001、MEMBER→GUEST は対象外、開放中は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleServiceTest.java"
+        },
+        {
+          "name": "実機 §3 U1（チーム・組織の「メンバー」画面で部長の送信を SUPPORTER に書き換え → 403 FEATURE_GATE_001・失敗トースト・不変）、U2（正規の変更は画面から 200）。§4 G1 12 件・G2・R1 9 件・C1",
+          "evidence": "docs/evidence/CMP-261212-1852-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "権限のない操作者（部員・サポーター・部外者）と他テナントの管理者、ADMIN を降格しようとする DEPUTY_ADMIN は、閉鎖中も 3 入口とも従来の 403 COMMON_002 で何も変わらない（判定順は認可→閉鎖→関所。閉鎖中であることを示さない）",
+      "tests": [
+        {
+          "name": "T9 閉鎖中: 権限のない操作者（MEMBER・サポーター・部外者）と他テナントの ADMIN は 3 入口とも 403 COMMON_002（FEATURE_GATE_001 を返さない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T9 閉鎖中: DEPUTY_ADMIN が ADMIN を SUPPORTER へ降格しようとすると従来どおり COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "T9 開放中: 他テナントの ADMIN・権限のない操作者は従来どおり 403 COMMON_002 で、対象はメンバー限定記事を読める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/RoleChangeSupporterGateIT.java"
+        },
+        {
+          "name": "閉鎖中: 権限のない操作者は従来どおり COMMON_002 で、閉鎖の状態を読まない（判定順: 認可 → 閉鎖）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleServiceTest.java"
+        },
+        {
+          "name": "実機 §4 N1 12 件（部員・部外者・副部長→部長 × 3 入口 → 403 COMMON_002・不変）、§5 O2、§3 U3（部員・部外者にはロール選択が出ない）",
+          "evidence": "docs/evidence/CMP-261212-1852-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "是正 migration V298.20261215154449 が、修正前のロール変更が残した不整合（A: user_roles の SUPPORTER 行と MEMBER 在籍、B: GUEST 行と在籍中の在籍）を PR-RC 後の形にそろえ（旧在籍は TRANSFER で終え SUPPORTER の在籍を作る、非公開チームは REMOVED、役職・権限グループ・チャット・時間割リンク・世代・member_count の後始末）、正常な行は変えず、再実行しても同じ（冪等）",
+      "tests": [
+        {
+          "name": "A・B の不整合だけを是正し（在籍の付け替え・役職の離任・権限グループ・チャット・時間割リンク・世代・人数）、正常な行は変えない。再実行しても同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/migration/FlywayExistingDataRoleChangeMembershipRepairMigrationTest.java"
+        },
+        {
+          "name": "実機 §1・§2: 修正前 BE（c95ad7d031）で山田さん（チーム・組織）・佐藤さん（管理ダッシュボード入口）を SUPPORTER、鈴木さんを GUEST にして崩れたデータを作り（記事を読める）、同じ DB で修正後 BE を起動すると V298 が適用され検出 SQL A 3→0・B 1→0、記事は 404（画面でも本文が見えない）、対象外は不変、世代が進み、手で 2 回目を流して差分なし",
+          "evidence": "docs/evidence/CMP-261212-1852-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49678387789,
+      "note": "実装PR head 5c341af7 に対する Backend — CI (PR Check) が success（Compile & Test・Test shard 0〜7・ArchUnit・Non-JST timezone contract。RoleChangeSupporterGateIT・FlywayExistingDataRoleChangeMembershipRepairMigrationTest・RoleServiceTest を含む）"
+    },
+    {
+      "runId": 49678387670,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 49678387749,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 49678387739,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 49678387733,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 49678387630,
+      "note": "Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5846",
+      "note": "実装 PR のレビューに加え、完了時に Codex 検分（codex exec review --commit 565fbb0e78bcbf7f1074f3dac2f9ae181c5d5866、Codex CLI 0.178.0、2026-12-16）を実施。閉鎖判定と判定順は仕様どおりとの所見。指摘 1 件（P2: 同じ利用者・スコープに在籍中の在籍が重複していると V298 が tmp_cmp1852_grant の主キー重複で停止する）を実機 DB で再現し（ERROR 1062、永続表は不変）、本番未構築・アプリは重複を作らない前提で影響は限定的なため CMP-261216-1435（P3）で起票（本行の完了条件の外）。Codex のサンドボックス内では Gradle の取得がネットワーク制限で失敗し自動試験は未実行（CI の success と実機で補う）。検分前後の worktree スナップショットは一致"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-1852-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-1852-real.md",
+      "note": "人格「一般」×攻め口「隙間狙い」の殿の直接探索（住民エージェントは起動手段が無く未起動）。在籍だけのサポーターを部長が除名できず（404 ROLE_001）、閉鎖中は本人も抜けられない（/me 422 ROLE_015・フォロー解除 403）ことを確定し CMP-261216-1434（P3）で起票"
+    }
+  },
+  "regressions": []
+}

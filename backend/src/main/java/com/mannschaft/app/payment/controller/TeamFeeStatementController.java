@@ -1,8 +1,10 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.payment.dto.FeeStatementResponse;
 import com.mannschaft.app.payment.service.FeeStatementService;
@@ -32,6 +34,7 @@ import java.util.Map;
  *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §8.2</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}")
 @Tag(name = "月次手数料明細", description = "F08.9 P8 Mannschaft 名義の月次手数料明細")
@@ -43,6 +46,8 @@ public class TeamFeeStatementController {
     private final FeeStatementService feeStatementService;
     private final AccessControlService accessControlService;
     private final PdfGeneratorService pdfGeneratorService;
+    /** 管理者判定（user_roles のロールだけ）に親チーム上限を AND する（在籍なし・ロール残存の管理者を除く。F00 §20.4）。 */
+    private final TeamContentCapGuard teamContentCapGuard;
 
     /**
      * チームの月次手数料明細を取得する。
@@ -59,6 +64,7 @@ public class TeamFeeStatementController {
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TYPE_TEAM);
+        teamContentCapGuard.requireWithinCap(currentUserId, teamId);
 
         YearMonth targetPeriod = (period != null) ? YearMonth.parse(period) : null;
 
@@ -71,7 +77,9 @@ public class TeamFeeStatementController {
     public ResponseEntity<byte[]> downloadFeeStatementPdf(
             @PathVariable Long teamId,
             @RequestParam(required = false) String period) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TYPE_TEAM);
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        accessControlService.checkAdminOrAbove(currentUserId, teamId, SCOPE_TYPE_TEAM);
+        teamContentCapGuard.requireWithinCap(currentUserId, teamId);
         YearMonth targetPeriod = period != null ? YearMonth.parse(period) : null;
         FeeStatementResponse statement = feeStatementService.getTeamFeeStatement(teamId, targetPeriod);
         byte[] pdf = pdfGeneratorService.generateFromTemplate("pdf/fee-statement", Map.of("statement", statement));

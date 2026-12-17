@@ -2,6 +2,7 @@ package com.mannschaft.app.onboarding.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.onboarding.dto.CreatePresetRequest;
 import com.mannschaft.app.onboarding.dto.PresetResponse;
@@ -40,6 +41,7 @@ import java.util.List;
  * 失効するため、必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/admin/onboarding/presets/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/onboarding/presets")
 @RequiredArgsConstructor

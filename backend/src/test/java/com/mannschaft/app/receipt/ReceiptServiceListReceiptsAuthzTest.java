@@ -59,10 +59,10 @@ class ReceiptServiceListReceiptsAuthzTest {
     private static final ReceiptScopeType SCOPE_TYPE = ReceiptScopeType.TEAM;
 
     @Test
-    @DisplayName("MEMBER は 403（COMMON_002）で拒否される")
+    @DisplayName("RECEIPT_MANAGE の無い者（委譲なし DEPUTY_ADMIN・MEMBER）は 403（COMMON_002）で拒否される")
     void member_isForbidden() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(accessControlService).checkAdminOrAbove(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
+                .when(accessControlService).checkAdminOrHasPermissionInScope(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE.name()), eq("RECEIPT_MANAGE"));
 
         assertThatThrownBy(() -> service.listReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20, ACTOR_ID))
                 .isInstanceOf(BusinessException.class)
@@ -71,9 +71,9 @@ class ReceiptServiceListReceiptsAuthzTest {
     }
 
     @Test
-    @DisplayName("ADMIN は 200 相当で取得できる")
+    @DisplayName("ADMIN・RECEIPT_MANAGE 付き DEPUTY_ADMIN は 200 相当で取得できる")
     void admin_isAllowed() {
-        doNothing().when(accessControlService).checkAdminOrAbove(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
+        doNothing().when(accessControlService).checkAdminOrHasPermissionInScope(anyLong(), eq(SCOPE_ID), eq(SCOPE_TYPE.name()), eq("RECEIPT_MANAGE"));
         given(receiptRepository.findByScopeTypeAndScopeIdOrderByIssuedAtDesc(eq(SCOPE_TYPE), eq(SCOPE_ID), any()))
                 .willReturn(Page.empty(PageRequest.of(0, 20)));
         given(receiptMapper.toReceiptSummaryResponseList(any())).willReturn(java.util.List.of());

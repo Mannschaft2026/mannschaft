@@ -31,7 +31,7 @@ git worktree list
 # 既定は dry-run（7日超）。対象・保持理由を確認する
 node scripts/worktree-cleanup.mjs --days 7
 
-# clean な agent-* / worktree-agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）
+# clean な agent-* のworktree登録だけを明示適用で撤去する（branchは削除しない）。対象は worktree-agent-* と、PR が MERGED かつ HEAD 一致の業務ブランチ
 node scripts/worktree-cleanup.mjs --days 7 --apply
 
 # 凱旋後の必須ゲート（1日超staleと総数60超は非0）
@@ -39,6 +39,8 @@ node scripts/worktree-cleanup.mjs --days 1 --check --limit 60
 ```
 
 > `/陣払い` は上記スクリプトへ委譲する。dirty/locked/index.lock/Git検査失敗、prunable登録、未登録ディレクトリ、junction は自動で消さず、理由を出して保持する。`frontend/node_modules` を含むjunctionはリンクだけを先に外し、リンク先は削除しない。
+
+> 業務ブランチ（`feature/*` 等）の worktree は、期限超過・clean・lock/index.lock/nested junction なしに加え、PR が MERGED かつ headRefOid がローカル HEAD と一致（または HEAD が `origin/main` の祖先）のときだけ撤去候補（`pr-merged-clean`）とする。PR は `gh pr list --state all` を `Mannschaft2026/mannschaft` と旧 `kenta-0420/mannschaft` で1回ずつまとめ取りして照合し、worktree ごとに API を叩かない。OPEN / 未マージ CLOSED / PR なし / HEAD 不一致 / 照合失敗は `pr-open` / `pr-closed-unmerged` / `pr-none` / `pr-head-mismatch` / `pr-lookup-failed` として温存する。出力末尾に理由別集計が出る。日本語出力が cp932 コンソールで化ける場合は `--out <file>`（BOM 付き UTF-8）を使う。
 
 ### 注意事項
 
@@ -134,7 +136,9 @@ SIGKILL・ホスト障害ではfinallyは動かない。`--check` は自分専�
 
 完了時はGit worktreeに加え、自身のWSLコピー、専用cache、配布物、起動プロセス、検証コンテナ・専用volumeを一覧と所有根拠で確認し、不要分を撤去する。共有cache・既存利用者資産は含めない。中断時に保持が必要なら、正確なパス・所有者・用途・保持理由・再確認期限・再開条件を引継書へ記録し、次回確認で解消する。無期限の全量圧縮退避にしない。
 
-参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規プロセス・途中で検査不能になったプロセス・PID世代不明は保持する。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+参照監査は同UIDのaccessibleな既存プロセスも対象とする。ただし起動前からEACCESで検査不能だったPIDは開始時刻を確定し、同一世代だけをbaseline例外とする。例外数はreceiptと `--check` に表示する。新規・途中のEACCESは同じ2秒の猶予内で全参照監査を再実行し、実際の終了または完全な検査で参照0を確認できた場合だけ撤去する。baseline例外への後付け昇格はしない。猶予後も生存EACCES・PID世代不明・参照ありなら保持して非0とする。すべてのプロセスに対する保護を保証するものではないため、scratchを既存共有daemonへ引き渡す、別セッションへ共有する、常駐背景プロセスを起こす運用は禁止する。Gradle検証では `--no-daemon` を付ける。停止待機は2秒で打ち切って保持し、無関係なプロセスを強制終了しない。
+
+Linux自己テストは `node --test scripts/verification-run.test.mjs` で実行する。Node.js 22以降に加え、新規・一過性EACCESと持続EACCESの実境界を検査するため `/usr/bin/python3` の標準 `ctypes` を使用する。`--check` は管理親全体の要処置があれば1を返すため、特定の稼働copyがあることだけを終了値0の根拠にしない。
 
 ### 既存コピーの孤立コード照合
 
@@ -143,6 +147,52 @@ SIGKILL・ホスト障害ではfinallyは動かない。`--check` は自分専�
 tracked差分・残存refに加え、untracked/ignoredを確認する。`logs/` 配下のspecやfixtureもコードとして扱う。非祖先であることだけでは未反映と判定せず、正本refへの到達、PRのsquash採用、patch-id、改行正規化後の本文、現mainの後続改善まで照合する。
 
 必要な差分だけを秘密情報がないと確認したうえで正本branch/PRへ回収し、CMP・担当・次の一手を対応付ける。既存Draft PR/refに必要差分があれば回収branchを重複作成せず、未完理由と次の一手を既存CMPへ対応付ける。採用済み・検証専用・後続改善で不要なものは採否理由を記録する。全量archiveの追加で解消扱いにせず、使用中プロセス・共有Gitディレクトリ・他の利用者資産を確認してから不要な原コピーを個別に撤去する。未確定分は所有者・再確認期限・再開条件を付けて引き継ぐ。既存の `--check` は検知専用のままとし、無差別削除へ変更しない。
+
+## 足軽 worktree の sparse checkout（運用の入口）
+
+足軽 worktree は、牧場 PNG 素材3ディレクトリ（`frontend/dev-fixtures/ranch`・`frontend/public/ranch/approved`・`backend/src/main/resources/ranch/approved`、計約876MB）を展開しない。C ドライブの逼迫対策で、worktree 1本あたり約0.8GB 減る。仕組みは次の2節が正本で、ここでは入口だけを書く。
+
+- [素材の展開・縮小（worktree-assets）](#素材の展開縮小worktree-assets): 展開・縮小のコマンドと拒否条件
+- [sparse 一覧の正本と番人](#sparse-一覧の正本と番人cmp-261116-1101): 設定の一覧の生成と CI 検査
+
+### 何が変わるか
+
+- 新規作成する足軽 worktree は、素材3ディレクトリが作業木に無い（git の追跡は続く）。**commit しても素材の削除は記録されない**。
+- 本陣（メインの作業木）は常に全展開のまま。本陣では `shrink` / `reapply` しない。
+- **既存の worktree には自動適用されない**。設定の有効化後に作る新規分から効く。既存分を縮めたいときは、その worktree で `node scripts/worktree-assets.mjs shrink` を手動で実行する。
+- sparse の worktree では、素材に依存する処理は次のとおり振る舞う（無言でスキップしない）。
+  - FE の素材検証（`verify-ranch-*`）: 実バイト（PNG の中身・hash・寸法）の検査だけを理由つきで省略する。メタデータ検査は常に走る。`CI` 環境では省略しない。
+  - 配置 CLI（`verify-ranch-production-assets.mjs`。`--repository` を付けて書き込むとき）と生成ツール（`generate-ranch-production-appearances.mjs`）: 素材が未展開なら、何も書き込む前に展開手順つきで非0になる。`--repository` なしの検証だけなら sparse でも動く。
+  - 成果物検証（`verify-ranch-production-artifact.mjs`、Docker ビルドの途中でも走る）: 素材が無ければ失敗する。
+  - gitleaks の公開 ID 再検査（`verify-ranch-public-identity-gitleaks.mjs`）: 承認 pack の `manifest.json` が未展開なら HEAD から `git show` で取得して実際に検査する（成功スキップはしない。sparse 除外以外の欠落と `CI` では失敗）。expand は要らない。
+  - BE の牧場テスト: 実素材に依存する単位だけが理由つきで skipped になる（`@RequiresRanchApprovedAssets`）。
+
+### 素材が要る作業と手順
+
+次の作業の前に、その worktree で `node scripts/worktree-assets.mjs expand` を実行する。終わって素材が不要になったら `node scripts/worktree-assets.mjs shrink`。
+
+- 牧場機能の素材を触る（画面・API・診断 formal mapping・素材の生成・登録）
+- 素材の実バイト検証（`verify-ranch-*` を省略させず通したいとき）
+- 配置 CLI の実行、成果物検証、ローカルでの Docker ビルド
+- BE の実素材依存テストを skipped にせず実行したいとき
+
+### main を取り込んだとき
+
+`git merge origin/main` や rebase で `worktree.sparsePaths` の一覧が変わったら、その worktree で `node scripts/worktree-assets.mjs reapply` を実行する（`status` で設定との一致を確認できる）。
+
+### 一覧を更新する場面（番人）
+
+main に新しいトップレベルのディレクトリや、除外ディレクトリの兄弟を足すと、一覧が古くなって CI の `node scripts/worktree-sparse-paths.mjs --check` が落ちる。`node scripts/worktree-sparse-paths.mjs --write` で `.claude/settings.json` を更新して同じ PR に含める。
+
+### やってはいけないこと
+
+- `git sparse-checkout disable` / `set` などを手で打つ。`extensions.worktreeConfig` が無効な環境では共有 `.git/config` を書き換えて他の worktree に影響し、手打ちはこの確認も、未追跡・ignore 済みファイル（生成物など）の検査も、事後検証も通らないため、失う・取りこぼすおそれがある。共有 config に `core.sparsecheckout` が漏れている環境もあり、状態の判定が食い違う。展開・縮小は `worktree-assets.mjs` だけで行う。
+- 本陣で `shrink` / `reapply` する（拒否される）。
+- 除外ディレクトリへ junction・symlink を張る（参照先の追跡ファイルまで消えるおそれがあるため拒否される）。
+
+### WSL 検証コピー
+
+`scripts/verification-run.mjs` は `git archive --format=tar <HEAD>` で HEAD のコミットを展開する。archive はコミットの tree を読み、作業木の sparse 状態を見ないので、sparse の worktree を `--source` に指定しても素材3ディレクトリは WSL 側の検証コピーに全て入る（確認: sparse の worktree で `git archive HEAD frontend/public/ranch/approved` が追跡ファイル全件を出力する）。
 
 ## 素材の展開・縮小（worktree-assets）
 
@@ -157,6 +207,7 @@ tracked差分・残存refに加え、untracked/ignoredを確認する。`logs/` 
 - 素材の生成・登録
 - `verify-ranch-*` の実バイト検査
 - ローカルでの Docker ビルド（素材をイメージに含めるため）
+- 配置 CLI・成果物検証、BE の実素材依存テスト（要る作業の全体像は[運用の入口](#足軽-worktree-の-sparse-checkout運用の入口)）
 
 ### コマンド
 
@@ -216,6 +267,6 @@ Windows では、cwd だけが worktree 内にあるプロセス（`node server.
   - `node scripts/worktree-sparse-paths.mjs --check` — `.claude/settings.json` の `worktree.sparsePaths` が生成結果と集合として一致し（順序は無視）、全追跡ファイルが展開経路に属すること（未被覆ゼロ）を検査。未設定の間は成功扱い
   - `node scripts/worktree-sparse-paths.mjs --write` — settings.json へ書き込む
   - `node scripts/worktree-sparse-paths.mjs --check --require-configured` — 未設定を失敗にする（キー誤記の素通りを根治）。設定を有効化する後続PR（部隊1b）で CI の `--check` ステップに付ける。有効化前の現状は付けない
-- 番人: CI の `Harness CI`（`.github/workflows/harness-ci.yml`）が単体テスト `scripts/worktree-sparse-paths.test.mjs` と `--check` を実行する。main に新しいディレクトリが増えて一覧が古くなると `--check` が落ちるので、`--write` で更新してコミットする。
+- 番人: CI の `PR 軽量検査`（`.github/workflows/pr-light-checks.yml` の `[Harness]` step。旧 `harness-ci.yml`）が単体テスト `scripts/worktree-sparse-paths.test.mjs` と `--check` を実行する。main に新しいディレクトリが増えて一覧が古くなると `--check` が落ちるので、`--write` で更新してコミットする。
 - 除外を増減する手順: 正本 JSON を編集し、`--write` で settings.json を更新して同じ PR に含める。除外パスが追跡されなくなる（改名・削除）とエラーになるので、正本から外す。
 - 状態: 生成スクリプトと番人のみ導入済み。`.claude/settings.json` への有効化は後続 PR で行う。

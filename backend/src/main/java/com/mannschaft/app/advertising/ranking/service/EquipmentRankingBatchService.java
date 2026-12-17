@@ -70,7 +70,7 @@ public class EquipmentRankingBatchService {
      * ShedLock による排他制御あり（複数インスタンス環境でも1回のみ実行保証）。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_PROMOTION_ENABLED",
+            gateKeys = {"FEATURE_PROMOTION_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "ランキングは元データから何度でも再集計できる派生値であり、止めても前回値が残るだけで元データは壊れない")
     @BatchEndpoint(name = "advertising-equipment-ranking-daily", description = "同類チーム備品ランキングを毎日 03:00 に集計する")
     @Scheduled(cron = "${equipment.ranking.cron:0 0 3 * * *}", zone = "Asia/Tokyo")

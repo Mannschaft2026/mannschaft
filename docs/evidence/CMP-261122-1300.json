@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261122-1300",
+  "scope": "app",
+  "implementation": {
+    "pr": 4930,
+    "sha": "f0cd999567c7160cf02661bf373a131ea47f58ec"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "description": "下書き等の非公開アンケート・回覧板からお知らせ化できない（404 ANNOUNCE_006、ADMIN/著者/非著者/他テナント×TEAM・ORGANIZATION）",
+      "tests": [
+        {
+          "name": "AnnouncementSurveyCirculationSourcePublicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSurveyCirculationSourcePublicationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2",
+      "description": "公開状態判定（Guard 単体・一括）に2種を追加し、空入力・判定障害時は非公開扱い",
+      "tests": [
+        {
+          "name": "AnnouncementSourcePublicationGuardSurveyCirculationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardSurveyCirculationTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3",
+      "description": "アンケート・回覧板の公開状態照会サービス（PUBLISHED/CLOSED、ACTIVE/COMPLETED、論理削除除外）",
+      "tests": [
+        {
+          "name": "SurveyPublicationStatusServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/service/SurveyPublicationStatusServiceTest.java"
+        },
+        {
+          "name": "CirculationPublicationStatusServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/service/CirculationPublicationStatusServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC4",
+      "description": "元が非公開の既存お知らせは一覧・未読数・既読操作で不在扱いとなり、判定失敗時は既読を書き込まない",
+      "tests": [
+        {
+          "name": "AnnouncementReadSourcePublicationFailureTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementReadSourcePublicationFailureTest.java"
+        },
+        {
+          "name": "AnnouncementFeedControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedControllerTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46077904525
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4930"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4930"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4930"
+    }
+  },
+  "regressions": []
+}

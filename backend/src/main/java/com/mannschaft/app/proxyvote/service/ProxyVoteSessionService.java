@@ -74,6 +74,15 @@ public class ProxyVoteSessionService {
     private final AccessControlService accessControlService;
 
     /**
+     * スコープの中身を読めることを要求する（親チーム上限つき）。
+     * 委任状・コメント・エクスポートの各サービスが entity 由来のスコープで門を通すための入口
+     * （本クラスのコンストラクタ署名は凍結ストアの照合キーのため、門は {@link ProxyVoteResultService} 経由）。
+     */
+    public void checkScopeContentAccess(Long currentUserId, Long scopeId, String scopeType) {
+        resultService.checkScopeContentAccess(currentUserId, scopeId, scopeType);
+    }
+
+    /**
      * 投票セッション一覧を取得する。
      */
     public Page<SessionListResponse> listSessions(ProxyVoteScopeType scopeType, Long teamId,
@@ -81,7 +90,7 @@ public class ProxyVoteSessionService {
                                                    Long currentUserId, Pageable pageable) {
         // 認可: 対象スコープの会員のみ一覧参照可（越境の一覧漏洩を防止）
         Long scopeId = scopeType == ProxyVoteScopeType.TEAM ? teamId : organizationId;
-        accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+        resultService.checkScopeContentAccess(currentUserId, scopeId, scopeType.name());
 
         Page<ProxyVoteSessionEntity> sessions;
         if (scopeType == ProxyVoteScopeType.TEAM) {
@@ -101,8 +110,8 @@ public class ProxyVoteSessionService {
      */
     public SessionResponse getSession(Long id, Long currentUserId) {
         ProxyVoteSessionEntity session = findSessionOrThrow(id);
-        // 認可: セッションスコープの会員のみ詳細参照可（entity 由来スコープで BOLA 防止）
-        accessControlService.checkMembership(currentUserId, session.resolveScopeId(), session.scopeTypeName());
+        // 認可: セッションスコープの会員のみ詳細参照可（entity 由来スコープで BOLA 防止・親チーム上限つき）
+        resultService.checkScopeContentAccess(currentUserId, session.resolveScopeId(), session.scopeTypeName());
         return toSessionResponse(session, currentUserId);
     }
 
@@ -359,8 +368,8 @@ public class ProxyVoteSessionService {
      */
     public VoteResultsResponse getResults(Long id, Long currentUserId) {
         ProxyVoteSessionEntity session = findSessionOrThrow(id);
-        // 認可: セッションスコープの会員のみ結果参照可（entity 由来スコープで BOLA 防止）
-        accessControlService.checkMembership(currentUserId, session.resolveScopeId(), session.scopeTypeName());
+        // 認可: セッションスコープの会員のみ結果参照可（entity 由来スコープで BOLA 防止・親チーム上限つき）
+        resultService.checkScopeContentAccess(currentUserId, session.resolveScopeId(), session.scopeTypeName());
         return resultService.getResults(id);
     }
 

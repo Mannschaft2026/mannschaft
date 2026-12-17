@@ -60,6 +60,7 @@
 | [07_file_and_storage_security.md](07_file_and_storage_security.md) | Presigned URL ライフサイクル・MIME 検証・TTL 上限強制・大容量ファイル暗号化方針 | 🟡 設計確定（実装未着手）|
 | [08_incident_response.md](08_incident_response.md) | インシデント対応フロー・GDPR Article 33 通知・SecurityIncidentLog エンティティ設計 | 🟡 設計確定（手順整備未完了）|
 | [09_key_management_and_rotation.md](09_key_management_and_rotation.md) | 秘密鍵全リスト・ローテーション手順（JWT/AES/HMAC）・Valkey 冗長化要件 | 🟡 設計確定（手順整備未完了）|
+| [authz_entry_contract_map.md](authz_entry_contract_map.md) | **認可の入口契約 対応表**（CMP-261216-0851）。API の5区分（公開・本人スコープ・スコープ所属・管理・委譲権限つき）の機械判定の定義と、掲示板・タイムライン全83 EP のスコープ取得元・必要資格・本人性・資源状態・拒否応答・規約との食い違い・根拠のコード位置 | 🟡 第一陣（掲示板・タイムライン）作成済み。範囲内624行の分類は未着手 |
 
 ### 機能別セキュリティ文書（参照）
 
@@ -161,6 +162,7 @@ ArchUnit 認可番人（`AuthzControllerGuardArchTest`）は、公開エンド�
 - [ ] SES 通知 SQS: `SES_NOTIFICATION_QUEUE_NAME` を設定し、SES Identity/Configuration Set の Bounce/Complaint 通知先が SNS Topic に結線されていることを確認（F09.6 Phase 8a）
 - [ ] CSP 違反がブラウザコンソールに出ないことを主要画面で確認
 - [ ] HTTPS/HSTS が有効（アプリ層 or Cloudflare/LB 層、[03](03_security_headers_and_csp.md) §TLS）
+- [ ] `MANNSCHAFT_TRUSTED_PROXIES` に LB のサブネットと Cloudflare の公開 IP 範囲を設定（IP 許可リストの送信元判定。[06](06_business_logic_and_abuse_prevention.md) §4.4.1）
 
 ---
 
@@ -170,7 +172,7 @@ ArchUnit 認可番人（`AuthzControllerGuardArchTest`）は、公開エンド�
 
 gitleaksは標準ルールを継承し、既知の非秘密値だけを限定除外する。正式恐竜素材の公開`assetKey`は承認原本16種・外見・段階・画風から生成したIDであり、実測448値を`generic-api-key`ルールの5つの完全一致生成物pathとANDで限定する。値の前後は`^...$`で固定し、他path・未列挙値・他rule・entropy閾値を変更しない。
 
-この境界は`frontend/scripts/verify-ranch-public-identity-gitleaks.mjs`に実gitleaks8.28.0・比較元commit・全履歴範囲・証拠pathを明示して再検査できる。専用TMPで新commit/別lineの高entropy疑似key・未列挙pathの同公開ID・別ruleの検知を確認し、値をredactしたmetadataのみ保存する。全体180秒上限で失敗を合格扱いせず、専用fixtureと生reportを所有確認して撤去する。
+素材未展開（sparse）の足軽worktreeでは、承認packの`manifest.json`をHEADから`git show`で取得して検査する（成功スキップはしない。sparse除外以外の欠落とCIでは失敗する。[worktree運用](../development/worktree_operations.md#足軽-worktree-の-sparse-checkout運用の入口)）。この境界は`frontend/scripts/verify-ranch-public-identity-gitleaks.mjs`に実gitleaks8.28.0・比較元commit・全履歴範囲・証拠pathを明示して再検査できる。専用TMPで新commit/別lineの高entropy疑似key・未列挙pathの同公開ID・別ruleの検知を確認し、値をredactしたmetadataのみ保存する。全体180秒上限で失敗を合格扱いせず、専用fixtureと生reportを所有確認して撤去する。
 
 ### `.gitignore` 除外（確認済み）
 `.env` / `secrets.yml` / `credentials.yml` / `*.key` / `*.pem`

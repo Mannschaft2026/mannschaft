@@ -1,10 +1,12 @@
 package com.mannschaft.app.billing;
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -12,6 +14,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -32,6 +35,36 @@ import static org.mockito.BDDMockito.willThrow;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("BillingPayerHandoverBatchService 単体テスト（引継の夜次バッチ駆動）")
 class BillingPayerHandoverBatchServiceTest {
+
+    @Test
+    @DisplayName("切替バッチは毎時10分に専用のShedLockで起動する")
+    void switchBatch_scheduleAndLockContract() throws NoSuchMethodException {
+        var method = BillingPayerHandoverBatchService.class.getMethod("runPayerHandoverSwitch");
+        var schedule = method.getAnnotation(Scheduled.class);
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.cron()).isEqualTo("${mannschaft.billing.payer-handover.switch-cron:0 10 * * * *}");
+        assertThat(schedule.zone()).isEqualTo("Asia/Tokyo");
+        var lock = method.getAnnotation(SchedulerLock.class);
+        assertThat(lock).isNotNull();
+        assertThat(lock.name()).isEqualTo("billing_payer_handover_switch");
+        assertThat(lock.lockAtMostFor()).isEqualTo("PT90M");
+        assertThat(lock.lockAtLeastFor()).isEqualTo("PT1M");
+    }
+
+    @Test
+    @DisplayName("夜間照合は毎日2時40分に切替バッチとは別のShedLockで起動する")
+    void nightlyReconcile_scheduleAndLockContract() throws NoSuchMethodException {
+        var method = BillingPayerHandoverBatchService.class.getMethod("runPayerHandoverNightlyReconcile");
+        var schedule = method.getAnnotation(Scheduled.class);
+        assertThat(schedule).isNotNull();
+        assertThat(schedule.cron()).isEqualTo("${mannschaft.billing.payer-handover.reconcile-cron:0 40 2 * * *}");
+        assertThat(schedule.zone()).isEqualTo("Asia/Tokyo");
+        var lock = method.getAnnotation(SchedulerLock.class);
+        assertThat(lock).isNotNull();
+        assertThat(lock.name()).isEqualTo("billing_payer_handover_reconcile");
+        assertThat(lock.lockAtMostFor()).isEqualTo("PT60M");
+        assertThat(lock.lockAtLeastFor()).isEqualTo("PT1M");
+    }
 
     private static final Clock FIXED_CLOCK =
             Clock.fixed(Instant.parse("2026-09-09T02:40:00Z"), ZoneOffset.UTC);

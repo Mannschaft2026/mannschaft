@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { hasLpLegacyUseCaseClosedProse, isLpUnderConstructionItem } from '~/utils/lpUnderConstruction'
+
 const { t, tm, rt } = useI18n()
 const route = useRoute()
 
@@ -67,10 +69,20 @@ const v2Chips = computed(() => {
   return []
 })
 
+// 先行リリースの閉鎖中・未取得は、範囲外の機能に触れる項目に工事中の札を付け、旧ページの散文は工事中の文言にする（A4-5 T10）。
+const scopeOpen = useExtendedScopeOpen()
+function underConstruction(path: string, idx: number): boolean {
+  return !scopeOpen.value && isLpUnderConstructionItem(path, idx)
+}
+function legacyProseKey(field: 'desc' | 'detail'): string {
+  const closed = !scopeOpen.value && hasLpLegacyUseCaseClosedProse(caseKey, field)
+  return `landing.useCases.items.${caseKey}.${field}${closed ? '_closed' : ''}`
+}
+
 // ---- 旧4業種ページ用 ----
 const title = computed(() => (isV2 ? v2Title.value : t(`landing.useCases.items.${caseKey}.title`)))
-const desc = computed(() => (isV2 ? v2Problem.value : t(`landing.useCases.items.${caseKey}.desc`)))
-const detail = computed(() => t(`landing.useCases.items.${caseKey}.detail`))
+const desc = computed(() => (isV2 ? v2Problem.value : t(legacyProseKey('desc'))))
+const detail = computed(() => t(legacyProseKey('detail')))
 const benefits = computed(() => {
   const raw: unknown = tm(`landing.useCases.items.${caseKey}.benefits`)
   if (Array.isArray(raw)) return raw.map((item) => rt(item as Parameters<typeof rt>[0]))
@@ -127,7 +139,10 @@ useSeoMeta({
             >
               {{ idx + 1 }}
             </span>
-            <span class="leading-relaxed text-surface-700 dark:text-surface-300">{{ item }}</span>
+            <span class="leading-relaxed text-surface-700 dark:text-surface-300">
+              {{ item }}
+              <UnderConstructionBadge v-if="underConstruction(`landing.v2.usecase_pages.${v2Key}.story`, idx)" />
+            </span>
           </li>
         </ol>
       </div>
@@ -141,9 +156,11 @@ useSeoMeta({
           <span
             v-for="(chip, idx) in v2Chips"
             :key="idx"
-            class="rounded-full bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary"
+            data-testid="lp-usecase-chip"
+            class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary"
           >
             {{ chip }}
+            <UnderConstructionBadge v-if="underConstruction(`landing.v2.usecase_pages.${v2Key}.chips`, idx)" />
           </span>
         </div>
       </div>
@@ -204,9 +221,11 @@ useSeoMeta({
             <span
               v-for="(feature, idx) in featuresUsed"
               :key="idx"
-              :class="['rounded-full px-4 py-1.5 text-sm font-medium', legacyIconBgs[caseKey], legacyIconColors[caseKey]]"
+              data-testid="lp-usecase-chip"
+              :class="['inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium', legacyIconBgs[caseKey], legacyIconColors[caseKey]]"
             >
               {{ feature }}
+              <UnderConstructionBadge v-if="underConstruction(`landing.useCases.items.${caseKey}.features_used`, idx)" />
             </span>
           </div>
         </div>
@@ -223,7 +242,10 @@ useSeoMeta({
               class="flex items-start gap-3"
             >
               <i :class="['pi pi-check-circle mt-0.5 shrink-0', legacyIconColors[caseKey]]" />
-              <span class="text-surface-700 dark:text-surface-300">{{ benefit }}</span>
+              <span class="text-surface-700 dark:text-surface-300">
+                {{ benefit }}
+                <UnderConstructionBadge v-if="underConstruction(`landing.useCases.items.${caseKey}.benefits`, idx)" />
+              </span>
             </li>
           </ul>
         </div>

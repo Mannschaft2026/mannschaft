@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h } from 'vue'
+
+// 先行リリース A4-2: 振り返り（範囲外）は閉鎖中・未取得では出さない。既定は開放で、閉鎖側は専用ケースで切り替える。
+const closure = vi.hoisted(() => ({ open: true }))
+mockNuxtImport('useExtendedScopeOpen', () => () => ({
+  get value() {
+    return closure.open
+  },
+}))
 
 /**
  * 色変更・自動色リセットが「チップだけでなく表示中の予定にも」即時反映されることを検証する
@@ -411,5 +419,45 @@ describe('フォールバックチップの色（§5.2.1 と §3.3 の板挟み�
     const chip = cal.allScopeOptions.value.find(o => o.value === 'TEAM:778')
     expect(chip?.color).toBe(NEUTRAL)
     expect(chip?.color).not.toBe(OLD_COLOR)
+  })
+})
+
+describe('振り返りの閉鎖中の扱い（先行リリース A4-2）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    closure.open = true
+  })
+
+  async function bootWithReflection() {
+    localStorage.clear()
+    const at = midMonth()
+    getMyCalendarLayers.mockResolvedValue({ data: [personalLayer('#059669')] })
+    getCalendarRange.mockResolvedValue({
+      data: [{
+        id: null,
+        scheduleId: null,
+        content: {
+          title: '振り返り', eventType: 'REFLECTION_RECALL', status: null,
+          referenceUuid: 'u-1', referenceKind: 'REFLECTION_RECALL',
+        },
+        time: { startAt: at, endAt: at, allDay: true },
+        scope: { scopeType: 'PERSONAL', scopeId: 0, scopeName: null, scopeIconUrl: null },
+        myAttendanceStatus: 'NONE',
+      }],
+    })
+    listPersonalSchedules.mockResolvedValue({ data: [] })
+    getMyCalendarTodos.mockResolvedValue({ data: [] })
+    return boot()
+  }
+
+  it('閉鎖中（未取得を含む）は振り返りの項目を表示対象にしない', async () => {
+    closure.open = false
+    const cal = await bootWithReflection()
+    expect(cal.filteredEvents.value).toEqual([])
+  })
+
+  it('開放中は従来どおり振り返りの項目を出す', async () => {
+    const cal = await bootWithReflection()
+    expect(cal.filteredEvents.value.map(e => e.referenceKind)).toEqual(['REFLECTION_RECALL'])
   })
 })
