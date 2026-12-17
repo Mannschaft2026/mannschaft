@@ -1839,6 +1839,13 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_029", HttpStatus.CONFLICT),
             // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
             Map.entry("CMS_030", HttpStatus.CONFLICT),
+            // CMP-261207-0834 掲載申請: CMS_031（有料記事の申請不可）・CMS_032（審査待ちの重複）・
+            // CMS_034（承認時に申請者が掲載先を脱退済み）は状態と操作の競合 → 409、
+            // CMS_033（申請の不存在。他人・審査権の無い申請も同一に畳む）は存在秘匿の 404
+            Map.entry("CMS_031", HttpStatus.CONFLICT),
+            Map.entry("CMS_032", HttpStatus.CONFLICT),
+            Map.entry("CMS_033", HttpStatus.NOT_FOUND),
+            Map.entry("CMS_034", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
             // Severity.WARN 既定の 400 のままだと存在有無が漏れる（他ドメイン同様の慣例に合わせて上書き）。
             // CMP-260923-0954 W3b: 他スコープの通知 ID は不在 ID と同一の NOT_FOUND に畳むため、

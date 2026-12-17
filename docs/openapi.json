@@ -1051,6 +1051,10 @@
       "description": "F06.4 活動記録CRUD・参加者管理"
     },
     {
+      "name": "ブログ掲載申請",
+      "description": "F06.1 個人ブログ記事のチーム・組織への掲載申請と審査"
+    },
+    {
       "name": "チーム施設管理",
       "description": "F09.5 チーム共用施設CRUD・ルール・料金・備品管理"
     },
@@ -37498,6 +37502,48 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSharePostResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/blog/posts/{id}/publication-requests": {
+      "post": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請",
+        "operationId": "applyBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequestApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "申請成功（承認不要なら即掲載）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
                 }
               }
             }
@@ -115787,6 +115833,88 @@
         }
       }
     },
+    "/api/v1/blog/publication-requests/{requestId}/reject": {
+      "patch": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請の却下",
+        "operationId": "rejectBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequestRejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "却下成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blog/publication-requests/{requestId}/approve": {
+      "patch": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請の承認",
+        "operationId": "approveBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequestApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "承認成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/blog/posts/{id}/publish": {
       "patch": {
         "tags": [
@@ -158751,6 +158879,30 @@
         }
       }
     },
+    "/api/v1/users/me/blog/publication-requests/{requestId}": {
+      "delete": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請の取消",
+        "operationId": "cancelBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "取消成功"
+          }
+        }
+      }
+    },
     "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
       "delete": {
         "tags": [
@@ -161885,6 +162037,31 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/blog/publications/{postId}": {
+      "delete": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載の取り下げ",
+        "operationId": "withdrawBlogPublication",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "取り下げ成功"
           }
         }
       }
@@ -188565,6 +188742,135 @@
           "teamId": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PublicationRequestApplyRequest": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "requestedVisibility"
+        ]
+      },
+      "ApiResponsePublicationRequestResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicationRequestResponse"
+          }
+        }
+      },
+      "PublicationRequestResponse": {
+        "type": "object",
+        "properties": {
+          "approvedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
+          "autoApproved": {
+            "type": "boolean"
+          },
+          "canCancel": {
+            "type": "boolean"
+          },
+          "copyPostId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rejectionReason": {
+            "type": "string"
+          },
+          "requestedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourcePostId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "CANCELLED",
+              "WITHDRAWN"
+            ]
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -231293,6 +231599,55 @@
           "endDate",
           "scopeId",
           "startDate"
+        ]
+      },
+      "PublicationRequestRejectRequest": {
+        "type": "object",
+        "properties": {
+          "rejectionReason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "PublicationRequestApproveRequest": {
+        "type": "object",
+        "properties": {
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "visibility"
         ]
       },
       "UpdatePublicVisibleRequest": {

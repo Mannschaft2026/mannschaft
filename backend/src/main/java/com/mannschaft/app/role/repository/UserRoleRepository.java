@@ -2853,6 +2853,72 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     List<Long> findActiveAdminUserIdsByTeamId(@Param("teamId") Long teamId);
 
     /**
+     * 指定組織の、いま所属している ADMIN のユーザー ID 一覧（CMP-261207-0834。{@link #findActiveAdminUserIdsByTeamId} の組織版）。
+     *
+     * <p>{@link #findAdminUserIdsByOrganizationId} は ADMIN と DEPUTY_ADMIN を権限で絞らずに返し、所属も見ないため、
+     * 「ADMIN ＋権限つき DEPUTY_ADMIN」の通知宛先には使えない。所属条件はチーム版と同じ形に揃える。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "AND r.name = 'ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'ORGANIZATION' " +
+            "    AND active_ms.scope_id = ur.organization_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ")",
+            nativeQuery = true)
+    List<Long> findActiveAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+
+    /**
+     * 指定組織で特定権限を持つ、いま所属している DEPUTY_ADMIN のユーザー ID 一覧
+     * （CMP-261207-0834。{@link #findDeputyAdminUserIdsByTeamIdAndPermission} の組織版）。
+     *
+     * <p>権限の判定は {@link #countDeputyAdminWithPermissionInOrganization}（認可の門
+     * {@code AccessControlService#hasAdminOrPermissionInScope} の組織経路）と同一: ロール定義は {@code rp.is_default = 1}
+     * の行だけ、権限グループはその組織のもので論理削除されていないもの。通知の宛先と審査できる人を一致させる。</p>
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "AND r.name = 'DEPUTY_ADMIN' " +
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "AND EXISTS ( " +
+            "  SELECT 1 FROM memberships active_ms " +
+            "  WHERE active_ms.user_id = ur.user_id " +
+            "    AND active_ms.scope_type = 'ORGANIZATION' " +
+            "    AND active_ms.scope_id = ur.organization_id " +
+            "    AND active_ms.left_at IS NULL " +
+            ") " +
+            "AND ( " +
+            "  EXISTS ( " +
+            "    SELECT 1 FROM role_permissions rp " +
+            "    JOIN permissions p ON p.id = rp.permission_id " +
+            "    WHERE rp.role_id = ur.role_id AND p.name = :permissionName AND rp.is_default = 1 " +
+            "  ) OR EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p2 ON p2.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.organization_id = ur.organization_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p2.name = :permissionName " +
+            "  ) " +
+            ")",
+            nativeQuery = true)
+    List<Long> findDeputyAdminUserIdsByOrganizationIdAndPermission(@Param("organizationId") Long organizationId,
+                                                                   @Param("permissionName") String permissionName);
+
+    /**
      * 指定チームの DEPUTY_ADMIN ユーザー ID 一覧を全件取得する（F10.7 問い合わせ通知用）。
      */
     @Query(value =

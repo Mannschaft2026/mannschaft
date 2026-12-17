@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3848);   // 3848 = 3845 + CMP-260909-2152 β 月次締め後訂正 3本（MonthlyShiftBudgetCorrectionController の訂正 POST・取消 POST・履歴 GET。クラスに @RequireFeature を宣言済みで未宣言増加0。0|3。未計上勤務の GET は α の ShiftBudgetClosePeriodController と同じ URL のため β 側は持たない）。
+                .isEqualTo(3853);   // 3853 = 3850 + CMP-260909-2152 β 月次締め後訂正 3本（MonthlyShiftBudgetCorrectionController の訂正 POST・取消 POST・履歴 GET。クラスに @RequireFeature を宣言済みで未宣言増加0。0|3。未計上勤務の GET は α の ShiftBudgetClosePeriodController と同じ URL のため β 側は持たない）。
+                                    // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
+                                    //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
+                                    //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
                                     // 3845 = 3844 + CMP-261207-0105 カルテの担当者候補 GET 1本
                                     //   （ChartRecordController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|11 → 0|12）。
                                     // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
