@@ -336,6 +336,12 @@ public final class PatrolEngine {
             result.censusByClass.computeIfAbsent(row.classification(), k -> new EnumMap<>(Kind.class))
                     .merge(Kind.UNRESOLVED, 1, Integer::sum);
             invariants.forEach(i -> result.skip(i, SKIP_UNMAPPED));
+            // 到達率の分母は台帳上の正常対照の対象 GET 全件に固定する（URL を作れない行も分母に入れ、未到達として数える。第2段 AC-10）
+            if (row.isRead() && !row.sysAdminOnly() && !"UNDETERMINED".equals(row.classification())) {
+                result.reach.computeIfAbsent(row.classification(), k -> new int[2])[0]++;
+                result.uncontrolled.add(new Uncontrolled(row.method(), row.path(), row.classification(), Kind.UNRESOLVED,
+                        "URL を作れない（ハンドラ未解決）"));
+            }
             return;
         }
         boolean multipart = urls.multipart(row);

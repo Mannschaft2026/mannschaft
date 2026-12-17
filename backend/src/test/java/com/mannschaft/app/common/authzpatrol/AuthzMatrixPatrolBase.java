@@ -119,6 +119,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     private static final Map<Integer, Run> RUNS = new HashMap<>();
     /** shard → 巡回が作った行の台帳と後始末（{@link PatrolSandbox}）。FIXTURES と同じ寿命。 */
     private static final Map<Integer, PatrolSandbox> SANDBOXES = new HashMap<>();
+    /** 試験データ（{@link Fixture}）→ 資源隊が作った実在資源（{@link PatrolResources}）。作り直した組（{@code runFresh}）の分も別に持つ。 */
+    private static final Map<Fixture, PatrolResources> RESOURCES = new HashMap<>();
     /** この JVM で実際に巡回を走らせた通番（結果の使い回しでないことの証拠。報告に書く）。 */
     private static final AtomicLong RUN_SERIAL = new AtomicLong();
 
@@ -218,6 +220,17 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
      * 作ったテーブル・行を記録しない資源は、後始末も状態比較（AC-5）も対象にならない。トランザクション内で呼ばれる。
      */
     void createResources(Fixture f, PatrolSandbox sb) {
+        PatrolResources made = PatrolResources.create(em, transactionManager, f, sb);
+        synchronized (RESOURCES) {
+            RESOURCES.put(f, made);
+        }
+    }
+
+    /** この試験データの実在資源（作っていなければ null）。 */
+    private static PatrolResources resourcesOf(Fixture f) {
+        synchronized (RESOURCES) {
+            return RESOURCES.get(f);
+        }
     }
 
     /** 後続の隊の編集点（主体隊・資源隊）: 正常に成功し得る書き込みの許可リスト（{@link PatrolWritePolicy}）。既定は何も許可しない。 */
@@ -530,6 +543,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
     private final class RealUrls implements UrlFactory {
         private final Fixture f;
+        /** 資源隊が作った実在資源（無ければ従来どおり存在しない値で埋める）。 */
+        private final PatrolResources resources;
+        /** 直近の {@link #url} の対象行（資源の値を行のパスから引く）。 */
+        private PatrolRow currentRow;
         /** 同じ method・パスに JSON 用と multipart 用の 2 つのハンドラがあるときは、登録の順序に依存せず JSON 用を選ぶ。 */
         private record Entry(HandlerMethod handler, boolean multipart) {
         }
@@ -538,6 +555,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
         RealUrls(Fixture f) {
             this.f = f;
+            this.resources = resourcesOf(f);
             for (Map.Entry<RequestMappingInfo, HandlerMethod> e : handlerMapping.getHandlerMethods().entrySet()) {
                 Set<RequestMethod> methods = e.getKey().getMethodsCondition().getMethods();
                 boolean multipart = e.getKey().getConsumesCondition().getConsumableMediaTypes().stream()
@@ -620,6 +638,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 return null;
             }
             unrealScope = false;
+            currentRow = row;
             Map<String, MethodParameter> pathParams = new HashMap<>();
             List<MethodParameter> queries = new ArrayList<>();
             for (MethodParameter mp : handler.getMethodParameters()) {
@@ -677,6 +696,14 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             if (type.isArray() || Collection.class.isAssignableFrom(type)) {
                 type = param == null ? String.class : ResolvableType.forMethodParameter(param).getNested(2).resolve(String.class);
             }
+            // 実在資源（資源隊）: スコープ変数・userId 以外の資源変数は、作った実在の値で埋める（作っていない種別は従来どおり）
+            if (resources != null && currentRow != null && !PatrolEngine.isGenericScopeVar(name)
+                    && !PatrolEngine.isTeamVar(prev, name) && !PatrolEngine.isOrgVar(prev, name) && !lower.equals("userid")) {
+                Optional<String> real = resources.valueFor(currentRow, name, prev, spec);
+                if (real.isPresent() && fitsType(type, real.get())) {
+                    return real.get();
+                }
+            }
             String v;
             if (PatrolEngine.isGenericScopeVar(name)) {
                 v = lower.equals("scopeid") ? scopeId(spec.generic(), spec, false)
@@ -728,11 +755,17 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             return v;
         }
 
+        /** 直近の対象行が PUBLIC 区分で、公開テナント D を作れている（公開ページの行は D のスコープで叩く）。 */
+        private boolean publicRow() {
+            return resources != null && resources.hasPublicTenant() && currentRow != null
+                    && "PUBLIC".equals(currentRow.classification());
+        }
+
         private String scopeId(ScopeKind kind, UrlSpec spec, boolean slug) {
             return switch (spec.tenant()) {
                 case MISSING -> slug ? NO_SUCH_SLUG : String.valueOf(NO_SUCH_ID);
                 case C -> slug ? f.slugC() : String.valueOf(f.idC());
-                case A -> kind == ScopeKind.TEAM
+                case A -> publicRow() ? resources.publicScope(kind, slug) : kind == ScopeKind.TEAM
                         ? (slug ? f.teamASlug() : String.valueOf(f.teamA()))
                         : (slug ? f.orgASlug() : String.valueOf(f.orgA()));
             };
@@ -760,6 +793,22 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     static boolean isRealizableScopeType(Class<?> type) {
         return isIntegral(type) || type == String.class
                 || type == com.mannschaft.app.config.TeamScopeId.class || type == com.mannschaft.app.config.OrgScopeId.class;
+    }
+
+    /** 資源の値が引数の型に束縛できるか（束縛できない値は認可に届かず 400 になるので使わない）。 */
+    private static boolean fitsType(Class<?> type, String value) {
+        if (isIntegral(type)) {
+            return value.matches("\\d+");
+        }
+        if (type == UUID.class) {
+            try {
+                UUID.fromString(value);
+                return true;
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        return !type.isEnum();
     }
 
     private static boolean isIntegral(Class<?> type) {
@@ -801,6 +850,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         r.reach.forEach((cls, a) -> out.append("reach\t").append(cls).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
         r.uncontrolled.forEach(u -> out.append("uncontrolled\t").append(u.method()).append('\t').append(u.path()).append('\t')
                 .append(u.classification()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n'));
+        appendResourceReport(out, r);
         r.violations.values().forEach(v -> out.append("violation\t").append(v.key()).append('\t').append(v.evidence()).append('\n'));
         run.rowCountChanges().forEach((t, n) -> out.append("rowchange\t").append(t).append('\t').append(n).append('\n'));
         Files.createDirectories(Paths.get(OUT_DIR));
@@ -815,6 +865,27 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
                 shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),
                 r.reach.entrySet().stream().map(e -> e.getKey() + Arrays.toString(e.getValue())).collect(Collectors.joining(" ")));
+    }
+
+    /** 資源隊の報告: 作れた資源の数・作れなかった種別（未対応。AC-11）・未到達の GET の理由区分（AC-10）。 */
+    private void appendResourceReport(StringBuilder out, Result r) throws IOException {
+        PatrolResources res = resourcesOf(ensureFixture());
+        if (res != null) {
+            res.madeCounts().forEach((k, n) -> out.append("resource\t").append(k).append('\t').append(n).append('\n'));
+            res.unsupported().forEach((k, why) -> out.append("unsupported\t").append(k).append('\t').append(why).append('\n'));
+        }
+        Map<String, PatrolRow> byKey = PatrolRow.loadClassification().stream().collect(Collectors.toMap(PatrolRow::key, row -> row));
+        for (PatrolEngine.Uncontrolled u : r.uncontrolled) {
+            if (u.classification().contains("/")) {
+                continue; // 書き込みの正常対照・個別契約（到達率の分母ではない）
+            }
+            PatrolRow row = byKey.get(u.method() + "\t" + u.path());
+            List<String> unresolved = row == null || res == null ? null : PatrolResourceValues.unresolvedVars(res, row);
+            PatrolReachReason reason = row == null ? PatrolReachReason.RESOURCE_UNSUPPORTED
+                    : PatrolReachReason.classify(row, u.kind(), u.evidence(), unresolved);
+            out.append("unreached\t").append(u.classification()).append('\t').append(u.method()).append('\t').append(u.path())
+                    .append('\t').append(reason.label()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n');
+        }
     }
 
     static boolean isRegenerate() {
