@@ -178,6 +178,11 @@ interface OpenOptions {
   actor: { id: number; systemRole: string | null } | null
   /** 画面固有の応答（パス → data）。共通の fixtures より優先する。 */
   extraFixtures?: Record<string, unknown>
+  /**
+   * ハイドレーション待ちが時間切れのとき再読込するか（既定 true。helpers/wait の既定どおり）。
+   * 再読込の有無そのものを確かめるテスト（AC-8p）では false にし、待ちの再読込で判定が緩まないようにする。
+   */
+  reloadOnTimeout?: boolean
 }
 
 interface OpenedPage {
@@ -186,10 +191,18 @@ interface OpenedPage {
   apiCalls: () => string[]
   /** 最初の文書応答（SSR の HTML）。 */
   ssrHtml: string
+  /** 最初の goto を含む、主フレームの文書遷移の回数（goto の前から数える。1 なら再読込していない）。 */
+  documentNavigations: () => number
 }
 
 async function openPage(context: BrowserContext, options: OpenOptions): Promise<OpenedPage> {
   const page = await context.newPage()
+  // 主フレームの文書遷移を goto の前から数える（開放の確定やハイドレーション待ちで起きた再読込も取りこぼさない）。
+  // 同一文書内の履歴操作（pushState 等）は Playwright の framenavigated にも出るので、文書の要求で数える。
+  let documentNavigations = 0
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentNavigations += 1
+  })
   // 通知の STOMP 接続は外部境界。BE なしで Nuxt へ実接続させない。
   await page.routeWebSocket('**/ws/**', socket => socket.close())
   const actor = options.actor
@@ -224,9 +237,9 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
   const flagsSettled = page.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/public/feature-flags')
   const response = await page.goto(options.path)
   const ssrHtml = (await response?.text()) ?? ''
-  await waitForHydration(page)
+  await waitForHydration(page, { reloadOnTimeout: options.reloadOnTimeout ?? true })
   await flagsSettled
-  return { page, apiCalls: () => [...calls], ssrHtml }
+  return { page, apiCalls: () => [...calls], ssrHtml, documentNavigations: () => documentNavigations }
 }
 
 async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: ClosureMode): Promise<Page> {
@@ -346,18 +359,16 @@ test.describe('先行リリース動的番人: LP の範囲外は隠さず工事
 
       // AC-8p（unknown→open）: SSR は BE が無く閉鎖状態を取れない（unknown＝隠す側）ので、SSR の HTML には札が出る。
       // ハイドレーション後にクライアントの取得が開放を返すと、再読込なしで札が消え、閉鎖先リンクが出る。
-      const open = await openPage(context, { path: screen.path, mode: 'open', actor: null })
-      let navigations = 0
-      open.page.on('framenavigated', (frame) => {
-        if (frame === open.page.mainFrame()) navigations += 1
-      })
+      // 遷移は openPage が goto の前から数える。最初の goto（1 回）だけを除き、再読込があれば赤にする。
+      const open = await openPage(context, { path: screen.path, mode: 'open', actor: null, reloadOnTimeout: false })
       expect(open.ssrHtml, `${screen.path}: SSR（unknown）の HTML に工事中の札が出る`).toContain(`data-testid="${BADGE}"`)
       await expectReady(open.page, screen.ready, `${screen.path}（open）`)
       await expect(open.page.getByTestId(BADGE), `${screen.path}（open）: 工事中の札が消える`).toHaveCount(0)
       await expect.poll(async () => closedPaths(await renderedPaths(open.page, 'a[href]')), { message: `${screen.path}: 開放中に出るべき閉鎖先リンク` })
         .toEqual(expect.arrayContaining(screen.openLinks))
       expect(await renderedPaths(open.page, 'a[href]'), `${screen.path}（open）: 範囲内リンク`).toEqual(expect.arrayContaining(screen.inScope))
-      expect(navigations, `${screen.path}: 札が消えるまでに再読込していない`).toBe(0)
+      await open.page.waitForLoadState('networkidle')
+      expect(open.documentNavigations(), `${screen.path}: 札が消えるまでに再読込していない（最初の goto の 1 回だけ）`).toBe(1)
       await open.page.close()
     })
   }
