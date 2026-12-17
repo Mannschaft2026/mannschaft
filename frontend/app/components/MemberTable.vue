@@ -232,7 +232,7 @@ async function onChangeRole(userId: number, roleId: number) {
       method: 'PATCH',
       body: { roleId },
     })
-    notification.success('ロールを変更しました')
+    notification.success(t('member.roleChanged'))
     await loadMembers()
     await awaitLatestMembersLoad()
     emit('roleChanged')
@@ -241,7 +241,7 @@ async function onChangeRole(userId: number, roleId: number) {
     // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
-    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : t('member.roleChangeFailed'))
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -250,17 +250,17 @@ async function onChangeRole(userId: number, roleId: number) {
 
 async function onRemoveMember(userId: number, displayName: string) {
   if (removingMemberId.value !== null) return
-  if (!confirm(`${displayName} をメンバーから除外しますか？`)) return
+  if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
   removingMemberId.value = userId
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}`, { method: 'DELETE' })
-    notification.success('メンバーを除外しました')
+    notification.success(t('member.removed'))
     await loadMembers()
     emit('memberRemoved')
   }
   catch {
-    notification.error('メンバー除外に失敗しました')
+    notification.error(t('member.removeFailed'))
   }
   finally {
     removingMemberId.value = null
@@ -327,7 +327,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     data-key="userId"
     @page="onPage"
   >
-    <Column header="メンバー" field="displayName">
+    <Column :header="$t('member.columns.name')" field="displayName">
       <template #body="{ data }">
         <div class="flex items-center gap-3">
           <Avatar
@@ -344,7 +344,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column header="ロール" field="roleName" style="width: 160px">
+    <Column :header="$t('member.columns.role')" field="roleName" style="min-width: 160px">
       <template #body="{ data }">
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
@@ -398,7 +398,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column header="参加日" field="joinedAt" style="width: 120px">
+    <Column :header="$t('member.columns.joinedAt')" field="joinedAt" style="min-width: 120px">
       <template #body="{ data }">
         {{ formatMemberDate(data.joinedAt) }}
       </template>
@@ -417,7 +417,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" header="操作" style="width: 140px">
+    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" :header="$t('member.columns.actions')" style="min-width: 140px">
       <template #body="{ data }">
         <div class="flex gap-1">
           <Button
@@ -438,7 +438,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             text
             rounded
             size="small"
-            :aria-label="`${data.displayName}をメンバーから除外`"
+            :aria-label="$t('member.removeAria', { name: data.displayName })"
             :data-testid="`member-remove-${data.userId}`"
             :disabled="removingMemberId !== null"
             :loading="removingMemberId === data.userId"
@@ -449,7 +449,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <template #empty>
       <div class="p-4 text-center text-surface-500">
-        メンバーはまだいません
+        {{ $t('member.empty') }}
       </div>
     </template>
   </DataTable>

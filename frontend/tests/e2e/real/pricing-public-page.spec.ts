@@ -36,6 +36,18 @@ test.beforeAll(async ({ request }) => {
     flags.find((f) => f.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED')?.enabled,
     '閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED が ON（開放）の環境で実行すること。閉鎖中は /pricing が 404 になる',
   ).toBe(true)
+  // FE サーバー（Nitro middleware）は閉鎖状態を 5 秒使い回し、範囲内ページ（/product・/）の SSR では取得を待たずに
+  // 最後に取れた値を置く（A4-2 T1）。直前に閉鎖キーを開いた環境では最初の 1 要求が古い「閉」を引き継ぎ、その画面では
+  // 料金導線が出ない。閉鎖表に当たる /pricing は取得を待って判定するので、これが 200 になるまで待って FE 側の値も「開」にそろえる。
+  await expect
+    .poll(
+      async () =>
+        (
+          await request.get('/pricing', { headers: { Accept: 'text/html' }, maxRedirects: 0 })
+        ).status(),
+      { message: 'FE サーバーの閉鎖判定が開に切り替わる（/pricing が 200）', timeout: 60_000, intervals: [1_000, 2_000] },
+    )
+    .toBe(200)
 })
 
 async function shot(page: Page, name: string) {
