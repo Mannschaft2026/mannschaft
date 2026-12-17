@@ -359,6 +359,8 @@ public interface TeamRepository
                     SELECT ur.team_id AS team_id, ur.user_id AS user_id
                       FROM user_roles ur
                       WHERE ur.team_id IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM teams tv
+                                        WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
                     UNION
                     SELECT ms.scope_id AS team_id, ms.user_id AS user_id
                       FROM memberships ms
@@ -601,10 +603,14 @@ public interface TeamRepository
     /**
      * 1 チームの在籍実勢（{@link #recalculateMemberCounts} と同じ条件: user_roles ∪ 在籍中の memberships、
      * 生存している ACTIVE な利用者）を数える（1 本。CMP-261124-0159）。
+     * 非公開チーム（{@code MEMBERS_AND_ABOVE}）では user_roles だけの人（在籍を失った元管理者・GUEST）を数えない
+     * （CMP-261124-0159 PR-ALIC-BE。{@code ScopeMemberCountSql} と同じ定義）。
      */
     @Query(value = """
             SELECT COUNT(*) FROM (
                 SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND NOT EXISTS (SELECT 1 FROM teams tv
+                                  WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
                 UNION
                 SELECT ms.user_id AS user_id FROM memberships ms
                   WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL

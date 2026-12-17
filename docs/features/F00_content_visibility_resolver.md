@@ -3490,9 +3490,31 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | 資格（カテゴリ・自分の資格・資格詳細・証明書 URL・マトリクス・検索・CSV。R-skill-1〜7） | 門 | カテゴリ・自分の資格は既存の `checkRegularMemberOrAbove`（在籍必須）、詳細・証明書は既存の秘匿ゲート（AC-0159-94）、マトリクス・検索・CSV は `SkillViewerAccessGuard` に上限を AND |
 | 本人のポイント残高・履歴（R-loyalty-1・6） | 対象外 | 本人資産（本人が顧客として得たポイント。殿裁定の「本人資産は上限対象外」） |
 | 課金の権利サマリ・ベータ特典・運営の親組織候補（R-billing-1〜3） | 対象外 | 契約・運営の情報でチームの中身ではない |
-| ブログ設定（R-cms-1）・公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
-| 参加申請（R-joinrequest-1・2）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 対象外 | 入口・権限管理（`exempt_direct_calls.txt` の既決どおり） |
+| ブログ設定（R-cms-1） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は「運営の設定値」として対象外に分類したが、入口の `hasAdminOrPermissionInScope` が `user_roles` だけを見ており、在籍を失ってロールだけが残った元管理者に非公開チームの設定を返していた（アリシゼーション ALIC-2）。読み取りは `BlogScopeSettingsAccessGuard#requireScopeManagerForRead` で上限を AND し、越える人は部外者と同じ 404 `CMS_*_NOT_FOUND`。更新（PUT）は従来どおり |
+| 公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
+| 参加申請の一覧（R-joinrequest-1）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は入口・権限管理として対象外に分類したが、いずれも管理者向けに申請者・相手・依頼者（利用者 ID・申請文・表示名）を返す読み取りで、管理者の判定が `user_roles` だけを見ていた（アリシゼーション ALIC-1・2）。上限を AND し、越える人には部外者と同一応答（参加申請は 404 `JOIN_REQUEST_001`、委譲打診・再招待依頼は 403 `COMMON_002`） |
+| 自分の参加申請（R-joinrequest-2） | 対象外 | 入口（申請者は非所属が前提。本人の申請だけを返す） |
 | FAQ 編集画面（R-faq-1） | 対象外（殿の裁定待ち） | 公開ページに載せる FAQ の編集。入口は `@accessGuard.isScopeAdmin`（PR-SA で読み取りの在籍の無いロールを拒否済み） |
+
+**PR-ALIC-BE（アリシゼーションの裏取り。2026-12-17）**: 経路台帳の TEAM の GET を、在籍のある ADMIN・在籍を失って `user_roles` の ADMIN だけが残った元管理者・部外者の 3 人で非公開チームに投げて比べたところ、元管理者だけが 200 を受ける管理者向けの GET が 7 本あった。番人を置いて全 GET を流すと、さらに他メンバーの試合統計（R-match-12・13）・頑張り記録のテンプレート設定（R-effortrecord-1）で元管理者だけが認可を通る経路が見つかった（「対象外」に分類されていた参加申請一覧・ブログ設定・委譲打診・再招待依頼・確認通知の下書き、「門」の回覧統計、「Resolver」のキープ一覧）。分類の誤りは台帳を読むだけでは見つからないため、**台帳の分類に依らず全 GET を実際に呼んで比べる番人** `RoleOnlyAdminTeamGetParityIT`（§20.6）を置いた。新しく上限を付けた入口は docs/security/03 §3.6 に従い SYSTEM_ADMIN も免除しない（区分 (b)。`isBeyondTeamContentCap` / `findTeamIdsBeyondContentCapWithoutExemption`）。書き込みの管理者判定は規則 9 のとおり従来と同一。
+
+| 経路 | 判定 | 実装 |
+|---|---|---|
+| 参加申請の一覧（R-joinrequest-1） | 門 | `JoinRequestService#listForReviewers` の TEAM 分岐で `isBeyondTeamContentCap` を AND。越える人は部外者と同一の 404 `JOIN_REQUEST_001`（申請者・申請文・日時を返さない） |
+| 回覧統計（R-circulation-2） | 門 | 台帳では門だったが、`CirculationService#getStats` は `checkAdminOrAbove`（`user_roles` のみ）だけで守っていた。`isBeyondTeamContentCap` で部外者と同一の 403 `COMMON_002` |
+| ブログ設定（R-cms-1） | 門 | 上表のとおり（読み取りだけ） |
+| 委譲打診（R-role-1） | 門 | `OwnershipTransferOfferController#listPendingTeamOffers` で `isBeyondTeamContentCap` なら 403 `COMMON_002`（Service の `isAdmin` の拒否と同一） |
+| 再招待依頼（R-role-2） | 門 | `InviteReissueRequestService#list` で招待権限の判定の後に `isBeyondTeamContentCap` を AND（403 `COMMON_002`）。再招待・見送り（書き込み）は従来どおり |
+| キープ一覧（R-schedule-15） | 門（Resolver から分類し直し） | 一覧は Resolver を通らず `hasRoleOrAbove`（`user_roles` のロールも数える）だけで守っていた。`ScheduleKeepAccessGuard#requireScopeAccess` で読み取りの要求だけ上限を AND（不在と同じ 404 `KEEP_NOT_FOUND`）。作成・並べ替えは従来どおり。個々のキープは Resolver（`canViewUuid`）が上限を課す |
+| 他メンバーの試合の個人統計・タイムライン（R-match-12・13） | 門（区分 (b) を追加） | 番人が見つけた漏えい。`MatchStatsController#assertCanViewOtherUserStats` の管理者の短絡（`isAdminOrAbove`）に `MatchStatsAggregationService#isViewerBeyondTeamContentCap`（コントローラの構築子は D-5 の凍結キーのため注入済みのサービス経由）を AND。越える人は部外者と同じ 403 `MATCH_010` |
+| 頑張り記録のテンプレートの指標設定（R-effortrecord-1） | 門（区分 (b) を追加） | 番人が見つけた漏えい。`EffortTeamAccessGuard#requireTemplateManagerForRead` で `checkAdminOrAbove` に上限を AND（テンプレートの検索より前。部外者と同じ 403 `COMMON_002`）。更新は従来どおり |
+| 支払い明細 CSV（R-payment-9） | 門（据え置き・番人の許可リスト） | 実在する項目では上限で部外者と同じ 403 `COMMON_002`。不在の項目 ID では元管理者が 404 `PAYMENT_001`（部外者は 403）になるが、不在 ID の応答を公開範囲で変えない既存の契約（`PaymentScopeContentAccessMatrixIT#不在IDの応答は公開範囲で変わらない`）を優先し、番人の許可リストに理由付きで載せる |
+| 確認通知の下書き（R-notification-8・9） | 対象外（据え置き） | 本人が書いた下書きだけを返す（`findByScopeTypeAndScopeIdAndUserId`）。他人の情報もチームの中身も返さないため、番人の許可リストに理由付きで載せる |
+| 自分の有効権限（R-team-6） | 対象外（応答をそろえた） | 本人の状態だけを返すが、元管理者に ADMIN と全権限を返して画面が管理者の導線を出していた（ALIC-3）。上限を越えるチームでは部外者と同じ形（`roleName: null`・`permissions: []`・管理者の旗はすべて false）を返す |
+| 所属チーム一覧 `/me/teams`・業務アラート `/admin/business-alerts/summary`（TEAM の経路の外） | 上限で除外 | `user_roles` だけが残ったチームも列挙して、非公開チームの名前・人数・管理者の旗を返していた（ALIC-3）。`findTeamIdsBeyondContentCapWithoutExemption` で一括 1 回判定して外す。業務アラートは外した結果管理チームが残らなければ `@PreAuthorize` で拒否される部外者と同じ 403 `COMMON_002`（合計件数は残ったチームで数え直す） |
+| チームの人数（`metadata.memberCount`・一覧の `memberCount`・`teams.member_count`）とメンバー一覧（R-team-5・R-team-1） | 定義をそろえた | F01.2 02「チーム・組織のヘッダと一覧のメンバー数」は「現役メンバーシップと役職付与の両方」を数えるが、非公開チームでは在籍の無い役職付与（元管理者・GUEST）は規則 9 で部外者と同一のため、**非公開チームでは在籍中の memberships だけ**を数え、一覧にも出さない（ALIC-6。`ScopeMemberCountSql`・`TeamRepository#recalculateMemberCounts` / `#countLiveMembers`・`TeamService#getMembers` / `#getAllMembers`）。公開側のチームは従来どおり |
+
+固定: `RoleOnlyAdminAlicizationRegressionIT`（各不備の回帰と公開チームの対）・`AlicizationBeScopeContentAccessMatrixIT`（`alicization_be.yaml`。門に分類し直した 4 経路の 8 区分と元管理者・親組織 ADMIN）・`RoleOnlyAdminTeamGetParityIT`（全 GET の番人）。
 
 **PR-E2EFIX（実機 E2E #5901 の所見。2026-12-16）**: 行動メモの投稿先候補（`GET /action-memos/available-teams`）は `user_roles ∪ memberships` の所属をそのまま返していたため、在籍を失ってロールだけが残った元管理者に非公開チームの名前が出ていた。候補は投稿（書き込み）の判定と同じ区分 (b)（`findTeamIdsBeyondContentCapWithoutExemption`。SYSTEM_ADMIN の免除なし）で絞り、投稿（`publish-to-team`・`publish-daily-to-team`）も `isBeyondTeamContentCap` で非所属と同じ 404 `ACTION_MEMO_019` にする。公開側のチームは従来どおり。`ActionMemoScopeService` の構築子は D-5 凍結ストアの照合キーのため、絞り込みはトランザクションを開かない `ActionMemoPostTargetService` に置いた。固定は `ActionMemoPostTargetContentCapIT`。FE は、シェル（チーム・組織）が判定（詳細の取得）を終えて閲覧できると決まるまで `feature-display-policies` を取得しない（AC-0159-98。拒否のとき子の API は 0 本）。また、拒否・取得失敗でシェルが子ページを描かないときは、遷移の読み込み表示をシェルが終える（`useSettleNavigationWithoutChildPage`。子ページの Suspense が完了を知らせないため、全画面スピナーが残っていた）。
 
@@ -3505,6 +3527,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - `TeamContentAudienceCoverageTest`（新設・ArchUnit）: §20.5.4 の宛先作成メソッドを、非公開チーム用の絞り込みを経ずに通知・fan-out へ渡す呼び出しを禁止する（許可リストは理由付き）。
 - `MembersOnlyTeamEntryChokePointTest`（新設・ArchUnit）: `memberships` への SUPPORTER 在籍の作成・変更と `user_roles` への GUEST 付与が、入口の関所（F01.2 03「入口の関所」）以外から行われないこと（入口の網羅の番人。精査 S-5）。
 - `MembersOnlyTeamSupporterInvariantIT`（新設）: 非公開化・招待承諾・申請承認・ロール変更の操作列の後、非公開チームに在籍中の SUPPORTER（`memberships.role_kind='SUPPORTER' AND left_at IS NULL`）と GUEST（`user_roles`）が 0 件であること。
+- `RoleOnlyAdminTeamGetParityIT`（PR-ALIC-BE・新設）: 経路台帳（`routes.tsv`）の HTTP の GET 行**すべて**（分類が「対象外」「Resolver」「門」のどれでも。公開経路を含む）を、非公開チームに対して在籍を失って `user_roles` の ADMIN だけが残った元管理者と部外者で呼び、status・`error.code`（両者 2xx なら時刻の項目を除いた本文）が食い違えば赤にする（分類の誤りを台帳の外から捕まえる）。正当な例外（本人の下書きなど本人分だけを返す経路）は `scope_content_gate/role_only_admin_parity_allowlist.tsv` に補助 ID と理由を載せ、食い違わなくなった行・台帳に無い行は赤（縮める一方）。偽 green 防止に、在籍のある ADMIN で 2xx になる経路の下限を持つ。
 - Resolver: `AbstractContentVisibilityResolver` の上限判定の単体テスト（チーム 4 段 × 閲覧者ロール 6 種＋未ログイン＋SystemAdmin の全組合せ）と、問い合わせ本数の番人（`filterAccessible` で 50 チーム混在でも追加問い合わせ 1 本）。
 
 ### 20.7 非機能要件
