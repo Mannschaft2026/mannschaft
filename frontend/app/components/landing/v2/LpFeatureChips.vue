@@ -1,42 +1,37 @@
 <script setup lang="ts">
 import type { LpFeature } from './LpFeatureDialog.vue'
+import { isLpUnderConstructionChip } from '~/utils/lpUnderConstruction'
 
 const { t } = useI18n()
 
 // slug が非 null のものは既存 /features/{slug} ページが実在する（team/calendar/chat/shift/forms/gallery/billing/matching）。
-// slug が null のものはモーダルで説明のみ表示し、詳細リンクは出さない。
-// scopeOut が true のものは先行リリースの範囲外機能（閉鎖中はチップごと隠す）。slug を持つものは /features/{slug} の
-// 閉鎖状態でも判定されるが、slug を持たない範囲外機能（wallet・karte・village）は閉鎖キーそのもので判定する。
-interface LpFeatureChip extends LpFeature {
-  scopeOut?: boolean
-}
-const features: LpFeatureChip[] = [
+// チップはモーダルで説明するだけで /features へのリンクは出さない（slug はダイアログの旧データ展開に使う）。
+// 先行リリースの閉鎖中・未取得（fail-closed）は、範囲外の 8 件（LP_UNDER_CONSTRUCTION_CHIP_KEYS）を隠さず
+// 「工事中」の札付きで出し、押せなくする（A4-5 T10。札の対象は機能の BE パッケージが範囲内かで決める）。
+const features: LpFeature[] = [
   { key: 'team', icon: 'pi pi-users', slug: 'team' },
   { key: 'schedule', icon: 'pi pi-calendar', slug: 'calendar' },
   { key: 'reservation', icon: 'pi pi-bookmark', slug: null },
-  { key: 'shift', icon: 'pi pi-clock', slug: 'shift', scopeOut: true },
+  { key: 'shift', icon: 'pi pi-clock', slug: 'shift' },
   { key: 'chat', icon: 'pi pi-comments', slug: 'chat' },
   { key: 'timeline', icon: 'pi pi-hashtag', slug: null },
   { key: 'circulation', icon: 'pi pi-inbox', slug: null },
-  { key: 'survey', icon: 'pi pi-chart-bar', slug: 'forms', scopeOut: true },
+  { key: 'survey', icon: 'pi pi-chart-bar', slug: 'forms' },
   { key: 'files', icon: 'pi pi-folder', slug: 'gallery' },
-  { key: 'billing', icon: 'pi pi-credit-card', slug: 'billing', scopeOut: true },
-  { key: 'matching', icon: 'pi pi-trophy', slug: 'matching', scopeOut: true },
+  { key: 'billing', icon: 'pi pi-credit-card', slug: 'billing' },
+  { key: 'matching', icon: 'pi pi-trophy', slug: 'matching' },
   { key: 'safety', icon: 'pi pi-shield', slug: null },
   { key: 'qr', icon: 'pi pi-qrcode', slug: null },
-  { key: 'wallet', icon: 'pi pi-wallet', slug: null, scopeOut: true },
-  { key: 'karte', icon: 'pi pi-heart', slug: null, scopeOut: true },
-  { key: 'village', icon: 'pi pi-map', slug: null, scopeOut: true },
+  { key: 'wallet', icon: 'pi pi-wallet', slug: null },
+  { key: 'karte', icon: 'pi pi-heart', slug: null },
+  { key: 'village', icon: 'pi pi-map', slug: null },
 ]
 
-// 閉鎖中・閉鎖状態が未取得のときは範囲外機能のチップを出さない（fail-closed。SSR でも起動時プラグインが状態を入れる）。
-const { isRouteAvailable } = useRouteAvailability()
+// SSR でも起動時プラグインが閉鎖状態を入れるので、SSR の HTML にも札が出る。unknown→open で再読込なしに押せるようになる。
 const scopeOpen = useExtendedScopeOpen()
-const visibleFeatures = computed(() =>
-  features.filter(
-    (f) => (!f.scopeOut || scopeOpen.value) && (f.slug === null || isRouteAvailable(`/features/${f.slug}`)),
-  ),
-)
+function underConstruction(f: LpFeature): boolean {
+  return !scopeOpen.value && isLpUnderConstructionChip(f.key)
+}
 
 const dialogVisible = ref(false)
 const selected = ref<LpFeature | null>(null)
@@ -61,17 +56,31 @@ function openFeature(f: LpFeature) {
       </div>
 
       <div class="flex flex-wrap justify-center gap-2.5">
-        <button
-          v-for="f in visibleFeatures"
-          :key="f.key"
-          type="button"
-          class="inline-flex items-center gap-2 rounded-full field-bordered bg-white px-4 py-2 text-sm font-medium text-surface-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary hover:shadow-sm dark:bg-surface-800 dark:text-surface-200"
-          @click="openFeature(f)"
-        >
-          <i :class="[f.icon, 'text-primary']" />
-          {{ t(`landing.v2.features.items.${f.key}.title`) }}
-        </button>
+        <template v-for="f in features" :key="f.key">
+          <!-- 工事中: button・a にせず、フォーカスも受けない（押しても何も起きない） -->
+          <div
+            v-if="underConstruction(f)"
+            data-testid="lp-feature-chip"
+            aria-disabled="true"
+            class="inline-flex max-w-full cursor-not-allowed flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full field-bordered bg-surface-50 px-4 py-2 text-sm font-medium text-surface-400 dark:bg-surface-800/60 dark:text-surface-500"
+          >
+            <i :class="[f.icon, 'text-surface-400']" />
+            {{ t(`landing.v2.features.items.${f.key}.title`) }}
+            <UnderConstructionBadge />
+          </div>
+          <button
+            v-else
+            type="button"
+            data-testid="lp-feature-chip"
+            class="inline-flex items-center gap-2 rounded-full field-bordered bg-white px-4 py-2 text-sm font-medium text-surface-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:text-primary hover:shadow-sm dark:bg-surface-800 dark:text-surface-200"
+            @click="openFeature(f)"
+          >
+            <i :class="[f.icon, 'text-primary']" />
+            {{ t(`landing.v2.features.items.${f.key}.title`) }}
+          </button>
+        </template>
       </div>
+      <UnderConstructionNote v-if="!scopeOpen" />
 
       <!-- 料金の正直な説明 -->
       <p class="mt-6 text-center text-sm text-surface-500">
