@@ -386,7 +386,7 @@
       "tests": [
         {
           "name": "CMP-261208-0146 の取り下げの申告",
-          "evidence": "docs/task-list/changes/CMP-261208-0146--20261217T094622Z--811599.md"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/e0619ba2ce0dc2d3ffbd27760abfb7bcc2136fad/docs/task-list/changes/CMP-261208-0146--20261217T094622Z--811599.md"
         },
         {
           "name": "TaskListCmpIdDuplicateGuardTest",
