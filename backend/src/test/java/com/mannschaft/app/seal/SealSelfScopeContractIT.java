@@ -3,8 +3,10 @@ package com.mannschaft.app.seal;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.seal.dto.StampRequest;
 import com.mannschaft.app.seal.entity.ElectronicSealEntity;
 import com.mannschaft.app.seal.repository.ElectronicSealRepository;
+import com.mannschaft.app.seal.service.SealStampService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -78,6 +80,9 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ElectronicSealRepository sealRepository;
+
+    @Autowired
+    private SealStampService sealStampService;
 
     @PersistenceContext
     private EntityManager em;
@@ -163,39 +168,43 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
     // AC-3b 閉鎖中、範囲外のメソッドは閉鎖で拒否する
     // ═════════════════════════════════════════════════════════════════════
 
-    /** AC-3b のケース（ケース ID・メソッド・パス・本文・SYSTEM_ADMIN で叩くか）。{me} と {seal} は実行時に置き換える。 */
+    /**
+     * AC-3b のケース（ケース ID・メソッド・パス・本文・SYSTEM_ADMIN で叩くか・開放中に期待する業務の成功ステータス）。
+     * {me}・{seal}・{stamp}（本人の押印ログ）は実行時に置き換える。
+     */
     static Stream<Arguments> closedEndpoints() {
         String scopeDefaults = "{\"defaults\":[{\"scopeType\":\"DEFAULT\",\"scopeId\":null,\"variant\":\"LAST_NAME\"}]}";
         return Stream.of(
-                Arguments.of("3b-01 SealController#getScopeDefaults", HttpMethod.GET, "/api/v1/users/{me}/seals/scope-defaults", null, false),
-                Arguments.of("3b-02 SealController#updateScopeDefaults", HttpMethod.PUT, "/api/v1/users/{me}/seals/scope-defaults", scopeDefaults, false),
-                Arguments.of("3b-03 SealController#getSeal", HttpMethod.GET, "/api/v1/users/{me}/seals/{seal}", null, false),
+                Arguments.of("3b-01 SealController#getScopeDefaults", HttpMethod.GET, "/api/v1/users/{me}/seals/scope-defaults", null, false, 200),
+                Arguments.of("3b-02 SealController#updateScopeDefaults", HttpMethod.PUT, "/api/v1/users/{me}/seals/scope-defaults", scopeDefaults, false, 200),
+                Arguments.of("3b-03 SealController#getSeal", HttpMethod.GET, "/api/v1/users/{me}/seals/{seal}", null, false, 200),
                 Arguments.of("3b-04 SealController#createSeal", HttpMethod.POST, "/api/v1/users/{me}/seals",
-                        "{\"variant\":\"FIRST_NAME\",\"displayText\":\"他人名\"}", false),
+                        "{\"variant\":\"FIRST_NAME\",\"displayText\":\"他人名\"}", false, 201),
                 Arguments.of("3b-05 SealController#updateSeal", HttpMethod.PUT, "/api/v1/users/{me}/seals/{seal}",
-                        "{\"displayText\":\"他人名\"}", false),
-                Arguments.of("3b-06 SealController#deleteSeal", HttpMethod.DELETE, "/api/v1/users/{me}/seals/{seal}", null, false),
-                Arguments.of("3b-07 SealStampController#listStamps", HttpMethod.GET, "/api/v1/users/{me}/stamps", null, false),
+                        "{\"displayText\":\"他人名\"}", false, 200),
+                Arguments.of("3b-06 SealController#deleteSeal", HttpMethod.DELETE, "/api/v1/users/{me}/seals/{seal}", null, false, 204),
+                Arguments.of("3b-07 SealStampController#listStamps", HttpMethod.GET, "/api/v1/users/{me}/stamps", null, false, 200),
                 Arguments.of("3b-08 SealStampController#stamp", HttpMethod.POST, "/api/v1/users/{me}/stamps",
-                        "{\"sealId\":{seal},\"targetType\":\"CHART\",\"targetId\":1}", false),
-                Arguments.of("3b-09 SealStampController#revokeStamp", HttpMethod.POST, "/api/v1/users/{me}/stamps/1/revoke", null, false),
-                Arguments.of("3b-10 SealStampController#verifyStamp", HttpMethod.GET, "/api/v1/users/{me}/stamps/1/verify", null, false),
+                        "{\"sealId\":{seal},\"targetType\":\"CHART\",\"targetId\":1}", false, 201),
+                Arguments.of("3b-09 SealStampController#revokeStamp", HttpMethod.POST, "/api/v1/users/{me}/stamps/{stamp}/revoke", null, false, 200),
+                Arguments.of("3b-10 SealStampController#verifyStamp", HttpMethod.GET, "/api/v1/users/{me}/stamps/{stamp}/verify", null, false, 200),
                 Arguments.of("3b-11 SealStampController#setScopeDefault", HttpMethod.POST, "/api/v1/users/{me}/stamps/scope-defaults",
-                        "{\"scopeType\":\"DEFAULT\",\"scopeId\":null,\"sealId\":{seal}}", false),
-                Arguments.of("3b-12 SealAdminController#listAllSeals", HttpMethod.GET, "/api/v1/admin/seals", null, true),
-                Arguments.of("3b-13 SealAdminController#regenerateAll", HttpMethod.POST, "/api/v1/admin/seals/regenerate", null, true));
+                        "{\"scopeType\":\"DEFAULT\",\"scopeId\":null,\"sealId\":{seal}}", false, 200),
+                Arguments.of("3b-12 SealAdminController#listAllSeals", HttpMethod.GET, "/api/v1/admin/seals", null, true, 200),
+                Arguments.of("3b-13 SealAdminController#regenerateAll", HttpMethod.POST, "/api/v1/admin/seals/regenerate", null, true, 200));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("closedEndpoints")
     @ExtendedScopeClosed
     @DisplayName("AC-3b 閉鎖中、範囲外の印鑑 API は本人（運営 API は SYSTEM_ADMIN）でも 403 FEATURE_GATE_001 で、印鑑は変わらない")
-    void 閉鎖中は範囲外メソッドを拒否する(String caseId, HttpMethod method, String path, String body, boolean asAdmin)
-            throws Exception {
+    void 閉鎖中は範囲外メソッドを拒否する(String caseId, HttpMethod method, String path, String body, boolean asAdmin,
+            int openStatus) throws Exception {
         Long mine = seal(meId, SealVariant.LAST_NAME, "山田");
+        Long stamp = stampLog(mine);
         Long actor = asAdmin ? systemAdminId : meId;
 
-        perform(method, path, body, mine, bearer(actor, asAdmin))
+        perform(method, path, body, mine, stamp, bearer(actor, asAdmin))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
 
@@ -208,13 +217,15 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("closedEndpoints")
-    @DisplayName("AC-3b（開放中の対照）範囲外の印鑑 API は閉鎖の 403 にならない（従来どおりの業務応答）")
-    void 開放中は閉鎖で拒否しない(String caseId, HttpMethod method, String path, String body, boolean asAdmin)
-            throws Exception {
+    @DisplayName("AC-3b（開放中の対照）範囲外の印鑑 API は本人（運営 API は SYSTEM_ADMIN）なら従来どおり業務として成功する（ケースごとの期待ステータス）")
+    void 開放中は閉鎖で拒否しない(String caseId, HttpMethod method, String path, String body, boolean asAdmin,
+            int openStatus) throws Exception {
         Long mine = seal(meId, SealVariant.LAST_NAME, "山田");
+        Long stamp = stampLog(mine);
         Long actor = asAdmin ? systemAdminId : meId;
 
-        perform(method, path, body, mine, bearer(actor, asAdmin))
+        perform(method, path, body, mine, stamp, bearer(actor, asAdmin))
+                .andExpect(status().is(openStatus))
                 .andExpect(content().string(not(containsString("FEATURE_GATE_001"))));
     }
 
@@ -326,9 +337,10 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
         assertThat(sealRepository.findByUserIdOrderByCreatedAtAsc(meId)).isEmpty();
     }
 
-    private ResultActions perform(HttpMethod method, String path, String body, Long sealId, String bearer)
-            throws Exception {
-        String resolved = path.replace("{me}", meId.toString()).replace("{seal}", sealId.toString());
+    private ResultActions perform(HttpMethod method, String path, String body, Long sealId, Long stampLogId,
+            String bearer) throws Exception {
+        String resolved = path.replace("{me}", meId.toString()).replace("{seal}", sealId.toString())
+                .replace("{stamp}", stampLogId.toString());
         MockHttpServletRequestBuilder builder = request(method, resolved).header("Authorization", bearer);
         if (body != null) {
             builder = builder.contentType(MediaType.APPLICATION_JSON).content(body.replace("{seal}", sealId.toString()));
@@ -349,6 +361,11 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
         return users.save(UserEntity.builder().email("sealself-" + UUID.randomUUID() + "@example.com")
                 .lastName(lastName).firstName(firstName).displayName(lastName + firstName).isSearchable(false)
                 .status(UserEntity.UserStatus.ACTIVE).locale("ja").timezone("Asia/Tokyo").build()).getId();
+    }
+
+    /** 本人の押印ログを 1 件作る（取消・検証のケースが業務として成功する対象。閉鎖は Controller だけなので Service は使える）。 */
+    private Long stampLog(Long sealId) {
+        return sealStampService.stamp(meId, new StampRequest(sealId, "CHART", 1L, null)).getId();
     }
 
     private Long seal(Long userId, SealVariant variant, String displayText) {
