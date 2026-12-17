@@ -559,7 +559,7 @@ POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		32
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		33
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
