@@ -8,4 +8,3 @@
 ファイル	リテラル	件数	理由
 components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${created.id}/live	1	A4-5 で扱う非リンク部品（試合）。閉鎖先 /teams/*/matches/*/live
 components/schedule/EventDetailPanel.vue	/teams/${props.scopeId}/matches/${existing.id}/live	1	A4-5 で扱う非リンク部品（試合）。閉鎖先 /teams/*/matches/*/live
-composables/chat/useChatWebSocket.ts	/villages/${lobbyMatch[1]}/lobby/presence	1	STOMP の購読宛先（画面遷移ではない。誤検出として残す）

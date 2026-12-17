@@ -14,7 +14,6 @@ GET	/api/v1/files/{fileId}/download-url	FEATURE_GATE_001	A4	範囲内画面に�
 GET	/api/v1/users/me/line/status	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す）（line）
 GET	/api/v1/teams/{teamId}/loyalty/award-requests	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
 GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
-GET	/api/v1/teams/{teamId}/loyalty/operation-catalog	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す。陣 A4-5 T8。A4-5 T1 の抽出是正で検出）（loyalty）
 GET	/api/v1/teams/{teamId}/loyalty/settings	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
 GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す。陣 A4-5 T6。A4-5 T1 の抽出是正で検出）（match）
 GET	/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能の導線・要素（画面側で外す。陣 A4-5 T6。A4-5 T1 の抽出是正で検出）（match）

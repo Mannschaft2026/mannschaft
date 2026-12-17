@@ -7,6 +7,7 @@ vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => ({ getTeam: mocks
 vi.mock('~/composables/useTeamLoyaltyApi', () => ({
   useTeamLoyaltyApi: () => ({ catalog: mocks.catalog }),
 }))
+vi.mock('~/composables/useRouteAvailability', () => ({ useExtendedScopeOpen: () => ref(true) }))
 vi.stubGlobal('useTeamApi', () => ({ getTeam: mocks.getTeam }))
 vi.stubGlobal('useTeamLoyaltyApi', () => ({ catalog: mocks.catalog }))
 vi.stubGlobal('ref', ref)
@@ -14,6 +15,8 @@ vi.stubGlobal('computed', computed)
 vi.stubGlobal('shallowRef', shallowRef)
 vi.stubGlobal('watch', watch)
 vi.stubGlobal('onUnmounted', vi.fn())
+// 先行リリース A4-5 T8: ロイヤルティは範囲外。既存の権限の試験は開放中を前提にする（閉鎖中の挙動は useLoyaltyStaffAccess.closure.spec.ts）
+vi.stubGlobal('useExtendedScopeOpen', () => ref(true))
 describe('チーム営業導線の権限（AC05/06/32）', () => {
   beforeEach(() => {
     mocks.getTeam.mockReset()
