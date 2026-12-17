@@ -1,5 +1,6 @@
 {
   "file_sharing": {
+    "teamPageTitle": "File sharing",
     "visibility": {
       "label": "Minimum visible role",
       "help": "Set the minimum role that can view or download this folder/file. If unset, all members can view it.",

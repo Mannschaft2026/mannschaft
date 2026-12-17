@@ -103,6 +103,13 @@ class BlogPostServiceAdditionalTest {
     @Mock
     private org.springframework.context.MessageSource messageSource;
 
+    /** CMP-261207-0834: 掲載元の個人記事の削除の連動。 */
+
+    @Mock
+
+    private com.mannschaft.app.cms.service.BlogPublicationCascadeService publicationCascadeService;
+
+
     @InjectMocks
     private BlogPostService service;
 

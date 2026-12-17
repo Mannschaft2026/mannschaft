@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261215-0523",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5828,
+    "sha": "a05317e0ded9e2e3eb9b34cda44505337efb1f62"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "マージ時点の世代の Task-List PR Gate の cancelled は、同じ head SHA・check名・appでマージ前に完了した success がある場合に限り判定から除き、failure・timed_out・別名・success無し・cancelledのみは従来どおり拒否する",
+      "tests": [
+        {
+          "name": "CMP-261215-0523: マージの最中に置き換えられて cancelled になった Task-List PR Gate は…判定から除く（#3838 型）と境界",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "実装（summarizeImplementationChecks）",
+          "evidence": "scripts/completion-evidence.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "規約文書（completion-evidence.md の checkの世代規則）を同期する",
+      "tests": [
+        {
+          "name": "規約文書の同期",
+          "evidence": "docs/development/completion-evidence.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実例 #5713（実装PR #3838 型）のゲートが修正後に合格した（run 49935670524）",
+      "tests": [
+        {
+          "name": "Task-List PR Gate run 49935670524 success（#5713）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49935670524"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49584991837
+    },
+    {
+      "runId": 49584992020
+    },
+    {
+      "runId": 49584991921
+    },
+    {
+      "runId": 49584991831
+    },
+    {
+      "runId": 49584992157
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5828"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CIゲートのスクリプトと規約文書だけの変更で画面・APIを変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CIゲートのスクリプトと規約文書だけの変更で画面・導線を変えない"
+    }
+  },
+  "regressions": []
+}
