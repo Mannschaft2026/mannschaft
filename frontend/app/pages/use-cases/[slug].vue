@@ -157,7 +157,7 @@ useSeoMeta({
             v-for="(chip, idx) in v2Chips"
             :key="idx"
             data-testid="lp-usecase-chip"
-            class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary"
+            class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary"
           >
             {{ chip }}
             <UnderConstructionBadge v-if="underConstruction(`landing.v2.usecase_pages.${v2Key}.chips`, idx)" />
@@ -222,7 +222,7 @@ useSeoMeta({
               v-for="(feature, idx) in featuresUsed"
               :key="idx"
               data-testid="lp-usecase-chip"
-              :class="['inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium', legacyIconBgs[caseKey], legacyIconColors[caseKey]]"
+              :class="['inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium', legacyIconBgs[caseKey], legacyIconColors[caseKey]]"
             >
               {{ feature }}
               <UnderConstructionBadge v-if="underConstruction(`landing.useCases.items.${caseKey}.features_used`, idx)" />

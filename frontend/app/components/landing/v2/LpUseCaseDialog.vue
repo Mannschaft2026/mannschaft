@@ -106,7 +106,7 @@ const chips = computed(() => {
             v-for="(chip, idx) in chips"
             :key="idx"
             data-testid="lp-usecase-chip"
-            class="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
+            class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
           >
             {{ chip }}
             <UnderConstructionBadge v-if="underConstruction('chips', idx)" />

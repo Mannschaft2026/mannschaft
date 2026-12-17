@@ -12,9 +12,10 @@ const { t } = useI18n()
 <template>
   <span
     data-testid="under-construction-badge"
-    class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[0.7rem] font-semibold leading-none text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+    class="inline-flex max-w-full items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 align-middle text-[0.7rem] font-semibold leading-tight text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
   >
-    <i class="pi pi-wrench text-[0.6rem]" aria-hidden="true" />
-    {{ t('landing.under_construction.badge') }}
+    <i class="pi pi-wrench shrink-0 text-[0.6rem]" aria-hidden="true" />
+    <!-- 狭いカード（スマホの 2 列タイル等）では札の文言も折り返してはみ出さない（FE 規約 §3b） -->
+    <span class="min-w-0 break-words">{{ t('landing.under_construction.badge') }}</span>
   </span>
 </template>

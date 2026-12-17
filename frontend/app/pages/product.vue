@@ -102,7 +102,7 @@ const hasUnderConstructionFeature = computed(() => features.some((f) => !isRoute
 
       <!-- 料金プラン（F20.1 AC-41: 誠実表示。未確定価格は表示しない） -->
       <div class="mb-16" data-testid="product-pricing-section">
-        <h2 class="mb-6 flex items-center justify-center gap-2 text-center text-2xl font-bold text-surface-900 dark:text-white">
+        <h2 class="mb-6 flex flex-wrap items-center justify-center gap-2 text-center text-2xl font-bold text-surface-900 dark:text-white">
           {{ t('billing.lp.heading') }}
           <UnderConstructionBadge v-if="!scopeOpen" />
         </h2>
@@ -130,7 +130,7 @@ const hasUnderConstructionFeature = computed(() => features.some((f) => !isRoute
           <span
             v-else
             aria-disabled="true"
-            class="mt-6 inline-flex cursor-not-allowed items-center gap-2 rounded-xl bg-surface-200 px-6 py-3 font-semibold text-surface-500 dark:bg-surface-700 dark:text-surface-400"
+            class="mt-6 inline-flex max-w-full cursor-not-allowed flex-wrap items-center justify-center gap-2 rounded-xl bg-surface-200 px-6 py-3 font-semibold text-surface-500 dark:bg-surface-700 dark:text-surface-400"
           >
             {{ t('billing.lp.viewPlansCta') }}
             <UnderConstructionBadge />

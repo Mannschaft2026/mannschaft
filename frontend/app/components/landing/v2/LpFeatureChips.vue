@@ -62,7 +62,7 @@ function openFeature(f: LpFeature) {
             v-if="underConstruction(f)"
             data-testid="lp-feature-chip"
             aria-disabled="true"
-            class="inline-flex cursor-not-allowed items-center gap-2 rounded-full field-bordered bg-surface-50 px-4 py-2 text-sm font-medium text-surface-400 dark:bg-surface-800/60 dark:text-surface-500"
+            class="inline-flex max-w-full cursor-not-allowed flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full field-bordered bg-surface-50 px-4 py-2 text-sm font-medium text-surface-400 dark:bg-surface-800/60 dark:text-surface-500"
           >
             <i :class="[f.icon, 'text-surface-400']" />
             {{ t(`landing.v2.features.items.${f.key}.title`) }}
