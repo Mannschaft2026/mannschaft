@@ -1,5 +1,7 @@
 package com.mannschaft.app.shift;
 
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -12,6 +14,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftPdfFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.apache.pdfbox.Loader;
@@ -51,6 +54,8 @@ class ShiftPdfQueryCountIT extends AbstractMySqlIntegrationTest {
     private ShiftSlotRepository slotRepository;
     @Autowired
     private ShiftPositionRepository positionRepository;
+    @Autowired
+    private UserRepository userRepository;
 
     @PersistenceContext
     private EntityManager em;
@@ -61,10 +66,7 @@ class ShiftPdfQueryCountIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-20: 枠 1 件と、異なるポジション・担当者を持つ枠 6 件で、PDF 生成全体の SQL 本数が同じ")
     void 枠数に依らず同じSQL本数() throws Exception {
-        teamId = insertTeam("PDFQ チーム");
-        adminId = insertUser("pdfq-admin@example.com");
-        MembershipTestHelper.insertMembership(em, adminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
+        setUpTeamAndAdmin();
 
         Long single = schedule("PDFQ 枠1件", 1);
         Long many = schedule("PDFQ 枠6件", 6);
@@ -80,6 +82,71 @@ class ShiftPdfQueryCountIT extends AbstractMySqlIntegrationTest {
             String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
             assertThat(text).contains("PDFQ チーム").contains("ポジション5").contains("姓5 名5").contains("姓6 名6");
         }
+    }
+
+    @Test
+    @DisplayName("越境: 他チームのポジションを参照する既存枠は役割「未設定」で、他チームのポジション名は PDF に出ない。SQL 本数も一定")
+    void 他チームのポジション名は出さない() throws Exception {
+        setUpTeamAndAdmin();
+        Long otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "PDFQ 他チーム", "pdfq-o-" + System.nanoTime());
+        Long foreignPosition = positionRepository.save(ShiftPositionEntity.builder()
+                .teamId(otherTeamId).name("他チーム秘密ポジション").displayOrder(1).build()).getId();
+        Long single = schedule("PDFQ 越境1件", 1);
+        Long many = schedule("PDFQ 越境6件", 6);
+        // 既存データとして、他チームのポジションを指す枠を紛れ込ませる（書き込み側の検証が無かった時代の行を想定）
+        for (Long scheduleId : List.of(single, many)) {
+            slotRepository.save(ShiftSlotEntity.builder().scheduleId(scheduleId)
+                    .slotDate(LocalDate.of(2026, 10, 2)).startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(11, 0))
+                    .positionId(foreignPosition).requiredCount(1).build());
+        }
+        em.flush();
+
+        assertThat(measure(many)).as("越境参照を含んでも枠数に依らず SQL 本数は同じ").isEqualTo(measure(single));
+        try (PDDocument document = Loader.loadPDF(facade.generateTeamPdf(many, adminId))) {
+            String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+            assertThat(text).doesNotContain("他チーム秘密ポジション").contains("10:00 11:00 未設定");
+        }
+    }
+
+    @Test
+    @DisplayName("AC-15: 実 DB の論理削除済みユーザー（退会者）を担当にした枠は「退会したユーザー」で、旧氏名・ID は PDF に出ない")
+    void 論理削除済みユーザーは退会したユーザー() throws Exception {
+        setUpTeamAndAdmin();
+        Long scheduleId = scheduleRepository.save(ShiftScheduleEntity.builder()
+                .teamId(teamId).title("PDFQ 退会者").periodType(ShiftPeriodType.WEEKLY)
+                .startDate(LocalDate.of(2026, 10, 1)).endDate(LocalDate.of(2026, 10, 7))
+                .status(ShiftScheduleStatus.PUBLISHED).publishedAt(LocalDateTime.of(2026, 9, 25, 9, 0))
+                .createdBy(adminId).build()).getId();
+        UserEntity active = newUser("現役", "太郎");
+        UserEntity withdrawn = newUser("退会済", "花子");
+        slotRepository.save(ShiftSlotEntity.builder().scheduleId(scheduleId)
+                .slotDate(LocalDate.of(2026, 10, 2)).startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(10, 0))
+                .requiredCount(2)
+                .assignedUserIds("[" + active.getId() + "," + withdrawn.getId() + "]").build());
+        withdrawn.softDelete();
+        userRepository.saveAndFlush(withdrawn);
+        em.clear();
+
+        try (PDDocument document = Loader.loadPDF(facade.generateTeamPdf(scheduleId, adminId))) {
+            String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+            assertThat(text).contains("現役 太郎").contains("退会したユーザー")
+                    .doesNotContain("退会済").doesNotContain("花子");
+        }
+    }
+
+    private void setUpTeamAndAdmin() {
+        teamId = TeamOrgFixtureHelper.insertTeam(em, "PDFQ チーム", "pdfq-" + System.nanoTime());
+        adminId = newUser("管理", "者").getId();
+        MembershipTestHelper.insertMembership(em, adminId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
+    }
+
+    private UserEntity newUser(String lastName, String firstName) {
+        return userRepository.saveAndFlush(UserEntity.builder()
+                .email("pdfq-" + java.util.UUID.randomUUID() + "@example.com")
+                .lastName(lastName).firstName(firstName).displayName("PDFQ ニックネーム")
+                .status(UserEntity.UserStatus.ACTIVE).isSearchable(false)
+                .locale("ja").timezone("Asia/Tokyo").build());
     }
 
     private long measure(Long scheduleId) {
@@ -108,8 +175,8 @@ class ShiftPdfQueryCountIT extends AbstractMySqlIntegrationTest {
         for (int i = 1; i <= slotCount; i++) {
             Long positionId = positionRepository.save(ShiftPositionEntity.builder()
                     .teamId(teamId).name("ポジション" + i).displayOrder(i).build()).getId();
-            Long u1 = insertUser("pdfq-" + title.hashCode() + "-" + i + "a@example.com", "姓" + i, "名" + i);
-            Long u2 = insertUser("pdfq-" + title.hashCode() + "-" + i + "b@example.com", "副" + i, "員" + i);
+            Long u1 = newUser("姓" + i, "名" + i).getId();
+            Long u2 = newUser("副" + i, "員" + i).getId();
             userIds.add(u1);
             slotRepository.save(ShiftSlotEntity.builder()
                     .scheduleId(scheduleId)
@@ -123,46 +190,5 @@ class ShiftPdfQueryCountIT extends AbstractMySqlIntegrationTest {
         }
         em.flush();
         return scheduleId;
-    }
-
-    private Long insertUser(String email) {
-        return insertUser(email, "PDFQ", "テスト");
-    }
-
-    private Long insertUser(String email, String lastName, String firstName) {
-        em.createNativeQuery(
-                        "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
-                                + "is_searchable, handle_searchable, contact_approval_required, "
-                                + "online_visibility, dm_receive_from, encryption_key_version, "
-                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                                + "care_notification_enabled, offline_only, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:email, :ln, :fn, 'PDFQ ニックネーム', 'ACTIVE', "
-                                + "1, 1, 1, "
-                                + "'NOBODY', 'ANYONE', 1, "
-                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                                + "1, 0, "
-                                + "NOW(), NOW())")
-                .setParameter("email", email)
-                .setParameter("ln", lastName)
-                .setParameter("fn", firstName)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
-    }
-
-    private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('pq-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
     }
 }
