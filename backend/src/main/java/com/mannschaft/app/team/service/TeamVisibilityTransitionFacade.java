@@ -158,8 +158,10 @@ public class TeamVisibilityTransitionFacade {
                     roleTransition.cleanUpForMembersOnlyTransition(teamId, removedSupporters);
             removedGuests = role.removedGuestUserIds();
             // 在籍数は在籍の終了と GUEST の割当の削除の後に、既存の集計（recalculateMemberCounts）と同じ条件で再集計する
-            //（チーム行は先頭で FOR UPDATE 済み。反映待ちの加入の AFTER_COMMIT 再集計とも同じ値に収束する）
-            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembers(teamId));
+            //（チーム行は先頭で FOR UPDATE 済み。反映待ちの加入の AFTER_COMMIT 再集計とも同じ値に収束する）。
+            // 公開範囲の書き換え（下の updateTeam）はまだなので、遷移先の公開範囲を明示して数える。チーム行の公開範囲で数えると
+            // 変更前の公開範囲で在籍の無い元管理者まで数え、詳細・一覧と食い違う（PR-ALIC-BE。SQL の本数は同じ 1 本）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembersAs(teamId, target.name()));
             int rejectedApplications = supporterTransition.rejectPendingApplications(teamId);
             int deactivatedLinks = sharedFileLinkService.deactivateLinksForTeam(teamId);
             int deactivatedSignageTokens = signageAccessTokenService.deactivateTokensForTeam(teamId);
@@ -170,6 +172,11 @@ public class TeamVisibilityTransitionFacade {
                             + "supporterTokens={}, sharedLinks={}, signageTokens={}, chatMemberships={}", teamId, actorUserId,
                     removedSupporters.size(), removedGuests.size(), rejectedApplications,
                     role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens, revokedChatMemberships);
+        } else if (changesVisibility && current == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            // メンバー限定 → 公開側: 非公開の間は数えなかった在籍の無いロールだけの人（元管理者など）を、公開側の数え方へ戻す。
+            // 公開範囲の書き換え（下の updateTeam）はまだなので遷移先の公開範囲を明示して数える（PR-ALIC-BE。チーム行は先頭で
+            // FOR UPDATE 済み。非公開化の SQL の本数〔AC-0159-106〕は変わらない）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembersAs(teamId, target.name()));
         }
 
         TeamResponse body = withFlushedVersion(teamId, teamService.updateTeam(teamId, req).getData());

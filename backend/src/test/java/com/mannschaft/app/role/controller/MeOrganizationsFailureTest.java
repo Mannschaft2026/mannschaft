@@ -35,7 +35,7 @@ class MeOrganizationsFailureTest {
         var access = mock(AccessControlService.class);
         var controller = new MeController(userRoles, mock(RoleRepository.class), mock(TeamQueryService.class),
                 mock(TeamOrgMembershipQueryService.class), mock(OrganizationQueryService.class), access,
-                mock(MembershipBatchQueryService.class));
+                mock(MembershipBatchQueryService.class), mock(com.mannschaft.app.common.ScopeContentAccessGate.class));
         var mvc = MockMvcBuilders.standaloneSetup(controller).build();
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("1110", "", List.of()));

@@ -11,6 +11,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.organization.service.OrganizationInviteQueryService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.provisioning.service.ProvisioningGate;
@@ -97,6 +98,8 @@ public class InviteReissueRequestService {
     private final AuditLogService auditLogService;
     private final Clock clock;
     private final ExtendedScopeGate extendedScopeGate;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールを招待権限者扱いしない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 再招待で付与するロール（設計 d）。招待で付与できるロール（{@link InviteRolePolicy#isInvitable}: MEMBER/SUPPORTER。
@@ -112,6 +115,12 @@ public class InviteReissueRequestService {
     public Page<InviteReissueRequestResponse> list(String scopeType, String slug, Long actorUserId, int page, int size) {
         Long scopeId = resolveScopeId(scopeType, slug);
         requireInviter(actorUserId, scopeType, scopeId);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: 招待権限の判定は user_roles だけを見るため、非公開チームでは在籍を失って
+        // ロールだけが残った元管理者にも依頼者の表示名・アバターを返していた。一覧（読み取り）には親チーム上限（区分 (b)。
+        // docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を AND し、越える人には部外者と同じ 403 COMMON_002。
+        if (TEAM.equals(scopeType) && scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         PageRequest pageable = PageRequest.of(safePage, safeSize);
