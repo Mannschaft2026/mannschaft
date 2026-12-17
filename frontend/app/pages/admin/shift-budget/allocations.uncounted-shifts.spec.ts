@@ -404,3 +404,62 @@ describe('締め後追加の訂正番号の競合', () => {
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
   })
 })
+
+
+// CMP-260909-2152 Codex r6 P2: 未計上の勤務を開いたまま組織を切り替えたら、取得の世代を進めて両ダイアログと対象を破棄する。
+// 旧組織の応答が後から届いても、新組織の画面に旧組織の勤務者・時給を出さない。
+describe('組織の切替と未計上の勤務の後着応答', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  async function switchOrganization(id: string) {
+    scope.current = { type: 'organization', id }
+    await flushPromises()
+  }
+
+  it('取得中に組織を切り替えると、旧組織の一覧の応答が後から届いても表示せずダイアログを閉じる', async () => {
+    const late = deferred<ReturnType<typeof candidates>>()
+    listUncountedShifts.mockReturnValueOnce(late.promise)
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+
+      await switchOrganization('20')
+      late.resolve(candidates())
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-501-6"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('2026-06-06')
+    }
+    finally {
+      await switchOrganization('10')
+    }
+  })
+
+  it('締め後追加の確認ダイアログを開いたまま組織を切り替えると、両ダイアログと対象を破棄し、旧組織へ ADD を送れない', async () => {
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="uncounted-shift-add-rate"]').exists()).toBe(true)
+
+      await switchOrganization('20')
+
+      expect(wrapper.find('[data-testid="uncounted-shift-add-rate"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+      expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    }
+    finally {
+      await switchOrganization('10')
+    }
+  })
+})

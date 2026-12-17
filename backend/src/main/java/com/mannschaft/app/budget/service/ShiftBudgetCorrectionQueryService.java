@@ -90,6 +90,31 @@ public class ShiftBudgetCorrectionQueryService {
     }
 
     /**
+     * 指定の元の確定明細（消化行ID）のうち、最新の訂正で取り消されている（集計に入らない）もの。未計上勤務の一覧が、
+     * 締め済みの原明細を取り消した勤務枠×人を再び候補に出すために使う（Codex r6 P1）。生死の判定は ADD の重複検査
+     * （{@code ShiftBudgetCorrectionCommandService#requireNoLiveDuplicate}）と同じ規則（訂正が無ければ生存、あれば最新の
+     * 訂正後の状態）。明細数に依らず1クエリ。
+     */
+    @Transactional(readOnly = true)
+    public Set<Long> cancelledOriginals(Collection<Long> consumptionIds) {
+        if (consumptionIds == null || consumptionIds.isEmpty()) {
+            return Set.of();
+        }
+        Map<Long, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : ShiftBudgetCorrectionCommandService.latestPerLine(
+                correctionRepository.findAllByConsumptionIds(consumptionIds))) {
+            latest.put(c.getConsumptionId(), c);
+        }
+        Set<Long> cancelled = new HashSet<>();
+        for (Long consumptionId : consumptionIds) {
+            if (!ShiftBudgetCorrectionCommandService.originalLive(latest.get(consumptionId))) {
+                cancelled.add(consumptionId);
+            }
+        }
+        return cancelled;
+    }
+
+    /**
      * 指定の勤務枠のうち、生存する締め後追加（ADD）がある勤務枠×人（割当・締め期間を問わない）。公開・再公開の記録が、
      * 締め後に追加済みの勤務を移動先の未締め期間で予定（PLANNED）として二重に計上しないために使う（Codex r2 P1-2）。
      * 勤務枠数に依らず1クエリ。

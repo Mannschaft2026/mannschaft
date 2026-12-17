@@ -8,6 +8,7 @@ import com.mannschaft.app.shiftbudget.dto.MonthlyCloseCorrectionRequest;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseReversalRequest;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCorrectionCoordinator;
 import com.mannschaft.app.shiftbudget.service.MonthlyShiftBudgetCorrectionHistoryFacade;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +47,7 @@ public class MonthlyShiftBudgetCorrectionController {
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable Long allocationId,
             @PathVariable String yearMonth,
-            @RequestBody MonthlyCloseCorrectionRequest request) {
+            @Valid @RequestBody MonthlyCloseCorrectionRequest request) {
         return ApiResponse.of(coordinator.correct(organizationId, allocationId, yearMonth, request));
     }
 

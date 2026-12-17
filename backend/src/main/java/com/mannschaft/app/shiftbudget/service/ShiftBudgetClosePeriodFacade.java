@@ -77,8 +77,13 @@ public class ShiftBudgetClosePeriodFacade {
         ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString(),
                 shifts.stream().map(ShiftBudgetUncountedShiftService.UncountedShift::slotId).distinct().toList());
         Set<ShiftBudgetAddedSlotUsers.SlotUser> addedSet = new HashSet<>(added.slotUsers());
+        // 締め済みの原明細がある勤務枠×人は、原明細がすべて最新の訂正で取り消されているときだけ候補に残す
+        // （ADD の重複検査と同じ規則。budget の訂正行で一括判定する。Codex r6 P1）
+        Set<Long> cancelled = correctionQueryService.cancelledOriginals(shifts.stream()
+                .flatMap(s -> s.confirmedConsumptionIds().stream()).distinct().toList());
         List<ShiftBudgetUncountedShiftService.UncountedShift> remaining = shifts.stream()
                 .filter(s -> !addedSet.contains(new ShiftBudgetAddedSlotUsers.SlotUser(s.slotId(), s.userId())))
+                .filter(s -> cancelled.containsAll(s.confirmedConsumptionIds()))
                 .toList();
         // 組織を離脱した勤務者は追加できない（登録時の所属検査と同じ条件を一括で見て、追加不可の理由を返す。Codex r4 P2）
         Set<Long> addableWorkers = budgetAdmin

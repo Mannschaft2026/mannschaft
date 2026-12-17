@@ -183,7 +183,11 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
                 && (r.content() == null || r.content().length() <= 500);
         switch (kind) {
             // 勤務日が締め期間に入るかは、締め期間を解決してから判定する（暦月では判定しない）
+            // 勤務枠なしのシフト単独指定は拒否する（Codex r6 P2）: 追加明細の勤務の同一性と重複検査は勤務枠×人で決まり、
+            // シフトは勤務枠から導かれる付随情報（勤務枠を指定したときだけ勤務枠のシフトと一致するかを検証する）。
+            // 勤務枠なしの追加は「勤務枠の無い勤務」なので、検証できないシフトの参照を台帳に残さない
             case BudgetMonthlyCloseCorrectionEntity.KIND_ADD -> ok = ok && r.userId() != null && r.workDate() != null
+                    && (r.shiftId() == null || r.slotId() != null)
                     && validAmounts(r.hours(), r.hourlyRate(), MAX_ADD_HOURS, true);
             case BudgetMonthlyCloseCorrectionEntity.KIND_MODIFY -> ok = ok
                     && validAmounts(r.hours(), r.hourlyRate(), MAX_LINE_HOURS, false) && hasLineTarget(r);

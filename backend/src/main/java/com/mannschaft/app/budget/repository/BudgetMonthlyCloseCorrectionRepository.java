@@ -83,6 +83,13 @@ public interface BudgetMonthlyCloseCorrectionRepository
     List<BudgetMonthlyCloseCorrectionEntity> findAddedBySlotIdsForShare(@Param("slotIds") Collection<Long> slotIds);
 
     /**
+     * 指定の元の確定明細（消化行ID）の訂正行を、締め記録を問わずすべて読む（ロックなし。未計上勤務の一覧で、
+     * 取消済みの元の確定明細を判定するため。各明細の最新は呼出側が選ぶ）。
+     */
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.consumptionId IN :consumptionIds")
+    List<BudgetMonthlyCloseCorrectionEntity> findAllByConsumptionIds(@Param("consumptionIds") Collection<Long> consumptionIds);
+
+    /**
      * 指定の元の確定明細（消化行ID）の訂正行を、締め記録を問わずすべて行ロック付きで読む（重複検査用。各明細の最新は呼出側が選ぶ）。
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

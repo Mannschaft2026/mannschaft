@@ -463,6 +463,28 @@ function onPage(event: { page: number; rows: number }) {
   load()
 }
 
+/**
+ * 未計上の勤務の一覧・締め後追加のダイアログと対象を破棄する（組織の切替時）。取得の世代を進めて、旧組織の応答が後から
+ * 届いても新組織の画面へ旧組織の勤務者・時給を出さない（CMP-260909-2152 Codex r6 P2）。
+ */
+function resetUncounted() {
+  ++uncountedRequest
+  uncountedVisible.value = false
+  uncountedTarget.value = null
+  uncountedPeriods.value = []
+  uncountedMonth.value = ''
+  uncountedItems.value = []
+  uncountedRevision.value = 0
+  uncountedLoading.value = false
+  uncountedError.value = null
+  uncountedNotClosed.value = false
+  addVisible.value = false
+  addTarget.value = null
+  addRate.value = ''
+  addReason.value = ''
+  addConflict.value = false
+}
+
 watch(organizationId, () => {
   ++loadRequest
   ++saveRequest
@@ -470,6 +492,7 @@ watch(organizationId, () => {
   formVisible.value = false
   editingAllocation.value = null
   clearFormErrors()
+  resetUncounted()
   load()
 })
 whenAdminGuardReady(ready, load)

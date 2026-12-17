@@ -259,8 +259,12 @@ public interface ShiftBudgetConsumptionRepository
             + "AND c.workDate BETWEEN :from AND :to")
     long countPlannedInRange(@Param("allocationId") Long allocationId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 
-    /** 指定の枠群について、生存 PLANNED／CONFIRMED のある (slotId, userId)（未計上候補の除外用。割当を問わない）。 */
-    @Query("SELECT c.slotId AS slotId, c.userId AS userId FROM ShiftBudgetConsumptionEntity c WHERE c.slotId IN :slotIds "
+    /**
+     * 指定の枠群について、生存 PLANNED／CONFIRMED の消化行の (slotId, userId, 消化行ID, 状態)（未計上候補の判定用。割当を問わない）。
+     * PLANNED は常に計上済み。CONFIRMED（締め済みの原明細）は、最新の訂正で取り消されていれば未計上として候補に戻す
+     * （判定は budget の訂正行で行う。Codex r6 P1）。
+     */
+    @Query("SELECT c.slotId AS slotId, c.userId AS userId, c.id AS consumptionId, c.status AS status FROM ShiftBudgetConsumptionEntity c WHERE c.slotId IN :slotIds "
             + "AND c.deletedAt IS NULL AND c.status IN (com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.PLANNED, "
             + "com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED)")
     List<SlotUserRow> findLiveSlotUsers(@Param("slotIds") Collection<Long> slotIds);
@@ -270,6 +274,10 @@ public interface ShiftBudgetConsumptionRepository
         Long getSlotId();
 
         Long getUserId();
+
+        Long getConsumptionId();
+
+        com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus getStatus();
     }
 
     /**

@@ -448,7 +448,7 @@ public class ShiftBudgetCorrectionCommandService {
     }
 
     /** 各明細（締め記録×元の消化行ID／追加明細ID）の最新 revision の訂正行。 */
-    private static List<BudgetMonthlyCloseCorrectionEntity> latestPerLine(List<BudgetMonthlyCloseCorrectionEntity> rows) {
+    static List<BudgetMonthlyCloseCorrectionEntity> latestPerLine(List<BudgetMonthlyCloseCorrectionEntity> rows) {
         Map<String, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
         for (BudgetMonthlyCloseCorrectionEntity c : rows) {
             String line = c.getCloseRecordId() + ":" + (c.getConsumptionId() != null ? "O" + c.getConsumptionId()
@@ -458,8 +458,11 @@ public class ShiftBudgetCorrectionCommandService {
         return List.copyOf(latest.values());
     }
 
-    /** 元の確定明細が生存か（訂正が無ければ締めた時点のまま生存、あれば最新の訂正後の状態）。 */
-    private static boolean originalLive(BudgetMonthlyCloseCorrectionEntity latest) {
+    /**
+     * 元の確定明細が生存か（訂正が無ければ締めた時点のまま生存、あれば最新の訂正後の状態）。未計上勤務の一覧
+     * （{@link ShiftBudgetCorrectionQueryService#cancelledOriginals}）も同じ規則で判定する（一覧と ADD の重複検査を一致させる。Codex r6 P1）。
+     */
+    static boolean originalLive(BudgetMonthlyCloseCorrectionEntity latest) {
         return latest == null || latest.isAfterLive();
     }
 
