@@ -83,6 +83,14 @@ public class ShiftBudgetConsumptionRecordListener {
     private final ApplicationEventPublisher eventPublisher;
 
     /**
+     * CMP-260909-2152 Codex r2 P1-2: 締め後に追加（ADD）済みの勤務枠×人の読取（budget の読取 TX）。締め後に追加した勤務枠が
+     * 未締めの期間へ移って再公開されたとき、同じ枠×人を予定（PLANNED）として二重に計上しないために使う。
+     * 凍結ストアの D-5 キー（コンストラクタ署名を含む）を動かさないため、コンストラクタではなくフィールドで注入する。
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueryService;
+
+    /**
      * CMP-261203-1211 PR-2: アーカイブ解除（ARCHIVED → PUBLISHED）で、公開時と同じ計上をやり直す。
      *
      * <p>アーカイブで取り消された消化（{@code ShiftBudgetConsumptionCancelListener}）を、解除で進めた新しい公開世代で
@@ -201,6 +209,11 @@ public class ShiftBudgetConsumptionRecordListener {
                 }
             }
 
+            // 締め後に追加（ADD）済みの勤務枠×人（割当・締め期間を問わない）。枠数に依らず1クエリで読み、記録しない。
+            // ADD は締め後の追加として既に計上済みで、勤務枠が未締めの期間へ移っても PLANNED を作ると二重計上になる
+            Set<com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser> addedAfterClose =
+                    correctionQueryService.liveAddedSlotUsers(slots.stream().map(ShiftSlotEntity::getId).toList());
+
             for (ShiftSlotEntity slot : slots) {
                 java.time.LocalDate slotDate = slotDates.get(slot);
                 // 当日の allocation を解決（割当を持つ組織 → その組織の allocation）
@@ -233,6 +246,14 @@ public class ShiftBudgetConsumptionRecordListener {
 
                 Long slotId = slot.getId();
                 for (Long userId : assignedUserIds) {
+                    if (addedAfterClose.contains(
+                            new com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser(slotId, userId))) {
+                        log.info("F08.7 hook: 締め後の追加（ADD）で計上済みの勤務のため予定を記録しない: "
+                                + "scheduleId={}, slotId={}, userId={}", scheduleId, slotId, userId);
+                        tallies.computeIfAbsent(organizationId, k -> new OrgTally()).skipped++;
+                        outSkipped++;
+                        continue;
+                    }
                     // CMP-261115-1821: 個別失敗の failed_event に実計上入力を残すため、採った時給を外で保持する
                     BigDecimal adoptedRate = null;
                     // CMP-260909-2152 再検分 P2-1: 再試行中に勤務日が動いて計上先の組織が変わったら、集計・監査・失敗イベントの

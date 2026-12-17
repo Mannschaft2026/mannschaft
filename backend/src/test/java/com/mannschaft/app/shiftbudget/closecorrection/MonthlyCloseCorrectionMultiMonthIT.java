@@ -3,19 +3,27 @@ package com.mannschaft.app.shiftbudget.closecorrection;
 import com.mannschaft.app.budget.BudgetApprovalStatus;
 import com.mannschaft.app.budget.BudgetTransactionType;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
+import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
+import com.mannschaft.app.shiftbudget.listener.ShiftBudgetConsumptionRecordListener;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,6 +43,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260909-2152 複数の締め期間にまたがる割当の締め後訂正（実DB・実HTTP）")
 class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase {
+
+    @Autowired private DataSource dataSource;
+    @Autowired private ShiftBudgetConsumptionRecordListener recordListener;
 
     private static final YearMonth APRIL = YearMonth.of(2026, 4);
     private static final YearMonth MAY = YearMonth.of(2026, 5);
@@ -312,6 +323,93 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("BUDGET_030"));
         assertThat(correctionCount(allocationId)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("試練55 Codex r2 P1-2 締め後に追加（ADD）した勤務枠が未締めの期間へ移って再公開されても、同じ枠×人の予定（PLANNED）を作らず二重計上しない")
+    void 試練55_締め後追加済みの枠は移動先の未締め期間で予定にしない() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        closePeriod(APRIL);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1], slot[0], "2", "1000", 0,
+                "4/25 の勤務の追加")).andExpect(status().isCreated());
+        BigDecimal consumedBefore = new BigDecimal(String.valueOf(allocationCache(allocationId).get("consumed_amount")));
+
+        // 勤務枠が未締めの 5月へ移動し、再公開される
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
+                Long.class, slot[0]);
+        recordListener.onShiftPublished(new ShiftPublishedEvent(slot[0], teamId, adminId, null, generation));
+
+        Integer live = jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ? "
+                + "AND user_id = ? AND status IN ('PLANNED', 'CONFIRMED') AND deleted_at IS NULL", Integer.class,
+                slot[1], workerId);
+        assertThat(live).as("締め後追加で計上済みの枠×人を予定として二重に計上しない").isZero();
+        assertThat(new BigDecimal(String.valueOf(allocationCache(allocationId).get("consumed_amount"))))
+                .as("消化額を増やさない").isEqualByComparingTo(consumedBefore);
+    }
+
+    @Test
+    @DisplayName("試練56 Codex r2 P1-3 同じ年度の別の締め期間で、同じ勤務枠×人の取消済み追加を同時に復活させても、片方だけ成功し他方は 409（年度行ロック後の重複検査は最新のコミット済みを読む）")
+    void 試練56_別の締め期間での同時復活は片方だけ() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 4, 10));
+        planned(allocationId, workerId, "1300", "4", LocalDate.of(2026, 5, 10));
+        closePeriod(APRIL);
+        closePeriod(MAY);
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 4, 25), LocalTime.of(9, 0), LocalTime.of(11, 0),
+                workerId);
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        String aprilAdd = data(correct(allocationId, "2026-04", add(workerId, LocalDate.of(2026, 4, 25), slot[1],
+                slot[0], "2", "1000", 0, "4月の追加")).andExpect(status().isCreated())).path("added_line_id").asText();
+        String aprilCancel = data(correct(allocationId, "2026-04", cancelAdded(aprilAdd, 1, "4月の追加を取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slot[1]);
+        String mayAdd = data(correct(allocationId, "2026-05", add(workerId, LocalDate.of(2026, 5, 12), slot[1],
+                slot[0], "2", "1000", 0, "5月の追加")).andExpect(status().isCreated())).path("added_line_id").asText();
+        String mayCancel = data(correct(allocationId, "2026-05", cancelAdded(mayAdd, 1, "5月の追加を取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+
+        CompletableFuture<Integer> april;
+        CompletableFuture<Integer> may;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "SELECT id FROM budget_fiscal_years WHERE id = ? FOR UPDATE")) {
+                ps.setLong(1, fiscalYearId);
+                ps.executeQuery().close();
+            }
+            april = CompletableFuture.supplyAsync(() -> revive(allocationId, "2026-04", aprilCancel));
+            may = CompletableFuture.supplyAsync(() -> revive(allocationId, "2026-05", mayCancel));
+            Thread.sleep(2000);
+            assertThat(april.isDone() || may.isDone()).as("両者とも年度行ロックを待つはず").isFalse();
+            holder.commit();
+        }
+        List<Integer> statuses = new java.util.ArrayList<>(List.of(april.get(60, TimeUnit.SECONDS),
+                may.get(60, TimeUnit.SECONDS)));
+        java.util.Collections.sort(statuses);
+        assertThat(statuses).as("同じ枠×人を2つの締めで同時に復活させない").containsExactly(201, 409);
+        Integer liveAdded = jdbc.queryForObject("SELECT COUNT(*) FROM budget_monthly_close_corrections c "
+                + "JOIN budget_monthly_close_records r ON r.id = c.close_record_id "
+                + "WHERE r.allocation_id = ? AND c.line_kind = 'ADDED' AND c.slot_id = ? AND c.revision = ("
+                + "SELECT MAX(c2.revision) FROM budget_monthly_close_corrections c2 "
+                + "WHERE c2.close_record_id = c.close_record_id AND c2.added_line_id = c.added_line_id) "
+                + "AND c.after_line_status = 'CONFIRMED'", Integer.class, allocationId, slot[1]);
+        assertThat(liveAdded).as("生存する追加明細は1件だけ").isEqualTo(1);
+    }
+
+    private int revive(Long allocationId, String periodKey, String cancelId) {
+        try {
+            return postReversal(adminId, orgId, allocationId, periodKey, cancelId, reversal(2, "取消の取消"))
+                    .andReturn().getResponse().getStatus();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 締めイベント導入前の締めの原月次仕訳（印の無い旧締め）を作り、仕訳 ID を返す。 */

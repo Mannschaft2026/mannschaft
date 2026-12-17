@@ -270,6 +270,7 @@
       "addSuccess": "Counted as a post-close addition",
       "addError": "Failed to add. Reload the list and try again.",
       "loadError": "Failed to load shifts not counted after closing",
+      "notClosed": "This month has not been closed yet. Uncounted shifts can be checked after the monthly close.",
       "monthLabel": "Closed month",
       "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed."
     },

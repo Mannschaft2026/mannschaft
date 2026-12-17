@@ -81,6 +81,9 @@ class ShiftBudgetPublishedEventListenerTest {
     /** CMP-260910-1555 で追加された時給未設定警告のイベント publish（配送はリスナー側の責務） */
     @Mock
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    /** CMP-260909-2152 Codex r2 P1-2: 締め後に追加済みの勤務枠×人の読取（既定は空集合＝追加なし） */
+    @Mock
+    private com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueryService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -93,6 +96,8 @@ class ShiftBudgetPublishedEventListenerTest {
                 consumptionService, slotRepository, hourlyRateRepository,
                 auditLogService, objectMapper, thresholdAlertEvaluationService, failedEventService,
                 eventPublisher);
+        org.springframework.test.util.ReflectionTestUtils.setField(listener, "correctionQueryService",
+                correctionQueryService);
         // 共通の有効公開前提。フラグOFFでは入口に到達しないため、この2項だけ任意利用とする。
         org.mockito.Mockito.lenient().when(consumptionService.cancelOldPlannedForPublication(
                 eq(SCHEDULE_ID), eq(0L), org.mockito.ArgumentMatchers.anySet()))

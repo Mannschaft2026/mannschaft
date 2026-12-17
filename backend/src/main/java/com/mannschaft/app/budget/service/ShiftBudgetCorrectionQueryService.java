@@ -27,9 +27,11 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * CMP-260909-2152 月次締め後訂正の読取（budget ドメインの読取 TX）。
@@ -94,6 +96,24 @@ public class ShiftBudgetCorrectionQueryService {
         return new ShiftBudgetAddedSlotUsers(revision, slotUsers);
     }
 
+    /**
+     * 指定の勤務枠のうち、生存する締め後追加（ADD）がある勤務枠×人（割当・締め期間を問わない）。公開・再公開の記録が、
+     * 締め後に追加済みの勤務を移動先の未締め期間で予定（PLANNED）として二重に計上しないために使う（Codex r2 P1-2）。
+     * 勤務枠数に依らず1クエリ。
+     */
+    public Set<ShiftBudgetAddedSlotUsers.SlotUser> liveAddedSlotUsers(Collection<Long> slotIds) {
+        if (slotIds == null || slotIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<ShiftBudgetAddedSlotUsers.SlotUser> live = new HashSet<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestAddedBySlotIds(slotIds)) {
+            if (c.isAfterLive()) {
+                live.add(new ShiftBudgetAddedSlotUsers.SlotUser(c.getSlotId(), c.getUserId()));
+            }
+        }
+        return live;
+    }
+
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */
     public ShiftBudgetCorrectionOverlay overlay(Long allocationId) {
         List<BudgetMonthlyCloseRecordEntity> records = recordRepository.findByAllocationId(allocationId);
@@ -151,9 +171,12 @@ public class ShiftBudgetCorrectionQueryService {
     /**
      * 締め事実と訂正履歴（revision 昇順）。締め記録がまだ無い月（訂正前）は、原仕訳と shiftbudget の値から
      * 「締めた事実」を合成して返す（履歴は空）。月次締め仕訳が無ければ 404、複数あれば 409。
+     *
+     * @param includePay 明細ごとの勤務時間・時給・金額・明細の差額を含めるか（組織 BUDGET_ADMIN の閲覧者だけ true。
+     *                   false なら {@link ShiftBudgetCorrectionView#withoutPay()} で外す）
      */
     public ShiftBudgetCorrectionHistoryView history(Long allocationId, String targetMonth, LocalDate monthEnd,
-                                                    int page, int size, Snapshot facts) {
+                                                    int page, int size, Snapshot facts, boolean includePay) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
         List<BudgetTransactionEntity> journals = transactionRepository.findBySourceTypeAndSourceIdAndTransactionDate(
@@ -191,7 +214,8 @@ public class ShiftBudgetCorrectionQueryService {
                 record.getPostedTotal(), addedCount, addedAmount.setScale(2, java.math.RoundingMode.HALF_UP),
                 record.getPostedTotal().subtract(record.getOriginalAmount()));
         return new ShiftBudgetCorrectionHistoryView(close,
-                items.getContent().stream().map(ShiftBudgetCorrectionView::from).toList(),
+                items.getContent().stream().map(ShiftBudgetCorrectionView::from)
+                        .map(v -> includePay ? v : v.withoutPay()).toList(),
                 safePage, safeSize, items.getTotalElements());
     }
 }

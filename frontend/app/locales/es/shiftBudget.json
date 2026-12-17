@@ -270,6 +270,7 @@
       "addSuccess": "Contabilizado como adición posterior al cierre",
       "addError": "No se pudo añadir. Recargue la lista e inténtelo de nuevo.",
       "loadError": "No se pudieron cargar los turnos no contabilizados tras el cierre",
+      "notClosed": "Este mes aún no se ha cerrado. Podrá revisar los turnos no contabilizados después del cierre mensual.",
       "monthLabel": "Mes cerrado",
       "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado."
     },

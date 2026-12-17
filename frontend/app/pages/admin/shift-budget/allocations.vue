@@ -257,6 +257,12 @@ const uncountedTarget = ref<AllocationResponse | null>(null)
 const uncountedItems = ref<UncountedShift[]>([])
 const uncountedRevision = ref(0)
 const uncountedLoading = ref(false)
+/**
+ * 未計上の勤務の取得失敗（Codex r2 P2）。0件（empty）と区別する: 未締め（409 BUDGET_024）は未締めの案内、
+ * それ以外（通信断・権限・サーバー障害）は再試行できるエラー表示（FE 規約: 取得失敗を空状態へフォールバックさせない）。
+ */
+const uncountedError = ref<unknown>(null)
+const uncountedNotClosed = ref(false)
 
 const addVisible = ref(false)
 const addTarget = ref<UncountedShift | null>(null)
@@ -280,49 +286,81 @@ async function onUncountedMonthChange(month: string) {
   await loadUncounted()
 }
 
+function failUncounted(error: unknown) {
+  uncountedItems.value = []
+  const info = parseApiError(error)
+  if (info.status === 409 && info.code === 'BUDGET_024') {
+    uncountedNotClosed.value = true
+    return
+  }
+  uncountedError.value = error
+  notification.error(t('shiftBudget.uncounted.loadError'))
+}
+
 async function loadUncounted() {
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value) return
   const request = ++uncountedRequest
   uncountedLoading.value = true
+  uncountedError.value = null
+  uncountedNotClosed.value = false
   try {
     const res = await api.listUncountedShifts(organizationId.value, uncountedTarget.value.id, uncountedMonth.value)
     if (request !== uncountedRequest) return
     uncountedItems.value = res.items
     uncountedRevision.value = res.revision ?? 0
   }
-  catch {
+  catch (error) {
     if (request !== uncountedRequest) return
-    uncountedItems.value = []
-    notification.error(t('shiftBudget.uncounted.loadError'))
+    failUncounted(error)
   }
   finally {
     if (request === uncountedRequest) uncountedLoading.value = false
   }
 }
 
+/**
+ * ダイアログの取得（締め期間一覧が未取得なら先に取り、続けて選択中の期間の一覧を取る）。初回表示と再試行で同じ処理を通す
+ * （FE 規約: 再試行は初回と同じ取得処理。期間一覧の取得に失敗した後の再試行でも一覧まで取り直す）。
+ */
+async function loadUncountedDialog() {
+  if (!organizationId.value || !uncountedTarget.value) return
+  if (uncountedPeriods.value.length === 0) {
+    const request = ++uncountedRequest
+    uncountedLoading.value = true
+    uncountedError.value = null
+    uncountedNotClosed.value = false
+    try {
+      const res = await api.listAllocationClosePeriods(organizationId.value, uncountedTarget.value.id)
+      if (request !== uncountedRequest) return
+      uncountedPeriods.value = res.items.map(p => p.period_key)
+      uncountedMonth.value = uncountedPeriods.value[0] ?? ''
+    }
+    catch (error) {
+      if (request !== uncountedRequest) return
+      uncountedLoading.value = false
+      failUncounted(error)
+      return
+    }
+    if (!uncountedMonth.value) {
+      uncountedLoading.value = false
+      return
+    }
+  }
+  await loadUncounted()
+}
+
 async function openUncounted(allocation: AllocationResponse) {
   if (!organizationId.value) return
-  const request = ++uncountedRequest
+  ++uncountedRequest
   uncountedTarget.value = allocation
   uncountedPeriods.value = []
   uncountedMonth.value = ''
   uncountedItems.value = []
   uncountedRevision.value = 0
+  uncountedError.value = null
+  uncountedNotClosed.value = false
   uncountedVisible.value = true
-  uncountedLoading.value = true
-  try {
-    const res = await api.listAllocationClosePeriods(organizationId.value, allocation.id)
-    if (request !== uncountedRequest) return
-    uncountedPeriods.value = res.items.map(p => p.period_key)
-    uncountedMonth.value = uncountedPeriods.value[0] ?? ''
-  }
-  catch {
-    if (request !== uncountedRequest) return
-    uncountedLoading.value = false
-    notification.error(t('shiftBudget.uncounted.loadError'))
-    return
-  }
-  await loadUncounted()
+  await loadUncountedDialog()
 }
 
 function openAdd(item: UncountedShift) {
@@ -573,6 +611,15 @@ whenAdminGuardReady(ready, load)
         <span class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.monthHint') }}</span>
       </label>
       <PageLoading v-if="uncountedLoading" />
+      <Message v-else-if="uncountedNotClosed" severity="info" :closable="false" data-testid="uncounted-not-closed">
+        {{ t('shiftBudget.uncounted.notClosed') }}
+      </Message>
+      <DashboardErrorState
+        v-else-if="uncountedError"
+        :error="uncountedError"
+        testid="uncounted-load-error"
+        @retry="loadUncountedDialog"
+      />
       <p v-else-if="uncountedItems.length === 0" class="py-6 text-center text-surface-500">
         {{ t('shiftBudget.uncounted.empty') }}
       </p>

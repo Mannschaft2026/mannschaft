@@ -40,6 +40,18 @@ public record ShiftBudgetCorrectionView(
         @JsonProperty("budget_transaction_id") Long budgetTransactionId
 ) {
 
+    /**
+     * 明細ごとの勤務時間・時給・金額と明細の差額を外した応答（Codex r2 P1-1・2026-12-16 マスター裁可:
+     * 個人の時給・時間は組織 BUDGET_ADMIN の閲覧者にだけ返す。金額は時給×時間から時給を逆算できるので明細の金額・差額も外す）。
+     * 種別・日時・理由・操作者・勤務者・勤務日と、月合計の増減（{@code posted_delta}）は残す。
+     */
+    public ShiftBudgetCorrectionView withoutPay() {
+        return new ShiftBudgetCorrectionView(id, revision, kind, lineKind, consumptionId, addedLineId,
+                reversesCorrectionId, userId, workDate, slotId, shiftId, null, null, null, beforeLineStatus,
+                null, null, null, afterLineStatus, null, postedDelta, content, reason, actorUserId, createdAt,
+                budgetTransactionId);
+    }
+
     public static ShiftBudgetCorrectionView from(BudgetMonthlyCloseCorrectionEntity e) {
         return new ShiftBudgetCorrectionView(e.getId(), e.getRevision(), e.getKind(), e.getLineKind(),
                 e.getConsumptionId(), e.getAddedLineId(), e.getReversesCorrectionId(), e.getUserId(), e.getWorkDate(),

@@ -337,6 +337,10 @@ public class ShiftBudgetCorrectionCommandService {
      * （この締めの元の明細、他の締めで確定した元の明細、どの締めの追加明細も。勤務枠の日付が別の締め期間へ移った後に
      * 同じ枠×人を別の締めへ追加して二重計上しないため）。各明細の生死は最新の訂正行で判定し、割当内の締め記録・
      * 明細数に依らず2クエリで読む。勤務枠の無い追加は検査しない。
+     *
+     * <p>締め記録と訂正行はロック付き読み取りで読む（Codex r2 P1-3）。この TX は年度行ロックより前の通常 SELECT で
+     * REPEATABLE READ のスナップショットが決まっているため、通常 SELECT ではロック待ちの間に別の締め期間で確定した
+     * 復活・追加が見えず、同じ枠×人を2つの締めで同時に生存させてしまう。</p>
      */
     private void requireNoLiveDuplicate(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd,
                                         Long slotId, Long userId, Long selfConsumptionId, UUID selfAddedLineId) {
@@ -348,13 +352,14 @@ public class ShiftBudgetCorrectionCommandService {
         }
         List<UUID> recordIds = new ArrayList<>();
         recordIds.add(record.getId());
-        for (BudgetMonthlyCloseRecordEntity r : recordRepository.findByAllocationId(cmd.allocationId())) {
+        for (BudgetMonthlyCloseRecordEntity r : recordRepository.findByAllocationIdForUpdate(cmd.allocationId())) {
             if (!recordIds.contains(r.getId())) {
                 recordIds.add(r.getId());
             }
         }
         Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginal = new HashMap<>();
-        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findLatestPerLine(recordIds)) {
+        for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(
+                correctionRepository.findAllByCloseRecordIdsForUpdate(recordIds))) {
             if (LINE_ORIGINAL.equals(c.getLineKind()) && c.getConsumptionId() != null) {
                 latestOriginal.put(c.getConsumptionId(), c);
             } else if (LINE_ADDED.equals(c.getLineKind()) && c.isAfterLive()
@@ -375,6 +380,17 @@ public class ShiftBudgetCorrectionCommandService {
                 && originalLive(latestOriginal.get(otherClose))) {
             throw new BusinessException(BudgetErrorCode.BUDGET_030);
         }
+    }
+
+    /** 各明細（締め記録×元の消化行ID／追加明細ID）の最新 revision の訂正行。 */
+    private static List<BudgetMonthlyCloseCorrectionEntity> latestPerLine(List<BudgetMonthlyCloseCorrectionEntity> rows) {
+        Map<String, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : rows) {
+            String line = c.getCloseRecordId() + ":" + (c.getConsumptionId() != null ? "O" + c.getConsumptionId()
+                    : "A" + c.getAddedLineId());
+            latest.merge(line, c, (a, b) -> a.getRevision() >= b.getRevision() ? a : b);
+        }
+        return List.copyOf(latest.values());
     }
 
     /** 元の確定明細が生存か（訂正が無ければ締めた時点のまま生存、あれば最新の訂正後の状態）。 */

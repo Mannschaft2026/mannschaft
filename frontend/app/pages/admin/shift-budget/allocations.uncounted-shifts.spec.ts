@@ -297,3 +297,52 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     }))
   })
 })
+
+
+// CMP-260909-2152 Codex r2 P2: 取得失敗を「未計上の勤務はありません」（0件）と区別する（FE 規約: 取得失敗を空状態へフォールバックさせない）
+describe('締め後に未計上の勤務の取得失敗', () => {
+  const EMPTY = '締め後に未計上の勤務はありません'
+
+  it('未締め（409 BUDGET_024）は0件ではなく未締めの案内を出す', async () => {
+    listUncountedShifts.mockRejectedValue(Object.assign(new Error('409'), {
+      statusCode: 409, data: { error: { code: 'BUDGET_024', message: 'x' } },
+    }))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-not-closed"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(false)
+  })
+
+  it('通信断などの失敗は0件ではなく再試行できるエラーを出し、再試行で一覧を取り直す', async () => {
+    listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="uncounted-load-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+  })
+
+  it('締め期間一覧の取得失敗も再試行できるエラーを出し、再試行で期間と一覧を取り直す', async () => {
+    listAllocationClosePeriods.mockRejectedValueOnce(Object.assign(new Error('500'), { statusCode: 500 }))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(listUncountedShifts).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-testid="uncounted-load-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(listAllocationClosePeriods).toHaveBeenCalledTimes(2)
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+  })
+})

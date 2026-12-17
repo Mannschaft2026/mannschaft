@@ -17,6 +17,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -201,5 +202,34 @@ class MonthlyCloseCorrectionAuthorizationIT extends MonthlyCloseCorrectionTestBa
 
         postCorrection(adminId, allocationId, body).andExpect(status().isCreated());
         assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(1);
+    }
+
+    // ───────────── 試練54 履歴の個人の時給（Codex r2 P1-1・2026-12-16 マスター裁可） ─────────────
+
+    @Test
+    @DisplayName("試練54 履歴の明細ごとの時間・時給・金額・明細の差額は組織 BUDGET_ADMIN にだけ返し、BUDGET_VIEW のみには種別・日時・理由・操作者・月合計の増減だけを返す")
+    void 試練54_履歴の個人の時給は予算管理者だけ() throws Exception {
+        postCorrection(adminId, allocationId, modify(lineA, "2", "1200", 0, "時間の訂正"))
+                .andExpect(status().isCreated());
+
+        history(viewOnly(), allocationId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].kind").value("MODIFY"))
+                .andExpect(jsonPath("$.data.items[0].reason").value("時間の訂正"))
+                .andExpect(jsonPath("$.data.items[0].actor_user_id").value(adminId))
+                .andExpect(jsonPath("$.data.items[0].created_at").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[0].posted_delta").value(-2400))
+                .andExpect(jsonPath("$.data.items[0].before_hours").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].before_hourly_rate").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].before_amount").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].after_hours").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].after_hourly_rate").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].after_amount").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].exact_delta").doesNotExist());
+
+        history(adminId, allocationId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].before_hourly_rate").value(1200))
+                .andExpect(jsonPath("$.data.items[0].after_hours").value(2))
+                .andExpect(jsonPath("$.data.items[0].after_amount").value(2400))
+                .andExpect(jsonPath("$.data.items[0].exact_delta").value(-2400));
     }
 }
