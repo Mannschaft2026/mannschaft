@@ -17,8 +17,6 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.RevisionResponse;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
@@ -70,11 +68,11 @@ import java.util.stream.Collectors;
  * <p>記事 CRUD・公開制御を担当する。リファクタリング第10弾で次のサブサービスへ責務分離した:
  * <ul>
  *   <li>{@link BlogPostRevisionService} — リビジョン履歴の取得/復元/保存</li>
- *   <li>{@link BlogPostShareService} — 共有・プレビュートークン</li>
+ *   <li>{@link BlogPostShareService} — プレビュートークン（旧共有は CMP-261216-1649 で撤去）</li>
  * </ul>
  *
  * <p>本クラスは Controller から呼ばれる public シグネチャを完全維持し、
- * リビジョン・共有系のメソッドは委譲先サブサービスへそのまま転送する。
+ * リビジョン・プレビュートークン系のメソッドは委譲先サブサービスへそのまま転送する。
  */
 @Slf4j
 @Service
@@ -856,22 +854,6 @@ public class BlogPostService {
         return cmsMapper.toBlogPostResponseList(filtered).stream()
                 .map(this::stripBody)
                 .collect(Collectors.toList());
-    }
-
-    /**
-     * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
-        return shareService.sharePost(postId, userId, request);
-    }
-
-    /**
-     * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public void revokeShare(Long postId, Long shareId, Long userId) {
-        shareService.revokeShare(postId, shareId, userId);
     }
 
     /**

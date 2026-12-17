@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3852);   // 3852 = 3850 + CMP-261201-2347 陣 A4-5 T7 活動記録の添付の一括メタ GET・DL URL GET の2本
+                .isEqualTo(3850);   // 3850 = 3852 − CMP-261216-1649 旧共有 API の共有 POST・取消 DELETE の2本
+                                    //   （PersonalBlogController。掲載申請へ移行済みの旧経路を撤去。13|13 → 11|11）。
+                                    // 3852 = 3850 + CMP-261201-2347 陣 A4-5 T7 活動記録の添付の一括メタ GET・DL URL GET の2本
                                     //   （ActivityAttachmentController。両メソッドとも @AlwaysReachable(CORE) で宣言済み、新規 0|2。
                                     //   汎用の /files/* は閉鎖のまま、範囲内の activity の口から添付だけを見せる）。
                                     // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、

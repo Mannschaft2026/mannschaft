@@ -215,7 +215,6 @@ erDiagram
 | [circulation](circulation.md) | `circulation_stamp_delegations` | `delegator_user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_post_reactions` | `user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_post_series` | `created_by` | ID参照 | `users` |
-| [cms](cms.md) | `blog_post_shares` | `shared_by` | ID参照 | `users` |
 | [cms](cms.md) | `blog_posts` | `first_published_author_user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_posts` | `user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_ranch_admin_commands` | `actor_user_id` | ID参照 | `users` |
