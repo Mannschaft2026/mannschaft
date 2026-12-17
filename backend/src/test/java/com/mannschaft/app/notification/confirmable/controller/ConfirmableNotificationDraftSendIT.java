@@ -5,6 +5,7 @@ import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableFanoutChunkSink;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableRecipientBulkWriter;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationSettingsService;
 import com.mannschaft.app.notification.credit.service.NotificationCreditService;
 import com.mannschaft.app.notification.fanout.NotificationFanoutJobService;
@@ -67,6 +68,8 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
     private ConfirmableNotificationRepository notificationRepository;
     @Autowired
     private NotificationCreditService creditService;
+    @Autowired
+    private ConfirmableRecipientBulkWriter bulkWriter;
     @Autowired
     private MessageSource messageSource;
     @Autowired
@@ -243,7 +246,7 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
 
         // test プロファイルではスケジューラが無効。メールだけを差し替え、親の再読込と受信者INSERTは実コードを通す。
         var sink = new ConfirmableFanoutChunkSink(notificationRepository, creditService,
-                mock(EmailOutboxService.class), jdbc, messageSource, fanoutJobService, transactionManager);
+                mock(EmailOutboxService.class), jdbc, bulkWriter, messageSource, fanoutJobService, transactionManager);
         ReflectionTestUtils.setField(sink, "baseUrl", "https://example.invalid");
         assertThat(sink.processChunk(jobId, notificationId, List.of(memberUserId)).addedCount()).isEqualTo(1);
 

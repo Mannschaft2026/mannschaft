@@ -3,6 +3,7 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ public class ShiftPdfFacade {
     private final ShiftPdfService pdfService;
     private final AccessControlService accessControlService;
     private final ShiftManageAccessGate manageGate;
+    private final NameResolverService nameResolverService;
 
     /**
      * チーム全体表 PDF を生成する。
@@ -52,7 +54,13 @@ public class ShiftPdfFacade {
      */
     public byte[] generateTeamPdf(Long scheduleId, Long requesterId) {
         boolean privileged = authorize(scheduleId, requesterId);
-        return pdfService.generateTeamPdf(scheduleId, requesterId, privileged);
+        // 元データは tx 本体で読み直し、氏名・チーム名は tx の外で一括解決する（D-3T。CMP-261005-2105 AC-13〜16, 20）。
+        // 解決の障害（例外）は握りつぶさずそのまま伝え、退会者扱いの PDF・ID 入りの PDF を出さない。
+        ShiftPdfService.TeamPdfSource source = pdfService.loadTeamPdfSource(scheduleId, privileged);
+        ShiftPdfService.TeamPdfNames names = new ShiftPdfService.TeamPdfNames(
+                nameResolverService.resolveTeamNames(source.teamIds()),
+                nameResolverService.resolveUserFullNames(source.assignedUserIds()));
+        return pdfService.generateTeamPdf(source, names, requesterId);
     }
 
     /**

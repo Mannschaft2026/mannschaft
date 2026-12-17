@@ -303,6 +303,8 @@ DEPUTY_ADMIN・MEMBER 以外のロール、および未割当のメンバーは�
 
 詳細 GET の `metadata.memberCount`、キーワード検索、チーム・組織の加盟一覧および子組織一覧の `memberCount` は、夜間の `teams.member_count` 再集計と同じ条件で直属の利用者を数える。同じスコープの現役メンバーシップ（応援者を含む）と役職付与の両方を対象にし、有効（`ACTIVE`）で削除されていない利用者だけを一人一回数える。退会済みのメンバーシップ、別スコープ、利用者が存在しない行は含めない。一覧では表示する ID をまとめて集計し、対象がいない場合は `0` を返す。
 
+**非公開チーム（`visibility = MEMBERS_AND_ABOVE`）の例外（CMP-261124-0159 PR-ALIC-BE）**: 在籍（現役メンバーシップ）の無い役職付与だけの人（在籍を失って `user_roles` のロールだけが残った元管理者・GUEST）は、F00 §20.2 規則 9 で部外者と同一に扱うため、人数（`metadata.memberCount`・一覧の `memberCount`・`teams.member_count` の再集計・非公開化の再集計）にもメンバー一覧（`GET /teams/{slug}/members`・`/members/all`）にも含めない。非公開チームでは現役メンバーシップだけを数え、`/me/teams` の `member_count`（現役メンバーシップの件数）と一致する。公開側のチームは上記のまま。
+
 `social.supporterCount`、`/me/teams`・`/me/organizations` のメンバーシップのみの集計、既存の認可・キャッシュ・夜間補正の方針は変更しない。
 
 ---

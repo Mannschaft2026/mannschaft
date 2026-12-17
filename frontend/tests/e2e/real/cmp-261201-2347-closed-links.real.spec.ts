@@ -17,7 +17,8 @@ import { matchesExtendedScopeClosure } from '../../../app/constants/featureGates
  * 仕様は docs/features/early_release/README.md の「A4-2（範囲内画面から範囲外への導線を消す）」。モックの巡回
  * （early-release-closed-links-patrol.spec.ts）が BE を持たないため確かめられない次を、実際のログインセッションで踏む。
  *
- * - 未ログイン: LP（/）に範囲外チップ・閉じた用途行・料金 CTA が無く、料金注記と FAQ が閉鎖文言（英語でも文間の空白が残る）。
+ * - 未ログイン: LP（/）の範囲外チップ・閉じた用途行・料金 CTA は隠さず「工事中」の札付きで押せない（a[href]・button でなく、
+ *   押してもダイアログが開かない。陣 A4-5 T10）。料金注記と FAQ が工事中の文言（英語でも文間の空白が残る）。
  *   公開チーム／公開組織ページは 200 で、公開イベントのタブ・FAQ 節・FAQPage の JSON-LD が無い。
  * - 一般メンバー（権限なし）・組織の一般メンバー・チーム管理者・組織管理者（権限あり）・SYSTEM_ADMIN・他テナントのメンバー:
  *   代表画面の <main> とサイドバー・ナビ（<main> の外）に閉鎖先への a[href] が 0 件。フォローボタン・サポーター数が無い。
@@ -443,34 +444,84 @@ test.describe('前提', () => {
 })
 
 test.describe('未ログイン: LP と公開ページ', () => {
-  const CLOSED_CHIPS = ['シフト管理', 'アンケート・投票', '会費・決済', 'マッチング・大会', 'ポイントカードウォレット', 'カルテ', '村（コミュニティ）']
-  const OPEN_CHIPS = ['チーム・組織管理', 'スケジュール・出欠', 'チャット']
+  // 札の対象は機能の BE パッケージが範囲内かで決める（frontend/app/utils/lpUnderConstruction.ts。陣 A4-5 T10）。
+  // 予約管理・ファイル共有は範囲外なので札あり、アンケート・投票（survey）と回覧板・電子印鑑は範囲内なので札なし。
+  const CLOSED_CHIPS = ['予約管理', 'シフト管理', 'ファイル共有', '会費・決済', 'マッチング・大会', 'ポイントカードウォレット', 'カルテ', '村（コミュニティ）']
+  const OPEN_CHIPS = ['チーム・組織管理', 'スケジュール・出欠', 'チャット', 'アンケート・投票', '回覧板・電子印鑑']
   const CLOSED_USE_CASES = ['整骨院', '美容室', 'ジム', '飲食店', 'マンション管理組合']
+  const BADGE = '[data-testid="under-construction-badge"]'
 
-  test('LP（/）: 範囲外チップ・閉じた用途行・料金 CTA が無く、料金注記と FAQ が閉鎖文言', async ({ browser }) => {
+  test('LP（/）: 範囲外チップ・閉じた用途行・料金 CTA は工事中の札付きで押せず、料金注記と FAQ が工事中の文言', async ({ browser }) => {
     await withPage(browser, null, async (w) => {
       const { page } = w
       const res = await page.goto('/', { waitUntil: 'domcontentloaded' })
       expect(res?.status()).toBe(200)
       await waitForNuxtReady(page)
+      await expect(page.locator('#lp-features h2')).toBeVisible()
+      await expect(page.locator('#lp-cta')).toBeAttached()
       const chips = page.locator('#lp-features button')
       for (const name of OPEN_CHIPS) await expect(chips.filter({ hasText: name }), `範囲内チップ ${name}`).toHaveCount(1)
-      for (const name of CLOSED_CHIPS) await expect(chips.filter({ hasText: name }), `範囲外チップ ${name} を出さない`).toHaveCount(0)
+      const closedChips = page.locator('#lp-features [aria-disabled="true"]')
+      for (const name of CLOSED_CHIPS) {
+        await expect(chips.filter({ hasText: name }), `範囲外チップ ${name} は button でない`).toHaveCount(0)
+        const chip = closedChips.filter({ hasText: name })
+        await expect(chip, `範囲外チップ ${name} は札付きで出る`).toHaveCount(1)
+        await expect(chip.locator(BADGE)).toHaveCount(1)
+        await chip.click()
+        await expect(page.getByRole('dialog'), `範囲外チップ ${name} を押してもダイアログが開かない`).toHaveCount(0)
+      }
       const useCases = page.locator('#lp-usecases button')
       await expect(useCases.filter({ hasText: '学校' }), '範囲内の用途 学校').toHaveCount(1)
+      const closedUseCases = page.locator('#lp-usecases [aria-disabled="true"]')
       for (const name of CLOSED_USE_CASES) {
-        await expect(useCases.filter({ hasText: name }), `閉じた用途 ${name} を出さない`).toHaveCount(0)
+        await expect(useCases.filter({ hasText: name }), `閉じた用途 ${name} は button でない`).toHaveCount(0)
+        const row = closedUseCases.filter({ hasText: name })
+        await expect(row.locator(BADGE), `閉じた用途 ${name} は札付きで出る`).toHaveCount(1)
+        await row.click()
+        await expect(page.getByRole('dialog'), `閉じた用途 ${name} を押してもダイアログが開かない`).toHaveCount(0)
       }
       await expect(page.locator('a[href="/pricing"]'), '料金への導線を出さない').toHaveCount(0)
       await expect(page.getByRole('link', { name: '料金プランを見る' })).toHaveCount(0)
+      const pricing = page.getByTestId('lp-cta-pricing-under-construction')
+      await expect(pricing).toContainText('料金プランを見る')
+      await expect(pricing.locator(BADGE)).toHaveCount(1)
       const note = page.locator('#lp-features p').filter({ has: page.locator('i.pi-info-circle') })
-      await expect(note).toHaveText('現在は基本機能を無料で提供しています。有料プランは準備中です。')
+      await expect(note).toHaveText('現在は基本機能を無料で提供しています。有料プランは工事中です。')
       const faq0 = page.locator('details').filter({ hasText: '無料で使えますか？' })
       await faq0.locator('summary').click()
-      await expect(faq0.locator('p').first()).toHaveText('現在は基本機能を無料で提供しています。有料プランは準備中です。')
+      await expect(faq0.locator('p').first()).toHaveText('現在は基本機能を無料で提供しています。有料プランは工事中です。')
+      const faq8 = page.locator('details').filter({ hasText: '18歳未満でも使えますか？' })
+      await faq8.locator('summary').click()
+      await expect(faq8.locator('p').first()).toContainText('会費の代理支払いは現在工事中です。')
+      const faq9 = page.locator('details').filter({ hasText: '高齢の家族を見守ることはできますか？' })
+      await faq9.locator('summary').click()
+      await expect(faq9.locator('p').first()).toContainText('不在アラートの自動通知は、現在工事中です。')
       const links = await closedLinks(page)
       expect([...links.main, ...links.outside], 'LP に閉鎖先へのリンクが無い').toEqual([])
       expect(w.closedApiCalls()).toEqual([])
+    })
+  })
+
+  test('/product と /use-cases/school: 範囲外は工事中の札付きで、閉鎖先へのリンクが無い', async ({ browser }) => {
+    await withPage(browser, null, async ({ page }) => {
+      expect((await page.goto('/product', { waitUntil: 'domcontentloaded' }))?.status()).toBe(200)
+      await waitForNuxtReady(page)
+      await expect(page.locator('h1')).toBeVisible()
+      const cards = page.getByTestId('product-feature-card')
+      await expect(cards).toHaveCount(8)
+      await expect(page.locator('[data-testid="product-feature-card"][aria-disabled="true"]').locator(BADGE)).toHaveCount(4)
+      await expect(page.locator('a[href="/pricing"]')).toHaveCount(0)
+      await expect(page.getByTestId('product-pricing-section').locator(BADGE).first()).toBeVisible()
+      let links = await closedLinks(page)
+      expect([...links.main, ...links.outside], '/product に閉鎖先へのリンクが無い').toEqual([])
+
+      expect((await page.goto('/use-cases/school', { waitUntil: 'domcontentloaded' }))?.status()).toBe(200)
+      await waitForNuxtReady(page)
+      await expect(page.locator('h1')).toBeVisible()
+      await expect(page.locator('ol li').first()).toBeVisible()
+      await expect(page.locator(BADGE)).toHaveCount(5)
+      links = await closedLinks(page)
+      expect([...links.main, ...links.outside], '/use-cases/school に閉鎖先へのリンクが無い').toEqual([])
     })
   })
 
@@ -486,11 +537,11 @@ test.describe('未ログイン: LP と公開ページ', () => {
         // innerText は描画どおり（inline-block の末尾空白が消えると「free.Paid」になる）
         await expect
           .poll(async () => (await note.innerText()).replace(/\s+/g, ' ').trim())
-          .toBe('Core features are currently free. Paid plans are in preparation.')
+          .toBe('Core features are currently free. Paid plans are under construction.')
         const faq0 = page.locator('details').filter({ hasText: 'Is it free to use?' })
         await faq0.locator('summary').click()
         await expect(faq0.locator('p').first()).toHaveText(
-          'Core features are currently free to use. Paid plans are in preparation.',
+          'Core features are currently free to use. Paid plans are under construction.',
         )
         await expect(page.locator('a[href="/pricing"]')).toHaveCount(0)
       },
@@ -617,13 +668,15 @@ test.describe('対照: 閉鎖キーを開くと導線・公開 FAQ・公開イ�
       }
     })
 
-    // LP: 範囲外チップと料金 CTA が出る
+    // LP: 範囲外チップ・用途・料金 CTA が押せる形で出て、工事中の札が 0
     await withPage(browser, null, async ({ page }) => {
       await page.goto('/', { waitUntil: 'domcontentloaded' })
       await waitForNuxtReady(page)
       await expect(page.locator('#lp-features button').filter({ hasText: 'シフト管理' })).toHaveCount(1)
+      await expect(page.locator('#lp-features button').filter({ hasText: '予約管理' })).toHaveCount(1)
       await expect(page.locator('#lp-usecases button').filter({ hasText: '整骨院' })).toHaveCount(1)
       await expect(page.locator('a[href="/pricing"]').first()).toBeAttached()
+      await expect(page.locator('[data-testid="under-construction-badge"]')).toHaveCount(0)
     })
 
     // 公開ページ: イベントのタブ・FAQ 節・FAQPage JSON-LD が出て、公開 events・faqs を要求しうる
