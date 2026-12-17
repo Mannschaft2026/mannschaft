@@ -162,6 +162,10 @@ DatePickerの手入力は共通補正で扱う。日付の桁・区切りを保�
 - **データ可視化**: 数値・統計データを表示する機能はチャート・グラフ（Chart.js / vue-chartjs）で可視化する。どの機能に導入するかは各機能の個別設計フェーズで確定する
 - **フロントエンド**: `frontend/` ディレクトリで管理
 
+支払い履歴 API `GET /api/v1/me/payments` は本人の履歴だけをページングし、管理用互換の
+9項目に加えて領収書画面用の支払い項目名・スコープ名を返す。論理削除済みの支払い項目も
+履歴表示から落とさず、物理的に消えた表示文脈は画面で翻訳済みの軽いフォールバックを表示する。
+
 ---
 
 ## アカウント構造
@@ -1029,6 +1033,10 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 9 | 住民台帳、プロモーション配信、駐車場区画、LINE/SNS連携、施設予約、ダイレクトメール、広告、コルクボード、Webhook/外部API、デジタルサイネージ、メール配信基盤 | [F09.1](docs/features/F09.1_resident_registry.md), [F09.2](docs/features/F09.2_promotion_targeting.md), [F09.3](docs/features/F09.3_parking.md), [F09.4](docs/features/F09.4_line_sns.md), [F09.5](docs/features/F09.5_facility_booking.md), [F09.6](docs/features/F09.6_direct_mail.md), [F09.7](docs/features/F09.7_advertising.md), [F09.8](docs/features/F09.8_corkboard.md), [F09.9](docs/features/F09.9_webhook_api.md), [F09.10](docs/features/F09.10_digital_signage.md), [F09.18](docs/features/F09.18_email_delivery_infrastructure.md) |
 | 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md) |
 | 11 | オフライン対応/PWA、多言語コンテンツ、ポリッシュ・テスト・Docker化 | [F11.1](docs/features/F11.1_offline_pwa.md), [F11.2](docs/features/F11.2_multilingual_content.md) |
+
+タイムラインダイジェストの一覧・設定取得は `scopeType`（`TEAM` / `ORGANIZATION`）と数値内部ID `scopeId` が必須。画面は現在のURLに対応するIDを使い、シェルにIDがない場合は組織・チーム詳細APIから解決する。取得失敗はエラーとして表示し、通信失敗時は再試行できる（[F06.3](docs/features/F06.3_timeline_digest.md)）。
+
+組織・チームのダイジェスト一覧は、モバイルで見出しと操作群を折り返し、履歴表だけを横スクロールできるため、操作ラベルと列見出しを読みやすく保つ。0件の空メッセージは表内で左寄せし、初期表示で全文を読めるようにする。
 
 ---
 

@@ -159,6 +159,8 @@ onMounted(() => {
 // slug 文字列で数値化できないため、親ページが numericId（F09.19.10）由来の scopeNumericId を渡す。
 // 未解決の場合は掲載面を取得しない（誤った ID を送らない）。
 const spotlightApi = useSpotlightApi()
+// 広告枠は範囲外（先行リリース A4-5 T2）。閉鎖・未取得・取得失敗では描かず、取得もしない（fail-closed）。
+const scopeOpen = useExtendedScopeOpen()
 const spotlightItems = ref<SpotlightItem[]>([])
 // 候補なしは枠ごと非表示: primary=items[0] / secondary=items[1]（存在時のみ描画）
 const spotlightPrimary = computed(() => spotlightItems.value[0])
@@ -177,6 +179,10 @@ const spotlightScopeId = computed<number | undefined>(() => {
 })
 
 async function loadSpotlight() {
+  if (!scopeOpen.value) {
+    spotlightItems.value = []
+    return
+  }
   // TEAM / ORGANIZATION は数値 scopeId が無いと BE が 400 を返すため取得を見送る。
   if (spotlightScopeId.value == null) {
     spotlightItems.value = []
@@ -190,6 +196,10 @@ async function loadSpotlight() {
 }
 
 onMounted(() => {
+  void loadSpotlight()
+})
+// 閉鎖状態が後から確定したとき（未取得→開／開→閉）に追従する
+watch(scopeOpen, () => {
   void loadSpotlight()
 })
 
@@ -525,7 +535,7 @@ function onDragEnd() {
     <!-- 候補なしは枠ごと非表示（items.length=1→Secondary 非描画・0→両方非描画）。スケルトンも確保しない（末尾のため CLS 許容）。 -->
     <!-- key は placement 値ベース。KEYS/linkTo には登録しない固定描画。 -->
     <div
-      v-if="spotlightPrimary || spotlightSecondary"
+      v-if="scopeOpen && (spotlightPrimary || spotlightSecondary)"
       class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
     >
       <WidgetSpotlightPrimary v-if="spotlightPrimary" :item="spotlightPrimary" />
