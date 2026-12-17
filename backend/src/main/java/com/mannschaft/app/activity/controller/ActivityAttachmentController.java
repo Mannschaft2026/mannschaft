@@ -47,7 +47,7 @@ public class ActivityAttachmentController {
             reason = "活動記録の詳細に付く添付の閲覧。活動記録の中核機能で、機能フラグに依存させない（認可は活動記録の閲覧権限とファイル共有の ACL の両方）")
     @Operation(summary = "活動記録の添付一覧（一括メタ）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<List<ActivityAttachmentResponse>>> listAttachments(
+    public ResponseEntity<ApiResponse<List<ActivityAttachmentResponse>>> listActivityAttachments(
             @PathVariable Long activityId) {
         return ResponseEntity.ok(ApiResponse.of(attachments.list(activityId, SecurityUtils.getCurrentUserId())));
     }
@@ -59,7 +59,7 @@ public class ActivityAttachmentController {
             reason = "活動記録の詳細に付く添付の閲覧。活動記録の中核機能で、機能フラグに依存させない（認可は活動記録の閲覧権限とファイル共有の ACL の両方）")
     @Operation(summary = "活動記録の添付の DL URL")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<ActivityAttachmentDownloadUrlResponse>> getAttachmentDownloadUrl(
+    public ResponseEntity<ApiResponse<ActivityAttachmentDownloadUrlResponse>> getActivityAttachmentDownloadUrl(
             @PathVariable Long activityId, @PathVariable Long fileId) {
         return ResponseEntity.ok(ApiResponse.of(
                 attachments.downloadUrl(activityId, fileId, SecurityUtils.getCurrentUserId())));

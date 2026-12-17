@@ -49551,7 +49551,7 @@ export interface paths {
             cookie?: never;
         };
         /** 活動記録の添付一覧（一括メタ） */
-        get: operations["listAttachments_2"];
+        get: operations["listActivityAttachments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49568,7 +49568,7 @@ export interface paths {
             cookie?: never;
         };
         /** 活動記録の添付の DL URL */
-        get: operations["getAttachmentDownloadUrl"];
+        get: operations["getActivityAttachmentDownloadUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -183021,7 +183021,7 @@ export interface operations {
             };
         };
     };
-    listAttachments_2: {
+    listActivityAttachments: {
         parameters: {
             query?: never;
             header?: never;
@@ -183043,7 +183043,7 @@ export interface operations {
             };
         };
     };
-    getAttachmentDownloadUrl: {
+    getActivityAttachmentDownloadUrl: {
         parameters: {
             query?: never;
             header?: never;

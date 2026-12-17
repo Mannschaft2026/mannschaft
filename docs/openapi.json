@@ -157730,7 +157730,7 @@
           "活動記録の添付"
         ],
         "summary": "活動記録の添付一覧（一括メタ）",
-        "operationId": "listAttachments_2",
+        "operationId": "listActivityAttachments",
         "parameters": [
           {
             "name": "activityId",
@@ -157762,7 +157762,7 @@
           "活動記録の添付"
         ],
         "summary": "活動記録の添付の DL URL",
-        "operationId": "getAttachmentDownloadUrl",
+        "operationId": "getActivityAttachmentDownloadUrl",
         "parameters": [
           {
             "name": "activityId",
