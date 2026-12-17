@@ -147,10 +147,14 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
     // ───────────────────────────────────────────────────────────────────
 
     private TeamEntity saveTeam(String name) {
+        return saveTeam(name, TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+    }
+
+    private TeamEntity saveTeam(String name, TeamEntity.Visibility visibility) {
         return teamRepository.save(TeamEntity.builder()
                 .slug("team-" + SLUG_SEQ.incrementAndGet())
                 .name(name)
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
+                .visibility(visibility)
                 .supporterEnabled(true)
                 .build());
     }
@@ -173,6 +177,15 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
                 .roleId(roleId)
                 .teamId(teamId)
                 .build());
+    }
+
+    /**
+     * 所属のあるチームの役職者（ロールの割当と在籍の両方。実際のロール付与と同じ形）。ロールだけの者は非公開チームでは
+     * 部外者と同一に扱われ /me/teams に出ない（F00 §20.2 規則 9。CMP-261124-0159 PR-ALIC-BE）。
+     */
+    private void saveSeatedTeamUserRole(Long userId, Long teamId, Long roleId) {
+        saveTeamUserRole(userId, teamId, roleId);
+        saveMembership(userId, ScopeType.TEAM, teamId, RoleKind.MEMBER, true);
     }
 
     private void saveOrgUserRole(Long userId, Long orgId, Long roleId) {
@@ -324,7 +337,8 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
     @DisplayName("AC4-team: SUPPORTER 専属のチームは role=SUPPORTER で含まれる")
     void ac4_team_supporterOnly() throws Exception {
         Long userId = 1004L;
-        TeamEntity team = saveTeam("サポーター専属チーム");
+        // 非公開（メンバー限定）チームにはサポーターが在籍できない（CMP-261124-0159 の不変条件）ため、サポーターを置けるチームで見る
+        TeamEntity team = saveTeam("サポーター専属チーム", TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
         saveMembership(userId, ScopeType.TEAM, team.getId(), RoleKind.SUPPORTER, true);
 
         mockMvc.perform(get("/api/v1/me/teams"))
@@ -373,7 +387,7 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
         TeamEntity team = saveTeam("アーカイブ操作チーム");
         Long roleId = "ADMIN".equals(scopeRole) ? adminRoleId
                 : "DEPUTY_ADMIN".equals(scopeRole) ? deputyRoleId : memberRoleId;
-        saveTeamUserRole(userId, team.getId(), roleId);
+        saveSeatedTeamUserRole(userId, team.getId(), roleId);
         if (systemAdmin) {
             userRoleRepository.save(UserRoleEntity.builder().userId(userId).roleId(systemRoleId).build());
         }
@@ -393,7 +407,7 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
     @DisplayName("アーカイブ済みチームはincludeArchived時だけ返し解除権限も返す")
     void archivedTeam_onlyReturnedWhenRequested() throws Exception {
         TeamEntity team = saveTeam("アーカイブ済みチーム");
-        saveTeamUserRole(1011L, team.getId(), adminRoleId);
+        saveSeatedTeamUserRole(1011L, team.getId(), adminRoleId);
         team.archive();
         em.flush();
 
@@ -422,7 +436,7 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
     @DisplayName("停止ユーザーのチームADMIN割当はアーカイブ操作不可")
     void inactiveAdmin_hasNoArchiveCapability() throws Exception {
         TeamEntity team = saveTeam("停止利用者チーム");
-        saveTeamUserRole(1013L, team.getId(), adminRoleId);
+        saveSeatedTeamUserRole(1013L, team.getId(), adminRoleId);
         em.find(UserEntity.class, 1013L).freeze();
         em.flush();
         assertThat(accessControlService.isAdminOrAbove(1013L, team.getId(), "TEAM")).isFalse();
@@ -437,7 +451,7 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
     @DisplayName("チーム件数を増やしてもアーカイブ操作可否のSQL数を増やさない")
     void archiveCapability_queryCountDoesNotGrowWithTeams() throws Exception {
         TeamEntity first = saveTeam("一括権限判定チーム");
-        saveTeamUserRole(1014L, first.getId(), deputyRoleId);
+        saveSeatedTeamUserRole(1014L, first.getId(), deputyRoleId);
         em.flush();
         em.clear();
         var statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
@@ -449,7 +463,7 @@ class MeControllerMembershipIntegrationTest extends AbstractMySqlIntegrationTest
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(1)));
             long oneTeamQueries = statistics.getPrepareStatementCount() - beforeOne;
             for (int i = 0; i < 20; i++) {
-                saveTeamUserRole(1014L, saveTeam("追加チーム").getId(), deputyRoleId);
+                saveSeatedTeamUserRole(1014L, saveTeam("追加チーム").getId(), deputyRoleId);
             }
             em.flush();
             em.clear();

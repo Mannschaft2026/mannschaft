@@ -219,7 +219,7 @@ class RoleOnlyAdminAlicizationRegressionIT extends AbstractMySqlIntegrationTest 
         members.json().path("data").forEach(m -> ids.add(m.path("userId").asLong()));
         assertThat(ids).contains(fixture.user(Actor.ADMIN), fixture.user(Actor.MEMBER))
                 .doesNotContain(roleOnlyAdmin, fixture.user(Actor.GUEST));
-        long total = members.json().path("meta").path("totalElements").asLong();
+        long total = members.json().path("meta").path("total").asLong(-1);
         assertThat(total).isEqualTo(ids.size());
 
         Reply detail = call(path("/api/v1/teams/{slug}"), fixture.user(Actor.ADMIN));
