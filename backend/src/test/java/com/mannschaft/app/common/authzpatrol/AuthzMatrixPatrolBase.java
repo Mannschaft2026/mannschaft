@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -139,6 +140,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     private FeatureFlagRepository featureFlagRepository;
     @Autowired
     private CacheManager cacheManager;
+    @Autowired
+    private org.springframework.context.ApplicationContext applicationContext;
 
     /** このクラスが受け持つ shard（0..3）。 */
     abstract int shard();
@@ -244,8 +247,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         sb.registerOwned("survey_questions", "survey_id IN (SELECT id FROM surveys WHERE " + scope + ")");
         sb.registerOwned("confirmable_notification_templates", scope);
         sb.registerOwned("confirmable_recipient_groups", scope);
+        // 親の表を引く副問い合わせにすると、後始末で親を先に消したとき子が残る。宛先（自スコープ）の列で選ぶ
         sb.registerOwned("confirmable_recipient_group_targets",
-                "group_id IN (SELECT id FROM confirmable_recipient_groups WHERE " + scope + ")");
+                "(target_type = 'TEAM' AND target_id IN ({teams})) OR (target_type = 'ORGANIZATION' AND target_id IN ({orgs}))");
         sb.registerOwned("confirmable_notifications", scope);
     }
 
@@ -447,7 +451,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         RealUrls urls = new RealUrls(fixture);
         enableFeatureKeys(rows, urls);
         MockMvcClient client = new MockMvcClient(fixture);
-        PatrolEngine engine = new PatrolEngine(urls, client, sb.guard(), writePolicy(fixture));
+        PatrolEngine engine = new PatrolEngine(urls, client, settling(sb.guard()), writePolicy(fixture));
         engine.runReadPhase(rows);
         // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる。
         // 要求ごとの状態比較・復元（WRITE_STATE_CHANGED）は PatrolStateGuard が行う
@@ -471,6 +475,54 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         return new Run(engine.result(), changes, rows.size(), System.currentTimeMillis() - start, client.calls.get(), serial,
                 fixture.teamA());
     }
+
+    /**
+     * 書き込み要求の前後で、非同期の後処理（{@code @Async} のイベントリスナー。通知の作成など）が終わるのを待ってから状態を取る
+     * （統合隊）。正常対照の書き込みが成功すると、通知などが別スレッドで後から作られ、要求ごとの状態比較・復元
+     * （{@link PatrolStateGuard}）の復元の後に行が増えて「復元できない」になっていた。待つのはアプリのスレッドプール
+     * （{@link ThreadPoolTaskExecutor}）が空になるまで（上限 {@value #SETTLE_LIMIT_MILLIS} ミリ秒）。
+     */
+    private PatrolEngine.WriteGuard settling(PatrolEngine.WriteGuard inner) {
+        List<ThreadPoolTaskExecutor> pools = new ArrayList<>(applicationContext.getBeansOfType(ThreadPoolTaskExecutor.class).values());
+        Runnable settle = () -> {
+            long deadline = System.currentTimeMillis() + SETTLE_LIMIT_MILLIS;
+            int idle = 0;
+            while (idle < 2 && System.currentTimeMillis() < deadline) {
+                boolean busy = pools.stream().anyMatch(p -> p.getActiveCount() > 0
+                        || (p.getThreadPoolExecutor() != null && !p.getThreadPoolExecutor().getQueue().isEmpty()));
+                idle = busy ? 0 : idle + 1;
+                if (idle < 2) {
+                    try {
+                        Thread.sleep(busy ? 20 : 5);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        };
+        return new PatrolEngine.WriteGuard() {
+            @Override
+            public Object begin() {
+                settle.run();
+                return inner.begin();
+            }
+
+            @Override
+            public String end(Object token) {
+                settle.run();
+                return inner.end(token);
+            }
+
+            @Override
+            public void abort(Object token, Throwable cause) {
+                settle.run();
+                inner.abort(token, cause);
+            }
+        };
+    }
+
+    private static final long SETTLE_LIMIT_MILLIS = 5_000;
 
     /** 巡回が自分で作る観測用の行（リクエストの記録など）。テーブル名の一覧は資源 {@code authz_patrol/rowcount_ignored_tables.txt}（理由つき）。 */
     private static Set<String> ignoredRowCountTables() throws IOException {

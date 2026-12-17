@@ -87,6 +87,9 @@ final class PatrolResourceControls {
         m.put("PUT\t/api/v1/dashboard/organization/{orgPublicId}/widget-visibility",
                 "{\"widgets\":[{\"widget_key\":\"ORG_NOTICES\",\"min_role\":\"MEMBER\"}]}");
         m.put("PATCH\t/api/v1/timeline/posts/{id}", "{\"content\":\"巡回の投稿改\"}");
+        for (String p : new String[]{"/api/v1/teams/{teamPublicId}", "/api/v1/organizations/{orgPublicId}"}) {
+            m.put("POST\t" + p + "/schedules/{scheduleId}/activity-sync-preview", "{\"scheduleUpdate\":{\"title\":\"巡回予定改\"}}");
+        }
         m.put("POST\t/api/v1/teams/{teamId}/broadcast", "{\"channel\":\"TIMELINE_POST\",\"targetRole\":\"MEMBER\","
                 + "\"content\":{\"title\":\"巡回の一斉配信\",\"body\":\"巡回\"}}");
         m.put("POST\t/api/v1/organizations/{orgId}/broadcast", "{\"channel\":\"TIMELINE_POST\",\"targetRole\":\"MEMBER\","
