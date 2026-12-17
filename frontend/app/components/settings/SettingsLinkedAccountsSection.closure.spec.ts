@@ -12,11 +12,13 @@ mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (s: string) => s })
 
 const SectionCard = { props: ['title'], template: '<section :data-title="title"><slot /></section>' }
 let wrapper: VueWrapper | undefined
-function render() {
+function render(props: Record<string, unknown> = {}) {
   wrapper = mount(SettingsLinkedAccountsSection, {
     props: {
       oauthProviders: [{ provider: 'GOOGLE', providerEmail: 'a@example.com', connectedAt: '2026-01-01T00:00:00' }],
-      lineStatus: { isLinked: true, lineUserId: 'U1', displayName: 'taro', pictureUrl: null, linkedAt: '2026-01-01T00:00:00' },
+      lineStatus: { isLinked: true, lineUserId: 'U1', displayName: 'taro', pictureUrl: null, statusMessage: null, isActive: true, linkedAt: '2026-01-01T00:00:00' },
+      lineLoadState: 'loaded',
+      ...props,
     },
     global: { mocks: { $t: (key: string) => key }, stubs: { SectionCard, Button: { template: '<button />' } } },
   })
@@ -39,5 +41,20 @@ describe('SettingsLinkedAccountsSection の LINE 節（AC-2a・2e）', () => {
     const view = render()
     expect(view.find('[data-title="settings.linked_accounts.line_section_title"]').exists()).toBe(true)
     expect(view.text()).toContain('taro')
+  })
+
+  it.each([
+    ['loading', 'line-loading'],
+    ['idle', 'line-loading'],
+    ['failed', 'line-load-failed'],
+  ])('取得中・失敗（%s）は未連携の案内を出さず別の表示にする', (state, testid) => {
+    const view = render({ lineStatus: null, lineLoadState: state })
+    expect(view.text()).not.toContain('settings.linked_accounts.line_not_linked')
+    expect(view.find(`[data-testid="${testid}"]`).exists()).toBe(true)
+  })
+
+  it('取得に成功して未連携と確定したときだけ未連携の案内を出す', () => {
+    const view = render({ lineStatus: { isLinked: false, lineUserId: null, displayName: null, pictureUrl: null, statusMessage: null, isActive: false, linkedAt: null }, lineLoadState: 'loaded' })
+    expect(view.text()).toContain('settings.linked_accounts.line_not_linked')
   })
 })

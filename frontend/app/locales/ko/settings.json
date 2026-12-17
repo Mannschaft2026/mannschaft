@@ -315,6 +315,8 @@
       "line_linked_at": "연동일: {date}",
       "line_unlink_button": "LINE 연동 해제",
       "line_not_linked": "LINE 계정이 연동되지 않았습니다",
+      "line_loading": "LINE 연동 상태를 불러오는 중입니다",
+      "line_load_failed": "LINE 연동 상태를 불러오지 못했습니다",
       "line_link_instruction": "LINE 앱에서 연동을 진행해 주세요",
       "toast": {
         "load_error": "연동 정보를 불러오지 못했습니다",

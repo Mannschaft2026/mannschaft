@@ -315,6 +315,8 @@
       "line_linked_at": "Conectado: {date}",
       "line_unlink_button": "Desconectar LINE",
       "line_not_linked": "No hay cuenta LINE conectada",
+      "line_loading": "Cargando el estado de la conexión de LINE",
+      "line_load_failed": "No se pudo cargar el estado de la conexión de LINE",
       "line_link_instruction": "Conecte LINE desde la aplicación LINE",
       "toast": {
         "load_error": "Error al cargar las cuentas vinculadas",

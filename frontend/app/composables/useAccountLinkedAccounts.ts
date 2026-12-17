@@ -12,6 +12,8 @@ export function useAccountLinkedAccounts() {
 
   const oauthProviders = ref<OAuthProviderResponse[]>([])
   const lineStatus = ref<UserLineStatusResponse | null>(null)
+  // LINE の取得状態。取得に成功して未連携と確定したときだけ「未連携」の案内を出すために持つ（取得中・失敗と区別する）
+  const lineLoadState = ref<'idle' | 'loading' | 'loaded' | 'failed'>('idle')
   // 閉鎖→開放などで世代が進んだら、古い取得の結果を捨てる
   let lineGeneration = 0
 
@@ -27,14 +29,22 @@ export function useAccountLinkedAccounts() {
   async function loadLine() {
     if (!scopeOpen.value) {
       lineStatus.value = null
+      lineLoadState.value = 'idle'
       return
     }
     const generation = ++lineGeneration
+    lineLoadState.value = 'loading'
     try {
       const res = await getLineStatus()
-      if (generation === lineGeneration && scopeOpen.value) lineStatus.value = res.data
+      if (generation === lineGeneration && scopeOpen.value) {
+        lineStatus.value = res.data
+        lineLoadState.value = 'loaded'
+      }
     } catch {
-      if (generation === lineGeneration) notification.error(t('settings.linked_accounts.toast.line_load_error'))
+      if (generation === lineGeneration) {
+        lineLoadState.value = 'failed'
+        notification.error(t('settings.linked_accounts.toast.line_load_error'))
+      }
     }
   }
 
@@ -49,6 +59,7 @@ export function useAccountLinkedAccounts() {
     } else {
       lineGeneration++
       lineStatus.value = null
+      lineLoadState.value = 'idle'
     }
   })
 
@@ -120,6 +131,7 @@ export function useAccountLinkedAccounts() {
   return {
     oauthProviders,
     lineStatus,
+    lineLoadState,
     loadLinkedAccounts,
     handleUnlinkOAuth,
     handleUnlinkLine,

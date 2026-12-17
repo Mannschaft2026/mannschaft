@@ -315,6 +315,8 @@
       "line_linked_at": "Verbunden: {date}",
       "line_unlink_button": "LINE trennen",
       "line_not_linked": "Kein LINE-Konto verbunden",
+      "line_loading": "Status der LINE-Verknüpfung wird geladen",
+      "line_load_failed": "Der Status der LINE-Verknüpfung konnte nicht geladen werden",
       "line_link_instruction": "Verbinden Sie LINE über die LINE-App",
       "toast": {
         "load_error": "Verknüpfte Konten konnten nicht geladen werden",

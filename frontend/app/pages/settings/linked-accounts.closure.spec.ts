@@ -52,7 +52,7 @@ beforeEach(() => {
   h.open = ref(true)
   for (const fn of [h.getOAuthProviders, h.getLineStatus, h.unlinkLine, h.error]) fn.mockReset()
   h.getOAuthProviders.mockResolvedValue({ data: [google] })
-  h.getLineStatus.mockResolvedValue({ data: { isLinked: true, lineUserId: 'U1', displayName: 'taro', pictureUrl: null, linkedAt: '2026-01-01T00:00:00' } })
+  h.getLineStatus.mockResolvedValue({ data: { isLinked: true, lineUserId: 'U1', displayName: 'taro', pictureUrl: null, statusMessage: null, isActive: true, linkedAt: '2026-01-01T00:00:00' } })
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
@@ -79,5 +79,19 @@ describe('linked-accounts の閉鎖中の LINE（AC-2a〜2e）', () => {
     const view = await render()
     expect(view.find('[data-title="settings.linked_accounts.line_section_title"]').exists()).toBe(true)
     expect(h.getLineStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('取得中は未連携の案内を出さない（連携済みの人に誤案内しない）', async () => {
+    h.getLineStatus.mockReturnValue(new Promise(() => {}))
+    wrapper = mount(LinkedAccountsPage, { global: { mocks: { $t: (key: string) => key }, stubs: { SectionCard, PageHeader: true, PageLoading: true, LinkedAccountsGuideModal: true, Button: { template: '<button />' }, Checkbox: true } } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('settings.linked_accounts.line_not_linked')
+  })
+
+  it('LINE の取得失敗では未連携の案内を出さず、失敗の表示にする', async () => {
+    h.getLineStatus.mockRejectedValue(new Error('boom'))
+    const view = await render()
+    expect(view.text()).not.toContain('settings.linked_accounts.line_not_linked')
+    expect(view.find('[data-testid="line-load-failed"]').exists()).toBe(true)
   })
 })

@@ -315,6 +315,8 @@
       "line_linked_at": "关联日期: {date}",
       "line_unlink_button": "解除 LINE 连接",
       "line_not_linked": "未关联 LINE 账户",
+      "line_loading": "正在加载LINE连接状态",
+      "line_load_failed": "无法获取LINE连接状态",
       "line_link_instruction": "请通过 LINE 应用进行关联",
       "toast": {
         "load_error": "获取关联信息失败",

@@ -315,6 +315,8 @@
       "line_linked_at": "Connected: {date}",
       "line_unlink_button": "Disconnect LINE",
       "line_not_linked": "No LINE account connected",
+      "line_loading": "Loading the LINE connection status",
+      "line_load_failed": "Could not load the LINE connection status",
       "line_link_instruction": "Connect LINE from the LINE app",
       "toast": {
         "load_error": "Failed to load linked accounts",

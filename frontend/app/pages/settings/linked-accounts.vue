@@ -14,6 +14,7 @@ const scopeOpen = useExtendedScopeOpen()
 const {
   oauthProviders,
   lineStatus,
+  lineLoadState,
   loadLinkedAccounts,
   handleUnlinkOAuth,
   handleUnlinkLine,
@@ -170,6 +171,13 @@ function formatDate(dateStr: string | null) {
               @click="handleUnlinkLine"
             />
           </div>
+        </div>
+
+        <div v-else-if="lineLoadState === 'loading' || lineLoadState === 'idle'" class="py-4 text-center text-surface-400" data-testid="line-loading">
+          {{ $t('settings.linked_accounts.line_loading') }}
+        </div>
+        <div v-else-if="lineLoadState === 'failed'" class="py-4 text-center text-surface-400" data-testid="line-load-failed">
+          {{ $t('settings.linked_accounts.line_load_failed') }}
         </div>
 
         <div v-else class="py-4 text-center">
