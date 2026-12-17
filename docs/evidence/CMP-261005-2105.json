@@ -4,7 +4,7 @@
   "scope": "app",
   "implementation": {
     "pr": 5943,
-    "sha": "adcbe21476752cf4e8a689edf0cff93f1c60177a"
+    "sha": "b341680f16c43fd1be643ff896f869e40231d7d4"
   },
   "acceptanceCriteria": [
     {
