@@ -1,7 +1,7 @@
 # 認可の5区分 分類台帳（範囲内 API 全行）
 
 > 戦役: CMP-261216-0851「認可の根治 第一陣」
-> 台帳本体: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（624 行）
+> 台帳本体: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（625 行）
 > 検査: `node scripts/authz-scope-in-classification-check.mjs [--strict]`
 > 区分の定義: 絵図隊の `docs/security/authz_entry_contract_map.md` §1（PR #5860）。**本書と台帳は、その定義が main に入っていることを前提にする。**
 
