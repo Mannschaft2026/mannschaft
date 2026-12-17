@@ -21,7 +21,8 @@ import static org.assertj.core.api.Assertions.*;
  * <p>項目定義は TeamSidebar / OrganizationSidebar の {@code { labelKey: ... }} 行に加え、管理系項目の
  * 展開 {@code ...adminItems('<key>'),}（CMP-260902-1016）を扱う。展開は共通定義
  * {@code useScopeAdminMenuItems.ts} の {@code adminPageItem(...)} / {@code settingsItem(...)} 呼び出しから
- * 該当キーの項目（path・moduleSlug・requiredRole・access）を取り出して同じ検査にかける。
+ * 該当キーの項目（スコープ別: {@code if (isTeam)} 限定の項目は組織側では生成されず、{@code isTeam ? A : B} のロールは
+ * 対象スコープの値。コメントアウトされた呼び出しは無視する）（path・moduleSlug・requiredRole・access）を取り出して同じ検査にかける。
  * 共通定義に無いキー・形式を解釈できない呼び出しは「未認識」として失敗させる（検査は緩めない）。</p>
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -121,6 +122,20 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String unknownKey = source.replaceFirst("\\.\\.\\.adminItems\\('receipts'\\)", "...adminItems('no-such-key')");
         assertThat(unknownKey).isNotEqualTo(source);
         assertThatThrownBy(() -> parseItems("fixture", unknownKey, shared)).isInstanceOf(AssertionError.class);
+        // 組織側にチーム限定キー（shift）を展開すると、共通定義がそのスコープで生成しないため失敗する
+        String orgSource = Files.readString(root.resolve("frontend/app/components/OrganizationSidebar.vue"));
+        assertThatCode(() -> parseItems("fixture", "ORGANIZATION", orgSource, shared)).doesNotThrowAnyException();
+        String orgWithTeamOnly = orgSource.replaceFirst("(\\.\\.\\.adminItems\\('[^']+'\\),)", "$1\n      ...adminItems('shift'),");
+        assertThat(orgWithTeamOnly).isNotEqualTo(orgSource);
+        assertThatThrownBy(() -> parseItems("fixture", "ORGANIZATION", orgWithTeamOnly, shared)).isInstanceOf(AssertionError.class);
+        // 共通定義の項目をコメントアウトすると解決できず失敗する（// 行・/* */ の両方。総数検査もコメントを数えない）
+        String commented = shared.replace("      adminPageItem('receipts',", "      // adminPageItem('receipts',");
+        assertThat(commented).isNotEqualTo(shared);
+        assertThatThrownBy(() -> parseItems("fixture", source, commented)).isInstanceOf(AssertionError.class);
+        String blockCommented = shared.replace("      adminPageItem('receipt-settings',", "      /* adminPageItem('receipt-settings',")
+                .replace("page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'),", "page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'), */");
+        assertThat(blockCommented).isNotEqualTo(shared);
+        assertThat(parseSharedAdminItems(blockCommented).get("TEAM")).doesNotContainKey("receipt-settings");
         // 共通定義を読めない（空）場合も展開が解決できず失敗する
         assertThatThrownBy(() -> parseItems("fixture", source, "")).isInstanceOf(AssertionError.class);
     }
@@ -294,35 +309,82 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
         String name = scope.equals("TEAM") ? "TeamSidebar.vue" : "OrganizationSidebar.vue";
         String source = Files.readString(root.resolve("frontend/app/components/" + name));
-        return parseItems(name, source, Files.readString(root.resolve(SHARED_ADMIN_MENU_SOURCE)));
+        return parseItems(name, scope, source, Files.readString(root.resolve(SHARED_ADMIN_MENU_SOURCE)));
     }
 
     private static final Pattern ADMIN_EXPANSION = Pattern.compile("\\.\\.\\.adminItems\\('([^']+)'\\),");
     private static final Pattern ADMIN_PAGE_ITEM = Pattern.compile(
             "adminPageItem\\(\\s*'([^']+)',\\s*'[^']+',\\s*(?:sidebarKey\\('[^']+'\\)|'[^']+'),\\s*'[^']+',\\s*page\\('([^']+)'\\),\\s*(null|'[^']*'),\\s*'([A-Z_]+)'(?:,\\s*'([^']+)')?\\s*\\)");
     private static final Pattern SETTINGS_ITEM = Pattern.compile(
-            "settingsItem\\(\\s*'([^']+)',\\s*'[^']+',\\s*'[^']+',\\s*'[^']+',\\s*(?:'([A-Z_]+)'|isTeam \\? '([A-Z_]+)' : '[A-Z_]+')\\s*\\)");
+            "settingsItem\\(\\s*'([^']+)',\\s*'[^']+',\\s*'[^']+',\\s*'[^']+',\\s*(?:'([A-Z_]+)'|isTeam \\? '([A-Z_]+)' : '([A-Z_]+)')\\s*\\)");
 
-    /** 共通定義（useScopeAdminMenuItems.ts）の項目をキー別に取り出す。呼び出し箇所を一つでも解釈できなければ失敗する。 */
-    private Map<String, Item> parseSharedAdminItems(String shared) {
-        Map<String, Item> byKey = new HashMap<>();
+    /** 行頭から呼び出し位置までのスコープ条件（{@code if (isTeam)} / {@code if (!isTeam)}）。 */
+    private static final Pattern TEAM_ONLY_GUARD = Pattern.compile("if \\(isTeam\\)\\s*(?:items\\.push\\()?$");
+    private static final Pattern ORG_ONLY_GUARD = Pattern.compile("if \\(!isTeam\\)\\s*(?:items\\.push\\()?$");
+
+    /** 文字列リテラル（' " `）の外にある // と /* *​/ のコメントを除去する（改行は保つ）。 */
+    static String stripComments(String src) {
+        StringBuilder out = new StringBuilder();
+        int i = 0, n = src.length();
+        while (i < n) {
+            char c = src.charAt(i);
+            if (c == '\'' || c == '"' || c == '`') {
+                int j = i + 1;
+                while (j < n && src.charAt(j) != c) j += src.charAt(j) == '\\' ? 2 : 1;
+                int end = Math.min(j + 1, n);
+                out.append(src, i, end);
+                i = end;
+            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
+                while (i < n && src.charAt(i) != '\n') i++;
+            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
+                int close = src.indexOf("*/", i + 2);
+                int end = close < 0 ? n : close + 2;
+                for (int k = i; k < end; k++) if (src.charAt(k) == '\n') out.append('\n');
+                i = end;
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * 共通定義（useScopeAdminMenuItems.ts）の項目を「スコープ → キー → 項目」で取り出す。コメントは除外する。
+     * {@code if (isTeam)} / {@code if (!isTeam)} 付きの settingsItem はそのスコープだけ、{@code isTeam ? 'A' : 'B'} の
+     * ロールはスコープごとの値、/admin/* の項目は両スコープに登録する。呼び出し箇所を一つでも解釈できなければ失敗する。
+     */
+    private Map<String, Map<String, Item>> parseSharedAdminItems(String sharedWithComments) {
+        String shared = stripComments(sharedWithComments);
+        Map<String, Map<String, Item>> byScope = new HashMap<>();
+        byScope.put("TEAM", new HashMap<>());
+        byScope.put("ORGANIZATION", new HashMap<>());
         Matcher pages = ADMIN_PAGE_ITEM.matcher(shared);
         int parsed = 0;
         while (pages.find()) {
             String module = pages.group(3).equals("null") ? null : pages.group(3).replace("'", "");
-            byKey.put(pages.group(1), new Item(pages.group(1), pages.group(2), module, pages.group(4), pages.group(5)));
+            Item item = new Item(pages.group(1), pages.group(2), module, pages.group(4), pages.group(5));
+            byScope.get("TEAM").put(item.label(), item);
+            byScope.get("ORGANIZATION").put(item.label(), item);
             parsed++;
         }
         Matcher settings = SETTINGS_ITEM.matcher(shared);
         while (settings.find()) {
-            // settings/* はスコープ相対・モジュールなし。ロールは条件式の場合チーム側の値を代表に取る。
-            String role = settings.group(2) != null ? settings.group(2) : settings.group(3);
-            byKey.put(settings.group(1), new Item(settings.group(1), "settings/" + settings.group(1), null, role, null));
+            int lineStart = shared.lastIndexOf('\n', settings.start()) + 1;
+            String before = shared.substring(lineStart, settings.start()).trim();
+            boolean teamOnly = TEAM_ONLY_GUARD.matcher(before).find();
+            boolean orgOnly = ORG_ONLY_GUARD.matcher(before).find();
+            String key = settings.group(1);
+            String teamRole = settings.group(2) != null ? settings.group(2) : settings.group(3);
+            String orgRole = settings.group(2) != null ? settings.group(2) : settings.group(4);
+            // settings/* はスコープ相対・モジュールなし。
+            if (!orgOnly) byScope.get("TEAM").put(key, new Item(key, "settings/" + key, null, teamRole, null));
+            if (!teamOnly) byScope.get("ORGANIZATION").put(key, new Item(key, "settings/" + key, null, orgRole, null));
             parsed++;
         }
         long calls = Pattern.compile("(?:adminPageItem|settingsItem)\\(\\s*'").matcher(shared).results().count();
         assertThat(parsed).as("共通定義の項目呼び出しをすべて解釈する").isEqualTo((int) calls);
-        return byKey;
+        return byScope;
     }
 
     private List<Item> parseItems(String name, String source) {
@@ -330,7 +392,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     private List<Item> parseItems(String name, String source, String shared) {
-        Map<String, Item> sharedItems = parseSharedAdminItems(shared);
+        return parseItems(name, "TEAM", source, shared);
+    }
+
+    private List<Item> parseItems(String name, String scope, String source, String shared) {
+        Map<String, Item> sharedItems = parseSharedAdminItems(shared).get(scope);
         List<Item> items = new ArrayList<>();
         Matcher objects = Pattern.compile("\\{\\s*labelKey:[^\\n]*\\}").matcher(source);
         while (objects.find()) {
@@ -347,7 +413,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 if (expansion.matches()) {
                     // 共通定義へ展開される項目（adminItems）。解決できなければ未認識として失敗させる。
                     Item resolved = sharedItems.get(expansion.group(1));
-                    assertThat(resolved).as(name + " の未認識の展開: " + line).isNotNull();
+                    assertThat(resolved).as(name + "（" + scope + "）の未認識の展開（共通定義がこのスコープで生成しないキーを含む）: " + line).isNotNull();
                     items.add(resolved);
                     declared++;
                     continue;
