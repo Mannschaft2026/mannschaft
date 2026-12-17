@@ -8194,23 +8194,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/blog/posts/{id}/share": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 個人ブログ記事共有 */
-        post: operations["sharePost"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/users/me/blog/posts/{id}/publication-requests": {
         parameters: {
             query?: never;
@@ -49985,23 +49968,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 共有取消 */
-        delete: operations["revokeShare"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/users/blocks/{blockedId}": {
         parameters: {
             query?: never;
@@ -61483,25 +61449,6 @@ export interface components {
             teamId?: string;
             title?: string;
             visibility?: string;
-        };
-        SharePostRequest: {
-            /** Format: int64 */
-            organizationId?: number;
-            /** Format: int64 */
-            teamId?: number;
-        };
-        ApiResponseSharePostResponse: {
-            data?: components["schemas"]["SharePostResponse"];
-        };
-        SharePostResponse: {
-            /** Format: int64 */
-            blogPostId?: number;
-            /** Format: int64 */
-            organizationId?: number;
-            /** Format: int64 */
-            shareId?: number;
-            /** Format: int64 */
-            teamId?: number;
         };
         PublicationRequestApplyRequest: {
             /** Format: int64 */
@@ -111209,32 +111156,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
-                };
-            };
-        };
-    };
-    sharePost: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SharePostRequest"];
-            };
-        };
-        responses: {
-            /** @description 共有成功 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseSharePostResponse"];
                 };
             };
         };
@@ -183521,27 +183442,6 @@ export interface operations {
             header?: never;
             path: {
                 requestId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 取消成功 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    revokeShare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                shareId: number;
             };
             cookie?: never;
         };
