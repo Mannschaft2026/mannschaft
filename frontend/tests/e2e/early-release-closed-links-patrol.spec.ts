@@ -25,6 +25,15 @@ import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants
  * 描画される。クライアントが `app:mounted` 後にブラウザ経由で取り直すので、その取得をここのモックが決める。
  * 公開チーム・公開組織ページは SSR が BE を直接叩く（page.route で傍受できない）うえ、閉鎖先の出し分けが
  * リンクでなくタブ・節なので、この巡回の対象にせず単体テスト（`public-pages-closure.spec.ts`）に任せる。
+ *
+ * 陣 A4-5 T11 で、リンクでない範囲外部品の代表画面を足した（陣立て書 §5.3・AC-9）:
+ *  - LP（`/`・`/product`・`/use-cases/school`。未ログイン）: 閉鎖中・取得失敗は閉鎖先への `a[href]` が 0 件で、
+ *    工事中の札（`under-construction-badge`）が 1 件以上。開放中は札 0 件で閉鎖先リンクが出る。SSR（unknown）の HTML には
+ *    札が出て、クライアントの取得が開放を返すと再読込なしで札が消える（AC-8p）。LP は `<main>` を持たないので文書全体を見る。
+ *  - `/settings/seals`: 閉鎖中も描画されてプレビューと再生成が出る。既定・押印履歴のタブは無く、範囲外の印鑑 API
+ *    （既定・個別取得・押印履歴・運営の一括操作）を要求しない。開放中はタブが出て既定・押印履歴を取りに行く（対照）。
+ *  - `/activities/{id}`（添付 2 件）: どの状態でも添付名が出て、添付は活動記録の口（一括 1 本・download-url）だけを呼び、
+ *    汎用のファイル共有 API（`/api/v1/files`）を 1 本も要求しない。
  */
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -162,16 +171,58 @@ async function mockClosure(page: Page, mode: ClosureMode): Promise<void> {
   })
 }
 
-async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: ClosureMode): Promise<Page> {
+interface OpenOptions {
+  path: string
+  mode: ClosureMode
+  /** ログインした利用者として開く（null は未ログイン。LP は guest ミドルウェアなので未ログインで開く）。 */
+  actor: { id: number; systemRole: string | null } | null
+  /** 画面固有の応答（パス → data）。共通の fixtures より優先する。 */
+  extraFixtures?: Record<string, unknown>
+  /**
+   * ハイドレーション待ちが時間切れのとき再読込するか（既定 true。helpers/wait の既定どおり）。
+   * 再読込の有無そのものを確かめるテスト（AC-8p）では false にし、待ちの再読込で判定が緩まないようにする。
+   */
+  reloadOnTimeout?: boolean
+}
+
+interface OpenedPage {
+  page: Page
+  /** ブラウザが要求した API（`METHOD /api/v1/...`。クエリは落とす）。 */
+  apiCalls: () => string[]
+  /** 最初の文書応答（SSR の HTML）。 */
+  ssrHtml: string
+  /** 最初の goto を含む、主フレームの文書遷移の回数（goto の前から数える。1 なら再読込していない）。 */
+  documentNavigations: () => number
+}
+
+async function openPage(context: BrowserContext, options: OpenOptions): Promise<OpenedPage> {
   const page = await context.newPage()
-  const actor = { id: 1, email: 'patrol-fixture@example.invalid', fullName: 'Patrol Fixture', systemRole: screen.systemAdmin ? 'SYSTEM_ADMIN' : null, timezone: 'Asia/Tokyo' }
+  // 主フレームの文書遷移を goto の前から数える（開放の確定やハイドレーション待ちで起きた再読込も取りこぼさない）。
+  // 同一文書内の履歴操作（pushState 等）は Playwright の framenavigated にも出るので、文書の要求で数える。
+  let documentNavigations = 0
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentNavigations += 1
+  })
   // 通知の STOMP 接続は外部境界。BE なしで Nuxt へ実接続させない。
   await page.routeWebSocket('**/ws/**', socket => socket.close())
-  await page.addInitScript((user) => {
-    localStorage.setItem('currentUser', JSON.stringify(user))
-    localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000))
-  }, actor)
-  const known = fixtures(actor)
+  const actor = options.actor
+    ? { id: options.actor.id, email: 'patrol-fixture@example.invalid', fullName: 'Patrol Fixture', systemRole: options.actor.systemRole, timezone: 'Asia/Tokyo' }
+    : null
+  if (actor) {
+    await page.addInitScript((user) => {
+      localStorage.setItem('currentUser', JSON.stringify(user))
+      localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000))
+    }, actor)
+  }
+  const base = fixtures(actor ?? { id: 0 })
+  // 未ログインでは自分の利用者情報を返さない（ログイン済みと取り違えない）。
+  if (!actor) delete base['/api/v1/users/me']
+  const known: Record<string, unknown> = { ...base, ...options.extraFixtures }
+  const calls: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/v1/')) calls.push(`${request.method()} ${url.pathname}`)
+  })
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -182,21 +233,27 @@ async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: C
     // 未指定の読み取りは空配列（一覧系の形）。画面固有に必要な形は fixtures で与える。
     await route.fulfill({ json: { data: path in known ? known[path] : [] } })
   })
-  await mockClosure(page, mode)
+  await mockClosure(page, options.mode)
   const flagsSettled = page.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/public/feature-flags')
-  await page.goto(screen.path)
-  await waitForHydration(page)
+  const response = await page.goto(options.path)
+  const ssrHtml = (await response?.text()) ?? ''
+  await waitForHydration(page, { reloadOnTimeout: options.reloadOnTimeout ?? true })
   await flagsSettled
-  return page
+  return { page, apiCalls: () => [...calls], ssrHtml, documentNavigations: () => documentNavigations }
+}
+
+async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: ClosureMode): Promise<Page> {
+  const actor = { id: 1, systemRole: screen.systemAdmin ? 'SYSTEM_ADMIN' : null }
+  return (await openPage(context, { path: screen.path, mode, actor })).page
 }
 
 /**
  * 描画後の `<main>` 内の `a[href]`（自サイトのパスのみ）。クエリ・ハッシュは落とす。
  * 共通ナビ（サイドバー・ヘッダー）は画面ごとの出し分けでなく全画面共通なので数えない（画面本体のリンクだけを見る）。
  */
-async function renderedPaths(page: Page): Promise<string[]> {
+async function renderedPaths(page: Page, selector = 'main a[href]'): Promise<string[]> {
   const origin = new URL(page.url()).origin
-  const hrefs = await page.$$eval('main a[href]', anchors => anchors.map(a => a.getAttribute('href') ?? ''))
+  const hrefs = await page.$$eval(selector, anchors => anchors.map(a => a.getAttribute('href') ?? ''))
   const paths = new Set<string>()
   for (const href of hrefs) {
     const url = new URL(href, page.url())
@@ -238,6 +295,206 @@ test.describe('先行リリース動的番人: 範囲内の代表画面に閉鎖
         expect(closedPaths(await renderedPaths(page)), `${screen.path}（${mode}）に閉鎖先リンクが出ている`).toEqual([])
         await page.close()
       }
+    })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 陣 A4-5 T11: リンクでない範囲外部品の代表画面（LP の工事中の札・印鑑設定・活動記録の添付）
+// ---------------------------------------------------------------------------
+
+const BADGE = 'under-construction-badge'
+
+interface LpScreen {
+  path: string
+  name: string
+  /** 画面本体が描画されたことを示す要素（すべて表示されるまで待つ）。 */
+  ready: ((page: Page) => Locator)[]
+  /** どの状態でも出ているべき範囲内リンク（LP は <main> を持たないので文書全体の a[href] で見る）。 */
+  inScope: string[]
+  /** 開放中に出るべき閉鎖先リンク。 */
+  openLinks: string[]
+}
+
+const LP_SCREENS: LpScreen[] = [
+  // 描画完了は機能チップ節の見出しと最後の CTA 節（陣立て書 §5.3）。料金への導線は開放中だけリンクになる。
+  {
+    path: '/', name: 'LP', inScope: ['/register'], openLinks: ['/pricing'],
+    ready: [page => page.locator('#lp-features h2'), page => page.locator('#lp-cta h2')],
+  },
+  // 8 件のうち範囲内 4 件はリンク、範囲外 4 件は札付き。料金節は閉鎖中も札付きで出る。
+  {
+    path: '/product', name: '/product', inScope: ['/', '/features/team', '/features/calendar'], openLinks: ['/pricing', '/features/shift'],
+    ready: [page => page.locator('h1'), page => page.getByTestId('product-feature-card').nth(7)],
+  },
+  // 学校の用途ページ: story・chips の範囲外の項目（会費・フォーム・時間割）に札。閉鎖先へのリンクは開放中も無い。
+  {
+    path: '/use-cases/school', name: '/use-cases/school', inScope: ['/', '/register'], openLinks: [],
+    ready: [page => page.locator('h1'), page => page.getByTestId('lp-usecase-chip').first()],
+  },
+]
+
+async function expectReady(page: Page, ready: ((page: Page) => Locator)[], label: string): Promise<void> {
+  for (const locate of ready) await expect(locate(page), `${label}: 画面本体が描画されること`).toBeVisible()
+}
+
+test.describe('先行リリース動的番人: LP の範囲外は隠さず工事中の札、閉鎖先リンクは出さない（CMP-261201-2347 A4-5 T11。AC-8l・AC-8p・AC-9）', () => {
+  for (const screen of LP_SCREENS) {
+    test(`${screen.name}（${screen.path}）: 閉鎖中・取得失敗は札 1 件以上で閉鎖先リンク 0 件、開放中は札 0 件`, async ({ context }) => {
+      expect(matchesExtendedScopeClosure(screen.path), `${screen.path} は範囲内の画面であること`).toBe(false)
+      for (const link of screen.inScope) expect(matchesExtendedScopeClosure(link), `${link} は範囲内であること`).toBe(false)
+      for (const link of screen.openLinks) expect(matchesExtendedScopeClosure(link), `${link} は閉鎖先であること`).toBe(true)
+
+      // AC-8l（閉鎖中・取得失敗）: 範囲内リンクが描かれたうえで、閉鎖先リンク 0 件・札 1 件以上。
+      for (const mode of ['closed', 'fail'] as const) {
+        const { page } = await openPage(context, { path: screen.path, mode, actor: null })
+        await expectReady(page, screen.ready, `${screen.path}（${mode}）`)
+        await expect.poll(() => renderedPaths(page, 'a[href]'), { message: `${screen.path}（${mode}）: 範囲内リンクが描かれるまで待つ` })
+          .toEqual(expect.arrayContaining(screen.inScope))
+        await page.waitForLoadState('networkidle')
+        expect(closedPaths(await renderedPaths(page, 'a[href]')), `${screen.path}（${mode}）に閉鎖先リンクが出ている`).toEqual([])
+        expect(await page.getByTestId(BADGE).count(), `${screen.path}（${mode}）: 工事中の札が 1 件以上`).toBeGreaterThan(0)
+        await page.close()
+      }
+
+      // AC-8p（unknown→open）: SSR は BE が無く閉鎖状態を取れない（unknown＝隠す側）ので、SSR の HTML には札が出る。
+      // ハイドレーション後にクライアントの取得が開放を返すと、再読込なしで札が消え、閉鎖先リンクが出る。
+      // 遷移は openPage が goto の前から数える。最初の goto（1 回）だけを除き、再読込があれば赤にする。
+      const open = await openPage(context, { path: screen.path, mode: 'open', actor: null, reloadOnTimeout: false })
+      expect(open.ssrHtml, `${screen.path}: SSR（unknown）の HTML に工事中の札が出る`).toContain(`data-testid="${BADGE}"`)
+      await expectReady(open.page, screen.ready, `${screen.path}（open）`)
+      await expect(open.page.getByTestId(BADGE), `${screen.path}（open）: 工事中の札が消える`).toHaveCount(0)
+      await expect.poll(async () => closedPaths(await renderedPaths(open.page, 'a[href]')), { message: `${screen.path}: 開放中に出るべき閉鎖先リンク` })
+        .toEqual(expect.arrayContaining(screen.openLinks))
+      expect(await renderedPaths(open.page, 'a[href]'), `${screen.path}（open）: 範囲内リンク`).toEqual(expect.arrayContaining(screen.inScope))
+      await open.page.waitForLoadState('networkidle')
+      expect(open.documentNavigations(), `${screen.path}: 札が消えるまでに再読込していない（最初の goto の 1 回だけ）`).toBe(1)
+      await open.page.close()
+    })
+  }
+
+  test('LP（/）: 閉鎖中は範囲外チップが札付きで押せず、開放が確定すると同じチップが押せるボタンになる（AC-8b・AC-8p）', async ({ context }) => {
+    const closed = await openPage(context, { path: '/', mode: 'closed', actor: null })
+    await expect(closed.page.locator('#lp-features h2')).toBeVisible()
+    const closedChip = closed.page.locator('#lp-features [aria-disabled="true"]').filter({ hasText: 'シフト管理' })
+    await expect(closedChip.getByTestId(BADGE)).toHaveCount(1)
+    await expect(closed.page.locator('#lp-features button').filter({ hasText: 'シフト管理' })).toHaveCount(0)
+    // 範囲内チップ（偽の緑の防止）は閉鎖中も押せる
+    await expect(closed.page.locator('#lp-features button').filter({ hasText: 'チャット' })).toHaveCount(1)
+    await closedChip.click()
+    await expect(closed.page.getByRole('dialog'), '札付きチップを押してもダイアログが開かない').toHaveCount(0)
+    await closed.page.close()
+
+    const open = await openPage(context, { path: '/', mode: 'open', actor: null })
+    await expect(open.page.locator('#lp-features h2')).toBeVisible()
+    const openChip = open.page.locator('#lp-features button').filter({ hasText: 'シフト管理' })
+    await expect(openChip, '開放が確定すると押せるボタンになる').toHaveCount(1)
+    await openChip.click()
+    await expect(open.page.getByRole('dialog'), '開放中は押すとダイアログが開く').toBeVisible()
+    await open.page.close()
+  })
+})
+
+// ---- 印鑑設定（陣 A4-5 T9。Q1 で一覧・再生成は範囲内、既定・押印履歴は範囲外のまま） ----
+const SEAL_USER_ID = 1
+const PATROL_SEALS = [
+  { sealId: 801, variant: 'LAST_NAME', displayText: '巡回', svgData: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+  { sealId: 802, variant: 'FULL_NAME', displayText: '巡回太郎', svgData: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+]
+const SEAL_LIST_API = `GET /api/v1/users/${SEAL_USER_ID}/seals`
+/**
+ * 範囲外の印鑑 API への要求か（"METHOD /api/v1/..." 形式）。印鑑・押印・運営の印鑑 API のうち、
+ * 範囲内は一覧（GET .../seals）と再生成（POST .../seals/regenerate）の 2 本だけで、
+ * 作成（POST .../seals）・既定・個別の取得/更新/削除・押印履歴・運営の一括操作はメソッドを問わず範囲外。閉鎖中は 1 本も要求しない。
+ */
+function isOutOfScopeSealCall(call: string): boolean {
+  const [method, path = ''] = call.split(' ')
+  const sealApi = /^\/api\/v1\/(users\/\d+\/(seals|stamps)(\/.*)?|admin\/seals(\/.*)?)$/
+  if (!sealApi.test(path)) return false
+  if (method === 'GET' && /^\/api\/v1\/users\/\d+\/seals$/.test(path)) return false
+  if (method === 'POST' && /^\/api\/v1\/users\/\d+\/seals\/regenerate$/.test(path)) return false
+  return true
+}
+
+test.describe('先行リリース動的番人: 印鑑設定は閉鎖中もプレビューを出し、範囲外のタブと API は出さない（CMP-261201-2347 A4-5 T11。AC-3l・AC-9）', () => {
+  test('/settings/seals: 閉鎖中・取得失敗はプレビューと再生成だけ、開放中は既定・押印履歴のタブが出て取得する', async ({ context }) => {
+    expect(matchesExtendedScopeClosure('/settings/seals'), '/settings/seals は範囲内（A4-5 Q1）').toBe(false)
+    const extraFixtures = { [`/api/v1/users/${SEAL_USER_ID}/seals`]: PATROL_SEALS }
+    const actor = { id: SEAL_USER_ID, systemRole: null }
+
+    for (const mode of ['closed', 'fail'] as const) {
+      const { page, apiCalls } = await openPage(context, { path: '/settings/seals', mode, actor, extraFixtures })
+      await expect(page.getByTestId('seal-tab-preview'), `（${mode}）プレビューのタブ`).toBeVisible()
+      // 範囲内 API の応答が画面に出ている（空描画の偽の緑を防ぐ）
+      await expect(page.locator('main').getByText('巡回太郎', { exact: true }), `（${mode}）印鑑のプレビュー`).toBeVisible()
+      await expect(page.getByTestId('seal-regenerate'), `（${mode}）再生成ボタン`).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('seal-tab-defaults'), `（${mode}）既定のタブを出さない`).toHaveCount(0)
+      await expect(page.getByTestId('seal-tab-history'), `（${mode}）押印履歴のタブを出さない`).toHaveCount(0)
+      expect(apiCalls(), `（${mode}）一覧は取りに行く`).toContain(SEAL_LIST_API)
+      expect(apiCalls().filter(isOutOfScopeSealCall), `（${mode}）範囲外の印鑑 API を要求しない`).toEqual([])
+      await page.close()
+    }
+
+    // 対照: 開放中は既定・押印履歴のタブが出て、既定を取りに行き、履歴タブで押印履歴を取りに行く
+    const { page, apiCalls } = await openPage(context, { path: '/settings/seals', mode: 'open', actor, extraFixtures })
+    await expect(page.locator('main').getByText('巡回太郎', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('seal-tab-defaults'), '（open）既定のタブ').toBeVisible()
+    await expect(page.getByTestId('seal-tab-history'), '（open）押印履歴のタブ').toBeVisible()
+    await expect.poll(apiCalls, { message: '（open）既定を取りに行く' }).toContain(`GET /api/v1/users/${SEAL_USER_ID}/seals/scope-defaults`)
+    await page.getByTestId('seal-tab-history').click()
+    await expect.poll(() => apiCalls().filter(c => c.startsWith(`GET /api/v1/users/${SEAL_USER_ID}/stamps`)), { message: '（open）押印履歴を取りに行く' })
+      .not.toEqual([])
+    await page.close()
+  })
+})
+
+// ---- 活動記録の添付（陣 A4-5 T7。Q3 で添付の閲覧は範囲内、汎用のファイル共有 API は閉じたまま） ----
+const ACTIVITY_ID = 77
+const PATROL_ATTACHMENTS = [
+  { fileId: 501, available: true, name: '巡回の練習メニュー.pdf', downloadDisabled: false },
+  { fileId: 502, available: true, name: '巡回の集合写真.jpg', downloadDisabled: false },
+]
+const PATROL_ACTIVITY = {
+  id: ACTIVITY_ID, scopeType: 'TEAM', scopeId: 11, scopePublicId: 'midori', templateId: null, title: '巡回の活動記録',
+  activityDate: '2026-12-01', activityEndDate: null, activityTimeStart: null, activityTimeEnd: null, location: null, venueId: null,
+  description: null, fieldValues: null, attachments: JSON.stringify({ file_ids: [501, 502] }), visibility: 'MEMBERS_ONLY',
+  status: 'PUBLISHED', autoGeneratedFromSchedule: false, isPlanned: false, metadataOnly: false, scheduleId: null, createdBy: 1,
+  createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1, canEdit: false, canPublish: false,
+  canDelete: false, sourceSchedule: null, participants: [], templateFields: [],
+}
+const ACTIVITY_ATTACHMENTS_API = `GET /api/v1/activities/${ACTIVITY_ID}/attachments`
+const ACTIVITY_DOWNLOAD_API = `GET /api/v1/activities/${ACTIVITY_ID}/attachments/501/download-url`
+
+test.describe('先行リリース動的番人: 活動記録の添付は閉鎖中も活動記録の口で出し、汎用のファイル API を呼ばない（CMP-261201-2347 A4-5 T11。AC-4a・AC-4h・AC-4j・AC-9）', () => {
+  for (const mode of ['closed', 'fail', 'open'] as const) {
+    test(`/activities/${ACTIVITY_ID}（${mode}）: 添付 2 件の名前が出て、/api/v1/files を 1 本も要求しない`, async ({ context }) => {
+      expect(matchesExtendedScopeClosure(`/activities/${ACTIVITY_ID}`), '活動記録の詳細は範囲内').toBe(false)
+      const { page, apiCalls } = await openPage(context, {
+        path: `/activities/${ACTIVITY_ID}`, mode, actor: { id: 1, systemRole: null },
+        extraFixtures: {
+          [`/api/v1/activities/${ACTIVITY_ID}`]: PATROL_ACTIVITY,
+          [`/api/v1/activities/${ACTIVITY_ID}/attachments`]: PATROL_ATTACHMENTS,
+          [`/api/v1/activities/${ACTIVITY_ID}/attachments/501/download-url`]: { downloadUrl: 'about:blank', expiresInSeconds: 300 },
+        },
+      })
+      await expect(page.locator('main').getByRole('heading', { level: 1, name: '巡回の活動記録' }), '画面本体が描画されること').toBeVisible()
+      await expect(page.getByTestId('activity-datetime')).toBeVisible()
+      const attachments = page.getByTestId('activity-attachment')
+      await expect(attachments, '添付 2 件が出る').toHaveCount(2)
+      await expect(attachments.nth(0)).toContainText('巡回の練習メニュー.pdf')
+      await expect(attachments.nth(1)).toContainText('巡回の集合写真.jpg')
+      await expect(attachments.nth(0)).toBeEnabled()
+      // DL も活動記録の口だけを呼ぶ（新しいタブは about:blank）
+      const popup = context.waitForEvent('page')
+      await attachments.nth(0).click()
+      await (await popup).close()
+      await expect.poll(apiCalls, { message: 'DL は活動記録の download-url を呼ぶ' }).toContain(ACTIVITY_DOWNLOAD_API)
+      await page.waitForLoadState('networkidle')
+      // 一括 1 本（AC-4h。ファイルごとに取りに行かない）
+      expect(apiCalls().filter(c => c === ACTIVITY_ATTACHMENTS_API), '添付は一括 1 本で取る').toHaveLength(1)
+      expect(apiCalls().filter(c => / \/api\/v1\/files(\/|$)/.test(c)), '汎用のファイル共有 API（/api/v1/files）を要求しない').toEqual([])
+      await page.close()
     })
   }
 })
