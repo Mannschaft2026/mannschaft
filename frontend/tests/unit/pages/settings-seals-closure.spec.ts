@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import type { ElectronicSeal } from '~/types/seal'
 
 /**
  * 先行リリース A4-5 T9（CMP-261201-2347）: 電子印鑑の画面（/settings/seals）と account の印鑑節。
@@ -40,7 +41,7 @@ const SealsPage = (await import('~/pages/settings/seals.vue')).default
 const SettingsSealSection = (await import('~/components/settings/SettingsSealSection.vue')).default
 const SealGuideContent = (await import('~/components/seal/SealGuideContent.vue')).default
 
-const SEAL = { sealId: 1, userId: 7, variant: 'LAST_NAME', displayText: '山田', svgData: '<svg/>', sealHash: 'h', generationVersion: 1, createdAt: '', updatedAt: '' }
+const SEAL: ElectronicSeal = { sealId: 1, variant: 'LAST_NAME', displayText: '山田', svgData: '<svg/>', createdAt: '', updatedAt: '' }
 
 const TAB_PREVIEW = '[data-testid="seal-tab-preview"]'
 const TAB_DEFAULTS = '[data-testid="seal-tab-defaults"]'
