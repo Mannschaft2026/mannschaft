@@ -1,0 +1,6 @@
+#!/bin/bash
+cd /home/kenta/verify-3605-1212 || exit 1
+export $(grep -E '^set MANNSCHAFT_(ENCRYPTION|HMAC)_KEY=' /mnt/c/Claude/mannschaft/start-be.bat | sed 's/^set //' | tr -d '\r' | xargs)
+for kv in $(grep -oE 'MANNSCHAFT_(R2_[A-Z_]+|INTERNAL_SIGNING_KEY)=[^ \\]+' /home/kenta/start-be.sh); do export "$kv"; done
+export MANNSCHAFT_ALLOWED_ORIGINS=http://localhost:3001,http://localhost:8081
+exec java -Dlogging.level.root=INFO -jar app.jar --spring.profiles.active=local --spring.config.additional-location=file:/mnt/c/Claude/mannschaft/backend/src/main/resources/application-local.yml --server.port=8081 "$@"

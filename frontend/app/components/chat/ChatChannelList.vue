@@ -6,8 +6,14 @@ import { useChatReadSync } from '~/composables/chat/useChatReadSync'
 import { useChatListSync } from '~/composables/chat/useChatListSync'
 
 const props = defineProps<{
+  /** チームの URL 識別子（slug）。指定すると、その数値 ID（teamNumericId）が揃うまで取得しない。 */
   teamId?: string
+  /** チームの数値 ID（親シェルが取得済みの TeamResponse.numericId）。 */
+  teamNumericId?: number
+  /** 組織の URL 識別子（slug）。指定すると、その数値 ID（organizationNumericId）が揃うまで取得しない。 */
   organizationId?: string
+  /** 組織の数値 ID（親シェルが取得済みの OrgDetail.numericId）。 */
+  organizationNumericId?: number
   /**
    * 読み込み後に選択するチャンネル ID（?channel= で開いたとき。CMP-261030-0648）。
    * 一覧に無い（存在しない・見られない）なら何もしない。
@@ -40,14 +46,35 @@ function isDmChannel(ch: ChatChannelResponse): boolean {
 const dmChannels = computed(() => channels.value.filter((ch) => isDmChannel(ch)))
 const roomChannels = computed(() => channels.value.filter((ch) => !isDmChannel(ch)))
 
+type ScopeIds = { teamId?: number, organizationId?: number }
+
+/** 親が持つ数値 ID。slug が指定されているのに数値 ID が未解決（チーム取得前など）なら null。 */
+function scopeIds(): ScopeIds {
+  return { teamId: props.teamNumericId, organizationId: props.organizationNumericId }
+}
+
+/** スコープ指定（slug）があるのに数値 ID が揃っていない間は取得しない。 */
+function scopeReady(): boolean {
+  if (props.teamId !== undefined && props.teamNumericId === undefined) return false
+  if (props.organizationId !== undefined && props.organizationNumericId === undefined) return false
+  return true
+}
+
+function inScope(ch: ChatChannelResponse, scope: ScopeIds): boolean {
+  if (scope.teamId !== undefined) return ch.identity.teamId === scope.teamId
+  if (scope.organizationId !== undefined) return ch.identity.organizationId === scope.organizationId
+  return true
+}
+
 async function loadChannels(options: { silent?: boolean } = {}) {
+  if (!scopeReady()) return
   if (!options.silent) loading.value = true
   try {
-    const res = await getChannels({
-      teamId: props.teamId !== undefined ? Number(props.teamId) : undefined,
-      organizationId: props.organizationId !== undefined ? Number(props.organizationId) : undefined,
-    })
-    channels.value = res.data
+    // BE の一覧は絞り込みを受け取らず、本人が参加している全スコープのチャンネルを返す。
+    // そのため応答の identity を解決済みのスコープと照合して、他チーム・他組織のチャンネルを除く。
+    const scope = scopeIds()
+    const res = await getChannels(scope)
+    channels.value = res.data.filter((ch) => inScope(ch, scope))
     selectInitialChannel()
     emit('loaded', channels.value.length)
   } catch {
@@ -92,6 +119,8 @@ function getPreview(ch: ChatChannelResponse): string | null {
 }
 
 onMounted(() => loadChannels())
+// 親のチーム・組織の取得が後から終わったら取得する
+watch(() => [props.teamNumericId, props.organizationNumericId], () => loadChannels())
 
 /**
  * 既読に成功したチャンネルの未読バッジを消す（CMP-261105-1507）。

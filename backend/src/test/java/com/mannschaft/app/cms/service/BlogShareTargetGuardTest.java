@@ -8,7 +8,6 @@ import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,8 +40,14 @@ class BlogShareTargetGuardTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
     private BlogShareTargetGuard guard;
+
+    /** CMP-261207-0834: 判定の本体は掲載申請の門へ移り、本クラスは委譲の殻になった。本体ごと組み立てて検査する。 */
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        guard = new BlogShareTargetGuard(
+                new BlogPublicationTargetGuard(teamService, organizationService, accessControlService));
+    }
 
     private void teamEligible() {
         lenient().when(teamService.findTeamSummary(TEAM_ID)).thenReturn(Optional.of(new TeamService.TeamSummary("t", false)));

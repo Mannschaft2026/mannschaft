@@ -583,6 +583,58 @@ test('AC-9: マージ時点で実行中だったcheckは最終結果で判定す
   assert.deepEqual(summarize([...fixture5255, run(1, 'Task-List PR Gate', 'failure', '2026-12-04T03:00:00Z', '2026-12-04T03:01:00Z'), run(2, 'other', null, '2026-12-04T03:00:00Z', null)]), checks5255);
 });
 
+test('CMP-261215-0523: マージの最中に置き換えられて cancelled になった Task-List PR Gate は、マージ前に同じ check の success があれば判定から除く（#3838 型）', () => {
+  // #3838 の実データ（head 77358f79b3…、mergedAt 04:22:19Z）: 02:16:50Z に success で完了、04:22:13Z 開始の起動がマージ中に cancelled（04:22:28Z）、
+  // 04:22:31Z 開始の起動（マージ後）は success。締めPR #5713 はこの cancelled で拒否されていた（run 49466852279）。
+  const mergedAt = '2026-10-21T04:22:19Z';
+  const summarize = (checkRuns) => summarizeChecks({ checkRuns, statuses: [], mergedAt });
+  const GA = { id: 15368, slug: 'github-actions' };
+  const run = (id, name, conclusion, started_at, completed_at, app = GA) => ({ id, name, app, status: 'completed', conclusion, started_at, completed_at });
+  const GATE = 'Task-List PR Gate';
+  const success = (extra = {}) => run(1, GATE, 'success', '2026-10-21T02:16:37Z', '2026-10-21T02:16:50Z', 'app' in extra ? extra.app : GA);
+  const cancelled = (conclusion = 'cancelled', name = GATE) => run(2, name, conclusion, '2026-10-21T04:22:13Z', '2026-10-21T04:22:28Z');
+  const afterMerge = run(3, GATE, 'success', '2026-10-21T04:22:31Z', '2026-10-21T04:22:45Z');
+  const withChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+  const checks3838 = summarize([success(), cancelled(), afterMerge]);
+  assert.deepEqual(checks3838, ['success']);
+  assert.doesNotThrow(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks3838)));
+  // 境界1: cancelled だけ（マージ前の success が無い）なら拒否
+  assert.ok(summarize([cancelled()]).includes('cancelled'));
+  assert.ok(summarize([cancelled(), afterMerge]).includes('cancelled'));
+  // 境界2: success がマージ後だけなら拒否（マージ後に開始した check は根拠にしない）
+  assert.ok(summarize([cancelled(), run(4, GATE, 'success', '2026-10-21T04:00:00Z', '2026-10-21T04:22:40Z')]).includes('cancelled'));
+  // 境界3: 別名の success は根拠にならない
+  assert.ok(summarize([run(5, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled()]).includes('cancelled'));
+  // 境界4: failure・timed_out は success があっても従来どおり拒否
+  for (const conclusion of ['failure', 'timed_out']) {
+    const checks = summarize([success(), cancelled(conclusion)]);
+    assert.ok(checks.includes(conclusion), conclusion);
+    assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks)), /check/, conclusion);
+  }
+  // 境界4b: マージ前の最新が failure（success → failure → cancelled）なら、それより前の success は根拠にならず、両方で拒否
+  assert.deepEqual(summarize([success(), run(6, GATE, 'failure', '2026-10-21T03:00:00Z', '2026-10-21T03:10:00Z'), cancelled(), afterMerge]).sort(), ['cancelled', 'failure']);
+  // 境界5: 別 app の success は根拠にならない（同名の check を別の app が作っても代わりにしない）
+  assert.ok(summarize([success({ app: { id: 999, slug: 'other-app' } }), cancelled()]).includes('cancelled'));
+  // 境界5b: 別 app の同名 check が間に完了していても、同じ app のマージ前最新（success）を根拠に選ぶ（A success → B success → A cancelled）
+  assert.deepEqual(summarize([success(), run(8, GATE, 'success', '2026-10-21T03:00:00Z', '2026-10-21T03:16:50Z', { id: 999, slug: 'other-app' }), cancelled(), afterMerge]), ['success']);
+  // 境界6: app 情報が欠けた check は照合できないので除かない（success 側・cancelled 側・後続側のどれが欠けても）
+  assert.ok(summarize([success({ app: null }), cancelled(), afterMerge]).includes('cancelled'));
+  assert.ok(summarize([success(), { ...cancelled(), app: null }, afterMerge]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, app: null }]).includes('cancelled'));
+  // 境界8: 取り消しの後に開始した後続の起動が success で完了していなければ拒否（後続が無い・failure・実行中・cancelled より前に開始）
+  assert.ok(summarize([success(), cancelled()]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, conclusion: 'failure' }]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, status: 'in_progress', conclusion: null, completed_at: null }]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), run(9, GATE, 'success', '2026-10-21T04:22:00Z', '2026-10-21T04:22:05Z')]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, app: { id: 999, slug: 'other-app' } }]).includes('cancelled'));
+  // 境界9: 直後の起動が failure なら、その後に開始した（同じ head SHA から開かれた別PRなどの）success では除かない
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, conclusion: 'failure' }, run(10, GATE, 'success', '2026-10-21T04:23:00Z', '2026-10-21T04:23:20Z')]).includes('cancelled'));
+  // 境界9b: 直後の起動が実行中なら、その後の success では除かない
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, status: 'in_progress', conclusion: null, completed_at: null }, run(10, GATE, 'success', '2026-10-21T04:23:00Z', '2026-10-21T04:23:20Z')]).includes('cancelled'));
+  // 境界7: Task-List PR Gate 以外の check の cancelled は、マージ前の success があっても従来どおり拒否（対象を限定する）
+  assert.ok(summarize([run(7, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled('cancelled', 'PR 軽量検査')]).includes('cancelled'));
+});
+
 test('AC-8: files 3000件の分類が100ms未満', () => {
   const files = Array.from({ length: 3000 }, (_, index) => ({ filename: `backend/src/test/java/com/mannschaft/app/T${index}Test.java`, status: 'modified' }));
   infer(files);

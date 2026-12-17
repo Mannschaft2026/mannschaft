@@ -74,6 +74,11 @@ DELETE	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 PATCH	/api/v1/auth/webauthn/credentials/{id}	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/login/begin	in	auth	AuthWebAuthnController		1
 POST	/api/v1/auth/webauthn/login/complete	in	auth	AuthWebAuthnController		1
+POST	/api/v1/auth/webauthn/reauthenticate-begin	in	auth	AuthWebAuthnController		2
+POST	/api/v1/auth/webauthn/reauthenticate-complete	in	auth	AuthWebAuthnController		2
+POST	/api/v1/auth/webauthn/reauthenticate-email-otp	in	auth	AuthWebAuthnController		2
+POST	/api/v1/auth/webauthn/reauthenticate-factor	in	auth	AuthWebAuthnController		2
+GET	/api/v1/auth/webauthn/reauthenticate-method	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/register/begin	in	auth	AuthWebAuthnController		2
 POST	/api/v1/auth/webauthn/register/complete	in	auth	AuthWebAuthnController		2
 GET	/api/v1/me/guardianship/children/{childUserId}/announcements	in	auth	GuardianChildViewController		1
@@ -449,8 +454,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		24
-GET	/api/v1/me/teams	in	role	MeController		26
+GET	/api/v1/me/organizations	in	role	MeController		30
+GET	/api/v1/me/teams	in	role	MeController		31
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers	in	role	OwnershipTransferOfferController		2
 GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	OwnershipTransferOfferController		2
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
@@ -547,10 +552,10 @@ POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	in	survey	Survey
 GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	in	survey	SurveyController		1
 GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		7
-GET	/api/v1/teams/search	in	team	TeamController		59
-GET	/api/v1/teams/slug-available	in	team	TeamController		61
+GET	/api/v1/teams/search	in	team	TeamController		60
+GET	/api/v1/teams/slug-available	in	team	TeamController		62
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		16
-GET	/api/v1/teams/{slug}	in	team	TeamController		55
+GET	/api/v1/teams/{slug}	in	team	TeamController		56
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		17
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -580,8 +585,8 @@ PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
-GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
-GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
+GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		6
+GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
 GET	/api/v1/timeline/bookmarks	in	timeline	TimelineBookmarkController		1
@@ -659,7 +664,6 @@ GET	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordCo
 POST	/api/v1/organizations/{orgId}/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
 GET	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
 POST	/api/v1/teams/{teamId}/matches	out	match	MatchRecordController	A4	4
-GET	/api/v1/onboarding/progresses/me	out	onboarding	OnboardingMeController	A4	1
 POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
 GET	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance	out	performance	PerformanceStatsController	A4	11
 POST	/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records/bulk	out	performance	PerformanceScheduleController	A4	11

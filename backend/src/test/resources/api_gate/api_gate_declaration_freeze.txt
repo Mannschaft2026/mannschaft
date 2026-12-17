@@ -81,7 +81,7 @@ HTTP|com.mannschaft.app.auth.controller.Auth2faController|6|12
 HTTP|com.mannschaft.app.auth.controller.AuthLoginController|12|12
 HTTP|com.mannschaft.app.auth.controller.AuthOAuthCallbackController|0|1
 HTTP|com.mannschaft.app.auth.controller.AuthOAuthController|0|3
-HTTP|com.mannschaft.app.auth.controller.AuthWebAuthnController|9|9
+HTTP|com.mannschaft.app.auth.controller.AuthWebAuthnController|12|12
 HTTP|com.mannschaft.app.auth.controller.BirthProfileController|0|3
 HTTP|com.mannschaft.app.auth.controller.GuardianChildViewController|5|5
 HTTP|com.mannschaft.app.auth.controller.GuardianshipSwitchController|5|5
@@ -136,7 +136,7 @@ HTTP|com.mannschaft.app.chart.controller.ChartFormulaController|0|4
 HTTP|com.mannschaft.app.chart.controller.ChartIntakeFormController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartMyController|0|2
 HTTP|com.mannschaft.app.chart.controller.ChartPhotoController|0|2
-HTTP|com.mannschaft.app.chart.controller.ChartRecordController|0|11
+HTTP|com.mannschaft.app.chart.controller.ChartRecordController|0|12
 HTTP|com.mannschaft.app.chart.controller.ChartSettingsController|0|10
 HTTP|com.mannschaft.app.chat.controller.ChatBoardMigrationController|1|1
 HTTP|com.mannschaft.app.chat.controller.ChatBookmarkController|3|3
@@ -158,6 +158,7 @@ HTTP|com.mannschaft.app.circulation.controller.TeamCirculationDocumentController
 HTTP|com.mannschaft.app.cms.controller.BlogMediaController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogPostController|16|16
 HTTP|com.mannschaft.app.cms.controller.BlogPreviewController|1|1
+HTTP|com.mannschaft.app.cms.controller.BlogPublicationController|5|5
 HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogScopeSettingsController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4
@@ -343,6 +344,8 @@ HTTP|com.mannschaft.app.moderation.controller.SystemAdminModerationController|0|
 HTTP|com.mannschaft.app.moderation.controller.SystemAdminReportController|0|1
 HTTP|com.mannschaft.app.moderation.controller.UserViolationController|0|3
 HTTP|com.mannschaft.app.moderation.controller.YabaiController|0|2
+HTTP|com.mannschaft.app.moderation.person.PersonReportAdminController|0|6
+HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|2
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
@@ -362,7 +365,9 @@ HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
 HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
-HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|4
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|9
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditPaymentIntentController|0|3
+HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditSavedCardController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingMeController|0|3
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetAdminController|0|5
 HTTP|com.mannschaft.app.onboarding.controller.OnboardingPresetCatalogController|0|1

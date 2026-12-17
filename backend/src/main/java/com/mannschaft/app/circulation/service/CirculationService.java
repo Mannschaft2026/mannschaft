@@ -153,19 +153,19 @@ public class CirculationService {
         accessControlService.checkMembershipOrDescendant(viewerId, scopeId, scopeType, true);
 
         // CMP-261206-0222: 一覧に出すのは詳細を読める文書だけ（読めるかの唯一の定義 CirculationReadAccess を SQL に写した条件）。
-        // 作成者本人・管理権限者（DEPUTY_ADMIN 以上。下書きを含む）・下書き以外のあて先と SYSTEM_ADMIN。
-        // 管理権限と SYSTEM_ADMIN は閲覧者×スコープで 1 回だけ判定し、除外は WHERE 句側で行う
+        // 作成者本人・管理権限者（DEPUTY_ADMIN 以上。下書きを含む）・下書き以外のあて先。SYSTEM_ADMIN は特別扱いしない
+        // （戦役 Z-A PR4: 詳細の可視性基盤の素通し撤去と揃える。docs/security/03 §3.6）。
+        // 管理権限は閲覧者×スコープで 1 回だけ判定し、除外は WHERE 句側で行う
         // （ページング総数も読めるものだけで数え、行ごとの追加クエリは増えない）。
         boolean canManage = CirculationReadAccess.canManage(scopeContentAccessGate, viewerId, scopeType, scopeId);
-        boolean systemAdmin = accessControlService.isSystemAdmin(viewerId);
         Page<CirculationDocumentEntity> page;
         if (status != null) {
             CirculationStatus circulationStatus = CirculationStatus.valueOf(status);
             page = documentRepository.findReadableByScopeAndStatus(
-                    scopeType, scopeId, circulationStatus, viewerId, canManage, systemAdmin, pageable);
+                    scopeType, scopeId, circulationStatus, viewerId, canManage, pageable);
         } else {
             page = documentRepository.findReadableByScope(
-                    scopeType, scopeId, viewerId, canManage, systemAdmin, pageable);
+                    scopeType, scopeId, viewerId, canManage, pageable);
         }
 
         // 作成者の表示名を充填する（per-page ≤ 20 件）。

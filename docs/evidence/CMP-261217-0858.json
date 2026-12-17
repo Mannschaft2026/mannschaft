@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-0858",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5920,
+    "sha": "66f8d5b45f391e3e07f10bfc811fc048f846d9a6",
+    "note": "sha は実装 PR #5920 の head。main 上の squash commit は 8ec0a1d0d9。head の赤は Frontend — CI の Install（npm audit の critical vite、GHSA-p4f5-76q4-ffq7）だけで、同じ時間帯の main と他 PR でも同じステップで落ちていた。#5933（CMP-261217-1030）で直ったので baseFailureWaivers で宣言する。Task-List PR Gate の failure 2 件は同じ check 名の後の success（03:31Z）がマージ前の最新なので判定に残らない",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 49940087012,
+        "baseEvidenceRunIds": [49937407752, 49942091864],
+        "fixPr": 5933,
+        "reason": "Frontend — CI の npm audit (依存脆弱性スキャン) が「許可されない脆弱性: critical vite」（GHSA-p4f5-76q4-ffq7）で落ちた。同じ時間帯に main の push run 49937407752（c3104a437a）と別 PR #5914 の run 49942091864 も同じステップ・同じ critical vite で落ちている。npm audit は外部の脆弱性 DB に依存する検査で、#5920 はテスト 2 ファイルだけの変更で依存を変えていない。#5933 で vite を 7.3.8 に上げて修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "settings-index-calendar-sync-link.spec.ts が、機能別キー FEATURE_WEBHOOK_SYNC_ENABLED が ON で設定ハブに /settings/calendar-sync への導線が出て、OFF で隠れる（範囲内の項目は残る）ことを検証して緑になる。PR の Frontend — CI は npm audit で止まり vitest まで進まなかったため、#5920 と #5933 を含む main の push run 49974286372（d8e9634625）で、npm audit が success、この spec が 2 tests 緑であることを確かめた（同じ run の残りの赤はチャットの単体テスト 3 本で、#5915 以降の別件 CMP-261217-1236）",
+      "tests": [
+        { "name": "設定ハブ Google Calendar 連携導線（キー ON で出る・OFF で隠れる）", "evidence": "frontend/tests/unit/pages/settings-index-calendar-sync-link.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "f221-swipe-dashboard.spec.ts の F22.1-11 が、閉鎖キーを開にしたモックで「プランを見る」導線まで通って緑になる（PR の Smoke E2E run 49940087004 が success）",
+      "tests": [
+        { "name": "F22.1-11: 容量カードの通常遷移と警告Dialogのプラン導線", "evidence": "frontend/tests/e2e/f221-swipe-dashboard.spec.ts" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49940087004, "note": "PR #5920: Frontend — E2E (PR Check) success（Smoke E2E で F22.1-11 を含む）" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5920" },
+    "real": { "status": "not-applicable", "scope": "test-only", "reason": "FE の単体テストとスモーク E2E の 2 ファイルだけの変更で、画面・API の挙動を変えない（導線の出し分けの実装は #5705 のまま）" },
+    "exploratory": { "status": "not-applicable", "scope": "test-only", "reason": "テストの前提（機能別キー・閉鎖キーのモック）を足しただけで、利用者の導線を変えない" }
+  },
+  "regressions": []
+}

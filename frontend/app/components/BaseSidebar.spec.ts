@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { scopeRouteMountOptions, visitScopeRoute, warmUpScopeRoute } from '../../tests/unit/helpers/scopeRoute'
 
 const { apiMock, policyMock, handleApiErrorMock } = vi.hoisted(() => ({ apiMock: vi.fn(), policyMock: vi.fn(), handleApiErrorMock: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: handleApiErrorMock }))
@@ -11,6 +12,8 @@ const TeamSidebar = (await import('./TeamSidebar.vue')).default
 const OrganizationSidebar = (await import('./OrganizationSidebar.vue')).default
 const ScopePageShell = (await import('./scope/ScopePageShell.vue')).default
 const { useFeatureFlagStore } = await import('~/stores/featureFlags')
+
+beforeAll(warmUpScopeRoute, 30000)
 
 const categories = [{ key: 'home', labelKey: 'common.menu', icon: 'pi pi-home', items: [
   { labelKey: 'common.menu', icon: 'pi pi-home', path: 'admin', moduleSlug: null, requiredRole: 'ADMIN' as const },
@@ -382,39 +385,50 @@ describe('BaseSidebar の取得状態', () => {
   })
 
   it('チーム切替後はモジュールを取り直し業者リンクも新しいチームへ向ける', async () => {
-    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
-      ? permissions()
-      : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] }))
-    const wrapper = await mountSuspended(TeamSidebar, { props: { teamId: 'team-a' } })
+    // 業者マスタの scopeId は数値 ID（所属一覧から slug で解決する。slug を API へ流さない。CMP-260902-1016）。
+    apiMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/me/teams') return Promise.resolve({ data: [{ id: 11, slug: 'team-a' }, { id: 12, slug: 'team-b' }] })
+      return Promise.resolve(url.endsWith('/me/permissions')
+        ? permissions()
+        : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] })
+    })
+    // /admin/* 項目は current をサイドバーのスコープへ揃えてから出す（揃える書き込みはルートがそのスコープのときだけ。AC-7）。
+    const wrapper = await mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'team-a'), props: { teamId: 'team-a' } })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
-    expect(wrapper.get('a[href="/admin/vendors?scope=teams&scopeId=team-a"]').isVisible()).toBe(true)
+    expect(wrapper.get('a[href="/admin/vendors?scope=teams&scopeId=11"]').isVisible()).toBe(true)
 
+    await visitScopeRoute('team', 'team-b')
     await wrapper.setProps({ teamId: 'team-b' })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
 
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-b/modules')
-    expect(wrapper.get('a[href="/admin/vendors?scope=teams&scopeId=team-b"]').isVisible()).toBe(true)
-    expect(wrapper.find('a[href="/admin/vendors?scope=teams&scopeId=team-a"]').exists()).toBe(false)
+    expect(wrapper.get('a[href="/admin/vendors?scope=teams&scopeId=12"]').isVisible()).toBe(true)
+    expect(wrapper.find('a[href="/admin/vendors?scope=teams&scopeId=11"]').exists()).toBe(false)
   })
 
   it('組織切替後はモジュールを取り直し業者リンクも新しい組織へ向ける', async () => {
-    apiMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions')
-      ? permissions()
-      : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] }))
-    const wrapper = await mountSuspended(OrganizationSidebar, { props: { orgId: 'org-a' } })
+    // 業者マスタの scopeId は数値 ID（所属一覧から slug で解決する。slug を API へ流さない。CMP-260902-1016）。
+    apiMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/me/organizations') return Promise.resolve({ data: [{ id: 21, slug: 'org-a' }, { id: 22, slug: 'org-b' }] })
+      return Promise.resolve(url.endsWith('/me/permissions')
+        ? permissions()
+        : { data: [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }] })
+    })
+    const wrapper = await mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'org-a'), props: { orgId: 'org-a' } })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
-    expect(wrapper.get('a[href="/admin/vendors?scope=organizations&scopeId=org-a"]').isVisible()).toBe(true)
+    expect(wrapper.get('a[href="/admin/vendors?scope=organizations&scopeId=21"]').isVisible()).toBe(true)
 
+    await visitScopeRoute('organization', 'org-b')
     await wrapper.setProps({ orgId: 'org-b' })
     await flushPromises()
     await wrapper.get('button:has(i.pi-building)').trigger('click')
 
     expect(apiMock).toHaveBeenCalledWith('/api/v1/organizations/org-b/modules')
-    expect(wrapper.get('a[href="/admin/vendors?scope=organizations&scopeId=org-b"]').isVisible()).toBe(true)
-    expect(wrapper.find('a[href="/admin/vendors?scope=organizations&scopeId=org-a"]').exists()).toBe(false)
+    expect(wrapper.get('a[href="/admin/vendors?scope=organizations&scopeId=22"]').isVisible()).toBe(true)
+    expect(wrapper.find('a[href="/admin/vendors?scope=organizations&scopeId=21"]').exists()).toBe(false)
   })
 })
 

@@ -5,6 +5,9 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import CalendarPage from '~/pages/calendar.vue'
 
+// 先行リリース A4-2: 範囲外（振り返り）の出し分けはこの spec の関心外なので、開放側に固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
+
 /**
  * F03.19 統合カレンダービュー Wave 2-b の AC-11 回帰テスト。
  *

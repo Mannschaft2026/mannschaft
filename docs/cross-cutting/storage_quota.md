@@ -316,6 +316,14 @@ public class StorageQuotaService {
                              String referenceType, Long referenceId, Long actorId);
 
     /**
+     * 契約行をロックしてから判定し、複数ファイルの使用量をまとめて加算する（CMP-261207-0834。ブログ掲載申請の画像複製）。
+     * 判定と加算が同じ行ロックの中にあるので、並行する加算と合わせて上限を超えない。契約の取得とロックはファイル数に
+     * よらず 1 回、使用量ログだけファイルごとに 1 行。上限の判定は checkQuota と同じ。
+     */
+    public void recordUploadsWithinQuota(ScopeType scopeType, Long scopeId, List<UploadUsage> uploads,
+                                         FeatureType featureType, String referenceType, Long actorId);
+
+    /**
      * ファイル削除後の使用量減算。
      */
     public void recordDeletion(ScopeType scopeType, Long scopeId,
