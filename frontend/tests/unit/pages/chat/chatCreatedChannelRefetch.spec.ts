@@ -51,6 +51,12 @@ mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: vi.fn(),
 }))
 mockNuxtImport('useIsDesktop', () => () => ({ isDesktop: ref(true) }))
+// ページは親シェル（pages/teams/[slug].vue）が provide するチームから数値 ID を受ける（CMP-261124-0159 PR-ALIC-FE #5915）。
+// 実画面では親シェルが必ず provide するので、単体ではシェルの文脈を差し替えて与える。
+mockNuxtImport('useTeamShellContext', () => () => ({ team: ref({ numericId: 1 }) }))
+// ページは親シェル（pages/organizations/[slug].vue）が provide する組織から数値 ID を受ける（CMP-261124-0159 PR-ALIC-FE #5915）。
+// 実画面では親シェルが必ず provide するので、単体ではシェルの文脈を差し替えて与える。
+mockNuxtImport('useOrgShellContext', () => () => ({ org: ref({ numericId: 2 }) }))
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => ({ user: { id: 42 }, isAuthenticated: false, loadFromStorage: vi.fn() }),
 }))
