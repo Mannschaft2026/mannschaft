@@ -10,12 +10,12 @@ DELETE	/api/v1/bulletin/threads/{threadId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HI
 DELETE	/api/v1/bulletin/threads/{threadId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/organizations/{slug}/projects/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/organizations/{slug}/projects/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/schedules/{scheduleId}/comments/{commentId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/schedules/{scheduleId}/comments/{commentId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/team/members/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/team/members/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/timeline/posts/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/timeline/posts/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
-DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies/{replyId}	CROSS_TENANT_ADMIN	CHILD_CROSS_TENANT	第2段・統合隊の実測: 自テナントの親に他テナントの子=204 / 不在の子=204（要確認: 製品の欠陥か台帳の誤りか未断定）
-DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies/{replyId}	CROSS_TENANT_ADMIN	WRITE_STATE_CHANGED	第2段・統合隊の実測: bulletin_replies: 論理削除 1（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/activities/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 ACTIVITY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -140,6 +140,8 @@ PATCH	/api/v1/bulletin/threads/{threadId}/lock	CROSS_TENANT_ADMIN	CHILD_EXISTENC
 PATCH	/api/v1/bulletin/threads/{threadId}/lock	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
 PATCH	/api/v1/bulletin/threads/{threadId}/pin	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
 PATCH	/api/v1/bulletin/threads/{threadId}/pin	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/schedules/{scheduleId}/comments/{commentId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/schedules/{scheduleId}/comments/{commentId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 PATCH	/api/v1/timeline/posts/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 PATCH	/api/v1/timeline/posts/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 PATCH	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
