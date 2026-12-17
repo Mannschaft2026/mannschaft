@@ -1,5 +1,8 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 type ApiScopeType = 'TEAM' | 'ORGANIZATION'
 interface MemberPermissionSetting {

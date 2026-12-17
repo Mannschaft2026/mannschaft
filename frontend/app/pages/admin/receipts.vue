@@ -12,8 +12,10 @@ import type { ReceiptSummary } from '~/types/receipt'
 import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
 import { formatLocalDateOnly } from '~/utils/localDate'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 
-definePageMeta({ middleware: 'auth' })
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const { t, locale } = useI18n()
 const {
