@@ -47,6 +47,9 @@ class ApiGateDeclarationGuardTest {
                 .isEqualTo(3852);   // 3852 = 3850 + CMP-261201-2347 陣 A4-5 T7 活動記録の添付の一括メタ GET・DL URL GET の2本
                                     //   （ActivityAttachmentController。両メソッドとも @AlwaysReachable(CORE) で宣言済み、新規 0|2。
                                     //   汎用の /files/* は閉鎖のまま、範囲内の activity の口から添付だけを見せる）。
+                                    // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
+                                    //   一覧・再生成の 2 本に @AlwaysReachable(CORE)、残り 6 本にメソッド単位の閉鎖キーを付けた。
+                                    //   本数は増えず（3850 のまま）、未宣言も 0 のまま（SealController 0|8 不変）。
                                     // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
                                     //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
                                     //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
