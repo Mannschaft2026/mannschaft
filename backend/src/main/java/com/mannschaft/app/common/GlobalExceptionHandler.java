@@ -2090,6 +2090,9 @@ public class GlobalExceptionHandler {
             Map.entry("ACTIVITY_009", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_022", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_023", HttpStatus.CONFLICT),
+            // CMP-261201-2347 A4-5: 添付の検証。他スコープ・不在・閲覧不可の添付は 403、記録の添付外は 404（重複 ACTIVITY_028 は既定 400）
+            Map.entry("ACTIVITY_026", HttpStatus.FORBIDDEN),             // ATTACHMENT_NOT_ALLOWED
+            Map.entry("ACTIVITY_027", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND
 
             // F02.2 ダッシュボード: チャットフォルダの不在/所有者不一致・アイテム不在は 404/403、
             // 同名フォルダ重複は 409（Severity.WARN 既定 400 を上書き）

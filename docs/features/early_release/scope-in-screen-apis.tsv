@@ -12,6 +12,8 @@ GET	/api/v1/activities/export	in	activity	ActivityStatsController		1
 GET	/api/v1/activities/stats	in	activity	ActivityStatsController		1
 GET	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
 PUT	/api/v1/activities/stats/settings	in	activity	ActivityStatsController		1
+GET	/api/v1/activities/{activityId}/attachments	in	activity	ActivityAttachmentController		1
+GET	/api/v1/activities/{activityId}/attachments/{fileId}/download-url	in	activity	ActivityAttachmentController		1
 GET	/api/v1/activities/{id}	in	activity	ActivityController		1
 PUT	/api/v1/activities/{id}	in	activity	ActivityController		1
 POST	/api/v1/activities/{id}/publish	in	activity	ActivityController		1
@@ -1007,8 +1009,6 @@ GET	/api/v1/committees/{committeeId}/members	out	committee	CommitteeController	A
 GET	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
 POST	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
 DELETE	/api/v1/system-admin/template-wallpapers/{id}	out	family	SystemAdminWallpaperController	A4	11
-GET	/api/v1/files/{fileId}	out	filesharing	SharedFileController	A4	1
-GET	/api/v1/files/{fileId}/download-url	out	filesharing	SharedFileController	A4	1
 POST	/api/v1/loyalty/award-requests/{requestId}/cancel/me	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	out	loyalty	LoyaltyController	A4	2

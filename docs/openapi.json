@@ -1383,6 +1383,10 @@
       "description": "F09.16 居住実態管理 - 見守り委員訪問記録 API"
     },
     {
+      "name": "活動記録の添付",
+      "description": "F06.4 活動記録の添付の閲覧（一括メタ・DL URL）"
+    },
+    {
       "name": "システム管理 - 通報",
       "description": "F10.1 システム管理者向け通報一覧"
     },
@@ -157720,6 +157724,79 @@
         }
       }
     },
+    "/api/v1/activities/{activityId}/attachments": {
+      "get": {
+        "tags": [
+          "活動記録の添付"
+        ],
+        "summary": "活動記録の添付一覧（一括メタ）",
+        "operationId": "listActivityAttachments",
+        "parameters": [
+          {
+            "name": "activityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListActivityAttachmentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+      "get": {
+        "tags": [
+          "活動記録の添付"
+        ],
+        "summary": "活動記録の添付の DL URL",
+        "operationId": "getActivityAttachmentDownloadUrl",
+        "parameters": [
+          {
+            "name": "activityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseActivityAttachmentDownloadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activities/stats": {
       "get": {
         "tags": [
@@ -183468,7 +183545,9 @@
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "maxItems": 10,
+            "minItems": 0
           },
           "participantUserIds": {
             "type": "array",
@@ -223927,7 +224006,9 @@
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "maxItems": 10,
+            "minItems": 0
           },
           "participantUserIds": {
             "type": "array",
@@ -264949,6 +265030,79 @@
             "items": {
               "$ref": "#/components/schemas/ActivityCommentResponse"
             }
+          }
+        }
+      },
+      "ActivityAttachmentResponse": {
+        "type": "object",
+        "description": "活動記録の添付 1 件",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "閲覧できるか"
+          },
+          "downloadDisabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "DL 禁止（閲覧できるときだけ）"
+          },
+          "fileId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "添付のファイル ID（記録の保存順）"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ファイル名（閲覧できるときだけ）"
+          }
+        },
+        "required": [
+          "available",
+          "downloadDisabled",
+          "fileId",
+          "name"
+        ]
+      },
+      "ApiResponseListActivityAttachmentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityAttachmentResponse"
+            }
+          }
+        }
+      },
+      "ActivityAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "description": "活動記録の添付の DL 用署名 URL",
+        "properties": {
+          "downloadUrl": {
+            "type": "string",
+            "description": "署名付き URL"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有効期限（秒）"
+          }
+        },
+        "required": [
+          "downloadUrl",
+          "expiresInSeconds"
+        ]
+      },
+      "ApiResponseActivityAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActivityAttachmentDownloadUrlResponse"
           }
         }
       },

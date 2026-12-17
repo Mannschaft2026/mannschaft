@@ -49543,6 +49543,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activities/{activityId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付一覧（一括メタ） */
+        get: operations["listActivityAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付の DL URL */
+        get: operations["getActivityAttachmentDownloadUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activities/stats": {
         parameters: {
             query?: never;
@@ -89739,6 +89773,36 @@ export interface components {
         };
         ApiResponseListActivityCommentResponse: {
             data?: components["schemas"]["ActivityCommentResponse"][];
+        };
+        /** @description 活動記録の添付 1 件 */
+        ActivityAttachmentResponse: {
+            /** @description 閲覧できるか */
+            available: boolean;
+            /** @description DL 禁止（閲覧できるときだけ） */
+            downloadDisabled: boolean | null;
+            /**
+             * Format: int64
+             * @description 添付のファイル ID（記録の保存順）
+             */
+            fileId: number;
+            /** @description ファイル名（閲覧できるときだけ） */
+            name: string | null;
+        };
+        ApiResponseListActivityAttachmentResponse: {
+            data?: components["schemas"]["ActivityAttachmentResponse"][];
+        };
+        /** @description 活動記録の添付の DL 用署名 URL */
+        ActivityAttachmentDownloadUrlResponse: {
+            /** @description 署名付き URL */
+            downloadUrl: string;
+            /**
+             * Format: int64
+             * @description 有効期限（秒）
+             */
+            expiresInSeconds: number;
+        };
+        ApiResponseActivityAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["ActivityAttachmentDownloadUrlResponse"];
         };
         ActivityStatsResponse: {
             /** @description 平均参加人数（小数 1 桁）。対象 0 件なら null */
@@ -182993,6 +183057,51 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListAgeGroupSettingsResponse"];
+                };
+            };
+        };
+    };
+    listActivityAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityAttachmentResponse"];
+                };
+            };
+        };
+    };
+    getActivityAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+                fileId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivityAttachmentDownloadUrlResponse"];
                 };
             };
         };

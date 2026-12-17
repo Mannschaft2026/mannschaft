@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { ActivityDetailResponse } from '~/types/activity'
-import { activityDisplayFields, activityFileIds } from '~/utils/activityDetail'
+import { activityDisplayFields } from '~/utils/activityDetail'
 
 definePageMeta({ middleware: 'auth' })
 const route = useRoute()
 const { t } = useI18n()
-const { getActivity, publishActivity } = useActivityApi()
-const { getFileMetadata, getDownloadUrl } = useFileSharingApi()
+const { getActivity, publishActivity, getActivityAttachments, getActivityAttachmentDownloadUrl } =
+  useActivityApi()
 const { handleApiError } = useErrorHandler()
 const notification = useNotification()
 const { renderMarkdown } = useMarkdownRenderer()
@@ -37,27 +37,25 @@ async function load(): Promise<void> {
     if (!Number.isSafeInteger(id) || id <= 0) throw createError({ statusCode: 404 })
     const result = (await getActivity(id)).data
     if (!result.metadataOnly) activityDisplayFields(result)
-    const ids = result.metadataOnly ? [] : activityFileIds(result.attachments)
     if (generation !== loadGeneration) return
     record.value = result
-    // 添付自体の認可も既存storage APIに委ねる。失敗は本文取得と区別して通知する。
-    for (const fileId of ids) {
+    // 添付は活動記録の口で一括取得する（A4-5 T7。汎用のファイル共有 API は先行リリースの閉鎖中は使えない）。
+    // 認可は BE が活動記録の閲覧権限とファイル共有の ACL の両方で行う。取得失敗は本文と区別して 1 回だけ通知し、
+    // 見られない添付は操作できない行として出す（件数分のトーストは出さない）。
+    if (!result.metadataOnly && result.attachments !== null) {
       try {
-        const file = (await getFileMetadata(fileId)).data
+        const attachments = (await getActivityAttachments(id)).data
         if (generation !== loadGeneration) return
-        files.value.push({
-          id: fileId,
-          name: file.name ?? t('activity.detail.attachment', { id: fileId }),
-          disabled: file.downloadDisabled === true,
-        })
-      } catch (fileError) {
+        files.value = attachments.map((attachment) => ({
+          id: attachment.fileId,
+          name: attachment.available
+            ? (attachment.name ?? t('activity.detail.attachment', { id: attachment.fileId }))
+            : t('activity.detail.attachmentUnavailable'),
+          disabled: !attachment.available || attachment.downloadDisabled === true,
+        }))
+      } catch (attachmentError) {
         if (generation !== loadGeneration) return
-        files.value.push({
-          id: fileId,
-          name: t('activity.detail.attachment', { id: fileId }),
-          disabled: true,
-        })
-        handleApiError(fileError, '活動記録添付情報')
+        handleApiError(attachmentError, '活動記録添付情報')
       }
     }
   } catch (loadError) {
@@ -68,9 +66,12 @@ async function load(): Promise<void> {
     if (generation === loadGeneration) loading.value = false
   }
 }
-async function download(id: number): Promise<void> {
+async function download(fileId: number): Promise<void> {
+  const current = record.value
+  if (!current) return
   try {
-    const result = await getDownloadUrl(id)
+    // DL のたびに BE が活動記録の閲覧権限・添付の所属・ファイル ACL を再認可する。失敗時は開かない。
+    const result = await getActivityAttachmentDownloadUrl(current.id, fileId)
     window.open(result.data.downloadUrl, '_blank', 'noopener,noreferrer')
   } catch (downloadError) {
     handleApiError(downloadError, '活動記録添付閲覧')
@@ -206,6 +207,7 @@ watch(() => route.params.id, load)
           icon="pi pi-download"
           text
           class="min-h-11 min-w-11 break-all"
+          data-testid="activity-attachment"
           @click="download(file.id)"
         />
       </SectionCard>

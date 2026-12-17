@@ -349,7 +349,6 @@ class CallUnitExtractionTest(unittest.TestCase):
         for path in ("/api/v1/users/{userId}/seals",
                      "/api/v1/users/{userId}/stamps",
                      "/api/v1/me/ad-preferences",
-                     "/api/v1/files/{fileId}",
                      "/api/v1/teams/{teamId}/loyalty/operation-catalog",
                      "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}",
                      "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
