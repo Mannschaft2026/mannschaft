@@ -1,0 +1,180 @@
+{
+  "$comment": "管理メニュー（CMP-260902-1016）に載せない pages/admin 配下のページと理由。番人 admin-menu-coverage-guard.spec.ts が「掲載」か「ここ」のどちらかにあることを検査する。載せる・外すときは理由ごと更新する。",
+  "entries": [
+    {
+      "path": "/admin/ad-credit-limit-requests",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/ad-rate-cards",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/advertiser-accounts",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/affiliate-settings",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/announcements",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/appeals",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/audit-logs",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/campaigns",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/feature-flags",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/maintenance",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/moderation",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/module-pricing",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/modules",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/organizations",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/packages",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/point-card-synonyms",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/reports",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/seasonal-wallpapers",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/storage-plans",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/tax-settings",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/templates",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/users",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/villages/creation-requests",
+      "category": "operator-only",
+      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
+    },
+    {
+      "path": "/admin/dashboard",
+      "category": "not-settings",
+      "reason": "スコープの運用ダッシュボード（集計・モジュール一覧の閲覧）で設定画面ではない。管理コンソール /{teams|organizations}/[slug]/admin が入口"
+    },
+    {
+      "path": "/admin/feedbacks",
+      "category": "not-settings",
+      "reason": "フィードバック対応の運用画面で設定画面ではない（運営クイックリンク SystemAdminQuickLinks から到達）"
+    },
+    {
+      "path": "/admin/permission-groups",
+      "category": "duplicate",
+      "reason": "スコープ配下の /{teams|organizations}/[slug]/permission-groups が正規の権限グループ設定導線。/admin 版を重ねて載せない"
+    },
+    {
+      "path": "/admin/promotions",
+      "category": "not-settings",
+      "reason": "広告・プロモーションの運用画面（先行リリース範囲外・機能別キーのゲート対象）で設定画面ではない"
+    },
+    {
+      "path": "/admin/proxy-desk",
+      "category": "nav-elsewhere",
+      "reason": "代理入力の業務画面。グローバルナビ（useAppNavGroups）から到達する。設定画面ではない"
+    },
+    {
+      "path": "/admin/proxy/consents",
+      "category": "page-transition",
+      "reason": "代理入力の同意管理。ProxyAdminPage 内のページ間遷移とグローバルナビから到達する業務画面"
+    },
+    {
+      "path": "/admin/proxy/records",
+      "category": "page-transition",
+      "reason": "代理入力の記録一覧。ProxyAdminPage 内のページ間遷移とグローバルナビから到達する業務画面"
+    },
+    {
+      "path": "/admin/shift-budget/alerts",
+      "category": "pending-campaign",
+      "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    },
+    {
+      "path": "/admin/shift-budget/allocations",
+      "category": "pending-campaign",
+      "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    },
+    {
+      "path": "/admin/shift-budget/dashboard",
+      "category": "pending-campaign",
+      "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    },
+    {
+      "path": "/admin/shift-budget/failed-events",
+      "category": "pending-campaign",
+      "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    },
+    {
+      "path": "/admin/shift-budget/settings",
+      "category": "pending-campaign",
+      "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    }
+  ]
+}
