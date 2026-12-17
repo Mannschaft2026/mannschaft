@@ -504,6 +504,14 @@
     "copy_error": "Kopieren fehlgeschlagen",
     "copy_success": "Veranstaltungen des Vorjahres wurden kopiert"
   },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}",
+    "defaultUserName": "Nutzer"
+  },
+  "teamChat": {
+    "pageTitle": "Chat",
+    "selectChannel": "Kanal auswählen"
+  },
   "greeting": {
     "earlyMorning": "Guten Morgen",
     "morning": "Guten Morgen",
@@ -3118,6 +3126,7 @@
     "roleChangeFailed": "Rolle konnte nicht geändert werden",
     "removed": "Mitglied entfernt",
     "removeFailed": "Mitglied konnte nicht entfernt werden",
+    "removeAria": "{name} aus den Mitgliedern entfernen",
     "remove": {
       "confirmTitle": "Mitglied entfernen",
       "confirmMessage": "{name} aus den Mitgliedern entfernen?"

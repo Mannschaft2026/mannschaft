@@ -122,3 +122,22 @@ describe('組織一覧の取得結果（fetchMyOrganizationsWithResult）', () =
     await expect(withResult).resolves.toMatchObject({ ok: false })
   })
 })
+
+describe('AC-10 Codex7 P2-a: 所属組織一覧の最新の取得成否を共有する（lastFetchError）', () => {
+  it('AC-10 Codex7 P2-a: どの経路の取得でも、失敗で lastFetchError を立て、成功・clear で消す', async () => {
+    const store = useOrganizationStore()
+    expect(store.lastFetchError).toBeNull()
+    const offline = new Error('offline')
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyOrganizations()
+    expect(store.myOrganizations).toEqual([])
+    expect(store.lastFetchError).toBe(offline)
+    api.mockResolvedValueOnce({ data: [organization(1)] })
+    await store.fetchMyOrganizationsWithResult()
+    expect(store.lastFetchError).toBeNull()
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyOrganizations()
+    store.clear()
+    expect(store.lastFetchError).toBeNull()
+  })
+})
