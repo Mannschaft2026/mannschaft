@@ -9,6 +9,7 @@ import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
+import com.mannschaft.app.gdpr.event.AccountPurgeFailureAuditListener;
 import com.mannschaft.app.gdpr.service.AccountPurgeService;
 import com.mannschaft.app.gdpr.service.GdprPurgeRetryFacade;
 import com.mannschaft.app.publicview.entity.OrganizationNameDisclosureChangeLogEntity;
@@ -428,6 +429,11 @@ class NameDisclosureChangeLogPurgeIT extends AbstractMySqlIntegrationTest {
         awaitPurgePoolIdle();
         awaitPurgePoolIdle();
         assertThat(status(w.user())).as("AC-6b 失敗は PENDING").isEqualTo("PENDING");
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).untilAsserted(() ->
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE event_type = ? AND target_user_id = ? "
+                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.domain')) = ?", Integer.class,
+                AccountPurgeFailureAuditListener.EVENT_TYPE, w.user(), DOMAIN))
+                .as("AC-6b 非同期リスナーの失敗は監査ログに残る").isEqualTo(1));
         assertThat(rows(w.all())).as("AC-6b 組織表で失敗→チーム表も巻き戻る").isEqualTo(before);
 
         rootDdl("DROP TRIGGER IF EXISTS " + orgTrigger);

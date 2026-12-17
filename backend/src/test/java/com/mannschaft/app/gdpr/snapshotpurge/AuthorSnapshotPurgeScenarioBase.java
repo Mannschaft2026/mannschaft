@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.gdpr.event.AccountPurgeFailureAuditListener;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
@@ -289,6 +290,10 @@ public abstract class AuthorSnapshotPurgeScenarioBase extends AbstractMySqlInteg
         sleepQuietly(500);
         awaitPurgePoolIdle();
         assertThat(countDomain(u, "PENDING")).as("UPDATE 失敗時は PENDING のまま").isEqualTo(1);
+        // 監査ログは別スレッド（event-pool）で書かれるため待つ
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(failureAuditCount(u)).as("非同期リスナーの失敗は監査ログに残る（匿名化TXの巻き戻しに巻き込まれない）")
+                        .isEqualTo(1));
         assertThat(readRows(s.targets)).as("当該ドメイン全体のロールバック（先行行も元のまま）")
                 .isEqualTo(s.before(s.targets));
 
@@ -305,6 +310,13 @@ public abstract class AuthorSnapshotPurgeScenarioBase extends AbstractMySqlInteg
         assertAllAnonymized(s);
         assertNonTargetColumnsUnchanged(s);
         assertControlsUnchanged(s);
+    }
+
+    /** 退会強匿名化リスナーの失敗を記録した監査行（対象ユーザー・当該ドメイン）の件数。 */
+    private int failureAuditCount(long userId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE event_type = ? AND target_user_id = ? "
+                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.domain')) = ?", Integer.class,
+                AccountPurgeFailureAuditListener.EVENT_TYPE, userId, domainKey());
     }
 
     @Test

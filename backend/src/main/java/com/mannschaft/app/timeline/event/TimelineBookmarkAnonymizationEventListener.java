@@ -4,6 +4,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
+import com.mannschaft.app.gdpr.service.AccountPurgeFailureRecorder;
 import com.mannschaft.app.timeline.repository.TimelineBookmarkRepository;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.timeline.repository.UserMuteRepository;
@@ -55,6 +56,7 @@ public class TimelineBookmarkAnonymizationEventListener {
 
     private final UserMuteRepository userMuteRepository;
     private final AccountPurgeCompletionService completionService;
+    private final AccountPurgeFailureRecorder failureRecorder;
 
     private final TimelineBookmarkRepository timelineBookmarkRepository;
     private final TimelinePostRepository timelinePostRepository;
@@ -68,7 +70,13 @@ public class TimelineBookmarkAnonymizationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
-        purgeSettings(userId);
+        try {
+            purgeSettings(userId);
+        } catch (RuntimeException e) {
+            // 匿名化 TX はロールバックして PENDING のまま。失敗は独立TXで ERROR ログ＋監査ログへ残す（§6）
+            failureRecorder.record(userId, "timeline", e);
+            throw e;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

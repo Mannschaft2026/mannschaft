@@ -5,6 +5,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.event.repository.EventRepository;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
+import com.mannschaft.app.gdpr.service.AccountPurgeFailureRecorder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ public class EventAuthorSnapshotPurgeEventListener {
 
     private final EventRepository eventRepository;
     private final AccountPurgeCompletionService completionService;
+    private final AccountPurgeFailureRecorder failureRecorder;
 
     /** 30日後の強匿名化。上書きのコミット後にのみ完了を記録する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -42,7 +44,13 @@ public class EventAuthorSnapshotPurgeEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
-        purge(userId);
+        try {
+            purge(userId);
+        } catch (RuntimeException e) {
+            // 匿名化 TX はロールバックして PENDING のまま。失敗は独立TXで ERROR ログ＋監査ログへ残す（§6）
+            failureRecorder.record(userId, DOMAIN_KEY, e);
+            throw e;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

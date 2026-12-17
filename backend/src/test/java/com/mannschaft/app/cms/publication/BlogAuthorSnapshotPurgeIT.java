@@ -9,6 +9,7 @@ import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
+import com.mannschaft.app.gdpr.event.AccountPurgeFailureAuditListener;
 import com.mannschaft.app.gdpr.service.GdprPurgeRetryFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -64,6 +66,9 @@ class BlogAuthorSnapshotPurgeIT extends BlogPublicationItSupport {
 
     private static final String ANON = "退会済みユーザー";
     private static final String DOMAIN = "cms";
+
+    @Autowired
+    private JdbcTemplate auditJdbc;
     private static final String RETRY_URL = "/api/v1/system-admin/gdpr/purge-status/{userId}/retry/{domain}";
     private static final Timestamp FIXED_UPDATED_AT = Timestamp.valueOf("2020-01-02 03:04:05");
     private static final Pattern SNAPSHOT_UPDATE = Pattern.compile(
@@ -448,6 +453,11 @@ class BlogAuthorSnapshotPurgeIT extends BlogPublicationItSupport {
         awaitPurgePoolIdle();
 
         assertThat(status(w.user())).as("AC-6b 匿名化失敗は PENDING に残る").isEqualTo("PENDING");
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).untilAsserted(() ->
+        assertThat(auditJdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE event_type = ? AND target_user_id = ? "
+                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.domain')) = ?", Integer.class,
+                AccountPurgeFailureAuditListener.EVENT_TYPE, w.user(), DOMAIN))
+                .as("AC-6b 非同期リスナーの失敗は監査ログに残る").isEqualTo(1));
         assertThat(userBlogSettings(w.user())).as("AC-6b 同じドメインの個人設定の削除も巻き戻る").isEqualTo(1);
         assertThat(rows(w.all())).as("AC-6b 本名の写しは変わらない").isEqualTo(before);
 

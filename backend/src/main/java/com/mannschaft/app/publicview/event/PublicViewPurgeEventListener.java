@@ -4,6 +4,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
+import com.mannschaft.app.gdpr.service.AccountPurgeFailureRecorder;
 import com.mannschaft.app.publicview.repository.OrganizationNameDisclosureChangeLogRepository;
 import com.mannschaft.app.publicview.repository.PublicPostCommentRepository;
 import com.mannschaft.app.publicview.repository.TeamNameDisclosureChangeLogRepository;
@@ -36,6 +37,7 @@ public class PublicViewPurgeEventListener {
     private final TeamNameDisclosureChangeLogRepository teamLogRepository;
     private final OrganizationNameDisclosureChangeLogRepository organizationLogRepository;
     private final AccountPurgeCompletionService completionService;
+    private final AccountPurgeFailureRecorder failureRecorder;
 
     /** 30日後の強匿名化。匿名化のコミット後にのみ完了を記録する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -45,7 +47,13 @@ public class PublicViewPurgeEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
-        anonymize(userId);
+        try {
+            anonymize(userId);
+        } catch (RuntimeException e) {
+            // 匿名化 TX はロールバックして PENDING のまま。失敗は独立TXで ERROR ログ＋監査ログへ残す（§6）
+            failureRecorder.record(userId, "publicview", e);
+            throw e;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
