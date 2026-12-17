@@ -402,8 +402,19 @@ const PATROL_SEALS = [
   { sealId: 802, variant: 'FULL_NAME', displayText: '巡回太郎', svgData: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
 ]
 const SEAL_LIST_API = `GET /api/v1/users/${SEAL_USER_ID}/seals`
-/** 範囲外の印鑑 API（既定・個別取得・押印履歴・運営の一括操作）。閉鎖中は 1 本も要求しない。 */
-const OUT_OF_SCOPE_SEAL_API = /^[A-Z]+ \/api\/v1\/(users\/\d+\/(seals\/(?!regenerate$).+|stamps(\/.*)?)|admin\/seals(\/.*)?)$/
+/**
+ * 範囲外の印鑑 API への要求か（"METHOD /api/v1/..." 形式）。印鑑・押印・運営の印鑑 API のうち、
+ * 範囲内は一覧（GET .../seals）と再生成（POST .../seals/regenerate）の 2 本だけで、
+ * 作成（POST .../seals）・既定・個別の取得/更新/削除・押印履歴・運営の一括操作はメソッドを問わず範囲外。閉鎖中は 1 本も要求しない。
+ */
+function isOutOfScopeSealCall(call: string): boolean {
+  const [method, path = ''] = call.split(' ')
+  const sealApi = /^\/api\/v1\/(users\/\d+\/(seals|stamps)(\/.*)?|admin\/seals(\/.*)?)$/
+  if (!sealApi.test(path)) return false
+  if (method === 'GET' && /^\/api\/v1\/users\/\d+\/seals$/.test(path)) return false
+  if (method === 'POST' && /^\/api\/v1\/users\/\d+\/seals\/regenerate$/.test(path)) return false
+  return true
+}
 
 test.describe('先行リリース動的番人: 印鑑設定は閉鎖中もプレビューを出し、範囲外のタブと API は出さない（CMP-261201-2347 A4-5 T11。AC-3l・AC-9）', () => {
   test('/settings/seals: 閉鎖中・取得失敗はプレビューと再生成だけ、開放中は既定・押印履歴のタブが出て取得する', async ({ context }) => {
@@ -421,7 +432,7 @@ test.describe('先行リリース動的番人: 印鑑設定は閉鎖中もプレ
       await expect(page.getByTestId('seal-tab-defaults'), `（${mode}）既定のタブを出さない`).toHaveCount(0)
       await expect(page.getByTestId('seal-tab-history'), `（${mode}）押印履歴のタブを出さない`).toHaveCount(0)
       expect(apiCalls(), `（${mode}）一覧は取りに行く`).toContain(SEAL_LIST_API)
-      expect(apiCalls().filter(c => OUT_OF_SCOPE_SEAL_API.test(c)), `（${mode}）範囲外の印鑑 API を要求しない`).toEqual([])
+      expect(apiCalls().filter(isOutOfScopeSealCall), `（${mode}）範囲外の印鑑 API を要求しない`).toEqual([])
       await page.close()
     }
 

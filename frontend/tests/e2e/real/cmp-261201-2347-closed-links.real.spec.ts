@@ -603,14 +603,21 @@ test.afterAll(async ({ browser, request }) => {
           }),
       })
     }
-    // 専用利用者: チームから外し、招待トークンを消し、退会させる（退会は受付直後に個人情報を消去し、30 日後に物理削除される）
+    // 専用利用者: チームから外し、招待トークンを消し、退会させる（退会は受付直後に個人情報を消去し、30 日後に物理削除される）。
+    // 外す処理とトークンを消す処理は別ステップにし、片方が失敗しても他方を必ず実行して失敗を報告する。
     for (const m of createdMemberships) {
       steps.push({
-        name: `${m.teamSlug} から利用者 ${m.userId} を外し、招待トークン ${m.tokenId} を消す`,
+        name: `${m.teamSlug} から利用者 ${m.userId} を外す`,
         run: () =>
           withApi(browser, m.admin, async (req) => {
             const removed = await req.delete(`${API}/api/v1/teams/${m.teamSlug}/members/${m.userId}`)
             expect([200, 204, 404], `${m.teamSlug} から ${m.userId} を外す`).toContain(removed.status())
+          }),
+      })
+      steps.push({
+        name: `${m.teamSlug} の招待トークン ${m.tokenId} を消す`,
+        run: () =>
+          withApi(browser, m.admin, async (req) => {
             const token = await req.delete(`${API}/api/v1/teams/${m.teamSlug}/invite-tokens/${m.tokenId}`)
             expect([200, 204, 404], `招待トークン ${m.tokenId} を消す`).toContain(token.status())
           }),
@@ -951,8 +958,18 @@ test.describe('URL 直打ち: /settings/seals は範囲内で開き、隣の範�
   })
 })
 
-/** 範囲外の印鑑 API（既定・個別の取得/更新/削除・押印履歴・運営の一括操作）。一覧と再生成だけが範囲内。 */
-const OUT_OF_SCOPE_SEAL_API = /^\/api\/v1\/(users\/\d+\/(seals\/(?!regenerate$).+|stamps(\/.*)?)|admin\/seals(\/.*)?)$/
+/**
+ * 範囲外の印鑑 API への要求か。印鑑・押印・運営の印鑑 API のうち、範囲内は一覧（GET .../seals）と
+ * 再生成（POST .../seals/regenerate）の 2 本だけで、作成（POST .../seals）・既定・個別の取得/更新/削除・
+ * 押印履歴・運営の一括操作はメソッドを問わず範囲外（モック巡回の isOutOfScopeSealCall と同じ判定）。
+ */
+function isOutOfScopeSealCall(method: string, path: string): boolean {
+  const sealApi = /^\/api\/v1\/(users\/\d+\/(seals|stamps)(\/.*)?|admin\/seals(\/.*)?)$/
+  if (!sealApi.test(path)) return false
+  if (method === 'GET' && /^\/api\/v1\/users\/\d+\/seals$/.test(path)) return false
+  if (method === 'POST' && /^\/api\/v1\/users\/\d+\/seals\/regenerate$/.test(path)) return false
+  return true
+}
 
 /**
  * 一般メンバー（この実行の専用利用者）が画面で印鑑を再生成し、回覧板の受信文書を画面で自分の印鑑で押印する。
@@ -970,7 +987,7 @@ async function stampOnScreen(
     const outOfScope: string[] = []
     page.on('request', (r) => {
       const { pathname } = new URL(r.url())
-      if (OUT_OF_SCOPE_SEAL_API.test(pathname)) outOfScope.push(`${r.method()} ${pathname}`)
+      if (isOutOfScopeSealCall(r.method(), pathname)) outOfScope.push(`${r.method()} ${pathname}`)
     })
     const before = new Set((await listSeals(page.context().request, actor.userId)).map((x) => x.sealId))
 
@@ -1081,8 +1098,9 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
       const res = await req.post(`${API}/api/v1/circulations/${documentId}/stamp`, {
         data: { sealId: outsiderSeals[0]!.sealId, sealVariant: outsiderSeals[0]!.variant },
       })
-      expect(res.status(), '他テナントの利用者は受信者でない文書に押印できない').toBeGreaterThanOrEqual(400)
-      expect(res.status()).toBeLessThan(500)
+      // 自分の印鑑の確認を通ったあと、受信者でないため CirculationStampService.findRecipientOrThrow が RECIPIENT_NOT_FOUND（404）を返す
+      expect(res.status(), '他テナントの利用者は受信者でない文書に押印できない（404）').toBe(404)
+      expect(await errorCodeOf(res), '受信者でない押印は CIRCULATION_002（受信者なし）で拒否される').toBe('CIRCULATION_002')
     })
     expect((await memberRow())?.status, '他テナントの押印の試みで受信者行は変わらない').toBe('PENDING')
     expect((await withApi(browser, peer, (req) => listSeals(req, peer.userId))).length, '他人の再生成の試みで印鑑は増えない')
