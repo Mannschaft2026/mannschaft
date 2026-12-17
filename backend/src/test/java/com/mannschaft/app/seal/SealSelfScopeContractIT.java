@@ -38,6 +38,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.mannschaft.app.support.JsonLongIdMatchers.longId;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
@@ -133,8 +134,8 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get("/api/v1/users/{userId}/seals", meId).header("Authorization", bearer(meId)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
-                    .andExpect(jsonPath("$.data[0].sealId").value(mine))
-                    .andExpect(jsonPath("$.data[*].userId", everyItem(org.hamcrest.Matchers.is(meId.intValue()))));
+                    .andExpect(jsonPath("$.data[0].sealId", longId(mine)))
+                    .andExpect(jsonPath("$.data[*].userId", everyItem(longId(meId))));
         }
 
         @Test
@@ -159,7 +160,7 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/users/{userId}/seals/regenerate", meId).header("Authorization", bearer(meId)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
-                    .andExpect(jsonPath("$.data[0].sealId").value(mine))
+                    .andExpect(jsonPath("$.data[0].sealId", longId(mine)))
                     .andExpect(jsonPath("$.data[0].generationVersion").value(2));
         }
     }
