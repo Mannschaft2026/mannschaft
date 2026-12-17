@@ -1,5 +1,12 @@
 <script setup lang="ts">
+/**
+ * 電子印鑑の使い方（カード方式）。
+ *
+ * 先行リリース A4-5 T9（CMP-261201-2347）: 「デフォルト設定」「押印履歴」は範囲外のままなので、範囲外が開いているとき
+ * （`useExtendedScopeOpen()` が true）だけカードを出す。閉鎖中・未取得・取得失敗はプレビューと再生成の 2 枚だけ。
+ */
 const { t, tm } = useI18n()
+const extendedScopeOpen = useExtendedScopeOpen()
 type StepRecord = Record<string, string>
 
 function resolveSteps(key: string): string[] {
@@ -21,7 +28,7 @@ const historySteps = computed<string[]>(() => resolveSteps('settings.seal_guide.
     </p>
 
     <!-- カード1: 印鑑プレビュー -->
-    <SectionCard>
+    <SectionCard data-testid="seal-guide-preview">
       <div class="flex items-start gap-4">
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
@@ -41,7 +48,7 @@ const historySteps = computed<string[]>(() => resolveSteps('settings.seal_guide.
     </SectionCard>
 
     <!-- カード2: 印鑑の再生成 -->
-    <SectionCard>
+    <SectionCard data-testid="seal-guide-regenerate">
       <div class="flex items-start gap-4">
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400"
@@ -66,8 +73,8 @@ const historySteps = computed<string[]>(() => resolveSteps('settings.seal_guide.
       </div>
     </SectionCard>
 
-    <!-- カード3: デフォルト設定 -->
-    <SectionCard>
+    <!-- カード3: デフォルト設定（範囲外。開いているときだけ） -->
+    <SectionCard v-if="extendedScopeOpen" data-testid="seal-guide-defaults">
       <div class="flex items-start gap-4">
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-600 dark:bg-violet-900/30 dark:text-violet-400"
@@ -92,8 +99,8 @@ const historySteps = computed<string[]>(() => resolveSteps('settings.seal_guide.
       </div>
     </SectionCard>
 
-    <!-- カード4: 押印履歴 -->
-    <SectionCard>
+    <!-- カード4: 押印履歴（範囲外。開いているときだけ） -->
+    <SectionCard v-if="extendedScopeOpen" data-testid="seal-guide-history">
       <div class="flex items-start gap-4">
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400"
