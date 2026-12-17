@@ -149,7 +149,15 @@ CLOSURE_GUARDED_CALLS = {
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # お気に入りは範囲外（陣 A4-5 T3）。トグルボタンは閉鎖中（未取得・取得失敗を含む）に描かず、状態取得・登録・解除を呼ばない。
+    ("components/favorites/FavoriteToggleButton.vue", "GET", "/api/v1/me/favorites/check"):
+        "閉鎖中はお気に入りボタンを描かず状態を取得しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "POST", "/api/v1/me/favorites"):
+        "閉鎖中はお気に入りボタンを描かず登録しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "DELETE", "/api/v1/me/favorites/{favoriteId}"):
+        "閉鎖中はお気に入りボタンを描かず解除しない（FavoriteToggleButton.closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
