@@ -87,10 +87,11 @@ public class ShiftMyService {
                 .filter(s -> s.getPositionId() != null)
                 .map(ShiftSlotEntity::getPositionId)
                 .collect(Collectors.toSet());
-        Map<Long, String> positionNameMap = positionIds.isEmpty()
+        //    一括取得は維持し、名前は枠ごとにスケジュールのチームと照合して返す（他チームのポジション名を返さない）。
+        Map<Long, ShiftPositionEntity> positionMap = positionIds.isEmpty()
                 ? Collections.emptyMap()
                 : positionRepository.findAllById(positionIds).stream()
-                        .collect(Collectors.toMap(p -> p.getId(), ShiftPositionEntity::getName));
+                        .collect(Collectors.toMap(p -> p.getId(), p -> p));
 
         // 5. 結果を DTO に詰めて日付・開始時刻順にソートして返す。
         //    schedule が引けない枠は fail-closed で除外する（可視性を判定できないため）。
@@ -104,8 +105,11 @@ public class ShiftMyService {
                 .map(slot -> {
                     ShiftScheduleEntity schedule = scheduleMap.get(slot.getScheduleId());
                     Long teamId = schedule != null ? schedule.getTeamId() : null;
-                    String positionName = slot.getPositionId() != null
-                            ? positionNameMap.get(slot.getPositionId())
+                    ShiftPositionEntity position = slot.getPositionId() != null
+                            ? positionMap.get(slot.getPositionId())
+                            : null;
+                    String positionName = position != null && teamId != null && teamId.equals(position.getTeamId())
+                            ? position.getName()
                             : null;
                     return MyConfirmedSlotResponse.builder()
                             .slotId(slot.getId())

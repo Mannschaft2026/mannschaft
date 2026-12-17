@@ -5,6 +5,9 @@ DELETE	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_9
 GET	/api/v1/admin/business-alerts/summary	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions/summary	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions/summary	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions/summary	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -20,11 +23,15 @@ GET	/api/v1/dashboard/team/{teamSlug}/admin-business-alert	CROSS_TENANT_ADMIN	EX
 GET	/api/v1/dashboard/team/{teamSlug}/admin-member-stats	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/gallery/albums	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/gallery/albums	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedule-keeps	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_KEEP_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown/export	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/ancestors	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/children	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/custom-fields	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/invite-reissue-requests	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/invite-tokens	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/member-subtab-visibility	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/member-subtab-visibility	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -33,25 +40,49 @@ GET	/api/v1/organizations/{slug}/member-subtab-visibility	OUTSIDER	OUTSIDER_2XX	
 GET	/api/v1/organizations/{slug}/members	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/members/all	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/modules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/officers	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/permission-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/profile	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects/{id}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 TODO_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-affiliation-restrictions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/team-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/teams	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/custom-fields	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/invite-reissue-requests	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/invite-tokens	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/members	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/members/all	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/modules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/officers	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/organizations	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/permission-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/profile	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/shift-settings	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/transfer-ownership-offers/pending	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/visibility-change-preview	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamId}/effort-records	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamId}/effort-records/definitions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamId}/effort-records/{shareId}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamId}/members/{memberId}/action-memos	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=403 ACTION_MEMO_024（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedule-keeps	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_KEEP_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CONFUSION_ORG_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=200 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-affiliation-restrictions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/teams/{teamId}/announcements/read-all	CONFUSION_ORG_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
