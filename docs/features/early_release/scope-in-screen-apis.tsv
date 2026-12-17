@@ -675,8 +675,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		24
-GET	/api/v1/me/teams	in	role	MeController		26
+GET	/api/v1/me/organizations	in	role	MeController		30
+GET	/api/v1/me/teams	in	role	MeController		31
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -912,7 +912,7 @@ GET	/api/v1/teams/{teamSlug}/org-invites	in	team	TeamOrgInviteController		1
 POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/accept	in	team	TeamOrgInviteController		1
 POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/reject	in	team	TeamOrgInviteController		1
 DELETE	/api/v1/teams/{teamSlug}/organizations/{orgSlug}	in	team	TeamOrgMembershipLeaveController		2
-GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
+GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		6
 GET	/api/v1/system-admin/modules	in	template	SystemAdminModuleController		11
 GET	/api/v1/system-admin/modules/{id}	in	template	SystemAdminModuleController		11
 PATCH	/api/v1/system-admin/modules/{id}/active	in	template	SystemAdminModuleController		11
@@ -921,7 +921,7 @@ PATCH	/api/v1/system-admin/modules/{id}/paid-plan	in	template	SystemAdminModuleC
 POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		11
 DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
 PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
-GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
+GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
 GET	/api/v1/timeline/bookmarks	in	timeline	TimelineBookmarkController		1
