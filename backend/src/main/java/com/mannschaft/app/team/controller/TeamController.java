@@ -675,15 +675,18 @@ public class TeamController {
         // §3.6 により SYSTEM_ADMIN も免除しない）を越えるチームでは、部外者が受け取るのと同じ形（ロールなし・権限なし・管理者でない）を返す。
         if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, SCOPE_TYPE)) {
             return ResponseEntity.ok(ApiResponse.of(
-                    new EffectivePermissionsResponse(null, List.of(), false, false, false)));
+                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false)));
         }
         List<String> permissions = roleService.resolveEffectivePermissions(userId, id, SCOPE_TYPE);
         String roleName = accessControlService.getRoleName(userId, id, SCOPE_TYPE);
         boolean scopeAdmin = accessControlService.isAdmin(userId, id, SCOPE_TYPE);
         boolean canGrantAdminOnly = accessControlService.canActAsScopeAdminOnly(userId, id, SCOPE_TYPE);
+        boolean canCreateVoteSession = accessControlService.hasAdminOrPermissionInScope(
+                userId, id, SCOPE_TYPE, "MANAGE_VOTES");
         boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
-                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly, scopeAdminOrDeputy)));
+                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
+                        canCreateVoteSession, scopeAdminOrDeputy)));
     }
 
     /**

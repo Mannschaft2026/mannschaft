@@ -4,6 +4,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoController|16|16
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController|1|1
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoSettingsController|2|2
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
+HTTP|com.mannschaft.app.activity.controller.ActivityAttachmentController|0|2
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5

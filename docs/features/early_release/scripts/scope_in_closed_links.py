@@ -134,7 +134,7 @@ class SrcFile:
         with open(path, encoding="utf-8") as f:
             self.text = f.read()
         self.is_vue = path.endswith(".vue")
-        self.imports = [m.group(1) for m in deps.IMPORT_RE.finditer(self.text)]
+        self.imports = deps.value_import_specs(self.text)
         if not self.is_vue:
             masked, _ = deps.lex(self.text)
             self.tags = set()

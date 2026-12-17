@@ -132,6 +132,9 @@ const selectedReturnStayPlan = ref<TeamReturnStayPlan | null>(null)
 const returnStayDetailVisible = ref(false)
 const returnStayDetailFocus = ref<HTMLButtonElement | null>(null)
 let returnStayRequestSequence = 0
+// 帰省は範囲外（先行リリース A4-5 T5）。閉鎖・未取得・取得失敗（fail-closed）では列を描かず、一括取得も呼ばない。
+// 開放が確定したら（取得済みのメンバーに対して）取り直し、閉鎖になったら旧結果を捨てる。
+const scopeOpen = useExtendedScopeOpen()
 let memberRequestSequence = 0
 let memberController: AbortController | null = null
 function openReturnStayDetail(plan: TeamReturnStayPlan) {
@@ -149,7 +152,7 @@ function returnStayLocation(plan: TeamReturnStayPlan): string {
 }
 async function loadReturnStayPlans() {
   const sequence = ++returnStayRequestSequence
-  if (props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
+  if (!scopeOpen.value || props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
   returnStayLoadError.value = false
   returnStayLoading.value = true
   try {
@@ -310,6 +313,11 @@ watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
+watch(scopeOpen, (open) => {
+  // 閉鎖になったら、開いている詳細ダイアログも選択済みの予定も捨てる（列の外のダイアログが帰省先・期間を出し続けない）
+  if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
+  void loadReturnStayPlans()
+})
 onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
@@ -366,7 +374,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column :header="t('schedule.memberColor.column')" style="width: 170px">
+    <Column :header="t('schedule.memberColor.column')" header-class="whitespace-nowrap" style="min-width: 170px">
       <template #body="{ data }">
         <div class="flex items-center gap-2">
           <span
@@ -403,7 +411,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         {{ formatMemberDate(data.joinedAt) }}
       </template>
     </Column>
-    <Column v-if="scopeType === 'team'" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
+    <Column v-if="scopeType === 'team' && scopeOpen" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
       <template #body="{ data }">
         <div v-if="returnStayLoading" class="text-xs text-surface-400">{{ $t('button.loading') }}</div>
         <div v-else-if="returnStayLoadError" class="flex items-center gap-1 text-xs text-surface-400">

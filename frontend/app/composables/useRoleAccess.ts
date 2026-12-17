@@ -15,6 +15,8 @@ interface EffectivePermissions {
    * SYSTEM_ADMIN 兼任者は scopeAdmin=true でも false。旧 BE は返さない（undefined）。
    */
   canGrantAdminOnlyPermissions?: boolean
+  /** 作成 API と同じ、対象スコープの投票セッション作成可否。旧 BE では省略される。 */
+  canCreateVoteSession?: boolean
   /**
    * 対象スコープの ADMIN または DEPUTY_ADMIN か（BE の AccessControlService#isAdminOrAbove）。
    * SYSTEM_ADMIN 単独は false、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は true。旧 BE は返さない（undefined）。
@@ -33,6 +35,7 @@ export function useRoleAccess(
   const roleName = ref<RoleName | null>(null)
   const scopeAdminFromApi = ref<boolean | null>(null)
   const canGrantFromApi = ref<boolean | null>(null)
+  const voteCreationAccess = shallowRef<{ scopeId: string; allowed: boolean } | null>(null)
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
   const loading = ref(false)
   /**
@@ -93,6 +96,10 @@ export function useRoleAccess(
         roleResolved.value = true
         roleLoadFailed.value = false
         canGrantFromApi.value = response.data.canGrantAdminOnlyPermissions ?? null
+        voteCreationAccess.value = {
+          scopeId: requestedId,
+          allowed: response.data.canCreateVoteSession ?? isScopeAdmin.value,
+        }
         scopeAdminOrDeputyFromApi.value = response.data.scopeAdminOrDeputy ?? null
       }
       result = { ok: true }
@@ -106,6 +113,7 @@ export function useRoleAccess(
         roleResolved.value = true
         roleLoadFailed.value = true
         canGrantFromApi.value = null
+        voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
       }
       result = { ok: false, error }
@@ -144,6 +152,11 @@ export function useRoleAccess(
     canGrantFromApi.value ?? roleName.value === 'ADMIN',
   )
 
+  const canCreateVoteSession = computed(() => {
+    const access = voteCreationAccess.value
+    return !loading.value && access !== null && access.scopeId === resolvedId.value && access.allowed
+  })
+
   const isAdminOrDeputy = computed(() =>
     isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
   )
@@ -179,6 +192,7 @@ export function useRoleAccess(
     permissions.value = []
     scopeAdminFromApi.value = null
     canGrantFromApi.value = null
+    voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
@@ -206,6 +220,7 @@ export function useRoleAccess(
     isAdmin,
     isScopeAdmin,
     canGrantAdminOnlyPermissions,
+    canCreateVoteSession,
     canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     canManageScope,
