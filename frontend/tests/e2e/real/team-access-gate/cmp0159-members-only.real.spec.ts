@@ -848,7 +848,9 @@ test('AC-0159-36: 通知から非公開チームの中身に入れない（開�
     if (await row.count() > 0) {
       const from = resTab.length
       await row.first().click()
-      await expect(tab).toHaveURL(new RegExp(n.actionUrl.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
+      const actionPath = n.actionUrl.split('?')[0]
+      if (actionPath === undefined) throw new Error('通知 ' + n.id + ' の actionUrl からパスを取り出せない: ' + n.actionUrl)
+      await expect(tab).toHaveURL(new RegExp(actionPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
       await expectDenied(tab, null, titles)
       expect(bodyServed(resTab, from, bodyApi), '(a) クリックで本文 API（' + n.actionUrl + '）が中身を返さない').toEqual([])
       await expect(tab.locator('.p-toast-message'), '(a) トーストは出ない').toHaveCount(0)
