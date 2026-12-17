@@ -27,8 +27,7 @@ const scopeManagerAccess = computed(
 const hubAccess = computed(() => scopeManagerAccess.value)
 
 // 無断欠席・ペナルティ管理（/scopes/{TYPE}/{数値ID}/...）は共通定義（useScopeAdminMenuItems）の対象外の導線。
-// 募集機能の公開フラグが ON のときだけ出す（/scopes/** は機能別キーの対応表を経由しないため、ここで明示する）。
-const RECRUITMENT_GATE = 'FEATURE_RECRUITMENT_ENABLED'
+// 機能別キー（募集。GATE_ROUTE_MAP に登録済み）・閉鎖先の判定は共通部品（isRouteAvailable）に任せる。
 const recruitmentScopeType = computed(() => (props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION'))
 
 // /admin/* 画面は useScopeStore().current で動くため、current をハブのスコープへ揃える（AC-7）。
@@ -123,13 +122,14 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
 const recruitmentItems = computed<AdminMenuCardItem[]>(() => {
   const numericId = alignedNumericScopeId.value
   if (!scopeManagerAccess.value || numericId === null) return []
-  if (!flags.publicLoaded || !flags.isEnabled(RECRUITMENT_GATE)) return []
+  // 公開フラグ未取得の間は募集の導線を出さない
+  if (!flags.publicLoaded) return []
   const base = `/scopes/${recruitmentScopeType.value}/${numericId}`
   const entries: Array<{ key: AdminMenuCardItem['key'], labelKey: string, icon: string, to: string }> = [
     { key: 'no-shows', labelKey: 'recruitment.noShow.adminPageTitle', icon: 'pi pi-user-minus', to: `${base}/no-shows` },
     { key: 'penalty-settings', labelKey: 'recruitment.penalty.pageTitle', icon: 'pi pi-ban', to: `${base}/penalty-settings` },
   ]
-  // 閉鎖先・機能別キーが OFF の画面は案内しない（判定は共通部品に一本化）。
+  // 募集の機能別キー・閉鎖先が OFF の画面は案内しない（判定は共通部品に一本化）。
   return entries
     .filter(entry => isRouteAvailable(entry.to))
     .map(entry => ({ ...entry, group: 'members' as const }))
