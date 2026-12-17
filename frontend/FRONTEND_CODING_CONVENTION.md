@@ -66,6 +66,8 @@
 | 配列で並べる導線・囲み要素ごと消す場合 | `useRouteAvailability().filterAvailable(items, getPath)` / `isRouteAvailable(to)` | `matchGateKey`・`matchesExtendedScopeClosure`・`useFeatureFlagStore().isEnabled` を画面で組み合わせる判定 |
 | リンク以外の範囲外要素（ボタン・取得処理） | `useExtendedScopeOpen()`（閉鎖状態が `open` のときだけ `true`） | `closureState` の直接参照 |
 
+**LP（公開の紹介面: `/`・`/product`・`/use-cases/*`）は閉鎖中も範囲外の項目を隠さず、工事中の札（`<UnderConstructionBadge>`）を付けて押せなくする（`a[href]`・`button` を出さず `<div aria-disabled="true">` 等で描く。対象表は `utils/lpUnderConstruction.ts`）。アプリ内の画面は従来どおり隠す**（CMP-261201-2347 A4-5）。
+
 `matchGateKey` を直接使ってよいのは定義元 `constants/featureGates.ts` だけ（番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。閉鎖状態は起動時プラグイン `plugins/extended-scope-closure.ts` が SSR・クライアントの両方で取る。詳細は `docs/features/early_release/README.md` の「A4-2」節。
 
 ### 判断基準

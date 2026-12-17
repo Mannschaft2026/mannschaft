@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isLpUnderConstructionScopeItem } from '~/utils/lpUnderConstruction'
+
 type ScopeKey = 'personal' | 'team' | 'org'
 
 const { t } = useI18n()
@@ -11,8 +13,13 @@ const scopes: { key: ScopeKey; icon: string }[] = [
 
 const active = ref<ScopeKey>('team')
 
-function featureList(scope: ScopeKey): string[] {
-  return [0, 1, 2].map((i) => t(`landing.v2.scope.${scope}.f${i}`))
+// 先行リリースの閉鎖中・未取得は、範囲外の代表機能（ウォレット・シフト・会費・住民台帳）に工事中の札を付ける（A4-5 T10）。
+const scopeOpen = useExtendedScopeOpen()
+function featureList(scope: ScopeKey): { label: string; underConstruction: boolean }[] {
+  return [0, 1, 2].map((i) => ({
+    label: t(`landing.v2.scope.${scope}.f${i}`),
+    underConstruction: !scopeOpen.value && isLpUnderConstructionScopeItem(scope, i),
+  }))
 }
 </script>
 
@@ -62,7 +69,7 @@ function featureList(scope: ScopeKey): string[] {
               class="flex items-start gap-2.5 text-sm text-surface-600 dark:text-surface-300"
             >
               <i class="pi pi-check-circle mt-0.5 shrink-0 text-primary" />
-              <span>{{ f }}</span>
+              <span>{{ f.label }} <UnderConstructionBadge v-if="f.underConstruction" /></span>
             </li>
           </ul>
         </div>
