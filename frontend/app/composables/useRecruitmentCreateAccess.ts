@@ -21,6 +21,8 @@ export function useRecruitmentCreateAccess(
   const access = useRoleAccess(scopeType, scopeId)
 
   const state = computed<RecruitmentCreateAccessState>(() => {
+    // 取得中は（許可後の再取得でも）必ず loading。直前の許可を残してフォームを描画しない
+    if (access.loading.value) return 'loading'
     if (access.roleLoadFailed.value) return 'error'
     if (!access.roleResolved.value) return 'loading'
     return access.can(RECRUITMENT_CREATE_PERMISSION) ? 'allowed' : 'denied'

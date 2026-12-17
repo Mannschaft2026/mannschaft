@@ -70,4 +70,13 @@ describe('募集詳細 日時（CMP-261005-2105 ②）', () => {
       expect(deadline).toBe('—')
     }
   })
+
+  it('AC-3: 終了日時だけ欠損でも開始日時・締切は表示し、終了は — を出す', async () => {
+    for (const bad of [null, '', 'not-a-date']) {
+      const [start, end, deadline] = await fieldTexts({ endAt: bad })
+      expect(start).toBe('2026/10/06 00:30')
+      expect(end).toBe('—')
+      expect(deadline).toBe('2026/10/05 00:30')
+    }
+  })
 })

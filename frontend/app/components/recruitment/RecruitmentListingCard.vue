@@ -42,7 +42,7 @@ const statusSeverity = computed(() => {
     </div>
     <div class="text-sm text-gray-600">
       <i class="pi pi-calendar mr-1" />
-      {{ formatDateTime(listing.startAt) || '—' }} 〜 {{ formatDateTime(listing.endAt) || '—' }}
+      {{ formatDateTime(listing.startAt) || '—' }} {{ t('emergency_closure.label.range_separator') }} {{ formatDateTime(listing.endAt) || '—' }}
     </div>
     <div v-if="listing.location" class="text-sm text-gray-600">
       <i class="pi pi-map-marker mr-1" />
