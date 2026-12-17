@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.CreateTemplateRequest;
 import com.mannschaft.app.tournament.dto.PresetResponse;
 import com.mannschaft.app.tournament.dto.TemplateResponse;
@@ -36,6 +37,7 @@ import com.mannschaft.app.common.security.AuthorizedByPathConfig;
  * テンプレートを閲覧/更新/削除できる IDOR/BOLA の穴だった（{@link TournamentTemplateService}
  * 参照）。閲覧は組織メンバー、変更（作成/複製/更新/削除）は主催組織 ADMIN/DEPUTY_ADMIN。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "大会テンプレート管理", description = "F08.7 テンプレートCRUD")
 @RequiredArgsConstructor

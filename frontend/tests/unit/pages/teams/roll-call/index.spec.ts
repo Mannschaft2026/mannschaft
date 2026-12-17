@@ -60,6 +60,7 @@ vi.mock('~/composables/jobs/useOfflineCareQueue', () => ({
   }),
 }))
 
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1', eventId: '10' } }))
 
 beforeAll(async () => {

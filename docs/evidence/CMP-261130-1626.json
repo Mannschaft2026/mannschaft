@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261130-1626",
+  "scope": "app",
+  "implementation": {
+    "pr": 5007,
+    "sha": "104cc5fd779335ef6e3bad312947adadb1027e6c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "TEAM の MATCHING から対象募集と応募に辿り着き、管理権限で操作できる",
+      "tests": [
+        {
+          "name": "TEAM 一覧・個別ルート契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/matching/service/MatchingAdminQueryServiceTest.java"
+        },
+        {
+          "name": "受信応募画面の一覧、個別、スコープ、403時の回帰",
+          "evidence": "frontend/app/pages/teams/[slug]/admin/matching.spec.ts"
+        },
+        {
+          "name": "新設画面とチーム画面台帳およびゲートの一致",
+          "evidence": "frontend/tests/unit/pages/teamAccessLedger.spec.ts"
+        },
+        {
+          "name": "既存フラグが無効なときに受信応募を表示しない",
+          "evidence": "frontend/tests/unit/middleware/feature-gate.global.spec.ts"
+        },
+        {
+          "name": "実ブラウザの内訳遷移と承諾・拒否",
+          "evidence": "docs/evidence/CMP-261130-1626-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ORG の PAYMENT から未収一覧と対象請求を開ける",
+      "tests": [
+        {
+          "name": "ORG 一覧・個別ルート契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/PaymentAdminQueryServiceTest.java"
+        },
+        {
+          "name": "未収4状態を同一 query key で送信する",
+          "evidence": "frontend/app/composables/usePaymentRequestApi.spec.ts"
+        },
+        {
+          "name": "請求管理を実ブラウザで確認",
+          "evidence": "docs/evidence/CMP-261130-1626-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "空と正数、認可とスコープ分離、個人の管理プレビューを確認する",
+      "tests": [
+        {
+          "name": "個人の管理プレビュー契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/PersonalAdminActionRequiredServiceTest.java"
+        },
+        {
+          "name": "集計の認可とドメイン契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/AdminActionRequiredFacadeTest.java"
+        },
+        {
+          "name": "独立住民による探索",
+          "evidence": "docs/evidence/CMP-261130-1626-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46426498238
+    },
+    {
+      "runId": 46426498193
+    },
+    {
+      "runId": 46426498207
+    },
+    {
+      "runId": 46426492574
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261130-1626-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261130-1626-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261130-1626-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "個人ダッシュボードの受信応募と管理ウィジェットの内訳から到達できない",
+      "test": "同じ入口を無加工の実ブラウザで開く",
+      "redEvidence": "docs/evidence/CMP-261116-1539-cloud/matching-detail-404.png",
+      "greenEvidence": "docs/evidence/CMP-261130-1626-real.md"
+    },
+    {
+      "description": "修正初版で受信応募一覧の取得後に読み込み画面が残る",
+      "test": "実 API 200 後の募集表示と一覧URLの回帰",
+      "redEvidence": "docs/evidence/CMP-261130-1626-cloud/loading-red.png",
+      "greenEvidence": "docs/evidence/CMP-261130-1626-real.md"
+    },
+    {
+      "description": "新設画面の台帳登録と共通ゲートが欠落していた",
+      "test": "チーム配下の台帳と全画面の一致・403時の管理API非取得",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46386663367",
+      "greenEvidence": "docs/evidence/CMP-261130-1626-review.md"
+    },
+    {
+      "description": "受信応募管理が機能フラグの route 束縛表に登録されていなかった",
+      "test": "全ソースの機能ゲート走査と無効時のミドルウェア遷移",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46392752604/job/141761133180",
+      "greenEvidence": "docs/evidence/CMP-261130-1626-review.md"
+    }
+  ]
+}

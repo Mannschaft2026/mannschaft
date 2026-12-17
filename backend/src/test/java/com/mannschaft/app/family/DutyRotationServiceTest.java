@@ -1,6 +1,7 @@
 package com.mannschaft.app.family;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.dto.DutyRotationRequest;
@@ -33,6 +34,7 @@ class DutyRotationServiceTest {
 
     @Mock private DutyRotationRepository dutyRotationRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     @InjectMocks private DutyRotationService service;
 

@@ -7,6 +7,7 @@ import com.mannschaft.app.family.entity.UserCareLinkEntity;
 import com.mannschaft.app.family.repository.TeamCareNotificationOverrideRepository;
 import com.mannschaft.app.family.repository.UserCareLinkRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -156,6 +157,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
     // 1. 招待の参照（当事者限定・不一致トークンは404）
     // ═════════════════════════════════════════════════════════════════════
 
+    @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
     @Nested
     @DisplayName("1. GET /care-links/invitations/{token}（招待内容の参照）")
     class GetInvitation {
@@ -198,6 +200,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
     // 2. 招待の承認・拒否（招待を受けた側のみ・双方の同意で成立）
     // ═════════════════════════════════════════════════════════════════════
 
+    @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
     @Nested
     @DisplayName("2. POST /care-links/invitations/{token}/{accept,reject}")
     class AcceptRejectInvitation {
@@ -260,6 +263,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
     // 3. ケアリンクの通知設定変更・解除（当事者限定・404秘匿）
     // ═════════════════════════════════════════════════════════════════════
 
+    @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
     @Nested
     @DisplayName("3. PATCH / DELETE /me/care-links/{linkId}")
     class UpdateAndRevokeLink {
@@ -327,6 +331,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
     // 4. チームケア通知上書き設定（当事者限定・ADMIN でも不可）
     // ═════════════════════════════════════════════════════════════════════
 
+    @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
     @Nested
     @DisplayName("4. GET / PUT / DELETE /teams/{teamId}/care-overrides/{careLinkId}")
     class TeamCareOverride {
@@ -424,6 +429,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("5. 自己スコープ EP（一覧・招待発行・プレゼンス一括）")
     class SelfScopedEndpoints {
 
+        @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
         @Test
         @DisplayName("未認証は401（一覧3種）")
         void 未認証は401() throws Exception {
@@ -436,6 +442,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isUnauthorized());
         }
 
+        @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
         @Test
         @DisplayName("他ユーザーのケアリンクは一覧に混入しない")
         void 一覧に混入しない() throws Exception {
@@ -451,6 +458,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data[*].id", not(hasItem(pendingLinkId.intValue()))));
         }
 
+        @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
         @Test
         @DisplayName("正常系: 当事者の一覧には自分のケアリンクが出る")
         void 当事者の一覧は200() throws Exception {
@@ -465,6 +473,7 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data[*].id", hasItem(activeLinkId.intValue())));
         }
 
+        @ExtendedScopeClosed // 陣 A3-6: CareLink 部分は範囲内へ編入（閉鎖中も契約が成り立つ）
         @Test
         @DisplayName("招待の発行は自分側の当事者 ID が認証主体に固定される（PENDING で作成）")
         void 招待発行は自己スコープ() throws Exception {
@@ -500,6 +509,19 @@ class CareLinkInvitationScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"destination\":\"CAREAUTHZ 検証用の行き先\"}"))
                     .andExpect(status().isCreated());
+        }
+
+        @ExtendedScopeClosed
+        @Test
+        @DisplayName("陣 A3-6 の境界: 閉鎖中、編入したのは CareLink 部分だけで、family のプレゼンスは 403 FEATURE_GATE_001 のまま")
+        void 閉鎖中はCareLink以外のfamilyは閉じたまま() throws Exception {
+            setAuth(outsiderId);
+            mockMvc.perform(post("/api/v1/users/me/presence/home"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+            // 同じ利用者・同じ閉鎖状態で、編入した CareLink の一覧は開いている（対照）
+            mockMvc.perform(get("/api/v1/me/care-links/recipients"))
+                    .andExpect(status().isOk());
         }
     }
 

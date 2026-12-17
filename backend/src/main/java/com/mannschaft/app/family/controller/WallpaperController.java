@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.WallpaperResponse;
 import com.mannschaft.app.family.service.WallpaperService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +18,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 壁紙コントローラー。チーム向けの壁紙一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "テンプレート壁紙", description = "F01.4 テンプレート壁紙")
 @RequiredArgsConstructor

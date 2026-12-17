@@ -22,6 +22,20 @@ const MOUNT_TIMEOUT = 600000
 
 describe('PageHeader.vue', () => {
   it(
+    '見出しは語の途中で割らず、ハイフネーションで折り返す（ドイツ語等の長い複合語対策）',
+    async () => {
+      const wrapper = await mountSuspended(PageHeader, {
+        props: { title: 'Bestätigungsmitteilung' },
+      })
+      const cls = wrapper.find('h1').classes()
+      expect(cls).toContain('[overflow-wrap:break-word]')
+      expect(cls).toContain('[hyphens:auto]')
+      expect(cls).not.toContain('[overflow-wrap:anywhere]')
+    },
+    MOUNT_TIMEOUT,
+  )
+
+  it(
     'title が h1 に描画される',
     async () => {
       const wrapper = await mountSuspended(PageHeader, {

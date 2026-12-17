@@ -1,6 +1,7 @@
 package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.service.FormCsvExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +24,7 @@ import java.nio.charset.StandardCharsets;
  * ADMIN 認可は {@link FormCsvExportService} 内で {@code AccessControlService.checkAdminOrAbove}
  * により担保する（認可根治戦役 Wave3-B4）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}/submissions")
 @Tag(name = "フォーム CSV エクスポート", description = "F05.7 提出一覧 CSV 出力")

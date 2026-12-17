@@ -63,6 +63,7 @@
       "admin": "Administrator",
       "backToMember": "Zurück zur Mitgliederansicht",
       "openConsole": "Administrationskonsole öffnen",
+      "widgetListFetchFailed": "Die Liste der Admin-Widgets konnte nicht geladen werden. Einige Karten können nicht angezeigt werden.",
       "widgets": {
         "approvals": "Genehmigungen",
         "console": "Administrationskonsole",
@@ -83,7 +84,8 @@
           "RESERVATION": "Reservierungen",
           "SHIFT_REQUEST": "Schichten",
           "MATCHING": "Matching",
-          "PAYMENT": "Zahlungen"
+          "PAYMENT": "Zahlungen",
+          "INVITE_REISSUE": "Neue Einladung"
         }
       },
       "payments": {
@@ -127,6 +129,50 @@
     },
     "settingsHub": {
       "readOnly": "Nur Ansicht. Nur Administratoren können diese Bezeichnungen bearbeiten."
+    },
+    "personReports": {
+      "title": "Personenmeldungen",
+      "description": "Meldungen bearbeiten",
+      "report": "Person melden",
+      "privacy": "Gib keine Informationen an, die dich identifizieren.",
+      "emptyScopes": "Keine gemeinsame Zugehörigkeit verfügbar.",
+      "scope": "Empfänger",
+      "reason": "Grund",
+      "details": "Details",
+      "submit": "Senden",
+      "sent": "Meldung gesendet.",
+      "duplicate": "Eine offene Meldung besteht bereits.",
+      "unavailable": "Person oder Mitgliedschaft nicht verfügbar.",
+      "error": "Aktion fehlgeschlagen. Bitte erneut versuchen.",
+      "empty": "Keine Meldungen.",
+      "block": "Sperren",
+      "blocked": "Bereits gesperrt",
+      "blockFailed": "Sperren fehlgeschlagen. Das Ergebnis wurde nicht geändert.",
+      "blockWarning": "Die Sperre entfernt die Person aus diesem Bereich.",
+      "resolve": "Erledigen",
+      "dismiss": "Ablehnen",
+      "reasons": {
+        "SPAM": "Spam",
+        "HARASSMENT": "Belästigung",
+        "INAPPROPRIATE": "Unangemessen",
+        "VIOLENCE": "Gewalt",
+        "MISINFORMATION": "Falschinformation",
+        "COPYRIGHT": "Urheberrecht",
+        "OTHER": "Sonstiges"
+      },
+      "recordFailedAfterBlock": "Die Person ist gesperrt, aber das Ergebnis wurde nicht gespeichert. Wiederhole nur die Ergebniserfassung.",
+      "previous": "Vorherige Seite",
+      "next": "Nächste Seite",
+      "scopeTypes": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organisation"
+      },
+      "statuses": {
+        "OPEN": "Offen",
+        "RESOLVED": "Erledigt",
+        "DISMISSED": "Abgelehnt",
+        "WITHDRAWN": "Nach Austritt geschlossen"
+      }
     }
   },
   "deletedTeams": {

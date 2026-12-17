@@ -46,6 +46,15 @@ public class EventDelegationMembershipListener {
 
             List<EventDelegationEntity> delegations =
                     delegationService.findActiveByScopeAndInvolvedUser(organizationId, teamId, event.userId());
+            // CMP-261124-0159: 終えた加入期間に由来する代理（終了時刻以前に作られたもの）だけを取り消す。後始末が遅れて届く間に
+            // 再加入して作り直した代理は残す（終了時刻が無い従来のイベントでは従来どおり全件）
+            if (event.endedAt() != null) {
+                java.time.LocalDateTime endedAt = java.time.LocalDateTime.ofInstant(event.endedAt(),
+                        com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE);
+                delegations = delegations.stream()
+                        .filter(d -> d.getCreatedAt() == null || !d.getCreatedAt().isAfter(endedAt))
+                        .toList();
+            }
             for (EventDelegationEntity delegation : delegations) {
                 delegationService.cancelOnMemberLeft(delegation, event.userId());
             }

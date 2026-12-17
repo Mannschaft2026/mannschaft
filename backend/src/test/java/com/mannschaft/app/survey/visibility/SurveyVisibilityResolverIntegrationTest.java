@@ -281,7 +281,8 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, nonMemberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, adminUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -300,8 +301,8 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, viewerUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -330,14 +331,14 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(checker.canView(ReferenceType.SURVEY, expiredId, memberUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.SURVEY, expiredId, nonMemberUserId)).isFalse();
 
-        // 未締切: 一般ユーザーは不可視、SystemAdmin のみ可視
+        // 未締切: 一般ユーザーは不可視。所属の無い SYSTEM_ADMIN も §3.6 により不可視（高速パスは戦役 Z-A PR4 で撤去）
         assertThat(checker.canView(ReferenceType.SURVEY, activeId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, activeId, nonMemberUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.SURVEY, activeId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, activeId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
-    @DisplayName("AFTER_CLOSE — expiresAt = NULL は fail-closed (SystemAdmin 以外不可視)")
+    @DisplayName("AFTER_CLOSE — expiresAt = NULL は fail-closed（所属の無い SYSTEM_ADMIN も §3.6 により不可視）")
     void after_close_no_expires_fail_closed() {
         Long surveyId = insertSurvey("sv-after-close-null", memberUserId, "PUBLISHED",
                 "AFTER_CLOSE", null);
@@ -346,7 +347,7 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
 
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, null)).isFalse();
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -364,8 +365,8 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, viewerUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -373,8 +374,8 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
     // =========================================================================
 
     @Test
-    @DisplayName("DRAFT は作成者本人および SystemAdmin のみ閲覧可")
-    void draft_visible_to_author_or_sysadmin_only() {
+    @DisplayName("DRAFT は作成者本人のみ閲覧可（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void draft_visible_to_author_only() {
         Long surveyId = insertSurvey("sv-draft", memberUserId, "DRAFT", "ADMINS_ONLY", null);
         em.flush();
         em.clear();
@@ -382,19 +383,20 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, null)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, nonMemberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
-    @DisplayName("ARCHIVED は SystemAdmin のみ閲覧可")
-    void archived_visible_to_sysadmin_only() {
+    @DisplayName("ARCHIVED × ADMINS_ONLY はスコープの ADMIN だけ閲覧可（著者でも MEMBER は visibility 軸で不可）・所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（§3.6）")
+    void archived_admins_only_visible_to_scope_admin_only() {
         Long surveyId = insertSurvey("sv-archived", memberUserId, "ARCHIVED", "ADMINS_ONLY", null);
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, adminUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, memberUserId))
+                .as("status 軸は所属中の著者を通すが、visibility 軸（ADMINS_ONLY）で MEMBER の著者は不可").isFalse();
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, adminUserId)).as("スコープの ADMIN（DEPUTY_ADMIN 以上）は ARCHIVED を閲覧可").isTrue();
+        assertThat(checker.canView(ReferenceType.SURVEY, surveyId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     // =========================================================================
@@ -435,9 +437,10 @@ class SurveyVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTe
                 .as("ADMIN は上位条件により VIEWERS_ONLY も貫通する")
                 .containsExactlyInAnyOrder(s1, s2, s3);
 
-        // sysAdmin → 全件（高速パス）
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（高速パスは戦役 Z-A PR4 で撤去）。
+        // s2（締切後の AFTER_CLOSE）も「所属者のみ」なので見えない。
         Set<Long> sysAdminSet = checker.filterAccessible(
                 ReferenceType.SURVEY, List.of(s1, s2, s3), sysAdminUserId);
-        assertThat(sysAdminSet).containsExactlyInAnyOrder(s1, s2, s3);
+        assertThat(sysAdminSet).isEmpty();
     }
 }

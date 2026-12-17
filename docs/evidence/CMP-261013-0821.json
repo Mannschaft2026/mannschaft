@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261013-0821",
+  "scope": "app",
+  "implementation": {
+    "pr": 4731,
+    "sha": "558dae04b54ae4421a671c4e71a2d88589173a4d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム回覧ページのtemplateが単一ルートとなり、Nuxtの単一ルート警告とpage-fadeのopacity:0固着がなく、本文が表示される。",
+      "tests": [
+        {
+          "name": "成功パスは単一ルートで本文（一覧）を描画する / 権限取得失敗のエラー面も単一ルートで再試行ボタンを描画する",
+          "evidence": "frontend/app/pages/teams/[slug]/circulation.spec.ts"
+        },
+        {
+          "name": "ADMIN 1440x900・390x844で本文、一覧、作成ボタンが表示され、固着・単一ルート警告がない",
+          "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MEMBERでは一覧を表示し管理操作を隠し、他チームADMIN・非所属者には他チームの回覧を表示しない。",
+      "tests": [
+        {
+          "name": "現行版の実機E2E 5件（ADMIN 2幅、MEMBER、別チームADMIN、非所属）",
+          "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既知の複数ルート・本文非表示の退行を修正し、実機表示を確認する。",
+      "tests": [
+        {
+          "name": "アリシゼーション記録で検出された単一ルート・page-fade固着",
+          "evidence": "docs/evidence/CMP-260916-0054.md"
+        },
+        {
+          "name": "修正後の実機画面と警告収集",
+          "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44902305831
+    },
+    {
+      "runId": 44902305840
+    },
+    {
+      "runId": 44902305804
+    },
+    {
+      "runId": 44902305912
+    },
+    {
+      "runId": 44902305791
+    },
+    {
+      "runId": 44902305916
+    },
+    {
+      "runId": 44902306079
+    },
+    {
+      "runId": 44902305933
+    },
+    {
+      "runId": 44997443277
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "チーム回覧画面のtemplate直下にコメントが入り複数ルートとなることで、page-fadeがopacity:0のまま固着して本文が見えない。単一ルートへ戻し、正常系・権限エラー系の両テンプレートを試験し、実画面で固着を確認する。",
+      "test": "成功パスは単一ルートで本文（一覧）を描画する / 権限取得失敗のエラー面も単一ルートで再試行ボタンを描画する",
+      "redEvidence": "docs/evidence/CMP-260916-0054.md",
+      "greenEvidence": "docs/evidence/CMP-261013-0821-verification-20261214.md"
+    }
+  ]
+}

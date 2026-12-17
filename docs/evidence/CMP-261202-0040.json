@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0040",
+  "scope": "app",
+  "implementation": {
+    "pr": 5488,
+    "sha": "0440276a1e58dbb356a28de02e112a713d5a3796"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "サブリースの決済履歴（GET /api/v1/{teams|organizations}/{scopeId}/parking/subleases/{id}/payments）は、提供者・借り手・ADMIN が 200 で取得できる。明細と meta.total は対象サブリースの分だけで、同じスコープの別サブリースの分は混ざらない（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "ParkingSubleasePaymentsAccessContractIT（TEAM。AC1_提供者は200・AC1_借り手は200・AC1_ADMINは200）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSubleasePaymentsAccessContractIT.java" },
+        { "name": "ParkingOrgSubleasePaymentsAccessContractIT（ORGANIZATION。同上）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgSubleasePaymentsAccessContractIT.java" },
+        { "name": "AbstractParkingSubleasePaymentsAccessContractIT（両スコープ共通の契約。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "当事者ではない所属者は 403 COMMON_002 で拒否され、data も meta（件数・ページ総数）も返さない。対象は第三者 MEMBER、SUPPORTER、選ばれなかった申込者、DEPUTY_ADMIN（MANAGE_PARKING の有無を問わない。設計書 F09.3 の決済履歴は ADMIN のみを挙げているため字義どおり）、他サブリースの当事者",
+      "tests": [
+        { "name": "ParkingSubleasePaymentsAccessContractIT・ParkingOrgSubleasePaymentsAccessContractIT（AC2_第三者MEMBERは403・AC2_SUPPORTERは403・AC2_選ばれなかった申込者は403・AC2_権限なしDEPUTYは403・AC2_権限ありDEPUTYも403・AC2_当事者性はサブリース単位）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" },
+        { "name": "ParkingSubleaseServiceTest（getPayments の当事者判定の単体テスト。2 件から 6 件に拡充）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingSubleaseServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他テナントは 403 COMMON_002（非所属者・他スコープの ADMIN・非所属 SYSTEM_ADMIN）。他スコープの URL に別スコープのサブリース ID を指定した場合は、不在 ID と同一の 404 PARKING_025 で存在を漏らさない",
+      "tests": [
+        { "name": "AC3_非所属者は403・AC3_他スコープADMINは403・AC3_非所属SYSTEM_ADMINは403・AC3_他スコープURLでAのIDは不在と同じ404（両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "不在 ID と他スコープの ID は、ADMIN・提供者・第三者のいずれにも同一の 404 PARKING_025 を返す。判定順は 所属 → スコープ内の存在 → 当事者性 → 明細と件数の取得。当事者性の 403 はスコープの所属者にだけ届き、存在オラクルにならない",
+      "tests": [
+        { "name": "AC4_不在IDと他スコープIDは同一の404（両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機（実 BE・実 DB・モックなし。チーム・組織の両スコープ、ロール横断）: 提供者・借り手・ADMIN は 200、選ばれなかった申込者・第三者 MEMBER・SUPPORTER・DEPUTY（MANAGE_PARKING の有無とも）・他テナントは 403 COMMON_002、不在 ID と他スコープ ID は 404 PARKING_025、未認証は 401。実機の確認は件数 0 の場合の認可判定に限る（決済レコードを作る API が無く、決済は Stripe 経由で生成され、DIRECT は仕様上レコードが無いため）。明細ありの内容と件数の分離は AC-1〜AC-2 の契約 IT が担保する。FE に決済履歴の画面導線は無く（画面は未実装）、画面からの確認はできない。画面 URL の直打ちは「このページは見つかりませんでした」になる",
+      "tests": [
+        { "name": "実機E2E（API 権限マトリクス・画面導線と URL 直打ちの確認）", "evidence": "docs/evidence/CMP-261202-0040-real.md" },
+        { "name": "アリシゼーション（一般×素直・スマホ片手×表示崩れ・一般×隙間狙い）", "evidence": "docs/evidence/CMP-261202-0040-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47852693029, "note": "実装 PR #5488 head 0440276 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47852692620, "note": "PR #5488: PR 軽量検査 success" },
+    { "runId": 47852692875, "note": "PR #5488: OpenAPI Drift Check success" },
+    { "runId": 47852692685, "note": "PR #5488: ER Diagram Drift Check success" },
+    { "runId": 47852692346, "note": "PR #5488: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5488" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261202-0040-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261202-0040-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、所属と区画だけで決済明細と件数を返していたため、当事者ではない所属者（第三者 MEMBER・SUPPORTER・選ばれなかった申込者・DEPUTY_ADMIN・他サブリースの当事者）が 200 で他人の決済明細（金額・手数料・受取額・支払者／受取者）を取得できた",
+      "test": "ParkingSubleasePaymentsAccessContractIT・ParkingOrgSubleasePaymentsAccessContractIT（実装前は 28 件中 12 件が失敗: TEAM・ORGANIZATION の各 6 件の AC2。expected: 403 but was: 200）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5488",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleasePaymentsAccessContractIT.java"
+    }
+  ]
+}

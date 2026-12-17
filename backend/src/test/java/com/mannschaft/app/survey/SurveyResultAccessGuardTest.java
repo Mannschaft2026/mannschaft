@@ -42,6 +42,8 @@ class SurveyResultAccessGuardTest {
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private SurveyResultAccessGuard policy;
 
@@ -94,6 +96,38 @@ class SurveyResultAccessGuardTest {
 
         verify(contentVisibilityChecker, times(1))
                 .canView(ReferenceType.SURVEY, SURVEY_ID, OTHER_USER_ID);
+    }
+
+    /** 作成者の高速パスにも親チーム上限を AND する（F00 §20.4）。 */
+    @Test
+    @DisplayName("AC-16: 作成者でも親チーム上限を越えれば false（可視性基盤は呼ばない）")
+    void ac16_creatorBeyondCapIsDenied() {
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(CREATOR_ID, 1L, "TEAM")).willReturn(true);
+
+        assertThat(policy.canViewResults(survey(), CREATOR_ID)).isFalse();
+
+        verifyNoInteractions(contentVisibilityChecker);
+    }
+
+    /** 在籍を失い ADMIN ロールだけ残った非作成者は、Resolver が通しても上限で拒否する（権限範囲外のデータを返さない）。 */
+    @Test
+    @DisplayName("AC-16: 非作成者が上限を越える（在籍なし・ロール残存）なら、可視性基盤が許可しても false")
+    void ac16_nonCreatorBeyondCapIsDenied() {
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(OTHER_USER_ID, 1L, "TEAM")).willReturn(true);
+
+        assertThat(policy.canViewResults(survey(), OTHER_USER_ID)).isFalse();
+
+        verifyNoInteractions(contentVisibilityChecker);
+    }
+
+    /** SYSTEM_ADMIN の既存挙動を維持する（F00 §20.2 規則 6）。 */
+    @Test
+    @DisplayName("AC-07: SYSTEM_ADMIN は上限の対象外で、可視性基盤の許可に従う")
+    void ac07_systemAdminFollowsChecker() {
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(OTHER_USER_ID, 1L, "TEAM")).willReturn(false);
+        given(contentVisibilityChecker.canView(ReferenceType.SURVEY, SURVEY_ID, OTHER_USER_ID)).willReturn(true);
+
+        assertThat(policy.canViewResults(survey(), OTHER_USER_ID)).isTrue();
     }
 
     private SurveyEntity survey() {

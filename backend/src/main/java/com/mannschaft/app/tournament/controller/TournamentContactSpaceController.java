@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
 import com.mannschaft.app.tournament.dto.ContactSpaceResponse;
 import com.mannschaft.app.tournament.dto.ContactSpaceVisibilityRequest;
@@ -35,6 +36,7 @@ import java.util.UUID;
  * 検証したうえで、存在を知り得ない者には不在と同一の 404 TOUR_029、知り得るが管理権のない者には 403 TOUR_032 を返す
  * （CMP-261116-0726・AC-11/AC-18）。サービス層の {@code checkVisibilityManage} は tx 内の多層防御として残る。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/tournaments/{tournamentId}")
 @Tag(name = "大会連絡スペース", description = "F08.7.1 連絡スペース公開トグル")

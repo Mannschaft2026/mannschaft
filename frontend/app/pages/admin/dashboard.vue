@@ -3,18 +3,27 @@ definePageMeta({ middleware: 'auth' })
 
 const adminApi = useAdminDashboardApi()
 const notification = useNotification()
+// 通報管理（先行リリースの範囲外）は、閉鎖中・閉鎖状態が未取得のときはタブごと出さない（A4-2）
+const { isRouteAvailable } = useRouteAvailability()
+const canOpenReports = computed(() => isRouteAvailable('/admin/reports'))
 
 const dashboard = ref<Record<string, unknown> | null>(null)
 const modules = ref<{ moduleId: string; name: string; enabled: boolean }[]>([])
-const loading = ref(true)
+const loading = ref(false)
 const activeTab = ref('0')
 
 const scopeStore = useScopeStore()
 const scopeType = computed(() => scopeStore.current?.type ?? 'team')
 const scopeId = computed(() => scopeStore.current?.id ?? '')
+// チーム／組織スコープのみが対象。個人スコープでは scopeId が確定せず API を呼べないため、
+// 読み込み中のまま固まらないよう対象外の案内を出す（CMP-261123-2129）。
+const isPersonalScope = computed(() => scopeStore.current?.type === 'personal' || !scopeId.value)
+
+// 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 async function loadData() {
-  if (!scopeId.value) return
+  if (!ready.value || !scopeId.value) return
   loading.value = true
   try {
     const [dashData, modsData] = await Promise.all([
@@ -46,21 +55,27 @@ async function toggleModule(moduleId: string, enabled: boolean) {
   }
 }
 
-onMounted(loadData)
+whenAdminGuardReady(ready, loadData)
+watch([scopeType, scopeId], loadData)
 </script>
 
 <template>
   <div class="mx-auto max-w-6xl">
     <PageHeader title="管理者ダッシュボード" />
 
-    <PageLoading v-if="loading" />
+    <!-- 入口ガードの判定が通るまで本文を出さない（権限なしで admin API に届かせない） -->
+    <template v-if="!ready" />
+
+    <PersonalScopeUnsupportedNotice v-else-if="isPersonalScope" />
+
+    <PageLoading v-else-if="loading" />
 
     <template v-else>
       <Tabs v-model:value="activeTab">
         <TabList>
           <Tab value="0">概要</Tab>
           <Tab value="1">モジュール管理</Tab>
-          <Tab value="2">通報管理</Tab>
+          <Tab v-if="canOpenReports" value="2">通報管理</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="0">
@@ -92,8 +107,8 @@ onMounted(loadData)
               </div>
             </div>
           </TabPanel>
-          <TabPanel value="2">
-            <NuxtLink to="/admin/moderation">
+          <TabPanel v-if="canOpenReports" value="2">
+            <NuxtLink to="/admin/reports">
               <Button label="通報・モデレーション管理へ" icon="pi pi-external-link" />
             </NuxtLink>
           </TabPanel>

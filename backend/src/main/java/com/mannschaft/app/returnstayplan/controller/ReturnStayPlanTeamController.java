@@ -2,6 +2,7 @@ package com.mannschaft.app.returnstayplan.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.returnstayplan.service.ReturnStayPlanAccessGuard;
 import com.mannschaft.app.returnstayplan.service.ReturnStayPlanService;
 import jakarta.validation.constraints.Size;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** TEAM member return/stay plan read API. */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Validated
 @RequestMapping("/api/v1/teams/{slug}/members")

@@ -21,6 +21,8 @@ import java.util.UUID;
  * @param pushEnabled       宛先を絞った組織の告知で push を出すか（§8.5.1。アンケートかつ送信者が push 権限を持つときだけ真。
  *                          ALL では常に偽）。権限の判定は role ドメインを引くため、告知のトランザクションの外
  *                          （{@link BroadcastAudienceResolver#resolveForBroadcast}）で決めて運ぶ（D-3T）
+ * @param pushScopeSlug     push の遷移先に使う組織の slug（{@code pushEnabled} のときだけ解決する。それ以外・解決できない
+ *                          ときは null）。組織は別ドメインのため、告知のトランザクションの外で決めて運ぶ（D-3T。CMP-261206-0224）
  * @param warnings          警告（テンプレートのグループを除外したときの {@code TEMPLATE_GROUPS_REMOVED:N} など。無ければ空）
  */
 public record ResolvedBroadcastAudience(
@@ -33,6 +35,7 @@ public record ResolvedBroadcastAudience(
         int directMemberCount,
         TargetAudience targetAudience,
         boolean pushEnabled,
+        String pushScopeSlug,
         List<String> warnings) {
 
     /** 宛先の種類。 */
@@ -48,19 +51,20 @@ public record ResolvedBroadcastAudience(
     /** 絞り込みなし。 */
     public static ResolvedBroadcastAudience unrestricted() {
         return new ResolvedBroadcastAudience(Mode.ALL, List.of(), List.of(), false, Map.of(), List.of(), 0, null, false,
-                List.of());
+                null, List.of());
     }
 
-    /** push の可否だけを差し替えた値（{@link BroadcastAudienceResolver} だけが使う）。 */
-    ResolvedBroadcastAudience withPushEnabled(boolean enabled) {
+    /** push の可否と遷移先の組織 slug を差し替えた値（{@link BroadcastAudienceResolver} だけが使う）。 */
+    ResolvedBroadcastAudience withPush(boolean enabled, String scopeSlug) {
         return new ResolvedBroadcastAudience(mode, targetTeamIds, groups, includeUnassigned, groupTeams,
-                resolvedTeamIds, directMemberCount, targetAudience, enabled, warnings);
+                resolvedTeamIds, directMemberCount, targetAudience, enabled, scopeSlug, warnings);
     }
 
     /** 警告を差し替えた複製。 */
     public ResolvedBroadcastAudience withWarnings(List<String> newWarnings) {
         return new ResolvedBroadcastAudience(mode, targetTeamIds, groups, includeUnassigned, groupTeams,
-                resolvedTeamIds, directMemberCount, targetAudience, pushEnabled, List.copyOf(newWarnings));
+                resolvedTeamIds, directMemberCount, targetAudience, pushEnabled, pushScopeSlug,
+                List.copyOf(newWarnings));
     }
 
     /** グループ ID（並び順）。 */

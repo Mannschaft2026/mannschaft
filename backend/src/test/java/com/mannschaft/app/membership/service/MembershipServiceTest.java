@@ -1,5 +1,8 @@
 package com.mannschaft.app.membership.service;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.auth.service.UserRowLockService;
@@ -101,6 +104,11 @@ class MembershipServiceTest {
     @Mock
     private EntityManager entityManager;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
+    @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+
     @InjectMocks
     private MembershipService service;
 
@@ -150,7 +158,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
 
             assertThat(dto.id()).isEqualTo(555L);
             assertThat(dto.userId()).isEqualTo(99L);
@@ -175,11 +183,43 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.of(existing));
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
 
             assertThat(dto.id()).isEqualTo(777L);
             verify(membershipRepository, never()).save(any());
             verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("AC-0159-48: 関所 — 非公開チームへの SUPPORTER 入会は 403 TEAM_073 で行を作らない（判定は在籍の読み取りより前）")
+        void 非公開チームのSUPPORTER入会は拒否() {
+            MembershipCreateRequest req = req(99L, ScopeType.TEAM, 100L, RoleKind.SUPPORTER, null);
+            given(membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(100L)).willReturn(true);
+            given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
+                    .willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", com.mannschaft.app.team.TeamErrorCode.TEAM_073);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipRepository);
+            order.verify(membersOnlyTeamEntryGuard).lockAndCheckMembersOnly(100L);
+            order.verify(membershipRepository).findActiveByUserAndScope(99L, ScopeType.TEAM, 100L);
+            verify(membershipRepository, never()).save(any());
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("AC-0159-48: 関所 — MEMBER の入会・組織の SUPPORTER 入会はチーム行を判定しない")
+        void MEMBERと組織は判定しない() {
+            given(membershipRepository.findActiveByUserAndScope(any(), any(), any())).willReturn(Optional.empty());
+            given(membershipRepository.findHistoryByUserAndScope(any(), any(), any())).willReturn(List.of());
+            given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> inv.getArgument(0));
+
+            judged(general(99L), () -> service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null)));
+            judged(general(99L), () -> service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null)));
+
+            verifyNoInteractions(membersOnlyTeamEntryGuard);
         }
 
         @Test
@@ -192,7 +232,7 @@ class MembershipServiceTest {
             given(membershipRepository.findActiveByUserAndScope(99L, ScopeType.TEAM, 100L))
                     .willReturn(Optional.of(existing));
 
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", MembershipBasisErrorCode.MEMBERSHIP_ACTIVE_EXISTS);
         }
@@ -219,7 +259,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            MembershipDto dto = service.join(req);
+            MembershipDto dto = judged(general(req.getUserId()), () -> service.join(req));
             assertThat(dto.isRejoin()).isTrue();
         }
 
@@ -236,7 +276,7 @@ class MembershipServiceTest {
         @DisplayName("userId NULLは副作用前に拒否する")
         void nullUserIdRejectedBeforeWork() {
             MembershipCreateRequest req = req(null, ScopeType.TEAM, 100L, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("userId");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -246,7 +286,7 @@ class MembershipServiceTest {
         @DisplayName("scopeType NULLは副作用前に拒否する")
         void nullScopeTypeRejectedBeforeWork() {
             MembershipCreateRequest req = req(99L, null, 100L, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("scopeType");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -256,7 +296,7 @@ class MembershipServiceTest {
         @DisplayName("scopeId NULLは副作用前に拒否する")
         void nullScopeIdRejectedBeforeWork() {
             MembershipCreateRequest req = req(99L, ScopeType.TEAM, null, RoleKind.MEMBER, null);
-            assertThatThrownBy(() -> service.join(req))
+            assertThatThrownBy(() -> judged(general(req.getUserId()), () -> service.join(req)))
                     .isInstanceOf(NullPointerException.class)
                     .hasMessageContaining("scopeId");
             verifyNoInteractions(userRowLockService, membershipRepository, eventPublisher);
@@ -662,7 +702,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            service.join(req);
+            judged(general(req.getUserId()), () -> service.join(req));
 
             ArgumentCaptor<MembershipChangedEvent> captor =
                     ArgumentCaptor.forClass(MembershipChangedEvent.class);
@@ -712,7 +752,7 @@ class MembershipServiceTest {
                         return e;
                     });
 
-            service.join(req);
+            judged(general(req.getUserId()), () -> service.join(req));
 
             verify(userRoleRepository, never()).save(any());
         }

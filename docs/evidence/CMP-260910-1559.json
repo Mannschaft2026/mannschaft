@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1559",
+  "scope": "app",
+  "implementation": {
+    "pr": 5767,
+    "sha": "ca5c54b5368539a510730846b1ebc9eea31c98d4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "消化の記録時点の時給で人別の時間と金額を集計し、0円の履歴を識別する。",
+      "tests": [
+        {
+          "name": "記録された0円と正数時給の内訳を合計を変えず返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "現在時給を改定しても履歴を再計算せず同額をまとめる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "空の割当、取消、論理削除を区別し、月次締め後も内訳が保存された金額と一致する。",
+      "tests": [
+        {
+          "name": "取消と削除済み消化を内訳から除外する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "最終実機 11・12",
+          "evidence": "docs/evidence/CMP-260910-1559-final-verification-20261214.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個人別の内訳は当該組織の予算管理権限に従って表示する。",
+      "tests": [
+        {
+          "name": "通常の閲覧者にも個人時給を返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "別組織の予算担当でも他組織の割当は取得できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "予算管理権限がない利用者へ内訳の操作を出さない",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "記録の通貨が混在する場合は明細を通貨別に表示し、利用者合計に通貨を表示しない。",
+      "tests": [
+        {
+          "name": "通貨が混在すれば同じ時給でも通貨ごとに分け人の通貨を付けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetSummaryRateBreakdownTest.java"
+        },
+        {
+          "name": "内訳の通貨が混在するときは合計に通貨を付けない",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49128496641
+    },
+    {
+      "runId": 49128496561
+    },
+    {
+      "runId": 49128496577
+    },
+    {
+      "runId": 49128496659
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1559-final-verification-20261214.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1559-final-verification-20261214.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1559-final-verification-20261214.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "スマートフォン幅で人別内訳ボタンの文言が縦に折り返す問題を修正した。",
+      "test": "人別内訳ボタンの文言を折り返さない（狭い列で1文字ずつ縦に並ばない）",
+      "redEvidence": "docs/evidence/CMP-260910-1559/alicization/ALIC-1-before-390-button-44x114.png",
+      "greenEvidence": "docs/evidence/CMP-260910-1559-final-verification-20261214.md"
+    }
+  ]
+}

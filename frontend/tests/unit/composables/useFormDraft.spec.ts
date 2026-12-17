@@ -157,4 +157,39 @@ describe('useFormDraft', () => {
     vi.advanceTimersByTime(1500)
     expect(savedFlash.value).toBe(false)
   })
+
+  it('CMP-260910-1557 無効入力で予約を取り消して保存済みを保持し、訂正で最新の他欄も保存する', () => {
+    const key = 'guarded-form-draft'
+    const stored = { title: '保存済み', date: '2026-09-30' }
+    localStorage.setItem(key, JSON.stringify(stored))
+    const form = ref({ ...stored })
+    const valid = ref(true)
+    const { save, restore } = useFormDraft(key, { source: form, canSave: () => valid.value })
+    form.value.title = '保持する編集'
+    vi.advanceTimersByTime(500)
+    valid.value = false
+    form.value.title = '無効日付の訂正を待つ他欄'
+    save(form.value)
+    vi.advanceTimersByTime(1500)
+    expect(restore()).toEqual(stored)
+    expect(form.value.title).toBe('無効日付の訂正を待つ他欄')
+    form.value.date = '2026-10-01'
+    valid.value = true
+    vi.advanceTimersByTime(1000)
+    expect(restore()).toEqual({ title: '無効日付の訂正を待つ他欄', date: '2026-10-01' })
+  })
+
+  it('CMP-260910-1557 無効時の空モデルでは既存下書きを消さず、明示訂正した空欄だけ削除する', () => {
+    const key = 'guarded-empty-draft'
+    localStorage.setItem(key, JSON.stringify('保持する入力'))
+    const form = ref('入力途中')
+    const valid = ref(false)
+    const { restore } = useFormDraft(key, { source: form, canSave: () => valid.value })
+    form.value = ''
+    vi.advanceTimersByTime(1000)
+    expect(restore()).toBe('保持する入力')
+    valid.value = true
+    vi.advanceTimersByTime(1000)
+    expect(restore()).toBeNull()
+  })
 })

@@ -59,7 +59,7 @@ public class CommitteeMinutesService {
         committeeRepository.findById(committeeId)
                 .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_FOUND));
 
-        // 2. CHAIR / VICE_CHAIR 権限チェック
+        // 2. CHAIR / VICE_CHAIR 権限チェック（不可視・非委員の 404 は、Controller が tx の外で通す）
         committeeAccessGuard.requireCommitteeRole(
                 committeeId, currentUserId, CommitteeRole.CHAIR, CommitteeRole.VICE_CHAIR);
 

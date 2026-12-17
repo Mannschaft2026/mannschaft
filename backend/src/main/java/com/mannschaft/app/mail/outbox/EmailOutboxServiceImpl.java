@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,15 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * F09.18 メール配信 outbox Service 実装。
@@ -44,15 +46,6 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
     /** payload_json の上限 (バイト)。VARBINARY(8192) - GCM オーバーヘッド余裕。 */
     static final int PAYLOAD_MAX_BYTES = 8000;
 
-    /**
-     * メールアドレス検証用の簡易正規表現。
-     * RFC 5322 完全準拠ではないが、SES 送信前の基本的なバリデーションには十分。
-     * Jakarta Bean Validation の {@code @Email} と同等の挙動を狙う。
-     */
-    private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$"
-    );
-
     private final EmailOutboxRepository repository;
     private final EncryptionService encryption;
     private final EmailTemplateRenderer renderer;
@@ -64,6 +57,12 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
     private final ObjectMapper objectMapper;
     /** CMP-260920-1040 §12: 多値 INSERT で outbox へ一括登録するための JDBC 直叩き経路。 */
     private final JdbcTemplate jdbcTemplate;
+    /**
+     * CMP-261021-1341: {@code next_attempt_at}（JVM 既定ゾーン基準の LocalDateTime 列）の算出に使う壁時計。
+     * 従来の引数なし {@code LocalDateTime.now()} と同じ基準（SERVER_ZONE）で、テストでは固定できる。
+     */
+    @Qualifier("wallClock")
+    private final Clock clock;
 
     /**
      * CMP-260920-1040 §12: {@code email_outbox} への多値 INSERT の列並び。{@code id} は UUIDv7
@@ -116,7 +115,8 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
                         .userId(request.userId())
                         .organizationId(request.organizationId())
                         .idempotencyKey(idempotencyKey)
-                        .build()
+                        .build(),
+                LocalDateTime.now(clock)
         );
 
         try {
@@ -251,7 +251,7 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
                         "template", row.getTemplateKind()).increment();
                 notifyDeadLetter(row, ex);
             } else {
-                row.applyBackoff(ex);
+                row.applyBackoff(ex, LocalDateTime.now(clock));
                 repository.save(row);
                 meterRegistry.counter("email_outbox.transient_failure",
                         "template", row.getTemplateKind()).increment();
@@ -277,7 +277,7 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
         if (request.locale() == null || request.locale().isBlank()) {
             throw new EmailOutboxValidationException("EMAIL_OUTBOX_002", "locale is required");
         }
-        if (request.toAddress() == null || !EMAIL_PATTERN.matcher(request.toAddress()).matches()) {
+        if (!EmailOutboxRequest.isValidToAddress(request.toAddress())) {
             throw new EmailOutboxValidationException(
                     "EMAIL_OUTBOX_001",
                     "Invalid email address format: " + request.toAddress()
@@ -386,7 +386,13 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
                  "RESERVATION_RECEIVED_NOTIFY",
                  "GUARDIANSHIP_PROGRESSION_NOTICE",
                  "DIRECT_MAIL_AD",
-                 "PROVISIONING_ADMIN_INVITE" -> {
+                 "PROVISIONING_ADMIN_INVITE",
+                 // CMP-261123-1124: 保護者同意系（auth の ParentalConsentMailContent が組み立てる）
+                 "PARENTAL_CONSENT_INVITATION",
+                 "PARENTAL_CONSENT_APPROVED",
+                 "PARENTAL_CONSENT_REJECTED",
+                 "PARENTAL_CONSENT_EXPIRED_ACCOUNT_DELETED",
+                 "PARENTAL_CONSENT_RELEASED" -> {
                 String subject = vars.get("subject");
                 String htmlBody = vars.get("body");
                 if (subject == null || htmlBody == null) {

@@ -41,9 +41,13 @@ import java.util.Set;
  *       direct / org で個別に引かず 1 バッチに統合している（SQL 数回帰の防止）。</li>
  *   <li>親 ORG の user_roles 権限ロール所属 1 回（{@code findByUserIdAndOrganizationIdIn}）</li>
  *   <li>非アクティブ親 ORG 抽出 1 回（{@code OrganizationRepository.findInactiveIdsByIdIn}、§11.6）</li>
+ *   <li>direct に閲覧者のロールが MEMBER 未満の TEAM があるときのみ、非公開チームの ID 1 回（{@code MembersOnlyTeamQuery}、
+ *       CMP-261124-0159・F00 §20.2）。閲覧者が MEMBER 以上のチームは上限が発動し得ないため問い合わせに載せない（§20.7）。
+ *       未ログインでも撃つ（非公開チームの PUBLIC コンテンツも隠すため）。SystemAdmin でも他の利用者と同じく撃つ。</li>
  * </ol>
  *
- * <p>SystemAdmin 判定が hit した場合は早期 return で後続 SQL を一切発行しない。</p>
+ * <p>SystemAdmin でも早期 return せず通常どおり所属・ロールを解決する（戦役 Z-A PR4: 運営アカウントにテナントの
+ * 所属・ロールの特権は無い）。{@code systemAdmin} 値は正しく計算して snapshot に載せる。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -65,12 +69,17 @@ public class MembershipBatchQueryService {
     private final MembershipRepository membershipRepository;
 
     /**
+     * CMP-261124-0159: 判定対象の所属チームのうち非公開チームの ID を引く（F00 §20.2 規則 5）。
+     * TEAM スコープを含む判定でだけ 1 本撃つ（TEAM を含まない判定では撃たない。SystemAdmin も同じ）。
+     */
+    private final com.mannschaft.app.common.MembersOnlyTeamQuery membersOnlyTeamQuery;
+
+    /**
      * ユーザー × 複数スコープのメンバーシップ・ロール情報を最小 SQL で取得する。
      *
      * <p>呼び出しパターン:</p>
      * <ul>
      *   <li>{@code userId == null}（匿名）→ {@link UserScopeRoleSnapshot#empty()} を返す（SQL 0 回）</li>
-     *   <li>SystemAdmin → {@link UserScopeRoleSnapshot#systemAdmin()} を返す（SQL 1 回）</li>
      *   <li>それ以外 → directScopes / orgWideScopes に応じた SQL を発行</li>
      * </ul>
      *
@@ -113,14 +122,12 @@ public class MembershipBatchQueryService {
             Set<ScopeKey> orgWideScopes,
             Set<ScopeKey> descendantScopes) {
         if (userId == null) {
-            return UserScopeRoleSnapshot.empty();
+            // §20.2 規則 8: 未ログインでも非公開チームの中身（自身は PUBLIC でも）を隠すため、非公開チームの集合だけは引く。
+            return UserScopeRoleSnapshot.empty().withMembersOnlyTeamIds(fetchMembersOnlyTeamIds(directScopes));
         }
 
         // SQL 1: SystemAdmin 判定（既存メソッド戻り値は long、>0 で SystemAdmin）
         boolean sysAdmin = userRoleRepository.existsSystemAdminByUserId(userId) > 0;
-        if (sysAdmin) {
-            return UserScopeRoleSnapshot.forSystemAdmin();
-        }
 
         Set<ScopeKey> safeDirect = directScopes != null ? directScopes : Set.of();
         Set<ScopeKey> safeOrgWide = orgWideScopes != null ? orgWideScopes : Set.of();
@@ -162,6 +169,10 @@ public class MembershipBatchQueryService {
         // direct スコープの roleByScope を構築（user_roles 由来）
         Map<ScopeKey, String> roleByScope = buildDirectRoleByScope(directRoles, roleIdToName);
 
+        // CMP-261124-0159 PR-SA: user_roles の権限ロールはあるが在籍（memberships）が無い TEAM（在籍を失ってロールだけ
+        // 残った元管理者）。非公開チームでは上限の内側に数えない（門の isRegularMemberOrAbove と同じ規則）。追加の照会なし。
+        Set<Long> roleOnlyTeamIds = collectRoleOnlyTeamIds(safeDirect, roleByScope, membershipRoleKinds);
+
         // direct スコープに該当する MEMBER / SUPPORTER のみを roleByScope へマージする。
         // （親 ORG 専属の所属は roleByScope を汚さず orgMemberOf 側に振り分ける）
         applyDirectMembershipRoleKinds(safeDirect, membershipRoleKinds, roleByScope);
@@ -185,9 +196,120 @@ public class MembershipBatchQueryService {
         Set<Long> descendantMemberOfOrgIds = resolveDescendantMembership(descendantRows);
         Map<Long, String> descendantRoleByOrgId = resolveDescendantRoleNames(descendantRows);
 
+        // SQL 9 (direct に TEAM があるときのみ): 非公開チームの ID（CMP-261124-0159・F00 §20.2 規則 5）。
+        //        teams の主キー IN の 1 本。コンテンツ件数・チーム数に比例しない。リクエストをまたぐキャッシュは持たない。
+        //        閲覧者がそのチームで既に MEMBER 以上なら上限は発動し得ない（isBeyondMembersOnlyTeamCap が常に偽）ため
+        //        問い合わせに載せない。direct の TEAM すべてで MEMBER 以上なら 1 本も撃たない（在籍メンバーの閲覧で本数不変）。
+        Set<Long> membersOnlyTeamIds = fetchMembersOnlyTeamIds(
+                excludeTeamsWithMemberOrAbove(safeDirect, roleByScope, roleOnlyTeamIds));
+
         return new UserScopeRoleSnapshot(
-                false, roleByScope, parentOrgs, orgMemberOf, suspendedOrgIds,
-                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId);
+                sysAdmin, roleByScope, parentOrgs, orgMemberOf, suspendedOrgIds,
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, membersOnlyTeamIds, roleOnlyTeamIds);
+    }
+
+    /**
+     * direct の TEAM のうち、{@code user_roles} の ADMIN / DEPUTY_ADMIN（{@code roleByScope} に入った user_roles 由来の行）は
+     * あるが、在籍（{@code memberships} の離脱していない行）が無いチームの ID を返す（CMP-261124-0159 PR-SA）。
+     *
+     * <p>{@link #applyDirectMembershipRoleKinds} で在籍ロールをマージする<b>前</b>の {@code roleByScope} を渡すこと。</p>
+     */
+    private static Set<Long> collectRoleOnlyTeamIds(Set<ScopeKey> directScopes, Map<ScopeKey, String> userRoleByScope,
+                                                    List<MembershipScopeRoleProjection> membershipRoleKinds) {
+        Set<Long> roleTeams = new HashSet<>();
+        for (Map.Entry<ScopeKey, String> e : userRoleByScope.entrySet()) {
+            ScopeKey s = e.getKey();
+            if ("TEAM".equals(s.scopeType()) && s.scopeId() != null && directScopes.contains(s)
+                    && ("ADMIN".equals(e.getValue()) || "DEPUTY_ADMIN".equals(e.getValue()))) {
+                roleTeams.add(s.scopeId());
+            }
+        }
+        if (roleTeams.isEmpty()) {
+            return Set.of();
+        }
+        for (MembershipScopeRoleProjection m : membershipRoleKinds) {
+            if (m.getScopeType() != null && "TEAM".equals(m.getScopeType().name()) && m.getScopeId() != null) {
+                roleTeams.remove(m.getScopeId());
+            }
+        }
+        return roleTeams.isEmpty() ? Set.of() : Set.copyOf(roleTeams);
+    }
+
+    /**
+     * 閲覧者のロールが既に MEMBER 以上の TEAM スコープを除いた集合を返す（CMP-261124-0159・F00 §20.7）。
+     *
+     * <p>親チーム上限はロールが MEMBER 未満のときだけ発動する（{@link UserScopeRoleSnapshot#isBeyondMembersOnlyTeamCap}）。
+     * MEMBER 以上のチームを非公開か問い合わせても判定結果は変わらないため、問い合わせ対象から外す。
+     * 委任役割でロールを MEMBER 未満へ差し替える経路は、差し替え時に
+     * {@link #supplementMembersOnlyTeamCapForRoleOverride} で外したチームを引き直す。</p>
+     */
+    private static Set<ScopeKey> excludeTeamsWithMemberOrAbove(Set<ScopeKey> directScopes,
+                                                               Map<ScopeKey, String> roleByScope,
+                                                               Set<Long> roleOnlyTeamIds) {
+        Set<ScopeKey> result = new HashSet<>();
+        for (ScopeKey s : directScopes) {
+            String role = roleByScope.get(s);
+            // 在籍の無いロールだけのチーム（PR-SA）は上限が発動し得るため問い合わせに載せる
+            if ("TEAM".equals(s.scopeType()) && role != null && RolePriority.isAtLeast(role, "MEMBER")
+                    && !roleOnlyTeamIds.contains(s.scopeId())) {
+                continue;
+            }
+            result.add(s);
+        }
+        return result;
+    }
+
+    /**
+     * 委任役割（{@code canViewDelegated} 系）で所有スコープのロールを差し替えたスナップショットに、
+     * 親チーム上限の判定材料を補う（CMP-261124-0159・F00 §20.2）。
+     *
+     * <p>{@link #snapshotForUser} は閲覧者本人が MEMBER 以上の TEAM を非公開か問い合わせない。委任役割が MEMBER 未満で
+     * 本人のロールが MEMBER 以上だったチームは非公開か未確認のため、ここで当該チームだけを 1 本で引き直して集合に足す。
+     * それ以外（本人も MEMBER 未満＝既に問い合わせ済み・委任役割が MEMBER 以上・TEAM 以外）は問い合わせない。</p>
+     *
+     * @param original      本人のスナップショット（差し替え前）
+     * @param delegated     委任役割へ差し替えたスナップショット
+     * @param scope         差し替えたスコープ
+     * @param delegatedRole 委任役割
+     * @return 親チーム上限の判定材料を補ったスナップショット
+     */
+    public UserScopeRoleSnapshot supplementMembersOnlyTeamCapForRoleOverride(UserScopeRoleSnapshot original,
+                                                                        UserScopeRoleSnapshot delegated,
+                                                                        ScopeKey scope, String delegatedRole) {
+        if (scope == null || scope.scopeId() == null
+                || !"TEAM".equals(scope.scopeType())
+                || (delegatedRole != null && RolePriority.isAtLeast(delegatedRole, "MEMBER"))) {
+            return delegated;
+        }
+        String originalRole = original.roleByScope().get(scope);
+        if (originalRole == null || !RolePriority.isAtLeast(originalRole, "MEMBER")
+                || original.roleOnlyTeamIds().contains(scope.scopeId())) {
+            // 本人が MEMBER 未満、または在籍の無いロールだけ（PR-SA）のチームは既に問い合わせ済み
+            return delegated;
+        }
+        Set<Long> membersOnly = new HashSet<>(delegated.membersOnlyTeamIds());
+        membersOnly.addAll(membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scope.scopeId())));
+        return delegated.withMembersOnlyTeamIds(membersOnly);
+    }
+
+    /**
+     * direct の TEAM スコープのうち非公開チームの ID を 1 本で引く（TEAM が無ければ撃たない）。
+     * SystemAdmin にも特権は無いため、他の利用者と同じく問い合わせる（戦役 Z-A PR4）。
+     */
+    private Set<Long> fetchMembersOnlyTeamIds(Set<ScopeKey> directScopes) {
+        if (directScopes == null || directScopes.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> teamIds = new HashSet<>();
+        for (ScopeKey s : directScopes) {
+            if ("TEAM".equals(s.scopeType()) && s.scopeId() != null) {
+                teamIds.add(s.scopeId());
+            }
+        }
+        if (teamIds.isEmpty()) {
+            return Set.of();
+        }
+        return membersOnlyTeamQuery.findMembersOnlyTeamIds(teamIds);
     }
 
     /**
@@ -588,10 +710,8 @@ public class MembershipBatchQueryService {
      * {@link MembershipBatchQueryService#snapshotForUser} が {@link UserScopeRoleSnapshot#empty()}
      * を返すため、{@code isMemberOf} 等はすべて {@code false} になり、{@code PUBLIC} のみが返る。</p>
      *
-     * <p><strong>SystemAdmin</strong>: {@link UserScopeRoleSnapshot} の各判定メソッドは
-     * {@code systemAdmin} を内部で先頭バイパスしているため、SystemAdmin では
-     * {@code ORGANIZATION_WIDE} を含む全段が自然に {@code true} になる（本メソッド側での
-     * 特別扱いは不要）。</p>
+     * <p><strong>SystemAdmin</strong>: 判定メソッドに SystemAdmin の短絡は無い（戦役 Z-A PR4）。
+     * 運営アカウントも一般利用者と同じく、実際の所属・ロールだけで可視レベルが決まる。</p>
      *
      * <p><strong>scopeType の型（設計判断）</strong>: 引数は {@link ScopeKey#scopeType()} と同じ
      * 生文字列を受け取る（{@code membership.domain.ScopeType} の 2 値 {@code TEAM}/{@code ORGANIZATION}

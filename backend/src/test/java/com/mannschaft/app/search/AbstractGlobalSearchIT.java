@@ -166,6 +166,16 @@ abstract class AbstractGlobalSearchIT extends AbstractMySqlIntegrationTest {
         return team(name, TeamEntity.Visibility.MEMBERS_AND_ABOVE);
     }
 
+    /**
+     * サポーター以上に公開するチーム（公開側のチーム）。サポーターを在籍させる fixture はこちらを使う。
+     * 非公開チーム（{@code MEMBERS_AND_ABOVE}）にはサポーターが在籍しない不変条件があり、仮に在籍していても
+     * 中身は検索の母集団に入らない（CMP-261124-0159・F00 §20）。チーム内のロール別の可視性を確かめる試験は、
+     * チームの上限ではなくコンテンツ自身の段で判定させるため公開側のチームで組む。
+     */
+    protected Long supportersTeam(String name) {
+        return team(name, TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
+    }
+
     protected Long team(String name, TeamEntity.Visibility visibility) {
         Long id = inTx(() -> teams.save(TeamEntity.builder()
                 .slug("gs-" + UUID.randomUUID().toString().substring(0, 12))
@@ -202,6 +212,22 @@ abstract class AbstractGlobalSearchIT extends AbstractMySqlIntegrationTest {
     protected void orgMember(Long userId, Long orgId) {
         inTx(() -> {
             MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+            return null;
+        });
+    }
+
+    /** チームのサポーター（memberships.role_kind=SUPPORTER。user_roles 行は作らない）。 */
+    protected void teamSupporter(Long userId, Long teamId) {
+        inTx(() -> {
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+            return null;
+        });
+    }
+
+    /** 組織のサポーター（memberships.role_kind=SUPPORTER。user_roles 行は作らない）。 */
+    protected void orgSupporter(Long userId, Long orgId) {
+        inTx(() -> {
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, orgId, RoleKind.SUPPORTER);
             return null;
         });
     }
@@ -272,6 +298,30 @@ abstract class AbstractGlobalSearchIT extends AbstractMySqlIntegrationTest {
 
     protected JsonNode search(Long actor, String q, String type) throws Exception {
         return search(actor, Map.of("q", q, "type", type));
+    }
+
+    /** {@code GET /api/v1/search/suggestions} を actor として呼び、200 を確認して本文全体を返す。 */
+    protected JsonNode suggest(Long actor, String q) throws Exception {
+        String body = http(get(SEARCH + "/suggestions").param("q", q).param("limit", "10"), actor)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return mapper.readTree(body);
+    }
+
+    /**
+     * サジェスト応答 {@code data.suggestions} のうち指定種別の ID 一覧。
+     *
+     * @param idField 種別ごとの ID 列（{@code teamId} / {@code organizationId} / {@code userId}）
+     */
+    protected List<Long> suggestionIds(JsonNode body, String type, String idField) {
+        JsonNode items = body.path("data").path("suggestions");
+        assertThat(items.isArray()).as("data.suggestions が配列であること（応答: %s）", body).isTrue();
+        List<Long> ids = new ArrayList<>();
+        for (JsonNode item : items) {
+            if (type.equals(item.path("type").asText())) {
+                ids.add(item.path(idField).asLong());
+            }
+        }
+        return ids;
     }
 
     /** {@code data.typeCounts[type]}。キーが無ければ失敗させる。 */

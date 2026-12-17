@@ -64,9 +64,14 @@ class FriendRequestQueryPerformanceContractIT extends FriendRequestContractFixtu
         var result = capture(request);
         var followSql = result.sql().stream().filter(sql -> compact(sql).contains("from follows")
                 && compact(sql).contains("team_friends")).toList();
-        var summarySql = result.sql().stream().filter(sql -> compact(sql).contains("from teams")).toList();
+        // CMP-261124-0159: 親チーム上限の判定（非公開チームか）の 1 本は公開概要とは別に数える（1 リクエスト 1 本・行数に比例しない）
+        var capSql = result.sql().stream().filter(sql -> compact(sql).contains("from teams")
+                && compact(sql).contains("members_and_above")).toList();
+        var summarySql = result.sql().stream().filter(sql -> compact(sql).contains("from teams")
+                && !compact(sql).contains("members_and_above")).toList();
         assertThat(followSql).hasSize(SAMPLES * 2);
         assertThat(summarySql).as("公開概要は各ページ一括一回").hasSize(SAMPLES);
+        assertThat(capSql).as("親チーム上限の判定は各リクエスト一回（行数に比例しない）").hasSize(SAMPLES);
         var plans = new ArrayList<Map<String, Object>>();
         for (String sql : followSql.stream().distinct().toList()) {
             var query = em.createNativeQuery("EXPLAIN " + sql);

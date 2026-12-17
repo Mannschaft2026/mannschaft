@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { inviteRedirect } from '~/utils/inviteRedirect'
 import dayjs from 'dayjs'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
@@ -16,7 +15,7 @@ const { t, locale } = useI18n()
 const api = useApi()
 const { getGoogleAuthUrl } = useAuthApi()
 const route = useRoute()
-const returnPath = computed(() => inviteRedirect(route.query.redirect))
+const returnPath = computed(() => returnRedirect(route.query.redirect))
 const loginTarget = computed(() => ({
   path: '/login',
   query: returnPath.value ? { redirect: returnPath.value } : {},
@@ -27,6 +26,7 @@ const loading = ref(false)
 const googleLoading = ref(false)
 const termsModalVisible = ref(false)
 const privacyModalVisible = ref(false)
+const commerceModalVisible = ref(false)
 
 // SSR 配信済み HTML に @submit.prevent が未結合の窓で送信ボタンを押されると、
 // ブラウザ標準のフォーム送信が走って入力が失われるため、ハイドレーション完了まで送信を封じる。
@@ -222,6 +222,9 @@ const onSubmit = handleSubmit(async (values) => {
       notification.error(t('auth.register.email_unusable_title'), `${message} → ${t('auth.register.withdrawal_cancel_hint')}`)
     } else if (code === 'AUTH_042') {
       notification.error(t('auth.beta_invite_required'), t('auth.beta_invite_required_desc'))
+    } else if (code === 'AUTH_083') {
+      // 宛先付き招待は招待された本人のメールアドレスでしか登録できない
+      notification.error(t('auth.register.invite_targeted_title'), t('auth.register.invite_targeted_desc'))
     } else if (code === 'AUTH_043') {
       notification.error(t('auth.beta_invite_invalid'), t('auth.beta_invite_invalid_desc'))
     } else {
@@ -430,13 +433,13 @@ function applyGeneratedPassword(value: string): void {
       </div>
 
       <div class="text-center">
-        <NuxtLink
-          to="/commerce-disclosure"
-          target="_blank"
+        <button
+          type="button"
           class="text-xs text-surface-400 hover:text-primary hover:underline"
+          @click="commerceModalVisible = true"
         >
           {{ $t('landing.layout.footer_commerce') }}
-        </NuxtLink>
+        </button>
       </div>
 
       <Button
@@ -457,5 +460,6 @@ function applyGeneratedPassword(value: string): void {
 
     <TermsModal v-model:visible="termsModalVisible" />
     <PrivacyModal v-model:visible="privacyModalVisible" />
+    <CommerceDisclosureModal v-model:visible="commerceModalVisible" />
   </form>
 </template>

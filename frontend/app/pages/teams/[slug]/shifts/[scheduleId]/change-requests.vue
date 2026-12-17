@@ -1,24 +1,24 @@
 <script setup lang="ts">
-import type { ShiftScheduleResponse } from '~/types/shift'
+import type { ReviewOutcome, ShiftScheduleResponse } from '~/types/shift'
 import { isAcceptingChangeRequests } from '~/utils/shiftStatus'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const scheduleId = computed(() => Number(route.params.scheduleId))
 
 const authStore = useAuthStore()
 const { getSchedule } = useShiftApi()
-const { getTeam } = useTeamApi()
 
-// 審査してよいか（チーム ADMIN / DEPUTY_ADMIN）。BE（ShiftChangeRequestFacade）の判定に揃える。
-// プラットフォームの systemRole ではなく、このチームでの実効ロールで判定する。
-// 権限取得に失敗したときは roleName が null のままなので審査ボタンは出ない（権限なしに倒れる側）。
-// 運営専用の SYSTEM_ADMIN は業務導線に含めない（docs/security/03_role_authority_model.md §3.5、#4164）ため、
-// isAdminOrDeputy（SYSTEM_ADMIN を含む）ではなく roleName で判定する。
-const { roleName, loadPermissions } = useRoleAccess('team', teamSlug)
-const canReview = computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN')
+// 審査してよいか（CMP-261125-2114: チーム ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。
+// BE（ShiftChangeRequestFacade / ShiftManageAccessGate）の判定に揃える。判定は useShiftPermission に集約。
+// プラットフォームの systemRole ではなく、このチームでの権限で判定する。SYSTEM_ADMIN は特別扱いしない。
+// 権限取得に失敗したときは権限なしに倒れ、審査ボタンは出ない。
+const { canManageShift, isDeputyWithoutManage, loadPermissions } = useShiftPermission(teamSlug, { autoLoad: false })
+const canReview = canManageShift
 
 const {
   requests,
@@ -26,9 +26,26 @@ const {
   processingIds,
   loadError: listError,
   fetchRequests,
-  review,
+  reviewWithOutcome,
   withdraw,
 } = useChangeRequest(scheduleId)
+
+const { handleApiError } = useErrorHandler()
+// 非在籍・権限なし（403/404）は親シェルの共通「見つかりません」へ。トーストは出さない（CMP-261010-1814）
+const { markIfDenied } = useScopeNotFound()
+const { getAllMembers } = useTeamMembers()
+/** userId → 表示名（GET /teams/{slug}/members/all）。取得失敗は通知し、一覧は「不明なユーザー」で代替する */
+const memberNames = ref<Map<number, string>>(new Map())
+async function loadMemberNames(): Promise<void> {
+  try {
+    const res = await getAllMembers(teamSlug.value)
+    memberNames.value = new Map(res.data.map(m => [m.userId, m.displayName]))
+  } catch (error) {
+    memberNames.value = new Map()
+    if (markIfDenied(error)) return
+    handleApiError(error)
+  }
+}
 
 const schedule = ref<ShiftScheduleResponse | null>(null)
 const loading = ref(true)
@@ -48,11 +65,11 @@ async function load(): Promise<void> {
   loading.value = true
   initialError.value = null
   try {
-    const [scheduleRes, teamRes, fetchFailure, permissions] = await Promise.all([
+    const [scheduleRes, fetchFailure, permissions] = await Promise.all([
       getSchedule(scheduleId.value),
-      getTeam(teamSlug.value),
       fetchRequests(),
       loadPermissions(),
+      loadMemberNames(),
     ])
     if (fetchFailure) {
       initialError.value = fetchFailure
@@ -65,7 +82,8 @@ async function load(): Promise<void> {
     }
     // URL の slug のチームとシフト表のチームが食い違う画面は存在しないものとして扱う
     // （他チームのシフト表 ID を slug 違いで開かせない。存在オラクルを作らないため 404 相当）。
-    const urlTeamId = teamRes.data.numericId
+    // このページ自身のゲート（useTeamAccessGate。親の過去の ok は使い回さない）が取得済みのチーム詳細の numericId を使い、ページ内で getTeam を再取得しない。
+    const urlTeamId = gateTeam.value?.numericId
     if (urlTeamId === undefined) {
       initialError.value = new Error('team_numeric_id_missing')
       return
@@ -79,17 +97,24 @@ async function load(): Promise<void> {
     initialError.value = error
   } finally {
     loading.value = false
+    if (initialError.value) markIfDenied(initialError.value)
   }
 }
 
-onMounted(load)
+onGateOk(load)
 
 async function onSubmitted(): Promise<void> {
   await fetchRequests()
 }
 
-async function onReview(id: number, decision: 'ACCEPTED' | 'REJECTED', comment: string): Promise<void> {
-  await review(id, decision, comment)
+/** 通知（成功・競合専用文言・汎用エラー）と一覧再取得は composable 側で済んでいる。ここでは結果だけ返す */
+function onReview(
+  id: number,
+  decision: 'ACCEPTED' | 'REJECTED',
+  comment: string | undefined,
+  version: number,
+): Promise<ReviewOutcome> {
+  return reviewWithOutcome(id, decision, comment, version)
 }
 
 async function onWithdraw(id: number): Promise<void> {
@@ -98,57 +123,59 @@ async function onWithdraw(id: number): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl space-y-6 px-4 py-6">
-    <!-- ページヘッダー -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <NuxtLink
-          :to="`/teams/${teamSlug}/shifts`"
-          class="text-surface-500 hover:text-surface-700"
-        >
-          <i class="pi pi-arrow-left" />
-        </NuxtLink>
-        <PageHeader :title="$t('shift.changeRequest.title')" />
-      </div>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
     </div>
-
-    <SectionCard v-if="loadError">
-      <DashboardErrorState
-        :error="loadError"
-        testid="change-request-load-error"
-        @retry="load"
-      />
-    </SectionCard>
-
-    <PageLoading v-else-if="loading" />
-
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
-      <!-- 変更依頼作成フォーム。受付外（PUBLISHED 以降）は出さず案内に替える -->
-      <ShiftChangeRequestForm
-        v-if="canCreate"
-        :schedule-id="scheduleId"
-        @submitted="onSubmitted"
-      />
-      <p
-        v-else
-        data-testid="change-request-closed-notice"
-        class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-600"
-      >
-        {{ $t('shift.changeRequest.closedForNew') }}
-      </p>
+      <div class="mx-auto max-w-4xl space-y-6 px-4 py-6">
+        <!-- ページヘッダー（戻る導線は PageHeader の back-to に一本化） -->
+        <PageHeader :title="$t('shift.changeRequest.title')" :back-to="`/teams/${teamSlug}/shifts`" />
 
-      <!-- 変更依頼一覧 -->
-      <SectionCard>
-        <ShiftChangeRequestList
-          :requests="requests"
-          :current-user-id="authStore.currentUser?.id ?? null"
-          :can-review="canReview"
-          :is-loading="isLoading"
-          :processing-ids="processingIds"
-          @review="onReview"
-          @withdraw="onWithdraw"
-        />
-      </SectionCard>
+        <ShiftManageNotice v-if="isDeputyWithoutManage" variant="deputy-requests" />
+
+        <SectionCard v-if="loadError">
+          <DashboardErrorState
+            :error="loadError"
+            testid="change-request-load-error"
+            @retry="load"
+          />
+        </SectionCard>
+
+        <PageLoading v-else-if="loading" />
+
+        <template v-else>
+          <!-- 変更依頼作成フォーム。受付外（DRAFT・PUBLISHED 以降）は出さず案内に替える -->
+          <ShiftChangeRequestForm
+            v-if="canCreate"
+            :schedule-id="scheduleId"
+            @submitted="onSubmitted"
+          />
+          <p
+            v-else
+            data-testid="change-request-closed-notice"
+            class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-600"
+          >
+            {{ $t(schedule?.status.status === 'DRAFT' ? 'shift.changeRequest.closedForNewUnpublished' : 'shift.changeRequest.closedForNew') }}
+          </p>
+
+          <!-- 変更依頼一覧 -->
+          <SectionCard>
+            <ShiftChangeRequestList
+              :requests="requests"
+              :current-user-id="authStore.currentUser?.id ?? null"
+              :can-review="canReview"
+              :is-loading="isLoading"
+              :processing-ids="processingIds"
+              :member-names="memberNames"
+              :submit-review="onReview"
+              @withdraw="onWithdraw"
+            />
+          </SectionCard>
+        </template>
+      </div>
     </template>
   </div>
 </template>

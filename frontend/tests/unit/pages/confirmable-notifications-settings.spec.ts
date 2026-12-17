@@ -99,7 +99,7 @@ describe('クイック確認ページへの日常導線（サイドバー）', (
 
   it('CN-SIDEBAR-001: TeamSidebar で回覧板の直後から到達できる（DEPUTY_ADMIN）', async () => {
     roleName.value = 'DEPUTY_ADMIN'
-    enabledModules.value = [{ moduleSlug: 'circulation', isEnabled: true }]
+    enabledModules.value = [{ moduleSlug: 'circular', isEnabled: true }]
     const wrapper = await mountTeamSidebar()
     const circulation = wrapper.get('a[href="/teams/team-1/circulation"]')
     const quickConfirm = wrapper.get('a[href="/teams/team-1/settings/confirmable-notifications"]')

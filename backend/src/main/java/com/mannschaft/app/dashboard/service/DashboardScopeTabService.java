@@ -57,6 +57,12 @@ public class DashboardScopeTabService {
     private final MyScopeFolderItemRepository scopeFolderItemRepository;
     private final TeamRepository teamRepository;
     private final OrganizationRepository organizationRepository;
+    /**
+     * 未使用（CMP-261124-0159 でタブ並び順の所属検証を {@link MembershipScopeQueryService} の在籍集合の 1 回取得へ移した）。
+     * ただしコンストラクタの引数並びが凍結ストア（D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が
+     * 新規違反として再計上されるため残している（{@code ChatChannelService} と同じ扱い）。凍結ストアの棚卸しで外すこと。
+     */
+    @SuppressWarnings("unused")
     private final AccessControlService accessControlService;
     private final AuditLogService auditLogService;
     private final MediaUrlResolver mediaUrlResolver;
@@ -260,12 +266,14 @@ public class DashboardScopeTabService {
     /**
      * タグ表示順を一括更新（UPSERT）する。
      *
-     * <p>所属検証: orders 全件を {@link AccessControlService#isMember} にかけ、
-     * 1 件でも非所属なら全体を 403（SCOPE_TAB_001）で拒否（部分適用しない）。
+     * <p>所属検証: orders 全件が閲覧者の現在の所属（{@code memberships} の離脱していない行。従来の
+     * {@code AccessControlService#isMember} と同じ判定源）に含まれることを確かめ、1 件でも非所属なら全体を 403（SCOPE_TAB_001）で
+     * 拒否（部分適用しない）。所属の集合は 1 回だけ取得する（orders の件数に比例して問い合わせない。CMP-261124-0159）。
+     * タブの並び順は中身を返さない書き込み（F00 §20.5.1）であり、在籍の確認だけを行う。
      * sortOrder の重複・範囲外は SCOPE_TAB_002、scopeType 不正は SCOPE_TAB_003。</p>
      *
-     * <p>@Transactional は dashboard ドメイン内に閉じる（所属検証のみ他ドメインの
-     * AccessControlService を読み取りで呼ぶ。書き込みは scope_tab_order のみ）。</p>
+     * <p>@Transactional は dashboard ドメイン内に閉じる（所属検証のみ所属列挙の照会 Service
+     * {@link MembershipScopeQueryService} を読み取りで呼ぶ。書き込みは scope_tab_order のみ）。</p>
      */
     @Transactional
     public void updateOrder(ScopeTabOrderUpdateRequest req) {
@@ -283,8 +291,14 @@ public class DashboardScopeTabService {
         }
 
         // 所属検証（非所属が 1 件でも混入していれば全体拒否）。UPSERT より前に全件検証する。
+        // 所属の集合は 1 回だけ取得する（memberships の離脱していない行。isMember と同じ判定源）。
+        Set<Long> memberScopeIds = new HashSet<>();
+        for (MembershipScopeQueryService.CurrentMembershipScope scope : membershipScopeQueryService
+                .findCurrentMemberships(userId, com.mannschaft.app.membership.domain.ScopeType.valueOf(scopeType))) {
+            memberScopeIds.add(scope.scopeId());
+        }
         for (ScopeTabOrderUpdateRequest.OrderItem o : orders) {
-            if (!accessControlService.isMember(userId, o.getScopeId(), scopeType)) {
+            if (!memberScopeIds.contains(o.getScopeId())) {
                 throw new BusinessException(DashboardScopeTabErrorCode.SCOPE_TAB_001);
             }
         }

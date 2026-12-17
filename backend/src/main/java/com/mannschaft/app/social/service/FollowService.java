@@ -3,6 +3,7 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.social.FollowListVisibility;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
@@ -13,10 +14,12 @@ import com.mannschaft.app.social.repository.FollowRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * フォローサービス。フォロー・アンフォロー・フォロー一覧取得を担当する。
@@ -43,6 +46,9 @@ public class FollowService {
      */
     @Transactional
     public FollowResponse follow(String followedType, Long followedId, Long userId) {
+        // 運営アカウント（SYSTEM_ADMIN）は個人としてのフォローもできない（戦役 Z-A PR2。マスター決定 2026-11-26）。
+        // 判定は FollowController が取引の外で済ませる（social の取引を role へ越境させない。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         FollowerType targetType = FollowerType.valueOf(followedType);
 
         // 自分自身のフォロー防止
@@ -95,11 +101,9 @@ public class FollowService {
      * @param size   取得件数
      * @return フォロー一覧
      */
-    public List<FollowResponse> getFollowing(Long userId, int size) {
+    public List<FollowResponse> getFollowing(Long userId, int size, boolean usersOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(
-                followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                        FollowerType.USER, userId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowing(userId, usersOnly, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -109,11 +113,23 @@ public class FollowService {
      * @param size   取得件数
      * @return フォロワー一覧
      */
-    public List<FollowResponse> getFollowers(Long userId, int size) {
+    public List<FollowResponse> getFollowers(Long userId, int size, boolean usersOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(
-                followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
-                        FollowerType.USER, userId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, userId, usersOnly, PageRequest.of(0, followSize)));
+    }
+
+    /** 指定利用者がフォローしている対象の ID を種別で絞り込む。 */
+    public List<Long> listFollowedIds(Long userId, FollowerType followedType) {
+        return followRepository.findFollowedIdsByFollowerAndType(FollowerType.USER, userId, followedType);
+    }
+
+    /** 指定対象の新着フォローから、呼び出し元が指定した件数上限内の通知先利用者 ID を取得する。 */
+    public List<Long> listUserFollowerIds(FollowerType followedType, Long followedId, int limit) {
+        return followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                        followedType, followedId, PageRequests.of(0, limit, limit)).stream()
+                .filter(follow -> follow.getFollowerType() == FollowerType.USER)
+                .map(FollowEntity::getFollowerId)
+                .toList();
     }
 
     /**
@@ -143,7 +159,7 @@ public class FollowService {
      * @param requesterId  閲覧者のユーザーID
      * @throws BusinessException FOLLOW_LIST_NOT_PUBLIC — 閲覧権限なし
      */
-    private void checkFollowListAccess(Long targetUserId, Long requesterId) {
+    void checkFollowListAccess(Long targetUserId, Long requesterId) {
         if (targetUserId.equals(requesterId)) {
             return; // 本人は常に閲覧可
         }
@@ -180,9 +196,7 @@ public class FollowService {
     public List<FollowResponse> getUserFollowing(Long targetUserId, Long requesterId, int size) {
         checkFollowListAccess(targetUserId, requesterId);
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(
-                followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                        FollowerType.USER, targetUserId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowing(targetUserId, false, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -196,9 +210,7 @@ public class FollowService {
     public List<FollowResponse> getUserFollowers(Long targetUserId, Long requesterId, int size) {
         checkFollowListAccess(targetUserId, requesterId);
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(
-                followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
-                        FollowerType.USER, targetUserId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, targetUserId, false, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -222,11 +234,9 @@ public class FollowService {
      * @param size   取得件数
      * @return チームのフォロワー一覧
      */
-    public List<FollowResponse> getTeamFollowers(Long teamId, int size) {
+    public List<FollowResponse> getTeamFollowers(Long teamId, int size, boolean teamsOnly) {
         int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(
-                followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
-                        FollowerType.TEAM, teamId, PageRequest.of(0, followSize)));
+        return socialMapper.toFollowResponseList(findFollowers(FollowerType.TEAM, teamId, teamsOnly, PageRequest.of(0, followSize)));
     }
 
     /**
@@ -255,5 +265,33 @@ public class FollowService {
                 .orElseThrow(() -> new BusinessException(SocialErrorCode.FOLLOW_USER_NOT_FOUND));
         user.updateFollowListVisibility(visibility);
         userRepository.save(user);
+    }
+
+    /**
+     * 自分または対象ユーザーがフォローしている関係を取得する。{@code usersOnly} が true（呼び出し側が閉鎖中に渡す）なら
+     * フォロー対象の種別が USER のものだけを DB 側で絞る。取得後に除くと 1 ページの件数が size に満たなくなるため。
+     */
+    private List<FollowEntity> findFollowing(Long followerUserId, boolean usersOnly, Pageable pageable) {
+        if (usersOnly) {
+            return followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
+                    FollowerType.USER, followerUserId, FollowerType.USER, pageable);
+        }
+        return followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
+                FollowerType.USER, followerUserId, pageable);
+    }
+
+    /**
+     * 対象をフォローしている関係を取得する。{@code sameTypeOnly} が true（呼び出し側が閉鎖中に渡す）なら
+     * 発信側の種別を対象と同じ種別だけに DB 側で絞る（ユーザーのフォロワーなら USER 発、チームのフォロワーなら
+     * チーム間フレンドの TEAM 発）。
+     */
+    private List<FollowEntity> findFollowers(FollowerType followedType, Long followedId, boolean sameTypeOnly,
+                                             Pageable pageable) {
+        if (sameTypeOnly) {
+            return followRepository.findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
+                    followedType, followedId, followedType, pageable);
+        }
+        return followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
+                followedType, followedId, pageable);
     }
 }

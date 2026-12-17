@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.AdminNoteRequest;
 import com.mannschaft.app.reservation.dto.CancelReservationRequest;
 import com.mannschaft.app.reservation.dto.CreateReminderRequest;
@@ -39,6 +40,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム予約コントローラー。予約のCRUD・ステータス遷移・統計APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservations")
 @Tag(name = "予約管理", description = "F03.4 チーム予約CRUD・ステータス管理")

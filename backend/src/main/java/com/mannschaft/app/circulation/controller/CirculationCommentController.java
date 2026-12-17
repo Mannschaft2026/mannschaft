@@ -33,6 +33,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class CirculationCommentController {
 
     private final CirculationCommentService commentService;
+    private final com.mannschaft.app.circulation.service.CirculationService circulationService;
+    private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
 
     /**
@@ -45,6 +47,10 @@ public class CirculationCommentController {
             @PathVariable Long documentId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手（他テナント・退団者・非公開チームの MEMBER 未満）は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_004);
         Page<CommentResponse> result = commentService.listComments(documentId, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -60,6 +66,10 @@ public class CirculationCommentController {
     public ResponseEntity<ApiResponse<CommentResponse>> createComment(
             @PathVariable Long documentId,
             @Valid @RequestBody CreateCommentRequest request) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserId(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.circulation.CirculationErrorCode.DOCUMENT_NOT_FOUND);
         CommentResponse response = commentService.createComment(documentId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

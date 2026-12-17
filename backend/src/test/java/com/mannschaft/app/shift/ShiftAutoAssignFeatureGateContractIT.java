@@ -360,11 +360,11 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
      * <b>これは「直すべきバグ」を検出するテストではない。</b>
      *
      * <p>設計書 §11.1.3 に記したとおり、{@code PUBLISHED} への遷移は
-     * {@code ShiftAutoAssignService#assertNoUnreviewedRuns} を通り、当該 schedule に
-     * {@code SUCCEEDED} の run が 1 件でも残っていれば {@code VISUAL_REVIEW_REQUIRED}（SHIFT_025）
-     * で拒否される。それを解除できる唯一の経路である目視確認 API は、
-     * クラスレベルのゲートによって同時に塞がれる。したがってフラグ OFF では
-     * <b>未確認 run を抱えたシフト表は公開できなくなる</b>。
+     * {@code ShiftAutoAssignService#assertAutoAssignReadyForPublication} を通り、最新の有効な run が
+     * {@code SUCCEEDED} または未反映提案のある {@code CONFIRMED} なら
+     * {@code VISUAL_REVIEW_REQUIRED}（SHIFT_025）で拒否される。目視確認・確定・破棄 API は
+     * クラスレベルのゲートで塞がれるため、フラグ OFF では
+     * <b>最新の提案が未処理のシフト表は公開できなくなる</b>。
      * これは本設計における<b>既知の制約であり、仕様である</b>。</p>
      *
      * <p><b>この仕様が許されるのは「守るべき実データが無い」という現在の前提に依存している。</b>

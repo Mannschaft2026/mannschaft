@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
+import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import type { FailedEventResponse, FailedEventStatus } from '~/types/shiftBudget'
+import { parseApiError } from '~/utils/apiError'
 
 /**
  * F08.7 Phase 10-γ: 失敗イベント管理 (`/admin/shift-budget/failed-events`)。
@@ -22,17 +24,25 @@ const notification = useNotification()
 const { formatDateTime } = useDatetime()
 const api = useShiftBudgetApi()
 
+// ストアの組織 ID は数値 ID（文字列）。BE のヘッダ X-Organization-Id は数値のみ受けるため number で扱う（CMP-261126-1100）
 const organizationId = computed(() => {
   if (scopeStore.current.type !== 'organization') return null
-  return scopeStore.current.id
+  const id = Number(scopeStore.current.id)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
 
+// 入口ガード（CMP-261121-2127）。BE の閲覧系 API と同じく「組織に在籍し BUDGET_VIEW を持つ」利用者だけを通す
+// （組織の ADMIN / DEPUTY_ADMIN というロールでは判定しない）。判定が通るまで API を呼ばず本文も出さない。
+// 組織スコープ以外は対象外で、ページ自身の「組織を選択」案内に任せる。
+const budgetAccess = useShiftBudgetAdminAccess()
 /**
  * 予算の管理操作（BUDGET_ADMIN）を出してよいかの判定。
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget, ensureLoaded: ensureBudgetAdminAccess } = useShiftBudgetAdminAccess()
+const { canManageBudget } = budgetAccess
+const { ready } = useShiftBudgetViewGuard(budgetAccess)
+
 
 const events = ref<FailedEventResponse[]>([])
 const loading = ref(false)
@@ -55,6 +65,8 @@ const resolveConfirmVisible = ref(false)
 const resolveTarget = ref<FailedEventResponse | null>(null)
 
 async function load() {
+  // 入口ガードの判定が通るまで API を呼ばない。
+  if (!ready.value) return
   if (!organizationId.value) {
     events.value = []
     return
@@ -103,7 +115,7 @@ function statusLabel(status: string): string {
  * CMP-260909-0544: 生コードや生の error_message は内部情報の混入経路になるため画面へ出さない。
  */
 const KNOWN_EVENT_TYPES = [
-  'CONSUMPTION_RECORD', 'CONSUMPTION_CANCEL', 'THRESHOLD_ALERT', 'WORKFLOW_START', 'NOTIFICATION_SEND',
+  'CONSUMPTION_RECORD', 'CONSUMPTION_CANCEL', 'THRESHOLD_ALERT', 'WORKFLOW_START', 'NOTIFICATION_SEND', 'MONTHLY_CLOSE',
 ]
 function knownEventType(type: string): string {
   return KNOWN_EVENT_TYPES.includes(type) ? type : 'UNKNOWN'
@@ -127,13 +139,18 @@ async function confirmRetry() {
   try {
     await api.retryFailedEvent(organizationId.value, retryTarget.value.id)
     notification.success(t('shiftBudget.failedEvent.retrySuccess'))
-    retryConfirmVisible.value = false
-    retryTarget.value = null
-    await load()
   }
-  catch {
-    notification.error(t('shiftBudget.failedEvent.retryError'))
+  catch (error) {
+    const conflict = parseApiError(error)
+    if (conflict.status !== 409 || conflict.code !== 'SHIFT_BUDGET_031') {
+      notification.error(t('shiftBudget.failedEvent.retryError'))
+      return
+    }
+    notification.warn(t('shiftBudget.failedEvent.retryConflict'))
   }
+  retryConfirmVisible.value = false
+  retryTarget.value = null
+  await load()
 }
 
 /** 実際に再実行できる種別だけを提供する。EXHAUSTEDの運用再試行は許可する。 */
@@ -163,20 +180,16 @@ async function confirmResolve() {
 
 watch(organizationId, () => {
   load()
-  ensureBudgetAdminAccess()
 })
 watch(statusFilter, () => {
   page.value = 0
   load()
 })
-onMounted(() => {
-  load()
-  ensureBudgetAdminAccess()
-})
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl">
+  <div v-if="ready" class="mx-auto max-w-7xl">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('shiftBudget.failedEvent.title')" />
       <Select
@@ -196,7 +209,7 @@ onMounted(() => {
 
     <PageLoading v-else-if="loading" />
 
-    <DataTable v-else :value="events" striped-rows data-key="id">
+    <DataTable v-else :value="events" striped-rows data-key="id" table-style="min-width: 95rem">
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ t('shiftBudget.failedEvent.empty') }}</div>
       </template>
@@ -211,7 +224,7 @@ onMounted(() => {
           <span>{{ data.source_id ?? '-' }}</span>
         </template>
       </Column>
-      <Column :header="t('shiftBudget.failedEvent.summary')">
+      <Column :header="t('shiftBudget.failedEvent.summary')" style="min-width: 20rem">
         <template #body="{ data }: { data: FailedEventResponse }">
           <span class="text-sm">{{ eventSummary(data.event_type) }}</span>
         </template>

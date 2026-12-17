@@ -240,12 +240,10 @@ export function parseTypedYmd(text: string): Date | null {
   return date
 }
 
-/** API の 400 応答に含まれる fieldErrors（field・message）を取り出す。無ければ空配列。 */
-export function extractEffortFieldErrors(e: unknown): Array<{ field: string; message: string }> {
-  const x = e as { data?: { error?: { fieldErrors?: unknown } }; response?: { _data?: { error?: { fieldErrors?: unknown } } } }
-  const raw = x?.data?.error?.fieldErrors ?? x?.response?._data?.error?.fieldErrors
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter((fe): fe is { field: string; message: string } => typeof fe?.field === 'string' && typeof fe?.message === 'string')
-    .map((fe) => ({ field: fe.field, message: fe.message }))
+/**
+ * 標準プリセットの表示名の i18n キー（`effort.preset.*`）。プリセットの templateName は DB に日本語で保存されるため、
+ * presetCode（例: STUDY_V1）から引く。プリセットでなければ null（利用者が付けたテンプレート名をそのまま使う）。
+ */
+export function effortPresetNameKey(presetCode: string | null | undefined): string | null {
+  return presetCode ? `effort.preset.${presetCode.replace(/_V\d+$/, '').toLowerCase()}` : null
 }

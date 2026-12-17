@@ -150,7 +150,7 @@ class GlobalSearchPostVisibilityIT extends AbstractGlobalSearchIT {
         @Test
         @DisplayName("AC-A1(POST): チームの SUPPORTER にも所属チームの投稿は出る（timeline は所属一致＝可視）")
         void AC_A1_POST_サポーターには出る() throws Exception {
-            Long team = privateTeam("S-" + kw);
+            Long team = supportersTeam("S-" + kw);
             Long author = viewer("sup-author");
             teamMember(author, team);
             Long supporter = viewer("supporter");

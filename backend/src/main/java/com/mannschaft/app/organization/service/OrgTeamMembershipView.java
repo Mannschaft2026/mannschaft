@@ -13,7 +13,7 @@ import java.util.UUID;
  * @param slug        チームの slug
  * @param name        チーム名
  * @param visibility  チームの公開範囲
- * @param memberCount チームの人数（{@code user_roles} の行数。従来の {@code memberCount} と同じ）
+ * @param memberCount チームの現役利用者数（詳細の {@code memberCount} と同じ基準）
  * @param groupId     加盟行の {@code group_id}（未分類・削除済みグループを指す行の判定は呼び出し側）
  */
 public record OrgTeamMembershipView(Long teamId, String slug, String name, String visibility, int memberCount, UUID groupId) {

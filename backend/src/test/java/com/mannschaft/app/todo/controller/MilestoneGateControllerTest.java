@@ -75,6 +75,8 @@ class MilestoneGateControllerTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private MessageSource messageSource;
 

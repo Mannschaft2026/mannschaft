@@ -1,4 +1,5 @@
 import type { AbsenceReasonValue } from '~/constants/absenceReason'
+import type { components } from '~/types/generated'
 
 export type AttendanceStatus = 'ATTENDING' | 'PARTIAL' | 'ABSENT' | 'UNDECIDED'
 /** BE `AbsenceReason` と同値（constants/absenceReason.ts が正本）。 */
@@ -8,6 +9,8 @@ export interface DailyAttendanceResponse {
   id: number
   teamId: number
   studentUserId: number
+  /** 生徒の氏名。退会済み等で解決できない場合は null */
+  studentDisplayName?: string | null
   attendanceDate: string
   status: AttendanceStatus
   absenceReason?: AbsenceReason
@@ -23,6 +26,21 @@ export interface DailyAttendanceResponse {
 export interface DailyAttendanceListResponse {
   records: DailyAttendanceResponse[]
 }
+
+/** 記録権限者が初回の朝点呼を始めるための名簿候補。 */
+/** 生成契約の候補外形に、既存画面が使う日次記録DTOを復元する。 */
+export type DailyRollCallStartCandidate = Omit<
+  components['schemas']['DailyStartCandidate'],
+  'record'
+> & {
+  /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
+  record: DailyAttendanceResponse | null
+}
+
+export type DailyRollCallStartCandidatesResponse = Omit<
+  components['schemas']['DailyAttendanceStartCandidatesResponse'],
+  'items'
+> & { items: DailyRollCallStartCandidate[] }
 
 export interface DailyRollCallEntry {
   studentUserId: number
@@ -77,6 +95,7 @@ export interface PeriodAttendanceResponse {
   attendanceDate: string
   periodNumber: number
   status: AttendanceStatus
+  lateMinutes?: number
   comment?: string
   recordedAt: string
   createdAt: string
@@ -90,6 +109,7 @@ export interface PeriodAttendanceListResponse {
 export interface PeriodAttendanceEntry {
   studentUserId: number
   status: AttendanceStatus
+  lateMinutes?: number
   comment?: string
 }
 
@@ -128,6 +148,21 @@ export interface PeriodCandidatesResponse {
   candidates: CandidateItem[]
 }
 
+/** 記録権限者が初回の時限点呼を始めるための名簿候補。 */
+/** 生成契約の候補外形に、既存画面が使う時限記録DTOを復元する。 */
+export type PeriodAttendanceStartCandidate = Omit<
+  components['schemas']['PeriodStartCandidate'],
+  'record'
+> & {
+  /** null は未記録、UNDECIDED は保存済みの保留を表す。 */
+  record: PeriodAttendanceResponse | null
+}
+
+export type PeriodAttendanceStartCandidatesResponse = Omit<
+  components['schemas']['PeriodAttendanceStartCandidatesResponse'],
+  'items'
+> & { items: PeriodAttendanceStartCandidate[] }
+
 export interface PeriodTimelineItem {
   periodNumber: number
   status: AttendanceStatus
@@ -139,6 +174,18 @@ export interface StudentTimelineResponse {
   date: string
   dailyStatus: AttendanceStatus
   periods: PeriodTimelineItem[]
+}
+
+/** 生成契約のフィールド型を共有し、常に返る識別子・時限と候補リストを必須にする。 */
+type GuardianTimelineSchema = components['schemas']['GuardianSchoolAttendanceTimelineResponse']
+type GuardianClassSchema = components['schemas']['GuardianSchoolAttendanceClass']
+type GuardianPeriodSchema = components['schemas']['GuardianSchoolAttendancePeriod']
+export type ChildSchoolAttendanceTimeline = Required<Pick<GuardianTimelineSchema, 'studentUserId' | 'attendanceDate'>> & {
+  classes: Required<GuardianClassSchema>[]
+  periods: (Required<Pick<GuardianPeriodSchema, 'teamId' | 'periodNumber' | 'status'>> & {
+    subjectName?: GuardianPeriodSchema['subjectName'] | null
+    lateMinutes?: GuardianPeriodSchema['lateMinutes'] | null
+  })[]
 }
 
 // --- FamilyAttendanceNotice ---

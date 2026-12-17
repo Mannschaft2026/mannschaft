@@ -3,8 +3,10 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.ParentalConsentLinkStatus;
 import com.mannschaft.app.auth.entity.ParentalConsentLinkEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.event.ParentalConsentAccountAnonymizedEvent;
 import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.mail.outbox.EmailOutboxRequest;
 import com.mannschaft.app.mail.outbox.EmailOutboxService;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +49,9 @@ class ParentalConsentCleanupBatchServiceTest {
 
     @Mock
     private EmailOutboxService emailOutboxService;
+
+    @Mock
+    private DomainEventPublisher eventPublisher;
 
     // ========================================
     // テストヘルパー
@@ -188,6 +193,11 @@ class ParentalConsentCleanupBatchServiceTest {
             assertThat(childUser.getEmail()).contains("@deleted.mannschaft.internal");
             // softDelete() により deletedAt が設定されている
             assertThat(childUser.getDeletedAt()).isNotNull();
+
+            ArgumentCaptor<ParentalConsentAccountAnonymizedEvent> eventCaptor =
+                    ArgumentCaptor.forClass(ParentalConsentAccountAnonymizedEvent.class);
+            verify(eventPublisher).publish(eventCaptor.capture());
+            assertThat(eventCaptor.getValue().getUserId()).isEqualTo(childUserId);
 
             // then: 削除通知メールが送信されること
             ArgumentCaptor<EmailOutboxRequest> captor = ArgumentCaptor.forClass(EmailOutboxRequest.class);

@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.event;
 
+import com.mannschaft.app.cms.repository.BlogPostPublicationRequestRepository;
 import com.mannschaft.app.cms.repository.UserBlogSettingsRepository;
 import com.mannschaft.app.cms.repository.BlogRanchTransportRepository;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
@@ -16,13 +17,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 本人の個人設定を30日後に強消去する。本文・共同業務データは対象外。 */
+/**
+ * 本人の個人設定を30日後に強消去する。本文・共同業務データは対象外。
+ *
+ * <p>あわせて、掲載申請（CMP-261207-0834）の申請者 {@code applicant_id} と、本人が承認・却下・取り下げをした行の
+ * {@code reviewer_id}（作者の自己取り下げでは作者本人が入る）を NULL にして本人との紐付けを断つ
+ * （申請行そのものは掲載先の審査の記録として残す。AC-58c・58f・58g）。退会申請の時点で申請は取消・取り下げ済み
+ * （{@link BlogPublicationWithdrawalEventListener}）。</p>
+ */
 @Component
 @RequiredArgsConstructor
 public class UserBlogSettingsPurgeEventListener {
 
     private final UserBlogSettingsRepository userBlogSettingsRepository;
     private final BlogRanchTransportRepository ranchTransport;
+    private final BlogPostPublicationRequestRepository publicationRequestRepository;
     private final AccountPurgeCompletionService completionService;
 
     /** 30日後の強匿名化。所有データの削除コミット後にのみ完了を記録する。 */
@@ -53,5 +62,7 @@ public class UserBlogSettingsPurgeEventListener {
     private void purgeSettings(Long userId) {
         userBlogSettingsRepository.deleteByUserId(userId);
         ranchTransport.deleteForUser(userId);
+        publicationRequestRepository.anonymizeApplicant(userId);
+        publicationRequestRepository.anonymizeReviewer(userId);
     }
 }

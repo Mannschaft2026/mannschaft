@@ -70,6 +70,7 @@
     "lineSettings": "Configuración de LINE",
     "snsSettings": "Configuración de redes sociales",
     "scheduleSettings": "Configuración de calendario",
-    "bulletinCategories": "Categorías del tablón"
+    "bulletinCategories": "Categorías del tablón",
+    "blogSettings": "Configuración del blog"
   }
 }

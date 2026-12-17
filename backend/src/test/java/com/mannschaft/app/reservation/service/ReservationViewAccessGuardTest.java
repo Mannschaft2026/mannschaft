@@ -1,7 +1,7 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.reservation.ReservationErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +20,8 @@ import static org.mockito.Mockito.verify;
 /**
  * {@link ReservationViewAccessGuard} の単体テスト（§4.C 認可・予約作成と共有する view 述語）。
  *
- * <p>予約閲覧可否は「会員 or {@code allow_public_reservation}」。ADMIN 限定にしないこと（C-7）を担保する。</p>
+ * <p>予約閲覧可否は「会員 or {@code allow_public_reservation}」。ADMIN 限定にしないこと（C-7）を担保する。
+ * 会員判定は共通の門（親チーム上限つき。CMP-261124-0159 PR-W2）で行う。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ReservationViewAccessGuard 単体テスト（予約閲覧 view ゲート）")
@@ -33,44 +34,86 @@ class ReservationViewAccessGuardTest {
     private ReservationTeamSettingService settingService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ReservationViewAccessGuard guard;
 
     @Test
-    @DisplayName("C-7: 非公開でも当該チーム会員なら通過（ADMIN 限定でない・一般会員が可）")
-    void 会員は通過() {
-        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+    @DisplayName("PR-W2: 公開予約 ON では、非在籍の SYSTEM_ADMIN は非公開チームでも従来どおり通る（既存の扱いを維持）")
+    void 公開ONのSYSTEM_ADMINは従来どおり通る() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
+        // PR-SA: SYSTEM_ADMIN は親チーム上限の対象外（従来の通過を維持）
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("C-7: 公開ON なら非会員でも通過（所属チェックを短絡でスキップ）")
+    @DisplayName("PR-W2: 公開予約 OFF では SYSTEM_ADMIN にも新たな許可を足さない（非在籍は従来どおり拒否）")
+    void 公開OFFのSYSTEM_ADMINに新たな許可を足さない() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+        assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(scopeContentAccessGate, never()).isSystemAdmin(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("C-7: 非公開でも当該チーム会員なら通過（ADMIN 限定でない・一般会員が可）")
+    void 会員は通過() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+        assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("C-7: 公開ON かつ上限の内側なら非会員でも通過（会員判定を短絡でスキップ）")
     void 公開ONは非会員でも通過() {
         given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
         assertThatCode(() -> guard.assertCanView(TEAM_ID, USER_ID)).doesNotThrowAnyException();
 
-        // 公開ON のときは短絡評価で isMember を呼ばない。
-        verify(accessControlService, never()).isMember(
+        // 公開ON のときは会員判定（在籍の照会）を引かない。
+        verify(scopeContentAccessGate, never()).canAccessScopeContent(
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
-    @DisplayName("C-6: 非会員かつ非公開は RESERVATION_PERMISSION_DENIED（403 相当）")
-    void 非会員かつ非公開は拒否() {
-        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+    @DisplayName("PR-W2: 公開ON でも非公開チーム（親チーム上限を越える閲覧者）は拒否される（上限が公開予約に勝つ）")
+    void 公開ONでも上限を越えれば拒否() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
+    }
+
+    @Test
+    @DisplayName("C-6: 非会員かつ非公開は RESERVATION_PERMISSION_DENIED（403 相当）")
+    void 非会員かつ非公開は拒否() {
+        given(settingService.isAllowPublic(TEAM_ID)).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+        assertThatThrownBy(() -> guard.assertCanView(TEAM_ID, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
+    }
+
+    @Test
+    @DisplayName("PR-W2: 管理者として閲覧できるかは門の isScopeAdminOrAbove（PR-SA で上限 AND 済み）への委譲")
+    void 管理者判定は門に委譲() {
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+        assertThat(guard.isScopeAdminOrAbove(TEAM_ID, USER_ID)).isTrue();
     }
 
     @Test

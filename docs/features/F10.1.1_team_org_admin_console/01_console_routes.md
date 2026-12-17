@@ -217,6 +217,7 @@ SYSTEM_ADMIN兼任者は表示用 `roleName` だけで許可・拒否を決め�
 - `admin-console` ミドルウェアは、権限不足（`ok:true` かつ `isAdminOrDeputy=false`）の場合、**当該スコープのトップ（`/teams/[slug]` / `/organizations/[slug]`）へリダイレクトし、`notification.error` で「管理者権限が必要です」を表示**する（point-cards の amber 表示と同等の「正直に弾く」UX を、ページ遷移前のミドルウェアで実現）。**404 による存在秘匿はしない**（プロジェクト慣習に無く、BE 認可で実害が無いため。列挙防止の本丸は BE の scope 絞り込み＋F00 認可）。
   初回の URL 直打ちでも拒否通知が消えないよう、共通の `$toast` provider は `app:suspense:resolve` 後の Vue `nextTick` で `<Toast>` の購読開始を待ち、保留した通知・取消の4操作を呼び出し順に一度だけ配信し、その後は即時配信する（通知内容・表示時間・認可判定は変更しない）。
 - 取得失敗（`ok:false`）の場合は、エラー画面（再試行ボタン付き）を表示する（`createError({ statusCode: 503 })` 相当、または専用エラーコンポーネント）。「権限なし」へ倒さない。
+- ただし `me/permissions` の **403/404**（不在 slug・閲覧できないスコープ）は取得失敗ではなく「権限なし」の結果として扱い、権限不足と同じくスコープのトップへ戻す（CMP-261124-0159 PR-E2EFIX）。不在 slug だけをエラー画面にすると、実在するスコープの拒否との見え方の差が存在オラクルになるため。トップではシェルが詳細取得の 403/404 を共通の「見つかりません」で出す。閉鎖の 403（`FEATURE_GATE_001`）・5xx・通信断は従来どおり 503。
 
 ### 5.3 擬似コード
 
@@ -251,5 +252,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
 - **取得失敗**: `me/permissions` が 503 を返すようモックし、`/admin` アクセス → エラー画面（再試行）。権限なし扱いに倒れないこと。
 - **導線**: ハブの各カード押下 → 対応 L3 へ遷移。予約は独立管理画面へのSPA遷移・戻る・再読込と旧予約タブの保持を検証。ほかのリダイレクト系（budget 等）は旧パスからの転送も検証。
 - **承認待ち**: team の `/admin/approvals` で `RESERVATION`/`SHIFT_REQUEST`/`MATCHING` のドメイン別件数が描画される。org では `PAYMENT` のみ描画される（モックではなく実 BE で件数 0 でないことを確認 — メモリ `feedback_e2e_real_full_crud` 準拠）。
+- **再招待依頼（CMP-261107-1833 PR3）**: 招待権限者（ADMIN、または `INVITE_MEMBERS` を持つ DEPUTY）には承認待ちに `INVITE_REISSUE` が加わり、内訳行から `/{teams|organizations}/{slug}/invites#reissue-requests`（招待管理画面の再招待依頼の欄）へ遷移できる。権限の無い DEPUTY には出ない。
 - **degraded**: 1ドメインの集計を一時障害にして `degraded` バッジが 0 件と区別表示されることを確認。
 - **IDOR**: 別組織の slug で `/organizations/{other}/admin` → BE API が 403、FE はスコープトップへリダイレクト。
