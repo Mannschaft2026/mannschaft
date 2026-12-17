@@ -38,14 +38,16 @@ import { matchesExtendedScopeClosure } from '../../../app/constants/featureGates
  * - LP: SSR の HTML に札が出て、JSON-LD は SoftwareApplication だけ、og:description は閉鎖用の文（AC-8m）。
  *   開放中は /product・/use-cases/school も札 0 件で、/product は 8 リンク＋/pricing（AC-8l の対照）。
  * - 印鑑・回覧板（Q1）: 閉鎖中に一般メンバーが /settings/seals で印鑑を再生成し（既定・押印履歴のタブは無く、範囲外の
- *   印鑑 API を要求しない）、回覧板の受信文書を画面で自分の印鑑で押印できる。対照として開放中も同じ流れが通り、
- *   既定・押印履歴のタブが出る。認可は API 直叩きで 3 区分（本人は成功、他人・他テナントの印鑑 ID は同じ 400
+ *   印鑑 API を要求しない）、回覧板の受信文書を画面で自分の印鑑で押印できる。対照として開放中も同じ印鑑で画面から
+ *   押印でき、印鑑設定に既定・押印履歴のタブが出る（開放中の再生成は回数制限の枠のため流さない。下記）。認可は API 直叩きで 3 区分（本人は成功、他人・他テナントの印鑑 ID は同じ 400
  *   CIRCULATION_023 で受信者行が変わらない、他人・他テナントの利用者の印鑑 API は 403 COMMON_002、未認証は 401）。
  * - URL 直打ち: /settings/seals は範囲内で開く（一般メンバー・管理者・他テナント。未ログインはログインへ）。
  *   隣の範囲外 /settings/ad-preferences は閉鎖表示（404）のまま（AC-0d）。
  * - 活動記録の添付（Q3）は実機では見ない: seed（seed-e2e-data.js）に添付付きの活動記録が無く、この検証環境に
  *   R2 互換ストレージ（MinIO）も無いため。BE の IT（ストレージの presign はモック）とモック巡回
  *   （early-release-closed-links-patrol.spec.ts）で担保する。
+ * 印鑑の再生成は 1 時間に 3 回まで（SEAL_011・429。陣 A4-5 T9）なので、1 回の実行で利用者ごとに 1 回だけ再生成する
+ * （一般メンバーは閉鎖中の画面から、管理者・他テナントの利用者は認可の前提として API で）。1 時間に 4 回以上流すと赤になる。
  * 印鑑・回覧板の前提データ（回覧 3 件・利用者 3 人の印鑑）はこの spec が作ったものだけを終了時に消す
  * （回覧は取消→削除、印鑑は開始前に無かった ID だけを削除。削除 API は閉鎖中は 403 なので、閉鎖キーを開いた間に行う）。
  */
@@ -842,14 +844,14 @@ test.describe('URL 直打ち: /settings/seals は範囲内で開き、隣の範�
 const OUT_OF_SCOPE_SEAL_API = /^\/api\/v1\/(users\/\d+\/(seals\/(?!regenerate$).+|stamps(\/.*)?)|admin\/seals(\/.*)?)$/
 
 /**
- * 一般メンバーが画面で印鑑を再生成し、回覧板の受信文書を画面で自分の印鑑で押印する。
+ * 一般メンバーが画面で印鑑を（regenerate のときは再生成してから）確かめ、回覧板の受信文書を画面で自分の印鑑で押印する。
  * 押印した印鑑と、範囲外の印鑑 API の要求を返す。open は開放中（既定・押印履歴のタブが出る）か。
  */
-async function regenerateAndStampOnScreen(
+async function stampOnScreen(
   browser: Browser,
   documentId: number,
   title: string,
-  open: boolean,
+  { open, regenerate }: { open: boolean; regenerate: boolean },
 ): Promise<{ stamped: Seal; memberId: number; outOfScopeCalls: string[] }> {
   let result: { stamped: Seal; memberId: number; outOfScopeCalls: string[] } | null = null
   await withPage(browser, MEMBER, async ({ page }) => {
@@ -868,15 +870,22 @@ async function regenerateAndStampOnScreen(
     await expect(page.getByTestId('seal-tab-preview')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId('seal-tab-defaults')).toHaveCount(open ? 1 : 0)
     await expect(page.getByTestId('seal-tab-history')).toHaveCount(open ? 1 : 0)
-    const regenerated = page.waitForResponse(
-      (r) => r.url().endsWith(`/api/v1/users/${memberId}/seals/regenerate`) && r.request().method() === 'POST',
-    )
-    await page.getByTestId('seal-regenerate').click()
-    const regenerateRes = await regenerated
-    expect(regenerateRes.status(), '画面からの再生成は 200').toBe(200)
-    const seals = ((await regenerateRes.json()) as { data: Seal[] }).data
-    expect(seals.length, '再生成で印鑑が 1 件以上できる').toBeGreaterThan(0)
-    rememberCreatedSeals(MEMBER, memberId, seals, before)
+    let seals: Seal[]
+    if (regenerate) {
+      const regenerated = page.waitForResponse(
+        (r) => r.url().endsWith(`/api/v1/users/${memberId}/seals/regenerate`) && r.request().method() === 'POST',
+      )
+      await page.getByTestId('seal-regenerate').click()
+      const regenerateRes = await regenerated
+      // 再生成は 1 時間に 3 回まで（SEAL_011・429）。この spec は 1 回の実行で利用者ごとに 1 回だけ再生成する。
+      expect(regenerateRes.status(), '画面からの再生成は 200（429 なら 1 時間以内に 4 回目を流している）').toBe(200)
+      seals = ((await regenerateRes.json()) as { data: Seal[] }).data
+      expect(seals.length, '再生成で印鑑が 1 件以上できる').toBeGreaterThan(0)
+      rememberCreatedSeals(MEMBER, memberId, seals, before)
+    } else {
+      seals = await listSeals(page.context().request, memberId)
+      expect(seals.length, '前段で作った印鑑がある').toBeGreaterThan(0)
+    }
     await expect(page.locator('main svg').first(), '印鑑のプレビューが出る').toBeVisible()
 
     // 回覧板: 受信文書を開き、自分の印鑑を選んで押印する
@@ -910,7 +919,7 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
     const title = `CMP2347-A45 閉鎖中の押印 ${Date.now()}`
     const documentId = await createActiveCirculation(browser, title, [memberId, adminId])
 
-    const { stamped, outOfScopeCalls } = await regenerateAndStampOnScreen(browser, documentId, title, false)
+    const { stamped, outOfScopeCalls } = await stampOnScreen(browser, documentId, title, { open: false, regenerate: true })
     expect(outOfScopeCalls, '閉鎖中は範囲外の印鑑 API（既定・押印履歴ほか）を要求しない').toEqual([])
     const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === memberId)
     expect(row?.status, '一般メンバーの受信者行が押印済みになる').toBe('STAMPED')
@@ -922,7 +931,13 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
     browser,
     playwright,
   }) => {
-    const member = await ensureOwnSeals(browser, MEMBER)
+    // 一般メンバーの印鑑は前段で画面から作ったもの（再生成の回数制限の枠を使い切らない）
+    const member = await withApi(browser, MEMBER, async (req) => {
+      const userId = await myUserId(req)
+      const seals = await listSeals(req, userId)
+      expect(seals.length, '一般メンバーの印鑑が前段でできている').toBeGreaterThan(0)
+      return { userId, seals }
+    })
     const admin = await ensureOwnSeals(browser, ADMIN)
     const other = await ensureOwnSeals(browser, OTHER)
     const title = `CMP2347-A45 押印の認可 ${Date.now()}`
@@ -994,14 +1009,15 @@ test.describe('印鑑・回覧板の押印（陣 A4-5 Q1。AC-3a・3c・3d・3e�
     expect(row?.sealVariant, 'バリアントは印鑑の値（クライアントの値を使わない）').toBe(own.variant)
   })
 
-  test('対照（開放中）: 同じ流れで押印でき、印鑑設定には既定・押印履歴のタブも出る', async ({ browser, request }) => {
+  test('対照（開放中）: 同じ印鑑で押印でき、印鑑設定には既定・押印履歴のタブも出る', async ({ browser, request }) => {
     await setClosure(browser, request, true)
     try {
       const adminId = await withApi(browser, ADMIN, myUserId)
       const memberId = await withApi(browser, MEMBER, myUserId)
       const title = `CMP2347-A45 開放中の押印 ${Date.now()}`
       const documentId = await createActiveCirculation(browser, title, [memberId, adminId])
-      const { stamped } = await regenerateAndStampOnScreen(browser, documentId, title, true)
+      // 再生成は閉鎖中の段で済ませている（回数制限 1 時間 3 回の枠を 1 実行 1 回に抑える）。開放中は 3 タブと押印を見る。
+      const { stamped } = await stampOnScreen(browser, documentId, title, { open: true, regenerate: false })
       const row = (await recipientsOf(browser, documentId)).find((r) => r.userId === memberId)
       expect(row?.status).toBe('STAMPED')
       expect(row?.sealId).toBe(stamped.sealId)
