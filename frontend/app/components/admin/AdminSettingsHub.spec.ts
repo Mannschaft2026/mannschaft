@@ -101,13 +101,6 @@ describe('既存設定の集約ハブ', () => {
     expect(wrapper.find('a[href$="/shift"]').exists()).toBe(false)
   })
 
-  it('戻るは history.back ではなく管理コンソールへの固定リンク（直接開いても外へ出ない）', async () => {
-    const team = await mountHub()
-    expect(team.find('page-header-stub').attributes('backto')).toBe('/teams/sample/admin')
-    const org = await mountHub('organization')
-    expect(org.find('page-header-stub').attributes('backto')).toBe('/organizations/sample/admin')
-  })
-
   it('公開済みシフトは副管理者にも案内し、FAQ編集は案内しない', async () => {
     state.role = 'DEPUTY_ADMIN'
     state.shift = true

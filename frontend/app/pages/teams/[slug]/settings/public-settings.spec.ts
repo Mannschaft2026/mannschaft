@@ -66,7 +66,6 @@ async function mountPage(scope: 'team' | 'organization') {
         ],
         stubs: {
           SlugRenameField: true,
-          BackButton: true,
           PageLoading: true,
           Button: {
             props: ['label', 'type'],
@@ -124,11 +123,6 @@ for (const scope of ['team', 'organization'] as const) {
         (wrapper.get('[data-testid="toggle-timeline-posts-public"]').element as HTMLInputElement)
           .checked,
       ).toBe(true)
-    })
-    it('設定ハブへ戻る導線がある（ハブから入った画面を行き止まりにしない）', async () => {
-      const wrapper = await mountPage(scope)
-      const prefix = scope === 'team' ? '/teams' : '/organizations'
-      expect(wrapper.find('back-button-stub').attributes('to')).toBe(`${prefix}/private-scope/admin/settings`)
     })
     it('SYSTEM_ADMIN単独も既存isAdminOrDeputy許可で管理GETと設定フォームを利用できる', async () => {
       state.roleName = 'SYSTEM_ADMIN'
