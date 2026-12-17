@@ -5,6 +5,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.timeline.repository.TimelineBookmarkRepository;
+import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.timeline.repository.UserMuteRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,10 +51,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @RequiredArgsConstructor
 public class TimelineBookmarkAnonymizationEventListener {
 
+    private static final String WITHDRAWN_LABEL = "退会済みユーザー";
+
     private final UserMuteRepository userMuteRepository;
     private final AccountPurgeCompletionService completionService;
 
     private final TimelineBookmarkRepository timelineBookmarkRepository;
+    private final TimelinePostRepository timelinePostRepository;
     private final com.mannschaft.app.timeline.repository.TimelineRanchTransportRepository ranchTransport;
 
     /** 30日後の強匿名化。所有データの削除コミット後にのみ完了を記録する。 */
@@ -85,5 +89,7 @@ public class TimelineBookmarkAnonymizationEventListener {
         timelineBookmarkRepository.deleteByUserId(userId);
         userMuteRepository.deleteByUserId(userId);
         ranchTransport.deleteForUser(userId);
+        // 投稿の本名スナップショットを固定文字列へ（F19.1 §11.1。作者 ID・行・updated_at は残す）
+        timelinePostRepository.anonymizeAuthorRealNameSnapshot(userId, WITHDRAWN_LABEL);
     }
 }

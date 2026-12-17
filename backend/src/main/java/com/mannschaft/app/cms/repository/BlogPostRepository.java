@@ -7,7 +7,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -518,18 +517,4 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             GROUP BY bp.organizationId
             """)
     List<Object[]> findMaxCreatedAtByOrganizationIdIn(@Param("organizationIds") Collection<Long> organizationIds);
-
-    /**
-     * 退会者（30日後の完全削除）の本名の写し {@code author_real_name_snapshot} を匿名表示名へ上書きする（CMP-261217-1530）。
-     *
-     * <p>公開写し・チーム／組織の直接投稿・論理削除済みの行を含めるためネイティブ SQL にする（JPQL では
-     * {@code @SQLRestriction} で論理削除行が落ちる）。{@code author_id}（孤児IDのまま残す）と {@code version} は変えず、
-     * {@code updated_at} も据え置く。呼出元と同一トランザクションで実行すること。</p>
-     *
-     * @return 上書きした行数
-     */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "UPDATE blog_posts SET author_real_name_snapshot = :anonymousName, updated_at = updated_at "
-            + "WHERE author_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
-    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("anonymousName") String anonymousName);
 }
