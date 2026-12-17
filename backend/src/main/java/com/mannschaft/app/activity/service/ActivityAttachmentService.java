@@ -42,6 +42,7 @@ public class ActivityAttachmentService {
     public static final int MAX_ATTACHMENTS = 10;
 
     private final ActivityDetailService details;
+    private final ActivityScopeAccessGuard scopeGuard;
     private final SharedFileScopedAccess scopedFiles;
     private final ObjectMapper objectMapper;
 
@@ -72,8 +73,18 @@ public class ActivityAttachmentService {
         return new ActivityAttachmentDownloadUrlResponse(url.downloadUrl(), url.expiresInSeconds());
     }
 
-    /** 作成時の添付の検証（{@code fileIds} が null・空なら何もしない）。 */
+    /**
+     * 作成時の添付の検証（{@code fileIds} が null・空なら何もしない）。
+     *
+     * <p>添付を照合する前に、作成と同じスコープの書き込み認可（{@link ActivityScopeAccessGuard#checkMembershipForWrite}）を
+     * 通す。非メンバーや解決対象外スコープ（COMMITTEE）は、添付の有無にかかわらず従来どおり 403 {@code COMMON_002}。
+     * 書けない人に添付の可否を答えない。</p>
+     */
     public void requireAttachableForCreate(ActivityScopeType scopeType, Long scopeId, List<Long> fileIds, Long userId) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return;
+        }
+        scopeGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         requireAttachable(scopeType, scopeId, fileIds, userId);
     }
 

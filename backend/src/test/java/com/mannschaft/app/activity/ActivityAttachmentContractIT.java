@@ -160,9 +160,9 @@ class ActivityAttachmentContractIT extends AbstractMySqlIntegrationTest {
         if (teamId == null) return;
         tx.executeWithoutResult(t -> {
             em.createNativeQuery("DELETE FROM activity_participants WHERE activity_result_id IN "
-                    + "(SELECT id FROM activity_results WHERE scope_type='TEAM' AND scope_id=:id)")
+                    + "(SELECT id FROM activity_results WHERE scope_type IN ('TEAM','COMMITTEE') AND scope_id=:id)")
                     .setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM activity_results WHERE scope_type='TEAM' AND scope_id=:id")
+            em.createNativeQuery("DELETE FROM activity_results WHERE scope_type IN ('TEAM','COMMITTEE') AND scope_id=:id")
                     .setParameter("id", teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM activity_templates WHERE id=:id").setParameter("id", templateId).executeUpdate();
             List<Long> folders = List.of(teamFolder, otherTeamFolder, collidingOrgFolder, authorPersonalFolder);
@@ -402,6 +402,50 @@ class ActivityAttachmentContractIT extends AbstractMySqlIntegrationTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(403);
         assertThat(errorCode(result)).isEqualTo("ACTIVITY_026");
         assertThat(storedAttachments(id)).contains("\"file_ids\":[" + own + "]");
+    }
+
+    @Test
+    @DisplayName("COMMITTEE 作成: 添付を指定しても添付の検証より先にスコープ認可で 403 COMMON_002（500 にしない・保存しない）")
+    void 委員会スコープの作成は添付ありでも403() throws Exception {
+        long own = file(teamFolder, "自チーム.pdf", null, false);
+        String content = "{\"templateId\":" + templateId + ",\"title\":\"作成試練-" + suffix
+                + "\",\"activityDate\":\"2026-12-01\",\"fileIds\":[" + own + "]}";
+        MvcResult result = mvc.perform(post("/api/v1/activities").param("scope_type", "COMMITTEE")
+                .param("scope_id", teamId.toString()).contentType(MediaType.APPLICATION_JSON).content(content)
+                .with(user(Long.toString(AUTHOR)))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(403);
+        assertThat(errorCode(result)).isEqualTo("COMMON_002");
+        long committeeRecords = ((Number) tx.execute(t -> em.createNativeQuery(
+                "SELECT COUNT(*) FROM activity_results WHERE scope_type='COMMITTEE' AND scope_id=:id")
+                .setParameter("id", teamId).getSingleResult())).longValue();
+        assertThat(committeeRecords).isZero();
+    }
+
+    @Test
+    @DisplayName("COMMITTEE 既存記録: 添付つき更新は 403 COMMON_002、一覧・DL も 500 にせず添付を見せない")
+    void 委員会スコープの既存記録は500にしない() throws Exception {
+        long own = file(teamFolder, "自チーム.pdf", null, false);
+        long id = activity(ActivityStatus.PUBLISHED, ActivityVisibility.MEMBERS_ONLY, AUTHOR, List.of(own), false, null);
+        tx.executeWithoutResult(t -> em.createNativeQuery("UPDATE activity_results SET scope_type='COMMITTEE' WHERE id=:id")
+                .setParameter("id", id).executeUpdate());
+
+        MvcResult updated = update(id, AUTHOR, "[" + own + "]");
+        assertThat(updated.getResponse().getStatus()).as(body(updated)).isEqualTo(403);
+        assertThat(errorCode(updated)).isEqualTo("COMMON_002");
+
+        MvcResult listed = mvc.perform(get("/api/v1/activities/" + id + "/attachments")
+                .with(user(Long.toString(AUTHOR)))).andReturn();
+        assertThat(listed.getResponse().getStatus()).as(body(listed)).isLessThan(500);
+        if (listed.getResponse().getStatus() == 200) {
+            assertThat(data(listed)).allSatisfy(node -> {
+                assertThat(node.get("available").asBoolean()).isFalse();
+                assertThat(node.get("name").isNull()).isTrue();
+            });
+        }
+        MvcResult url = mvc.perform(get("/api/v1/activities/" + id + "/attachments/" + own + "/download-url")
+                .with(user(Long.toString(AUTHOR)))).andReturn();
+        assertThat(url.getResponse().getStatus()).as(body(url)).isIn(403, 404);
+        verify(r2StorageService, never()).generateDownloadUrl(anyString(), any(Duration.class));
     }
 
     @Test

@@ -55,7 +55,7 @@ public class SharedFileScopedAccess {
      * <p>SQL はファイル 1 回・フォルダ 1 回に、在籍の判定 1 回と、実効最低可視ロールの種類ごとの判定（最大 3 種類）を足した数で、
      * 件数に比例しない（同じスコープのファイルだけが候補になるため、在籍の判定は 1 回で足りる）。</p>
      *
-     * @param scopeType 呼び出し側のスコープ種別（{@code TEAM} / {@code ORGANIZATION}）
+     * @param scopeType 呼び出し側のスコープ種別（{@code TEAM} / {@code ORGANIZATION}。それ以外は全件スコープ外）
      * @param scopeId   呼び出し側のスコープ ID
      * @param fileIds   ファイル ID（重複なし・{@value #MAX_FILES} 件まで）
      * @param userId    閲覧者
@@ -125,17 +125,22 @@ public class SharedFileScopedAccess {
         return sharedFileService.presignDownload(fileId, userId);
     }
 
+    /**
+     * 呼び出し側のスコープ種別を、照合に使うファイル共有のスコープ種別に読み替える。
+     * TEAM / ORGANIZATION 以外（例: 活動記録の COMMITTEE）は共有フォルダを持たないため {@code null} を返し、
+     * 照合では「どのフォルダもスコープ内でない」として扱う（一覧は全件不可、DL は {@code FILE_NOT_FOUND}）。
+     */
     private static FileScopeType parseScope(String scopeType) {
         return switch (scopeType) {
             case "TEAM" -> FileScopeType.TEAM;
             case "ORGANIZATION" -> FileScopeType.ORGANIZATION;
-            default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のスコープ: " + scopeType);
+            default -> null;
         };
     }
 
     /** フォルダのスコープ種別と ID が一致するか（種別を必ず照合する。数値 ID の衝突で取り違えない）。 */
     private static boolean inScope(SharedFolderEntity folder, FileScopeType type, Long scopeId) {
-        if (folder.getScopeType() != type) {
+        if (type == null || folder.getScopeType() != type) {
             return false;
         }
         Long actual = type == FileScopeType.TEAM ? folder.getTeamId() : folder.getOrganizationId();
