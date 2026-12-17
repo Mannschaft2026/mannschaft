@@ -27,6 +27,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
+import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.service.ShiftAutoAssignFacade;
 import com.mannschaft.app.shift.service.ShiftChangeRequestFacade;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
@@ -269,16 +270,28 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     static Stream<ParentDeletedCase> parentDeletedCases() {
         return Stream.of(
                 // --- swap ---
+                // CMP-260903-0701: setUp の fixture は DRAFT。DRAFT のままだと一般メンバーの作成・承諾は認可フック
+                // （requireMemberOrConceal）より前に秘匿ゲートが不在と同じ 404 で止めるため、フックが走らず
+                // 「認可の後・tx の前に親が消えた」競合を検証できない。変更依頼と同じく公開側の COLLECTING へ上げて叩く
+                // （秘匿そのものは ShiftSwapUnpublishedConcealmentContractIT が固定する）。
                 new ParentDeletedCase("swap 作成（枠→スケジュール）", Hook.GATE_MEMBER,
                         ShiftErrorCode.SHIFT_SLOT_NOT_FOUND,
-                        t -> new Req(t.memberId, t.postJson("/api/v1/shifts/swap-requests",
-                                Map.of("slotId", t.slotId, "openCall", true, "reason", "競合テスト")))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.memberId, t.postJson("/api/v1/shifts/swap-requests",
+                                    Map.of("slotId", t.slotId, "openCall", true, "reason", "競合テスト")));
+                        }),
                 new ParentDeletedCase("swap 承諾", Hook.GATE_MEMBER, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
-                        t -> new Req(t.member2Id, post("/api/v1/shifts/swap-requests/{id}/accept", t.newSwap()))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.member2Id, post("/api/v1/shifts/swap-requests/{id}/accept", t.newSwap()));
+                        }),
                 new ParentDeletedCase("swap 承認（resolve）", Hook.GATE_ADMIN, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, t.postJson("/api/v1/shifts/swap-requests/" + t.newSwap() + "/resolve",
                                 Map.of("action", "APPROVE", "adminNote", "承認")))),
-                new ParentDeletedCase("swap 管理者による取消（申請者以外）", Hook.GATE_OWNER_OR_ADMIN,
+                // CMP-260903-0701: 申請者以外の取消は、秘匿ゲートの評価結果（ViewAccess）を受け取る管理の判定点
+                // （requireManageOrConceal）を通る。未公開（DRAFT）の ADMIN では秘匿ゲートが判定を終えるのでその直後に削除する。
+                new ParentDeletedCase("swap 管理者による取消（申請者以外）", Hook.GATE_ADMIN,
                         ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/swap-requests/{id}", t.newSwap()))),
                 // --- change request ---
@@ -558,6 +571,9 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC-18: 交代承諾（許可経路）— 認可のクエリ数は不変、scope 解決は 3 本、自ドメインの読み直しがちょうど 1 巡増える")
     void 交代承諾_許可経路のクエリ回数() {
+        // CMP-260903-0701: 未公開（setUp の DRAFT）の枠の依頼は、閲覧権限の無い一般メンバーには不在と同じ 404 になる。
+        // 本テストは公開側の許可経路の本数を見るので、公開側の COLLECTING に上げて測る（未公開は AC-18d）。
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
         Long swap1 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
@@ -691,6 +707,83 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         assertThat(hiddenQueries).as("未公開の SQL 本数（実測 %s）", breakdown).isEqualTo(11L);
     }
 
+    // ═════════════════════════════════════════════════════════════════════
+    // AC-18d（CMP-260903-0701）: 交代申請の作成の未公開秘匿のクエリ回数
+    // ═════════════════════════════════════════════════════════════════════
+
+    /** 交代申請の作成 1 回分の SQL（呼び出しスレッドで発行したもの）。業務例外で終わる経路も数える。 */
+    private List<String> createSwapStatements(Long userId) {
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            try {
+                swapFacade.createSwapRequest(createSwapRequestBody(), userId);
+            } catch (BusinessException expected) {
+                // 拒否・状態不一致の経路も本数を固定する対象（例外の種類は契約 IT が固定する）
+            }
+            return capture.capturedSqls();
+        }
+    }
+
+    private CreateSwapRequestRequest createSwapRequestBody() {
+        return new CreateSwapRequestRequest(slotId, "クエリ回数", true, null);
+    }
+
+    /** 枠の読み取り（ロックなし）の本数。scope の解決は Facade で 1 回、tx 本体で読み直し 1 回。 */
+    private static long plainSlotReads(List<String> sqls) {
+        return sqls.stream().map(sql -> sql.toLowerCase(java.util.Locale.ROOT))
+                .filter(sql -> sql.contains("from shift_slots ") && !sql.contains(" for "))
+                .count();
+    }
+
+    /** シフト表の読み取り（ロックなし）の本数。 */
+    private static long plainScheduleReads(List<String> sqls) {
+        return sqls.stream().map(sql -> sql.toLowerCase(java.util.Locale.ROOT))
+                .filter(sql -> sql.contains("from shift_schedules ") && !sql.contains(" for "))
+                .count();
+    }
+
+    @Test
+    @DisplayName("AC-18d（CMP-260903-0701）: 交代申請の作成は scope の解決が 1 回のまま（2 回目の解決を足さない）、未公開×一般メンバーは tx 本体へ入らず、SQL 本数を固定する")
+    void 交代申請の作成_未公開秘匿のクエリ回数() {
+        // JIT・キャッシュの初回コストを測定から外す（同じ呼び出しを 1 回流しておく）
+        createSwapStatements(adminId);
+        createSwapStatements(memberId);
+
+        List<String> adminHidden = createSwapStatements(adminId);
+        List<String> memberHidden = createSwapStatements(memberId);
+        publishSchedule();
+        createSwapStatements(adminId);
+        List<String> adminVisible = createSwapStatements(adminId);
+
+        String breakdown = String.format("[AC-18d] adminHidden=%d adminVisible=%d memberHidden=%d",
+                adminHidden.size(), adminVisible.size(), memberHidden.size());
+        // 一般メンバー×未公開: scope の解決（枠・シフト表の 2 本）と秘匿ゲートの判定だけ。tx 本体（FOR UPDATE）へ入らない。
+        assertThat(plainSlotReads(memberHidden)).as("一般メンバー×未公開の枠の読み取り（%s）", breakdown).isEqualTo(1L);
+        assertThat(plainScheduleReads(memberHidden)).as("一般メンバー×未公開のシフト表の読み取り（%s）", breakdown)
+                .isEqualTo(1L);
+        assertThat(memberHidden).as("一般メンバー×未公開はロックを取らない（%s）", breakdown)
+                .noneMatch(sql -> sql.toLowerCase(java.util.Locale.ROOT).contains(" for update"));
+        // 閲覧者（ADMIN）: scope の解決 1 回（枠 1・シフト表 1）＋ tx 本体の読み直し（枠 1・シフト表は FOR UPDATE）。
+        for (List<String> admin : List.of(adminHidden, adminVisible)) {
+            assertThat(plainSlotReads(admin)).as("ADMIN の枠の読み取り（%s）", breakdown).isEqualTo(2L);
+            assertThat(plainScheduleReads(admin)).as("ADMIN のシフト表の読み取り（%s）", breakdown).isEqualTo(1L);
+        }
+        assertThat(new long[]{adminHidden.size(), adminVisible.size(), memberHidden.size()})
+                .as("交代申請の作成の SQL 本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]（実測 %s）", breakdown)
+                .containsExactly(EXPECTED_SWAP_CREATE_STATEMENTS);
+    }
+
+    /**
+     * 交代申請の作成の期待本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]。是正前の実測は [8, 8, 8]。
+     * <ul>
+     *   <li>ADMIN×公開: 秘匿ゲートは判定しない（UNCHECKED）ので是正前と同じ 8 本
+     *       （scope の解決 2＋所属・SUPPORTER の判定 3＋tx 本体 3）。</li>
+     *   <li>ADMIN×未公開: 上記＋秘匿ゲートの閲覧判定（canView と、その中の canManage）。</li>
+     *   <li>一般メンバー×未公開: scope の解決 2＋秘匿ゲートの判定 5（変更依頼の作成の一般メンバー×未公開と同じ判定）。
+     *       tx 本体へ入らない。</li>
+     * </ul>
+     */
+    private static final long[] EXPECTED_SWAP_CREATE_STATEMENTS = {18, 8, 7};
+
     /** 呼び出しスレッドで発行した SQL 数（AC-18b と同じ数え方。別スレッドの非同期処理は含めない）。 */
     private long countCurrentThreadSql(Runnable action) {
         try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
@@ -734,6 +827,13 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> em.createNativeQuery(
                         "UPDATE shift_schedules SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", scheduleId).executeUpdate());
+    }
+
+    /** シフト表を公開済みにする（PUBLISHED は公開日時が必須。CHECK 制約 chk_shift_schedules_published_at）。 */
+    private void publishSchedule() {
+        tx.executeWithoutResult(s -> em.createNativeQuery(
+                        "UPDATE shift_schedules SET status = 'PUBLISHED', published_at = NOW() WHERE id = :id")
                 .setParameter("id", scheduleId).executeUpdate());
     }
 

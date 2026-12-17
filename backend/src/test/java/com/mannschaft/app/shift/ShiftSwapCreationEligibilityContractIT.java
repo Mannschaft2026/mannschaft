@@ -192,12 +192,49 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
                 403, "SHIFT_019");
     }
 
+    /**
+     * 非 PUBLISHED の状態（公開履歴の有無まで区別する）。ARCHIVED は公開を経たもの（公開側）と経ないもの（未公開）の両方を持つ。
+     * CMP-260903-0701: 未公開（DRAFT・公開を経ない ARCHIVED）は、閲覧権限の無い人には不在と同じ 404 SHIFT_002。
+     */
+    enum NonPublished {
+        DRAFT(ShiftScheduleStatus.DRAFT, false, true),
+        COLLECTING(ShiftScheduleStatus.COLLECTING, false, false),
+        ADJUSTING(ShiftScheduleStatus.ADJUSTING, false, false),
+        ARCHIVED_PUBLISHED(ShiftScheduleStatus.ARCHIVED, true, false),
+        ARCHIVED_UNPUBLISHED(ShiftScheduleStatus.ARCHIVED, false, true);
+
+        final ShiftScheduleStatus status;
+        final boolean publishedHistory;
+        final boolean hidden;
+
+        NonPublished(ShiftScheduleStatus status, boolean publishedHistory, boolean hidden) {
+            this.status = status;
+            this.publishedHistory = publishedHistory;
+            this.hidden = hidden;
+        }
+    }
+
     @ParameterizedTest
-    @EnumSource(value = ShiftScheduleStatus.class, names = "PUBLISHED", mode = EnumSource.Mode.EXCLUDE)
-    void 非PUBLISHEDは本人担当でも409で全列件数不変(ShiftScheduleStatus scheduleStatus) throws Exception {
+    @EnumSource(NonPublished.class)
+    void 非PUBLISHEDは本人担当でも閲覧者と公開側は409_未公開の非閲覧者は不在と同じ404で全列件数不変(NonPublished state)
+            throws Exception {
+        // CMP-260903-0701: ADMIN（閲覧者）は全状態で 409。在籍する一般メンバー・MANAGE_SHIFTS 無しの DEPUTY_ADMIN（閲覧切替 OFF）・
+        // チームロールの無い SYSTEM_ADMIN（在籍メンバー）は、公開側では 409、未公開では不在の slotId と同じ 404。
         for (String role : List.of("MEMBER", "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN")) {
             Long actor = actors.get(role);
-            assertDeniedWithoutMutation(actor, slot(scheduleStatus, "[" + actor + "]"), 409, "SHIFT_012");
+            Long slotId = slot(state.status, state.publishedHistory, "[" + actor + "]");
+            if (state.hidden && !role.equals("ADMIN")) {
+                String absent = create(actor, Long.MAX_VALUE).andExpect(status().isNotFound())
+                        .andReturn().getResponse().getContentAsString();
+                Map<String, String> before = snapshot();
+                String denied = create(actor, slotId).andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("SHIFT_002"))
+                        .andReturn().getResponse().getContentAsString();
+                assertThat(denied).as(role + " × " + state + " の本文は不在と一致").isEqualTo(absent);
+                assertThat(snapshot()).isEqualTo(before);
+            } else {
+                assertDeniedWithoutMutation(actor, slotId, 409, "SHIFT_012");
+            }
         }
     }
 
@@ -240,6 +277,13 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
     }
 
     @Test
+    void 公開が親行を先取したらcommit後の状態で201になる() throws Exception {
+        // CMP-260903-0701 AC-6: Facade の秘匿判定（ADJUSTING は公開側なので通す）の後に ADJUSTING → PUBLISHED が先に commit したら、
+        // 作成 TX は親ロック後の現在の状態（PUBLISHED）で資格を確定し、本人担当なら 201 で 1 件保存する。
+        assertConcurrentChangeRejected(ConcurrentChange.PUBLISH, 201, null);
+    }
+
+    @Test
     void 枠削除が親行を先取したらcommit後は404で申請を保存しない() throws Exception {
         assertConcurrentChangeRejected(ConcurrentChange.DELETE_SLOT, 404, "SHIFT_002");
     }
@@ -270,11 +314,13 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
     }
 
     /** 親行を先に確保する既存更新経路との競合の種類。 */
-    private enum ConcurrentChange { ASSIGNMENT, UNPUBLISH, DELETE_SLOT, DELETE_SCHEDULE }
+    private enum ConcurrentChange { ASSIGNMENT, UNPUBLISH, DELETE_SLOT, DELETE_SCHEDULE, PUBLISH }
 
     private void assertConcurrentChangeRejected(ConcurrentChange change, int expectedStatus, String code) throws Exception {
         Long actor = actors.get("MEMBER");
-        Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[" + actor + "]");
+        // 公開の競合（PUBLISH）だけは、公開前の ADJUSTING から始める（公開取消は PUBLISHED から ADJUSTING へ戻す）。
+        Long slotId = slot(change == ConcurrentChange.PUBLISH ? ShiftScheduleStatus.ADJUSTING : ShiftScheduleStatus.PUBLISHED,
+                "[" + actor + "]");
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
         CountDownLatch changed = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -285,6 +331,8 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
                     schedule.softDelete(LocalDateTime.now());
                 } else if (change == ConcurrentChange.UNPUBLISH) {
                     schedule.startAdjusting();
+                } else if (change == ConcurrentChange.PUBLISH) {
+                    schedule.publish(actors.get("ADMIN"));
                 } else if (change == ConcurrentChange.DELETE_SLOT) {
                     slots.softDeleteById(slotId);
                 } else {
@@ -315,11 +363,14 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
                 release.countDown();
                 writer.get(10, TimeUnit.SECONDS);
                 var response = request.get(10, TimeUnit.SECONDS).getResponse();
-                assertThat(response.getStatus()).isEqualTo(expectedStatus);
-                assertThat(mapper.readTree(response.getContentAsString()).at("/error/code").asText()).isEqualTo(code);
+                assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(expectedStatus);
+                if (code != null) {
+                    assertThat(mapper.readTree(response.getContentAsString()).at("/error/code").asText()).isEqualTo(code);
+                }
                 assertThat(inTx(() -> ((Number) em.createNativeQuery(
                                 "SELECT COUNT(*) FROM shift_swap_requests WHERE slot_id = :id")
-                        .setParameter("id", slotId).getSingleResult()).longValue())).isZero();
+                        .setParameter("id", slotId).getSingleResult()).longValue()))
+                        .as("成功（201）だけが 1 件保存し、拒否は保存しない").isEqualTo(expectedStatus == 201 ? 1L : 0L);
             } finally {
                 release.countDown();
                 writer.get(10, TimeUnit.SECONDS);
@@ -394,13 +445,18 @@ class ShiftSwapCreationEligibilityContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long slot(ShiftScheduleStatus scheduleStatus, String assigned) {
+        // 過去に公開済みのARCHIVEDも作成不可。閲覧可否と作成資格を混同しない。
+        return slot(scheduleStatus, scheduleStatus == ShiftScheduleStatus.ARCHIVED
+                || scheduleStatus == ShiftScheduleStatus.PUBLISHED, assigned);
+    }
+
+    /** {@code publishedHistory} が偽の ARCHIVED は公開を経ない（未公開の）アーカイブ（CMP-260903-0701）。 */
+    private Long slot(ShiftScheduleStatus scheduleStatus, boolean publishedHistory, String assigned) {
         return inTx(() -> {
             ShiftScheduleEntity schedule = schedules.save(ShiftScheduleEntity.builder().teamId(teamId)
                     .title("作成資格試験").periodType(ShiftPeriodType.WEEKLY).startDate(LocalDate.now())
                     .endDate(LocalDate.now().plusDays(7)).status(scheduleStatus)
-                    // 過去に公開済みのARCHIVEDも作成不可。閲覧可否と作成資格を混同しない。
-                    .publishedAt(scheduleStatus == ShiftScheduleStatus.ARCHIVED || scheduleStatus == ShiftScheduleStatus.PUBLISHED
-                            ? LocalDateTime.now() : null)
+                    .publishedAt(publishedHistory ? LocalDateTime.now() : null)
                     .build());
             scheduleIds.add(schedule.getId());
             return slots.save(ShiftSlotEntity.builder().scheduleId(schedule.getId()).slotDate(LocalDate.now().plusDays(1))
