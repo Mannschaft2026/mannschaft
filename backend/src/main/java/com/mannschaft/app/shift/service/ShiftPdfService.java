@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
@@ -35,6 +36,7 @@ public class ShiftPdfService {
     private final ShiftScheduleService scheduleService;
     private final ShiftSlotService shiftSlotService;
     private final PdfGeneratorService pdfGeneratorService;
+    private final NameResolverService nameResolverService;
 
     /**
      * チーム全体表 PDF を生成する。

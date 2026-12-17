@@ -238,6 +238,94 @@ class ShiftPdfFacadeAuthzTest {
     }
 
     // ════════════════════════════════════════════════════════════
+    // AC-21: 越境応答の回帰固定（CMP-261005-2105 ⑦）。拒否時は氏名解決・PDF 生成に進まない
+    // ════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("AC-21: 越境応答の回帰固定（Facade ＋ tx 本体を実配線。拒否時は氏名解決・PDF 生成に進まない）")
+    class CrossBoundaryRegression {
+
+        @Mock
+        private ShiftScheduleService scheduleService;
+        @Mock
+        private ShiftSlotService shiftSlotService;
+        @Mock
+        private PdfGeneratorService pdfGeneratorService;
+        @Mock
+        private com.mannschaft.app.common.NameResolverService nameResolverService;
+        @Mock
+        private AccessControlService accessControlService;
+        @Mock
+        private ShiftManageAccessGate manageGate;
+
+        private ShiftPdfFacade facade;
+
+        @org.junit.jupiter.api.BeforeEach
+        void wire() {
+            facade = new ShiftPdfFacade(scheduleService,
+                    new ShiftPdfService(scheduleService, shiftSlotService, pdfGeneratorService, nameResolverService),
+                    accessControlService, manageGate);
+            org.mockito.Mockito.lenient().doAnswer(inv -> {
+                if (!accessControlService.isMember(inv.getArgument(0), inv.getArgument(1), "TEAM")) {
+                    throw new BusinessException((ErrorCode) inv.getArgument(2));
+                }
+                return null;
+            }).when(manageGate).requireMemberOrConceal(any(), any(), any());
+        }
+
+        private void assertNothingProduced() {
+            verifyNoInteractions(nameResolverService, pdfGeneratorService, shiftSlotService);
+        }
+
+        @Test
+        @DisplayName("他チーム・非所属 SYSTEM_ADMIN・不存在 ID は同じ 404 SHIFT_001（コードもメッセージも一致）")
+        void 越境と不存在は同じ404() {
+            // 他チーム（所属していない）／非所属 SYSTEM_ADMIN（チームロール無し＝部外者と同じ経路）
+            given(scheduleService.resolveScope(SCHEDULE_ID)).willReturn(publishedScope());
+            given(manageGate.canView(REQUESTER, TEAM_ID)).willReturn(false);
+            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(false);
+            Throwable crossTeam = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> facade.generateTeamPdf(SCHEDULE_ID, REQUESTER));
+            // 不存在 ID
+            given(scheduleService.resolveScope(404L))
+                    .willThrow(new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND));
+            Throwable missing = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> facade.generateTeamPdf(404L, REQUESTER));
+
+            assertCode(crossTeam, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertCode(missing, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertThat(crossTeam.getMessage()).isEqualTo(missing.getMessage());
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
+            assertNothingProduced();
+        }
+
+        @Test
+        @DisplayName("同チーム SUPPORTER は 403 COMMON_002")
+        void SUPPORTERは403() {
+            given(scheduleService.resolveScope(SCHEDULE_ID)).willReturn(publishedScope());
+            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.isSupporter(REQUESTER, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertCode(org.assertj.core.api.Assertions.catchThrowable(
+                    () -> facade.generateTeamPdf(SCHEDULE_ID, REQUESTER)), CommonErrorCode.COMMON_002);
+            assertNothingProduced();
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+        @org.junit.jupiter.params.provider.EnumSource(value = ShiftScheduleStatus.class,
+                names = {"DRAFT", "COLLECTING", "ADJUSTING"})
+        @DisplayName("一般 MEMBER には未公開・COLLECTING・ADJUSTING は 404 SHIFT_001")
+        void 一般メンバーには未公開系は404(ShiftScheduleStatus status) {
+            given(scheduleService.resolveScope(SCHEDULE_ID)).willReturn(scope(status, null));
+            given(accessControlService.isMember(REQUESTER, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertCode(org.assertj.core.api.Assertions.catchThrowable(
+                    () -> facade.generateTeamPdf(SCHEDULE_ID, REQUESTER)), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+            assertNothingProduced();
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════
     // tx 本体
     // ════════════════════════════════════════════════════════════
 
@@ -251,6 +339,8 @@ class ShiftPdfFacadeAuthzTest {
         private ShiftSlotService shiftSlotService;
         @Mock
         private PdfGeneratorService pdfGeneratorService;
+        @Mock
+        private com.mannschaft.app.common.NameResolverService nameResolverService;
 
         @InjectMocks
         private ShiftPdfService pdfService;

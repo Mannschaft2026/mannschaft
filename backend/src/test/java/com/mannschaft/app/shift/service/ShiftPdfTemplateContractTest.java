@@ -75,7 +75,8 @@ class ShiftPdfTemplateContractTest {
         when(scheduleService.getSchedule(SCHEDULE_ID, true)).thenReturn(schedule);
         when(slotService.listSlots(SCHEDULE_ID, true)).thenReturn(List.of(slot));
 
-        service = new ShiftPdfService(scheduleService, slotService, new PdfGeneratorService(engine, fontConfig));
+        service = new ShiftPdfService(scheduleService, slotService, new PdfGeneratorService(engine, fontConfig),
+                mock(com.mannschaft.app.common.NameResolverService.class));
     }
 
     private static String extractText(byte[] pdf) throws Exception {
