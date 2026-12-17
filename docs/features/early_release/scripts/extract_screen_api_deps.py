@@ -181,6 +181,16 @@ CLOSURE_GUARDED_SOURCES = {
     # 帰省は範囲外（陣 A4-5 T5）。メンバー表は閉鎖中（未取得・取得失敗を含む）に帰省の列を描かず、一括取得を呼ばない。
     ("components/MemberTable.vue", "GET", "/api/v1/teams/{slug}/members/return-stay-plans"):
         "閉鎖中は帰省の列を描かず一括取得しない（MemberTable.closure.spec.ts）",
+    # 試合は範囲外（陣 A4-5 T6）。予定詳細の「この試合を記録」は閉鎖中（未取得・取得失敗を含む）に描かず、
+    # 組織解決・既存試合の照会（by-schedule）・作成（POST matches）を呼ばない（EventDetailPanel.matchClosure.spec.ts）。
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
