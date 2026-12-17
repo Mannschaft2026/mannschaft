@@ -48,7 +48,7 @@ async function render(count: number) {
   wrapper = mount(MemberTable, {
     props: { scopeType: 'team', scopeId: 'team-a', canChangeRole: false, canRemove: false },
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja: structuredClone(ja) as never } })],
+      plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja: structuredClone(ja) } as never })],
       stubs: { DataTable: Table, Column: true, RoleBadge: true, Button: true, Dialog: true, Tag: true, MemberProfileDetailDialog: true },
     },
   })
