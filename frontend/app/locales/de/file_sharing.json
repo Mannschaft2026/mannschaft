@@ -103,6 +103,19 @@
       "downloadButton": "Herunterladen",
       "viewOnly": "Diese Datei ist nur zur Ansicht und kann nicht heruntergeladen werden.",
       "footer": "Dies ist ein öffentlicher Link, der von der Dateifreigabe-Funktion ausgegeben wurde."
+    },
+    "browser": {
+      "root": "Stammverzeichnis",
+      "createFolder": "Ordner erstellen",
+      "folderNamePlaceholder": "Ordnername",
+      "empty": "Keine Dateien vorhanden",
+      "fileCount": "{count} Dateien",
+      "loadFailed": "Der Ordner konnte nicht geladen werden",
+      "downloadFailed": "Der Download ist fehlgeschlagen",
+      "fileDeleted": "Datei gelöscht",
+      "deleteFailed": "Löschen fehlgeschlagen",
+      "folderCreated": "Ordner erstellt",
+      "createFailed": "Erstellen fehlgeschlagen"
     }
   }
 }
