@@ -239,20 +239,21 @@ public class ShiftBudgetConsumptionService {
             }
             BigDecimal amount = hourlyRate.multiply(hours).setScale(2, java.math.RoundingMode.HALF_UP);
 
-            // (0') 勤務枠×人の計上の直列化点（CMP-260909-2152 Codex r3 P1-C）。budget の締め後追加・取消の取消も、自分の
+            // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
+            List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
+            hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
+
+            // (1'') 勤務枠×人の計上の直列化点（CMP-260909-2152 Codex r3 P1-C）。発見（通常 SELECT）の後、割当・消化行の
+            // ロックより前に取る（budget の締め後追加も「勤務枠 → 消化行」の順に取るので、ロックの順序が揃う）。budget の締め後追加・取消の取消も、自分の
             // 重複検査より前に同じ勤務枠の行を取る。行を取った後に、締め後に追加（ADD）済みの枠×人かをロック付きで読み直し、
             // 生存する ADD があれば予定を作らない（勤務枠が未締めの期間へ移っても、締め後の追加として計上済み。二重計上になる）。
             // 越境の理由: 2つのドメインの TX が同じ勤務枠×人を計上するため、検査と記録を同じ直列化点の内側で行う必要がある。
-            // budget の値は読むだけで、budget の表へは書かない（budget の公開 Service 経由。呼出側の TX に参加する MANDATORY）。
+            // budget の値は読むだけで、budget の表へは書かない（budget の公開 Service 経由。呼出側の TX に参加する）。
             rateQueryRepository.lockSlotForCounting(slotId);
             if (correctionQueryService.liveAddedSlotUsersLocked(List.of(slotId)).contains(
                     new com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser(slotId, userId))) {
                 return RecordResult.SKIPPED_COUNTED;
             }
-
-            // (1) 発見（通常 SELECT。ロック集合の決定にのみ使う）
-            List<Long> discovered = consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId);
-            hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
 
             // (2) L ＝ {T} ∪ {発見割当} を ID 昇順で FOR UPDATE
             Set<Long> lockSet = new TreeSet<>(discovered);
