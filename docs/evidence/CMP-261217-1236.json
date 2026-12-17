@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-1236",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5941,
+    "sha": "3feb0d6929cebbc8b7b92286f5a11eb084377082",
+    "note": "sha は実装 PR #5941 の head。main 上の squash commit は ccb6b89772。head の赤は Frontend — CI の Install（npm audit の critical vite、GHSA-p4f5-76q4-ffq7）と Frontend — E2E の Smoke E2E（F22.1-11）の 2 つで、どちらも同じ時間帯の main 由来の故障で、別 PR でも同じステップ・同じ原因で落ちていた。それぞれ #5933（CMP-261217-1030）・#5920（CMP-261217-0858）で直ったので baseFailureWaivers で宣言する。Task-List PR Gate の failure（04:11Z）は同じ check 名の後の success（04:34Z）がマージ前の最新なので判定に残らない",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 49973608932,
+        "baseEvidenceRunIds": [49962612437, 49966882274],
+        "fixPr": 5933,
+        "reason": "Frontend — CI の npm audit (依存脆弱性スキャン) が「許可されない脆弱性: critical vite」（GHSA-p4f5-76q4-ffq7）で落ちた。同じ時間帯に別 PR の run 49962612437（feature/CMP-260902-1016-admin-settings-menu、02:50Z）と 49966882274（feature/cmp-260909-2152-close-correction-trial、03:21Z）も同じステップで落ちている。npm audit は外部の脆弱性 DB に依存する検査で、#5941 はテスト 3 ファイルだけの変更で依存を変えていない。#5933 で vite を 7.3.8 に上げて修正済み"
+      },
+      {
+        "check": "Smoke E2E (F15.4 + F22.1 + 拡大予定)",
+        "failedRunId": 49973609026,
+        "baseEvidenceRunIds": [49962612516, 49966882232],
+        "fixPr": 5920,
+        "reason": "Frontend — E2E の Run smoke E2E で f221-swipe-dashboard.spec.ts の F22.1-11（容量カードの通常遷移と警告Dialogのプラン導線）だけが 1 failed / 140 passed で落ちた。同じ時間帯に別 PR の run 49962612516（02:50Z）と 49966882232（03:21Z）も同じステップで、同じ F22.1-11 だけが落ちている。原因は main のスモーク E2E のモックが閉鎖キーを開にしていなかったこと（CMP-261217-0858）で、#5941 はチャットの単体テスト 3 ファイルだけの変更。#5920 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チャットの単体テスト 3 本（chatCreatedChannelRefetch・chatOpenCreatedChannel・teamChatChannelQuery）が useTeamShellContext／useOrgShellContext を mockNuxtImport で差し替えて親シェルの文脈を与え、緑になる。PR の Frontend — CI は npm audit で止まり vitest まで進まなかったため、#5941 を含む main の push run 49977053326（ccb6b89772）の Install で、3 本が 5・9・4 tests とも緑であることを確かめた",
+      "tests": [
+        { "name": "作成直後のチャンネルは詳細 API で取り直して表示する（チーム・組織）", "evidence": "frontend/tests/unit/pages/chat/chatCreatedChannelRefetch.spec.ts" },
+        { "name": "作成ダイアログが開いた会話を右ペインに開く（チーム・組織）", "evidence": "frontend/tests/unit/pages/chat/chatOpenCreatedChannel.spec.ts" },
+        { "name": "/teams/[slug]/chat.vue の ?channel=（AC-24）", "evidence": "frontend/tests/unit/pages/chat/teamChatChannelQuery.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "frontend の vitest 全体で新たな赤が増えず、main の Frontend CI の Unit test でこの 3 本が緑に戻る。main の push run 49977053326（ccb6b89772）で Install の Unit test (vitest) が 1280 ファイルすべて passed、ジョブ全体（npm audit・Lint・Type check を含む）が success",
+      "tests": [
+        { "name": "frontend の vitest 全体（main の Frontend — CI run 49977053326）", "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49977053326" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49973609057, "note": "PR #5941: PR 軽量検査 success" },
+    { "runId": 49973610627, "note": "PR #5941: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5941" },
+    "real": { "status": "not-applicable", "scope": "test-only", "reason": "FE の単体テスト 3 ファイルに親シェルの文脈のモックを足しただけで、画面・API の挙動を変えない（チャットページの実装は #5915 のまま）" },
+    "exploratory": { "status": "not-applicable", "scope": "test-only", "reason": "テストの前提（親シェルの文脈）を足しただけで、利用者の導線を変えない" }
+  },
+  "regressions": []
+}
