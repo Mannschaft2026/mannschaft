@@ -44,7 +44,13 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3845);   // 3845 = 3844 + CMP-261207-0105 カルテの担当者候補 GET 1本
+                .isEqualTo(3850);   // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
+                                    //   一覧・再生成の 2 本に @AlwaysReachable(CORE)、残り 6 本にメソッド単位の閉鎖キーを付けた。
+                                    //   本数は増えず（3850 のまま）、未宣言も 0 のまま（SealController 0|8 不変）。
+                                    // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
+                                    //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
+                                    //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
+                                    // 3845 = 3844 + CMP-261207-0105 カルテの担当者候補 GET 1本
                                     //   （ChartRecordController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|11 → 0|12）。
                                     // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
                                     //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。

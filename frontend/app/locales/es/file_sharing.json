@@ -1,5 +1,6 @@
 {
   "file_sharing": {
+    "teamPageTitle": "Archivos compartidos",
     "visibility": {
       "label": "Rol minimo de visibilidad",
       "help": "Define el rol minimo que puede ver o descargar esta carpeta/archivo. Si no se define, todos los miembros pueden verlo.",

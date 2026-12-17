@@ -149,7 +149,7 @@ jobs:
           # 番人の定義・表示契約に直接関わる入力に限る。FE 側入力は Gradle の
           # テストキャッシュに含まれないため別ジョブで必ず再実行する。番人自身と
           # この workflow の変更時にも限定ジョブの設定と実行結果を検証する。
-          if printf '%s\n' "${CHANGED}" | grep -Eq '^frontend/app/(components/(TeamSidebar|OrganizationSidebar|BaseSidebar)\.vue|types/sidebar\.ts|constants/featureDisplay\.ts|stores/featureFlags\.ts|composables/(useRoleAccess|useModuleApi|useOrganizationModuleApi|useScopeFeatureVisibility|useLoyaltyStaffAccess|useShiftPermission)\.ts)$|^backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT\.java$|^\.github/workflows/backend-ci\.yml$'; then
+          if printf '%s\n' "${CHANGED}" | grep -Eq '^frontend/app/(components/(TeamSidebar|OrganizationSidebar|BaseSidebar)\.vue|types/sidebar\.ts|utils/receiptAccess\.ts|constants/featureDisplay\.ts|stores/featureFlags\.ts|composables/(useSidebarItemVisibility|useRoleAccess|useModuleApi|useOrganizationModuleApi|useScopeFeatureVisibility|useLoyaltyStaffAccess|useShiftPermission|useScopeAdminMenuItems)\.ts)$|^frontend/tests/unit/guards/scope-admin-menu-items\.json$|^backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT\.java$|^\.github/workflows/backend-ci\.yml$'; then
             echo "sidebar_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "sidebar_changed=false" >> "$GITHUB_OUTPUT"
@@ -734,7 +734,8 @@ jobs:
           chmod +x gradlew
           ./gradlew test --no-daemon --no-build-cache --rerun-tasks \
             -x archUnitTest -x archUnitFreezeStoreIntegrityTest \
-            --tests com.mannschaft.app.template.SidebarModuleReachabilityIT
+            --tests com.mannschaft.app.template.SidebarModuleReachabilityIT \
+            --tests com.mannschaft.app.common.architecture.OrphanPageGuardTest
           python3 scripts/verify_sidebar_reachability.py
 
   # ---------------------------------------------------------------------------

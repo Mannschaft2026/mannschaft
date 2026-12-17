@@ -1,5 +1,6 @@
 import { waitForHydratedShell } from './helpers/waitForHydratedShell'
 import { test, expect, type Page, type Route } from '@playwright/test'
+import { mockExtendedScopeOpen } from './helpers/feature-flags'
 
 /**
  * F22.1 横スワイプ・スコープダッシュボード — E2E スモーク（CI 統合用）
@@ -186,6 +187,12 @@ async function mockDashboardApis(page: Page, opts: MockOptions = {}): Promise<vo
       }),
     })
   })
+
+  // 先行リリースの閉鎖キー（A4-2）。catch-all の空配列のままだと閉鎖扱いになり、警告ダイアログの
+  // 「プランを見る」（範囲外 /billing/plans への導線）が隠れる。本 spec は範囲外が開いた状態の従来導線を検証し、
+  // 閉鎖中に CTA を隠すことは DashboardStorageSummary.spec.ts で固める（CMP-261217-0858）。
+  // catch-all より後に登録する（Playwright の route は後勝ち）。
+  await mockExtendedScopeOpen(page)
 
   // --- 認証リフレッシュ（401 連鎖でログアウトさせない）---
   await page.route('**/api/v1/auth/refresh', async (route: Route) => {

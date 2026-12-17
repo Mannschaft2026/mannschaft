@@ -10,6 +10,9 @@ definePageMeta({
 const route = useRoute()
 const orgSlug = String(route.params.slug)
 const { isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+// 親シェル（pages/organizations/[slug].vue）が取得済みの組織。数値 ID はここから使う（詳細 API を取り直さない）。
+const { org: shellOrg } = useOrgShellContext()
+const organizationNumericId = computed(() => shellOrg.value?.numericId)
 
 const selectedChannel = ref<ChatChannelResponse | null>(null)
 const showCreateDialog = ref(false)
@@ -58,6 +61,7 @@ onMounted(() => loadPermissions())
         <ChatChannelList
           ref="listRef"
           :organization-id="orgSlug"
+          :organization-numeric-id="organizationNumericId"
           @select="onSelectChannel"
           @create="showCreateDialog = true"
         />

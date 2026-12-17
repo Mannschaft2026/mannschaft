@@ -218,6 +218,32 @@ class EarlyReleaseClosureGuardTest {
     }
 
     @Test
+    @DisplayName("(A4-5 AC-0a) 編入: seal は SealController だけ範囲内（一覧・再生成）。残り 6 メソッドはメソッド単位で閉鎖、押印ログ・運営は範囲外のまま")
+    void a45_印鑑の一覧と再生成だけを編入する() {
+        ScopeIn scopeIn = readScopeIn();
+        Result result = analyze(readSources(), scopeIn);
+        String seal = "seal/controller/SealController.java";
+
+        assertThat(scopeIn.packages())
+                .as("seal はパッケージ単位では範囲外のまま（押印ログ・運営の一括再生成は閉じる）")
+                .doesNotContain("seal");
+        assertThat(scopeIn.controllerExceptions())
+                .as("陣 A4-5 Q1 裁可（2026-12-17）: 回覧板の押印に要る自分の印鑑の一覧・再生成")
+                .contains(seal)
+                .doesNotContain("seal/controller/SealStampController.java", "seal/controller/SealAdminController.java");
+        assertThat(scopeIn.methodClosures().stream().filter(e -> e.startsWith(seal + "#")).toList())
+                .as("SealController のうち閉じたままにする 6 メソッド（一覧 listSeals・再生成 regenerateSeals は載せない）")
+                .containsExactlyInAnyOrder(
+                        seal + "#getScopeDefaults", seal + "#updateScopeDefaults",
+                        seal + "#getSeal", seal + "#createSeal", seal + "#updateSeal", seal + "#deleteSeal");
+        assertThat(result.inScopeControllers()).as("SealController は範囲内 Controller として走査される").contains(seal);
+        assertThat(result.outOfScopeControllers())
+                .as("押印ログ・運営の Controller は範囲外のまま（クラス単位の閉鎖キーは (a) で照合）")
+                .contains("seal/controller/SealStampController.java", "seal/controller/SealAdminController.java")
+                .doesNotContain(seal);
+    }
+
+    @Test
     @DisplayName("(AC10) 実ファイルから閉鎖キーを1つ外した合成入力は (a) で赤になる")
     void 実ファイルから注釈を1つ外すと赤になる() {
         Map<String, String> sources = readSources();
@@ -426,6 +452,55 @@ class EarlyReleaseClosureGuardTest {
                     "team/controller/NotAnnotated.java#m",
                     "team/controller/Missing.java#m",
                     "event/controller/OutOfScope.java#m");
+        }
+
+        @Test
+        @DisplayName("(b)(h) Controller 単位の例外でも、一覧どおりのメソッド単位の閉鎖は合格し、載せずに閉じる・載せたのに閉じない・クラス単位の閉鎖は違反（陣 A4-5）")
+        void 例外Controllerのメソッド単位の閉鎖() {
+            String ok = """
+                    @RestController
+                    @RequestMapping("/api/v1/users/{userId}/seals")
+                    public class SealController {
+                      @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "x")
+                      @GetMapping public Object listSeals(@PathVariable Long userId) { return null; }
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+                      @GetMapping("/scope-defaults") public Object getScopeDefaults(@PathVariable Long userId) { return null; }
+                    }
+                    """;
+            String unlisted = """
+                    @RestController public class Unlisted {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void listed() {}
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void unlisted() {}
+                    }
+                    """;
+            String classLevel = """
+                    @RestController @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") public class ClassLevel {
+                      @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") @GetMapping public void m() {}
+                    }
+                    """;
+            String notClosed = "@RestController public class NotClosed { @GetMapping public void m() {} }";
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("seal/controller/SealController.java", ok);
+            sources.put("seal/controller/Unlisted.java", unlisted);
+            sources.put("seal/controller/ClassLevel.java", classLevel);
+            sources.put("seal/controller/NotClosed.java", notClosed);
+
+            Result result = analyze(sources, new ScopeIn(Set.of("team"),
+                    Set.of("seal/controller/SealController.java", "seal/controller/Unlisted.java",
+                            "seal/controller/ClassLevel.java", "seal/controller/NotClosed.java"),
+                    Set.of("seal/controller/SealController.java#getScopeDefaults",
+                            "seal/controller/Unlisted.java#listed",
+                            "seal/controller/ClassLevel.java#m",
+                            "seal/controller/NotClosed.java#m")));
+
+            assertThat(result.inScopeUsingClosure())
+                    .as("載せずに閉じる（Unlisted#unlisted）・クラス単位の閉鎖（ClassLevel）")
+                    .containsExactlyInAnyOrder("seal/controller/Unlisted.java", "seal/controller/ClassLevel.java");
+            assertThat(result.invalidMethodClosures())
+                    .as("載せたのに閉じない（NotClosed#m）")
+                    .containsExactly("seal/controller/NotClosed.java#m");
+            assertThat(result.missingClosure()).as("例外 Controller は (a) の対象外").isEmpty();
+            assertThat(result.invalidExceptions()).isEmpty();
         }
 
         @Test

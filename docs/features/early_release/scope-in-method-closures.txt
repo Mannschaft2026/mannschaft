@@ -1,6 +1,6 @@
-# 範囲内 Controller のメソッド単位の閉鎖（戦役 CMP-261201-2347。陣 A3-2 で新設、陣 A3-4 で follow・supporter・公開イベントを追加）
+# 範囲内 Controller のメソッド単位の閉鎖（戦役 CMP-261201-2347。陣 A3-2 で新設、陣 A3-4 で follow・supporter・公開イベント、陣 A4-5 で電子印鑑を追加）
 #
-# 範囲内パッケージの Controller でも、一部のメソッドだけが範囲外の機能（例: 決済、サポーター）に当たる場合は、そのメソッドに限り
+# 範囲内パッケージの Controller（および scope-in.txt の Controller 単位の例外）でも、一部のメソッドだけが範囲外の機能（例: 決済、サポーター）に当たる場合は、そのメソッドに限り
 # メソッド単位の @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") で閉じてよい。ここに載せたメソッドの集合と
 # 実ファイルの閉鎖メソッドの集合を番人 EarlyReleaseClosureGuardTest (b)(h) が完全一致で照合する
 # （載せずに閉じる・載せたのに閉じない・クラス単位で閉じる、はいずれも赤）。
@@ -57,3 +57,13 @@ notification/credit/controller/NotificationCreditSavedCardController.java#start 
 notification/credit/controller/NotificationCreditSavedCardController.java#complete 通知クレジット購入用の保存カード登録完了
 notification/credit/controller/NotificationCreditSavedCardController.java#confirm 法人カードの組織での継続利用の確認
 notification/credit/controller/NotificationCreditSavedCardController.java#revoke 通知クレジット購入用の保存カードの削除と法人確認の取消
+
+# --- 陣 A4-5: 電子印鑑（マスター裁可 2026-12-17 Q1: 一覧・再生成だけを範囲内へ編入。SealController は scope-in.txt の Controller 単位の例外）---
+# スコープ別の既定は押印で読まれない（回覧板は先頭の印鑑を使う）ため、閉鎖中に出すと「設定したのに効かない」誤解を招く。
+seal/controller/SealController.java#getScopeDefaults スコープ別の既定の取得（押印で読まれない設定）
+seal/controller/SealController.java#updateScopeDefaults スコープ別の既定の一括更新（押印で読まれない設定）
+# 作成・更新は任意の表示文字で印影を作れる（他人名の印影を作れる）ため編入しない。詳細・削除は FE から使われていない。
+seal/controller/SealController.java#getSeal 印鑑詳細（未使用）
+seal/controller/SealController.java#createSeal 印鑑作成（任意の表示文字で印影を作れる）
+seal/controller/SealController.java#updateSeal 印鑑の表示文字の更新（任意の表示文字で印影を作れる）
+seal/controller/SealController.java#deleteSeal 印鑑削除（未使用）
