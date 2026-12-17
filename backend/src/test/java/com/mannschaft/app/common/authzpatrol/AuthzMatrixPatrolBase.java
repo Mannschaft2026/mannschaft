@@ -240,7 +240,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     private static void registerControlSideEffects(PatrolSandbox sb) {
         String scope = "(scope_type = 'TEAM' AND scope_id IN ({teams})) OR (scope_type = 'ORGANIZATION' AND scope_id IN ({orgs}))";
         sb.registerOwned("notifications", "user_id IN ({users})");
-        sb.registerOwned("audit_logs", "user_id IN ({users}) OR team_id IN ({teams}) OR organization_id IN ({orgs})");
+        // 監査ログは資源の状態ではなく記録（拒否された要求の可視性検査も監査を残す。例: 予定の活動同期プレビューを
+        // 別テナント管理者が叩くと 2 行）。状態比較の対象にすると正当な拒否の記録を違反に数えるので、後始末だけ
+        // （作成時点の最大 ID より後を消す）にし、組の終わりの行数比較からも外す（rowcount_ignored_tables.txt）
+        sb.registerEphemeral("audit_logs", "id", null);
         sb.registerOwned("bulletin_categories", scope);
         sb.registerOwned("bulletin_archive_folders", scope);
         sb.registerOwned("blog_posts", "team_id IN ({teams}) OR organization_id IN ({orgs}) OR author_id IN ({users})");
@@ -252,6 +255,20 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 "(target_type = 'TEAM' AND target_id IN ({teams})) OR (target_type = 'ORGANIZATION' AND target_id IN ({orgs}))");
         sb.registerOwned("confirmable_notifications", scope);
         sb.registerOwned("announcement_feeds", "author_id IN ({users})");
+        // 投稿の編集履歴（正常対照の PATCH が作る）。自前の持ち主の列が無いので、巡回の投稿の子で選ぶ。後始末は投稿を先に
+        // 消す（登録順）ので、そのときは親を失った行（外部キーがあるので通常は存在しない）として選ぶ
+        sb.registerOwned("timeline_post_edits", "timeline_post_id IN (SELECT id FROM timeline_posts WHERE user_id IN ({users})"
+                + " OR (scope_type = 'TEAM' AND scope_id IN ({teams})) OR (scope_type = 'ORGANIZATION' AND scope_id IN ({orgs})))"
+                + " OR timeline_post_id NOT IN (SELECT id FROM timeline_posts)");
+        // ブログ記事の改訂履歴（正常対照の PUT が作る）。編集者は巡回の利用者
+        sb.registerOwned("blog_post_revisions", "editor_id IN ({users})");
+        // 確認通知の宛先（正常対照の送信が作る）。親を消した後は、親を失った行として選ぶ（上の編集履歴と同じ）
+        sb.registerOwned("confirmable_notification_targets", "confirmable_notification_id IN (SELECT id FROM confirmable_notifications"
+                + " WHERE (scope_type = 'TEAM' AND scope_id IN ({teams})) OR (scope_type = 'ORGANIZATION' AND scope_id IN ({orgs})))"
+                + " OR confirmable_notification_id NOT IN (SELECT id FROM confirmable_notifications)");
+        // 通知の一斉配信ジョブ（確認通知の送信が積む）。実行者は巡回の利用者
+        sb.registerOwned("notification_fanout_jobs", "actor_id IN ({users})"
+                + " OR (scope_type = 'TEAM' AND scope_ref IN ({teams})) OR (scope_type = 'ORGANIZATION' AND scope_ref IN ({orgs}))");
         sb.registerOwned("dashboard_widget_role_visibility", scope);
     }
 

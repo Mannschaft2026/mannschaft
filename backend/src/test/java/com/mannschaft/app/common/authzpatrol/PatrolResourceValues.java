@@ -65,6 +65,9 @@ final class PatrolResourceValues {
             // 公開ページ（PUBLIC 区分の行は公開テナント D の資源を引く）
             new Rule("/public/blog-posts/preview/{token}", "token", PatrolResourceKind.BLOG_POST_PREVIEW, "token", Holder.TEAM),
             r("/public/blog-posts/{postId}", "postId", PatrolResourceKind.BLOG_POST, Holder.TEAM),
+            // タイムラインの {postId} はブログ記事ではない（下の汎用の /posts/{postId} に落ちると、ブログ記事の ID を
+            // タイムライン投稿の ID として送り、ID の帯の重なり次第で別の投稿に当たって結果が揺れた。統合隊）
+            r("/timeline/posts/{postId}", "postId", PatrolResourceKind.TIMELINE_POST),
             r("/posts/{postId}", "postId", PatrolResourceKind.BLOG_POST),
             r("/public/activities/{id}", "id", PatrolResourceKind.ACTIVITY_RESULT, Holder.TEAM),
             // 確認通知・会員証

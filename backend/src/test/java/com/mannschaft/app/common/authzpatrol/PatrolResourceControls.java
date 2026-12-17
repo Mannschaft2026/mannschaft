@@ -62,8 +62,8 @@ final class PatrolResourceControls {
                 m.put("PATCH\t/api/v1/blog/posts/{id}/auto-save", "{\"title\":\"巡回記事の自動保存\",\"version\":" + v + "}"));
         m.put("PATCH\t/api/v1/blog/posts/{id}/publish", "{\"status\":\"DRAFT\"}");
         m.put("PATCH\t/api/v1/blog/posts/{id}/public-visible", "{\"publicVisible\":true}");
-        m.put("POST\t/api/v1/blog/media/upload-url", "{\"media_type\":\"IMAGE\",\"content_type\":\"image/png\",\"file_size\":1024,"
-                + "\"scope_type\":\"TEAM\",\"scope_id\":{{teamA}}}");
+        // POST /blog/media/upload-url は本文を置かない: 有効な本文で叩くと、試験データのチームにストレージ契約が無く
+        // 500 STORAGE_QUOTA_002 になる（本番はチーム作成時に契約を作る）。署名付き URL も外部依存
         // ---- 確認通知（チーム・組織） ----
         for (String[] s : new String[][]{{"teams/{teamId}", "TEAM", "{{teamA}}"}, {"organizations/{orgId}", "ORGANIZATION", "{{orgA}}"}}) {
             String base = "/api/v1/" + s[0];
