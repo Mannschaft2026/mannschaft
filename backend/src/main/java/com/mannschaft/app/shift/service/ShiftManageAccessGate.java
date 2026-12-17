@@ -347,6 +347,26 @@ public class ShiftManageAccessGate {
     }
 
     /**
+     * {@link #requireMemberOrConceal(Long, Long, ErrorCode, boolean)} の、秘匿ゲートで評価済みの結果を使う版（CMP-260903-0701）。
+     * {@code prior} が閲覧できる（MANAGER・VIEWER）なら、秘匿ゲートの {@link #evaluateViewAccess} が在籍（親チーム上限の内側）を
+     * 確認済みなので在籍の読み直しを省く。SUPPORTER の判定は省かない（在籍の確認とは別の述語のため、従来どおり評価する）。
+     * それ以外（UNCHECKED・NON_VIEWER・null）は従来の版へ委ねる。
+     *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     */
+    void requireMemberOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, boolean excludeSupporter,
+                                ViewAccess prior) {
+        if (prior == null || !prior.canView()) {
+            requireMemberOrConceal(userId, teamId, notFoundCode, excludeSupporter);
+            return;
+        }
+        if (excludeSupporter && accessControlService.isSupporter(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * 中身（シフト・勤務制約・時給など）を読める在籍者か（在籍中で、かつ親チーム上限の内側）。例外を投げない。
      * 共通の門 {@link ScopeContentAccessGate#canAccessScopeContent} への委譲で、SYSTEM_ADMIN を特別扱いしない
      * （CMP-261124-0159 PR-W5。各クラスが {@code isMember} を直接呼ばず本メソッドを通す）。

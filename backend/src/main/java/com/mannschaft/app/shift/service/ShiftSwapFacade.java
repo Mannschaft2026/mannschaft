@@ -117,10 +117,12 @@ public class ShiftSwapFacade {
         ShiftScheduleScope scope = swapService.resolveSlotScope(req.getSlotId());
         // CMP-260903-0701: 未公開のシフト表の枠は、閲覧権限の無い人には不在の枠と同じ 404（業務 tx の 409 との差で実在を
         // 読ませない。担当・担当外とも）。SUPPORTER は直後のゲートで状態に依らず 403。閲覧権限のある人は業務 tx で 409。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
-        // 越境（他チームの slotId）は不在と同一応答（SHIFT_SLOT_NOT_FOUND）に畳む。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        // 越境（他チームの slotId）は不在と同一応答（SHIFT_SLOT_NOT_FOUND）に畳む。閲覧者は秘匿ゲートで在籍を確認済みなので
+        // その結果を渡し、在籍を読み直さない（SUPPORTER の判定は従来どおり行う）。
         manageGate.requireMemberOrConceal(
-                userId, scope.teamId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND, true);
+                userId, scope.teamId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND, true, access);
         return swapService.createSwapRequest(req, userId);
     }
 
@@ -133,13 +135,15 @@ public class ShiftSwapFacade {
      */
     public SwapRequestResponse acceptSwapRequest(Long swapId, Long accepterId) {
         ShiftSwapService.SwapScope scope = swapService.resolveSwapScope(swapId);
+        ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
         if (!accepterId.equals(scope.requesterId())) {
             // CMP-260903-0701: 親シフト表が未公開なら、閲覧権限の無い申請者以外には不在の依頼と同じ 404（承諾の 200 との差で
             // 読ませない）。申請者本人は従来どおり（自己承諾の 400）。SUPPORTER は直後のゲートで状態に依らず 403。
-            manageGate.concealHiddenFromNonViewer(accepterId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            access = manageGate.concealHiddenFromNonViewer(
+                    accepterId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
         manageGate.requireMemberOrConceal(
-                accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+                accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true, access);
         return swapService.acceptSwapRequest(swapId, accepterId);
     }
 

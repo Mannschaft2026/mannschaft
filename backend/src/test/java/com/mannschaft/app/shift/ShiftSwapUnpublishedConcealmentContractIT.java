@@ -85,8 +85,11 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     private static final String SWAPS = "/api/v1/shifts/swap-requests";
     private static final long ABSENT_ID = Long.MAX_VALUE;
 
-    /** 番人の分類表（本 IT が未公開の秘匿を検査する EP。method と path は Controller の宣言どおり）。 */
-    static final List<String> COVERED_ENDPOINTS = List.of("POST " + SWAPS);
+    /**
+     * 番人の分類表（本 IT が未公開の秘匿を検査する EP。method と path は Controller の宣言どおり）。
+     * 作成（POST）は不在と同じ 404、一覧（GET ?teamId）は閲覧権限の無い人に未公開の枠の依頼を含めないことを検査する。
+     */
+    static final List<String> COVERED_ENDPOINTS = List.of("POST " + SWAPS, "GET " + SWAPS);
 
     enum Actor {
         ADMIN, DEPUTY_WITH, DEPUTY_WITHOUT, MEMBER, MEMBER2, SUPPORTER, USER_ROLES_ONLY_ADMIN,
@@ -319,6 +322,36 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     }
 
     @ParameterizedTest
+    @EnumSource(value = SwapRequestStatus.class, names = {"PENDING", "ACCEPTED"})
+    @DisplayName("AC-7 一覧（status 指定）: 閲覧権限の無い一般メンバーには、公開側の該当ステータスの依頼だけを返し、未公開の枠の依頼は返さない")
+    void 状態指定の一覧も閲覧権限の無い人に未公開の枠の依頼を返さない(SwapRequestStatus status) throws Exception {
+        Map<Fixture, Long> matching = status == SwapRequestStatus.PENDING ? pendingSwaps : acceptedSwaps;
+        Map<Fixture, Long> other = status == SwapRequestStatus.PENDING ? acceptedSwaps : pendingSwaps;
+        List<Long> ids = listIds(Actor.MEMBER2, status);
+        List<Long> expected = new ArrayList<>();
+        for (Fixture fixture : Fixture.values()) {
+            if (!fixture.hidden) {
+                expected.add(matching.get(fixture));
+            }
+        }
+        assertThat(ids).as("公開側の " + status + " の依頼だけ").containsExactlyInAnyOrderElementsOf(expected);
+        for (Fixture fixture : Fixture.values()) {
+            assertThat(ids).as(fixture + " の別ステータスの依頼は返さない").doesNotContain(other.get(fixture));
+            if (fixture.hidden) {
+                assertThat(ids).as(fixture + " の依頼は返さない").doesNotContain(matching.get(fixture));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("AC-7 一覧（status 指定）: 閲覧者（ADMIN）は status を指定しても未公開の枠の依頼を見られる")
+    void 状態指定の一覧も閲覧者には未公開の枠の依頼を返す() throws Exception {
+        assertThat(listIds(Actor.ADMIN, SwapRequestStatus.PENDING))
+                .contains(pendingSwaps.get(Fixture.DRAFT), pendingSwaps.get(Fixture.ARCHIVED_UNPUBLISHED))
+                .doesNotContain(acceptedSwaps.get(Fixture.DRAFT));
+    }
+
+    @ParameterizedTest
     @EnumSource(value = Fixture.class, names = {"DRAFT", "ARCHIVED_UNPUBLISHED"})
     @DisplayName("AC-7 承諾: 申請者以外で閲覧権限の無い一般メンバーは、未公開の枠の依頼を不在の swapId と同じ 404 SHIFT_005 で拒否され DB 不変")
     void 未公開の枠の依頼の承諾は一般メンバーに404(Fixture fixture) throws Exception {
@@ -363,7 +396,8 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
         assertStatusWithoutMutation(softly, Actor.MEMBER, resolve(acceptedSwaps.get(fixture), "REJECT"), 403, "COMMON_002",
                 "本人の却下");
         softly.assertAll();
-        // 申請者本人の取消は従来どおり 204（通知のリンク等から ID で開いて取り下げる経路を残す）。
+        // 申請者本人の取消は従来どおり 204（本人の経路は親の状態を読まない）。一覧には出ないので画面からは取り消せないが、
+        // API では ID 指定で取り消せ、PENDING は作成から 48 時間で ShiftCleanupBatchService#runSwapExpiryCancel が自動で取り消す。
         assertThat(perform(Actor.MEMBER, cancel(pendingSwaps.get(fixture))).getResponse().getStatus()).isEqualTo(204);
         assertThat(swapStatus(pendingSwaps.get(fixture))).isEqualTo("CANCELLED");
     }
@@ -466,7 +500,15 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     }
 
     private List<Long> listIds(Actor actor) throws Exception {
-        MvcResult result = perform(actor, get(SWAPS).param("teamId", teamId.toString()));
+        return listIds(actor, null);
+    }
+
+    private List<Long> listIds(Actor actor, SwapRequestStatus status) throws Exception {
+        MockHttpServletRequestBuilder request = get(SWAPS).param("teamId", teamId.toString());
+        if (status != null) {
+            request.param("status", status.name());
+        }
+        MvcResult result = perform(actor, request);
         assertThat(result.getResponse().getStatus()).as(actor + " 一覧: " + body(result)).isEqualTo(200);
         List<Long> ids = new ArrayList<>();
         objectMapper.readTree(body(result)).path("data").forEach(node -> ids.add(node.path("id").asLong()));

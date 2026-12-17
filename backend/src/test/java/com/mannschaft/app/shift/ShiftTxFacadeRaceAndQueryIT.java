@@ -777,12 +777,13 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
      * <ul>
      *   <li>ADMIN×公開: 秘匿ゲートは判定しない（UNCHECKED）ので是正前と同じ 8 本
      *       （scope の解決 2＋所属・SUPPORTER の判定 3＋tx 本体 3）。</li>
-     *   <li>ADMIN×未公開: 上記＋秘匿ゲートの閲覧判定（canView と、その中の canManage）。</li>
+     *   <li>ADMIN×未公開: 上記＋秘匿ゲートの閲覧判定（canView と、その中の canManage）。秘匿ゲートの評価結果（ViewAccess）を
+     *       所属判定へ渡し、閲覧者の在籍を読み直さない（渡す前の実測は 18 本、渡して 16 本）。</li>
      *   <li>一般メンバー×未公開: scope の解決 2＋秘匿ゲートの判定 5（変更依頼の作成の一般メンバー×未公開と同じ判定）。
      *       tx 本体へ入らない。</li>
      * </ul>
      */
-    private static final long[] EXPECTED_SWAP_CREATE_STATEMENTS = {18, 8, 7};
+    private static final long[] EXPECTED_SWAP_CREATE_STATEMENTS = {16, 8, 7};
 
     /** 呼び出しスレッドで発行した SQL 数（AC-18b と同じ数え方。別スレッドの非同期処理は含めない）。 */
     private long countCurrentThreadSql(Runnable action) {

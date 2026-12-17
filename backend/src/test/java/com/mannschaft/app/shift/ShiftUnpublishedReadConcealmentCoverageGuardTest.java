@@ -51,6 +51,8 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
     private static final String CHANGE_REQUEST_CREATE = "POST /api/v1/shifts/change-requests";
     /** 交代申請の作成（CMP-260903-0701。変更依頼の作成と同じ扱い）。 */
     private static final String SWAP_REQUEST_CREATE = "POST /api/v1/shifts/swap-requests";
+    /** 交代申請の一覧（teamId 指定。閲覧権限の無い人に未公開の枠の依頼を含めないことを交代申請の秘匿 IT が検査する）。 */
+    private static final String SWAP_REQUEST_LIST = "GET /api/v1/shifts/swap-requests";
 
     /** 秘匿の検査対象外とする EP と、その理由（別の IT が固定している・未公開のシフト表を入力に取らない等）。 */
     static final Map<String, String> EXCLUDED = new LinkedHashMap<>();
@@ -73,8 +75,6 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
         // teamId 直接指定（隠蔽対象の ID を入力に取らない。未公開は一覧から除外）
         EXCLUDED.put("GET " + SHIFTS + "/schedules",
                 "teamId 指定の一覧。越境も不在も 403、一般メンバーには未公開を含めない（ShiftUnpublishedScheduleVisibilityContractIT）");
-        EXCLUDED.put("GET " + SHIFTS + "/swap-requests",
-                "teamId 指定の交代一覧。シフト表 ID を入力に取らない（ShiftSwapScopeContractIT）");
         EXCLUDED.put("GET " + SHIFTS + "/positions", "teamId 指定のポジション一覧。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/availability", "本人の勤務可能時間。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/hourly-rate", "時給。シフト表に依存しない");
@@ -124,10 +124,10 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
     }
 
     @Test
-    @DisplayName("CMP-260903-0701: 交代申請の作成は秘匿の検査表（交代申請の秘匿 IT）に載り、除外表には載らない")
+    @DisplayName("CMP-260903-0701: 交代申請の作成と一覧は秘匿の検査表（交代申請の秘匿 IT）に載り、除外表には載らない")
     void 交代申請の作成は検査表に分類されている() {
-        assertThat(coveredByIt()).contains(SWAP_REQUEST_CREATE);
-        assertThat(EXCLUDED).doesNotContainKey(SWAP_REQUEST_CREATE);
+        assertThat(coveredByIt()).contains(SWAP_REQUEST_CREATE, SWAP_REQUEST_LIST);
+        assertThat(EXCLUDED).doesNotContainKeys(SWAP_REQUEST_CREATE, SWAP_REQUEST_LIST);
     }
 
     @Test

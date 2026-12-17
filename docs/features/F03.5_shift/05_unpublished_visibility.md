@@ -426,7 +426,7 @@ DTO から判定できるが、**DTO は `status` が `null` でも組み立て�
 SUPPORTER は希望一覧・提出サマリー・履歴・影響件数・作成（変更依頼・交代申請）とも全状態で 403、変更依頼一覧は未公開 404・公開側 200。
 ADMIN・`MANAGE_SHIFTS` 付き DEPUTY_ADMIN は全状態で従来どおり（影響件数は状態不一致なら 409）。
 run 詳細（`/assignment-runs/{runId}`）は管理者以外に状態に依らず 404 `SHIFT_024`、`?teamId=` 指定の一覧（シフト表一覧・交代一覧）と
-`/my/*` は個別 ID を入力に取らないため対象外（前者は一般メンバーに未公開を含めない）。
+`/my/*` は個別 ID を入力に取らないため対象外（前者は一般メンバーに未公開を含めない。交代一覧は v1.5 から §3.7.4）。
 
 #### 3.7.2 変更依頼の既存データ（未公開になったシフト表に残っている依頼）
 
@@ -463,7 +463,8 @@ NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOr
 - `ShiftUnpublishedReadConcealmentCoverageGuardTest`（番人）: Spring 文脈なしで `com.mannschaft.app.shift.controller` の
   `@RestController` を走査し、全 GET（HTTP メソッド未指定のハンドラも GET 扱い）と `POST /change-requests` を「秘匿 IT の EP 表」か
   「理由付きの除外表」のどちらかに分類させる（未分類・陳腐化で失敗）。v1.5 で `POST /swap-requests` も対象に加え、
-  `ShiftSwapUnpublishedConcealmentContractIT` の表に分類させる（変更依頼の作成と同じ扱い）。走査範囲は同パッケージに限り、他パッケージからシフトの
+  `GET /swap-requests`（交代一覧）とともに `ShiftSwapUnpublishedConcealmentContractIT` の表に分類させる（作成は変更依頼の作成と
+  同じ扱い。一覧は閲覧権限の無い人に未公開の枠の依頼を含めないことを同 IT が固定する）。走査範囲は同パッケージに限り、他パッケージからシフトの
   データを返す EP（ダッシュボードの要対応のシフト希望など）は対象外（各機能の IT が未公開の扱いを固定する）。
 - `ShiftScheduleSummaryVisibilitySecurityContractIT`（サマリ）、`ShiftScheduleFacadeTest`・`ShiftUnpublishedReadConcealmentFacadeTest`・
   `ShiftRequestFacadeTest`（status=null の fail-closed、scope 解決 1 回、拒否時に tx 本体へ入らない）。
@@ -500,7 +501,11 @@ NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOr
 
 - **一覧**は `teamId` 指定で個別 ID を入力に取らないので 404 にせず、閲覧権限の無い人には未公開の枠の依頼を**含めない**（シフト表一覧と同じ。
   SQL の述語 `ShiftScheduleEntity#NOT_HIDDEN_JPQL` で絞る）。申請者本人の依頼も含めない（枠の日時は未公開シフト表の骨格であり、本人が知っているのは枠 ID だけ）。
-  本人は通知のリンク等から ID で取り消せる。未公開のまま承認されることはなく、シフト表が公開側へ進めば一覧に戻る。
+  そのため本人は画面から自分の依頼を取り消せない（交代の通知の遷移先は一覧タブ `ShiftNotificationLinks#TEAM_SWAPS` で、
+  依頼を ID で開く画面は無い。API では `DELETE /swap-requests/{id}` を ID 指定で呼べば取り消せる）。ただし取消は PENDING にだけ
+  許され、PENDING は作成から 48 時間を過ぎると `ShiftCleanupBatchService#runSwapExpiryCancel`（毎日 03:00 JST）が自動で
+  取り消すので、画面から取り消せないことの実害は無い。未公開のまま承認されることもなく（承認は PUBLISHED に限る）、
+  シフト表が公開側へ進めば一覧に戻る。
 - **承諾・承認/却下・取消**（swapId 起点）は、申請者本人以外で閲覧権限の無い在籍者に、存在しない swapId と同じ 404 `SHIFT_005` を返す
   （403 や 200 との差で実在を読ませない）。判定は Facade で、scope（swap→枠→シフト表）の解決は 1 回のまま。秘匿ゲートが評価した `ViewAccess` を
   後段の `requireManageOrConceal`（prior 付き）へ渡し、canManage を 2 回評価しない（変更依頼の審査と同じ作法）。
