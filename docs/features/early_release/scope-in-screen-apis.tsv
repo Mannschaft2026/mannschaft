@@ -1010,8 +1010,6 @@ DELETE	/api/v1/system-admin/template-wallpapers/{id}	out	family	SystemAdminWallp
 GET	/api/v1/files/{fileId}	out	filesharing	SharedFileController	A4	1
 GET	/api/v1/files/{fileId}/download-url	out	filesharing	SharedFileController	A4	1
 POST	/api/v1/jobs/check-ins	out	jobmatching	JobCheckInController	A4	1
-DELETE	/api/v1/users/me/line/link	out	line	UserLineController	A4	2
-GET	/api/v1/users/me/line/status	out	line	UserLineController	A4	2
 POST	/api/v1/loyalty/award-requests/{requestId}/cancel/me	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests	out	loyalty	LoyaltyController	A4	2
 GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	out	loyalty	LoyaltyController	A4	2

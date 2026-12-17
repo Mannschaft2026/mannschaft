@@ -118,6 +118,19 @@ describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）
     expect(wrapper.find('a[href="/settings/account"]').exists()).toBe(true)
   })
 
+  // 先行リリース A4-5 T4（AC-2e）: 連携ページの説明に LINE を出すのは範囲外が開いているときだけ
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では連携の説明に LINE を出さない', async closure => {
+    const wrapper = await mountWith(closure)
+    const text = wrapper.get('a[href="/settings/linked-accounts"]').text()
+    expect(text).not.toContain('LINE')
+    expect(text).toContain('OAuth')
+  })
+
+  it('閉鎖が開なら連携の説明に LINE を出す', async () => {
+    const wrapper = await mountWith('open')
+    expect(wrapper.get('a[href="/settings/linked-accounts"]').text()).toContain('LINE')
+  })
+
   it('閉鎖が開なら従来どおり出す', async () => {
     const wrapper = await mountWith('open')
     for (const href of [...closedLinks, ...closedHubItems]) {

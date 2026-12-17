@@ -168,6 +168,16 @@ CLOSURE_GUARDED_SOURCES = {
         "閉鎖中はお気に入りボタンを描かず登録しない（FavoriteToggleButton.closure.spec.ts）",
     ("components/favorites/FavoriteToggleButton.vue", "DELETE", "/api/v1/me/favorites/{favoriteId}"):
         "閉鎖中はお気に入りボタンを描かず解除しない（FavoriteToggleButton.closure.spec.ts）",
+    # LINE 連携は範囲外機能（陣 A4-5 T4）。account.vue・linked-accounts.vue は composable 経由で LINE の状態取得・解除を呼ぶが、
+    # 閉鎖中（未取得・取得失敗を含む）は呼ばない。OAuth の取得・解除は範囲内で、LINE とは独立に呼ぶ。
+    ("composables/useAccountLinkedAccounts.ts", "GET", "/api/v1/users/me/line/status"):
+        "閉鎖中は LINE の状態を取得しない（useAccountLinkedAccounts.closure.spec.ts）",
+    ("composables/useAccountLinkedAccounts.ts", "DELETE", "/api/v1/users/me/line/link"):
+        "閉鎖中は LINE の連携を解除しない（useAccountLinkedAccounts.closure.spec.ts）",
+    # 連携節は emit 名 `unlinkLine` が API 関数名と衝突して account.vue から DELETE に届くと数えられる（名前の衝突）。節自体は API を呼ばず、
+    # 閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）。
+    ("components/settings/SettingsLinkedAccountsSection.vue", "DELETE", "/api/v1/users/me/line/link"):
+        "名前の衝突（emit 名）。閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
