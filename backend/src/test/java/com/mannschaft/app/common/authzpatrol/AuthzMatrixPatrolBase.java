@@ -772,6 +772,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         private String childVar;
         private Tenant childTenant;
         private boolean childUnresolved;
+        private boolean childSubstituted;
         /**
          * {@link #childUrl} の間だけ true: PUBLIC 区分の行でも公開テナント D を使わず、テナント A の非公開の親スコープ・資源で URL を作る
          * （子資源の存在秘匿は「非公開の実在資源」と「不在」を比べる。公開資源の 200 は正しい応答で、比べる意味がない）。
@@ -785,14 +786,19 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             if (resources == null) {
                 return null;
             }
-            childVar = var;
+            // 要否表の資源変数は「threadId,replyId」のように親から順に並ぶことがある。差し替えるのは末端の子（最後の変数）で、
+            // 途中の親（スレッド等）は親スコープと同じテナントの実在資源で埋める（url の通常の解決）。
+            // 変数名をそのまま比べると複数変数の行で一度も差し替わらず、実在と不在が同じ URL になって検査が空回りした（統合隊）
+            childVar = var.contains(",") ? var.substring(var.lastIndexOf(',') + 1).trim() : var.trim();
             childTenant = child;
             childRow = row;
             childUnresolved = false;
+            childSubstituted = false;
             privateOnly = true;
             try {
                 String u = url(row, scope);
-                return childUnresolved ? null : u;
+                // 子の変数がパス・クエリに現れなかった行は、差し替えられないので作らない（「資源未対応」に数える）
+                return childUnresolved || !childSubstituted ? null : u;
             } finally {
                 childVar = null;
                 childTenant = null;
@@ -867,6 +873,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
         private String value(String name, String prev, MethodParameter param, UrlSpec spec, boolean query) {
             if (childVar != null && childVar.equals(name)) {
+                childSubstituted = true;
                 Optional<String> v = resources.privateValueFor(childRow, name, prev, new UrlSpec(childTenant, spec.generic()));
                 if (v.isEmpty()) {
                     childUnresolved = true;
