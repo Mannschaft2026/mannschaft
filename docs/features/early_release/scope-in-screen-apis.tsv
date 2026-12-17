@@ -455,8 +455,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		24
-GET	/api/v1/me/teams	in	role	MeController		26
+GET	/api/v1/me/organizations	in	role	MeController		30
+GET	/api/v1/me/teams	in	role	MeController		31
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers	in	role	OwnershipTransferOfferController		2
 GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	OwnershipTransferOfferController		2
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
@@ -505,6 +505,7 @@ GET	/api/v1/teams/{teamPublicId}/schedules	in	schedule	TeamScheduleController		1
 PATCH	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/attendances/bulk	in	schedule	TeamScheduleController		11
 POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite	in	schedule	TeamScheduleController		11
 DELETE	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite/{invitationId}	in	schedule	TeamScheduleController		11
+POST	/api/v1/users/{userId}/seals/regenerate	in	seal	SealController		1
 GET	/api/v1/search	in	search	GlobalSearchController		2
 GET	/api/v1/search/suggestions	in	search	GlobalSearchController		1
 GET	/api/v1/announcements/me	in	social	PersonalAnnouncementController		3
@@ -586,8 +587,8 @@ PUT	/api/v1/teams/{slug}/slug	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/unarchive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/visibility-change-preview	in	team	TeamController		1
 POST	/api/v1/teams/{teamSlug}/org-applications	in	team	TeamOrgApplicationController		2
-GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		4
-GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		5
+GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		6
+GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
 GET	/api/v1/timeline/bookmarks	in	timeline	TimelineBookmarkController		1
@@ -681,7 +682,6 @@ DELETE	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanCo
 PUT	/api/v1/me/return-stay-plans/{planId}	out	returnstayplan	ReturnStayPlanController	A4	2
 GET	/api/v1/teams/{slug}/members/return-stay-plans	out	returnstayplan	ReturnStayPlanTeamController	A4	2
 POST	/api/v1/users/{userId}/seals	out	seal	SealController	A4	4
-POST	/api/v1/users/{userId}/seals/regenerate	out	seal	SealController	A4	1
 GET	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 PUT	/api/v1/users/{userId}/seals/scope-defaults	out	seal	SealController	A4	1
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2

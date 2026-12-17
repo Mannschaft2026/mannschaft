@@ -1,5 +1,6 @@
 {
   "file_sharing": {
+    "teamPageTitle": "Dateifreigabe",
     "visibility": {
       "label": "Mindest-Sichtbarkeitsrolle",
       "help": "Legt die Mindestrolle fest, die diesen Ordner/diese Datei ansehen oder herunterladen darf. Ohne Angabe können alle Mitglieder sie ansehen.",

@@ -8,11 +8,14 @@ definePageMeta({
   middleware: 'guest',
 })
 
+// 閉鎖中・閉鎖状態が未取得のあいだは、範囲外機能（決済など）に触れない説明文にする（OGP は SSR で出るので SSR の閉鎖状態で決まる）。
+const scopeOpen = useExtendedScopeOpen()
+
 useSeoMeta({
   title: () => t('landing.seo.title'),
   ogTitle: () => t('landing.seo.og_title'),
-  description: () => t('landing.seo.description'),
-  ogDescription: () => t('landing.seo.og_description'),
+  description: () => t(scopeOpen.value ? 'landing.seo.description' : 'landing.seo.description_closed'),
+  ogDescription: () => t(scopeOpen.value ? 'landing.seo.og_description' : 'landing.seo.og_description_closed'),
   ogType: 'website',
   ogLocale: () => locale.value,
   twitterCard: 'summary_large_image',

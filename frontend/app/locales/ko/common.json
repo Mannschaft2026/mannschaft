@@ -504,6 +504,14 @@
     "copy_error": "복사에 실패했습니다",
     "copy_success": "전년도 행사를 복사했습니다"
   },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}님",
+    "defaultUserName": "사용자"
+  },
+  "teamChat": {
+    "pageTitle": "채팅",
+    "selectChannel": "채널을 선택하세요"
+  },
   "greeting": {
     "earlyMorning": "안녕하세요",
     "morning": "안녕하세요",
@@ -3118,6 +3126,7 @@
     "roleChangeFailed": "역할 변경에 실패했습니다",
     "removed": "멤버를 제외했습니다",
     "removeFailed": "멤버 제외에 실패했습니다",
+    "removeAria": "{name} 멤버 제외",
     "remove": {
       "confirmTitle": "멤버 제외",
       "confirmMessage": "{name} 님을 멤버에서 제외하시겠습니까?"

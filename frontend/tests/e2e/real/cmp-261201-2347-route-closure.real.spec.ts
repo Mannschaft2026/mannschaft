@@ -17,8 +17,10 @@ import { waitForHydration } from '../helpers/wait'
  * - AC-11: 閉鎖中でも範囲内（/features/{範囲内}・/use-cases/school・/teams/{slug}・/）は 200 で従来どおり
  * - AC-9 : ブラウザで URL 直打ち → 閉鎖表示が同一（未ログイン／チーム管理者／一般メンバー／他テナントの slug／
  *          存在しない slug／SYSTEM_ADMIN）。未ログインでもログイン画面へ飛ばない
- * - AC-13: SPA 内遷移（範囲内ページのリンクから範囲外へ）でも閉鎖。公開フラグ API のブラウザからの取得は
- *          1 セッション 1 回、SSR 引き継ぎなら 0 回
+ * - AC-13: SPA 内遷移（範囲内ページから Nuxt ルーターで範囲外へ）でも閉鎖。公開フラグ API のブラウザからの取得は
+ *          1 セッション 1 回、SSR 引き継ぎなら 0 回。A4-2 T1 以降は範囲内ページの SSR でも Nitro middleware が閉鎖状態を
+ *          引き継ぐ（beforeAll で FE サーバーの閉鎖判定を温めているので確定値）ため、ブラウザからは 0 回になる。
+ *          閉鎖中は範囲内ページに範囲外へのリンクが無い（A4-2）ので、SPA 内遷移はルーターへの push で起こす
  * - AC-12: 閉鎖キーを管理 API で開くと、機能別キー OFF のパスは従来どおりトースト＋/dashboard、両方 ON なら表示（AND）
  *
  * 【前提】seed-e2e-data.js 投入済み（e2e-operator / e2e-admin / e2e-user、チーム fc-u-18・fc-a）。閉鎖キーは
@@ -304,6 +306,27 @@ async function expectNoNavigationAway(
   expect(new URL(page.url()).pathname).toBe(expectedPath)
 }
 
+/**
+ * SPA 内遷移（クライアント遷移）で path へ移る。
+ *
+ * 閉鎖中は範囲内ページに範囲外ページへのリンクが無い（A4-2 T7: トップの料金リンクも隠す）ので、画面上のリンクに頼らず
+ * Nuxt のルーターへ直接 push する（先例: join-request-roles.spec.ts・cmp-261012-2343-admin-guard.real.spec.ts）。
+ * NuxtLink のクリックも同じ router.push を通るため、検証する経路（クライアント middleware）は変わらない。
+ * ルーターが取れなければ例外にして明示的に失敗させる（無言の no-op にしない）。
+ * 閉鎖は middleware の fatal エラーで遷移を中断するので push の完了は待たず、閉鎖表示を expectClosedInBrowser で待つ。
+ */
+async function spaNavigate(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    type Router = { push: (p: string) => Promise<unknown> }
+    const el = document.querySelector('#__nuxt') as
+      | (Element & { __vue_app__?: { config: { globalProperties: { $router?: Router } } } })
+      | null
+    const router = el?.__vue_app__?.config.globalProperties.$router
+    if (!router) throw new Error('Nuxt の $router を取得できない')
+    void router.push(to)
+  }, path)
+}
+
 /** ブラウザから公開フラグ API への要求を数える。 */
 function countPublicFlagRequests(page: Page): () => number {
   let n = 0
@@ -328,11 +351,38 @@ test.beforeAll(async ({ browser, request }) => {
   await waitForSsrClosure(request, 404)
 })
 
+/**
+ * 後始末の各手順を最後まで走らせる。1 つが失敗してもほかの手順（とくに閉鎖キーの復元）を止めず、
+ * 失敗はすべて集めて最後にまとめて投げる（握りつぶさず、テストとしては赤にする）。
+ */
+async function runCleanupSteps(steps: { name: string; run: () => Promise<void> }[]): Promise<void> {
+  const failures: string[] = []
+  for (const step of steps) {
+    try {
+      await step.run()
+    } catch (error) {
+      failures.push(`${step.name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`後始末に失敗した手順があります（${failures.length} 件）:\n${failures.join('\n')}`)
+  }
+}
+
 test.afterAll(async ({ browser, request }) => {
-  if (originalMatching !== null) await writeFlag(browser, MATCHING_KEY, originalMatching)
-  if (originalClosure !== null) {
-    await writeFlag(browser, CLOSURE_KEY, originalClosure)
-    await waitForSsrClosure(request, originalClosure ? 200 : 404)
+  // 機能別キーの復元が失敗しても閉鎖キーは必ず戻す（finally）。失敗は集めて最後に投げる。
+  const original = originalClosure
+  try {
+    await runCleanupSteps(
+      originalMatching === null
+        ? []
+        : [{ name: `${MATCHING_KEY} を開始前へ戻す`, run: () => writeFlag(browser, MATCHING_KEY, originalMatching!) }],
+    )
+  } finally {
+    if (original !== null) {
+      await writeFlag(browser, CLOSURE_KEY, original)
+      await waitForSsrClosure(request, original ? 200 : 404)
+    }
   }
 })
 
@@ -445,8 +495,8 @@ test.describe('AC-9 URL 直打ちの閉鎖表示はロール・slug を問わず
   }
 })
 
-test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 1 セッション 1 回', () => {
-  test('未ログイン: トップの料金リンク → 閉鎖、戻る → トップ、再度 → 閉鎖、取得は 1 回', async ({
+test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 1 セッション 1 回（SSR 引き継ぎなら 0 回）', () => {
+  test('未ログイン: トップから /pricing へ SPA 内遷移 → 閉鎖、戻る → トップ、再度 → 閉鎖、SSR 引き継ぎで取得は 0 回', async ({
     browser,
   }) => {
     await withPage(browser, null, async (page) => {
@@ -455,18 +505,23 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
       expect(res?.status()).toBe(200)
       await waitForNuxtReady(page)
       expect(count(), '範囲内ページの表示では取得しない').toBe(0)
+      // A4-2 T7: 閉鎖中のトップには料金ページへのリンクを出さない。
+      await expect(page.getByTestId('error-page')).toHaveCount(0)
+      await expect(page.locator('a[href="/pricing"]'), '閉鎖中のトップに料金リンクが無い').toHaveCount(0)
 
-      await page.locator('a[href="/pricing"]').first().click()
+      await spaNavigate(page, '/pricing')
       await expectClosedInBrowser(page, '/pricing')
-      expect(count(), 'SPA 内遷移で 1 回取得').toBe(1)
+      // A4-2 T1: トップの SSR で閉鎖状態（確定値）を引き継いでいるので、範囲外への SPA 内遷移でも取り直さない。
+      expect(count(), 'SSR で引き継いだ確定値で判定し、ブラウザからは取得しない').toBe(0)
 
       // ブラウザの「戻る」→ トップ（範囲内）→ もう一度リンクから → 閉鎖、取り直さない
       await page.goBack()
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByTestId('error-page')).toHaveCount(0)
-      await page.locator('a[href="/pricing"]').first().click()
+      await waitForNuxtReady(page)
+      await spaNavigate(page, '/pricing')
       await expectClosedInBrowser(page, '/pricing')
-      expect(count(), '同じセッションでは取り直さない').toBe(1)
+      expect(count(), '同じセッションでは取り直さない').toBe(0)
     })
   })
 
@@ -479,13 +534,14 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
     await withPage(browser, null, async (page) => {
       await page.goto('/', { waitUntil: 'domcontentloaded' })
       await waitForNuxtReady(page)
-      await page.locator('a[href="/pricing"]').first().click()
+      await spaNavigate(page, '/pricing')
       await expectClosedInBrowser(page, '/pricing')
       await page.getByTestId('error-page-home').click()
       await expect(page.getByTestId('error-page')).toHaveCount(0)
       await expect(page).toHaveURL(/\/$/)
 
-      await page.locator('a[href="/pricing"]').first().click()
+      await waitForNuxtReady(page)
+      await spaNavigate(page, '/pricing')
       await expectClosedInBrowser(page, '/pricing')
       // 戻る → トップが表示されてから進む（vue-router は巻き戻すが、keeper が URL を /pricing へ戻す）
       await page.goBack()
@@ -538,29 +594,34 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
     await withPage(browser, MEMBER, async (page) => {
       await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
       await waitForNuxtReady(page)
-      await page.locator('a[href="/jobs"]').first().click()
+      await expect(page.locator('a[href="/dashboard"]').first()).toBeVisible()
+      // A4-2: 閉鎖中はサイドバーに範囲外（/jobs）への項目を出さない。
+      await expect(page.locator('a[href="/jobs"]')).toHaveCount(0)
+      await spaNavigate(page, '/jobs')
       await expectClosedInBrowser(page, '/jobs')
       await page.getByTestId('error-page-home').click()
       await expect(page.getByTestId('error-page')).toHaveCount(0)
       await expect(page).toHaveURL(/\/dashboard$/)
-      await expect(page.locator('a[href="/jobs"]').first()).toBeVisible()
+      await expect(page.locator('a[href="/dashboard"]').first()).toBeVisible()
+      await expect(page.locator('a[href="/jobs"]')).toHaveCount(0)
     })
   })
 
-  test('一般メンバー: ハイドレーション完了を待たずにサイドバーから範囲外へ → 閉鎖表示中の URL は /jobs', async ({
+  test('一般メンバー: ハイドレーション完了を待たずにルーターで範囲外へ → 閉鎖表示中の URL は /jobs', async ({
     browser,
   }) => {
     await withPage(browser, MEMBER, async (page) => {
       await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
-      // Vue のマウント直後（Suspense 解決前 = nuxtApp.isHydrating が true の間）に押す。
+      // Vue のマウント直後（Suspense 解決前 = nuxtApp.isHydrating が true の間）に遷移する。
       // Nuxt の pushErroredRoute はこの間 URL を書き換えないので、keeper が積む。
+      // 閉鎖中はサイドバーに /jobs の項目が無い（A4-2）ので、NuxtLink のクリックと同じ router.push で起こす。
       await waitForHydration(page)
       const lengthBefore = await page.evaluate(() => history.length)
       const documentRequests: string[] = []
       page.on('request', (r) => {
         if (r.resourceType() === 'document') documentRequests.push(new URL(r.url()).pathname)
       })
-      await page.locator('a[href="/jobs"]').first().click()
+      await spaNavigate(page, '/jobs')
       await expectClosedInBrowser(page, '/jobs')
       await page.waitForLoadState('networkidle')
       // SPA 内の遷移で閉鎖した（ページ全体の再読み込み＝/jobs の HTTP 404 応答ではない）
@@ -571,27 +632,31 @@ test.describe('AC-13 SPA 内遷移でも閉鎖し、公開フラグの取得は 
     })
   })
 
-  test('一般メンバー: ダッシュボードのサイドバーから範囲外（/jobs・/market）へ → 閉鎖、取得は 1 回', async ({
+  test('一般メンバー: ダッシュボードから範囲外（/jobs・/market）へ SPA 内遷移 → 閉鎖、SSR 引き継ぎで取得は 0 回', async ({
     browser,
   }) => {
     await withPage(browser, MEMBER, async (page) => {
       const count = countPublicFlagRequests(page)
       await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
       await waitForNuxtReady(page)
-      await expect(page.locator('a[href="/jobs"]').first()).toBeVisible()
+      await expect(page.locator('a[href="/dashboard"]').first()).toBeVisible()
+      // A4-2: 閉鎖中はサイドバーに範囲外（/jobs・/market）への項目を出さない。
+      await expect(page.locator('a[href="/jobs"]')).toHaveCount(0)
+      await expect(page.locator('a[href="/market"]')).toHaveCount(0)
       expect(count()).toBe(0)
 
-      await page.locator('a[href="/jobs"]').first().click()
+      await spaNavigate(page, '/jobs')
       await expectClosedInBrowser(page, '/jobs')
-      expect(count()).toBe(1)
+      expect(count(), 'SSR で引き継いだ確定値で判定し、ブラウザからは取得しない').toBe(0)
 
       // ブラウザの「戻る」→ ダッシュボード → 同じセッションで別の範囲外へ → 閉鎖、取り直さない
       await page.goBack()
       await expect(page).toHaveURL(/\/dashboard$/)
       await expect(page.getByTestId('error-page')).toHaveCount(0)
-      await page.locator('a[href="/market"]').first().click()
+      await waitForNuxtReady(page)
+      await spaNavigate(page, '/market')
       await expectClosedInBrowser(page, '/market')
-      expect(count(), '同じセッションでは取り直さない').toBe(1)
+      expect(count(), '同じセッションでは取り直さない').toBe(0)
     })
   })
 })

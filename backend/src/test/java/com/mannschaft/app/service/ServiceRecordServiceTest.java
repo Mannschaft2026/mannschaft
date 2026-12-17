@@ -237,6 +237,67 @@ class ServiceRecordServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("SERVICE_RECORD_019"));
         }
+
+        @Test
+        @DisplayName("CMP-261216-1048: 担当者は入口で 1 回の一括判定にまとめ、行ごとに照会しない（BEST_EFFORT は不適格の行だけ FAILED）")
+        void 一括_担当者は一括判定1回_不適格の行だけFAILED() {
+            BulkCreateServiceRecordRequest request = new BulkCreateServiceRecordRequest();
+            request.setMode("BEST_EFFORT");
+            List<CreateServiceRecordRequest> records = new java.util.ArrayList<>();
+            for (Long staff : List.of(201L, 202L, 201L)) {
+                CreateServiceRecordRequest r = new CreateServiceRecordRequest();
+                r.setMemberUserId(USER_ID);
+                r.setStaffUserId(staff);
+                r.setServiceDate(LocalDate.now());
+                r.setTitle("一括");
+                records.add(r);
+            }
+            CreateServiceRecordRequest noStaff = new CreateServiceRecordRequest();
+            noStaff.setMemberUserId(USER_ID);
+            noStaff.setServiceDate(LocalDate.now());
+            noStaff.setTitle("担当者なし");
+            records.add(noStaff);
+            request.setRecords(records);
+            given(scopeContentAccessGate.filterActiveTeamStaff(eq(TEAM_ID), any()))
+                    .willReturn(java.util.Set.of(201L));
+            given(recordRepository.save(any())).willReturn(createRecordEntity(ServiceRecordStatus.DRAFT));
+            given(valueRepository.findByServiceRecordId(any())).willReturn(List.of());
+            given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
+            given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(any())).willReturn(List.of());
+
+            var result = service.bulkCreate(TEAM_ID, USER_ID, request);
+
+            assertThat(result.getResults()).extracting("status")
+                    .containsExactly("SUCCESS", "FAILED", "SUCCESS", "SUCCESS");
+            verify(scopeContentAccessGate, org.mockito.Mockito.times(1)).filterActiveTeamStaff(eq(TEAM_ID), any());
+            verify(scopeContentAccessGate, org.mockito.Mockito.never()).isActiveTeamStaff(any(), any());
+            verify(recordRepository, org.mockito.Mockito.times(3)).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261216-1048: ALL_OR_NOTHING は担当者になれない人が 1 件でもいれば 1 行も保存せず SERVICE_RECORD_023")
+        void 一括_全件モード_不適格があれば保存しない() {
+            BulkCreateServiceRecordRequest request = new BulkCreateServiceRecordRequest();
+            request.setMode("ALL_OR_NOTHING");
+            List<CreateServiceRecordRequest> records = new java.util.ArrayList<>();
+            for (Long staff : List.of(201L, 202L)) {
+                CreateServiceRecordRequest r = new CreateServiceRecordRequest();
+                r.setMemberUserId(USER_ID);
+                r.setStaffUserId(staff);
+                r.setServiceDate(LocalDate.now());
+                r.setTitle("一括");
+                records.add(r);
+            }
+            request.setRecords(records);
+            given(scopeContentAccessGate.filterActiveTeamStaff(eq(TEAM_ID), any()))
+                    .willReturn(java.util.Set.of(201L));
+
+            assertThatThrownBy(() -> service.bulkCreate(TEAM_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("SERVICE_RECORD_023"));
+            verify(recordRepository, org.mockito.Mockito.never()).save(any());
+        }
     }
 
     @Nested

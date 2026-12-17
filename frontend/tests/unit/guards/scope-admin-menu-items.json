@@ -1,0 +1,198 @@
+{
+  "TEAM": {
+    "bulletin-categories": {
+      "labelKey": "teamSidebar.item.bulletinCategories",
+      "path": "",
+      "absolutePath": "/admin/bulletin-categories?scope=teams&scopeId=1",
+      "moduleSlug": "bulletin",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "faq-settings": {
+      "labelKey": "faq.settings.title",
+      "path": "settings/faq-settings",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "line-settings": {
+      "labelKey": "teamSidebar.item.lineSettings",
+      "path": "",
+      "absolutePath": "/admin/line-settings?scope=teams&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "member-permissions": {
+      "labelKey": "teamSidebar.item.memberPermissions",
+      "path": "",
+      "absolutePath": "/admin/member-permissions?scope=teams&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "public-settings": {
+      "labelKey": "public.publicSettings.title",
+      "path": "settings/public-settings",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "receipt-settings": {
+      "labelKey": "teamSidebar.item.receiptSettings",
+      "path": "",
+      "absolutePath": "/admin/receipt-settings?scope=teams&scopeId=1",
+      "moduleSlug": "payment",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "receipts": {
+      "labelKey": "teamSidebar.item.receipts",
+      "path": "",
+      "absolutePath": "/admin/receipts?scope=teams&scopeId=1",
+      "moduleSlug": "payment",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": "receipt-manage"
+    },
+    "schedule-settings": {
+      "labelKey": "teamSidebar.item.scheduleSettings",
+      "path": "",
+      "absolutePath": "/admin/schedule-settings?scope=teams&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "shift": {
+      "labelKey": "teamShiftSettings.title",
+      "path": "settings/shift",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "sns-settings": {
+      "labelKey": "teamSidebar.item.snsSettings",
+      "path": "",
+      "absolutePath": "/admin/sns-settings?scope=teams&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "todo-status-labels": {
+      "labelKey": "todo.statusLabel.management.title",
+      "path": "settings/todo-status-labels",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "vendors": {
+      "labelKey": "teamSidebar.item.vendors",
+      "path": "",
+      "absolutePath": "/admin/vendors?scope=teams&scopeId=1",
+      "moduleSlug": "repair_longterm_plan",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    }
+  },
+  "ORGANIZATION": {
+    "bulletin-categories": {
+      "labelKey": "orgSidebar.bulletinCategories",
+      "path": "",
+      "absolutePath": "/admin/bulletin-categories?scope=organizations&scopeId=1",
+      "moduleSlug": "bulletin",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "faq-settings": {
+      "labelKey": "faq.settings.title",
+      "path": "settings/faq-settings",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "line-settings": {
+      "labelKey": "orgSidebar.lineSettings",
+      "path": "",
+      "absolutePath": "/admin/line-settings?scope=organizations&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "member-permissions": {
+      "labelKey": "orgSidebar.memberPermissions",
+      "path": "",
+      "absolutePath": "/admin/member-permissions?scope=organizations&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "notification-credits": {
+      "labelKey": "notificationCredit.title",
+      "path": "settings/notification-credits",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "public-settings": {
+      "labelKey": "public.publicSettings.title",
+      "path": "settings/public-settings",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "receipt-settings": {
+      "labelKey": "orgSidebar.receiptSettings",
+      "path": "",
+      "absolutePath": "/admin/receipt-settings?scope=organizations&scopeId=1",
+      "moduleSlug": "payment",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "receipts": {
+      "labelKey": "orgSidebar.receipts",
+      "path": "",
+      "absolutePath": "/admin/receipts?scope=organizations&scopeId=1",
+      "moduleSlug": "payment",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": "receipt-manage"
+    },
+    "schedule-settings": {
+      "labelKey": "orgSidebar.scheduleSettings",
+      "path": "",
+      "absolutePath": "/admin/schedule-settings?scope=organizations&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "sns-settings": {
+      "labelKey": "orgSidebar.snsSettings",
+      "path": "",
+      "absolutePath": "/admin/sns-settings?scope=organizations&scopeId=1",
+      "moduleSlug": null,
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    },
+    "todo-status-labels": {
+      "labelKey": "todo.statusLabel.management.title",
+      "path": "settings/todo-status-labels",
+      "absolutePath": null,
+      "moduleSlug": null,
+      "requiredRole": "ADMIN",
+      "access": null
+    },
+    "vendors": {
+      "labelKey": "orgSidebar.vendors",
+      "path": "",
+      "absolutePath": "/admin/vendors?scope=organizations&scopeId=1",
+      "moduleSlug": "repair_longterm_plan",
+      "requiredRole": "DEPUTY_ADMIN",
+      "access": null
+    }
+  }
+}
