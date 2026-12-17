@@ -2,7 +2,7 @@
 const { t } = useI18n()
 
 const faqCount = 5
-// 有料プランに触れる 2 問（0・1）は、先行リリースの閉鎖中・未取得のあいだ「準備中」の文言に差し替える。
+// 有料プランに触れる 2 問（0・1）は、先行リリースの閉鎖中・未取得のあいだ「工事中」の文言に差し替える（A4-5 T10）。
 const scopeOpen = useExtendedScopeOpen()
 const PAID_PLAN_FAQ_INDEXES = [0, 1]
 function answerKey(index: number): string {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isLpUnderConstructionItem } from '~/utils/lpUnderConstruction'
+
 /**
  * LP v2: 業種プリセットのモーダル（LpFeatureDialog を金型に踏襲）。
  *
@@ -36,6 +38,13 @@ const story = computed(() => {
   if (Array.isArray(raw)) return raw.map((item) => rt(item as Parameters<typeof rt>[0]))
   return []
 })
+
+// 先行リリースの閉鎖中・未取得は、範囲外の機能に触れる story・chips に工事中の札を付ける（A4-5 T10）。
+const scopeOpen = useExtendedScopeOpen()
+function underConstruction(kind: 'story' | 'chips', idx: number): boolean {
+  if (scopeOpen.value || !props.useCase) return false
+  return isLpUnderConstructionItem(`landing.v2.usecase_pages.${props.useCase.pageKey}.${kind}`, idx)
+}
 
 const chips = computed(() => {
   if (!props.useCase) return []
@@ -82,7 +91,7 @@ const chips = computed(() => {
             >
               {{ idx + 1 }}
             </span>
-            <span class="leading-relaxed">{{ item }}</span>
+            <span class="leading-relaxed">{{ item }} <UnderConstructionBadge v-if="underConstruction('story', idx)" /></span>
           </li>
         </ol>
       </div>
@@ -96,9 +105,11 @@ const chips = computed(() => {
           <span
             v-for="(chip, idx) in chips"
             :key="idx"
-            class="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
+            data-testid="lp-usecase-chip"
+            class="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
           >
             {{ chip }}
+            <UnderConstructionBadge v-if="underConstruction('chips', idx)" />
           </span>
         </div>
       </div>
