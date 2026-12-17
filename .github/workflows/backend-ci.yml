@@ -734,7 +734,8 @@ jobs:
           chmod +x gradlew
           ./gradlew test --no-daemon --no-build-cache --rerun-tasks \
             -x archUnitTest -x archUnitFreezeStoreIntegrityTest \
-            --tests com.mannschaft.app.template.SidebarModuleReachabilityIT
+            --tests com.mannschaft.app.template.SidebarModuleReachabilityIT \
+            --tests com.mannschaft.app.common.architecture.OrphanPageGuardTest
           python3 scripts/verify_sidebar_reachability.py
 
   # ---------------------------------------------------------------------------
