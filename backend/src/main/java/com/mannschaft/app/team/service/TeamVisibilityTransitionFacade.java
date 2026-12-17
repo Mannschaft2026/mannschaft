@@ -172,6 +172,11 @@ public class TeamVisibilityTransitionFacade {
                             + "supporterTokens={}, sharedLinks={}, signageTokens={}, chatMemberships={}", teamId, actorUserId,
                     removedSupporters.size(), removedGuests.size(), rejectedApplications,
                     role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens, revokedChatMemberships);
+        } else if (changesVisibility && current == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            // メンバー限定 → 公開側: 非公開の間は数えなかった在籍の無いロールだけの人（元管理者など）を、公開側の数え方へ戻す。
+            // 公開範囲の書き換え（下の updateTeam）はまだなので遷移先の公開範囲を明示して数える（PR-ALIC-BE。チーム行は先頭で
+            // FOR UPDATE 済み。非公開化の SQL の本数〔AC-0159-106〕は変わらない）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembersAs(teamId, target.name()));
         }
 
         TeamResponse body = withFlushedVersion(teamId, teamService.updateTeam(teamId, req).getData());

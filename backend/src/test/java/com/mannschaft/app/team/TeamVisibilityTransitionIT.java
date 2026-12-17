@@ -588,7 +588,7 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("PR-ALIC-BE: 非公開化の直後、在籍の無い元管理者（ロールだけ）を数えず、詳細・メンバー一覧・teams.member_count の人数がそろう")
+    @DisplayName("PR-ALIC-BE: 非公開化の直後は在籍の無い元管理者（ロールだけ）を数えず、再公開で数え直し、どちらでも詳細・メンバー一覧・teams.member_count の人数がそろう")
     void 非公開化の直後に人数がそろう() throws Exception {
         Long roleOnlyAdmin = tx.execute(t -> {
             Long id = newUser();
@@ -612,6 +612,22 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
         assertThat(stored).as("非公開化と同じトランザクションで確定した member_count は一覧の人数と同じ").isEqualTo(ids.size());
         assertThat(detailCount).as("詳細の人数は一覧と同じ").isEqualTo(ids.size());
         assertThat(memberCount()).as("後始末の後も member_count は一覧と同じ").isEqualTo(ids.size());
+
+        // 再公開（往復）: 非公開の間に除いた元管理者を公開側の数え方へ戻す（member_count が少ないまま残らない）
+        assertThat(perform(patchJson(fixture.teamSlug, body("SUPPORTERS_AND_ABOVE", null,
+                teamVersion(fixture.teamId))), Actor.ADMIN).status()).isEqualTo(200);
+        int reopenedStored = memberCount();
+        awaitEventPoolIdle();
+        Resp reopenedMembers = perform(get("/api/v1/teams/{slug}/members?size=100", fixture.teamSlug), Actor.ADMIN);
+        List<Long> reopenedIds = new ArrayList<>();
+        reopenedMembers.data().forEach(m -> reopenedIds.add(m.path("userId").asLong()));
+        assertThat(reopenedIds).as("公開側では元管理者も一覧に出る").contains(roleOnlyAdmin);
+        int reopenedDetail = perform(get("/api/v1/teams/{slug}", fixture.teamSlug), Actor.ADMIN)
+                .data().path("metadata").path("memberCount").asInt(-1);
+        assertThat(reopenedStored).as("再公開と同じトランザクションで確定した member_count は一覧の人数と同じ")
+                .isEqualTo(reopenedIds.size());
+        assertThat(reopenedDetail).as("再公開後の詳細の人数は一覧と同じ").isEqualTo(reopenedIds.size());
+        assertThat(memberCount()).as("再公開の後始末の後も member_count は一覧と同じ").isEqualTo(reopenedIds.size());
     }
 
     @Test
