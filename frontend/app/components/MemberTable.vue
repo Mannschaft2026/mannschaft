@@ -313,7 +313,11 @@ watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
-watch(scopeOpen, () => { void loadReturnStayPlans() })
+watch(scopeOpen, (open) => {
+  // 閉鎖になったら、開いている詳細ダイアログも選択済みの予定も捨てる（列の外のダイアログが帰省先・期間を出し続けない）
+  if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
+  void loadReturnStayPlans()
+})
 onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })

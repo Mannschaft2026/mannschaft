@@ -39,10 +39,11 @@ function members(count: number) {
 }
 
 let wrapper: VueWrapper | undefined
+let stayItems: unknown[] = []
 async function render(count: number) {
   wrapper?.unmount()
   h2.api.mockReset().mockImplementation(async (url: string) => {
-    if (String(url).includes(STAY)) return { data: { items: [] } }
+    if (String(url).includes(STAY)) return { data: { items: stayItems } }
     return { data: members(count), meta: { page: 0, size: 20, total: count, totalPages: 1 } }
   })
   wrapper = mount(MemberTable, {
@@ -59,7 +60,7 @@ async function render(count: number) {
 const stayHeader = () => 'returnStayPlan.memberPill.title'
 const hasStayColumn = (w: VueWrapper) => w.findAll('[data-col]').some(el => el.attributes('data-col') === stayHeader())
 
-beforeEach(() => { h2.open.value = false })
+beforeEach(() => { h2.open.value = false; stayItems = [] })
 
 describe('メンバー表の帰省の閉鎖（AC-1f）', () => {
   it('閉鎖・未取得・取得失敗（open=false）で、メンバー 1 件以上でも列が無く一括取得が 0 件', async () => {
@@ -105,5 +106,20 @@ describe('メンバー表の帰省の状態遷移（AC-1k・P2-11）', () => {
     h2.open.value = false
     await flushPromises()
     expect(stayCalls()).toHaveLength(0)
+  })
+})
+
+describe('帰省の詳細表示中の閉鎖（Codex P2）', () => {
+  it('詳細を開いたまま 開放→閉鎖 になったら、ダイアログを閉じ選択済みの予定も捨てる', async () => {
+    stayItems = [{ memberId: 1, plans: [{ id: 'p1', status: 'ACTIVE', planType: 'STAY', startDate: '2026-01-01', endDate: '2026-01-05', location: { countryCode: 'JP', prefectureCode: 'TKY', regionName: null } }] }]
+    h2.open.value = true
+    const view = await render(1)
+    await view.get('button[aria-label="returnStayPlan.memberPill.title"]').trigger('click')
+    const vm = view.vm as unknown as { returnStayDetailVisible: boolean, selectedReturnStayPlan: unknown }
+    expect(vm.returnStayDetailVisible).toBe(true)
+    h2.open.value = false
+    await flushPromises()
+    expect(vm.returnStayDetailVisible).toBe(false)
+    expect(vm.selectedReturnStayPlan).toBeNull()
   })
 })
