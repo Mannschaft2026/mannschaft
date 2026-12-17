@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { computed, defineComponent } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AnnouncementItem from './AnnouncementItem.vue'
 import type { AnnouncementFeedItem } from '~/types/announcement'
 
 // 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
-const routes = vi.hoisted(() => ({ available: true }))
+const routes = vi.hoisted(() => ({ available: true, scopeOpen: true }))
+// 先行リリース A4-5 T2: 広告メニュー・通報モーダルは範囲外。閉鎖状態が開のときだけ出す。
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => routes.scopeOpen))
 mockNuxtImport('useRouteAvailability', () => () => ({
   isRouteAvailable: () => routes.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
@@ -127,7 +129,8 @@ describe('広告メニューの広告設定（先行リリース A4-2）', () =>
     return wrapper.findAll('li').map(li => li.attributes('data-label'))
   }
 
-  it('閉鎖中（遷移先を出せない）は広告停止の項目をメニューに出さず、通報は残す', () => {
+  it('開放中でも遷移先を出せない（機能別キー OFF）なら広告停止の項目をメニューに出さず、通報は残す', () => {
+    routes.scopeOpen = true
     routes.available = false
     const labels = renderAd()
     expect(labels).toContain('advertising.actions.report')
@@ -135,7 +138,41 @@ describe('広告メニューの広告設定（先行リリース A4-2）', () =>
   })
 
   it('開放中は従来どおり広告停止の項目を出す', () => {
+    routes.scopeOpen = true
     routes.available = true
     expect(renderAd()).toContain('advertising.actions.stop_ads')
+  })
+})
+
+describe('閉鎖中の広告お知らせ（先行リリース A4-5 T2 / AC-1b・Q4）', () => {
+  const adItem: AnnouncementFeedItem = {
+    id: 1, scopeType: 'TEAM', scopeId: '2', sourceType: 'BLOG_POST', sourceId: 3, sourceUrl: null,
+    title: '広告の本文', excerpt: null, priority: 'NORMAL', isPinned: false, pinnedAt: null,
+    visibility: 'PUBLIC', author: null, sourceMeta: null, isRead: false, startsAt: null, expiresAt: null,
+    createdAt: '2026-10-05T12:00:00', isAdvertisement: true,
+    messagingCampaignId: '00000000-0000-7000-8000-000000000009',
+  }
+  function renderAd() {
+    wrapper = mount(AnnouncementItem, {
+      props: { item: adItem },
+      global: { stubs: { Button, Menu: true, AdLabelBadge: true, AdReportModal: true } },
+    })
+    return wrapper
+  }
+
+  it('閉鎖中は本文と「広告」ラベルを残し、メニューの起動ボタンと通報モーダルを出さない', () => {
+    routes.scopeOpen = false
+    const view = renderAd()
+    expect(view.text()).toContain('広告の本文')
+    expect(view.find('[data-testid="ad-label-badge"]').exists()).toBe(true)
+    expect(view.find('[data-testid="ad-menu-trigger"]').exists()).toBe(false)
+    expect(view.find('ad-report-modal-stub').exists()).toBe(false)
+  })
+
+  it('開放中は起動ボタンと通報モーダルを出す', () => {
+    routes.scopeOpen = true
+    const view = renderAd()
+    expect(view.find('[data-testid="ad-menu-trigger"]').exists()).toBe(true)
+    expect(view.find('ad-report-modal-stub').exists()).toBe(true)
   })
 })
