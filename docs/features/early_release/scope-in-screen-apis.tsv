@@ -989,10 +989,8 @@ POST	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 DELETE	/api/v1/visibility-templates/{id}	in	visibility	VisibilityTemplateController		1
 GET	/api/v1/dashboard/weather	in	weather	WeatherController		1
 POST	/api/v1/users/me/weather-location/refresh	in	weather	WeatherController		2
-GET	/api/v1/me/ad-preferences	out	advertising	UserAdPreferencesController	A4	4
 PUT	/api/v1/me/ad-preferences	out	advertising	UserAdPreferencesController	A4	4
 POST	/api/v1/me/ad-reports	out	advertising	MeAdReportController	A4	4
-GET	/api/v1/spotlight/content	out	advertising	SpotlightController	A4	4
 POST	/api/v1/spotlight/{creativeId}/view	out	advertising	SpotlightController	A4	4
 POST	/api/v1/spotlight/{creativeId}/visit	out	advertising	SpotlightController	A4	4
 GET	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdminController	A4	11

@@ -143,13 +143,25 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
         "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。チームのお知らせ画面は閉鎖中に枠もスケルトンも出さず取得しない。
+    ("pages/teams/[slug]/announcements.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠もスケルトンも出さず取得しない（announcements.spotlightClosure.spec.ts）",
 }
 # 範囲内画面から部品・composable を経て「閉鎖キーが開いているときだけ」呼ぶ API（陣 A4-5 T1 で新設。Codex P2-7）。
 # (閉鎖判定を持つ部品・composable の FE 相対パス, メソッド, BE のパス): 理由。CLOSURE_GUARDED_CALLS が画面単位なのに対し、
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。ダッシュボードの 2 部品は閉鎖中（未取得・取得失敗を含む）に枠を描かず取得しない。
+    ("components/ScopeDashboard.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（ScopeDashboard.spotlightClosure.spec.ts）",
+    ("components/dashboard/DashboardPersonalPanel.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（DashboardPersonalPanel.spotlightClosure.spec.ts）",
+    # 広告のケバブ（広告主の非表示）は閉鎖中は出さず、広告設定を取得・更新しない（Q4。SpotlightSlot.closure.spec.ts）。
+    ("components/spotlight/SpotlightSlot.vue", "GET", "/api/v1/me/ad-preferences"):
+        "閉鎖中は広告主の非表示メニューを出さず広告設定を取得しない（SpotlightSlot.closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
