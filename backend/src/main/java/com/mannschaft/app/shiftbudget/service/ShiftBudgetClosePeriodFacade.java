@@ -80,6 +80,11 @@ public class ShiftBudgetClosePeriodFacade {
         List<ShiftBudgetUncountedShiftService.UncountedShift> remaining = shifts.stream()
                 .filter(s -> !addedSet.contains(new ShiftBudgetAddedSlotUsers.SlotUser(s.slotId(), s.userId())))
                 .toList();
-        return UncountedShiftListResponse.from(remaining, added.revision(), budgetAdmin);
+        // 組織を離脱した勤務者は追加できない（登録時の所属検査と同じ条件を一括で見て、追加不可の理由を返す。Codex r4 P2）
+        Set<Long> addableWorkers = budgetAdmin
+                ? policy.filterAddableWorkers(organizationId,
+                        remaining.stream().map(ShiftBudgetUncountedShiftService.UncountedShift::userId).distinct().toList())
+                : Set.of();
+        return UncountedShiftListResponse.from(remaining, added.revision(), budgetAdmin, addableWorkers);
     }
 }

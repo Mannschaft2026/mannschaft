@@ -167,6 +167,24 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
         assertNumber(s, "hourly_rate", "1200");
     }
 
+    // ───────────── 試練64（Codex r4 P2）組織を離脱した勤務者は追加可能として出さない ─────────────
+
+    @Test
+    @DisplayName("試練64 組織を離脱した勤務者の未計上勤務は、追加不可（USER_NOT_MEMBER）として返す（登録時の所属検査と同じ条件）")
+    void 試練64_組織を離脱した勤務者は追加不可() throws Exception {
+        jdbc.update("UPDATE memberships SET left_at = NOW() WHERE user_id = ? AND scope_type = 'ORGANIZATION' "
+                + "AND scope_id = ?", workerId, orgId);
+
+        Map<String, JsonNode> c = candidates();
+        JsonNode left = c.get(key(skipped, workerId));
+        assertThat(left).as("未計上の事実は一覧に残す").isNotNull();
+        assertThat(left.path("add_available").asBoolean()).as("離脱者は追加できない").isFalse();
+        assertThat(left.path("unavailable_reason").asText()).isEqualTo("USER_NOT_MEMBER");
+        JsonNode stay = c.get(key(shared, worker2));
+        assertThat(stay.path("add_available").asBoolean()).as("在籍者はこれまでどおり追加できる").isTrue();
+        assertThat(stay.path("unavailable_reason").isNull() || stay.path("unavailable_reason").isMissingNode()).isTrue();
+    }
+
     // ───────────── 試練40 候補からの ADD（BE） ─────────────
 
     @Test

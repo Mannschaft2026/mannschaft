@@ -256,6 +256,7 @@
       "close": "Schließen",
       "reason": {
         "HOURLY_RATE_MISSING": "Hinzufügen nicht möglich: Es ist kein Stundensatz hinterlegt. Bitte in den Teameinstellungen eintragen.",
+        "USER_NOT_MEMBER": "Hinzufügen nicht möglich: Die Arbeitskraft hat die Organisation verlassen.",
         "PLANNED_EXISTS": "Hinzufügen nicht möglich: Es besteht noch ein geplanter Verbrauch.",
         "UNKNOWN": "Hinzufügen nicht möglich."
       },

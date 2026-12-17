@@ -72,6 +72,7 @@ public record ShiftBudgetCorrectionCommand(
             Long userId,
             Long slotId,
             Long shiftId,
+            LocalDate workDate,
             BigDecimal hours,
             BigDecimal hourlyRate,
             BigDecimal amount

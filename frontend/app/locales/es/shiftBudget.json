@@ -256,6 +256,7 @@
       "close": "Cerrar",
       "reason": {
         "HOURLY_RATE_MISSING": "No se puede añadir: falta la tarifa por hora. Regístrela en la configuración del equipo.",
+        "USER_NOT_MEMBER": "No se puede añadir: el trabajador ha abandonado la organización.",
         "PLANNED_EXISTS": "No se puede añadir: aún existe un consumo planificado.",
         "UNKNOWN": "No se puede añadir."
       },

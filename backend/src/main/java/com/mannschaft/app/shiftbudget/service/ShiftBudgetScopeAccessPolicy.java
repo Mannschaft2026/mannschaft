@@ -43,6 +43,15 @@ public class ShiftBudgetScopeAccessPolicy {
                 && accessControlService.hasPermission(userId, organizationId, ORGANIZATION, "BUDGET_ADMIN");
     }
 
+    /**
+     * 締め後追加（ADD）の対象にできる勤務者（組織に在籍する人）だけを返す（未計上一覧の追加可否。登録時の所属検査
+     * {@code MonthlyShiftBudgetCorrectionCoordinator} の {@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}
+     * と同じ条件の一括版。Codex r4 P2）。
+     */
+    public java.util.Set<Long> filterAddableWorkers(Long organizationId, java.util.Collection<Long> userIds) {
+        return scopeContentAccessGate.filterOrganizationMembersWithoutExemption(organizationId, userIds);
+    }
+
     /** 変更・締め（BUDGET_ADMIN）。 */
     public void requireBudgetAdmin(Long userId, Long organizationId) {
         if (!(scopeContentAccessGate.canAccessScopeContent(userId, organizationId, ORGANIZATION)

@@ -87,6 +87,28 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
         assertNumber(row, "added_amount", "3000");
     }
 
+    // ───────────── 試練65（Codex r4 P2）元の確定明細の勤務日を訂正履歴に引き継ぐ ─────────────
+
+    @Test
+    @DisplayName("試練65 元の確定明細の MODIFY・CANCEL とその取消（REVERSAL）の履歴に、元の消化行の勤務日が残る")
+    void 試練65_元の明細の訂正履歴に勤務日が残る() throws Exception {
+        Long allocationId = allocation("50000");
+        Long line = planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 6, 12));
+        closeJune();
+
+        postCorrection(adminId, allocationId, modify(line, "5", "1200", 0, "時間の訂正")).andExpect(status().isCreated());
+        JsonNode cancelled = data(postCorrection(adminId, allocationId, cancel(line, 1, "取消"))
+                .andExpect(status().isCreated()));
+        postReversal(adminId, allocationId, cancelled.path("id").asText(), 2, "取消の取消")
+                .andExpect(status().isCreated());
+
+        JsonNode items = data(history(adminId, allocationId).andExpect(status().isOk())).path("items");
+        assertThat(items).hasSize(3);
+        for (JsonNode item : items) {
+            assertThat(item.path("work_date").asText()).as("元の消化行の勤務日: %s", item).isEqualTo("2026-06-12");
+        }
+    }
+
     // ───────────── 試練26（AC17） ─────────────
 
     @Test

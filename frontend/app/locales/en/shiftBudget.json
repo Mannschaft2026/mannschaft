@@ -256,6 +256,7 @@
       "close": "Close",
       "reason": {
         "HOURLY_RATE_MISSING": "Cannot add: no hourly rate is set. Register the rate in the team settings.",
+        "USER_NOT_MEMBER": "Cannot add: the worker has left the organization.",
         "PLANNED_EXISTS": "Cannot add: a planned consumption still exists.",
         "UNKNOWN": "Cannot add."
       },

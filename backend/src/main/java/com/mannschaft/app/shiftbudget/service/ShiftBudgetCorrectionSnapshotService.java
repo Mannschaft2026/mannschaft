@@ -73,7 +73,7 @@ public class ShiftBudgetCorrectionSnapshotService {
         Map<String, Long> otherCloseConfirmed = new HashMap<>();
         for (ShiftBudgetConsumptionEntity c : confirmed) {
             if (belongsToClose(c, event)) {
-                lines.add(new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getHours(),
+                lines.add(new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getWorkDate(), c.getHours(),
                         c.getHourlyRateSnapshot(), c.getAmount()));
             } else if (c.getSlotId() != null && c.getUserId() != null) {
                 otherCloseConfirmed.put(c.getSlotId() + ":" + c.getUserId(), c.getId());

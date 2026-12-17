@@ -31,13 +31,32 @@ public interface BudgetMonthlyCloseCorrectionRepository
     @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.commandId = :commandId")
     Optional<BudgetMonthlyCloseCorrectionEntity> findByCommandIdForUpdate(@Param("commandId") UUID commandId);
 
-    Optional<BudgetMonthlyCloseCorrectionEntity> findByIdAndCloseRecordId(UUID id, UUID closeRecordId);
+    /*
+     * 訂正の書込み TX（{@code ShiftBudgetCorrectionCommandService#record}）の中の読み取りは、すべてロック付き読み取り
+     * （FOR UPDATE）にする（Codex r4 P1）。その TX は最初の通常 SELECT で REPEATABLE READ のスナップショットが決まり、
+     * 年度行・締め記録の行ロックを待つ間に確定した先行の訂正は、通常 SELECT では見えない（先行の 1000→1500 の直後の取消で
+     * 1000 だけ減る等）。ロック付き読み取りは最新のコミット済み行を読む。各明細の最新は呼出側が revision で選ぶ。
+     */
 
-    Optional<BudgetMonthlyCloseCorrectionEntity> findFirstByCloseRecordIdAndConsumptionIdOrderByRevisionDesc(
-            UUID closeRecordId, Long consumptionId);
+    /** 取消（REVERSAL）の対象の訂正行を、ロック付き読み取りで読む（締め記録の中に限る）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.id = :id AND c.closeRecordId = :closeRecordId")
+    Optional<BudgetMonthlyCloseCorrectionEntity> findByIdAndCloseRecordIdForUpdate(@Param("id") UUID id,
+                                                                                @Param("closeRecordId") UUID closeRecordId);
 
-    Optional<BudgetMonthlyCloseCorrectionEntity> findFirstByCloseRecordIdAndAddedLineIdOrderByRevisionDesc(
-            UUID closeRecordId, UUID addedLineId);
+    /** 元の確定明細（消化行ID）の、この締め記録の訂正行をすべてロック付き読み取りで読む（最新は呼出側が選ぶ）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.closeRecordId = :closeRecordId "
+            + "AND c.consumptionId = :consumptionId")
+    List<BudgetMonthlyCloseCorrectionEntity> findAllOfOriginalLineForUpdate(@Param("closeRecordId") UUID closeRecordId,
+                                                                          @Param("consumptionId") Long consumptionId);
+
+    /** 追加明細（追加明細ID）の、この締め記録の訂正行をすべてロック付き読み取りで読む（最新は呼出側が選ぶ）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.closeRecordId = :closeRecordId "
+            + "AND c.addedLineId = :addedLineId")
+    List<BudgetMonthlyCloseCorrectionEntity> findAllOfAddedLineForUpdate(@Param("closeRecordId") UUID closeRecordId,
+                                                                       @Param("addedLineId") UUID addedLineId);
 
     /**
      * 指定の勤務枠の追加明細（ADD）の訂正行を、割当・締め期間を問わずすべて行ロック付きで読む（重複検査用。Codex r3 P1-B）。
@@ -72,9 +91,14 @@ public interface BudgetMonthlyCloseCorrectionRepository
      * 別ドメインの TX で同じ「勤務枠×人」を計上する。両者が共有できる既存の行は勤務枠の行だけなので、両 TX が
      * 自分の検査より前にこの行を取り、後から入った側が先の計上を最新のコミット済みで読む（新しい表は作らない）。
      * 他ドメインの表への書込みはせず、行ロックを取るだけ。削除済みの枠でも行があれば取る（空なら直列化は不要）。</p>
+     *
+     * <p>列は {@code id, slot_date（yyyy-MM-dd の文字列）, deleted}（{@code deleted} は論理削除済みなら 1）。新規の締め後追加は、
+     * このロックの後の値で勤務日・削除状態を再検証する（書込み TX より前の検証の後に勤務枠が移動・削除されても、古い勤務日で
+     * 追加を確定させない。Codex r4 P2。シフトの削除は勤務枠にも論理削除を伝えるので、勤務枠の行で足りる）。</p>
      */
-    @Query(value = "SELECT id FROM shift_slots WHERE id = :slotId FOR UPDATE", nativeQuery = true)
-    List<Long> lockShiftSlot(@Param("slotId") Long slotId);
+    @Query(value = "SELECT id, DATE_FORMAT(slot_date, '%Y-%m-%d'), (deleted_at IS NOT NULL) FROM shift_slots "
+            + "WHERE id = :slotId FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockShiftSlot(@Param("slotId") Long slotId);
 
     /**
      * 勤務枠×人の生存消化（予定 PLANNED・確定 CONFIRMED。割当を問わない）を共有ロック付きで読む（重複検査用。

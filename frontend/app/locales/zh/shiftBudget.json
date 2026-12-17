@@ -256,6 +256,7 @@
       "close": "关闭",
       "reason": {
         "HOURLY_RATE_MISSING": "未设置时薪，无法追加。请在团队设置中登记时薪。",
+        "USER_NOT_MEMBER": "该员工已退出组织，无法添加。",
         "PLANNED_EXISTS": "仍有计划中的消耗记录，无法追加。",
         "UNKNOWN": "无法追加。"
       },
