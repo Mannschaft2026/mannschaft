@@ -256,6 +256,21 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
 
 逆順の実行のしかた: Gradle の init script（リポジトリ外）で、テスト JVM に `junit.jupiter.testclass.order.default=com.mannschaft.app.common.authzpatrol.PatrolReverseClassOrderer` を渡す（`allprojects { tasks.withType(Test).configureEach { systemProperty '…', '…' } }`）。`./gradlew -I <init script> authzPatrolTest`。単独実行は `--tests '*AuthzMatrixPatrolShard2IT'`。
 
+## 第2段の実在資源（資源隊。戦役 CMP-261216-0851 第2段）
+
+資源 ID に存在しない固定値を入れていたため、正常対照（管理者）が 404 で認可まで届かない行が多かった。巡回の準備段階（`createResources`）で、テナント A・B（と公開ページ専用の公開テナント D）に実在資源を作り、パス変数をその実在値で埋める。
+
+- 作り手は `PatrolResourceBuilders`（種別は `PatrolResourceKind`）。種別ごとに別トランザクションで作り、作った行は `PatrolSandbox` へ登録して後始末・状態比較の対象にする。UUID 主キーの行は `registerOwned` の `UUID_TO_BIN` 条件で登録する。
+- 作った種別: 掲示板（カテゴリ・スレッド・返信・フォルダ）、スケジュール（チーム・組織・個人）とそのコメント、ブログ記事（公開版・プレビュー）、アンケート、チームページ、メンバープロフィール、ToDo、プロジェクト、タイムライン投稿、クイックメモ、活動記録、確認通知、会員証、チャットチャンネルとメッセージ。
+- 変数名・パスから資源への対応は `PatrolResourceValues` の規則表。主体隊へは `PatrolResourceIds`（`id`・`idOfTenantB`・`authorOf`・`valueFor`・`freshId`）で渡す。
+- 公開テナント D は PUBLIC・ACTIVE のチーム・組織で、PUBLIC 区分の行だけが使う。A・B・C は非公開のまま。
+- 作れない種別は黙って飛ばさず、報告の `unsupported` 行と集計の「未対応」に出る（`PatrolResourcesTest`）。
+- 到達率の分母は分類台帳上の正常対照対象 GET 全件に固定する。URL を作れない行・未解決の行も分母に入れ、分母 0 は達成にしない。未到達の行には理由区分（資源未対応／本文必須／外部依存／製品の不具合疑い）を付けて `unreached` 行に出し、`scripts/authz-matrix-patrol-aggregate.mjs --unreached` で見る。
+
+到達率（前 → 後。目標 80%）: SCOPE_MEMBER 72/130 (55.4%) → 107/130 (82.3%)、PUBLIC 13/28 (46.4%) → 27/28 (96.4%)、ADMIN 41/52 (78.8%) → 46/52 (88.5%)、SELF 107/127 (84.3%) → 111/127 (87.4%)。DELEGATED は 4/16 → 6/16（権限の seed は主体隊の担当）。
+
+実在資源で新しく見えた違反は 1 件（`GET .../surveys/{surveyId}/respondents` の存在秘匿、実在=403 SURVEY_013 / 不在=404 SURVEY_001）で、例外台帳に登録した。違反は計 89 件。
+
 ## 第2段の主体（主体隊。戦役 CMP-261216-0851 第2段）
 
 第2段で主体に SUPPORTER・GUEST・DEPUTY_ADMIN（権限なし／委譲権限つき）を足し、未完 P1 で最も多い型（サポーター・ゲストに見える／書ける、権限なしで書ける）を機械で測れるようにした。契約（期待値）の正本は `authz_matrix_patrol_stage2_contracts.md`（契約隊）。

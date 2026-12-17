@@ -87,6 +87,7 @@ GET	/api/v1/users/{userId}/blog/posts	OUTSIDER	OUTSIDER_2XX	初回実測: 200（
 POST	/api/v1/organizations/{orgId}/announcement-templates	ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
 POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
 POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN_DELEGATED	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	実在=403 SURVEY_013 / 不在=404 SURVEY_001（資源隊の実在アンケートで初めて見えた。要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
