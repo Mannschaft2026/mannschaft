@@ -2,6 +2,7 @@ package com.mannschaft.app.repairplan.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
@@ -55,6 +56,9 @@ class RepairPlanItemServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private AuditLogService auditLogService;
@@ -201,14 +205,14 @@ class RepairPlanItemServiceTest {
 
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getTitle()).isEqualTo(item.getTitle());
-            verify(accessControlService).checkMembership(USER_ID, SCOPE_ID, SCOPE_TYPE);
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, SCOPE_TYPE);
         }
 
         @Test
         @DisplayName("異常系: 非メンバーは 403")
         void list_認可拒否() {
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkMembership(anyLong(), anyLong(), anyString());
+                    .given(scopeContentAccessGate).checkScopeContentAccess(anyLong(), anyLong(), anyString());
 
             assertThatThrownBy(() -> service.list(SCOPE_ID, SCOPE_TYPE, ORG_ID,
                     null, PageRequest.of(0, 20), USER_ID))

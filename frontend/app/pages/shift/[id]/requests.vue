@@ -4,18 +4,55 @@ import type {
   ShiftRequestResponse,
   ShiftRequestSummaryResponse,
   ShiftPreference,
+  ShiftSlotResponse,
 } from '~/types/shift'
 import { preferenceToI18nKey } from '~/utils/shiftPreference'
+import { formatCalendarDay, formatTimeRange } from '~/utils/localDate'
+import { SHIFT_UNREADABLE_ROLES } from '~/utils/shiftTeamRole'
+import {
+  ADMIN_INPUT_EDITABLE_STATUSES,
+  buildShiftRequestColumns,
+  buildShiftRequestRowUserIds,
+  findShiftRequestForColumn,
+  isAdminInputRequest,
+  type ShiftRequestMatrixColumn,
+} from '~/utils/shiftRequestMatrix'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule } = useShiftApi()
 const { listRequests, getRequestSummary } = useShiftRequestApi()
+const { listSlots } = useShiftSlotApi()
 const { handleApiError } = useErrorHandler()
 const { warn } = useNotification()
+const { getAllMembers } = useTeamMembers()
+
+/** userId → 表示名（GET /teams/{slug}/members/all）。引けなかったときは「不明なメンバー」を出す */
+const memberNames = ref<Map<number, string>>(new Map())
+/** 名簿（希望を出していないメンバーも行に並べるため。CMP-261204-2259） */
+const members = ref<{ userId: number; roleName: string }[]>([])
+function memberName(userId: number): string {
+  return memberNames.value.get(userId) ?? t('shift.requests.unknownMember')
+}
+
+async function loadMemberNames() {
+  const slug = teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug
+  if (!slug) return
+  try {
+    const res = await getAllMembers(slug)
+    memberNames.value = new Map(res.data.map(m => [m.userId, m.displayName]))
+    members.value = res.data.map(m => ({ userId: m.userId, roleName: m.roleName }))
+  } catch (error) {
+    // 表示名が引けなくても希望一覧は使える。名前は「不明なメンバー」で代替し、失敗は通知する
+    memberNames.value = new Map()
+    members.value = []
+    handleApiError(error)
+  }
+}
 
 const scheduleId = computed(() => Number(route.params.id))
 
@@ -24,38 +61,115 @@ const scheduleId = computed(() => Number(route.params.id))
 // =====================================================
 const schedule = ref<ShiftScheduleResponse | null>(null)
 const requests = ref<ShiftRequestResponse[]>([])
+const slots = ref<ShiftSlotResponse[]>([])
 const summary = ref<ShiftRequestSummaryResponse | null>(null)
 const loading = ref(false)
 
-// このページの参照系 API（希望一覧・サマリー）は BE 側で ADMIN/DEPUTY_ADMIN 限定。
-// 一般メンバーの直リンク・ブックマーク到達を塞ぐため、権限確定時点で詳細ページへ戻す。
-const canManage = computed(() => {
-  if (!schedule.value) return false
-  return teamStore.myTeams.some(
-    (t) =>
-      t.id === schedule.value!.teamId &&
-      (t.role === 'ADMIN' || t.role === 'SYSTEM_ADMIN' || t.role === 'DEPUTY_ADMIN'),
-  )
-})
-
-// 直リンク防御: 権限が確定した時点で管理者でなければ詳細ページへ戻す。
-watch(
-  [schedule, canManage],
-  () => {
-    if (schedule.value && !canManage.value) {
-      warn(t('shift.detail.accessDeniedRedirect'))
-      navigateTo(`/shift/${scheduleId.value}`)
-    }
-  },
-  { immediate: true },
+// このページの参照系 API（希望一覧・サマリー）は BE 側で閲覧権限が必須（CMP-261125-2114）。
+// 閲覧できるのは、チーム ADMIN・MANAGE_SHIFTS を持つ DEPUTY_ADMIN、およびシフト閲覧切替が ON のときの DEPUTY_ADMIN。
+// 判定は useShiftPermission に集約。SYSTEM_ADMIN は特別扱いしない。
+const permissionTeamSlug = computed(
+  () => teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug ?? null,
 )
+const { canViewShift, canManageShift, loadPermissions } = useShiftPermission(permissionTeamSlug, { autoLoad: false })
+
+/** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
+const loadError = ref<unknown>(null)
+
+async function load() {
+  loading.value = true
+  loadError.value = null
+  try {
+    schedule.value = await getSchedule(scheduleId.value)
+    const perm = await loadPermissions()
+    if (!perm.ok) throw perm.error
+    // 一般メンバーの直リンク・ブックマーク到達を塞ぐため、権限確定時点で詳細ページへ戻す。
+    if (!canViewShift.value) {
+      warn(t('shift.detail.accessDeniedRedirect'))
+      await navigateTo(`/shift/${scheduleId.value}`)
+      return
+    }
+    const [reqs, sum, slotList] = await Promise.all([
+      listRequests(scheduleId.value),
+      getRequestSummary(scheduleId.value),
+      listSlots(scheduleId.value),
+      loadMemberNames(),
+    ])
+    requests.value = reqs
+    summary.value = sum
+    slots.value = slotList
+  } catch (error) {
+    schedule.value = null
+    requests.value = []
+    slots.value = []
+    summary.value = null
+    loadError.value = error
+  } finally {
+    loading.value = false
+  }
+}
 
 onMounted(async () => {
   await teamStore.fetchMyTeams()
-  loading.value = true
+  await load()
+})
+
+// =====================================================
+// マトリクス構造
+// =====================================================
+
+// 列は枠ごと（同じ日に枠が2つあっても潰さない。CMP-261204-2259）。枠に紐付かない日単位の希望がある日だけ「終日」列を足す。
+const columns = computed<ShiftRequestMatrixColumn[]>(() => buildShiftRequestColumns(slots.value, requests.value))
+
+/** 行: 希望を出した人＋まだ出していないメンバー（管理者が代わりに入力できるように） */
+const userIds = computed<number[]>(() =>
+  buildShiftRequestRowUserIds(requests.value, members.value, SHIFT_UNREADABLE_ROLES))
+
+const slotById = computed(() => new Map(slots.value.map((s) => [s.id, s])))
+
+function cellRequest(userId: number, column: ShiftRequestMatrixColumn): ShiftRequestResponse | null {
+  return findShiftRequestForColumn(requests.value, userId, column)
+}
+
+function columnDateLabel(column: ShiftRequestMatrixColumn): string {
+  return formatCalendarDay(column.slotDate, locale.value)
+}
+
+function columnTimeLabel(column: ShiftRequestMatrixColumn): string {
+  if (column.kind === 'day') return t('shift.requests.allDay')
+  const range = formatTimeRange(column.startTime, column.endTime, locale.value)
+  const positionName = slotById.value.get(column.slotId)?.position.positionName
+  return positionName ? `${range} ${positionName}` : range
+}
+
+function columnLabel(column: ShiftRequestMatrixColumn): string {
+  return `${columnDateLabel(column)} ${columnTimeLabel(column)}`
+}
+
+// =====================================================
+// 管理者入力（CMP-261204-2259）
+// =====================================================
+/** 受付中・調整中のシフト表で、シフト管理権限がある人だけセルを押して入力できる（正本は BE） */
+const canEditRequests = computed(() =>
+  canManageShift.value
+  && !!schedule.value
+  && ADMIN_INPUT_EDITABLE_STATUSES.includes(schedule.value.status.status))
+
+const editVisible = ref(false)
+const editUserId = ref<number | null>(null)
+const editColumn = ref<ShiftRequestMatrixColumn | null>(null)
+const editRequest = ref<ShiftRequestResponse | null>(null)
+
+function openEdit(userId: number, column: ShiftRequestMatrixColumn) {
+  if (!canEditRequests.value) return
+  editUserId.value = userId
+  editColumn.value = column
+  editRequest.value = cellRequest(userId, column)
+  editVisible.value = true
+}
+
+async function reloadAfterEdit() {
   try {
-    schedule.value = await getSchedule(scheduleId.value)
-    if (!canManage.value) return
     const [reqs, sum] = await Promise.all([
       listRequests(scheduleId.value),
       getRequestSummary(scheduleId.value),
@@ -64,41 +178,7 @@ onMounted(async () => {
     summary.value = sum
   } catch (error) {
     handleApiError(error)
-  } finally {
-    loading.value = false
   }
-})
-
-// =====================================================
-// マトリクス構造
-// =====================================================
-
-/** ユーザー ID → 希望一覧のマップ */
-const requestsByUser = computed<Map<number, ShiftRequestResponse[]>>(() => {
-  const map = new Map<number, ShiftRequestResponse[]>()
-  for (const req of requests.value) {
-    const arr = map.get(req.userId) ?? []
-    arr.push(req)
-    map.set(req.userId, arr)
-  }
-  return map
-})
-
-/** 全ユーザー ID 一覧（重複なし） */
-const userIds = computed<number[]>(() => [...new Set(requests.value.map((r) => r.userId))])
-
-/** 全日付一覧（スケジュール期間内でリクエストが存在する日）*/
-const dateList = computed<string[]>(() => {
-  const dates = new Set(requests.value.map((r) => r.slotDate))
-  return [...dates].sort()
-})
-
-/** userId × slotDate でプリファレンスを引く */
-function getPreference(userId: number, date: string): ShiftPreference | null {
-  const arr = requestsByUser.value.get(userId)
-  if (!arr) return null
-  const req = arr.find((r) => r.slotDate === date)
-  return req?.preference ?? null
 }
 
 // =====================================================
@@ -124,12 +204,6 @@ function summaryCount(pref: ShiftPreference): number {
   return map[pref]
 }
 
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr)
-  const days = ['日', '月', '火', '水', '木', '金', '土']
-  return `${d.getMonth() + 1}/${d.getDate()}(${days[d.getDay()] ?? ''})`
-}
-
 // 提出率
 const submissionRate = computed(() => {
   if (!summary.value || summary.value.totalMembers === 0) return 0
@@ -144,41 +218,26 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
   <div class="mx-auto max-w-7xl px-4 py-6">
     <!-- ナビゲーション -->
     <div class="mb-4 flex items-center gap-2">
-      <BackButton :to="`/shift/${scheduleId}`" />
+      <BackButton :to="`/shift/${scheduleId}`" class="shrink-0 whitespace-nowrap" />
       <h1 class="text-xl font-bold text-surface-800 dark:text-surface-100">
         {{ schedule?.content.title ?? '...' }}
       </h1>
-      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" />
+      <ShiftStatusBadge v-if="schedule" :status="schedule.status.status" class="shrink-0 whitespace-nowrap" />
     </div>
 
-    <!-- タブ -->
-    <nav class="mb-6 flex gap-1 overflow-x-auto border-b border-surface-200 dark:border-surface-700">
-      <NuxtLink
-        :to="`/shift/${scheduleId}`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-calendar" />{{ t('shift.detail.tabOverview') }}
-      </NuxtLink>
-      <NuxtLink
-        :to="`/shift/${scheduleId}/edit`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-pencil" />{{ t('shift.detail.tabEdit') }}
-      </NuxtLink>
-      <span class="flex shrink-0 items-center gap-1.5 border-b-2 border-primary px-4 py-2 text-sm font-medium text-primary">
-        <i class="pi pi-list" />{{ t('shift.detail.tabRequests') }}
-      </span>
-      <NuxtLink
-        :to="`/shift/${scheduleId}/work-constraints`"
-        class="flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
-      >
-        <i class="pi pi-shield" />{{ t('shift.detail.tabConstraints') }}
-      </NuxtLink>
-    </nav>
+    <DashboardErrorState
+      v-if="loadError"
+      :error="loadError"
+      testid="shift-load-error"
+      @retry="load"
+    />
 
-    <PageLoading v-if="loading" />
+    <PageLoading v-else-if="loading" />
 
     <template v-else>
+      <!-- タブ -->
+      <ShiftDetailTabs :schedule-id="scheduleId" :team-id="schedule?.teamId ?? null" current="requests" :status="schedule?.status ?? null" />
+
       <!-- サマリーカード -->
       <div v-if="summary" class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <!-- 提出率 -->
@@ -211,6 +270,15 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
           </div>
         </div>
       </div>
+      <!-- 管理者入力の件数（上の5段階の内訳） -->
+      <p
+        v-if="summary && (summary.adminInputCount ?? 0) > 0"
+        class="-mt-4 mb-6 inline-flex items-center gap-1 text-xs text-surface-500"
+        data-testid="shift-requests-admin-input-count"
+      >
+        <i class="pi pi-user-edit text-xs" />
+        {{ t('shift.requests.adminInputCount') }}: {{ summary.adminInputCount }}
+      </p>
 
       <!-- マトリクス -->
       <section>
@@ -218,7 +286,22 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
           {{ t('shift.requests.matrixTitle') }}
         </h2>
 
-        <div v-if="userIds.length === 0 || dateList.length === 0">
+        <p
+          v-if="canEditRequests"
+          class="mb-3 text-xs text-surface-500"
+          data-testid="shift-requests-edit-hint"
+        >
+          {{ t('shift.requests.editHint') }}
+        </p>
+        <p
+          v-else-if="canManageShift && schedule"
+          class="mb-3 text-xs text-surface-400"
+          data-testid="shift-requests-edit-unavailable"
+        >
+          {{ t('shift.requests.editUnavailable') }}
+        </p>
+
+        <div v-if="userIds.length === 0 || columns.length === 0">
           <DashboardEmptyState icon="pi pi-inbox" :message="t('shift.requests.noRequests')" />
         </div>
 
@@ -230,11 +313,13 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
                   {{ t('shift.requests.colUser') }}
                 </th>
                 <th
-                  v-for="date in dateList"
-                  :key="date"
-                  class="min-w-[60px] bg-surface-50 px-2 py-2 text-center text-xs font-medium text-surface-500 dark:bg-surface-800"
+                  v-for="column in columns"
+                  :key="column.key"
+                  class="min-w-[72px] bg-surface-50 px-2 py-2 text-center text-xs font-medium text-surface-500 dark:bg-surface-800"
+                  :data-testid="`shift-requests-col-${column.key}`"
                 >
-                  {{ formatDate(date) }}
+                  <span class="block whitespace-nowrap">{{ columnDateLabel(column) }}</span>
+                  <span class="block whitespace-nowrap text-[11px] font-normal text-surface-400">{{ columnTimeLabel(column) }}</span>
                 </th>
               </tr>
             </thead>
@@ -244,22 +329,58 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
                 :key="userId"
                 class="border-t border-surface-100 dark:border-surface-700"
               >
-                <!-- ユーザー ID（実装注: 表示名は userStore 統合時に置換） -->
+                <!-- メンバー表示名 -->
                 <td class="sticky left-0 whitespace-nowrap bg-surface-0 px-3 py-2 font-medium dark:bg-surface-900">
-                  <span class="text-xs text-surface-500">UID:{{ userId }}</span>
+                  <span class="text-xs text-surface-500">{{ memberName(userId) }}</span>
                 </td>
-                <!-- 各日付のプリファレンス -->
+                <!-- 各枠（日単位の希望は「終日」列）のプリファレンス -->
                 <td
-                  v-for="date in dateList"
-                  :key="date"
-                  class="px-2 py-2 text-center"
+                  v-for="column in columns"
+                  :key="column.key"
+                  class="px-1 py-1 text-center"
+                  :data-testid="`shift-requests-cell-${userId}-${column.key}`"
                 >
-                  <ShiftPreferenceIcon
-                    v-if="getPreference(userId, date)"
-                    :preference="getPreference(userId, date)!"
-                    size="sm"
-                  />
-                  <span v-else class="text-xs text-surface-200 dark:text-surface-700">—</span>
+                  <!-- 文字列 :is の <component> は 'button' がグローバル登録の PrimeVue Button に解決されるため、
+                       ネイティブ要素は v-if / v-else で書き分ける（CMP-261204-2259 実機 D2） -->
+                  <button
+                    v-if="canEditRequests"
+                    type="button"
+                    class="flex min-h-11 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded hover:bg-surface-100 dark:hover:bg-surface-800"
+                    :aria-label="t('shift.requests.cellLabel', { member: memberName(userId), column: columnLabel(column) })"
+                    @click="openEdit(userId, column)"
+                  >
+                    <ShiftPreferenceIcon
+                      v-if="cellRequest(userId, column)"
+                      :preference="cellRequest(userId, column)!.preference"
+                      size="sm"
+                    />
+                    <span v-else class="text-xs text-surface-300 dark:text-surface-600">—</span>
+                    <span
+                      v-if="isAdminInputRequest(cellRequest(userId, column))"
+                      class="whitespace-nowrap rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                      :data-testid="`shift-requests-admin-badge-${userId}-${column.key}`"
+                    >
+                      {{ t('shift.requests.adminInputBadge') }}
+                    </span>
+                  </button>
+                  <div
+                    v-else
+                    class="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded"
+                  >
+                    <ShiftPreferenceIcon
+                      v-if="cellRequest(userId, column)"
+                      :preference="cellRequest(userId, column)!.preference"
+                      size="sm"
+                    />
+                    <span v-else class="text-xs text-surface-300 dark:text-surface-600">—</span>
+                    <span
+                      v-if="isAdminInputRequest(cellRequest(userId, column))"
+                      class="whitespace-nowrap rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                      :data-testid="`shift-requests-admin-badge-${userId}-${column.key}`"
+                    >
+                      {{ t('shift.requests.adminInputBadge') }}
+                    </span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -278,8 +399,24 @@ const pendingCount = computed(() => summary.value?.pendingCount ?? 0)
           >
             <ShiftPreferenceIcon :preference="pref" show-label size="sm" />
           </div>
+          <span class="inline-flex items-center gap-1.5 text-xs text-surface-600 dark:text-surface-300">
+            <span class="rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+              {{ t('shift.requests.adminInputBadge') }}
+            </span>
+          </span>
         </div>
       </section>
+
+      <ShiftAdminRequestDialog
+        v-model:visible="editVisible"
+        :schedule-id="scheduleId"
+        :user-id="editUserId"
+        :member-name="editUserId !== null ? memberName(editUserId) : ''"
+        :column="editColumn"
+        :column-label="editColumn ? columnLabel(editColumn) : ''"
+        :request="editRequest"
+        @changed="reloadAfterEdit"
+      />
     </template>
   </div>
 </template>

@@ -3,6 +3,7 @@ package com.mannschaft.app.template.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.template.FeatureDisplayCatalog;
 import com.mannschaft.app.template.FeatureDisplayScope;
 import com.mannschaft.app.template.dto.FeatureDisplayPoliciesResponse;
@@ -25,6 +26,7 @@ public class ScopeFeatureDisplayPolicyService {
     private final AccessControlService accessControlService;
     private final ScopeFeatureDisplayPolicyRepository repository;
     private final ScopeFeatureDisplayPolicyWriter writer;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public FeatureDisplayPoliciesResponse getSettings(Long actor, FeatureDisplayScope scope, Long scopeId) {
         checkReadAccess(actor, scope, scopeId);
@@ -42,8 +44,11 @@ public class ScopeFeatureDisplayPolicyService {
     }
 
     private void checkReadAccess(Long actor, FeatureDisplayScope scope, Long scopeId) {
+        // CMP-261124-0159: 所属ロールの判定（ロールだけで通る経路を含む）に親チーム上限を AND する。非公開チームでは正式メンバー以上に
+        // 限り、在籍サポーター・ゲスト・ロールだけ残った元管理者は部外者と同一の 403。公開側のチーム・組織では従来と同一。
         if (!accessControlService.isSystemAdmin(actor)
-                && !accessControlService.hasRoleOrAbove(actor, scopeId, scope.name(), "SUPPORTER")) {
+                && (!accessControlService.hasRoleOrAbove(actor, scopeId, scope.name(), "SUPPORTER")
+                        || scopeContentAccessGate.isBeyondTeamContentCap(actor, scopeId, scope.name()))) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }

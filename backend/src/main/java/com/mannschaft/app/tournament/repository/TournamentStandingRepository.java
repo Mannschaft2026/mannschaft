@@ -19,6 +19,15 @@ public interface TournamentStandingRepository extends JpaRepository<TournamentSt
 
     Optional<TournamentStandingEntity> findByDivisionIdAndParticipantId(Long divisionId, Long participantId);
 
+    /**
+     * チーム横断集計用: 参加 ID 集合の順位表を 1 クエリで一括取得する（N+1 回避）。
+     * 参加は 1 ディビジョンに属するため participantId だけで一意に引ける。
+     *
+     * @param participantIds 参加 ID 集合
+     * @return 順位表行（未作成の参加は含まれない）
+     */
+    List<TournamentStandingEntity> findByParticipantIdIn(Collection<Long> participantIds);
+
     void deleteByDivisionId(Long divisionId);
 
     /**

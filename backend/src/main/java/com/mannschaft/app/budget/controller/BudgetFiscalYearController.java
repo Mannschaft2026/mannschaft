@@ -4,6 +4,7 @@ import com.mannschaft.app.budget.dto.CreateFiscalYearRequest;
 import com.mannschaft.app.budget.dto.FiscalYearResponse;
 import com.mannschaft.app.budget.service.BudgetFiscalYearService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 会計年度コントローラー。
  * 会計年度の取得・更新・締め・再開・削除APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget/fiscal-years")
 @RequiredArgsConstructor

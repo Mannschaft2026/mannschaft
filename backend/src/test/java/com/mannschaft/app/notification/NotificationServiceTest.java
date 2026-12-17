@@ -73,6 +73,10 @@ class NotificationServiceTest {
     @Mock
     private MyScopeFolderQueryService myScopeFolderQueryService;
 
+    /** 陣 A3-5b: 既定（モックの空集合・何もしない）は開放中と同じ振る舞い。閉鎖中は ExtendedScopeClosure で固める。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
+
     @InjectMocks
     private NotificationService notificationService;
 
@@ -398,19 +402,105 @@ class NotificationServiceTest {
         }
 
         @Test
-        @DisplayName("既読化_既に既読_NOTIFICATION_006例外")
-        void 既読化_既に既読_NOTIFICATION006例外() {
-            // Given
+        @DisplayName("AC-1/AC-4 既読化_既に既読_例外なしで200相当・saveしない（CMP-261030-0652）")
+        void 既読化_既に既読_冪等でsaveしない() {
             NotificationEntity entity = createReadNotification();
-
+            NotificationResponse response = createNotificationResponse();
             given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID))
                     .willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity)).willReturn(response);
 
-            // When / Then
-            assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("NOTIFICATION_006"));
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result).isNotNull();
+            verify(notificationRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-6a 既読の確認通知で本人が未確認なら isConfirmed=false")
+        void 既読の確認通知_未確認はfalse() {
+            NotificationEntity entity = createConfirmableNotification(901L);
+            entity.markAsRead();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity)).willReturn(createConfirmableResponse(901L));
+            given(confirmableNotificationRecipientRepository.findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L))).willReturn(List.<Object[]>of(new Object[] {901L, false}));
+
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result.getIsConfirmed()).isFalse();
+            verify(notificationRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-6b 既読の確認通知で本人が確認済みなら isConfirmed=true")
+        void 既読の確認通知_確認済みはtrue() {
+            NotificationEntity entity = createConfirmableNotification(901L);
+            entity.markAsRead();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity)).willReturn(createConfirmableResponse(901L));
+            given(confirmableNotificationRecipientRepository.findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L))).willReturn(List.<Object[]>of(new Object[] {901L, true}));
+
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result.getIsConfirmed()).isTrue();
+        }
+
+        /** Mapper が古い値 true を返しても、補完の結果（行なし＝null）で上書きされることを確かめる。 */
+        private NotificationResponse staleConfirmedResponse(Long sourceId) {
+            return createConfirmableResponse(901L).toBuilder().sourceId(sourceId).isConfirmed(true).build();
+        }
+
+        @Test
+        @DisplayName("AC-6c 既読の確認通知で本人が受信者でない／除外済み（状態行なし）なら補完で isConfirmed=null になる")
+        void 既読の確認通知_受信者でなければnull() {
+            NotificationEntity entity = createConfirmableNotification(901L);
+            entity.markAsRead();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity)).willReturn(staleConfirmedResponse(901L));
+            given(confirmableNotificationRecipientRepository.findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L))).willReturn(List.<Object[]>of());
+
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result.getIsConfirmed()).isNull();
+            verify(confirmableNotificationRecipientRepository).findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L));
+        }
+
+        @Test
+        @DisplayName("AC-6c 既読の確認通知で他人の状態行しか無いなら補完で isConfirmed=null になる")
+        void 既読の確認通知_他人の行のみはnull() {
+            NotificationEntity entity = createConfirmableNotification(901L);
+            entity.markAsRead();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity)).willReturn(staleConfirmedResponse(901L));
+            // 本人の行は無く、別の確認通知(902)の行だけが返る。
+            given(confirmableNotificationRecipientRepository.findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L))).willReturn(List.<Object[]>of(new Object[] {902L, true}));
+
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result.getIsConfirmed()).isNull();
+            verify(confirmableNotificationRecipientRepository).findConfirmationStatesByUserIdAndNotificationIdIn(
+                    USER_ID, List.of(901L));
+        }
+
+        @Test
+        @DisplayName("AC-6c 既読の確認通知で sourceId が無ければ補完は問い合わせず isConfirmed=null のまま")
+        void 既読の確認通知_sourceIdなしはnull() {
+            NotificationEntity entity = createConfirmableNotification(901L);
+            entity.markAsRead();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            given(notificationMapper.toNotificationResponse(entity))
+                    .willReturn(createConfirmableResponse(901L).toBuilder().sourceId(null).isConfirmed(null).build());
+
+            NotificationResponse result = notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
+
+            assertThat(result.getIsConfirmed()).isNull();
+            verify(confirmableNotificationRecipientRepository, never())
+                    .findConfirmationStatesByUserIdAndNotificationIdIn(any(), any());
         }
 
         @Test
@@ -607,6 +697,57 @@ class NotificationServiceTest {
     }
 
     // ========================================
+    // 先行リリースの閉鎖中（陣 A3-5b）
+    // ========================================
+
+    @Nested
+    @DisplayName("閉鎖中（範囲外スコープ＝委員会の通知。陣 A3-5b）")
+    class ExtendedScopeClosure {
+
+        private final java.util.Set<NotificationScopeType> closed = java.util.EnumSet.of(NotificationScopeType.COMMITTEE);
+
+        @Test
+        @DisplayName("一覧・未読件数・全件既読は委員会を除く照会を使う")
+        void 一覧系は委員会を除く() {
+            Pageable pageable = PageRequest.of(0, 20);
+            given(extendedScopeTypeGuard.closedConstantsOf(NotificationScopeType.class)).willReturn(closed);
+            given(notificationRepository.findByUserIdAndScopeTypeNotInOrderByCreatedAtDescIdDesc(USER_ID, closed, pageable))
+                    .willReturn(Page.empty(pageable));
+            given(notificationRepository.countByUserIdAndIsReadFalseAndScopeTypeNotIn(USER_ID, closed)).willReturn(2L);
+            given(notificationRepository.markAllAsReadByUserIdExcludingScopeTypes(USER_ID, closed)).willReturn(2);
+
+            notificationService.listNotifications(USER_ID, null, pageable);
+            assertThat(notificationService.getUnreadCount(USER_ID).getUnreadCount()).isEqualTo(2L);
+            assertThat(notificationService.markAllAsRead(USER_ID)).isEqualTo(2);
+
+            verify(notificationRepository, never()).findByUserIdOrderByCreatedAtDesc(any(), any());
+            verify(notificationRepository, never()).countByUserIdAndIsReadFalse(any());
+            verify(notificationRepository, never()).markAllAsReadByUserId(any());
+        }
+
+        @Test
+        @DisplayName("ID 指定の既読化は、本人宛ての確認の後に範囲外スコープを判定する（他人宛は従来の 404）")
+        void ID指定は所有者確認の後に判定() {
+            NotificationEntity entity = createUnreadNotification();
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID)).willReturn(Optional.of(entity));
+            org.mockito.BDDMockito.willThrow(new BusinessException(
+                            com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_001))
+                    .given(extendedScopeTypeGuard).requireInScope(entity.getScopeType());
+
+            assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("FEATURE_GATE_001"));
+            verify(notificationRepository, never()).save(any());
+
+            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID + 1, USER_ID)).willReturn(Optional.empty());
+            assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID + 1))
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("NOTIFICATION_001"));
+        }
+    }
+
+    // ========================================
     // markAllAsRead
     // ========================================
 
@@ -710,6 +851,23 @@ class NotificationServiceTest {
             assertThat(result.getScopeType()).isEqualTo(NotificationScopeType.ORGANIZATION);
             assertThat(result.getScopeId()).isEqualTo(20L);
             assertThat(result.getActionUrl()).isEqualTo("/orgs/20");
+        }
+
+        @Test
+        @DisplayName("AC-23（CMP-261030-0648）: 遷移先が /notifications に落ちても、閲覧できない受信者には保存しない")
+        void ac23_fallback_action_url_still_passes_visibility_gate() {
+            // Given: 問い合わせメッセージを閲覧できない受信者
+            given(visibilityChecker.canView(ReferenceType.CHAT_MESSAGE, 5001L, USER_ID)).willReturn(false);
+
+            // When: slug 解決に失敗したリスナーが /notifications で作成を要求する
+            NotificationEntity inquiry = notificationService.createNotification(
+                    USER_ID, "INQUIRY_RECEIVED", NotificationPriority.HIGH,
+                    "問い合わせが届きました", "本文", "CHAT_MESSAGE", 5001L,
+                    NotificationScopeType.TEAM, 5L, "/notifications", 2L);
+
+            // Then: 作られず（null）、保存もされない（遷移先の値は可視性判定を緩めない）
+            assertThat(inquiry).isNull();
+            verify(notificationRepository, never()).save(any(NotificationEntity.class));
         }
     }
 

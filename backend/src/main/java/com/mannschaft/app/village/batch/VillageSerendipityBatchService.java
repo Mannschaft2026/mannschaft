@@ -65,7 +65,7 @@ public class VillageSerendipityBatchService {
      * 毎日 02:00（JST）に集計を実行する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村のご縁スコア集計であり、再開後の実行で作り直される。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+            reason = "止めても得るものがなく無害のため動かし続ける。前日分を固定して毎日ご縁スコアを集計する非冪等な処理で、停止期間分は後から埋められず、通知や範囲内表への書込みを伴わない（村ドメイン内の集計のみ）")
     @BatchEndpoint(name = "village-serendipity-daily", description = "村のご縁スコアを毎日 02:00 に集計する")
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(

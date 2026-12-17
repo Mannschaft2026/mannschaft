@@ -140,4 +140,31 @@ public interface ContentTranslationRepository extends JpaRepository<ContentTrans
             @Param("language") String language,
             @Param("sourceType") String sourceType,
             Pageable pageable);
+
+    /**
+     * {@link #findByScope} と同じ条件で、指定の原文種別（閉鎖中の範囲外。ナレッジベース等）を除いて取得する（陣 A3-5b）。
+     *
+     * <p>保存値の表記揺れ（小文字・ハイフン・前後空白）も除外できるよう、
+     * {@code ExtendedScopeTypeGuard#normalize} と同じ正規化をかけて比較する。</p>
+     *
+     * @param excludedSourceTypes 除外する原文種別（正規化済み。空でないこと）
+     */
+    @Query("""
+            SELECT ct FROM ContentTranslationEntity ct
+            WHERE ct.scopeType = :scopeType
+              AND ct.scopeId = :scopeId
+              AND ct.deletedAt IS NULL
+              AND (:status IS NULL OR ct.status = :status)
+              AND (:language IS NULL OR ct.language = :language)
+              AND (:sourceType IS NULL OR ct.sourceType = :sourceType)
+              AND UPPER(REPLACE(TRIM(ct.sourceType), '-', '_')) NOT IN :excludedSourceTypes
+            """)
+    Page<ContentTranslationEntity> findByScopeExcludingSourceTypes(
+            @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("status") String status,
+            @Param("language") String language,
+            @Param("sourceType") String sourceType,
+            @Param("excludedSourceTypes") java.util.Collection<String> excludedSourceTypes,
+            Pageable pageable);
 }

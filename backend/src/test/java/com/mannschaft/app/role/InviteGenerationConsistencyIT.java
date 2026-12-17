@@ -4,9 +4,11 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.role.dto.InviteScopeState;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.service.InviteScopeStatePort;
+import com.mannschaft.app.role.service.InviteAcceptanceFacade;
 import com.mannschaft.app.role.service.InviteService;
 import com.mannschaft.app.role.service.InviteTokenClosureCleanupRunner;
 import com.mannschaft.app.role.service.MembershipInviteTokenIssuer;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InviteGenerationConsistencyIT extends InviteGenerationItSupport {
     @Autowired private List<InviteScopeStatePort> ports;
     @Autowired private InviteService invites;
+    @Autowired private InviteAcceptanceFacade acceptance;
     @Autowired private InviteTokenClosureCleanupRunner cleanup;
     @Autowired private ConfigurableApplicationContext context;
     @Autowired private MembershipInviteTokenIssuer tokenIssuer;
@@ -128,7 +131,7 @@ class InviteGenerationConsistencyIT extends InviteGenerationItSupport {
         ApplicationEventMulticaster multicaster = context.getBean("applicationEventMulticaster", ApplicationEventMulticaster.class);
         multicaster.addApplicationListener(listener);
         try {
-            invites.joinByInvite(token.getToken(), target);
+            acceptance.joinByInvite(plaintext(token), target);
         } finally {
             multicaster.removeApplicationListener(listener);
         }
@@ -203,7 +206,7 @@ class InviteGenerationConsistencyIT extends InviteGenerationItSupport {
                         Long.class, scope.id())).isZero();
                 snapshotEstablished.countDown();
                 await(closureCommitted);
-                invites.joinByInvite(token.getToken(), userId);
+                acceptance.joinByInvite(plaintext(token), userId);
             }));
             assertThat(snapshotEstablished.await(15, TimeUnit.SECONDS)).isTrue();
             jdbc.update("UPDATE " + scope.table()
@@ -291,6 +294,9 @@ class InviteGenerationConsistencyIT extends InviteGenerationItSupport {
             query.setString(3, rowId.toString());
             query.setLong(4, blockerConnection);
             while (System.nanoTime() < deadline) {
+                // LOCK_DATA はページがバッファプールに無いと NULL になり、続いている待機を数えられない
+                // （CMP-261212-0237）。観測の直前に対象行を読み、ページを載せ直す。
+                LockDataPageResidency.touch(observer, table, rowId);
                 try (var rows = query.executeQuery()) {
                     if (rows.next() && rows.getLong(1) > 0) {
                         return;

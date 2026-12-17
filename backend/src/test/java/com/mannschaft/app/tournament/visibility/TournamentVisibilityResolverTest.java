@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -177,16 +178,16 @@ class TournamentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("SystemAdmin は SCOPE_AFFILIATED もすべて可視")
-        void system_admin_can_see_all() {
+        @DisplayName("SystemAdmin 単独は SCOPE_AFFILIATED を見られない（非所属と同じ）")
+        void system_admin_cannot_see_scope_affiliated() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
                     TournamentStatus.OPEN, TournamentVisibility.SCOPE_AFFILIATED);
             when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 5L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
     }
 
@@ -208,8 +209,8 @@ class TournamentVisibilityResolverTest {
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
             // 大会 1 の参加チームに user 5 がアクティブメンバーとして所属している
-            when(participantRepository.countActiveMemberOfAnyParticipantTeam(eq(1L), eq(5L)))
-                    .thenReturn(1);
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L));
 
             assertThat(resolver.canView(1L, 5L)).isTrue();
         }
@@ -223,8 +224,8 @@ class TournamentVisibilityResolverTest {
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
-            when(participantRepository.countActiveMemberOfAnyParticipantTeam(eq(1L), eq(5L)))
-                    .thenReturn(0);
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of());
 
             assertThat(resolver.canView(1L, 5L)).isFalse();
         }
@@ -245,16 +246,92 @@ class TournamentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("SystemAdmin は参加チーム照会なしで可視（基底の高速パス）")
-        void system_admin_visible_without_participant_lookup() {
+        @DisplayName("SystemAdmin 単独は PARTICIPANTS_ONLY を見られない（高速パス撤去後は参加チーム照会へ進み、非参加者と同じ）")
+        void system_admin_cannot_see_participants_only() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
                     TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
             when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 5L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
+        }
+
+        @Test
+        @DisplayName("AC-8: PARTICIPANTS_ONLY 3 大会の filterAccessible は集合版を 1 回だけ呼び、単件 count は呼ばない")
+        void participantsOnly_batch_single_set_query() {
+            TournamentVisibilityProjection p1 = projection(1L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p2 = projection(2L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p3 = projection(3L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p1, p2, p3));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+            // 大会 1・3 の参加チームに所属（SUPPORTER を含めロールでは絞らない）。大会 2 は他チームのみ
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L, java.math.BigInteger.valueOf(3L)));
+
+            Set<Long> result = resolver.filterAccessible(List.of(1L, 2L, 3L), 5L);
+
+            assertThat(result).containsExactlyInAnyOrder(1L, 3L);
+            verify(participantRepository, times(1))
+                    .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L));
+            verify(participantRepository, never())
+                    .countActiveMemberOfAnyParticipantTeam(any(), any());
+        }
+
+        @Test
+        @DisplayName("SystemAdmin も一括判定の先読みを一般利用者と同じく通る（参加チーム所属の大会だけ可視・集合版 1 回・単件 count なし。戦役 Z-A PR4）")
+        void system_admin_uses_same_batch_prefetch() {
+            TournamentVisibilityProjection p1 = projection(1L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection p2 = projection(2L, 100L, 99L,
+                    TournamentStatus.IN_PROGRESS, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p1, p2));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
+            when(participantRepository.findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L)))
+                    .thenReturn(List.<Number>of(1L));
+
+            assertThat(resolver.filterAccessible(List.of(1L, 2L), 5L)).containsExactly(1L);
+            verify(participantRepository, times(1))
+                    .findTournamentIdsWithActiveMemberOfAnyParticipantTeam(any(), eq(5L));
+            verify(participantRepository, never())
+                    .countActiveMemberOfAnyParticipantTeam(any(), any());
+        }
+
+        @Test
+        @DisplayName("AC-8: CUSTOM 行が無ければ集合版クエリも打たない")
+        void noCustomRows_noQuery() {
+            TournamentVisibilityProjection p = projection(1L, 100L, 99L,
+                    TournamentStatus.OPEN, TournamentVisibility.PUBLIC);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(p));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L), 5L)).containsExactly(1L);
+            verifyNoInteractions(participantRepository);
+        }
+
+        @Test
+        @DisplayName("非公開状態（下書き・中止）の PARTICIPANTS_ONLY だけなら集合照会を呼ばない")
+        void nonPublishedParticipantsOnly_noSetQuery() {
+            TournamentVisibilityProjection draft = projection(1L, 100L, 99L,
+                    TournamentStatus.DRAFT, TournamentVisibility.PARTICIPANTS_ONLY);
+            TournamentVisibilityProjection cancelled = projection(2L, 100L, 99L,
+                    TournamentStatus.CANCELLED, TournamentVisibility.PARTICIPANTS_ONLY);
+            when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
+                    .thenReturn(List.of(draft, cancelled));
+            when(membershipBatchQueryService.snapshotForUser(eq(5L), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L, 2L), 5L)).isEmpty();
             verifyNoInteractions(participantRepository);
         }
     }
@@ -294,7 +371,7 @@ class TournamentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("CANCELLED は SystemAdmin 以外不可視（ARCHIVED 扱い）")
+        @DisplayName("CANCELLED は著者（所属中）と DEPUTY_ADMIN 以上以外には不可視（ARCHIVED 扱い）")
         void cancelled_invisible_to_general_user() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
                     TournamentStatus.CANCELLED, TournamentVisibility.PUBLIC);
@@ -309,29 +386,29 @@ class TournamentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("CANCELLED は SystemAdmin に可視")
-        void cancelled_visible_to_system_admin() {
+        @DisplayName("CANCELLED は SystemAdmin 単独には見えない（非所属と同じ）")
+        void cancelled_invisible_to_system_admin() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
                     TournamentStatus.CANCELLED, TournamentVisibility.PUBLIC);
             when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 5L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
 
         @Test
-        @DisplayName("ARCHIVED は CANCELLED と同じく ARCHIVED 扱い → SystemAdmin のみ可視")
-        void archived_visible_only_to_system_admin() {
+        @DisplayName("ARCHIVED は CANCELLED と同じく ARCHIVED 扱い → SystemAdmin 単独には見えない")
+        void archived_invisible_to_system_admin() {
             TournamentVisibilityProjection p = projection(1L, 100L, 99L,
                     TournamentStatus.ARCHIVED, TournamentVisibility.PUBLIC);
             when(tournamentRepository.findVisibilityProjectionsByIdIn(any()))
                     .thenReturn(List.of(p));
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
-                    .thenReturn(UserScopeRoleSnapshot.forSystemAdmin());
+                    .thenReturn(new UserScopeRoleSnapshot(true, java.util.Map.of(), java.util.Map.of(), java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(resolver.canView(1L, 5L)).isTrue();
+            assertThat(resolver.canView(1L, 5L)).isFalse();
         }
 
         @Test

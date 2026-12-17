@@ -15,15 +15,24 @@ import java.util.Optional;
 /**
  * 招待トークンリポジトリ。
  */
-public interface InviteTokenRepository extends JpaRepository<InviteTokenEntity, Long> {
+public interface InviteTokenRepository extends JpaRepository<InviteTokenEntity, Long>, InviteTokenRepositoryCustom {
 
-    Optional<InviteTokenEntity> findByToken(String token);
+    /** 平文ではなく {@code SecretTokenVault#hash} で得たハッシュで引く。 */
+    Optional<InviteTokenEntity> findByTokenHash(String tokenHash);
 
+    /**
+     * 管理下に古い Entity が残っていると、それをそのまま返す（ロックは取れるが値は古い）。
+     * 承諾・失効の経路では使わず {@link InviteTokenRepositoryCustom#lockFreshByTokenHash(String)} を使うこと
+     * （CMP-260826-1457 §8.2）。
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT t FROM InviteTokenEntity t WHERE t.token = :token")
-    Optional<InviteTokenEntity> findByTokenForUpdate(@Param("token") String token);
+    @Query("SELECT t FROM InviteTokenEntity t WHERE t.tokenHash = :tokenHash")
+    Optional<InviteTokenEntity> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
-    /** 失効同士の競合でも既失効日時を保持するcurrent read。 */
+    /**
+     * 管理下に古い Entity が残っていると、それをそのまま返す。
+     * 失効経路では使わず {@link InviteTokenRepositoryCustom#lockFreshById(Long)} を使うこと。
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM InviteTokenEntity t WHERE t.id = :id")
     Optional<InviteTokenEntity> findByIdForUpdate(@Param("id") Long id);
@@ -63,4 +72,24 @@ public interface InviteTokenRepository extends JpaRepository<InviteTokenEntity, 
      */
     List<InviteTokenEntity> findByTargetUserIdAndOrganizationIdAndRevokedAtIsNull(
             Long targetUserId, Long organizationId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの未失効の SUPPORTER 招待トークン数（COUNT 1 本。MEMBER ロールのトークンは数えない）。
+     */
+    @Query(value = "SELECT COUNT(*) FROM invite_tokens t "
+            + "WHERE t.team_id = :teamId AND t.revoked_at IS NULL "
+            + "AND t.role_id IN (SELECT r.id FROM roles r WHERE r.name = 'SUPPORTER')", nativeQuery = true)
+    long countUnrevokedSupporterTokensByTeam(@Param("teamId") Long teamId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの未失効の SUPPORTER 招待トークンを一括で失効させる（UPDATE 1 本）。
+     * MEMBER ロールのトークンは触らない。未失効だけを条件に持つため、再実行しても追加の変更は起きない（冪等）。
+     *
+     * @return 失効させたトークンの件数
+     */
+    @Modifying
+    @Query(value = "UPDATE invite_tokens SET revoked_at = UTC_TIMESTAMP() "
+            + "WHERE team_id = :teamId AND revoked_at IS NULL "
+            + "AND role_id IN (SELECT r.id FROM roles r WHERE r.name = 'SUPPORTER')", nativeQuery = true)
+    int revokeUnrevokedSupporterTokensByTeam(@Param("teamId") Long teamId);
 }

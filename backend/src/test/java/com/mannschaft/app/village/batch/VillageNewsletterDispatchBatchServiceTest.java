@@ -248,6 +248,97 @@ class VillageNewsletterDispatchBatchServiceTest {
     }
 
     // ========================================================================
+    // 陣 A2b（再開時の下限）AC12: 古い号は配信せず CANCELED・同一村×頻度は最新1号のみ
+    // ========================================================================
+
+    private VillageNewsletterIssueEntity frozenIssueAt(UUID issueId, UUID villageId,
+                                                       LocalDateTime scheduledPublishAt) {
+        VillageNewsletterIssueEntity issue = frozenIssue(1, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(issue, "villageId", villageId);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                issue, "scheduledPublishAt", scheduledPublishAt);
+        issue.setId(issueId);
+        return issue;
+    }
+
+    @Test
+    @DisplayName("AC12: 配信予定が1周期（WEEKLY=1週）より古い FROZEN 号は送信0で CANCELED にする")
+    void 古いFROZEN号_送信せずCANCELED() {
+        VillageNewsletterIssueEntity stale = frozenIssueAt(ISSUE_ID, VILLAGE_ID, NOW.minusDays(8));
+        givenDueIssues(stale);
+
+        int published = batchService.dispatchForDate(NOW);
+
+        assertThat(published).isZero();
+        verify(notificationHelper, never()).notifyPreAuthorized(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(publishService, never()).publishIssue(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+        verify(publishService).cancelIssue(stale.getId());
+    }
+
+    @Test
+    @DisplayName("AC12: 同一村×頻度で2号到来していれば、新しい1号だけ配信し古い号は CANCELED にする")
+    void 同一村頻度で2号到来_最新1号のみ配信() {
+        UUID olderId = UUID.fromString("01956c00-0000-7000-8000-000000000e11");
+        UUID newerId = UUID.fromString("01956c00-0000-7000-8000-000000000e12");
+        VillageNewsletterIssueEntity older = frozenIssueAt(olderId, VILLAGE_ID, NOW.minusDays(3));
+        VillageNewsletterIssueEntity newer = frozenIssueAt(newerId, VILLAGE_ID, NOW.minusHours(1));
+        givenDueIssues(older, newer);
+        given(membershipRepository.findActiveUserSubjectIdsByVillageId(VILLAGE_ID))
+                .willReturn(List.of(USER_1));
+        given(optOutRepository.findByVillageId(VILLAGE_ID)).willReturn(List.of());
+
+        int published = batchService.dispatchForDate(NOW);
+
+        assertThat(published).isEqualTo(1);
+        verify(notificationHelper, times(1)).notifyPreAuthorized(
+                eq(USER_1), anyString(), any(), anyString(), anyString(),
+                anyString(), any(), any(), any(),
+                eq("/villages/" + VILLAGE_ID + "/newsletter/issues/" + newerId), any());
+        verify(publishService).publishIssue(eq(newer), eq(1), eq(1), eq(0));
+        verify(publishService, never()).publishIssue(eq(older), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+        verify(publishService).cancelIssue(older.getId());
+    }
+
+    @Test
+    @DisplayName("AC12: 別の村の号はそれぞれ最新1号として配信される（間引きは村×頻度ごと）")
+    void 別の村の号_それぞれ配信される() {
+        UUID otherVillage = UUID.fromString("01956c00-0000-7000-8000-000000000e21");
+        VillageNewsletterIssueEntity a = frozenIssueAt(ISSUE_ID, VILLAGE_ID, NOW.minusHours(2));
+        VillageNewsletterIssueEntity b = frozenIssueAt(
+                UUID.fromString("01956c00-0000-7000-8000-000000000e22"), otherVillage, NOW.minusHours(1));
+        givenDueIssues(a, b);
+        given(membershipRepository.findActiveUserSubjectIdsByVillageId(any())).willReturn(List.of(USER_1));
+        given(optOutRepository.findByVillageId(any())).willReturn(List.of());
+
+        int published = batchService.dispatchForDate(NOW);
+
+        assertThat(published).isEqualTo(2);
+        verify(publishService, never()).cancelIssue(any());
+    }
+
+    @Test
+    @DisplayName("同一村×頻度でそれより新しい号が PUBLISHED 済みの FROZEN 号は配信せず CANCELED にする")
+    void 新しい号が公開済みのFROZEN号_送信せずCANCELED() {
+        VillageNewsletterIssueEntity behind = frozenIssueAt(ISSUE_ID, VILLAGE_ID, NOW.minusDays(2));
+        givenDueIssues(behind);
+        given(issueRepository.existsByVillageIdAndFrequencyAndStatusAndPeriodEndGreaterThanAndDeletedAtIsNull(
+                VILLAGE_ID, VillageNewsletterFrequency.WEEKLY, VillageNewsletterIssueStatus.PUBLISHED,
+                behind.getPeriodEnd())).willReturn(true);
+
+        int published = batchService.dispatchForDate(NOW);
+
+        assertThat(published).isZero();
+        verify(notificationHelper, never()).notifyPreAuthorized(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(publishService, never()).publishIssue(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+        verify(publishService).cancelIssue(behind.getId());
+    }
+
+    // ========================================================================
     // ヘルパ
     // ========================================================================
 

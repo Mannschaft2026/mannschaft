@@ -36,6 +36,13 @@ public class TeamResponse {
     private TeamMetadataDto metadata;
     private TeamSocialDto social;
     private TeamTimestampsDto timestamps;
+    /**
+     * 公開範囲を「メンバー限定」へ変えた {@code PATCH /teams/{slug}} の応答でだけ値が入る後始末の実数
+     * （CMP-261124-0159・F01.2 02）。遷移しなかった {@code PATCH}・取得系ではすべて {@code null}。
+     */
+    @Schema(description = "公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null）",
+            nullable = true)
+    private TeamVisibilityTransitionDto visibilityTransition;
 
     /** チームの基本情報（名称・ニックネーム）。 */
     public record TeamBasicInfoDto(
@@ -79,6 +86,21 @@ public class TeamResponse {
     public record TeamSocialDto(
             long teamFriendCount,
             long supporterCount
+    ) {}
+
+    /**
+     * 公開範囲をメンバー限定へ変えたときの後始末の実数（コミット時点で在籍していた全員が対象）。
+     *
+     * @param removedSupporters            実際に外したサポーター数
+     * @param removedGuests                実際に外したゲスト数
+     * @param rejectedApplications         却下した PENDING 申請数
+     * @param revokedSupporterInviteTokens 無効化した SUPPORTER 招待トークン数
+     */
+    public record TeamVisibilityTransitionDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int removedSupporters,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int removedGuests,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int rejectedApplications,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int revokedSupporterInviteTokens
     ) {}
 
     /** チームのタイムスタンプ情報。 */

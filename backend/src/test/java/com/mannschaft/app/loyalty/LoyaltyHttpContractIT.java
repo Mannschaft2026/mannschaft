@@ -272,7 +272,7 @@ class LoyaltyHttpContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 先行_AC25TEAM停止後も現スタッフ権限で本人とALLと詳細の無効理由を読める() throws Exception {
-        Long team = team(); admin(actorId,team);
+        Long team = team(); staffAdmin(actorId,team);
         store.getPrograms().saveAndFlush(LoyaltyTestFixture.program(team));
         var rule = store.getRules().saveAndFlush(LoyaltyTestFixture.rule(team)); var location = location(team,true);
         var now = time.now();
@@ -405,7 +405,7 @@ class LoyaltyHttpContractIT extends AbstractMySqlIntegrationTest {
                 .scopeType(com.mannschaft.app.membership.domain.ScopeType.TEAM).scopeId(team)
                 .roleKind(com.mannschaft.app.membership.domain.RoleKind.MEMBER).joinedAt(LocalDateTime.ofInstant(time.now(), SERVER_ZONE)).invitedBy(actorId).build());
         var deputy = roles.findByName("DEPUTY_ADMIN").orElseGet(() -> roles.saveAndFlush(RoleEntity.builder()
-                .name("DEPUTY_ADMIN").displayName("副管理者").priority(100).isSystem(true).build()));
+                .name("DEPUTY_ADMIN").displayName("副管理者").priority(com.mannschaft.app.role.authorization.RolePriority.priority("DEPUTY_ADMIN")).isSystem(true).build()));
         userRoles.saveAndFlush(UserRoleEntity.builder().userId(actorId).roleId(deputy.getId()).teamId(team).grantedBy(actorId).build());
         var permission = permissions.findByNameIn(java.util.List.of("TEAM_LOYALTY_OPERATE")).stream().findFirst()
                 .orElseGet(() -> permissions.saveAndFlush(com.mannschaft.app.role.entity.PermissionEntity.builder()
@@ -495,7 +495,7 @@ class LoyaltyHttpContractIT extends AbstractMySqlIntegrationTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(ProjectionChange.class)
     void 補強_AC25現在状態の変更は実HTTPへ投影しGETでは保存申請を変更しない(ProjectionChange change) throws Exception {
-        Long team = team(); Long staff = users.saveAndFlush(LoyaltyTestFixture.user()).getId(); admin(staff,team);
+        Long team = team(); Long staff = users.saveAndFlush(LoyaltyTestFixture.user()).getId(); staffAdmin(staff,team);
         var program = store.getPrograms().saveAndFlush(LoyaltyTestFixture.program(team).toBuilder()
                 .targetAudience(Audience.SUPPORTERS_AND_ABOVE).build());
         var membership = memberships.saveAndFlush(com.mannschaft.app.membership.entity.MembershipEntity.builder()
@@ -541,7 +541,7 @@ class LoyaltyHttpContractIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 補強_AC30無効候補201件の空ページでも検査済み200件目から次へ進む() throws Exception {
-        Long team = team(); admin(actorId,team);
+        Long team = team(); staffAdmin(actorId,team);
         store.getPrograms().saveAndFlush(LoyaltyTestFixture.program(team));
         var rule = store.getRules().saveAndFlush(LoyaltyTestFixture.rule(team));
         var location = location(team,false); var now = time.now();
@@ -607,9 +607,21 @@ class LoyaltyHttpContractIT extends AbstractMySqlIntegrationTest {
         return teams.saveAndFlush(TeamEntity.builder().name("HTTP試験").slug("loyalty-http-"+UUID.randomUUID().toString().substring(0,12))
                 .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE).supporterEnabled(false).build()).getId();
     }
+    /**
+     * 在籍（正式メンバー）したうえでの ADMIN。試験のチームは非公開（{@code MEMBERS_AND_ABOVE}）で、スタッフ向けの読み取りは
+     * 在籍の無いロールだけの元管理者を権限の無い人と同一の LOYALTY_002 で拒否する（CMP-261124-0159 PR-Z4・F00 §20.2 規則 9）。
+     * 現役の管理者は在籍を持つので、読み取りの正常系はこの形で作る。
+     */
+    private UserRoleEntity staffAdmin(Long user, Long team) {
+        memberships.saveAndFlush(com.mannschaft.app.membership.entity.MembershipEntity.builder().userId(user)
+                .scopeType(com.mannschaft.app.membership.domain.ScopeType.TEAM).scopeId(team)
+                .roleKind(com.mannschaft.app.membership.domain.RoleKind.MEMBER)
+                .joinedAt(LocalDateTime.ofInstant(time.now(), SERVER_ZONE)).invitedBy(user).build());
+        return admin(user, team);
+    }
     private UserRoleEntity admin(Long user, Long team) {
         var role = roles.findByName("ADMIN").orElseGet(() -> roles.saveAndFlush(RoleEntity.builder()
-                .name("ADMIN").displayName("管理者").priority(100).isSystem(true).build()));
+                .name("ADMIN").displayName("管理者").priority(com.mannschaft.app.role.authorization.RolePriority.priority("ADMIN")).isSystem(true).build()));
         return userRoles.saveAndFlush(UserRoleEntity.builder().userId(user).roleId(role.getId()).teamId(team).grantedBy(user).build());
     }
     private LoyaltyTransactionEntity receipt(Long team, Long user, UUID key, RequestOperation operation, UUID rule, byte[] hash) {

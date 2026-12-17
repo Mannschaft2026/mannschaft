@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 
 // 実Nuxt/CSSの操作領域番人。API境界だけfixture化し、実認可・実機の証拠とは分ける。
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -34,6 +35,8 @@ async function openShift(page: Page, data = slots) {
       '/api/v1/chat/channels': [], '/api/v1/mentions': [],
       '/api/v1/inbox/summary': { byState: {}, byPriority: {}, bySourceType: {} },
       '/api/v1/active-incidents': { incidents: [] },
+      // layouts/default の PendingInviteDialog がログイン後に呼ぶ。参加待ち招待なしは data:null
+      '/api/v1/me/pending-invite': null,
     }
     if (request.method() === 'GET' && Object.hasOwn(fixtures, path)) {
       await route.fulfill({ json: { data: fixtures[path] } })
@@ -43,6 +46,8 @@ async function openShift(page: Page, data = slots) {
     unhandled.push(`${request.method()} ${path}`)
     await route.fulfill({ status: 500, json: { error: { code: 'TEST_UNHANDLED_BOUNDARY', message: 'Unstubbed external boundary' } } })
   })
+  // 範囲外ルート（閉鎖表）の閉鎖状態は「開」で返す（先行リリース A4-1。catch-all より後に登録して優先させる）。
+  await mockExtendedScopeOpen(page)
   await page.goto('/my/shift')
   await waitForHydration(page)
   await expect(page).toHaveURL(/\/my\/shift$/)

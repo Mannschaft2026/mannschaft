@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { installFriendContractFixture } from './friend-contract-fixture'
+import { friendFollowOperationId, installFriendContractFixture } from './friend-contract-fixture'
 
 /**
  * CMP-261014-2035 E1–E7: 実在するUI操作のモック通信契約。
@@ -35,9 +35,13 @@ test('E4 フォローPOSTのslug bodyと一覧再取得を確認する', async (
   await page.getByTestId('friend-follow-button').click()
   await expect(page.getByTestId('friend-follow-slug-input')).toBeVisible()
   await page.getByTestId('friend-follow-slug-input').fill('rival-fc')
+  await page.getByTestId('friend-request-review').click()
   await page.getByTestId('friend-follow-submit').click()
   await expect(page.getByText('Rival FC', { exact: true })).toBeVisible()
-  expect(fixture.calls.filter(call => call.method === 'POST')).toEqual([{ method: 'POST', path: friendsUrl + '/follow', query: '', body: { targetTeamSlug: 'rival-fc' } }])
+  expect(fixture.calls.filter(call => call.method === 'POST')).toEqual([
+    { method: 'POST', path: friendsUrl + '/follow-operations', query: '', body: { targetTeamSlug: 'rival-fc' } },
+    { method: 'POST', path: friendsUrl + '/follow', query: '', body: { targetTeamSlug: 'rival-fc', operationId: friendFollowOperationId } },
+  ])
   expect(fixture.calls.filter(call => call.path === friendsUrl && call.method === 'GET')).toHaveLength(2)
 })
 

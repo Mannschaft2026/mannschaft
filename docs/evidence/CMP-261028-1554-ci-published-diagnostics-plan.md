@@ -15,15 +15,17 @@
 
 ## 受け入れ条件
 
+2026-12-01 JSTの現行 Backend CI は8シャード（0〜7）。以下の合格条件は現行matrixを基準とし、登録時の6シャード観測は履歴として保持する。
+
 | AC | 条件と必要な試験 |
 |---|---|
-| D-1 正常 | テスト実行を要するPRで、同一run・head・対象attemptに対応するshard0〜5の公開診断が全件そろい、既存の正常診断形式を満たす場合だけ、他の必須ジョブ成功と合わせて集約gateが成功する。正常6件のfixtureと修正HEADの実CIで確認する |
-| D-2 欠損・空 | 公開artifactが全件無い場合、6件中1件無い場合、空archive、空の必須ファイルをそれぞれ独立検体で拒否する。uploadのwarnや成功stepだけを公開成功の証拠にしない |
+| D-1 正常 | テスト実行を要するPRで、同一run・head・対象attemptに対応するshard0〜7の公開診断が全件そろい、既存の正常診断形式を満たす場合だけ、他の必須ジョブ成功と合わせて集約gateが成功する。正常8件のfixtureと修正HEADの実CIで確認する |
+| D-2 欠損・空 | 公開artifactが全件無い場合、8件中1件無い場合、空archive、空の必須ファイルをそれぞれ独立検体で拒否する。uploadのwarnや成功stepだけを公開成功の証拠にしない |
 | D-3 部分欠損 | archiveが存在しても必須診断ファイルの一部欠損・不正JSON・途中切断を拒否する。現行producer/consumerから必須ファイルと各実行結果ごとの有効形式を実装前に列挙し、各欠損を試験する。任意のheapdumpが無いことは欠損扱いにしない |
 | D-4 途中失敗 | upload失敗・cancel・timeout、artifact一覧/取得APIのエラーや検証処理の失敗を成功へ倒さず、集約gateを非成功とする。既存のテスト失敗/cancel/timeoutの拒否も維持する |
 | D-5 境界・取り違え | 別run/head/attemptの同名・旧artifactで不足を補わず、shard重複・範囲外も拒否する。失敗ジョブのみ再試行した場合はGitHubが継承する成功ジョブと再試行ジョブの対応を明示的に検証し、無関係な世代を混ぜない |
-| D-6 互換 | docs-only skip成功、正当なtest cache hit、既存6shard・engine/tag/filter・heap/fork/context設定を維持する。cache hitをfresh実測として強制しない。Test終端・ローカル診断検証と公開artifact検証の結果を区別し、夜間重み再生成の拒否条件を緩和しない |
-| D-7 証拠・負荷 | 検証の対象run/head/ジョブ世代/shardと失敗理由を安全なログに残し、secretや診断内容全体を出力しない。取得範囲を対象6shardに限定し、待機/再試行に有限上限を設ける。各負試験の先行red→green・同HEAD成功CI・検分を記録する |
+| D-6 互換 | docs-only skip成功、正当なtest cache hit、現行8shard・engine/tag/filter・heap/fork/context設定を維持する。cache hitをfresh実測として強制しない。Test終端・ローカル診断検証と公開artifact検証の結果を区別し、夜間重み再生成の拒否条件を緩和しない |
+| D-7 証拠・負荷 | 検証の対象run/head/ジョブ世代/shardと失敗理由を安全なログに残し、secretや診断内容全体を出力しない。取得範囲を対象8shardに限定し、待機/再試行に有限上限を設ける。各負試験の先行red→green・同HEAD成功CI・検分を記録する |
 
 攻め口5類型: 空/0/null相当はD-2/3、境界はD-5/6、途中失敗はD-4。認可はGitHub Actionsの既存権限境界を維持し、PR由来コードをtrusted権限で実行しない（D-7の検分で確認）。アプリの認可/API/DBは対象外。性能はD-7の限定取得・有限待機を試験し、アプリ性能改善を主張しない。
 

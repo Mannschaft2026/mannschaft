@@ -65,6 +65,7 @@ public final class StripeBillingObjectView {
             long discountAmount,
             long taxAmount,
             boolean taxInclusive,
+            boolean proration,
             Integer taxRateBasisPoints,
             String taxName,
             String priceRef,

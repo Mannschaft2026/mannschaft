@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1253",
+  "scope": "app",
+  "implementation": {
+    "pr": 5831,
+    "sha": "5e1f8d5cad1763df529c3eac69fa48c4900c2eab"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "GET・更新応答に実枠の版（Long）を返し、割当の追加・解除・移動が最新の版を使うこと。連続操作・古い版の409・初回0・欠落時の書込拒否・2^31境界でDBと履歴が不変であること",
+      "tests": [
+        {
+          "name": "ShiftSlotVersionContractIT（枠版番号の実API契約）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotVersionContractIT.java"
+        },
+        {
+          "name": "ShiftSlotServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotServiceTest.java"
+        },
+        {
+          "name": "ShiftSlotFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftSlotFacadeTest.java"
+        },
+        {
+          "name": "ShiftSwapApprovalAtomicityConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAtomicityConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存の認可・通知・自動割当の契約を維持すること",
+      "tests": [
+        {
+          "name": "ShiftAssignmentAddedTodoNotificationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentAddedTodoNotificationContractIT.java"
+        },
+        {
+          "name": "ShiftAutoAssignCurrentSourceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "FE: 割当済みchipを別の枠へドラッグで移動でき、プールからの追加・同じ枠へのdropの扱いと処理中のドラッグ不可が正しいこと",
+      "tests": [
+        {
+          "name": "ShiftBoardMatrix.drag.spec.ts",
+          "evidence": "frontend/app/components/shift/ShiftBoardMatrix.drag.spec.ts"
+        },
+        {
+          "name": "ShiftBoardCell.spec.ts（同居spec）",
+          "evidence": "frontend/app/components/shift/ShiftBoardCell.spec.ts"
+        },
+        {
+          "name": "ShiftBoardCell.spec.ts（tests配下）",
+          "evidence": "frontend/tests/unit/components/shift/ShiftBoardCell.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実BE・実FE・複製DB、モックなし。2026-12-15）: ADMINの移動・多重操作、MEMBERの権限なし、他テナントのURL・API直打ち、古い版の409と復旧、2^31以上の版が9/9合格。アリシゼーション4住民で本PR起因の確定不備なし",
+      "tests": [
+        {
+          "name": "実機E2E 9/9（frontend/tests/e2e/real/cmp-261008-1253-shift-chip-move.real.spec.ts）",
+          "evidence": "docs/evidence/CMP-261008-1253-jikki-alicization-20261215.md"
+        },
+        {
+          "name": "アリシゼーション4住民と裏取り",
+          "evidence": "docs/evidence/CMP-261008-1253-jikki-alicization-20261215.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49553788301
+    },
+    {
+      "runId": 49553788290
+    },
+    {
+      "runId": 49553788151
+    },
+    {
+      "runId": 49553788163
+    },
+    {
+      "runId": 49553788442
+    },
+    {
+      "runId": 49553788269
+    },
+    {
+      "runId": 49553788320
+    },
+    {
+      "runId": 49553788214
+    },
+    {
+      "runId": 49553788310
+    },
+    {
+      "runId": 49553788367
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5831"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1253-jikki-alicization-20261215.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1253-jikki-alicization-20261215.md"
+    }
+  },
+  "regressions": []
+}

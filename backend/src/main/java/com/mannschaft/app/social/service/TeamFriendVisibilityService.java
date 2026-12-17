@@ -90,12 +90,12 @@ public class TeamFriendVisibilityService {
      */
     private void recordVisibilityChangeAudit(Long userId, Long teamId,
                                              Long teamFriendId, boolean before, boolean after) {
-        auditLogService.record(
+        TeamFriendOperations.afterCommit(() -> auditLogService.record(
                 "FRIEND_VISIBILITY_CHANGED", userId, null,
                 teamId, null,
                 null, null, null,
                 String.format(
                         "{\"team_friend_id\":%d,\"is_public_before\":%s,\"is_public_after\":%s}",
-                        teamFriendId, before, after));
+                        teamFriendId, before, after)));
     }
 }

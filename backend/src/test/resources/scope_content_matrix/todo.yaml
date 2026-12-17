@@ -1,0 +1,112 @@
+# CMP-261124-0159 PR-D3: TODO・プロジェクト・マイルストーン（F02.5） の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: todo
+routes:
+  - id: R-todo-1
+    method: GET
+    path: /api/v1/teams/{slug}/projects/{projectId}/gates
+    params: { projectId: "@project" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-2
+    method: GET
+    path: /api/v1/teams/{slug}/projects/{projectId}
+    params: { projectId: "@project" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-3
+    method: GET
+    path: /api/v1/teams/{slug}/projects/{projectId}/milestones
+    params: { projectId: "@project" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-4
+    method: GET
+    path: /api/v1/teams/{slug}/projects/{projectId}/todos
+    params: { projectId: "@project" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-5
+    method: GET
+    path: /api/v1/teams/{slug}/projects
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-6
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}/children
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-7
+    method: GET
+    path: /api/v1/teams/{slug}/todos/gantt?from=2026-01-01&to=2026-12-31
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-8
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}/my-memo
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-9
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-10
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}/comments
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-11
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}/memos
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-12
+    method: GET
+    path: /api/v1/teams/{slug}/todos
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-13
+    method: GET
+    path: /api/v1/teams/{slug}/todos/{todoId}/handoffs
+    params: { todoId: "@todo" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-todo-14
+    method: GET
+    path: /api/v1/teams/{slug}/todo-status-labels
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

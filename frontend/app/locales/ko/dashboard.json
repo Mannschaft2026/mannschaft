@@ -153,7 +153,8 @@
       "org-tournament-summary": "대회 요약",
       "team-match-summary": "경기 요약",
       "projects": "프로젝트",
-      "my-timeline": "통합 타임라인"
+      "my-timeline": "통합 타임라인",
+      "personal-effort": "노력 기록"
     },
     "widget_descriptions": {
       "event-dismissal-reminder": "해산 알림이 아직 발송되지 않은 이벤트 리마인더",
@@ -167,7 +168,7 @@
       "quick-memo": "미정리 메모 최신 5건",
       "reflection-today": "오늘의 회고 입력",
       "unread-threads": "읽지 않은 채팅 스레드",
-      "team-announcements": "소속 팀의 게시판과 공지",
+      "team-announcements": "소속 팀의 공지",
       "org-announcements": "소속 조직의 게시판과 공지",
       "my-blog": "내 블로그 글",
       "my-teams": "참여 중인 팀 목록",
@@ -197,7 +198,8 @@
       "org-tournament-summary": "주최하는 대회 요약",
       "team-match-summary": "최근 경기 결과와 기록",
       "projects": "프로젝트 진행 상황과 목록",
-      "my-timeline": "소속 팀·조직의 게시물을 한눈에 표시"
+      "my-timeline": "소속 팀·조직의 게시물을 한눈에 표시",
+      "personal-effort": "오늘의 기록 건수와 최근 기록"
     },
     "notices": {
       "actionRequiredTab": "처리 필요",
@@ -211,6 +213,7 @@
       "chipCirculation": "회람판",
       "chipSurvey": "설문",
       "chipAttendance": "출석 확인",
+      "chipConfirmable": "확인 알림",
       "chipOverdueTodo": "기한 초과 TODO",
       "deadlineOverdue": "기한 초과",
       "deadlineToday": "오늘",
@@ -329,7 +332,8 @@
         "status": {
           "draft": "임시 저장",
           "published": "공개",
-          "scheduled": "예약"
+          "scheduled": "예약",
+          "unpublished": "비공개"
         }
       },
       "myCalendar": {
@@ -404,6 +408,16 @@
         "chatTitle": "채팅",
         "chatDesc": "읽지 않은 메시지",
         "empty": "읽지 않은 항목이 없습니다"
+      },
+      "personalEffort": {
+        "title": "노력 기록",
+        "todayCount": "오늘의 기록: {count}건",
+        "todayCountAtLeast": "오늘의 기록: {count}건 이상",
+        "recent": "최근 기록",
+        "empty": "아직 기록이 없습니다",
+        "error": "노력 기록을 불러오지 못했습니다",
+        "record": "기록하기",
+        "review": "돌아보기"
       }
     }
   },
@@ -444,6 +458,8 @@
       "circulation": "회람판",
       "survey": "설문",
       "attendance": "출석 확인",
+      "confirmable": "확인 알림",
+      "confirmableViewAll": "확인 알림 모두 보기",
       "unconfirmed": "{count}건 미확인",
       "unanswered": "{count}건 미응답",
       "empty": "처리가 필요한 항목이 없습니다",

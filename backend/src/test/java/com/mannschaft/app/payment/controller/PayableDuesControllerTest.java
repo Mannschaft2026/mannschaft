@@ -53,6 +53,9 @@ class PayableDuesControllerTest {
     @Mock
     private PayableDuesService payableDuesService;
 
+    @Mock
+    private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -62,7 +65,7 @@ class PayableDuesControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        PayableDuesController controller = new PayableDuesController(payableDuesService);
+        PayableDuesController controller = new PayableDuesController(payableDuesService, paymentItemAccessFacade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -100,7 +103,7 @@ class PayableDuesControllerTest {
         BulkCheckoutResponse response = new BulkCheckoutResponse(List.of(
                 BulkCheckoutResultItem.checkedOut(10L),
                 BulkCheckoutResultItem.skipped(11L, "ALREADY_PAID")));
-        given(payableDuesService.bulkCheckout(anyLong(), any(BulkCheckoutRequest.class)))
+        given(paymentItemAccessFacade.bulkCheckout(anyLong(), any(BulkCheckoutRequest.class)))
                 .willReturn(response);
 
         String body = objectMapper.writeValueAsString(

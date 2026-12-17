@@ -1,0 +1,21 @@
+{
+  "cmpId": "CMP-260904-1003",
+  "implementationCandidate": "84fc21aefc30846485e6e0e64783b58723fcfaaf",
+  "verificationDate": "2026-12-14",
+  "fixture": "隔離した実アプリとMySQLの合成アカウント",
+  "scenario": "手動発行と退会申請を並行実行し、退会APIの応答直後に取得・発行とDBを照合する",
+  "http": {
+    "withdrawal": 200,
+    "concurrentIssue": 201,
+    "defaultsAfterWithdrawal": 403,
+    "issueAfterWithdrawal": 403
+  },
+  "countsImmediatelyAfterWithdrawal": {
+    "reminders": 1,
+    "idempotency-records": 4,
+    "original-archive": 1
+  },
+  "assertion": "退会受付後に候補0件・再送照合0件、既発行原本1件",
+  "result": "failed",
+  "reason": "退会申請が発行するイベントを候補削除リスナーが購読していなかった"
+}

@@ -97,10 +97,15 @@ erDiagram
 | [chart](chart.md) | `chart_records` | `team_id` | ID参照 | `teams` |
 | [chart](chart.md) | `chart_section_settings` | `team_id` | ID参照 | `teams` |
 | [chat](chat.md) | `chat_channels` | `team_id` | ID参照 | `teams` |
+| [cms](cms.md) | `blog_post_publication_requests` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_post_series` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_post_shares` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_posts` | `team_id` | ID参照 | `teams` |
+| [cms](cms.md) | `blog_scope_settings` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_tags` | `team_id` | ID参照 | `teams` |
+| [effortrecord](effortrecord.md) | `effort_definitions` | `team_id` | ID参照 | `teams` |
+| [effortrecord](effortrecord.md) | `effort_records` | `share_team_id` | ID参照 | `teams` |
+| [effortrecord](effortrecord.md) | `effort_team_shares` | `team_id` | ID参照 | `teams` |
 | [equipment](equipment.md) | `equipment_items` | `team_id` | ID参照 | `teams` |
 | [event](event.md) | `event_delegations` | `team_id` | ID参照 | `teams` |
 | [family](family.md) | `coin_toss_results` | `team_id` | ID参照 | `teams` |
@@ -199,6 +204,7 @@ erDiagram
 | [ticket](ticket.md) | `ticket_books` | `team_id` | ID参照 | `teams` |
 | [ticket](ticket.md) | `ticket_payments` | `team_id` | ID参照 | `teams` |
 | [ticket](ticket.md) | `ticket_products` | `team_id` | ID参照 | `teams` |
+| [timeline](timeline.md) | `timeline_effort_sources` | `team_id` | ID参照 | `teams` |
 | [timetable](timetable.md) | `personal_timetable_share_targets` | `team_id` | ID参照 | `teams` |
 | [timetable](timetable.md) | `personal_timetable_slots` | `linked_team_id` | ID参照 | `teams` |
 | [timetable](timetable.md) | `timetable_terms` | `team_id` | ID参照 | `teams` |
@@ -325,6 +331,8 @@ erDiagram
 | `reminder_48h_enabled` | `tinyint(1)` | NO | `1` |  |
 | `reminder_24h_enabled` | `tinyint(1)` | NO | `1` |  |
 | `reminder_12h_enabled` | `tinyint(1)` | NO | `0` |  |
+| `deputy_shift_view_enabled` | `tinyint(1)` | NO | `0` |  |
+| `deputy_hourly_rate_view_enabled` | `tinyint(1)` | NO | `0` |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 

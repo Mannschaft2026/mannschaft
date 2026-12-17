@@ -1,0 +1,42 @@
+# CMP-261124-0159 PR-D3: アンケート（F05.4） の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: survey
+routes:
+  - id: R-survey-1
+    method: GET
+    path: /api/v1/teams/{slug}/surveys/{surveyId}/results/export
+    params: { surveyId: "@survey" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-survey-2
+    method: GET
+    path: /api/v1/teams/{slug}/surveys/{surveyId}/respondents
+    params: { surveyId: "@survey" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-survey-3
+    method: GET
+    path: /api/v1/teams/{slug}/surveys/stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-survey-4
+    method: GET
+    path: /api/v1/teams/{slug}/surveys/{surveyId}
+    params: { surveyId: "@survey" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-survey-5
+    method: GET
+    path: /api/v1/teams/{slug}/surveys
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -25,8 +25,9 @@ import java.time.Instant;
  * 参加申請を表す。{@code invite_tokens} と同じ流儀（{@link #teamId} / {@link #organizationId} の
  * どちらか一方のみ非 NULL）でスコープを表現する（クロスドメイン FK 禁止・原則1）。</p>
  *
- * <p>PENDING 中の重複申請は {@code UNIQUE(scope, requester, status)}（TEAM/ORGANIZATION 双方）で
- * DB 層でも拒否する。サービス層の事前チェックはこれの一次防御に過ぎず、競合時の
+ * <p>PENDING 中の重複申請は {@code UNIQUE(scope, requester, pending_uq)}（TEAM/ORGANIZATION 双方）で
+ * DB 層でも拒否する（{@link #pendingUq} は PENDING のときだけ 1 の生成列。終端状態の履歴は何件でも並ぶ。
+ * CMP-260909-1033 で {@code status} 直結の旧制約から張り替えた: {@code V280.20261204050250}）。サービス層の事前チェックはこれの一次防御に過ぎず、競合時の
  * {@code DataIntegrityViolationException} をサービス層で捕捉し既存 PENDING 行へ冪等応答する
  * （二重防御。DB migration: {@code V203.20260905143506__create_join_requests_table.sql}）。</p>
  *
@@ -43,8 +44,8 @@ import java.time.Instant;
         // 重複申請を DB 層で拒否する検証（検分P1-1/P2）が偽陽性で通ってしまう
         // （金型: AdDailyStatsEntity#uk_campaign_ad_date）。
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_jr_team_pending", columnNames = {"team_id", "requester_user_id", "status"}),
-                @UniqueConstraint(name = "uk_jr_org_pending", columnNames = {"organization_id", "requester_user_id", "status"})
+                @UniqueConstraint(name = "uk_jr_team_pending", columnNames = {"team_id", "requester_user_id", "pending_uq"}),
+                @UniqueConstraint(name = "uk_jr_org_pending", columnNames = {"organization_id", "requester_user_id", "pending_uq"})
         })
 @Getter
 @Setter
@@ -82,6 +83,21 @@ public class JoinRequestEntity extends UuidV7Entity {
 
     @Column(name = "review_comment", length = 500)
     private String reviewComment;
+
+    /** 申請者本人が取り消した日時（{@link JoinRequestStatus#WITHDRAWN} のときのみ。CMP-260909-1033）。 */
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+
+    /**
+     * 一意性用の生成列（PENDING のときだけ 1、終端状態は NULL）。DB が算出するため読み取り専用。
+     *
+     * <p><b>Flyway DDL（{@code V280.20261204050250__allow_join_request_withdrawal.sql}）と一字一句同じ定義で
+     * あること</b>。統合テストは {@code ddl-auto: create} ＋ {@code flyway.enabled: false} で走るため、
+     * ここが欠けると IT の表にだけ制約が無い（あるいはその逆）状態になる（金型: {@code ShiftRequestEntity#activeUq}）。</p>
+     */
+    @Column(name = "pending_uq", insertable = false, updatable = false,
+            columnDefinition = "TINYINT GENERATED ALWAYS AS (IF(status = 'PENDING', 1, NULL)) VIRTUAL")
+    private Integer pendingUq;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

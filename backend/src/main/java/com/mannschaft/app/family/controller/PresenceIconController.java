@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.PresenceIconRequest;
 import com.mannschaft.app.family.dto.PresenceIconResponse;
 import com.mannschaft.app.family.service.PresenceIconService;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * プレゼンスアイコンコントローラー。カスタムプレゼンスアイコンAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/presence/icons")
 @Tag(name = "プレゼンスアイコン", description = "F01.4 カスタムプレゼンスアイコン")

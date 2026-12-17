@@ -7,7 +7,7 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, isMember, loadPermissions, roleLoadFailed } = useRoleAccess('team', teamSlug)
 
 const selectedThread = ref<BulletinThreadResponse | null>(null)
 const showCreateDialog = ref(false)
@@ -17,6 +17,8 @@ const { getTeam } = useTeamApi()
 const { handleApiError } = useErrorHandler()
 const linkLoading = ref(false)
 const linkError = shallowRef<unknown>(null)
+/** 権限の取得失敗（CMP-261124-0159 PR-F1 / AC-0159-87）。無表示で「権限なし」に倒して空の一覧に化けさせない。 */
+const permissionError = shallowRef<unknown>(null)
 let linkSequence = 0
 
 /** 元リンクのthreadIdはこのscopeの詳細APIで認可してから開く。 */
@@ -63,7 +65,17 @@ function onSwitchTab(tab: 'threads' | 'archive') {
   selectedThread.value = null
 }
 
-onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
+async function loadPermissionsAndThread(): Promise<void> {
+  permissionError.value = null
+  const result = await loadPermissions()
+  if (!result.ok) {
+    permissionError.value = result.error ?? new Error('permission load failed')
+    return
+  }
+  await loadLinkedThread()
+}
+
+onMounted(() => { void loadPermissionsAndThread() })
 </script>
 
 <template>
@@ -72,8 +84,11 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
       <PageHeader :title="t('bulletin.title')" :back-to="`/teams/${teamSlug}`" />
     </div>
 
+    <!-- 権限取得に失敗したら一覧を出さずエラーを示す（親シェルが 403/404 を先に判定済み） -->
+    <DashboardErrorState v-if="permissionError || roleLoadFailed" :error="permissionError" @retry="loadPermissionsAndThread" />
+
     <!-- スレッド詳細表示中 -->
-    <PageLoading v-if="linkLoading" />
+    <PageLoading v-else-if="linkLoading" />
     <DashboardErrorState v-else-if="linkError" :error="linkError" @retry="loadLinkedThread" />
     <div v-else-if="selectedThread" class="mx-auto max-w-3xl">
       <BulletinThreadDetail
@@ -88,7 +103,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
       <div class="mb-4 flex gap-2 border-b border-surface-200 dark:border-surface-700">
         <button
           type="button"
-          class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex min-h-[44px] items-center border-b-2 px-3 py-2 text-sm font-medium transition-colors"
           :class="activeTab === 'threads' ? 'border-primary text-primary' : 'border-transparent text-surface-500 hover:text-surface-700'"
           @click="onSwitchTab('threads')"
         >
@@ -96,7 +111,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
         </button>
         <button
           type="button"
-          class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex min-h-[44px] items-center border-b-2 px-3 py-2 text-sm font-medium transition-colors"
           :class="activeTab === 'archive' ? 'border-primary text-primary' : 'border-transparent text-surface-500 hover:text-surface-700'"
           @click="onSwitchTab('archive')"
         >
