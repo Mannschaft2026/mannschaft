@@ -1,6 +1,7 @@
 package com.mannschaft.app.joinrequest.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.joinrequest.JoinRequestErrorCode;
 import com.mannschaft.app.joinrequest.dto.JoinRequestCreateRequest;
@@ -70,6 +71,8 @@ public class JoinRequestService {
     private final AccessControlService accessControlService;
     private final MembershipGrantService membershipGrantService;
     private final ApplicationEventPublisher eventPublisher;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールを管理者扱いしない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================================================
     // 申請作成
@@ -161,9 +164,13 @@ public class JoinRequestService {
         if (SCOPE_TEAM.equals(normalizedScopeType)) {
             var summary = teamService.findJoinabilitySummary(scopeId)
                     .orElseThrow(() -> new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND));
+            // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: isAdminOrAbove は user_roles だけを見るため、非公開チーム
+            // （MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った元管理者も通っていた。親チーム上限（区分 (b)。§3.6 により
+            // SYSTEM_ADMIN も免除しない）を AND し、上限を越える閲覧者には部外者と同一の 404（申請者・申請文を返さない）。
             if (summary.archived() || summary.provisioned()
                     || (!summary.isPublic() && !accessControlService.isAdminOrAbove(
-                            actorUserId, scopeId, normalizedScopeType))) {
+                            actorUserId, scopeId, normalizedScopeType))
+                    || scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, normalizedScopeType)) {
                 throw new BusinessException(JoinRequestErrorCode.SCOPE_NOT_FOUND, HttpStatus.NOT_FOUND);
             }
         } else {
