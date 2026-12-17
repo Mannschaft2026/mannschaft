@@ -304,6 +304,8 @@ class PatrolSandboxIT extends AbstractMySqlIntegrationTest {
                 long team = switch (spec.tenant()) {
                     case A -> env.teamA();
                     case C -> env.teamC();
+                    // 第2段・主体隊で足した別テナント B（子資源の越境の親スコープ）。この試験では使わない
+                    case B -> env.foreignTeam();
                     case MISSING -> 999_999_999L;
                 };
                 return row.path().replace("{teamId}", Long.toString(team));

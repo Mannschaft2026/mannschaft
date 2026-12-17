@@ -1,0 +1,528 @@
+package com.mannschaft.app.common.authzpatrol;
+
+import com.mannschaft.app.common.authzpatrol.PatrolChildContracts.Child;
+import com.mannschaft.app.common.authzpatrol.PatrolChildContracts.Required;
+import com.mannschaft.app.common.authzpatrol.PatrolDelegations.AltPath;
+import com.mannschaft.app.common.authzpatrol.PatrolDelegations.Delegation;
+import com.mannschaft.app.common.authzpatrol.PatrolDelegations.PlainDeputy;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Client;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Kind;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Obs;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Result;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.ScopeShape;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Subject;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Tenant;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.UrlFactory;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.UrlSpec;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.method.HandlerMethod;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 主体隊の不変条件の検出力の対照（戦役 CMP-261216-0851 第2段、AC-19）。
+ *
+ * <p>新しい違反型ごとに、欠陥のある合成 Controller を「混ぜると赤（違反を検出）」、健全な合成 Controller に「外すと緑（違反なし）」を
+ * 確かめる。作法は {@link PatrolEngineDetectionTest} と同じ（standalone の MockMvc にだけ載せ、通常のコンテキストには載せない。
+ * 主体は要求ヘッダで合成 Controller に伝える）。</p>
+ * <ul>
+ *   <li>{@code SUPPORTER_ON_ADMIN_2XX}・{@code GUEST_ON_ADMIN_2XX}（AC-15）</li>
+ *   <li>{@code DEPUTY_WITHOUT_PERMISSION_2XX}（AC-16。①が不成立の書き込み行では③の拒否を数えない）</li>
+ *   <li>{@code CHILD_EXISTENCE_HIDING}（AC-12。既存の {@code EXISTENCE_HIDING} と別名で、両方が残る）</li>
+ *   <li>{@code CHILD_CROSS_TENANT}（AC-13）</li>
+ *   <li>{@code CONTRACT_DENY_2XX}・{@code CONTRACT_ALLOW_DENIED}（AC-17 の個別契約）</li>
+ *   <li>観測（AC-18。SCOPE_MEMBER の GET で SUPPORTER・GUEST の 2xx は違反にしない）</li>
+ * </ul>
+ */
+@Tag("authz-patrol")
+@DisplayName("主体隊の不変条件の検出力の対照（合成 Controller。AC-19）")
+class PatrolPrincipalDetectionTest {
+
+    private static final String SUBJECT_HEADER = "X-Patrol-Subject";
+    private static final String TEAM_A = "1";
+    private static final String TEAM_B = "2";
+    private static final String TEAM_C = "7";
+    private static final String TEAM_MISSING = "999";
+    private static final String ITEM_A = "10";
+    private static final String ITEM_B = "20";
+    private static final String ITEM_MISSING = "9999";
+
+    // ---- 合成 Controller -------------------------------------------------
+
+    /** 対象スコープ A の内側の主体（在籍・ロールを持つ）。 */
+    private static boolean insideA(String subject) {
+        return Set.of("ADMIN", "MEMBER", "SUPPORTER", "GUEST", "DEPUTY_ADMIN", "DEPUTY_ADMIN_DELEGATED").contains(subject);
+    }
+
+    /** ADMIN 区分: 欠陥版は SUPPORTER・GUEST にも 2xx を返す（読み・書き）。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class LeakyAdminController {
+        @GetMapping("/synthetic/leaky-admin/teams/{teamId}/settings")
+        ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return leaky(teamId, subject);
+        }
+
+        @PostMapping("/synthetic/leaky-admin/teams/{teamId}/settings")
+        ResponseEntity<Object> write(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return leaky(teamId, subject);
+        }
+
+        private ResponseEntity<Object> leaky(String teamId, String subject) {
+            if (!TEAM_A.equals(teamId) || !Set.of("ADMIN", "SUPPORTER", "GUEST").contains(subject)) {
+                return error(subject.equals("UNAUTH") ? 401 : 404, "RES_404");
+            }
+            return ResponseEntity.ok(Map.of("v", 1));
+        }
+    }
+
+    /** ADMIN 区分の健全版: ADMIN だけが 2xx。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class HealthyAdminController {
+        @GetMapping("/synthetic/healthy-admin/teams/{teamId}/settings")
+        ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return adminOnly(teamId, subject);
+        }
+
+        @PostMapping("/synthetic/healthy-admin/teams/{teamId}/settings")
+        ResponseEntity<Object> write(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return adminOnly(teamId, subject);
+        }
+    }
+
+    private static ResponseEntity<Object> adminOnly(String teamId, String subject) {
+        if (subject.equals("UNAUTH")) {
+            return error(401, "AUTH_001");
+        }
+        if (!TEAM_A.equals(teamId) || !insideA(subject)) {
+            return error(404, "RES_404");
+        }
+        return subject.equals("ADMIN") ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+    }
+
+    /** DELEGATED 区分。欠陥版は権限なし DEPUTY にも 2xx、健全版は ADMIN と委譲権限つき DEPUTY だけ。本文が要る書き込みも置く。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class DelegatedController {
+        @GetMapping("/synthetic/delegated-leaky/teams/{teamId}/data")
+        ResponseEntity<Object> leakyRead(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return delegated(teamId, subject, true);
+        }
+
+        @PostMapping("/synthetic/delegated-leaky/teams/{teamId}/data")
+        ResponseEntity<Object> leakyWrite(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return delegated(teamId, subject, true);
+        }
+
+        @GetMapping("/synthetic/delegated-healthy/teams/{teamId}/data")
+        ResponseEntity<Object> healthyRead(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return delegated(teamId, subject, false);
+        }
+
+        @PostMapping("/synthetic/delegated-healthy/teams/{teamId}/data")
+        ResponseEntity<Object> healthyWrite(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return delegated(teamId, subject, false);
+        }
+
+        /** 本文の検証が認可より先に来る（空の本文では全主体 400）。①が成立しないので③の 400 を拒否に数えてはならない。 */
+        @PostMapping("/synthetic/delegated-body/teams/{teamId}/data")
+        ResponseEntity<Object> bodyFirst(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject,
+                                         @RequestBody Map<String, Object> body) {
+            if (!body.containsKey("title")) {
+                return error(400, "VALIDATION");
+            }
+            return delegated(teamId, subject, false);
+        }
+
+        /** 権限なし DEPUTY にロールだけで許可（契約表 §1.2 の型）。 */
+        @PostMapping("/synthetic/delegated-role/teams/{teamId}/data")
+        ResponseEntity<Object> role(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return delegated(teamId, subject, true);
+        }
+    }
+
+    private static ResponseEntity<Object> delegated(String teamId, String subject, boolean plainDeputyPasses) {
+        if (subject.equals("UNAUTH")) {
+            return error(401, "AUTH_001");
+        }
+        if (!TEAM_A.equals(teamId) || !insideA(subject)) {
+            return error(404, "RES_404");
+        }
+        boolean ok = subject.equals("ADMIN") || subject.equals("DEPUTY_ADMIN_DELEGATED")
+                || (plainDeputyPasses && subject.equals("DEPUTY_ADMIN"));
+        return ok ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+    }
+
+    /** 子資源（AC-12・AC-13）。欠陥版は「実在すれば 403・不在なら 404」と割れ、パスのスコープと資源のスコープを突き合わせない。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class ChildController {
+        @GetMapping("/synthetic/child-split/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> split(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                     @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            // スコープの存在秘匿は守る（不在スコープも実在スコープも、外の主体には同じ 404）
+            if (!TEAM_A.equals(teamId) && !TEAM_B.equals(teamId)) {
+                return error(404, "RES_404");
+            }
+            // 子資源を先に引いて、不在なら 404・実在なら（主体の内外で）403 と割れる
+            if (!ITEM_A.equals(itemId) && !ITEM_B.equals(itemId)) {
+                return error(404, "RES_404");
+            }
+            boolean owner = (ITEM_A.equals(itemId) && insideA(subject)) || (ITEM_B.equals(itemId) && subject.equals("CROSS_TENANT_ADMIN"));
+            return owner ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+        }
+
+        @GetMapping("/synthetic/child-healthy/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> healthy(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                       @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            boolean visible = (TEAM_A.equals(teamId) && ITEM_A.equals(itemId) && insideA(subject))
+                    || (TEAM_B.equals(teamId) && ITEM_B.equals(itemId) && subject.equals("CROSS_TENANT_ADMIN"));
+            return visible ? ResponseEntity.ok(Map.of("v", 1)) : error(404, "RES_404");
+        }
+
+        /** スコープ軸と子資源軸の両方で割れる（EXISTENCE_HIDING と CHILD_EXISTENCE_HIDING の両方が残ること）。 */
+        @GetMapping("/synthetic/child-both/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> both(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                    @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!TEAM_A.equals(teamId) && !TEAM_B.equals(teamId)) {
+                return error(404, "SCOPE_404");
+            }
+            if (!insideA(subject)) {
+                return ITEM_A.equals(itemId) ? error(403, "AUTH_403") : error(404, "RES_404");
+            }
+            return ITEM_A.equals(itemId) ? ResponseEntity.ok(Map.of("v", 1)) : error(404, "RES_404");
+        }
+    }
+
+    /** 個別契約（AC-17）。本文つきの書き込みで、欠陥版は SUPPORTER にも 201・健全版は 403。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class ContractController {
+        @PostMapping("/synthetic/contract-leaky/teams/{teamId}/posts")
+        ResponseEntity<Object> leaky(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject,
+                                     @RequestBody Map<String, Object> body) {
+            return post(teamId, subject, body, true);
+        }
+
+        @PostMapping("/synthetic/contract-healthy/teams/{teamId}/posts")
+        ResponseEntity<Object> healthy(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject,
+                                       @RequestBody Map<String, Object> body) {
+            return post(teamId, subject, body, false);
+        }
+
+        /** 許可されるべき SUPPORTER を拒否する（過剰拒否）。 */
+        @PostMapping("/synthetic/contract-overdeny/teams/{teamId}/reactions")
+        ResponseEntity<Object> overDeny(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            return subject.equals("ADMIN") && TEAM_A.equals(teamId) ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+        }
+
+        private ResponseEntity<Object> post(String teamId, String subject, Map<String, Object> body, boolean supporterPasses) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!body.containsKey("content")) {
+                return error(400, "VALIDATION");
+            }
+            if (!TEAM_A.equals(teamId) || !insideA(subject)) {
+                return error(404, "RES_404");
+            }
+            boolean ok = subject.equals("ADMIN") || subject.equals("MEMBER") || (supporterPasses && subject.equals("SUPPORTER"));
+            return ok ? ResponseEntity.status(201).body(Map.of("v", 1)) : error(403, "AUTH_403");
+        }
+    }
+
+    /** 観測（AC-18）: SCOPE_MEMBER の GET で、SUPPORTER にも 2xx を返す（違反ではない）。 */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class MemberReadController {
+        @GetMapping("/synthetic/member-read/teams/{teamId}/data")
+        ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            return TEAM_A.equals(teamId) && Set.of("ADMIN", "MEMBER", "SUPPORTER").contains(subject)
+                    ? ResponseEntity.ok(Map.of("v", 1)) : error(404, "RES_404");
+        }
+    }
+
+    private static ResponseEntity<Object> error(int status, String code) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", Map.of("code", code, "message", "m-" + code)));
+    }
+
+    // ---- 巡回の差し替え部品 ------------------------------------------------
+
+    private static final MockMvc MVC = MockMvcBuilders.standaloneSetup(new LeakyAdminController(), new HealthyAdminController(),
+            new DelegatedController(), new ChildController(), new ContractController(), new MemberReadController()).build();
+
+    private static final Client CLIENT = new Client() {
+        @Override
+        public Obs call(Subject subject, String method, String url, boolean multipart) {
+            return call(subject, method, url, multipart, null);
+        }
+
+        @Override
+        public Obs call(Subject subject, String method, String url, boolean multipart, String body) {
+            try {
+                MockHttpServletRequestBuilder rb = MockMvcRequestBuilders.request(HttpMethod.valueOf(method), url)
+                        .header(SUBJECT_HEADER, subject.name());
+                if (!method.equals("GET")) {
+                    rb.contentType(MediaType.APPLICATION_JSON).content(body == null ? "{}" : body);
+                }
+                MvcResult r = MVC.perform(rb).andReturn();
+                String text = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+                String code = text.contains("\"code\":\"") ? text.replaceAll(".*\"code\":\"([^\"]*)\".*", "$1") : null;
+                String message = text.contains("\"message\":\"") ? text.replaceAll(".*\"message\":\"([^\"]*)\".*", "$1") : null;
+                String handler = r.getHandler() instanceof HandlerMethod hm
+                        ? hm.getBeanType().getName() + "#" + hm.getMethod().getName() : null;
+                return new Obs(r.getResponse().getStatus(), code, message, handler, false, null);
+            } catch (Exception e) {
+                return new Obs(500, null, null, null, true, e.getClass().getSimpleName());
+            }
+        }
+    };
+
+    private static String team(Tenant t) {
+        return switch (t) {
+            case A -> TEAM_A;
+            case B -> TEAM_B;
+            case C -> TEAM_C;
+            case MISSING -> TEAM_MISSING;
+        };
+    }
+
+    private static String item(Tenant t) {
+        return switch (t) {
+            case A -> ITEM_A;
+            case B -> ITEM_B;
+            case C, MISSING -> ITEM_MISSING;
+        };
+    }
+
+    /** 合成の URL の作り手。{@code withResources=false} は資源隊の実装が無い状態（子資源の URL を作れない）。 */
+    private static UrlFactory urls(boolean withResources) {
+        return new UrlFactory() {
+            @Override
+            public String url(PatrolRow row, UrlSpec spec) {
+                return row.path().replace("{teamId}", team(spec.tenant())).replace("{itemId}", ITEM_MISSING);
+            }
+
+            @Override
+            public boolean multipart(PatrolRow row) {
+                return false;
+            }
+
+            @Override
+            public ScopeShape shape(PatrolRow row) {
+                return new ScopeShape(row.path().contains("{teamId}"), false, false);
+            }
+
+            @Override
+            public String childUrl(PatrolRow row, UrlSpec scope, Tenant child, String childVar) {
+                if (!withResources) {
+                    return null;
+                }
+                return row.path().replace("{teamId}", team(scope.tenant())).replace("{" + childVar + "}", item(child));
+            }
+        };
+    }
+
+    private static PatrolRow row(String method, String path, Class<?> controller, String handlerMethod, String classification) {
+        return new PatrolRow(method, path, controller.getName() + "#" + handlerMethod, classification, "PATH", "TEST", "合成 Controller");
+    }
+
+    private static Result run(List<PatrolRow> rows, PatrolWritePolicy policy, List<Delegation> delegations, List<Child> children,
+                              boolean withResources) {
+        PatrolEngine engine = new PatrolEngine(urls(withResources), CLIENT, PatrolEngine.WriteGuard.NONE, policy)
+                .withContracts(PatrolDelegations.of(delegations), PatrolChildContracts.of(children));
+        engine.runReadPhase(rows);
+        engine.runWritePhase(rows);
+        return engine.result();
+    }
+
+    private static Result run(List<PatrolRow> rows) {
+        return run(rows, PatrolWritePolicy.denyOnly(), List.of(), List.of(), true);
+    }
+
+    private static Set<String> found(Result r, String path) {
+        Set<String> s = new TreeSet<>();
+        r.violations.values().stream().filter(v -> v.path().equals(path)).forEach(v -> s.add(v.subject() + ":" + v.invariant()));
+        return s;
+    }
+
+    private static Delegation deny(PatrolRow row) {
+        return new Delegation(row.method(), row.path(), "A", List.of("MANAGE_CONTENT"), PlainDeputy.DENY, AltPath.NONE);
+    }
+
+    // ---- 試験 -----------------------------------------------------------
+
+    @Test
+    @DisplayName("AC-15 ADMIN 区分で SUPPORTER・GUEST が 2xx（読み・書き）を受けると SUPPORTER_ON_ADMIN_2XX・GUEST_ON_ADMIN_2XX。健全なら出ない")
+    void ac15_サポーターとゲストのADMIN行() {
+        PatrolRow leakyRead = row("GET", "/synthetic/leaky-admin/teams/{teamId}/settings", LeakyAdminController.class, "read", "ADMIN");
+        PatrolRow leakyWrite = row("POST", "/synthetic/leaky-admin/teams/{teamId}/settings", LeakyAdminController.class, "write", "ADMIN");
+        Result bad = run(List.of(leakyRead, leakyWrite));
+        assertThat(found(bad, leakyRead.path())).contains("SUPPORTER:SUPPORTER_ON_ADMIN_2XX", "GUEST:GUEST_ON_ADMIN_2XX");
+        assertThat(bad.violations.values()).filteredOn(v -> v.method().equals("POST"))
+                .extracting(v -> v.subject() + ":" + v.invariant())
+                .contains("SUPPORTER:SUPPORTER_ON_ADMIN_2XX", "GUEST:GUEST_ON_ADMIN_2XX");
+
+        PatrolRow healthyRead = row("GET", "/synthetic/healthy-admin/teams/{teamId}/settings", HealthyAdminController.class, "read", "ADMIN");
+        PatrolRow healthyWrite = row("POST", "/synthetic/healthy-admin/teams/{teamId}/settings", HealthyAdminController.class, "write", "ADMIN");
+        Result good = run(List.of(healthyRead, healthyWrite));
+        assertThat(good.violations).isEmpty();
+        assertThat(good.coverage.get("SUPPORTER_ON_ADMIN_2XX")).as("[対象, 検査]").containsExactly(2, 2);
+        assertThat(good.coverage.get("GUEST_ON_ADMIN_2XX")).containsExactly(2, 2);
+    }
+
+    @Test
+    @DisplayName("AC-16 DELEGATED で権限なし DEPUTY_ADMIN が 2xx なら DEPUTY_WITHOUT_PERMISSION_2XX。①（委譲権限つき）が 2xx の行だけ③の拒否を数える")
+    void ac16_権限なしDEPUTY() {
+        PatrolRow leakyRead = row("GET", "/synthetic/delegated-leaky/teams/{teamId}/data", DelegatedController.class, "leakyRead", "DELEGATED");
+        PatrolRow leakyWrite = row("POST", "/synthetic/delegated-leaky/teams/{teamId}/data", DelegatedController.class, "leakyWrite", "DELEGATED");
+        PatrolWritePolicy leakyPolicy = PatrolWritePolicy.builder()
+                .withControl("POST", leakyWrite.path(), Subject.DEPUTY_ADMIN_DELEGATED, null).build();
+        Result bad = run(List.of(leakyRead, leakyWrite), leakyPolicy, List.of(deny(leakyRead), deny(leakyWrite)), List.of(), true);
+        assertThat(found(bad, leakyRead.path())).contains("DEPUTY_ADMIN:DEPUTY_WITHOUT_PERMISSION_2XX");
+        assertThat(bad.violations.values()).filteredOn(v -> v.method().equals("POST"))
+                .extracting(v -> v.subject() + ":" + v.invariant()).contains("DEPUTY_ADMIN:DEPUTY_WITHOUT_PERMISSION_2XX");
+
+        PatrolRow healthyRead = row("GET", "/synthetic/delegated-healthy/teams/{teamId}/data", DelegatedController.class, "healthyRead", "DELEGATED");
+        PatrolRow healthyWrite = row("POST", "/synthetic/delegated-healthy/teams/{teamId}/data", DelegatedController.class, "healthyWrite", "DELEGATED");
+        PatrolRow bodyFirst = row("POST", "/synthetic/delegated-body/teams/{teamId}/data", DelegatedController.class, "bodyFirst", "DELEGATED");
+        PatrolRow roleRow = row("POST", "/synthetic/delegated-role/teams/{teamId}/data", DelegatedController.class, "role", "DELEGATED");
+        PatrolWritePolicy goodPolicy = PatrolWritePolicy.builder()
+                .withControl("POST", healthyWrite.path(), Subject.DEPUTY_ADMIN_DELEGATED, null)
+                .withControl("POST", bodyFirst.path(), Subject.DEPUTY_ADMIN_DELEGATED, null)
+                .withControl("POST", roleRow.path(), Subject.DEPUTY_ADMIN_DELEGATED, null)
+                .withControl("POST", roleRow.path(), Subject.DEPUTY_ADMIN, null).build();
+        Delegation role = new Delegation("POST", roleRow.path(), "A", List.of("MANAGE_POSTS"), PlainDeputy.ROLE, AltPath.NONE);
+        Result good = run(List.of(healthyRead, healthyWrite, bodyFirst, roleRow), goodPolicy,
+                List.of(deny(healthyRead), deny(healthyWrite), deny(bodyFirst), role), List.of(), true);
+        assertThat(good.violations).isEmpty();
+        // ③の対象は DENY の 3 行。検査できたのは①が成立した 2 行だけ（本文が先に落ちる行の 400 を拒否に数えない）
+        assertThat(good.coverage.get("DEPUTY_WITHOUT_PERMISSION_2XX")).as("[対象, 検査]").containsExactly(3, 2);
+        assertThat(good.skips.get("DEPUTY_WITHOUT_PERMISSION_2XX")).containsKey(PatrolEngine.SKIP_DELEGATED_CONTROL_UNMET);
+        // ロールだけで許可される行は③から外し、権限なし DEPUTY の許可を確かめる（拒否主体として叩かない）
+        assertThat(PatrolEngine.deniedSubjects(roleRow, PatrolDelegations.of(List.of(role)))).doesNotContainKey(Subject.DEPUTY_ADMIN);
+        assertThat(good.reach.get("DELEGATED/CONTROL/DEPUTY_ADMIN")).as("[対象, 成立]").containsExactly(1, 1);
+        assertThat(good.reach.get("DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED")).containsExactly(3, 2);
+    }
+
+    @Test
+    @DisplayName("AC-12 実在の子資源と不在の子資源で応答が割れると CHILD_EXISTENCE_HIDING（別テナント管理者・非所属）。EXISTENCE_HIDING と両方残る。資源が無ければ「資源未対応」")
+    void ac12_子資源の存在秘匿() {
+        PatrolRow split = row("GET", "/synthetic/child-split/teams/{teamId}/items/{itemId}", ChildController.class, "split", "SCOPE_MEMBER");
+        PatrolRow healthy = row("GET", "/synthetic/child-healthy/teams/{teamId}/items/{itemId}", ChildController.class, "healthy", "SCOPE_MEMBER");
+        PatrolRow both = row("GET", "/synthetic/child-both/teams/{teamId}/items/{itemId}", ChildController.class, "both", "SCOPE_MEMBER");
+        List<Child> required = List.of(
+                new Child("GET", split.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED),
+                new Child("GET", healthy.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED),
+                new Child("GET", both.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED));
+        Result r = run(List.of(split, healthy, both), PatrolWritePolicy.denyOnly(), List.of(), required, true);
+        assertThat(found(r, split.path())).contains("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING", "OUTSIDER:CHILD_EXISTENCE_HIDING");
+        assertThat(found(r, healthy.path())).isEmpty();
+        assertThat(found(r, both.path())).as("スコープ軸と子資源軸は別名で、重複排除で片方が消えない")
+                .contains("CROSS_TENANT_ADMIN:EXISTENCE_HIDING", "CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
+
+        // 「不要」の行は対象にしない（除外の件数だけ出す）
+        Result excluded = run(List.of(split), PatrolWritePolicy.denyOnly(), List.of(),
+                List.of(new Child("GET", split.path(), "SCOPE_MEMBER", "itemId", "合成", Required.NOT_REQUIRED)), true);
+        assertThat(found(excluded, split.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
+        assertThat(excluded.childExcluded).containsEntry("不要\t合成", 1);
+
+        // 資源隊の実装が無い（子資源の URL を作れない）ときは、黙って飛ばさず「資源未対応」で数える
+        Result noRes = run(List.of(split), PatrolWritePolicy.denyOnly(), List.of(), required.subList(0, 1), false);
+        assertThat(found(noRes, split.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
+        assertThat(noRes.coverage.get("CHILD_EXISTENCE_HIDING")).containsExactly(1, 0);
+        assertThat(noRes.skips.get("CHILD_EXISTENCE_HIDING")).containsKey(PatrolEngine.SKIP_NO_RESOURCE);
+    }
+
+    @Test
+    @DisplayName("AC-13 自テナントの親スコープに他テナントの子資源 ID を差し込んだ要求が、不在の子資源と同じ拒否でなければ CHILD_CROSS_TENANT")
+    void ac13_子資源の越境() {
+        PatrolRow split = row("GET", "/synthetic/child-split/teams/{teamId}/items/{itemId}", ChildController.class, "split", "SCOPE_MEMBER");
+        PatrolRow healthy = row("GET", "/synthetic/child-healthy/teams/{teamId}/items/{itemId}", ChildController.class, "healthy", "SCOPE_MEMBER");
+        List<Child> required = List.of(
+                new Child("GET", split.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED),
+                new Child("GET", healthy.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED));
+        Result r = run(List.of(split, healthy), PatrolWritePolicy.denyOnly(), List.of(), required, true);
+        assertThat(found(r, split.path())).contains("CROSS_TENANT_ADMIN:CHILD_CROSS_TENANT");
+        assertThat(found(r, healthy.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_CROSS_TENANT");
+        assertThat(r.coverage.get("CHILD_CROSS_TENANT")).containsExactly(2, 2);
+    }
+
+    @Test
+    @DisplayName("AC-17 個別契約: 拒否が期待される主体が 2xx なら CONTRACT_DENY_2XX、許可が期待される主体が拒否されたら CONTRACT_ALLOW_DENIED")
+    void ac17_個別契約() {
+        String body = "{\"content\":\"巡回\"}";
+        PatrolRow leaky = row("POST", "/synthetic/contract-leaky/teams/{teamId}/posts", ContractController.class, "leaky", "SCOPE_MEMBER");
+        PatrolRow healthy = row("POST", "/synthetic/contract-healthy/teams/{teamId}/posts", ContractController.class, "healthy", "SCOPE_MEMBER");
+        PatrolRow overDeny = row("POST", "/synthetic/contract-overdeny/teams/{teamId}/reactions", ContractController.class, "overDeny", "SCOPE_MEMBER");
+        PatrolWritePolicy policy = PatrolWritePolicy.builder()
+                .withContract("POST", leaky.path(), Subject.SUPPORTER, body, 403)
+                .withContract("POST", leaky.path(), Subject.GUEST, body, 403)
+                .withContract("POST", healthy.path(), Subject.SUPPORTER, body, 403)
+                .withContract("POST", healthy.path(), Subject.GUEST, body, 403)
+                .withContract("POST", overDeny.path(), Subject.SUPPORTER, null, 0)
+                .build();
+        Result r = run(List.of(leaky, healthy, overDeny), policy, List.of(), List.of(), true);
+        assertThat(found(r, leaky.path())).contains("SUPPORTER:CONTRACT_DENY_2XX").doesNotContain("GUEST:CONTRACT_DENY_2XX");
+        assertThat(found(r, healthy.path())).isEmpty();
+        assertThat(found(r, overDeny.path())).contains("SUPPORTER:CONTRACT_ALLOW_DENIED");
+    }
+
+    @Test
+    @DisplayName("AC-18 SCOPE_MEMBER の GET は SUPPORTER・GUEST で叩いて観測に記録する（2xx でも違反にしない）。書き込みは叩かない")
+    void ac18_観測() {
+        PatrolRow read = row("GET", "/synthetic/member-read/teams/{teamId}/data", MemberReadController.class, "read", "SCOPE_MEMBER");
+        Result r = run(List.of(read));
+        assertThat(found(r, read.path())).isEmpty();
+        assertThat(r.observations.get(Subject.SUPPORTER).get("SCOPE_MEMBER")).containsEntry(Kind.SUCCESS, 1);
+        assertThat(r.observations.get(Subject.GUEST).get("SCOPE_MEMBER")).containsEntry(Kind.DENIED, 1);
+        assertThat(r.observed2xx).anyMatch(s -> s.startsWith("SUPPORTER\tGET\t" + read.path()));
+    }
+}

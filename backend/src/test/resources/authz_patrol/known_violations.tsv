@@ -7,10 +7,14 @@ GET	/api/v1/blog/feed	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 20
 GET	/api/v1/blog/feed	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/reactions/summary	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions/summary	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions/summary	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/reactions/summary	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions/summary	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/dashboard/organization/{orgPublicId}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/organization/{orgPublicId}/action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/organization/{orgSlug}/admin-action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -80,11 +84,18 @@ GET	/api/v1/teams/{teamSlug}/org-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDIN
 GET	/api/v1/teams/{teamSlug}/org-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcement-templates	ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN_DELEGATED	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/teams/{teamId}/announcement-templates	ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/teams/{teamId}/announcement-templates	DEPUTY_ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/teams/{teamId}/announcement-templates	DEPUTY_ADMIN_DELEGATED	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
 POST	/api/v1/teams/{teamId}/announcements/read-all	CONFUSION_ORG_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/teams/{teamId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/teams/{teamId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/timeline/posts	SUPPORTER	CONTRACT_DENY_2XX	第2段・主体隊の実測（個別契約 T6）: SUPPORTER の TEAM・ORG 新規投稿がどちらも 201（契約は 403）。既知の P1 CMP-261216-0922（未着手）

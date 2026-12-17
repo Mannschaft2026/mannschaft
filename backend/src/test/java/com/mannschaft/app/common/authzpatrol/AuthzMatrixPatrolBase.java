@@ -167,6 +167,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 case CROSS_TENANT_ADMIN -> otherAdmin;
                 case CONFUSION_TEAM_ADMIN -> cTeamAdmin;
                 case CONFUSION_ORG_ADMIN -> cOrgAdmin;
+                default -> PatrolPrincipals.of(teamA).userOf(s);
             };
         }
     }
@@ -220,9 +221,36 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     void createResources(Fixture f, PatrolSandbox sb) {
     }
 
-    /** 後続の隊の編集点（主体隊・資源隊）: 正常に成功し得る書き込みの許可リスト（{@link PatrolWritePolicy}）。既定は何も許可しない。 */
+    /**
+     * 主体隊の編集点: 権限の seed（{@link PatrolPermissionSeed}）と追加主体（{@link PatrolPrincipals}）を作る。資源の作成
+     * （{@link #createResources}）より前に呼ばれる（資源の作成者を追加主体にできるように）。トランザクション内で呼ばれる。
+     */
+    void createPrincipals(Fixture f, PatrolSandbox sb) {
+        PatrolPermissionSeed.Counts counts = PatrolPermissionSeed.ensure(jdbc, cacheManager);
+        synchronized (SEED_COUNTS) {
+            SEED_COUNTS.putIfAbsent("first", counts);
+            SEED_COUNTS.put("last", counts);
+        }
+        PatrolPrincipals.create(em, f.teamA(), f.orgA(), f.admin(), sb, USER_BASE, PatrolDelegations.standard().allPermissions());
+    }
+
+    /** 権限の seed の前後の件数（最初の組と直近の組。報告用）。 */
+    private static final Map<String, PatrolPermissionSeed.Counts> SEED_COUNTS = new HashMap<>();
+
+    /** 資源隊の編集点: 実在資源の参照口（{@link PatrolResourceIds}）。資源隊の実装が入るまで null（子資源の検査は「資源未対応」）。 */
+    PatrolResourceIds resources() {
+        return null;
+    }
+
+    /**
+     * 後続の隊の編集点（主体隊・資源隊）: 正常に成功し得る書き込みの許可リスト（{@link PatrolWritePolicy}）。両隊のファイルを順に呼ぶ 2 段の形
+     * （資源隊は {@code PatrolResourceControls} を足す）。
+     */
     PatrolWritePolicy writePolicy() {
-        return PatrolWritePolicy.denyOnly();
+        PatrolWritePolicy.Builder b = PatrolWritePolicy.builder();
+        PatrolPrincipalContracts.register(b, PatrolDelegations.standard());
+        PatrolResourceControls.register(b, resources());
+        return b.build();
     }
 
     private Fixture createFixture(int shard, PatrolSandbox sb) {
@@ -261,6 +289,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         member(f.otherAdmin(), f.teamB(), f.orgB(), true);
         member(f.cTeamAdmin(), f.idC(), null, true);
         member(f.cOrgAdmin(), null, f.idC(), true);
+        createPrincipals(f, sb);
         createResources(f, sb);
         return f;
     }
@@ -477,7 +506,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             } else {
                 rb = MockMvcRequestBuilders.request(http, url);
                 if (http != HttpMethod.GET && http != HttpMethod.DELETE) {
-                    rb.contentType(MediaType.APPLICATION_JSON).content(requestBody == null ? "{}" : requestBody);
+                    String expanded = PatrolPrincipalContracts.expandBody(requestBody,
+                            Map.of("teamA", fixture.teamA(), "orgA", fixture.orgA()));
+                    rb.contentType(MediaType.APPLICATION_JSON).content(expanded == null ? "{}" : expanded);
                 }
             }
             if (subject != Subject.UNAUTH) {
@@ -610,8 +641,47 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             return new ScopeShape(team, org, generic && !team && !org);
         }
 
+        /** 別テナント B の slug（作成時にしか持たないので DB から引いて覚える。子資源の越境 AC-13 の親スコープ用）。 */
+        private final Map<String, String> slugs = new HashMap<>();
+
+        private String slugOf(String table, long id) {
+            return slugs.computeIfAbsent(table + ":" + id,
+                    k -> jdbc.queryForObject("SELECT slug FROM " + table + " WHERE id = ?", String.class, id));
+        }
+
         /** 直近の {@link #url} で、実在の ID・slug を入れられないスコープ変数（UUID 型など）があったか。 */
         private boolean unrealScope;
+
+        /** {@link #childUrl} の間だけ: 子資源の変数名と、その値を取るテナント（資源隊の {@link PatrolResourceIds} から引く）。 */
+        private String childVar;
+        private Tenant childTenant;
+        private boolean childUnresolved;
+        private PatrolRow childRow;
+
+        /** 子資源の検査（AC-12・AC-13）の URL。資源隊の実在資源が無ければ null（「資源未対応」）。 */
+        @Override
+        public String childUrl(PatrolRow row, UrlSpec scope, Tenant child, String var) {
+            if (resources() == null) {
+                return null;
+            }
+            childVar = var;
+            childTenant = child;
+            childRow = row;
+            childUnresolved = false;
+            try {
+                String u = url(row, scope);
+                return childUnresolved ? null : u;
+            } finally {
+                childVar = null;
+                childTenant = null;
+            }
+        }
+
+        /** 個別契約の URL（T12 は組織 A の通常投稿）。 */
+        @Override
+        public String contractUrl(PatrolRow row, PatrolWritePolicy.Contract c, String real) {
+            return PatrolPrincipalContracts.contractUrl(row, real, PatrolPrincipals.of(f.teamA()));
+        }
 
         @Override
         public String url(PatrolRow row, UrlSpec spec) {
@@ -672,6 +742,14 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
 
         private String value(String name, String prev, MethodParameter param, UrlSpec spec, boolean query) {
+            if (childVar != null && childVar.equals(name)) {
+                Optional<String> v = resources().valueFor(childRow, name, prev, new UrlSpec(childTenant, spec.generic()));
+                if (v.isEmpty()) {
+                    childUnresolved = true;
+                    return NO_SUCH_TOKEN;
+                }
+                return v.get();
+            }
             String lower = name.toLowerCase(Locale.ROOT).replace("_", "");
             Class<?> type = param == null ? String.class : ResolvableType.forMethodParameter(param).resolve(Object.class);
             if (type.isArray() || Collection.class.isAssignableFrom(type)) {
@@ -732,6 +810,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             return switch (spec.tenant()) {
                 case MISSING -> slug ? NO_SUCH_SLUG : String.valueOf(NO_SUCH_ID);
                 case C -> slug ? f.slugC() : String.valueOf(f.idC());
+                case B -> kind == ScopeKind.TEAM
+                        ? (slug ? slugOf("teams", f.teamB()) : String.valueOf(f.teamB()))
+                        : (slug ? slugOf("organizations", f.orgB()) : String.valueOf(f.orgB()));
                 case A -> kind == ScopeKind.TEAM
                         ? (slug ? f.teamASlug() : String.valueOf(f.teamA()))
                         : (slug ? f.orgASlug() : String.valueOf(f.orgA()));
@@ -803,6 +884,21 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 .append(u.classification()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n'));
         r.violations.values().forEach(v -> out.append("violation\t").append(v.key()).append('\t').append(v.evidence()).append('\n'));
         run.rowCountChanges().forEach((t, n) -> out.append("rowchange\t").append(t).append('\t').append(n).append('\n'));
+        // 第2段・主体隊: 観測（AC-18）、子資源の検査から外した行（AC-12）、DELEGATED 行の ADMIN の応答と権限の seed（前後比較）
+        r.observations.forEach((s, byClass) -> byClass.forEach((cls, m) -> m.forEach((k, n) -> out.append("observe\t").append(s)
+                .append('\t').append(cls).append('\t').append(k).append('\t').append(n).append('\n'))));
+        r.observed2xx.forEach(o -> out.append("observe2xx\t").append(o).append('\n'));
+        r.childExcluded.forEach((k, n) -> out.append("childExcluded\t").append(k).append('\t').append(n).append('\n'));
+        r.adminDelegated.forEach(a -> out.append("adminDelegated\t").append(a).append('\n'));
+        synchronized (SEED_COUNTS) {
+            PatrolPermissionSeed.Counts c = SEED_COUNTS.get("first");
+            if (c != null) {
+                out.append("seed\tpermissions\t").append(c.permissionsBefore()).append('\t').append(c.permissionsAfter()).append('\n');
+                out.append("seed\trole_permissions\t").append(c.rolePermissionsBefore()).append('\t').append(c.rolePermissionsAfter())
+                        .append('\n');
+                out.append("seed\trolePermissionsSeeded\t").append(c.rolePermissionsSeeded()).append('\n');
+            }
+        }
         Files.createDirectories(Paths.get(OUT_DIR));
         Files.writeString(Paths.get(OUT_DIR, "report-shard" + shard() + ".tsv"), out.toString(), StandardCharsets.UTF_8);
         if (isRegenerate()) {
@@ -997,6 +1093,118 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-11 実測の違反集合が例外台帳と完全一致する（台帳に無い違反で赤、直ったのに台帳に残る行でも赤）")
     void ac11_例外台帳と完全一致() throws IOException {
         assertLedger(Set.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX",
-                "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED", "WRITE_STATE_CHANGED"));
+                "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED", "WRITE_STATE_CHANGED",
+                "SUPPORTER_ON_ADMIN_2XX", "GUEST_ON_ADMIN_2XX", PatrolEngine.DEPUTY_WITHOUT_PERMISSION, PatrolEngine.CHILD_EXISTENCE_HIDING,
+                PatrolEngine.CHILD_CROSS_TENANT, PatrolEngine.CONTRACT_DENY_2XX, PatrolEngine.CONTRACT_ALLOW_DENIED));
+    }
+
+    // ---- 第2段・主体隊（CMP-261216-0851） ----------------------------------
+
+    @Autowired
+    private com.mannschaft.app.common.AccessControlService accessControlService;
+
+    @Test
+    @DisplayName("第2段 権限の seed: roles・permissions・role_permissions が本番（baseline＋以後の V）と同じ名前の組で入っている")
+    void 権限のseedが本番と同じ() {
+        ensureFixture();
+        PatrolPermissionSeed.Source src = PatrolPermissionSeed.source();
+        assertThat(src.permissions()).as("baseline の permissions").hasSizeGreaterThan(40);
+        assertThat(src.grants()).as("baseline の role_permissions").isNotEmpty();
+        assertThat(src.laterStatementCount()).as("baseline より後の V の権限の文（V288・V293 など）").isPositive();
+        List<String> names = jdbc.queryForList("SELECT name FROM permissions", String.class);
+        assertThat(names).containsAll(src.permissions().stream().map(PatrolPermissionSeed.Permission::name).toList())
+                .contains("MANAGE_CHARTS");
+        if (!PatrolPermissionSeed.rolePermissionsDisabled()) {
+            for (PatrolPermissionSeed.Grant g : src.grants()) {
+                Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                        + "JOIN permissions p ON p.id = rp.permission_id WHERE r.name = ? AND p.name = ? AND rp.is_default = ?",
+                        Integer.class, g.role(), g.permission(), g.isDefault());
+                assertThat(n).as("role_permissions %s", g).isEqualTo(1);
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                    + "JOIN permissions p ON p.id = rp.permission_id WHERE r.name = 'DEPUTY_ADMIN' AND rp.is_default = 1 "
+                    + "AND p.name IN ('MANAGE_CONTENT', 'SEND_NOTIFICATION')", Integer.class))
+                    .as("B 型の DEPUTY_ADMIN の is_default=1（契約隊 §2.1）").isEqualTo(2);
+        }
+    }
+
+    @Test
+    @DisplayName("第2段 AC-14 SUPPORTER（memberships のみ）と GUEST（user_roles のみ）の実効ロールが SUPPORTER・GUEST、DEPUTY の 2 人は DEPUTY_ADMIN")
+    void ac14_追加主体の実効ロール() {
+        Fixture f = ensureFixture();
+        PatrolPrincipals p = PatrolPrincipals.of(f.teamA());
+        Map<String, Long> scopes = Map.of("TEAM", f.teamA(), "ORGANIZATION", f.orgA());
+        scopes.forEach((type, scopeId) -> {
+            assertThat(accessControlService.resolveEffectiveRoleName(p.supporter, scopeId, type)).as("SUPPORTER %s", type)
+                    .isEqualTo("SUPPORTER");
+            assertThat(accessControlService.resolveEffectiveRoleName(p.guest, scopeId, type)).as("GUEST %s", type)
+                    .isEqualTo("GUEST");
+            assertThat(accessControlService.resolveEffectiveRoleName(p.deputy, scopeId, type)).isEqualTo("DEPUTY_ADMIN");
+            assertThat(accessControlService.resolveEffectiveRoleName(p.deputyDelegated, scopeId, type)).isEqualTo("DEPUTY_ADMIN");
+        });
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ? AND role_kind = 'MEMBER'", Integer.class,
+                p.supporter)).as("SUPPORTER に MEMBER 行がない").isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ?", Integer.class, p.guest))
+                .as("GUEST は memberships を持たない").isZero();
+    }
+
+    @Test
+    @DisplayName("第2段 AC-15 ADMIN 区分の行で SUPPORTER・GUEST が 2xx を受けない（読み・書き）")
+    void ac15_サポーターとゲストのADMIN行() throws IOException {
+        assertLedger(Set.of("SUPPORTER_ON_ADMIN_2XX", "GUEST_ON_ADMIN_2XX"));
+    }
+
+    @Test
+    @DisplayName("第2段 AC-16 DELEGATED 区分: ①委譲権限つき DEPUTY の正常対照、②代替経路、③権限なし DEPUTY の 2xx は違反（①不成立の行は拒否に数えない）")
+    void ac16_委譲() throws IOException {
+        Run run = run();
+        StringBuilder sb = new StringBuilder();
+        run.result().reach.forEach((k, a) -> {
+            if (k.startsWith("DELEGATED")) {
+                sb.append(String.format("%s: %d/%d ", k, a[1], a[0]));
+            }
+        });
+        System.out.printf("[authz-patrol shard%d] DELEGATED の到達: %s%n", shard(), sb);
+        int[] cov = run.result().coverage.get(PatrolEngine.DEPUTY_WITHOUT_PERMISSION);
+        if (cov != null) {
+            int skipped = run.result().skips.getOrDefault(PatrolEngine.DEPUTY_WITHOUT_PERMISSION, Map.of()).values().stream()
+                    .mapToInt(Integer::intValue).sum();
+            assertThat(cov[1] + skipped).as("③ 検査 + 飛ばした = 対象").isEqualTo(cov[0]);
+        }
+        assertLedger(Set.of(PatrolEngine.DEPUTY_WITHOUT_PERMISSION));
+    }
+
+    @Test
+    @DisplayName("第2段 AC-12 子資源の存在秘匿（要の行だけ。不要・未確認の行は理由別に外す）")
+    void ac12_子資源の存在秘匿() throws IOException {
+        Run run = run();
+        System.out.printf("[authz-patrol shard%d] 子資源の検査から外した行（要否・資源種別）: %s%n", shard(), run.result().childExcluded);
+        assertLedger(Set.of(PatrolEngine.CHILD_EXISTENCE_HIDING));
+    }
+
+    @Test
+    @DisplayName("第2段 AC-13 子資源の越境: 自テナントの親スコープに他テナントの子資源 ID を差し込んだ要求が、不在の子と同じ拒否になる")
+    void ac13_子資源の越境() throws IOException {
+        assertLedger(Set.of(PatrolEngine.CHILD_CROSS_TENANT));
+    }
+
+    @Test
+    @DisplayName("第2段 AC-17 個別契約 B4・T6・T12（有効な本文・実在資源。拒否は 403 か契約どおりの秘匿 404）")
+    void ac17_個別契約() throws IOException {
+        assertLedger(Set.of(PatrolEngine.CONTRACT_DENY_2XX, PatrolEngine.CONTRACT_ALLOW_DENIED));
+    }
+
+    @Test
+    @DisplayName("第2段 AC-18 SCOPE_MEMBER・PUBLIC の GET を SUPPORTER・GUEST で叩いた応答を観測として記録する（違反にしない）")
+    void ac18_観測() throws IOException {
+        Run run = run();
+        System.out.printf("[authz-patrol shard%d] SUPPORTER・GUEST の観測: %s（2xx %d 件）%n", shard(), run.result().observations,
+                run.result().observed2xx.size());
+        long targets = PatrolShards.rowsOf(PatrolRow.loadClassification(), shard()).stream()
+                .filter(r -> r.isRead() && List.of("SCOPE_MEMBER", "PUBLIC").contains(r.classification()))
+                .filter(r -> !run.result().unmappedKeys.contains(r.key())).count();
+        int observed = run.result().observations.values().stream().flatMap(m -> m.values().stream())
+                .flatMap(m -> m.values().stream()).mapToInt(Integer::intValue).sum();
+        assertThat(observed).as("観測数 = 対象行（URL を作れた行）× 2 主体").isEqualTo(2 * targets);
     }
 }

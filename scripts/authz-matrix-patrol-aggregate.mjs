@@ -59,6 +59,11 @@ const reach = {};
 const violations = [];
 const uncontrolled = [];
 const rowchange = {};
+const observe = {};
+const observed2xx = [];
+const childExcluded = {};
+const adminDelegated = {};
+const seed = {};
 const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
 for (const f of reports) {
   for (const line of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
@@ -73,6 +78,12 @@ for (const f of reports) {
       case 'uncontrolled': uncontrolled.push(c.slice(1)); break;
       case 'violation': violations.push(c.slice(1)); break;
       case 'rowchange': add(rowchange, c[1], Number(c[2])); break;
+      // 第2段・主体隊: SUPPORTER・GUEST の観測、子資源の検査から外した行、DELEGATED 行の ADMIN の応答、権限の seed の件数
+      case 'observe': add(observe[`${c[1]} ${c[2]}`] ??= {}, c[3], Number(c[4])); break;
+      case 'observe2xx': observed2xx.push(c.slice(1)); break;
+      case 'childExcluded': add(childExcluded, `${c[1]} ${c[2]}`, Number(c[3])); break;
+      case 'adminDelegated': add(adminDelegated, c[3], 1); break;
+      case 'seed': seed[c[1]] = c.slice(2).join(' → '); break;
       default: break;
     }
   }
@@ -103,3 +114,11 @@ console.log(`ハンドラを引けなかった行: ${meta.rowsUnmapped}`);
 console.log(`実際に発行した要求（MockMvc）: ${meta.clientCalls ?? '-'} 件（判定エンジンの集計 ${meta.calls} 件と一致するのは、行単位の未解決が無いとき）。書き込みで状態が変わって復元した回数: ${meta.writeRestores ?? '-'}。書き込みの正常対照: 要求 ${meta.writeControlsCalled ?? 0} / 成立 ${meta.writeControlsSucceeded ?? 0}`);
 if (Object.keys(rowchange).length) { console.log('[書き込み巡回で行数が変わったテーブル]'); console.table(rowchange); }
 console.log(`\n違反 ${violations.length} 件。5xx = ${byInv.SERVER_5XX || 0} 件。入力生成不能 ${uncontrolled.length} 件。`);
+if (Object.keys(observe).length) {
+  console.log('\n[観測: SCOPE_MEMBER・PUBLIC の GET を SUPPORTER・GUEST で叩いた応答（違反にしない。AC-18）]');
+  console.table(observe);
+  console.log(`  うち 2xx: ${observed2xx.length} 件（報告の observe2xx 行）`);
+}
+if (Object.keys(childExcluded).length) { console.log('[子資源の検査から外した行（要否・資源種別。AC-12）]'); console.table(childExcluded); }
+if (Object.keys(adminDelegated).length) { console.log('[DELEGATED 行で ADMIN が受けた status（権限の seed の効き目）]'); console.table(adminDelegated); }
+if (Object.keys(seed).length) { console.log('[権限の seed（最初の組。前 → 後）]'); console.table(seed); }

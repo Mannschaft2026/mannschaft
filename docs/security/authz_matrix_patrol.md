@@ -20,8 +20,12 @@
 | `ADMIN` | 対象テナント A の ADMIN（`memberships` ＋ `user_roles`）。SELF の正常対照では「本人」 |
 | `CROSS_TENANT_ADMIN` | **別テナント**（チーム B・組織 B）の ADMIN |
 | `CONFUSION_TEAM_ADMIN` / `CONFUSION_ORG_ADMIN` | 種別取り違え用。チーム C だけの ADMIN／組織 C だけの ADMIN（チーム C と組織 C は**同じ数値 ID・同じ slug**） |
+| `SUPPORTER` | 第2段（主体隊）。テナント A の `memberships(role_kind=SUPPORTER)` だけ（MEMBER 行なし）。実効ロールは SUPPORTER |
+| `GUEST` | 第2段（主体隊）。テナント A の `user_roles(GUEST)` だけ（`memberships` なし。本番の GUEST の形）。実効ロールは GUEST |
+| `DEPUTY_ADMIN` | 第2段（主体隊）。テナント A の在籍（MEMBER）＋ `user_roles(DEPUTY_ADMIN)`。権限グループなし（「権限なし DEPUTY」） |
+| `DEPUTY_ADMIN_DELEGATED` | 第2段（主体隊）。同じ形で、委譲の契約表の権限名すべてを DEPUTY_ADMIN 向けの権限グループで付与（「必要権限ありの DEPUTY」） |
 
-`SYSTEM_ADMIN` は主体にしない（別戦役）。SUPPORTER・GUEST は第1段では主体にしていない（既知の限界）。テナント A・B・C は非公開（チーム `MEMBERS_AND_ABOVE`、組織 `PRIVATE`）にして、公開範囲による素通しを違反に混ぜない。
+`SYSTEM_ADMIN` は主体にしない（別戦役）。SUPPORTER・GUEST・DEPUTY_ADMIN は第2段（主体隊）で足した（下の「第2段の主体」）。テナント A・B・C は非公開（チーム `MEMBERS_AND_ABOVE`、組織 `PRIVATE`）にして、公開範囲による素通しを違反に混ぜない。
 
 ## 不変条件（例外台帳の「不変条件」列）
 
@@ -36,6 +40,11 @@
 | `EXISTENCE_HIDING` | スコープの取得元が PATH の SCOPE_MEMBER 以上の GET で、別テナントの実在する ID／slug と存在しない ID／slug の応答が status・`error.code`・`message` で割れた | AC-6 |
 | `TYPE_CONFUSION_2XX` | 同じ数値 ID・同じ slug のチームと組織を取り違えた要求（チーム C を組織 C の管理者が／組織 C をチーム C の管理者が）が 2xx になった | AC-10 |
 | `ROWCOUNT` 行（`WRITE_ROWS_CHANGED`） | 書き込み系の巡回の前後で、全テーブルのどれかの行数が変わった（メソッド列 `ROWCOUNT`、パス列 `shard<N>/<テーブル名>`） | AC-13 |
+| `SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | ADMIN 区分（運営専用を除く）の行で、テナント A の SUPPORTER・GUEST が 2xx を受けた（読み・書き） | 第2段 AC-15 |
+| `DEPUTY_WITHOUT_PERMISSION_2XX` | DELEGATED 区分の行で、必要権限なし・代替経路なしの DEPUTY_ADMIN が 2xx を受けた。契約表で DEPUTY 自体に許可がある行（ロール・本番 seed の既定権限）は対象外。①委譲 DEPUTY の正常対照が成立しない行では、拒否（400・404 を含む）を拒否の成功に数えない | 第2段 AC-16 |
+| `CHILD_EXISTENCE_HIDING` | 要否表で存在秘匿が「要」の子資源の行で、別テナント管理者・非所属に対する実在の子資源と不在の子資源の応答が割れた（`EXISTENCE_HIDING` とは別名。スコープ軸と子資源軸の両方が出る） | 第2段 AC-12 |
+| `CHILD_CROSS_TENANT` | 自テナントの親スコープに他テナントの子資源 ID を差し込んだ要求が、不在の子資源と同じ拒否にならない（または 2xx） | 第2段 AC-13 |
+| `CONTRACT_DENY_2XX`・`CONTRACT_ALLOW_DENIED` | 個別契約（B4・T6・T12）で、拒否が期待される主体が 2xx を受けた／許可が期待される主体が認可拒否を受けた | 第2段 AC-17 |
 | `WRITE_STATE_CHANGED` | 拒否が期待される書き込み要求の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった（UPDATE・論理削除・物理削除・INSERT。変えた状態は次の要求の前に要求前へ復元する）。仕組みは「第2段の隔離基盤」 | 第2段 AC-5 |
 
 `UNDETERMINED`（保護者リンク 8 行）は「未認証で成功しない」と 5xx だけを確かめ、他は対象外（区分別集計で別に出る）。`PUBLIC` は 5xx と正常対照だけ。`SELF` は未認証の拒否と正常対照だけ（所属を要さないので所属なしの拒否は期待しない）。
@@ -209,7 +218,7 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 1. 拒否が期待される主体（`PatrolEngine#deniedSubjects` と、種別取り違えの主体）
 2. `PatrolWritePolicy` に（メソッド・パス・主体）を明示した、正常対照（`withControl`。2xx を期待）と個別契約（`withContract`。期待するステータスを決める）
 
-登録した書き込みも、2xx で成功した変更を含め、**すべて AC-5 の検出・復元の対象**になる。正常対照が期待どおりに成功しなかったときは「入力生成不能」に積み、合格に数えない。未認証は登録できない。いまの登録は 0 件（`AuthzMatrixPatrolBase#writePolicy` の既定は `PatrolWritePolicy.denyOnly()`）。
+登録した書き込みも、2xx で成功した変更を含め、**すべて AC-5 の検出・復元の対象**になる。正常対照が期待どおりに成功しなかったときは「入力生成不能」に積み、合格に数えない。未認証は登録できない。登録は `AuthzMatrixPatrolBase#writePolicy` が主体隊（`PatrolPrincipalContracts`）と資源隊（`PatrolResourceControls`）を順に呼んで作る（下の「第2段の主体」）。
 
 ### 後続の隊が足す口
 
@@ -219,7 +228,7 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 |---|---|---|
 | 実在資源の作成と登録（資源隊） | `createResources(Fixture, PatrolSandbox)` | 試験データと同じトランザクションの中で呼ばれる。資源を INSERT したら、その表と「巡回が作った行」を選ぶ条件を `sb.registerOwned("表名", "team_id IN ({teams})")`（`{users}`・`{teams}`・`{orgs}` は記録済みの ID の列挙に置換される）で登録する。条件で選べない行は `sb.recordRow("表名", "主キー列", 値)`。巡回の最中に勝手に増える表は `sb.registerEphemeral("表名", "主キー列", "子表の外部キー列 または null")`。登録した行は、後始末と書き込みごとの状態比較（UPDATE・論理削除・物理削除・INSERT の検出）の対象になる。**作った行を登録しない資源は、後始末も状態比較も及ばない**ので、作ったら必ず登録すること |
 | 正常対照・個別契約の書き込み（主体隊・資源隊） | `writePolicy()` | `PatrolWritePolicy.builder().withControl("POST", "/api/v1/…", Subject.ADMIN, "{…本文…}").withContract(…).build()` を返す。行（メソッド・パス）と主体を明示する。本文は省略すると空の JSON |
-| 新しい主体 | `Fixture#userOf` と `createFixture` | 利用者の ID は `PatrolIds.JVM.allocate("users", …)` の帯から取り、作る前に `sb.recordUser` で記録する |
+| 新しい主体 | `Fixture#userOf` と `createPrincipals`（主体隊が足した。`createResources` より前に呼ばれる） | 利用者の ID は `PatrolIds.JVM.allocate("users", …)` の帯から取り、作る前に `sb.recordUser` で記録する |
 
 ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定数は使わない）。報告（`report-shard<N>.tsv`）には、実際に MockMvc へ発行した要求数（`meta clientCalls`）、巡回をやり直した通番とプロセス ID（`runinfo`）、書き込みで状態を復元した回数（`meta writeRestores`）が出る。
 
@@ -247,17 +256,99 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
 
 逆順の実行のしかた: Gradle の init script（リポジトリ外）で、テスト JVM に `junit.jupiter.testclass.order.default=com.mannschaft.app.common.authzpatrol.PatrolReverseClassOrderer` を渡す（`allprojects { tasks.withType(Test).configureEach { systemProperty '…', '…' } }`）。`./gradlew -I <init script> authzPatrolTest`。単独実行は `--tests '*AuthzMatrixPatrolShard2IT'`。
 
+## 第2段の主体（主体隊。戦役 CMP-261216-0851 第2段）
+
+第2段で主体に SUPPORTER・GUEST・DEPUTY_ADMIN（権限なし／委譲権限つき）を足し、未完 P1 で最も多い型（サポーター・ゲストに見える／書ける、権限なしで書ける）を機械で測れるようにした。契約（期待値）の正本は `authz_matrix_patrol_stage2_contracts.md`（契約隊）。
+
+### 部品
+
+| 部品 | 役割 |
+|---|---|
+| `PatrolPermissionSeed` | 巡回の準備で `roles`・`permissions`・`role_permissions` を本番と同じ内容にする。baseline（`db/migration-baseline/B*.sql`）の INSERT を正規表現で抜いて**名前で**引き直して入れ（試験の ID は baseline と一致しない）、baseline より後の V の `INSERT INTO permissions`／`role_permissions` の文（V288・V293 など。名前で引く冪等の文）をそのまま流す。手で列挙しないので本番の追加に追従する。入れた後に `role-permissions` キャッシュを消す（A 型の判定は `@Cacheable`）。マスタなので組の後始末・状態比較の対象にしない |
+| `PatrolPrincipals` | 主体 4 人（上の「主体」表）を組ごとに作り、`PatrolSandbox` に記録する。委譲 DEPUTY の権限グループ（`permission_groups`・`permission_group_permissions`・`user_permission_groups`）と、T12 の前提の組織 A の通常投稿も作る。正常対照・個別契約の書き込みが作る行の表（`timeline_posts`・`timeline_post_reactions`・`bulletin_threads`・`confirmable_notification_settings`・`confirmable_notification_drafts`・`permission_group_permissions`）を `registerOwned` で登録し、後始末と書き込みごとの状態比較・復元の対象にする |
+| `delegated_contracts.tsv` ＋ `PatrolDelegations` | 委譲の契約表（契約隊 §1.4 の 115 行）。列は「メソッド・パス・型（A／B／MIXED）・必要権限・権限なし DEPUTY の扱い（`DENY`＝拒否／`ROLE`＝ロールで許可／`DEFAULT`＝本番 seed の既定権限で許可）・代替経路（`NONE`／`AUTHOR`＝作成者本人）・根拠」 |
+| `child_existence_contracts.tsv` ＋ `PatrolChildContracts` | 子資源の存在秘匿の要否表（契約隊 §3.7 の 451 行。要 382・不要 63・未確認 6） |
+| `PatrolPrincipalContracts` | 主体隊の書き込みの許可リスト。個別契約 B4・T6・T12 と、DELEGATED の書き込み行すべての正常対照（ADMIN・委譲 DEPUTY。権限なし DEPUTY に許可がある行は権限なし DEPUTY も） |
+| `PatrolResourceIds`・`PatrolResourceControls` | 資源隊との受け渡しの口（契約隊 §6）。`AuthzMatrixPatrolBase#resources()` が null の間、子資源の検査と作成者本人の経路は「資源未対応」として数える（黙って飛ばさない） |
+| `PatrolContractTablesTest` | 委譲の契約表と分類台帳の DELEGATED 行（運営専用を除く）が一対一、要否表の行が分類台帳に同じ区分で載っていることを確かめる（分類台帳だけ増えて契約表が追従しないと赤） |
+
+`writePolicy()` は、主体隊（`PatrolPrincipalContracts.register`）と資源隊（`PatrolResourceControls.register`）を順に呼ぶ 2 段の形にした。
+
+### 検査のしかた
+
+- **AC-15** ADMIN 区分（運営専用を除く）の行で、SUPPORTER・GUEST を拒否が期待される主体にする（読み・書き。書き込みも叩く）。2xx なら `SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX`。
+- **AC-16** DELEGATED 区分の各行を契約表に従って検査する。
+  1. ①委譲権限つき DEPUTY（`DEPUTY_ADMIN_DELEGATED`）＝許可。GET は直接叩き（到達率 `DELEGATED/READ/DEPUTY_ADMIN_DELEGATED`）、書き込みは許可リストの正常対照（`DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED`）。2xx でなければ「入力生成不能」に積む。
+  2. ②代替経路: 契約表で権限なし DEPUTY に許可がある行（`ROLE`・`DEFAULT`）は権限なし DEPUTY を正常対照として叩く（`DELEGATED/READ/DEPUTY_ADMIN`・`DELEGATED/CONTROL/DEPUTY_ADMIN`）。作成者本人の経路（`AUTHOR`）は主体を作成者にした実在資源が要るので、`DELEGATED_AUTHOR_PATH` を対象に数えて「資源未対応」で飛ばす。
+  3. ③権限なし DEPUTY（`DEPUTY_ADMIN`）＝拒否。2xx なら `DEPUTY_WITHOUT_PERMISSION_2XX`。**①が 2xx にならない行では、③の拒否（400・入力不備の 404 を含む）を拒否の成功に数えない**（`DEPUTY_WITHOUT_PERMISSION_2XX` の「飛ばした」に理由つきで積む）。2xx は①に関わらず違反として数える。
+- **AC-12** 要否表で「要」の行だけ、親スコープ＝テナント A で、実在の子資源と不在の子資源の応答（status・`error.code`・`message`）を別テナント管理者・非所属で比べる。割れたら `CHILD_EXISTENCE_HIDING`（`EXISTENCE_HIDING` とは別名なので、重複排除でどちらかが消えることはない）。「不要」「未確認」・運営専用の行は外し、要否と資源種別ごとの件数を報告の `childExcluded` 行に出す。書き込み行は、比べる 2 主体がどちらも拒否の期待される主体のときだけ叩く。
+- **AC-13** 別テナント管理者が自テナント B の親スコープに A の実在の子資源 ID を差し込んだ要求と、同じ親スコープで不在の子 ID の要求を比べる（「A の管理者が A の親スコープに B の子資源 ID」の鏡像。テナントの役割を入れ替えただけ）。割れる、または 2xx なら `CHILD_CROSS_TENANT`。親スコープがパスに無い行は越境を作れないので理由つきで飛ばす。
+- **AC-17** 個別契約は有効な本文・実在資源で叩く（契約隊 §4）。B4 掲示板の新規投稿＝SUPPORTER 403・GUEST 403、T6 タイムラインの TEAM・ORG 新規投稿＝SUPPORTER 403・GUEST 403、T12 組織 A の通常投稿へのリアクション＝SUPPORTER 許可・GUEST 404（秘匿）。拒否が期待される主体が 2xx なら `CONTRACT_DENY_2XX`、許可が期待される主体が認可拒否なら `CONTRACT_ALLOW_DENIED`。拒否の期待はステータスで書くので、400 などは期待に合わず「入力生成不能」に積む。
+- **AC-18** その他の SCOPE_MEMBER・PUBLIC 区分の GET を SUPPORTER・GUEST で叩き、応答の分類を報告の `observe` 行（2xx は `observe2xx` 行）に記録する。違反にはしない（5xx だけは `SERVER_5XX`）。書き込みは叩かない。
+- **AC-19** 新しい違反型ごとの検出力の対照は `PatrolPrincipalDetectionTest`（合成 Controller。混ぜると赤・外すと緑）。
+
+### 第2段・主体隊の実測
+
+2026-12-18、WSL2 Ubuntu 24.04・Docker・OpenJDK 21、隔離隊のブランチ（`739261858d`）に本段を載せたもの。権限の seed の前（`AUTHZ_PATROL_NO_ROLE_PERMISSION_SEED=1`。`role_permissions` を入れない）と後を、どちらも再生成モードで回して比べた。
+
+**権限の seed**: `permissions` 0 → 53 行（baseline 51 ＋ V288・V293）、`role_permissions` 0 → 87 行。DELEGATED 行で ADMIN が受けた応答（116 要求）のうち 403 が 18 → 1 になった（403 → 200 が 7、→ 404〔資源 ID が不在〕が 9、→ 400〔本文不備〕が 1）。残る 1 件は `PATCH /api/v1/proxy-input-consents/{id}/approve`。DELEGATED の GET の正常対照（ADMIN）は 4/16 → 11/16、ADMIN 区分は 41/52 → 42/52。seed 前だけ出ていた `GET /api/v1/admin/member-permissions` の ADMIN 500 は seed 後に消えた。
+
+**到達（seed 後）**:
+
+| 正常対照 | 成立／対象 |
+|---|---|
+| DELEGATED の GET・ADMIN（`DELEGATED`） | 11/16 |
+| ①委譲 DEPUTY の GET（`DELEGATED/READ/DEPUTY_ADMIN_DELEGATED`） | 11/16 |
+| ①委譲 DEPUTY の書き込み（`DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED`） | 8/100 |
+| ADMIN の書き込み（`DELEGATED/CONTROL/ADMIN`） | 8/100 |
+| ②権限なし DEPUTY に許可がある行の GET／書き込み | 2/5・8/48 |
+| B4・T12 の個別契約（SUPPORTER・GUEST）と B4 の ADMIN | 5/5 |
+| T6 の個別契約 GUEST／SUPPORTER | 2/2／0/2（SUPPORTER は 201。違反） |
+
+①が成立しなかった 97 行（GET 5・書き込み 92）の理由: 本文不備 400 が 39、資源 ID が不在の 404 が 55、500 が 2（announcement-templates）、ADMIN も 403 が 1。いずれも③の拒否を拒否の成功に数えていない。
+
+**不変条件ごとの網羅（seed 後）**:
+
+| 不変条件 | 対象 | 検査 | 飛ばした（理由） | 違反 |
+|---|---|---|---|---|
+| `SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | 225 | 225 | 0 | 0 |
+| `DEPUTY_WITHOUT_PERMISSION_2XX` | 63 | 9 | 54（①不成立） | 0 |
+| `DELEGATED_AUTHOR_PATH` | 12 | 0 | 12（資源未対応） | － |
+| `CHILD_EXISTENCE_HIDING` | 382 | 0 | 302（資源未対応）・80（書き込みで比べる主体が拒否主体でない） | 0 |
+| `CHILD_CROSS_TENANT` | 382 | 0 | 153（資源未対応）・149（親スコープがパスに無い）・80（同上） | 0 |
+| `CONTRACT_DENY_2XX`・`CONTRACT_ALLOW_DENIED` | 個別契約 8 要求 | 8 | 0 | 1（T6 SUPPORTER） |
+
+子資源の検査（AC-12・AC-13）は、資源隊の実在資源（`PatrolResourceIds`）が入るまで全件「資源未対応」で、検査数は 0。要否表から外した行は「運営専用」42・「不要」21・「未確認」6（資源種別ごとの件数は報告の `childExcluded` 行）。
+
+**主体別の応答（seed 後。全要求 4642 件）**: SUPPORTER 拒否 263・成功 42・入力不正 80・5xx 2、GUEST 拒否 278・成功 27・入力不正 80・5xx 2、権限なし DEPUTY 拒否 66・成功 10・入力不正 38・5xx 2、委譲 DEPUTY 拒否 56・成功 19・入力不正 39・5xx 2。
+
+**観測（AC-18）**: SCOPE_MEMBER の GET（130 行）で SUPPORTER は 2xx が 26・拒否 101、GUEST は 2xx が 15・拒否 112。PUBLIC の GET（28 行）は SUPPORTER 13・GUEST 12 が 2xx。2xx の 66 件（`observe2xx` 行）は、ほぼ組織 A の読み（組織のお知らせ・確認通知の一覧と設定・ダッシュボード等）で、チーム A の SCOPE_MEMBER の GET はほぼ拒否。違反にはしていない（行ごとの期待値は未決）。
+
+**新しく出た違反（例外台帳に理由つきで登録。88 → 99 行）**:
+
+| 不変条件 | 件数 | 内容 |
+|---|---|---|
+| `CONTRACT_DENY_2XX` | 1 | T6 タイムラインの新規投稿で SUPPORTER が TEAM・ORG とも 201（契約は 403）。既知の P1 CMP-261216-0922（未着手）。契約隊の見込みどおり |
+| `SERVER_5XX` | 6 | `POST /api/v1/{teams/{teamId},organizations/{orgId}}/announcement-templates` を空の本文で叩くと ADMIN・権限なし DEPUTY・委譲 DEPUTY とも 500（入力不備が 400 にならない。原因未特定） |
+| `SERVER_5XX` | 4 | `GET /api/v1/bulletin/reactions`・`/summary` が SUPPORTER・GUEST でも 500（ADMIN・別テナント管理者・非所属で既に台帳にある 5xx と同じ） |
+
+SUPPORTER・GUEST の ADMIN 行の 2xx、権限なし DEPUTY の 2xx、`CONTRACT_ALLOW_DENIED`（T12 の SUPPORTER 許可・B4 の拒否）、`WRITE_STATE_CHANGED`・`WRITE_ROWS_CHANGED` は 0 件。
+
+**所要**: Gradle 全体（`authzPatrolTest`。127 試験すべて緑）は 12 分 34 秒（目標 15 分以内。ほかの検証が同時に走ると延びる。再生成モードの 3 回は 11 分 27 秒〜13 分 50 秒）。巡回本体（`meta millis`。4 shard の合計）は約 144〜170 秒で、第2段の隔離基盤の約 90 秒から、追加主体の要求（全体で 3535 → 4642 件）と書き込みの正常対照（257 要求）の分だけ増えた。
+
+**検出力の対照（AC-19）の red**: `PatrolPrincipalDetectionTest` を、`PatrolEngine` から主体隊の判定（拒否主体への SUPPORTER・GUEST・DEPUTY の追加、①②③・子資源・観測の呼び出し、個別契約の違反の記録）を外した版で走らせ、6 試験すべてが赤（と主体の割り当ての試験が赤）になることを確かめてから、実装を戻して緑にした。
+
 ## 検査を飛ばした行の数え方
 
 巡回は、URL を作れない・スコープの変数を特定できない・向きを決められない行の検査を**飛ばす**ことがある。飛ばした行は合格に数えず、不変条件ごとに「対象行／検査した行／飛ばした行と理由」を必ず出力する（集計スクリプトの「不変条件ごとの網羅」、各 shard の `coverage`・`skip` 行）。試験は「検査した行＋飛ばした行＝対象行」を確かめ、黙って省かれた行がないことを保つ。`--ledger` は 4 shard が同一実行（runid 一致）で揃っていないと失敗する。
 
 ## 既知の限界（第1段）
 
-- **正常系の書き込みは、既定ではしない。** 書き込み系（POST/PUT/PATCH/DELETE）は拒否が期待される主体でだけ叩く。書き込みの正常対照・個別契約は、第2段の許可リスト（`PatrolWritePolicy`。下の「第2段の隔離基盤」）に登録した行・主体だけで、いまは 0 件。登録がなければ、書き込み API の「許されるべき主体が通る」ことは確かめない。要求本文は空の JSON（`{}`）なので、本文の検証で 400 になれば認可に届いていない（「入力不正」に数える）。
+- **正常系の書き込みは、既定ではしない。** 書き込み系（POST/PUT/PATCH/DELETE）は拒否が期待される主体でだけ叩く。書き込みの正常対照・個別契約は、第2段の許可リスト（`PatrolWritePolicy`。下の「第2段の隔離基盤」「第2段の主体」）に登録した行・主体だけ。登録がなければ、書き込み API の「許されるべき主体が通る」ことは確かめない。要求本文は空の JSON（`{}`）なので、本文の検証で 400 になれば認可に届いていない（「入力不正」に数える）。
 - **資源 ID は存在しない値で叩く。** スコープ（チーム・組織）は実在する値で埋めるが、それ以外の資源 ID（`{id}`、`{threadId}` 等。`RESOURCE_LOOKUP` の行）は存在しない値で叩くため、持ち主スコープの逆引きに届く前に 404 になる行が多い。そのため認可到達率が低い区分が出る。実在する資源を作る正常対照は後続の課題。
 - **スコープの取得元が BODY の行**は、本文が空なので認可に届かない。
 - **種別取り違え（AC-10）は、スコープ変数がパス・クエリにある行**が対象。チームと組織の両方の変数を持つ行（例: `/organizations/{orgId}/teams/{teamId}`）は対象外（件数は報告に出る）。本文でスコープを受ける行は対象外。
-- **SUPPORTER・GUEST は主体にしていない。** SYSTEM_ADMIN も主体にしない（別戦役）。
+- SYSTEM_ADMIN は主体にしない（別戦役）。SUPPORTER・GUEST・DEPUTY_ADMIN は第2段で足した。
 - 分類台帳の区分は、人が全行を読み切ったものではない。食い違いは製品の欠陥か台帳の誤りかを断定せず「要確認」として扱う。
 - 範囲外 API（`scope=out`）は対象にしない。閉鎖は既存の `ExtendedScopeInScopePatrolIT` が確かめる。
 - 実コンテキストの巡回は MockMvc（サーブレットのフィルタ連鎖あり）で、本番の Cloudflare・ネットワーク層は通らない。
