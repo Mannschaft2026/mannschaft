@@ -80,7 +80,13 @@ public class TimelineBookmarkAnonymizationEventListener {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                completionService.markDomainSuccess(userId, "timeline");
+                try {
+                    completionService.markDomainSuccess(userId, "timeline");
+                } catch (RuntimeException e) {
+                    // 匿名化はコミット済み・完了記録だけ失敗（PENDING のまま）。ERROR ログ＋監査ログへ残して再試行可能にする
+                    failureRecorder.record(userId, "timeline", e);
+                    throw e;
+                }
             }
         });
     }

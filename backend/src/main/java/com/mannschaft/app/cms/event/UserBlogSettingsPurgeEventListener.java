@@ -63,7 +63,13 @@ public class UserBlogSettingsPurgeEventListener {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                completionService.markDomainSuccess(userId, "cms");
+                try {
+                    completionService.markDomainSuccess(userId, "cms");
+                } catch (RuntimeException e) {
+                    // 匿名化はコミット済み・完了記録だけ失敗（PENDING のまま）。ERROR ログ＋監査ログへ残して再試行可能にする
+                    failureRecorder.record(userId, "cms", e);
+                    throw e;
+                }
             }
         });
     }

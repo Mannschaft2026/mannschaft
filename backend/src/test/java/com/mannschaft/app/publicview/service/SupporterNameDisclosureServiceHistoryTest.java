@@ -22,6 +22,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 /**
  * 名義切替履歴の取得（CMP-261217-1530）。変更者が退会して強匿名化されると {@code changed_by} は NULL になる。
@@ -54,7 +55,8 @@ class SupporterNameDisclosureServiceHistoryTest {
     @Test
     @DisplayName("チーム履歴: 匿名化済み（changed_by NULL）の行は changedBy=null、在籍者の行は ID のまま返る")
     void チーム履歴_匿名化済みはnull() {
-        given(accessControlService.isSystemAdmin(OPERATOR_ID)).willReturn(true);
+        // SYSTEM_ADMIN ではなく、対象スコープの ADMIN/DEPUTY_ADMIN として認可を通す（checkAdminOrAbove が例外を投げない）
+        given(accessControlService.isSystemAdmin(OPERATOR_ID)).willReturn(false);
         given(teamChangeLogRepository.findByTeamIdOrderByChangedAtDesc(SCOPE_ID)).willReturn(List.of(
                 TeamNameDisclosureChangeLogEntity.builder().teamId(SCOPE_ID).changedBy(null)
                         .oldMode(NameDisclosureMode.DISPLAY_NAME).newMode(NameDisclosureMode.REAL_NAME)
@@ -66,12 +68,14 @@ class SupporterNameDisclosureServiceHistoryTest {
         List<NameDisclosureChangeLogResponse> result = service.getTeamChangeHistory(SCOPE_ID, OPERATOR_ID);
 
         assertThat(result).extracting(NameDisclosureChangeLogResponse::changedBy).containsExactly(null, 77L);
+        verify(accessControlService).checkAdminOrAbove(OPERATOR_ID, SCOPE_ID, "TEAM");
     }
 
     @Test
     @DisplayName("組織履歴: 匿名化済み（changed_by NULL）の行は changedBy=null、在籍者の行は ID のまま返る")
     void 組織履歴_匿名化済みはnull() {
-        given(accessControlService.isSystemAdmin(OPERATOR_ID)).willReturn(true);
+        // SYSTEM_ADMIN ではなく、対象スコープの ADMIN/DEPUTY_ADMIN として認可を通す（checkAdminOrAbove が例外を投げない）
+        given(accessControlService.isSystemAdmin(OPERATOR_ID)).willReturn(false);
         given(orgChangeLogRepository.findByOrganizationIdOrderByChangedAtDesc(SCOPE_ID)).willReturn(List.of(
                 OrganizationNameDisclosureChangeLogEntity.builder().organizationId(SCOPE_ID).changedBy(null)
                         .oldMode(NameDisclosureMode.DISPLAY_NAME).newMode(NameDisclosureMode.REAL_NAME)
@@ -83,5 +87,6 @@ class SupporterNameDisclosureServiceHistoryTest {
         List<NameDisclosureChangeLogResponse> result = service.getOrganizationChangeHistory(SCOPE_ID, OPERATOR_ID);
 
         assertThat(result).extracting(NameDisclosureChangeLogResponse::changedBy).containsExactly(null, 78L);
+        verify(accessControlService).checkAdminOrAbove(OPERATOR_ID, SCOPE_ID, "ORGANIZATION");
     }
 }

@@ -500,6 +500,11 @@ class BlogAuthorSnapshotPurgeIT extends BlogPublicationItSupport {
         });
         awaitPurgePoolIdle();
         assertThat(status(w.user())).as("AC-6c 完了記録の失敗は PENDING").isEqualTo("PENDING");
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).untilAsserted(() ->
+        assertThat(auditJdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE event_type = ? AND target_user_id = ? "
+                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.domain')) = ?", Integer.class,
+                AccountPurgeFailureAuditListener.EVENT_TYPE, w.user(), DOMAIN))
+                .as("AC-6c 完了記録の失敗も監査ログに残る").isEqualTo(1));
         assertAnonymized(w, before);
 
         rootDdl("DROP TRIGGER IF EXISTS " + name);

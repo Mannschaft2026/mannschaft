@@ -1,6 +1,8 @@
 package com.mannschaft.app.gdpr.event;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
@@ -22,6 +24,8 @@ public class AccountPurgeFailureAuditListener {
 
     private final AuditLogService auditLogService;
 
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "止めると退会パージの匿名化失敗が監査ログに残らず、GDPR 第17条の消去義務の履行状況を追跡できなくなる")
     @Async("event-pool")
     @EventListener
     public void onFailed(AccountPurgeDomainFailedEvent event) {

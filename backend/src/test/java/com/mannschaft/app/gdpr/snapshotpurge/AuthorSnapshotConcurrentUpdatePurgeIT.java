@@ -48,6 +48,7 @@ class AuthorSnapshotConcurrentUpdatePurgeIT extends AbstractMySqlIntegrationTest
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager txManager;
     @Autowired private EventRepository eventRepository;
+    @Autowired private com.mannschaft.app.event.repository.EventAuthorSnapshotRepository eventAuthorSnapshotRepository;
     @Autowired private TimelinePostRepository timelinePostRepository;
     @Autowired private BlogPostRepository blogPostRepository;
     @Autowired private PublicPostCommentRepository commentRepository;
@@ -61,7 +62,7 @@ class AuthorSnapshotConcurrentUpdatePurgeIT extends AbstractMySqlIntegrationTest
         outer.executeWithoutResult(status -> {
             EventEntity event = eventRepository.findById(id).orElseThrow();
             assertThat(event.getAuthorRealNameSnapshot()).isEqualTo(REAL_NAME);
-            requiresNew().executeWithoutResult(s -> eventRepository.anonymizeAuthorRealNameSnapshot(author, WITHDRAWN));
+            requiresNew().executeWithoutResult(s -> eventAuthorSnapshotRepository.anonymizeAuthorRealNameSnapshot(author, WITHDRAWN));
             event.incrementRegistrationCount();
             eventRepository.saveAndFlush(event);
         });

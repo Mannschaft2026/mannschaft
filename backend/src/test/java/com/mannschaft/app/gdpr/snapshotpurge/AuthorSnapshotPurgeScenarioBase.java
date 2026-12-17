@@ -334,6 +334,8 @@ public abstract class AuthorSnapshotPurgeScenarioBase extends AbstractMySqlInteg
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertAllAnonymized(s));
         awaitPurgePoolIdle();
         assertThat(countDomain(u, "PENDING")).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(15))
+                .untilAsserted(() -> assertThat(failureAuditCount(u)).as("AC-6c 完了記録の失敗も監査ログに残る").isEqualTo(1));
         assertAllAnonymized(s);
 
         dropTrigger(trigger);

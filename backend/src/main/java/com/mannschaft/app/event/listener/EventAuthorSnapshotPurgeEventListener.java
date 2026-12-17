@@ -2,7 +2,7 @@ package com.mannschaft.app.event.listener;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.event.repository.EventRepository;
+import com.mannschaft.app.event.repository.EventAuthorSnapshotRepository;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.gdpr.service.AccountPurgeFailureRecorder;
@@ -32,7 +32,7 @@ public class EventAuthorSnapshotPurgeEventListener {
     public static final String DOMAIN_KEY = "event";
     private static final String WITHDRAWN_LABEL = "退会済みユーザー";
 
-    private final EventRepository eventRepository;
+    private final EventAuthorSnapshotRepository eventRepository;
     private final AccountPurgeCompletionService completionService;
     private final AccountPurgeFailureRecorder failureRecorder;
 
@@ -54,7 +54,13 @@ public class EventAuthorSnapshotPurgeEventListener {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                completionService.markDomainSuccess(userId, DOMAIN_KEY);
+                try {
+                    completionService.markDomainSuccess(userId, DOMAIN_KEY);
+                } catch (RuntimeException e) {
+                    // 匿名化はコミット済み・完了記録だけ失敗（PENDING のまま）。ERROR ログ＋監査ログへ残して再試行可能にする
+                    failureRecorder.record(userId, DOMAIN_KEY, e);
+                    throw e;
+                }
             }
         });
     }
