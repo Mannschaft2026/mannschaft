@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '~/stores/useAuthStore'
 import ListingDetailPage from './[id].vue'
 
@@ -40,7 +39,6 @@ async function fieldTexts(over: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   useAuthStore().user = { id: 1, email: 'u@example.com', fullName: 'U', profileImageUrl: null, timezone: 'Asia/Tokyo' }
   originalLocale = i18n().locale.value
   i18n().locale.value = 'ja'

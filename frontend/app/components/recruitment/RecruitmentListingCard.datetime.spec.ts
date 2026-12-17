@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '~/stores/useAuthStore'
 import RecruitmentListingCard from './RecruitmentListingCard.vue'
 import type { RecruitmentListingSummaryResponse } from '~/types/recruitment'
@@ -30,7 +29,6 @@ async function dateText(l: RecruitmentListingSummaryResponse) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
   originalLocale = i18n().locale.value
   i18n().locale.value = 'ja'
 })
