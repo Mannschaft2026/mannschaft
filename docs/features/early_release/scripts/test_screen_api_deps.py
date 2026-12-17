@@ -295,6 +295,37 @@ class CallUnitExtractionTest(unittest.TestCase):
             ("createMatch", "POST", [("POST", "/api/v1/teams/{teamId}/matches")]),
         ])
 
+    def test_AC5a_4c_呼び出しの引数の中の三項は基底パスにしない(self):
+        # Codex #5934 所見 2: 戻り値そのものが三項式でないとき（api(...) の引数の中の三項）は呼び出しとして数える
+        text = ("export function useT() {\n"
+                "  const api = useApi()\n"
+                "  const list = () => api(flag ? '/api/v1/things' : '/api/v1/other')\n"
+                "  return { list }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/things"), _ep("GET", "/api/v1/other")]
+        self.assertEqual(sorted(_calls(text, eps)), [
+            ("list", None, [("GET", "/api/v1/other")]),
+            ("list", None, [("GET", "/api/v1/things")]),
+        ])
+
+    def test_AC5a_4d_明示定義のgetラッパーに束縛名を渡す呼び出しも数える(self):
+        # Codex #5934 所見 3: get は KEYWORDS だが明示定義のラッパーなら束縛名の呼び出しでも除外しない
+        text = ("export function useT() {\n"
+                "  const api = useApi()\n"
+                "  const BASE = '/api/v1/things'\n"
+                "  async function get<T>(url: string) {\n"
+                "    return api<T>(url)\n"
+                "  }\n"
+                "  async function a() { return get<X>(BASE) }\n"
+                "  async function b() { return get<X>('/api/v1/things') }\n"
+                "  return { a, b }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/things"), _ep("POST", "/api/v1/things")]
+        self.assertEqual(sorted(_calls(text, eps)), [
+            ("a", "GET", [("GET", "/api/v1/things")]),
+            ("b", "GET", [("GET", "/api/v1/things")]),
+        ])
+
     def test_AC5a_5_FEの変数セグメントはBEの固定語よりパス変数に当てる(self):
         text = "async function getFileMetadata(fileId: number) { return api(`/api/v1/files/${fileId}`) }\n"
         eps = [_ep("GET", "/api/v1/files/{fileId}"), _ep("GET", "/api/v1/files/folders")]
@@ -405,6 +436,22 @@ class ClosureGuardedSourcesTest(unittest.TestCase):
         self.assertEqual(deps.check_guarded_sources(reg, used, self.fe),
                          ["CLOSURE_GUARDED_SOURCES の行が、どの範囲内画面の経路も外していない（陳腐化。消すこと）: "
                           "('components/GuardBox.vue', 'GET', '/api/v1/things')"])
+
+    def test_AC5b_同じ画面の判定済み部品が並んで同じAPIを呼んでも外れる(self):
+        # Codex #5934 所見 1: GuardBox と GuardBox2（どちらも判定済み）を並べた画面。片方ずつ切ると他方から届くが、
+        # API ごとに登録済み部品をまとめて切って判定するので外れ、両登録とも使われた扱いになる
+        self.FILES = dict(self.FILES, **{
+            "pages/judged.vue": "<template><GuardBox /><GuardBox2 /></template>\n",
+            "components/GuardBox2.vue": self.FILES["components/GuardBox.vue"],
+        })
+        self.tearDown()
+        self.setUp()
+        reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない",
+               ("components/GuardBox2.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない"}
+        excluded, used = self._run(reg)
+        self.assertEqual(excluded, {"pages/judged.vue": {("GET", "/api/v1/things")}})
+        self.assertEqual(used, set(reg))
+        self.assertEqual(deps.check_guarded_sources(reg, used, self.fe), [])
 
     def test_AC5c_1_陳腐化した登録を検出する(self):
         reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない",

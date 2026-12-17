@@ -592,6 +592,21 @@ def call_method(src, open_idx):
 TERNARY_ARM_RE = re.compile(r"(?:\?|(?:^|[^\w$])\s*:)\s*$")
 
 
+def returns_directly(masked, fn_start, pos):
+    """式本体の矢印関数（fn_start から）の本体が、pos の文字列を括弧の外（深さ 0）に置く＝戻り値そのものの三項式か。
+    `() => api(flag ? '/a' : '/b')` のように呼び出しの引数の中の三項は基底パスではない（Codex #5934 所見 2）。"""
+    arrow = masked.find("=>", fn_start, pos)
+    if arrow < 0:
+        return False
+    depth = 0
+    for ch in masked[arrow + 2:pos]:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+    return depth == 0
+
+
 def literal_bases(src, bound_pos=None):
     """ファイル内で名前に束縛された API パスの文字列（const X = '/api/v1/..'、関数 X が返す '/api/v1/..'）。
     式本体の矢印関数が三項式で返す 2 通り（`const base = (o, t) => o === null ? `/api/v1/teams/..` : `/api/v1/organizations/..``）も
@@ -618,7 +633,7 @@ def literal_bases(src, bound_pos=None):
             continue
         if TERNARY_ARM_RE.search(head):
             span = src.owner_span(s)
-            if span and (span[0], span[1]) in getattr(src, "expr_fns", ()):
+            if span and (span[0], span[1]) in getattr(src, "expr_fns", ()) and returns_directly(src.masked, span[1], s):
                 bases.setdefault(span[0], set()).add(v)
                 if bound_pos is not None:
                     bound_pos.add(s)
@@ -872,7 +887,10 @@ def file_api_calls(s, eps_by_len):
     # 呼び出し先は API_CALLEES かラッパー関数に限る（陣 A4-5 T1。試合の作成 POST が抜けていた）
     for m in BOUND_ARG_RE.finditer(s.masked):
         callee, name = m.group(1), m.group(2)
-        if name not in bases or callee in KEYWORDS:
+        if name not in bases:
+            continue
+        # get / set は KEYWORDS だが、明示定義のラッパー（wrapper_method が決まる）なら除外しない（Codex #5934 所見 3）
+        if callee in KEYWORDS and not (callee in ("get", "set") and s.wrapper_method(callee) is not None):
             continue
         open_idx = s.masked.index("(", m.start(1) + len(callee))
         k = m.end(2)
@@ -1085,15 +1103,17 @@ class Graph:
         """entry から到達する API 呼び出しの [(ファイル, 呼び出し)]。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
         Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。
         seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。
-        cut（ファイルの絶対パス）を渡すと、そのファイルを通らない経路だけを辿る（CLOSURE_GUARDED_SOURCES の経路判定）。"""
+        cut（ファイルの絶対パス、またはその集合）を渡すと、それらを通らない経路だけを辿る（CLOSURE_GUARDED_SOURCES の経路判定）。"""
         files = self.files
 
+        cuts = set() if cut is None else ({cut} if isinstance(cut, str) else set(cut))
+
         def skip(p):
-            return p == cut or (skip_widgets and is_widget(p))
+            return p in cuts or (skip_widgets and is_widget(p))
 
         vue_seen, names, ts_seen = walk_components(entry, files.get, self.comp_by_name, self.resolve,
                                                    skip=skip if (skip_widgets or cut) else None)
-        ts_seen.discard(cut)
+        ts_seen -= cuts
         # ts の到達（名前の集合が増えなくなるまで）
         included = {}  # ts path -> set(owner names included)
         changed = True
@@ -1101,7 +1121,7 @@ class Graph:
             changed = False
             for name in list(names):
                 for p in self.export_index.get(name, ()):
-                    if p not in ts_seen and p != cut:
+                    if p not in ts_seen and p not in cuts:
                         ts_seen.add(p)
                         changed = True
             for p in list(ts_seen):
@@ -1110,7 +1130,7 @@ class Graph:
                     continue
                 for spec in s.imports:
                     r = self.resolve(spec, p)
-                    if (r and r.endswith(".ts") and r not in ts_seen and r != cut
+                    if (r and r.endswith(".ts") and r not in ts_seen and r not in cuts
                             and (set(files[r].exports) & names if r in files else False)):
                         ts_seen.add(r)
                         changed = True
@@ -1154,8 +1174,8 @@ def call_keys(calls):
 def apply_guarded_sources(screens, full, registry, graph, fe=None):
     """CLOSURE_GUARDED_SOURCES（registry）を呼び出し経路単位で当てる（陣 A4-5 T1、Codex P2-7）。
     screens は [(画面の表示名, 入口の絶対パス)]、full は 画面 → graph.reach(入口) の結果。
-    登録の (部品, メソッド, パス) について、画面から部品を切った経路（graph.reach(入口, cut=部品)）でもその API に届くなら
-    外さない（判定の無い経路が残っている）。部品を切ると届かなくなる画面でだけ外す。
+    API ごとに、その API に登録した部品をまとめて切った経路（graph.reach(入口, cut=部品の集合)）でもなお届く画面では
+    外さない（判定の無い経路が残っている）。まとめて切ると届かなくなる画面でだけ外す。
     戻り値は ({画面: 外した (メソッド, パス) の集合}, 1 画面以上で外した登録の集合)。"""
     fe = FE if fe is None else fe
     excluded, used = {}, set()
@@ -1167,15 +1187,23 @@ def apply_guarded_sources(screens, full, registry, graph, fe=None):
     for screen, entry in screens:
         keys = call_keys(full[screen])
         cut_cache = {}
+
+        def keys_without(comps):
+            k = frozenset(os.path.normpath(os.path.join(fe, c)) for c in comps)
+            if k not in cut_cache:
+                cut_cache[k] = call_keys(graph.reach(entry, cut=k))
+            return cut_cache[k]
+
         for api_key, comps in by_api.items():
             if api_key not in keys:
                 continue
+            # API ごとに登録済みの部品をまとめて切る。片方ずつ切ると、並んだ別の判定済み部品から届いて外れない（Codex #5934 所見 1）
+            if api_key in keys_without(comps):
+                continue  # 判定の無い経路が残っている
+            excluded.setdefault(screen, set()).add(api_key)
             for comp in comps:
-                cut = os.path.normpath(os.path.join(fe, comp))
-                if cut not in cut_cache:
-                    cut_cache[cut] = call_keys(graph.reach(entry, cut=cut))
-                if api_key not in cut_cache[cut]:
-                    excluded.setdefault(screen, set()).add(api_key)
+                # その部品を経て届く（他の登録部品をすべて切っても届く）ものを使われた登録とする
+                if api_key in keys_without([c for c in comps if c != comp]):
                     used.add((comp,) + api_key)
     return excluded, used
 
