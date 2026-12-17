@@ -94,6 +94,11 @@ public class ShiftSwapService {
      * <p>認可は {@link ShiftSwapFacade#listSwapRequests} が済ませており、その結果（全件可視か）を
      * {@code privileged} で受け取る。</p>
      *
+     * <p><b>未公開シフト表の枠の依頼（CMP-260903-0701）:</b> 閲覧権限の無い人（{@code privileged=false}）には、親シフト表が
+     * 未公開（DRAFT・公開を経ない ARCHIVED）の枠の依頼を、自分の申請でも返さない（枠の日時は未公開シフト表の骨格のため）。
+     * 是正前（#4053 より前）は未公開の枠にも交代申請を作れたので、その既存データをここで絞る。述語は
+     * {@code ShiftScheduleEntity#NOT_HIDDEN_JPQL}（SQL で絞り、クエリ本数は変えない）。</p>
+     *
      * @param teamId     対象チームID（Facade が認可済み）
      * @param status     ステータスフィルタ（省略時は当該チームの全件）
      * @param userId     操作者ユーザーID（一般メンバーの絞り込みに使う）
@@ -103,10 +108,14 @@ public class ShiftSwapService {
     public List<SwapRequestResponse> listSwapRequests(Long teamId, String status, Long userId, boolean privileged) {
         List<ShiftSwapRequestEntity> entities;
         if (status != null) {
-            entities = swapRepository.findByTeamIdAndStatusOrderByCreatedAtAsc(
-                    teamId, EnumInputParser.parse(SwapRequestStatus.class, status, "status"));
+            SwapRequestStatus parsed = EnumInputParser.parse(SwapRequestStatus.class, status, "status");
+            entities = privileged
+                    ? swapRepository.findByTeamIdAndStatusOrderByCreatedAtAsc(teamId, parsed)
+                    : swapRepository.findNotHiddenByTeamIdAndStatusOrderByCreatedAtAsc(teamId, parsed);
         } else {
-            entities = swapRepository.findByTeamIdOrderByCreatedAtAsc(teamId);
+            entities = privileged
+                    ? swapRepository.findByTeamIdOrderByCreatedAtAsc(teamId)
+                    : swapRepository.findNotHiddenByTeamIdOrderByCreatedAtAsc(teamId);
         }
         if (!privileged) {
             entities = entities.stream()
@@ -338,12 +347,14 @@ public class ShiftSwapService {
     // ═════════════════════════════════════════════════════════════════════
 
     /**
-     * 交代リクエストの scope（所属チーム ID と申請者 ID）。
+     * 交代リクエストの scope（所属チーム ID・申請者 ID・親シフト表の公開状態）。
      *
      * @param teamId      所属チーム ID（申請者本人の取消経路など、scope が不要なときは null）
-     * @param requesterId 申請者 ID（取消の Facade が操作者との同一性を見るために返す。それ以外の EP では参照しない）
+     * @param requesterId 申請者 ID（承諾・承認/却下・取消の Facade が操作者との同一性を見るために返す）
+     * @param schedule    親シフト表の scope（未公開の秘匿に使う。CMP-260903-0701）。申請者本人の取消経路は親を
+     *                    読まないので null
      */
-    public record SwapScope(Long teamId, Long requesterId) { }
+    public record SwapScope(Long teamId, Long requesterId, ShiftScheduleScope schedule) { }
 
     /** 認可後に承認対象の受諾者を返す。資格確認は非TXのFacadeで行う。 */
     public Long resolveApprovalAccepterId(Long swapId) {
@@ -376,7 +387,7 @@ public class ShiftSwapService {
      */
     public SwapScope resolveSwapScope(Long swapId) {
         ShiftSwapRequestEntity entity = findSwapOrThrow(swapId);
-        return new SwapScope(resolveTeamIdBySwap(entity), entity.getRequesterId());
+        return toSwapScope(entity);
     }
 
     /**
@@ -393,20 +404,30 @@ public class ShiftSwapService {
             // 本人の成功経路にも親チーム上限を AND するため、論理削除済みの親も含めてチームを解決する
             // （親が本当に存在しなければ null。従来どおり親の存在に依存せず取り消せる。AC-0159-94）。
             Long teamId = scheduleRepository.findTeamIdBySlotIdIncludingDeleted(entity.getSlotId()).orElse(null);
-            return new SwapScope(teamId, entity.getRequesterId());
+            return new SwapScope(teamId, entity.getRequesterId(), null);
         }
-        return new SwapScope(resolveTeamIdBySwap(entity), entity.getRequesterId());
+        return toSwapScope(entity);
     }
 
     /**
-     * 作成対象のシフト枠から scope を解決する。枠・親スケジュールの不在・論理削除は
+     * 作成対象のシフト枠から、親シフト表の scope（所属チーム ID と公開状態）を解決する。枠・親スケジュールの不在・論理削除は
      * 入力枠の {@code SHIFT_SLOT_NOT_FOUND} へ畳む。
      *
+     * <p>CMP-260903-0701: Facade は本 scope を 1 回だけ解決し、未公開の秘匿（{@code ShiftManageAccessGate#concealHiddenFromNonViewer}）と
+     * スコープ認可の両方に使う（2 回目の解決をしない）。クエリは枠・シフト表の 2 本で是正前と同じ。</p>
+     *
      * @param slotId シフト枠 ID
-     * @return scope（requesterId は null）
+     * @return 親シフト表の scope
      */
-    public SwapScope resolveSlotScope(Long slotId) {
-        return new SwapScope(resolveTeamIdBySlotId(slotId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND), null);
+    public ShiftScheduleScope resolveSlotScope(Long slotId) {
+        return resolveScheduleScopeBySlotId(slotId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+    }
+
+    /** 交代リクエスト実体から scope を作る（親シフト表の公開状態を含む。クエリは枠・シフト表の 2 本）。 */
+    private SwapScope toSwapScope(ShiftSwapRequestEntity entity) {
+        ShiftScheduleScope schedule =
+                resolveScheduleScopeBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        return new SwapScope(schedule.teamId(), entity.getRequesterId(), schedule);
     }
 
     /**
@@ -416,7 +437,7 @@ public class ShiftSwapService {
      * @return 所属チーム ID
      */
     private Long resolveTeamIdBySwap(ShiftSwapRequestEntity entity) {
-        return resolveTeamIdBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        return resolveScheduleScopeBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND).teamId();
     }
 
     /**
@@ -427,15 +448,16 @@ public class ShiftSwapService {
      *
      * @param slotId シフト枠 ID
      * @param notFoundCode 入力リソースの不在コード（親の不在でも同じ応答にする）
-     * @return 所属チーム ID
+     * @return 親シフト表の scope（所属チーム ID と公開状態）
      */
-    private Long resolveTeamIdBySlotId(Long slotId, ShiftErrorCode notFoundCode) {
+    private ShiftScheduleScope resolveScheduleScopeBySlotId(Long slotId, ShiftErrorCode notFoundCode) {
         Long scheduleId = slotRepository.findById(slotId)
                 .orElseThrow(() -> new BusinessException(notFoundCode))
                 .getScheduleId();
-        return scheduleRepository.findById(scheduleId)
-                .orElseThrow(() -> new BusinessException(notFoundCode))
-                .getTeamId();
+        ShiftScheduleEntity schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new BusinessException(notFoundCode));
+        return new ShiftScheduleScope(schedule.getId(), schedule.getTeamId(), schedule.getStatus(),
+                schedule.getPublishedAt() != null);
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.repository;
 
 import com.mannschaft.app.shift.SwapRequestStatus;
+import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSwapRequestEntity;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -142,4 +143,40 @@ public interface ShiftSwapRequestRepository extends JpaRepository<ShiftSwapReque
             """)
     List<ShiftSwapRequestEntity> findByTeamIdAndStatusOrderByCreatedAtAsc(@Param("teamId") Long teamId,
                                                                           @Param("status") SwapRequestStatus status);
+
+    // ─────────────────────────────────────────────
+    // CMP-260903-0701: 閲覧権限の無い人向けの一覧（未公開シフト表の枠の依頼を含めない）
+    // 上の 2 本と同じ JOIN 経路に、可視性の唯一の述語 ShiftScheduleEntity#NOT_HIDDEN_JPQL（別名 s）を足す。
+    // ─────────────────────────────────────────────
+
+    /**
+     * 指定チームの交代リクエストのうち、親シフト表が未公開（DRAFT・公開を経ない ARCHIVED）でないものを作成日時昇順で取得する。
+     *
+     * @param teamId チームID
+     * @return 当該チームの、未公開でないシフト表の枠に属する交代リクエスト一覧
+     */
+    @Query("SELECT r FROM ShiftSwapRequestEntity r, "
+            + "com.mannschaft.app.shift.entity.ShiftSlotEntity sl, "
+            + "com.mannschaft.app.shift.entity.ShiftScheduleEntity s "
+            + "WHERE r.slotId = sl.id AND sl.scheduleId = s.id AND s.teamId = :teamId "
+            + "AND " + ShiftScheduleEntity.NOT_HIDDEN_JPQL + " "
+            + "ORDER BY r.createdAt ASC")
+    List<ShiftSwapRequestEntity> findNotHiddenByTeamIdOrderByCreatedAtAsc(@Param("teamId") Long teamId);
+
+    /**
+     * {@link #findNotHiddenByTeamIdOrderByCreatedAtAsc} のステータス絞り込み版。
+     *
+     * @param teamId チームID
+     * @param status ステータス
+     * @return 当該チーム・当該ステータスの、未公開でないシフト表の枠に属する交代リクエスト一覧
+     */
+    @Query("SELECT r FROM ShiftSwapRequestEntity r, "
+            + "com.mannschaft.app.shift.entity.ShiftSlotEntity sl, "
+            + "com.mannschaft.app.shift.entity.ShiftScheduleEntity s "
+            + "WHERE r.slotId = sl.id AND sl.scheduleId = s.id AND s.teamId = :teamId "
+            + "AND r.status = :status "
+            + "AND " + ShiftScheduleEntity.NOT_HIDDEN_JPQL + " "
+            + "ORDER BY r.createdAt ASC")
+    List<ShiftSwapRequestEntity> findNotHiddenByTeamIdAndStatusOrderByCreatedAtAsc(
+            @Param("teamId") Long teamId, @Param("status") SwapRequestStatus status);
 }
