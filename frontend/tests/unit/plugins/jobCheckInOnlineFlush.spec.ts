@@ -42,13 +42,23 @@ function sentTokens(): string[] {
   return h.post.mock.calls.map((c) => String((c[1] as { body: { token: string } }).body.token))
 }
 
-function setup(opts: { open: boolean; online?: boolean }) {
+function setup(opts: { open: boolean; online?: boolean; unknown?: boolean; load?: () => Promise<void> }) {
   const open = ref(opts.open)
+  const unknown = ref(opts.unknown ?? false)
   const win = new EventTarget() as unknown as Pick<Window, 'addEventListener'> & EventTarget
   let online = opts.online ?? true
-  const flush = startJobCheckInFlush({ isOpen: open, win, isOnline: () => online })
+  const load = vi.fn(opts.load ?? (async () => {}))
+  const flush = startJobCheckInFlush({
+    isOpen: open,
+    win,
+    isOnline: () => online,
+    isClosureUnknown: () => unknown.value,
+    loadClosureState: load,
+  })
   return {
     open,
+    unknown,
+    load,
     flush,
     reconnect: async () => {
       online = true
@@ -210,5 +220,41 @@ describe('求人チェックインの待ち行列: 0 件（P2-11）', () => {
     await seed('a')
     await reconnect()
     expect(h.post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('求人チェックインの待ち行列: 閉鎖状態が未取得・失敗のままの再接続（検分 P2）', () => {
+  it('再接続時に未取得なら閉鎖状態を 1 回取り直し、開放が確認できたときだけ再送する', async () => {
+    await seed('a', 'b')
+    const ctl = setup({ open: false, online: false, unknown: true })
+    ctl.load.mockImplementation(async () => {
+      ctl.unknown.value = false
+      ctl.open.value = true
+    })
+    await ctl.reconnect()
+    await vi.waitFor(() => expect(h.post).toHaveBeenCalledTimes(2))
+    await ctl.flush.whenIdle()
+    expect(ctl.load).toHaveBeenCalledTimes(1)
+    expect(await pendingTokens()).toEqual([])
+  })
+
+  it('取り直しても閉鎖が確定、または取得に失敗したままなら送信 0 件で保持する', async () => {
+    await seed('a')
+    const ctl = setup({ open: false, online: false, unknown: true })
+    ctl.load.mockRejectedValueOnce(new Error('offline'))
+    await ctl.reconnect()
+    expect(h.post).toHaveBeenCalledTimes(0)
+    ctl.load.mockImplementation(async () => {
+      ctl.unknown.value = false
+    })
+    await ctl.reconnect()
+    expect(h.post).toHaveBeenCalledTimes(0)
+    expect(await pendingTokens()).toEqual(['a'])
+  })
+
+  it('確定済み（開・閉）なら再接続で取り直さない', async () => {
+    const ctl = setup({ open: false, online: false, unknown: false })
+    await ctl.reconnect()
+    expect(ctl.load).toHaveBeenCalledTimes(0)
   })
 })

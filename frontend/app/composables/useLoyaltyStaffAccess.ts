@@ -30,6 +30,8 @@ export function useLoyaltyStaffAccess(
     if (!scopeOpen.value || roleName.value !== 'SYSTEM_ADMIN' || isScopeAdmin.value) return
     try {
       const team = await teams.getTeam(scopeId.value)
+      // チーム取得の応答待ちで閉鎖・再取得に変わったら、範囲外のカタログ取得へ進まない
+      if (seq !== sequence || !scopeOpen.value) return
       if (!team.data.numericId) throw new Error('Team numericId missing')
       await api.catalog(team.data.numericId)
       if (seq === sequence) systemAllowed.value = true

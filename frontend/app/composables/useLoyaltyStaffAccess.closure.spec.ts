@@ -123,4 +123,19 @@ describe('useLoyaltyStaffAccess の状態遷移（AC-1k）', () => {
     await access.refresh()
     expect(access.allowed.value).toBe(true)
   })
+
+  it('チーム取得の応答待ちで閉鎖に変わったら、カタログ取得を 0 件のまま終える', async () => {
+    let resolveTeam!: (v: unknown) => void
+    mocks.getTeam.mockImplementationOnce(() => new Promise((done) => { resolveTeam = done }))
+    mocks.open.value = true
+    const access = systemAdmin()
+    await settle()
+    expect(mocks.getTeam).toHaveBeenCalledTimes(1)
+    mocks.open.value = false
+    await settle()
+    resolveTeam({ data: { numericId: 42 } })
+    await settle()
+    expect(mocks.catalog).toHaveBeenCalledTimes(0)
+    expect(access.allowed.value).toBe(false)
+  })
 })

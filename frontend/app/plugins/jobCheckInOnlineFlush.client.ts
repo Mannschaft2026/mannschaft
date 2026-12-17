@@ -21,11 +21,16 @@ export interface JobCheckInFlushEnv {
   win: Pick<Window, 'addEventListener'>
   /** 現在オンラインか（通常は `navigator.onLine`）。 */
   isOnline: () => boolean
+  /** 閉鎖状態が未取得・取得失敗のままか（`closureState === 'unknown'`）。 */
+  isClosureUnknown: () => boolean
+  /** 閉鎖状態の取得（ストアの `loadClosureState`。同時呼び出しは 1 本に束ねられ、確定済みなら叩かない）。 */
+  loadClosureState: () => Promise<void>
 }
 
 /** 待ち行列の送信を結線する。テストから状態遷移を確かめるため、プラグイン本体から切り出している。 */
 export function startJobCheckInFlush(env: JobCheckInFlushEnv): { whenIdle: () => Promise<void> } {
   let current: Promise<void> | null = null
+  let pendingOnline: Promise<void> | null = null
 
   const run = async (): Promise<void> => {
     try {
@@ -48,7 +53,25 @@ export function startJobCheckInFlush(env: JobCheckInFlushEnv): { whenIdle: () =>
     })
   }
 
-  env.win.addEventListener('online', tryFlush)
+  // 再接続: 閉鎖状態が未取得・失敗のままなら取り直す（オフライン起動で取得に失敗した場合、画面遷移を待たない）。
+  // 開放が確認できたときだけ、下の watch が再送する。閉鎖・失敗なら送らない。
+  const onOnline = async (): Promise<void> => {
+    if (env.isClosureUnknown()) {
+      try {
+        await env.loadClosureState()
+      }
+      catch (error) {
+        console.error('[jobCheckInOnlineFlush] 再接続時に閉鎖状態を取得できませんでした', error)
+        return
+      }
+    }
+    tryFlush()
+  }
+  env.win.addEventListener('online', () => {
+    pendingOnline = onOnline().finally(() => {
+      pendingOnline = null
+    })
+  })
 
   // 開放が確定したら（未取得→開放）、オンラインなら再送する。
   watch(env.isOpen, (open) => {
@@ -62,16 +85,19 @@ export function startJobCheckInFlush(env: JobCheckInFlushEnv): { whenIdle: () =>
 
   return {
     whenIdle: async () => {
-      while (current) await current
+      while (current || pendingOnline) await (current ?? pendingOnline)
     },
   }
 }
 
 export default defineNuxtPlugin(() => {
   if (typeof window === 'undefined') return
+  const store = useFeatureFlagStore()
   startJobCheckInFlush({
     isOpen: useExtendedScopeOpen(),
     win: window,
     isOnline: () => navigator.onLine,
+    isClosureUnknown: () => store.closureState === 'unknown',
+    loadClosureState: () => store.loadClosureState(),
   })
 })
