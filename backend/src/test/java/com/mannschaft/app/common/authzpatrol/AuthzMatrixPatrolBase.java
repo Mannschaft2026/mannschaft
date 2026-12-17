@@ -251,6 +251,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         sb.registerOwned("confirmable_recipient_group_targets",
                 "(target_type = 'TEAM' AND target_id IN ({teams})) OR (target_type = 'ORGANIZATION' AND target_id IN ({orgs}))");
         sb.registerOwned("confirmable_notifications", scope);
+        sb.registerOwned("announcement_feeds", "author_id IN ({users})");
+        sb.registerOwned("dashboard_widget_role_visibility", scope);
     }
 
     /** この試験データの実在資源（作っていなければ null）。 */
@@ -484,16 +486,20 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
      */
     private PatrolEngine.WriteGuard settling(PatrolEngine.WriteGuard inner) {
         List<ThreadPoolTaskExecutor> pools = new ArrayList<>(applicationContext.getBeansOfType(ThreadPoolTaskExecutor.class).values());
+        java.util.function.BooleanSupplier busy = () -> pools.stream().anyMatch(p -> p.getActiveCount() > 0
+                || (p.getThreadPoolExecutor() != null && !p.getThreadPoolExecutor().getQueue().isEmpty()));
         Runnable settle = () -> {
+            if (!busy.getAsBoolean()) {
+                return; // ほとんどの要求は後処理を積まない。待たずに進む
+            }
             long deadline = System.currentTimeMillis() + SETTLE_LIMIT_MILLIS;
             int idle = 0;
+            // 後処理が別の後処理を積むことがあるので、続けて 2 回空を見るまで待つ
             while (idle < 2 && System.currentTimeMillis() < deadline) {
-                boolean busy = pools.stream().anyMatch(p -> p.getActiveCount() > 0
-                        || (p.getThreadPoolExecutor() != null && !p.getThreadPoolExecutor().getQueue().isEmpty()));
-                idle = busy ? 0 : idle + 1;
+                idle = busy.getAsBoolean() ? 0 : idle + 1;
                 if (idle < 2) {
                     try {
-                        Thread.sleep(busy ? 20 : 5);
+                        Thread.sleep(10);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return;

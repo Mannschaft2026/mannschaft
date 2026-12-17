@@ -56,6 +56,8 @@ final class PatrolResourceValues {
             // ブログ
             slug("/users/{userId}/blog/posts/{slug}", "slug", PatrolResourceKind.BLOG_POST, Holder.USER),
             slug("/blog/posts/{slug}", "slug", PatrolResourceKind.BLOG_POST, null),
+            r("/blog/posts/{id}/auto-save", "id", PatrolResourceKind.BLOG_POST_DRAFT),
+            r("/blog/posts/{id}/preview-token", "id", PatrolResourceKind.BLOG_POST_DRAFT),
             r("/blog/posts/{id}", "id", PatrolResourceKind.BLOG_POST),
             // チャット
             r("/chat/channels/{channelId}", "channelId", PatrolResourceKind.CHAT_CHANNEL),
@@ -71,6 +73,7 @@ final class PatrolResourceValues {
             r("/confirmable-notification-templates/{templateId}", "templateId", PatrolResourceKind.CONFIRMABLE_TEMPLATE),
             r("/confirmable-recipient-groups/{groupId}", "groupId", PatrolResourceKind.CONFIRMABLE_RECIPIENT_GROUP),
             // アンケート
+            r("/surveys/{surveyId}/publish", "surveyId", PatrolResourceKind.SURVEY_DRAFT),
             r("/surveys/{surveyId}", "surveyId", PatrolResourceKind.SURVEY),
             // チームページ・メンバー
             r("/team/pages/{id}", "id", PatrolResourceKind.TEAM_PAGE),

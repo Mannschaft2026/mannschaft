@@ -104,6 +104,8 @@ final class PatrolResourceBuilders {
         specs.add(new Spec(PatrolResourceKind.CHAT_MESSAGE, TEAM_ORG, PatrolResourceBuilders::chatMessage));
         specs.add(new Spec(PatrolResourceKind.CONFIRMABLE_TEMPLATE, TEAM_ORG, PatrolResourceBuilders::confirmableTemplate));
         specs.add(new Spec(PatrolResourceKind.CONFIRMABLE_RECIPIENT_GROUP, TEAM_ORG, PatrolResourceBuilders::confirmableRecipientGroup));
+        specs.add(new Spec(PatrolResourceKind.BLOG_POST_DRAFT, TEAM_ORG, PatrolResourceBuilders::blogPostDraft));
+        specs.add(new Spec(PatrolResourceKind.SURVEY_DRAFT, TEAM_ORG, PatrolResourceBuilders::surveyDraft));
         return specs;
     }
 
@@ -404,8 +406,9 @@ final class PatrolResourceBuilders {
         com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationTemplateEntity e =
                 com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationTemplateEntity.builder()
                         .scopeType(membershipScope(c)).scopeId(c.scopeId()).name("巡回テンプレート").title("巡回テンプレートの件名")
-                        .defaultPriority(ConfirmableNotificationPriority.NORMAL)
-                        .createdBy(c.em.getReference(com.mannschaft.app.auth.entity.UserEntity.class, c.admin())).build();
+                        // created_by は users への外部キー。作成者の行は試験データを作っている外側の（未コミットの）トランザクションに
+                        // あり、別トランザクションの INSERT が行ロック待ちになるので null（列は NULL 可）
+                        .defaultPriority(ConfirmableNotificationPriority.NORMAL).build();
         c.em.persist(e);
         c.em.flush();
         c.recordLong("confirmable_notification_templates", e.getId());
@@ -431,5 +434,38 @@ final class PatrolResourceBuilders {
         c.em.flush();
         c.recordUuid("confirmable_recipient_group_targets", t.getId());
         return Made.ofId(g.getId(), c.admin());
+    }
+
+    /** 下書きの記事（チーム・組織。自動保存・プレビュー用トークンの正常対照の資源）。 */
+    private static Made blogPostDraft(Context c) {
+        String slug = c.slug("azp-draft");
+        BlogPostEntity.BlogPostEntityBuilder<?, ?> b = BlogPostEntity.builder()
+                .authorId(c.admin()).title("巡回の下書き").slug(slug).body("巡回の本文").postType(PostType.BLOG)
+                .visibility(Visibility.MEMBERS_ONLY).priority(PostPriority.NORMAL).status(PostStatus.DRAFT).readingTimeMinutes((short) 1);
+        if (c.holder == Holder.TEAM) {
+            b.teamId(c.teamId());
+        } else {
+            b.organizationId(c.orgId());
+        }
+        BlogPostEntity e = b.build();
+        c.em.persist(e);
+        c.em.flush();
+        c.recordLong("blog_posts", e.getId());
+        return Made.of(Map.of("id", String.valueOf(e.getId()), "slug", slug, "version", String.valueOf(e.getVersion())), c.admin());
+    }
+
+    /** 下書きのアンケート（公開の正常対照の資源）。 */
+    private static Made surveyDraft(Context c) {
+        SurveyEntity e = SurveyEntity.builder().scopeType(c.scopeTypeName()).scopeId(c.scopeId()).title("巡回の下書きアンケート")
+                .status(SurveyStatus.DRAFT).createdBy(c.admin()).build();
+        c.em.persist(e);
+        c.em.flush();
+        c.recordLong("surveys", e.getId());
+        SurveyQuestionEntity q = SurveyQuestionEntity.builder().surveyId(e.getId()).questionType(QuestionType.FREE_TEXT)
+                .questionText("巡回の設問").isRequired(false).displayOrder(0).build();
+        c.em.persist(q);
+        c.em.flush();
+        c.recordLong("survey_questions", q.getId());
+        return Made.ofId(e.getId(), c.admin());
     }
 }

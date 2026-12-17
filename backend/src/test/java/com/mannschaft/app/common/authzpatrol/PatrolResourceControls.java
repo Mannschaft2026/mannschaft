@@ -55,10 +55,11 @@ final class PatrolResourceControls {
                 "{\"archiveFolderId\":\"" + folder + "\"}"));
         // ---- ブログ ----
         m.put("POST\t/api/v1/blog/posts", "{\"teamId\":\"{{teamA}}\",\"title\":\"巡回記事追加\",\"body\":\"巡回の本文\"}");
-        field(resources, PatrolResourceKind.BLOG_POST, Holder.TEAM, "version").ifPresent(v -> {
-            m.put("PUT\t/api/v1/blog/posts/{id}", "{\"title\":\"巡回記事改\",\"body\":\"巡回の本文改\",\"version\":" + v + "}");
-            m.put("PATCH\t/api/v1/blog/posts/{id}/auto-save", "{\"title\":\"巡回記事の自動保存\",\"version\":" + v + "}");
-        });
+        field(resources, PatrolResourceKind.BLOG_POST, Holder.TEAM, "version").ifPresent(v ->
+                m.put("PUT\t/api/v1/blog/posts/{id}", "{\"title\":\"巡回記事改\",\"body\":\"巡回の本文改\",\"version\":" + v + "}"));
+        // 自動保存は下書きだけ（公開中は 409 CMS_030）。URL の {id} も下書きの記事（PatrolResourceValues の規則）
+        field(resources, PatrolResourceKind.BLOG_POST_DRAFT, Holder.TEAM, "version").ifPresent(v ->
+                m.put("PATCH\t/api/v1/blog/posts/{id}/auto-save", "{\"title\":\"巡回記事の自動保存\",\"version\":" + v + "}"));
         m.put("PATCH\t/api/v1/blog/posts/{id}/publish", "{\"status\":\"DRAFT\"}");
         m.put("PATCH\t/api/v1/blog/posts/{id}/public-visible", "{\"publicVisible\":true}");
         m.put("POST\t/api/v1/blog/media/upload-url", "{\"media_type\":\"IMAGE\",\"content_type\":\"image/png\",\"file_size\":1024,"

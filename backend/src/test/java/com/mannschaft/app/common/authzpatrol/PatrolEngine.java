@@ -453,10 +453,11 @@ public final class PatrolEngine {
         result.checked("SERVER_5XX");
         // 権限なし DEPUTY（③）は、①が成立した行だけ検査に数える（runDelegated）
         denied.values().stream().distinct().filter(i -> !DEPUTY_WITHOUT_PERMISSION.equals(i)).forEach(result::checked);
-        // 拒否が期待される主体
+        // 拒否が期待される主体（書き込みで正常対照に有効な本文が登録されていれば、同じ本文で叩く。空の本文の 400 は認可に届かないため。統合隊）
         Map<Subject, Obs> observed = new EnumMap<>(Subject.class);
+        String deniedBody = row.isRead() ? null : controlBody(row);
         for (Map.Entry<Subject, String> e : denied.entrySet()) {
-            Obs obs = call(row, e.getKey(), real, multipart);
+            Obs obs = call(row, e.getKey(), real, multipart, Purpose.DENIED_EXPECTED, deniedBody);
             observed.put(e.getKey(), obs);
             if (kindOf(row, obs) == Kind.SUCCESS) {
                 result.addViolation(new Violation(row.method(), row.path(), e.getKey(), e.getValue(), obs.brief()));
@@ -729,6 +730,12 @@ public final class PatrolEngine {
             result.addViolation(new Violation(row.method(), row.path(), subject, "TYPE_CONFUSION_2XX", obs.brief()));
         }
         return 1;
+    }
+
+    /** 行の正常対照に登録された最初の本文（無ければ null＝既定の空の JSON）。 */
+    private String controlBody(PatrolRow row) {
+        return policy.contractsOf(row).stream().filter(c -> c.purpose() == Purpose.CONTROL && c.body() != null)
+                .map(PatrolWritePolicy.Contract::body).findFirst().orElse(null);
     }
 
     private Obs call(PatrolRow row, Subject subject, String url, boolean multipart) {

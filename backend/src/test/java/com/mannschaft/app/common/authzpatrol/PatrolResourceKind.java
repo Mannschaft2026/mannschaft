@@ -30,7 +30,11 @@ enum PatrolResourceKind {
     CHAT_MESSAGE("チャットメッセージ", Shape.LONG),
     /** 統合隊で追加（委譲 DEPUTY の正常対照 AC-16 の資源 ID）。 */
     CONFIRMABLE_TEMPLATE("確認通知テンプレート", Shape.LONG),
-    CONFIRMABLE_RECIPIENT_GROUP("確認通知の受信者グループ", Shape.UUID);
+    CONFIRMABLE_RECIPIENT_GROUP("確認通知の受信者グループ", Shape.UUID),
+    /** 下書きの記事（自動保存・プレビュー用トークンの発行は下書きだけ。公開中は 409 CMS_030・CMS_010）。 */
+    BLOG_POST_DRAFT("ブログ記事（下書き）", Shape.LONG),
+    /** 下書きのアンケート（公開は下書きだけ。公開中は 409 SURVEY_004）。 */
+    SURVEY_DRAFT("アンケート（下書き）", Shape.LONG);
 
     /** 値の形。 */
     enum Shape {LONG, UUID, TOKEN}
