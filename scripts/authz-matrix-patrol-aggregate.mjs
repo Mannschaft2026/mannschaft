@@ -100,5 +100,6 @@ for (const [inv, [t, ch]] of Object.entries(coverage)) cov[inv] = { 対象: t, �
 console.table(cov);
 console.log(`存在秘匿: 対象 ${meta.existenceTargets} / 一致 ${meta.existenceMatched}。種別取り違え: 対象 ${meta.confusionTargets} / 要求 ${meta.confusionCalls} / 混在で対象外 ${meta.confusionSkippedMixed}`);
 console.log(`ハンドラを引けなかった行: ${meta.rowsUnmapped}`);
+console.log(`実際に発行した要求（MockMvc）: ${meta.clientCalls ?? '-'} 件（判定エンジンの集計 ${meta.calls} 件と一致するのは、行単位の未解決が無いとき）。書き込みで状態が変わって復元した回数: ${meta.writeRestores ?? '-'}。書き込みの正常対照: 要求 ${meta.writeControlsCalled ?? 0} / 成立 ${meta.writeControlsSucceeded ?? 0}`);
 if (Object.keys(rowchange).length) { console.log('[書き込み巡回で行数が変わったテーブル]'); console.table(rowchange); }
 console.log(`\n違反 ${violations.length} 件。5xx = ${byInv.SERVER_5XX || 0} 件。入力生成不能 ${uncontrolled.length} 件。`);

@@ -468,7 +468,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
 
         @Override
-        public Obs call(Subject subject, String method, String url, boolean multipart, String body) {
+        public Obs call(Subject subject, String method, String url, boolean multipart, String requestBody) {
             calls.incrementAndGet();
             HttpMethod http = HttpMethod.valueOf(method);
             MockHttpServletRequestBuilder rb;
@@ -477,7 +477,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             } else {
                 rb = MockMvcRequestBuilders.request(http, url);
                 if (http != HttpMethod.GET && http != HttpMethod.DELETE) {
-                    rb.contentType(MediaType.APPLICATION_JSON).content(body == null ? "{}" : body);
+                    rb.contentType(MediaType.APPLICATION_JSON).content(requestBody == null ? "{}" : requestBody);
                 }
             }
             if (subject != Subject.UNAUTH) {
