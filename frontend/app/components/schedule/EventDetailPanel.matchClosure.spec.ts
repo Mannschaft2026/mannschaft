@@ -136,6 +136,38 @@ describe('EventDetailPanel の試合記録の状態遷移（AC-1k）', () => {
     expect(h.resolveContext).toHaveBeenCalledTimes(1)
   })
 
+  it('組織解決の await 中に閉鎖へ変わったら、旧結果で照会・作成・遷移へ進まない', async () => {
+    h.open.value = true
+    const wrapper = await mountPanel(5)
+    let release: (v: unknown) => void = () => {}
+    h.resolveContext.mockReset().mockReturnValue(new Promise((r) => { release = r }))
+    await wrapper.get('[data-testid="match-record-section"] button').trigger('click')
+    await flushPromises()
+    h.open.value = false
+    await flushPromises()
+    release({ orgId: 5, orgInvalid: false, teamId: 12, organizations: [{ id: 5, slug: 'o', name: '組織' }] })
+    await flushPromises()
+    expect(h.resolveMatchBySchedule).toHaveBeenCalledTimes(0)
+    expect(h.createMatch).toHaveBeenCalledTimes(0)
+    expect(h.navigate).toHaveBeenCalledTimes(0)
+  })
+
+  it('既存試合照会の await 中に閉鎖へ変わったら、作成・遷移へ進まない', async () => {
+    h.open.value = true
+    const wrapper = await mountPanel(5)
+    let release: (v: unknown) => void = () => {}
+    h.resolveMatchBySchedule.mockReset().mockReturnValue(new Promise((r) => { release = r }))
+    await wrapper.get('[data-testid="match-record-section"] button').trigger('click')
+    await flushPromises()
+    expect(h.resolveMatchBySchedule).toHaveBeenCalledTimes(1)
+    h.open.value = false
+    await flushPromises()
+    release({ id: 'm-old' })
+    await flushPromises()
+    expect(h.createMatch).toHaveBeenCalledTimes(0)
+    expect(h.navigate).toHaveBeenCalledTimes(0)
+  })
+
   it('未取得→閉鎖確定のままなら 0 件のまま', async () => {
     await mountPanel()
     h.open.value = false
