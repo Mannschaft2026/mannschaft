@@ -98,7 +98,7 @@ class JoinRequestReviewerScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"TEAM,MEMBER", "TEAM,OUTSIDER", "TEAM,OTHER_ADMIN", "TEAM,SYSTEM_ADMIN",
+    @CsvSource({"TEAM,MEMBER", "TEAM,OUTSIDER", "TEAM,OTHER_ADMIN", "TEAM,SYSTEM_ADMIN", "TEAM,ROLE_ONLY_ADMIN",
             "ORGANIZATION,MEMBER", "ORGANIZATION,OUTSIDER", "ORGANIZATION,OTHER_ADMIN",
             "ORGANIZATION,SYSTEM_ADMIN"})
     void 非公開一覧は所属管理者以外へ不在と同一404を返す(String type, String role) throws Exception {
@@ -111,6 +111,9 @@ class JoinRequestReviewerScopeContractIT extends AbstractMySqlIntegrationTest {
             grant(scope(type, false, "ACTIVE"), "ADMIN");
         } else if ("SYSTEM_ADMIN".equals(role)) {
             grant(null, role);
+        } else if ("ROLE_ONLY_ADMIN".equals(role)) {
+            // 在籍を失って user_roles の ADMIN だけが残った元管理者（F00 §20.2 規則 9。CMP-261124-0159 PR-ALIC-BE）
+            grantRoleOnly(scope, "ADMIN");
         }
         request(scope, applicantId, JoinRequestStatus.PENDING);
 
@@ -201,7 +204,20 @@ class JoinRequestReviewerScopeContractIT extends AbstractMySqlIntegrationTest {
         return new Scope(type, id, url(type, id));
     }
 
+    /**
+     * 所属管理者にする: ロールの割当と在籍（memberships）の両方を置く（実際のロール付与と同じ形。
+     * ロールだけの者は非公開チームでは部外者と同一に扱われる。F00 §20.2 規則 9）。
+     */
     private void grant(Scope scope, String name) {
+        grantRoleOnly(scope, name);
+        if (scope != null) {
+            memberships.saveAndFlush(MembershipEntity.builder().userId(reviewerId)
+                    .scopeType(ScopeType.valueOf(scope.type())).scopeId(scope.id())
+                    .joinedAt(LocalDateTime.now()).build());
+        }
+    }
+
+    private void grantRoleOnly(Scope scope, String name) {
         RoleEntity role = roles.findByName(name).orElseGet(() -> roles.saveAndFlush(RoleEntity.builder()
                 .name(name).displayName(name).priority(RolePriority.priority(name)).isSystem(true).build()));
         userRoles.saveAndFlush(UserRoleEntity.builder().userId(reviewerId).roleId(role.getId())

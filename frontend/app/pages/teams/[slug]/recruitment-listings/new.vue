@@ -16,7 +16,7 @@ const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
+const { state: accessState, reload: reloadAccess } = useRecruitmentCreateAccess('team', teamSlug)
 const templateMode = ref(false)
 const templateOpened = ref(false)
 const templateSaving = ref(false)
@@ -95,7 +95,7 @@ async function onSubmit(body: CreateRecruitmentListingRequest) {
 
 onGateOk(() => {
   void loadCategories()
-  void loadPermissions()
+  void reloadAccess()
 })
 watch(teamSlug, () => {
   templateMode.value = false
@@ -119,8 +119,14 @@ function toggleTemplateMode() {
     <template v-else>
   <div class="container mx-auto max-w-2xl p-4">
     <PageHeader :title="t('market.page.newListing')" class="mb-4" />
+    <!-- 作成権限（MANAGE_RECRUITMENTS）の確定前・取得失敗・権限不足ではフォームを描画しない -->
+    <div v-if="accessState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="accessState === 'error'" @retry="reloadAccess" />
+    <DashboardErrorState v-else-if="accessState === 'denied'" kind="forbidden" />
+    <template v-else>
     <Button
-      v-if="canManageScope"
       class="mb-4"
       type="button"
       outlined
@@ -128,8 +134,8 @@ function toggleTemplateMode() {
       :label="t(templateMode ? 'recruitment.management.createManually' : 'recruitment.management.createFromTemplate')"
       @click="toggleTemplateMode"
     />
-    <RecruitmentTemplateApply v-if="templateOpened && canManageScope" v-show="templateMode" :key="teamSlug" scope="TEAM" :slug="teamSlug" :categories="categories" @update:saving="templateSaving = $event" />
-    <div v-show="!templateMode || !canManageScope">
+    <RecruitmentTemplateApply v-if="templateOpened" v-show="templateMode" :key="teamSlug" scope="TEAM" :slug="teamSlug" :categories="categories" @update:saving="templateSaving = $event" />
+    <div v-show="!templateMode">
 
       <!-- 市拡張: 地域・公開範囲・フレンド宛先 -->
       <div class="mb-6 rounded-lg border border-surface-200 bg-white p-4">
@@ -153,6 +159,7 @@ function toggleTemplateMode() {
         @submit="onSubmit"
       />
     </div>
+    </template>
   </div>
     </template>
   </div>

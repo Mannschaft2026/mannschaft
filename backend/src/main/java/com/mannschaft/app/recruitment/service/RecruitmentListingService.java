@@ -102,6 +102,9 @@ public class RecruitmentListingService {
     private final RoleService roleService;
     private final FollowService followService;
     private final AccessControlService accessControlService;
+
+    /** 募集作成に必要な権限名（V183 で登録。ADMIN 自動付与・DEPUTY_ADMIN 手動付与）。 */
+    private static final String MANAGE_RECRUITMENTS_PERMISSION = "MANAGE_RECRUITMENTS";
     private final RecruitmentMapper mapper;
     private final RecruitmentCancellationPolicyService policyService;
     private final RecruitmentTemplateRepository templateRepository;
@@ -255,7 +258,15 @@ public class RecruitmentListingService {
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentListingRequest request) {
         validatePersonalCreate(scopeType, userId, request);
-        checkListingManagementAccess(scopeType, scopeId, userId, null);
+        // 募集の作成権限（CMP-261005-2105 ⑧・マスター裁可 2026-12-17）。仕様（F03.11 §13・F22.1 04_security §1.1）どおり
+        // TEAM / ORGANIZATION は「ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN」だけ。非所属者・他スコープの ADMIN・
+        // SYSTEM_ADMIN は 403 COMMON_002。更新・取り下げ等は従来どおり checkListingManagementAccess（今回は変えない）。
+        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
+            accessControlService.checkAdminOrHasPermissionInScope(
+                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
+        } else {
+            checkListingManagementAccess(scopeType, scopeId, userId, null);
+        }
 
         // §5.1 必須カテゴリ + 存在チェック
         if (request.getCategoryId() == null) {
@@ -366,7 +377,13 @@ public class RecruitmentListingService {
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateFromTemplateRequest request) {
         Long templateId = request.getTemplateId();
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        // 作成権限は create と同じ（MANAGE_RECRUITMENTS。CMP-261005-2105 ⑧）
+        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
+            accessControlService.checkAdminOrHasPermissionInScope(
+                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
+        } else {
+            accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        }
 
         // スコープ外のテンプレートも未登録と同じ 404 にする（CMP-260923-0954 W5 C3）。
         RecruitmentTemplateEntity template = templateRepository.findActiveByScopeForUpdate(templateId, scopeType, scopeId)
