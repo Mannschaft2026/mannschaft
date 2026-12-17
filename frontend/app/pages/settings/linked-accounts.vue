@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { OAuthProviderResponse, UserLineStatusResponse } from '~/types/user-settings'
-
 definePageMeta({
   middleware: 'auth',
 })
@@ -9,12 +7,22 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const notification = useNotification()
-const { getOAuthProviders, unlinkOAuthProvider, getLineStatus, unlinkLine, getOAuthLinkAuthUrl } = useUserSettingsApi()
+const { getOAuthLinkAuthUrl } = useUserSettingsApi()
 const { formatDateTime } = useDatetime()
+// LINE 連携は範囲外（先行リリース A4-5 T4）。状態取得・解除と閉鎖中の扱いは composable に集約する。
+const scopeOpen = useExtendedScopeOpen()
+const {
+  oauthProviders,
+  lineStatus,
+  lineLoadState,
+  loadLinkedAccounts,
+  handleUnlinkOAuth,
+  handleUnlinkLine,
+  providerLabel,
+  providerIcon,
+} = useAccountLinkedAccounts()
 
 const loading = ref(true)
-const oauthProviders = ref<OAuthProviderResponse[]>([])
-const lineStatus = ref<UserLineStatusResponse | null>(null)
 const linkingGoogle = ref(false)
 const showHelp = ref(false)
 const calendarToggle = ref(false)
@@ -51,39 +59,9 @@ function handleQueryParams() {
 async function loadData() {
   loading.value = true
   try {
-    const [oauthRes, lineRes] = await Promise.all([getOAuthProviders(), getLineStatus()])
-    oauthProviders.value = oauthRes.data
-    lineStatus.value = lineRes.data
-  } catch {
-    notification.error(t('settings.linked_accounts.toast.load_error'))
+    await loadLinkedAccounts()
   } finally {
     loading.value = false
-  }
-}
-
-async function handleUnlinkOAuth(provider: string) {
-  try {
-    await unlinkOAuthProvider(provider)
-    oauthProviders.value = oauthProviders.value.filter((p) => p.provider !== provider)
-    notification.success(t('settings.linked_accounts.toast.unlink_success', { provider: providerLabel(provider) }))
-  } catch {
-    notification.error(t('settings.linked_accounts.toast.unlink_error'))
-  }
-}
-
-async function handleUnlinkLine() {
-  try {
-    await unlinkLine()
-    lineStatus.value = {
-      ...lineStatus.value!,
-      isLinked: false,
-      lineUserId: null,
-      displayName: null,
-      pictureUrl: null,
-    }
-    notification.success(t('settings.linked_accounts.toast.line_unlink_success'))
-  } catch {
-    notification.error(t('settings.linked_accounts.toast.line_unlink_error'))
   }
 }
 
@@ -97,27 +75,6 @@ async function handleLinkGoogle() {
   } finally {
     linkingGoogle.value = false
   }
-}
-
-function providerLabel(provider: string) {
-  const labels: Record<string, string> = {
-    google: 'Google',
-    apple: 'Apple',
-    github: 'GitHub',
-    microsoft: 'Microsoft',
-    line: 'LINE',
-  }
-  return labels[provider.toLowerCase()] || provider
-}
-
-function providerIcon(provider: string) {
-  const icons: Record<string, string> = {
-    google: 'pi pi-google',
-    apple: 'pi pi-apple',
-    github: 'pi pi-github',
-    microsoft: 'pi pi-microsoft',
-  }
-  return icons[provider.toLowerCase()] || 'pi pi-link'
 }
 
 function formatDate(dateStr: string | null) {
@@ -184,7 +141,7 @@ function formatDate(dateStr: string | null) {
       </SectionCard>
 
       <!-- LINE連携 -->
-      <SectionCard :title="$t('settings.linked_accounts.line_section_title')">
+      <SectionCard v-if="scopeOpen" :title="$t('settings.linked_accounts.line_section_title')">
         <div v-if="lineStatus?.isLinked" class="space-y-4">
           <div class="flex items-center gap-4">
             <img
@@ -214,6 +171,13 @@ function formatDate(dateStr: string | null) {
               @click="handleUnlinkLine"
             />
           </div>
+        </div>
+
+        <div v-else-if="lineLoadState === 'loading' || lineLoadState === 'idle'" class="py-4 text-center text-surface-400" data-testid="line-loading">
+          {{ $t('settings.linked_accounts.line_loading') }}
+        </div>
+        <div v-else-if="lineLoadState === 'failed'" class="py-4 text-center text-surface-400" data-testid="line-load-failed">
+          {{ $t('settings.linked_accounts.line_load_failed') }}
         </div>
 
         <div v-else class="py-4 text-center">

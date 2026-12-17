@@ -19,7 +19,7 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  * 記事の不存在と同一の {@link CmsErrorCode#POST_NOT_FOUND}（404 CMS_001）に畳む。
  * それ以外の {@link BusinessException}（{@code VISIBILITY_002}/{@code 003} 等）はそのまま伝播させる。</p>
  *
- * <p><b>書込の門</b>（{@link #assertWritableOrHide}）: 編集・削除・公開・共有など書込系の ID 経路は、
+ * <p><b>書込の門</b>（{@link #assertWritableOrHide}）: 編集・削除・公開・プレビュートークンなど書込系の ID 経路は、
  * 判定を次の3段で行う（順序厳守）。</p>
  * <ol>
  *   <li>書込可（個人記事は作者本人、チーム/組織記事はそのスコープの ADMIN と {@code MANAGE_CONTENT} を持つ

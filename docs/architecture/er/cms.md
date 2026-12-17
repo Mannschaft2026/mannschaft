@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 16
+- テーブル数: 15
 - ビュー数: 0
 
 ## ER 図
@@ -44,13 +44,6 @@ erDiagram
         bigint team_id "ID参照"
         bigint organization_id "ID参照"
         bigint created_by "ID参照"
-    }
-    blog_post_shares {
-        bigint id PK
-        bigint blog_post_id FK
-        bigint team_id "ID参照"
-        bigint organization_id "ID参照"
-        bigint shared_by "ID参照"
     }
     blog_post_tags {
         bigint blog_post_id PK, FK
@@ -109,10 +102,6 @@ erDiagram
     organizations |o..o{ blog_post_series : "ID参照(FKなし) organization_id"
     teams |o..o{ blog_post_series : "ID参照(FKなし) team_id"
     users |o..o{ blog_post_series : "ID参照(FKなし) created_by"
-    blog_posts ||--o{ blog_post_shares : "blog_post_id"
-    organizations |o..o{ blog_post_shares : "ID参照(FKなし) organization_id"
-    teams |o..o{ blog_post_shares : "ID参照(FKなし) team_id"
-    users |o..o{ blog_post_shares : "ID参照(FKなし) shared_by"
     blog_posts ||--o{ blog_post_tags : "blog_post_id"
     blog_tags ||--o{ blog_post_tags : "blog_tag_id"
     blog_post_series |o--o{ blog_posts : "series_id"
@@ -273,17 +262,6 @@ erDiagram
 | `created_by` | `bigint unsigned` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
-
-### `blog_post_shares`
-
-| 列名 | 型 | NULL | 既定値 | コメント |
-| --- | --- | --- | --- | --- |
-| `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `blog_post_id` | `bigint unsigned` | NO | （なし） |  |
-| `team_id` | `bigint unsigned` | YES | NULL |  |
-| `organization_id` | `bigint unsigned` | YES | NULL |  |
-| `shared_by` | `bigint unsigned` | YES | NULL |  |
-| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `blog_post_tags`
 

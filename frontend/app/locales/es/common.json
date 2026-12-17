@@ -2505,6 +2505,7 @@
       "noParticipants": "No hay participantes registrados",
       "attachments": "Archivos adjuntos",
       "attachment": "Archivo adjunto {id}",
+      "attachmentUnavailable": "Archivo adjunto no disponible",
       "sourceSchedule": "Evento original",
       "openSchedule": "Abrir evento",
       "scheduleUnavailable": "No se puede ver el evento original",

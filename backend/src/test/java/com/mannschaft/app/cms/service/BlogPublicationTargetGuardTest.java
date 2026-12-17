@@ -5,6 +5,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.team.service.TeamService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,14 +21,18 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 
 /**
- * {@link BlogShareTargetGuard} の単体テスト（CMP-261202-1738）。
+ * {@link BlogPublicationTargetGuard}（申請先の門）の単体テスト（CMP-261216-1649 AC-61e。試練）。
  *
- * <p>チーム・組織の同時指定は {@code SharePostRequest} の Bean Validation で HTTP からは到達不能だが、
- * 門の防御として「指定された共有先の全てが適格であること」を直接固定する。</p>
+ * <p>チーム・組織の同時指定は、掲載申請の入力（{@code PublicationRequestApplyRequest} の Bean Validation）で
+ * HTTP からは 400 になり到達しない。それでも門の防御として「指定された掲載先の全てが適格であること」を、
+ * 本体の {@link BlogPublicationTargetGuard#assertPublishable} に直接固定する。</p>
+ *
+ * <p>撤去する共有の委譲の殻の単体テストが、殻を通して確かめていた 3 件を、殻を介さず本体へ移した。
+ * 他ドメインの Service は外部境界として mock する（門そのものは実物）。</p>
  */
 @ExtendWith(MockitoExtension.class)
-@DisplayName("BlogShareTargetGuard 単体テスト")
-class BlogShareTargetGuardTest {
+@DisplayName("CMP-261216-1649 AC-61e BlogPublicationTargetGuard 単体テスト（試練）")
+class BlogPublicationTargetGuardTest {
 
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 11L;
@@ -40,13 +45,11 @@ class BlogShareTargetGuardTest {
     @Mock
     private AccessControlService accessControlService;
 
-    private BlogShareTargetGuard guard;
+    private BlogPublicationTargetGuard guard;
 
-    /** CMP-261207-0834: 判定の本体は掲載申請の門へ移り、本クラスは委譲の殻になった。本体ごと組み立てて検査する。 */
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void setUp() {
-        guard = new BlogShareTargetGuard(
-                new BlogPublicationTargetGuard(teamService, organizationService, accessControlService));
+        guard = new BlogPublicationTargetGuard(teamService, organizationService, accessControlService);
     }
 
     private void teamEligible() {
@@ -61,34 +64,34 @@ class BlogShareTargetGuardTest {
     }
 
     @Test
-    @DisplayName("同時指定でチームが適格・組織が不適格なら組織の拒否（CMS_025）")
-    void 同時指定で組織だけ不適格なら組織の404() {
-        teamEligible();
-        orgEligible(false);
-
-        assertThatThrownBy(() -> guard.assertShareable(USER_ID, TEAM_ID, ORG_ID))
-                .isInstanceOf(BusinessException.class)
-                .satisfies(e -> assertThat(((BusinessException) e).getErrorCode()).isEqualTo(CmsErrorCode.ORG_NOT_FOUND));
-    }
-
-    @Test
-    @DisplayName("同時指定でチームが不適格ならチームの拒否（CMS_024）")
+    @DisplayName("AC-61e: 同時指定でチームが不適格ならチームの拒否（404 CMS_024）")
     void 同時指定でチームが不適格ならチームの404() {
         given(accessControlService.isRegularMemberOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         lenient().when(teamService.findTeamSummary(TEAM_ID)).thenReturn(Optional.of(new TeamService.TeamSummary("t", false)));
         orgEligible(true);
 
-        assertThatThrownBy(() -> guard.assertShareable(USER_ID, TEAM_ID, ORG_ID))
+        assertThatThrownBy(() -> guard.assertPublishable(USER_ID, TEAM_ID, ORG_ID))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode()).isEqualTo(CmsErrorCode.TEAM_NOT_FOUND));
     }
 
     @Test
-    @DisplayName("同時指定で両方が適格なら通る")
+    @DisplayName("AC-61e: 同時指定でチームが適格・組織が不適格なら組織の拒否（404 CMS_025）")
+    void 同時指定で組織だけ不適格なら組織の404() {
+        teamEligible();
+        orgEligible(false);
+
+        assertThatThrownBy(() -> guard.assertPublishable(USER_ID, TEAM_ID, ORG_ID))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(((BusinessException) e).getErrorCode()).isEqualTo(CmsErrorCode.ORG_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("AC-61e: 同時指定で両方が適格なら通る")
     void 同時指定で両方適格なら通る() {
         teamEligible();
         orgEligible(true);
 
-        assertThatCode(() -> guard.assertShareable(USER_ID, TEAM_ID, ORG_ID)).doesNotThrowAnyException();
+        assertThatCode(() -> guard.assertPublishable(USER_ID, TEAM_ID, ORG_ID)).doesNotThrowAnyException();
     }
 }

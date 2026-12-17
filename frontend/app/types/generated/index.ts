@@ -8194,23 +8194,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/blog/posts/{id}/share": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 個人ブログ記事共有 */
-        post: operations["sharePost"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/users/me/blog/posts/{id}/publication-requests": {
         parameters: {
             query?: never;
@@ -10214,7 +10197,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -19417,7 +19400,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -49543,6 +49526,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activities/{activityId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付一覧（一括メタ） */
+        get: operations["listActivityAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付の DL URL */
+        get: operations["getActivityAttachmentDownloadUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activities/stats": {
         parameters: {
             query?: never;
@@ -49980,23 +49997,6 @@ export interface paths {
         post?: never;
         /** 掲載申請の取消 */
         delete: operations["cancelBlogPublicationRequest"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 共有取消 */
-        delete: operations["revokeShare"];
         options?: never;
         head?: never;
         patch?: never;
@@ -61483,25 +61483,6 @@ export interface components {
             teamId?: string;
             title?: string;
             visibility?: string;
-        };
-        SharePostRequest: {
-            /** Format: int64 */
-            organizationId?: number;
-            /** Format: int64 */
-            teamId?: number;
-        };
-        ApiResponseSharePostResponse: {
-            data?: components["schemas"]["SharePostResponse"];
-        };
-        SharePostResponse: {
-            /** Format: int64 */
-            blogPostId?: number;
-            /** Format: int64 */
-            organizationId?: number;
-            /** Format: int64 */
-            shareId?: number;
-            /** Format: int64 */
-            teamId?: number;
         };
         PublicationRequestApplyRequest: {
             /** Format: int64 */
@@ -81536,6 +81517,7 @@ export interface components {
             data?: components["schemas"]["EffectivePermissionsResponse"];
         };
         EffectivePermissionsResponse: {
+            canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -86882,6 +86864,45 @@ export interface components {
             scopeType?: string;
             status?: string;
         };
+        MyPaymentListMoney: {
+            amountPaid?: number;
+            currency?: string;
+        };
+        MyPaymentListResponse: {
+            audit?: components["schemas"]["PaymentAuditDto"];
+            /** Format: int64 */
+            id?: number;
+            money?: components["schemas"]["MyPaymentListMoney"];
+            paymentItem: components["schemas"]["PaymentItemDisplay"] | null;
+            /** Format: int64 */
+            paymentItemId?: number;
+            paymentMethod?: string;
+            refund?: components["schemas"]["PaymentRefundDto"];
+            scope: components["schemas"]["ScopeDisplay"] | null;
+            statusInfo?: components["schemas"]["PaymentStatusDto"];
+            /** Format: int64 */
+            userId?: number;
+            userName?: string;
+        };
+        PagedResponseMyPaymentListResponse: {
+            data?: components["schemas"]["MyPaymentListResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PaymentItemDisplay: {
+            amount?: number;
+            currency?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
+        };
+        ScopeDisplay: {
+            /** Format: int64 */
+            id?: number;
+            /** @description 削除済みスコープではnull */
+            name?: string | null;
+            type?: string;
+        };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
         };
@@ -89699,6 +89720,36 @@ export interface components {
         };
         ApiResponseListActivityCommentResponse: {
             data?: components["schemas"]["ActivityCommentResponse"][];
+        };
+        /** @description 活動記録の添付 1 件 */
+        ActivityAttachmentResponse: {
+            /** @description 閲覧できるか */
+            available: boolean;
+            /** @description DL 禁止（閲覧できるときだけ） */
+            downloadDisabled: boolean | null;
+            /**
+             * Format: int64
+             * @description 添付のファイル ID（記録の保存順）
+             */
+            fileId: number;
+            /** @description ファイル名（閲覧できるときだけ） */
+            name: string | null;
+        };
+        ApiResponseListActivityAttachmentResponse: {
+            data?: components["schemas"]["ActivityAttachmentResponse"][];
+        };
+        /** @description 活動記録の添付の DL 用署名 URL */
+        ActivityAttachmentDownloadUrlResponse: {
+            /** @description 署名付き URL */
+            downloadUrl: string;
+            /**
+             * Format: int64
+             * @description 有効期限（秒）
+             */
+            expiresInSeconds: number;
+        };
+        ApiResponseActivityAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["ActivityAttachmentDownloadUrlResponse"];
         };
         ActivityStatsResponse: {
             /** @description 平均参加人数（小数 1 桁）。対象 0 件なら null */
@@ -111209,32 +111260,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBlogPostResponse"];
-                };
-            };
-        };
-    };
-    sharePost: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SharePostRequest"];
-            };
-        };
-        responses: {
-            /** @description 共有成功 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseSharePostResponse"];
                 };
             };
         };
@@ -177761,7 +177786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
+                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
                 };
             };
         };
@@ -182957,6 +182982,51 @@ export interface operations {
             };
         };
     };
+    listActivityAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityAttachmentResponse"];
+                };
+            };
+        };
+    };
+    getActivityAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+                fileId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivityAttachmentDownloadUrlResponse"];
+                };
+            };
+        };
+    };
     getStats_18: {
         parameters: {
             query: {
@@ -183521,27 +183591,6 @@ export interface operations {
             header?: never;
             path: {
                 requestId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 取消成功 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    revokeShare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                shareId: number;
             };
             cookie?: never;
         };

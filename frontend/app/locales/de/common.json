@@ -2505,6 +2505,7 @@
       "noParticipants": "Es sind keine Teilnehmer eingetragen",
       "attachments": "Anhänge",
       "attachment": "Anhang {id}",
+      "attachmentUnavailable": "Anhang nicht verfügbar",
       "sourceSchedule": "Ursprünglicher Termin",
       "openSchedule": "Termin öffnen",
       "scheduleUnavailable": "Der ursprüngliche Termin kann nicht angezeigt werden",

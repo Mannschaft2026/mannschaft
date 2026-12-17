@@ -2505,6 +2505,7 @@
       "noParticipants": "尚未登记参与者",
       "attachments": "附件",
       "attachment": "附件 {id}",
+      "attachmentUnavailable": "无法查看的附件",
       "sourceSchedule": "原日程",
       "openSchedule": "打开日程",
       "scheduleUnavailable": "无法查看原日程",

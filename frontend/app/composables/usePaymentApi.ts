@@ -5,12 +5,13 @@ import type {
   ConnectCheckoutResponse,
   ConnectCheckoutStatusResponse,
   PaymentSummaryResponse,
-  MyPaymentResponse,
+  MyPaymentListResponse,
   MemberPaymentReceiptResponse,
   FeeStatementResponse,
   BulkPaymentResponse,
   BeneficiarySettingResponse,
 } from '~/types/payment'
+import type { PagedResponse } from '~/types/api'
 
 export function usePaymentApi() {
   const api = useApi()
@@ -152,7 +153,7 @@ export function usePaymentApi() {
 
   // === My Payments ===
   async function getMyPayments() {
-    return api<{ data: MyPaymentResponse[] }>('/api/v1/me/payments')
+    return api<PagedResponse<MyPaymentListResponse>>('/api/v1/me/payments')
   }
 
   async function getMySubscriptions() {

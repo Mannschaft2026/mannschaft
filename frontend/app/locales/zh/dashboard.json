@@ -472,7 +472,8 @@
         "noSealMessage": "未设置印章。请先设置印章再进行盖章。",
         "goToSealSettings": "前往印章设置",
         "stampSuccess": "盖章成功",
-        "stampError": "盖章失败"
+        "stampError": "盖章失败",
+        "sealLoadError": "无法获取印章。目前无法盖章，但可以跳过。"
       },
       "surveyModal": {
         "loadError": "问卷加载失败"
