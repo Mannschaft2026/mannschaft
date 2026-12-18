@@ -115,8 +115,12 @@ async function joinByInvite(
   joiner: string,
 ) {
   // 参加の前に所属の有無を確かめ、もともと無い場合だけ後始末の対象にする（参加の途中失敗でも所属が残りうるため）。
-  expect(await isMember(kind, slug, inviter, userIds[joiner]), '参加前の所属').toBe(false)
-  joinedMemberships.push({ kind, slug, userId: userIds[joiner], owner: inviter })
+  const joinerId = userIds[joiner]
+  if (joinerId === undefined) {
+    throw new Error(`参加者 ${joiner} のユーザー ID が未取得（beforeAll のログインを確認）`)
+  }
+  expect(await isMember(kind, slug, inviter, joinerId), '参加前の所属').toBe(false)
+  joinedMemberships.push({ kind, slug, userId: joinerId, owner: inviter })
   const inv = await api.post(`/api/v1/${kind}/${slug}/invite-tokens`, {
     headers: auth(inviter),
     data: { roleId: ROLE_MEMBER, maxUses: 1, expiresIn: '1d' },
