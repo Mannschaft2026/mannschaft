@@ -119,4 +119,16 @@ describe('components/search/SearchResultCard.vue', () => {
     const noAuthor = await mountCard(hit({ author: null }))
     expect(noAuthor.find('[data-testid="global-search-result-date"]').exists()).toBe(true)
   })
+
+  it('作者が退会者（id・displayName が null）なら退会済みユーザー表示を出し、作者名もリンクも出さない', async () => {
+    const wrapper = await mountCard(hit({ author: { id: null, displayName: null, avatarUrl: null } }))
+    const withdrawn = wrapper.find('[data-testid="global-search-result-author-withdrawn"]')
+    expect(withdrawn.exists()).toBe(true)
+    expect(withdrawn.text()).toContain('Withdrawn user')
+    expect(wrapper.find('[data-testid="global-search-result-author"]').exists()).toBe(false)
+    expect(withdrawn.find('a').exists()).toBe(false)
+    // 作者の枠そのものが無い結果（チーム等）には出さない
+    const none = await mountCard(hit({ author: null }))
+    expect(none.find('[data-testid="global-search-result-author-withdrawn"]').exists()).toBe(false)
+  })
 })

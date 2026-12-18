@@ -34,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BlogSeriesController {
 
     private final BlogSeriesService seriesService;
+    private final com.mannschaft.app.cms.service.BlogSeriesCreatorLookup creatorLookup;
     private final com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
 
 
@@ -73,8 +74,10 @@ public class BlogSeriesController {
             @Valid @RequestBody UpdateSeriesRequest request) {
         // 作成者の退会判定の照会は更新の確定前（TX の外）に済ませる。更新の確定後に照会が失敗して
         // 「更新は確定・応答は 500」になるのを避ける（D-3T）。createdBy は更新で変わらない。
-        boolean creatorActive = withdrawnUserIdMasker.isActiveCreator(seriesService.findCreatedBy(id));
-        BlogSeriesResponse updated = seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request);
+        // 更新権限の確認は findCreatedByForUpdate 内で先に行う（権限なしは作成者を照会せず 403）。
+        Long userId = SecurityUtils.getCurrentUserId();
+        boolean creatorActive = withdrawnUserIdMasker.isActiveCreator(creatorLookup.findCreatedByForUpdate(id, userId));
+        BlogSeriesResponse updated = seriesService.updateSeries(id, userId, request);
         return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskSeries(updated, creatorActive)));
     }
 

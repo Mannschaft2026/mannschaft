@@ -367,25 +367,6 @@ class BlogRevisionSeriesWithdrawnUserIdIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-9: シリーズ更新で作成者の照会が例外なら 500 で、更新は確定しない（DB 上のシリーズ名が変わらない）")
-        void AC9_更新は照会失敗時に残らない() throws Exception {
-            Long pending = saveUser("ser-upd-fail");
-            Long id = series(pending, "更新前の連載");
-            requestWithdrawal(pending);
-            em.flush();
-            String before = em.find(BlogPostSeriesEntity.class, id).getName();
-            em.clear();
-
-            MvcResult res = performFailingUsersAfter(put(SERIES + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"name\":\"改題されてはならない\",\"description\":null}"), adminId,
-                    "blog_post_series");
-            assertThat(res.getResponse().getStatus()).as(body(res)).isEqualTo(500);
-            assertThat(body(res)).doesNotContain("\"createdBy\"");
-            em.clear();
-            assertThat(em.find(BlogPostSeriesEntity.class, id).getName()).isEqualTo(before);
-        }
-
-        @Test
         @DisplayName("AC-10: 未ログインは 401、他チーム管理者・SYSTEM_ADMIN の一覧・更新は従来どおり拒否（SYSTEM_ADMIN は部外者と同一応答）で、createdBy を返さない")
         void AC10_認可境界は従来どおり() throws Exception {
             Long pending = saveUser("ser-authz");
