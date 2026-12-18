@@ -1206,3 +1206,10 @@ test('db-only AC5: 既存の app 申告（migration だけの PR を app で締�
   const appNa = { ...appPassed, stages: { review: passed, real: passed, exploratory: { ...naDbOnly, scope: 'app' } } };
   assert.throws(() => validateEvidence(appNa, 'CMP-260101-0101', withFiles([MIGRATION])));
 });
+
+test('db-only AC2 不正: real の証跡が GitHub URL だけ（適用記録ファイルが無い）なら拒否、存在しないファイルも拒否', () => {
+  const withUrl = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'https://github.com/owner/repo/pull/1' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(withUrl, 'CMP-260101-0101', withFiles([MIGRATION])), /db-onlyのrealの証跡/);
+  const missing = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'docs/evidence/CMP-260101-0101/none.md' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(missing, 'CMP-260101-0101', withFiles([MIGRATION])), /存在しません/);
+});

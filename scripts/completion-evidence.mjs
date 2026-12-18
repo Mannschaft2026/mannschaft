@@ -605,7 +605,13 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (stages.review.status !== 'passed') throw new Error(`${cmpId}: reviewはpassed必須です`);
   for (const [name, stage] of Object.entries(stages)) {
     if (!stage || typeof stage !== 'object' || !['passed', 'not-applicable'].includes(stage.status)) throw new Error(`${cmpId}: ${name} statusはpassedまたはnot-applicableが必要です`);
-    if (stage.status === 'passed') validateReference(stage.evidence, cmpId, options);
+    if (stage.status === 'passed') {
+      // db-only の real は実 MySQL への migration 適用記録をリポジトリ内のファイルとして残す（PR URL だけでは適用を示せない）。
+      if (name === 'real' && evidence.scope === 'db-only' && (typeof stage.evidence !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(stage.evidence))) {
+        throw new Error(`${cmpId}: db-onlyのrealの証跡はリポジトリ内ファイル（実MySQLへのmigration適用記録）への参照が必要です`);
+      }
+      validateReference(stage.evidence, cmpId, options);
+    }
     if (stage.status === 'not-applicable') {
       if (typeof stage.reason !== 'string' || !stage.reason.trim()) throw new Error(`${cmpId}: ${name} not-applicableにreasonが必要です`);
       if (name === 'real' && evidence.scope === 'db-only') throw new Error(`${cmpId}: db-onlyのrealはpassed必須です（実MySQLへのmigration適用記録が要ります）`);
