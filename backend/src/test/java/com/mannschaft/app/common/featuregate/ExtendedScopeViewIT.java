@@ -97,6 +97,7 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
     /** /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。 */
     private void seedMemberDefaultPermissions() {
         RoleSeedSupport.ensureCanonical(em, "MEMBER");
+        RoleSeedSupport.ensureCanonical(em, "SUPPORTER");
         long memberRoleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
                 .getSingleResult()).longValue();
         for (String name : java.util.List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
