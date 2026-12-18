@@ -17,6 +17,7 @@ import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
 import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.UserPermissionGroupRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -71,11 +72,17 @@ class PermissionGroupServiceTest {
     @Mock
     private BillingPermissionGroupGuard billingPermissionGroupGuard;
 
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。本試験は開放状態を明示する（閉鎖中の振る舞いは S5 系の IT が扱う）。 */
+    @Mock
+    private ExtendedScopeView extendedScopeView;
+
     @InjectMocks
     private PermissionGroupService permissionGroupService;
 
     @BeforeEach
     void stubPessimisticGroupLocks() {
+        lenient().when(extendedScopeView.isClosed()).thenReturn(false);
+        lenient().when(extendedScopeView.current()).thenReturn(ExtendedScopeView.Mode.OPEN);
         lenient().when(userRowLockService.lock(anyLong()))
                 .thenReturn(UserRowLockService.UserState.ACTIVE);
         lenient().when(userRowLockService.lockAll(anyLong(), anyLong()))

@@ -21,6 +21,12 @@ public class PermissionGroupResponse {
      * スコープ ADMIN 本人（SYSTEM_ADMIN 不可）だけができる。FE が操作の可否と理由の表示に使う。
      */
     private final boolean containsAdminOnlyPermission;
+    /**
+     * 範囲外機能の閉鎖中に、範囲外の権限を含むグループか（陣 A4-7 T3a）。true のグループは、閉鎖中は新しく割り当てられず
+     * （既に付いている分は外せる）、対象ロールも変えられず、複製もできない。FE は割当ダイアログで新規の割当を止め、注記を出す。
+     * 開放中は常に false。範囲内と範囲外の混在グループと範囲外だけのグループを区別しない（保存できるかの判定には使わない）。
+     */
+    private final boolean restrictedByExtendedScope;
 
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
                                    LocalDateTime createdAt) {
@@ -29,11 +35,18 @@ public class PermissionGroupResponse {
 
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
                                    LocalDateTime createdAt, boolean containsAdminOnlyPermission) {
+        this(id, name, targetRole, permissions, createdAt, containsAdminOnlyPermission, false);
+    }
+
+    public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
+                                   LocalDateTime createdAt, boolean containsAdminOnlyPermission,
+                                   boolean restrictedByExtendedScope) {
         this.id = id;
         this.name = name;
         this.targetRole = targetRole;
         this.permissions = permissions;
         this.createdAt = createdAt;
         this.containsAdminOnlyPermission = containsAdminOnlyPermission;
+        this.restrictedByExtendedScope = restrictedByExtendedScope;
     }
 }
