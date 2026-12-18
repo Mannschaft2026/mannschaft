@@ -135,11 +135,11 @@ public class PermissionGroupService {
         String scopeType = scopeType(group);
         // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを要求に合成して残す（effective = 要求 ∪（既存 ∩ 範囲外））。
         // 範囲外を隠した画面から保存しても消えない。課金権限ガード・ADMIN 専用の判定は合成後の全権限で行う。
-        // 要求そのものの重複は合成の前に拒否する（作成と同じ ROLE_007）。合成（union）は重複を取り除くため、
+        // 要求そのものの重複は合成の前の要求で判定する（作成と同じ ROLE_007）。合成（union）は重複を取り除くため、
         // 後段の validatePermissionIds では検出できない。重複を取り除くのは、保存済みの範囲外と重なった分だけ。
-        if (req.getPermissionIds().stream().distinct().count() != req.getPermissionIds().size()) {
-            throw new BusinessException(RoleErrorCode.ROLE_007);
-        }
+        // 拒否は課金権限ガード・ADMIN 専用の判定の後に行う（403 COMMON_002 と拒否の監査を先に出す）。
+        boolean duplicatedInRequest =
+                req.getPermissionIds().stream().distinct().count() != req.getPermissionIds().size();
         boolean closed = extendedScopeView.isClosed();
         List<Long> retainedOutOfScope = closed ? outOfScopePermissionIds(oldPermissionIds) : List.of();
         List<Long> effectivePermissionIds = union(req.getPermissionIds(), retainedOutOfScope);
@@ -148,6 +148,9 @@ public class PermissionGroupService {
                 actorUserId, scopeId, scopeType, groupId,
                 oldPermissionIds, effectivePermissionIds);
         requireMutationAuthority(actorUserId, group, union(oldPermissionIds, effectivePermissionIds));
+        if (duplicatedInRequest) {
+            throw new BusinessException(RoleErrorCode.ROLE_007);
+        }
         extendedScopeView.requireMatch();
         if (closed) {
             // 原則 B: 既存に無い範囲外 ID の追加と、範囲外を含むグループの対象ロール変更を拒否する。
