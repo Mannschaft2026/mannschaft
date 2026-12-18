@@ -73,14 +73,31 @@ public final class PatrolEngine {
 
     public enum ScopeKind {TEAM, ORG}
 
-    /** URL の作り方。{@code generic} は {@code {scopeType}/{scopeId}} のように種別を値で受けるスコープの種別。 */
-    public record UrlSpec(Tenant tenant, ScopeKind generic) {
+    /**
+     * URL の作り方。{@code generic} は {@code {scopeType}/{scopeId}} のように種別を値で受けるスコープの種別。
+     * {@code resource} はスコープ以外の資源変数（子資源の ID など）の値を取るテナント。既定はスコープと同じ（{@code tenant}）。
+     */
+    public record UrlSpec(Tenant tenant, ScopeKind generic, Tenant resource) {
+        public UrlSpec(Tenant tenant, ScopeKind generic) {
+            this(tenant, generic, tenant);
+        }
+
         public static UrlSpec real() {
             return new UrlSpec(Tenant.A, ScopeKind.TEAM);
         }
 
+        /** スコープも資源変数も不在の値（資源変数の不在値そのものを確かめる用）。 */
         public static UrlSpec missing() {
             return new UrlSpec(Tenant.MISSING, ScopeKind.TEAM);
+        }
+
+        /**
+         * スコープの存在秘匿（{@code EXISTENCE_HIDING}）の比較側: 親スコープだけを不在にし、資源変数は実在側と同じテナント A の実在資源に固定する。
+         * 子資源まで不在にすると、応答の差が親スコープと子資源のどちらから来たか判別できず、子資源の差（{@code CHILD_EXISTENCE_HIDING} が
+         * 数えるもの）がスコープ軸にも計上される（Codex 検分の指摘2）。
+         */
+        public static UrlSpec missingScope() {
+            return new UrlSpec(Tenant.MISSING, ScopeKind.TEAM, Tenant.A);
         }
     }
 
@@ -229,7 +246,10 @@ public final class PatrolEngine {
         public final Map<Subject, Map<String, Map<Kind, Integer>>> observations = new EnumMap<>(Subject.class);
         /** 観測のうち 2xx を受けた要求（{@code 主体\tメソッド\tパス\tstatus}）。報告に載せる（違反にしない）。 */
         public final List<String> observed2xx = new ArrayList<>();
-        /** 子資源の検査から外した行（AC-12）: {@code 要否\t資源種別} → 行数。 */
+        /**
+         * 子資源の検査から外した行（AC-12）: {@code 要否\t資源種別} → 行数。資源 ID 変数を持つのに要否表に無い行は
+         * {@code 契約表未登録\t資源変数} で数える（静かに飛ばさない。指摘4）。
+         */
         public final Map<String, Integer> childExcluded = new TreeMap<>();
         /** DELEGATED 行で ADMIN が受けた応答（{@code メソッド\tパス\tstatus}。権限の seed の前後比較用）。 */
         public final List<String> adminDelegated = new ArrayList<>();
@@ -387,6 +407,10 @@ public final class PatrolEngine {
     static final String SKIP_CHILD_WRITE_NOT_DENIED = "書き込みで、比べる主体（別テナント管理者・非所属）が拒否の期待される主体でない";
     static final String SKIP_AUTHOR_NO_RESOURCE = "資源未対応（作成者本人の経路は、主体を作成者にした実在資源が要る）";
     static final String SKIP_DELEGATED_NO_CONTROL = "①委譲権限つき DEPUTY_ADMIN の書き込みを許可リストに登録していない";
+    static final String SKIP_CHILD_UNREGISTERED = "契約表未登録（資源 ID 変数を持つのに子資源の要否表に無い）";
+    static final String CHILD_UNREGISTERED = "契約表未登録";
+    /** 実在・不在の比較で両方とも認可に届かなかった（入力不正・未解決・機能ゲート・5xx）。理由の末尾に応答分類を付ける。 */
+    static final String SKIP_CHILD_NOT_REACHED = "比較の両側が認可に届かず同じ応答（検査に数えない）: ";
 
     private void runRow(PatrolRow row) {
         result.rows++;
@@ -400,7 +424,17 @@ public final class PatrolEngine {
         boolean authorTarget = delegation != null && delegation.altPath() == PatrolDelegations.AltPath.AUTHOR;
         PatrolChildContracts.Child child = children.of(row);
         boolean childTarget = child != null && child.required() == PatrolChildContracts.Required.REQUIRED && !row.sysAdminOnly();
-        if (child != null && !childTarget) {
+        if (child == null) {
+            List<String> resourceVars = PatrolChildContracts.resourceVars(row.path());
+            if (!resourceVars.isEmpty()) {
+                // 資源 ID 変数を持つのに要否表に無い行（契約表の登録漏れ）。対象にも除外理由にも計上されず消えるのを防ぐ（指摘4）
+                result.childExcluded.merge(CHILD_UNREGISTERED + "\t" + String.join(",", resourceVars), 1, Integer::sum);
+                for (String inv : List.of(CHILD_EXISTENCE_HIDING, CHILD_CROSS_TENANT)) {
+                    result.target(inv);
+                    result.skip(inv, SKIP_CHILD_UNREGISTERED);
+                }
+            }
+        } else if (!childTarget) {
             // 「不要」「未確認」の行は子資源の検査から外し、理由（要否・資源種別）ごとに件数だけ出す
             result.childExcluded.merge((row.sysAdminOnly() ? "運営専用" : child.required().label) + "\t" + child.kind(), 1, Integer::sum);
         }
@@ -479,7 +513,8 @@ public final class PatrolEngine {
         }
         // 存在秘匿（スコープの取得元が PATH で SCOPE_MEMBER 以上の GET）
         if (existenceTarget) {
-            String missing = shape.any() ? urls.url(row, UrlSpec.missing()) : null;
+            // 親スコープだけを不在にし、子資源は実在側と同じ A の実在資源に固定する（子資源の差は CHILD_EXISTENCE_HIDING でだけ数える。指摘2）
+            String missing = shape.any() ? urls.url(row, UrlSpec.missingScope()) : null;
             if (!shape.any()) {
                 result.skip("EXISTENCE_HIDING", SKIP_UNKNOWN_SCOPE_VAR);
             } else if (missing == null) {
@@ -609,21 +644,29 @@ public final class PatrolEngine {
             result.skip(CHILD_CROSS_TENANT, SKIP_CHILD_WRITE_NOT_DENIED);
             return;
         }
+        // 書き込みは、拒否主体の検査と同じく正常対照の有効な本文で叩く（空の本文だと実在・不在とも 400 で止まり、認可に届かないまま
+        // 「一致」して検査済みに見えた。指摘1）
+        String body = row.isRead() ? null : controlBody(row);
         UrlSpec scopeA = UrlSpec.real();
         String realChild = urls.childUrl(row, scopeA, Tenant.A, child.var());
         String missingChild = urls.childUrl(row, scopeA, Tenant.MISSING, child.var());
         if (realChild == null || missingChild == null) {
             result.skip(CHILD_EXISTENCE_HIDING, SKIP_NO_RESOURCE);
         } else {
-            result.checked(CHILD_EXISTENCE_HIDING);
+            String unreached = null;
+            boolean violated = false;
             for (Subject s : List.of(Subject.CROSS_TENANT_ADMIN, Subject.OUTSIDER)) {
-                Obs a = call(row, s, realChild, multipart);
-                Obs b = call(row, s, missingChild, multipart);
+                Obs a = call(row, s, realChild, multipart, Purpose.DENIED_EXPECTED, body);
+                Obs b = call(row, s, missingChild, multipart, Purpose.DENIED_EXPECTED, body);
                 if (!sameResponse(a, b) || kindOf(row, a) == Kind.SUCCESS) {
+                    violated = true;
                     result.addViolation(new Violation(row.method(), row.path(), s, CHILD_EXISTENCE_HIDING,
                             "実在の子=" + a.brief() + " / 不在の子=" + b.brief()));
+                } else if (kindOf(row, a) != Kind.DENIED) {
+                    unreached = kindOf(row, a).label;
                 }
             }
+            countChild(CHILD_EXISTENCE_HIDING, violated, unreached);
         }
         if (!shape.any()) {
             result.skip(CHILD_CROSS_TENANT, SKIP_NO_PARENT_SCOPE);
@@ -636,12 +679,25 @@ public final class PatrolEngine {
             result.skip(CHILD_CROSS_TENANT, SKIP_NO_RESOURCE);
             return;
         }
-        result.checked(CHILD_CROSS_TENANT);
-        Obs a = call(row, Subject.CROSS_TENANT_ADMIN, cross, multipart);
-        Obs b = call(row, Subject.CROSS_TENANT_ADMIN, crossMissing, multipart);
-        if (!sameResponse(a, b) || kindOf(row, a) == Kind.SUCCESS) {
+        Obs a = call(row, Subject.CROSS_TENANT_ADMIN, cross, multipart, Purpose.DENIED_EXPECTED, body);
+        Obs b = call(row, Subject.CROSS_TENANT_ADMIN, crossMissing, multipart, Purpose.DENIED_EXPECTED, body);
+        boolean violated = !sameResponse(a, b) || kindOf(row, a) == Kind.SUCCESS;
+        if (violated) {
             result.addViolation(new Violation(row.method(), row.path(), Subject.CROSS_TENANT_ADMIN, CHILD_CROSS_TENANT,
                     "自テナントの親に他テナントの子=" + a.brief() + " / 不在の子=" + b.brief()));
+        }
+        countChild(CHILD_CROSS_TENANT, violated, violated || kindOf(row, a) == Kind.DENIED ? null : kindOf(row, a).label);
+    }
+
+    /**
+     * 子資源の比較を検査に数えるか。割れた（違反）か、両側とも認可の拒否で一致したときだけ検査済み。両側が入力不正（400 等）・未解決・
+     * 機能ゲート・5xx で一致したのは認可に届いていないので、理由（応答分類）付きの未検査にする（指摘1）。
+     */
+    private void countChild(String invariant, boolean violated, String unreached) {
+        if (violated || unreached == null) {
+            result.checked(invariant);
+        } else {
+            result.skip(invariant, SKIP_CHILD_NOT_REACHED + unreached);
         }
     }
 

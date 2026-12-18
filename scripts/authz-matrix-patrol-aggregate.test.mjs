@@ -1,5 +1,5 @@
 // 認可の機械巡回試験の集計スクリプト（authz-matrix-patrol-aggregate.mjs）の異常系の試験（戦役 CMP-261216-0851 AC-21）。
-// 報告0件・shard 欠落・runid 混在・巡回途中失敗・件数の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
+// 報告0件・shard 欠落・同じ shard の重複（旧報告の混入）・runid の空と混在・shard 番号の不一致・巡回途中失敗・件数の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ const script = fileURLToPath(new URL('./authz-matrix-patrol-aggregate.mjs', impo
 const VIOLATION = ['GET', '/api/v1/x', 'OUTSIDER', 'OUTSIDER_2XX'];
 
 // 検算がすべて通る 1 shard 分の報告
-function report(shard, runid, { violations = [VIOLATION], end = true, extra = [] } = {}) {
+function report(shard, runid, { violations = [VIOLATION], end = true, endShard = shard, extra = [] } = {}) {
   const lines = [
     `meta\tshard\t${shard}`,
     `runid\t${runid}\t${shard}`,
@@ -35,7 +35,7 @@ function report(shard, runid, { violations = [VIOLATION], end = true, extra = []
     ...violations.map((v) => `violation\t${v.join('\t')}\tevidence`),
     ...extra,
   ];
-  if (end) lines.push(`end\t${shard}`);
+  if (end) lines.push(`end\t${endShard}`);
   return lines.join('\n') + '\n';
 }
 
@@ -48,6 +48,10 @@ async function fixture(t, build = {}) {
     const own = s === 0 ? [VIOLATION] : [];
     const opts = { violations: own, ...(build.opts?.[s] ?? {}) };
     await writeFile(join(dir, `report-shard${s}.tsv`), report(s, build.runids?.[s] ?? 'run-1', opts));
+  }
+  // 追加の報告（旧報告の写しの混入など）: { name, shard, runid, opts }
+  for (const x of build.extraReports ?? []) {
+    await writeFile(join(dir, x.name), report(x.shard, x.runid ?? 'run-1', { violations: [], ...(x.opts ?? {}) }));
   }
   const ledger = join(dir, 'known_violations.tsv');
   await writeFile(ledger, build.ledger ?? `# header\n${VIOLATION.join('\t')}\t理由\n`);
@@ -90,6 +94,42 @@ test('runid が混在したら非0', async (t) => {
   const r = await run(f);
   assert.notEqual(r.code, 0);
   assert.match(r.err, /runid が混在/);
+});
+
+test('同じ shard の旧報告（写し）が混入したら非0（ファイル名が規定の形でない）', async (t) => {
+  const f = await fixture(t, { extraReports: [{ name: 'report-shard1.old.tsv', shard: 1, runid: 'run-1' }] });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.old\.tsv のファイル名が規定の形/);
+});
+
+test('同じ shard 番号の報告が 2 本あれば非0（後勝ちの上書きで重複を見落とさない）', async (t) => {
+  // 同じ runid の写しでも、shard 1 が 2 本あることを検出する
+  const f = await fixture(t, { extraReports: [{ name: 'report-shard01.tsv', shard: '01', runid: 'run-1' }] });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /shard 1 の報告が 2 本以上ある/);
+});
+
+test('全報告の runid が空なら非0', async (t) => {
+  const f = await fixture(t, { runids: { 0: '', 1: '', 2: '', 3: '' } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /runid が空/);
+});
+
+test('end 行の shard 番号がファイル名と一致しなければ非0', async (t) => {
+  const f = await fixture(t, { opts: { 2: { endShard: 3 } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard2\.tsv の end 行の shard 番号（3）がファイル名の shard 番号（2）と一致しない/);
+});
+
+test('ヘッダーの shard 番号がファイル名と一致しなければ非0', async (t) => {
+  const f = await fixture(t, { shards: [0, 1, 2], extraReports: [{ name: 'report-shard3.tsv', shard: 2, runid: 'run-1' }] });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard3\.tsv のヘッダーの shard 番号（2）がファイル名の shard 番号（3）と一致しない/);
 });
 
 test('巡回の途中で落ちた shard（end 行なし）があれば非0', async (t) => {

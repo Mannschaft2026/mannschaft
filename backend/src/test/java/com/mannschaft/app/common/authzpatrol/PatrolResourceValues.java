@@ -115,7 +115,8 @@ final class PatrolResourceValues {
             // PUBLIC 区分の行は公開テナント D の資源（公開範囲の成立する資源）を使う
             PatrolResources.Side side = allowPublic && "PUBLIC".equals(row.classification()) && resources.hasPublicTenant()
                     ? PatrolResources.Side.D : PatrolResources.Side.A;
-            return resources.field(rule.kind(), holder, spec.tenant(), rule.field(), side);
+            // 資源変数のテナントは spec.resource()（既定はスコープと同じ。スコープの存在秘匿の比較側はスコープだけ不在・資源は A。指摘2）
+            return resources.field(rule.kind(), holder, spec.resource(), rule.field(), side);
         }
         return Optional.empty();
     }

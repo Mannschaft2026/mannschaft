@@ -1246,6 +1246,13 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             assertThat(urls.url(r, UrlSpec.missing())).as(r.key() + " 不在側").isNotNull();
             assertThat(urls.url(r, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as(r.key() + " 取り違え").isNotNull();
         }
+        // スコープの存在秘匿の比較側は、親スコープだけを不在にし、子資源（surveyId）は実在側と同じ値（指摘2）
+        PatrolRow respondents = rows.get("GET\t/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents");
+        String realUrl = urls.url(respondents, UrlSpec.real());
+        String scopeMissing = urls.url(respondents, UrlSpec.missingScope());
+        assertThat(scopeMissing).as("親スコープは不在").isNotEqualTo(realUrl);
+        assertThat(scopeMissing.substring(scopeMissing.indexOf("/surveys/"))).as("子資源は実在側と同じ")
+                .isEqualTo(realUrl.substring(realUrl.indexOf("/surveys/")));
     }
 
     @Test

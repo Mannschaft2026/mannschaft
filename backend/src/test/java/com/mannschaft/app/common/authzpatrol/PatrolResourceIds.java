@@ -12,8 +12,9 @@ import java.util.Optional;
  * <p>契約表の案との違い: 保持者（チーム・組織・本人）の別を {@link Holder} で指定する。テナント B の資源は
  * {@code id(kind, holder, Tenant.B)}（{@link #idOfTenantB} はその短縮）。主体隊と資源隊の合流（統合隊）で {@link Tenant#B} に寄せた。</p>
  *
- * <p>{@link #valueFor} は {@code spec.tenant()} に従う: {@link Tenant#A}・{@link Tenant#C} は A の実在資源、{@link Tenant#B} は B の実在資源、
- * {@link Tenant#MISSING} は不在の値。子資源の検査（AC-12・AC-13）は {@code RealUrls#childUrl} が子の変数だけ別テナントで引く。</p>
+ * <p>{@link #valueFor} は {@code spec.resource()}（資源変数のテナント。既定はスコープと同じ {@code spec.tenant()}）に従う:
+ * {@link Tenant#A}・{@link Tenant#C} は A の実在資源、{@link Tenant#B} は B の実在資源、{@link Tenant#MISSING} は不在の値。
+ * スコープの存在秘匿の比較側（{@code UrlSpec.missingScope()}）はスコープだけ不在・資源は A の実在資源。子資源の検査（AC-12・AC-13）は {@code RealUrls#childUrl} が子の変数だけ別テナントで引く。</p>
  */
 interface PatrolResourceIds {
 

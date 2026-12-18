@@ -15,20 +15,39 @@ const dirArg = process.argv.indexOf('--dir');
 const dir = dirArg >= 0 ? path.resolve(process.argv[dirArg + 1]) : path.join(root, 'backend', 'build', 'authz-patrol');
 const files = (prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(prefix)).sort().map((f) => path.join(dir, f));
 
-// shard 0〜3 のファイルが同一実行（runid が一致）で揃っているか確かめる。不足・混在なら失敗させる
-function requireSameRun(list, kind, headerPrefix) {
-  const ids = new Map();
+// shard 0〜3 のファイルが同一実行（runid が一致）で、各 shard ちょうど 1 本ずつ揃っているか確かめる。不足・重複・混在なら失敗させる（AC-21）。
+// 同じ shard 番号の報告が 2 本（旧報告の写しなど）あると、後から読んだ方で上書きされて重複が見えなくなるので、shard ごとに数える。
+// ファイル名・ヘッダー・（報告なら）end 行の shard 番号が一致しないもの、runid が空のものも失敗にする。
+function requireSameRun(list, kind, headerPrefix, fileRe, needEnd) {
+  const byShard = new Map();
+  const fail = (msg) => { console.error(`${kind}: ${msg}`); process.exit(1); };
   for (const f of list) {
-    const head = fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(headerPrefix));
-    if (!head) { console.error(`${kind}: ${path.basename(f)} に runid が無い（古い形式の残骸）。巡回をやり直すこと。`); process.exit(1); }
-    const [, id, shard] = head.split('\t');
-    ids.set(Number(shard), id);
+    const name = path.basename(f);
+    const m = name.match(fileRe);
+    if (!m) fail(`${name} のファイル名が規定の形（${fileRe.source}）でない（旧報告の写し・残骸の恐れ）。消してから全 shard を同じ実行で走らせること。`);
+    const lines = fs.readFileSync(f, 'utf8').split('\n');
+    const head = lines.find((l) => l.startsWith(headerPrefix));
+    if (!head) fail(`${name} に runid が無い（古い形式の残骸）。巡回をやり直すこと。`);
+    const [, id = '', shard = ''] = head.split('\t');
+    if (id.trim() === '') fail(`${name} の runid が空（同じ実行かを確かめられない）。巡回をやり直すこと。`);
+    if (shard !== m[1]) fail(`${name} のヘッダーの shard 番号（${shard}）がファイル名の shard 番号（${m[1]}）と一致しない。`);
+    if (needEnd) {
+      const end = lines.find((l) => l.startsWith('end\t'));
+      // end 行が無いもの（途中で落ちた報告）は後段の検算で赤にする。ここでは番号の不一致だけを見る
+      if (end && end.split('\t')[1] !== m[1]) fail(`${name} の end 行の shard 番号（${end.split('\t')[1]}）がファイル名の shard 番号（${m[1]}）と一致しない。`);
+    }
+    const n = Number(m[1]);
+    if (byShard.has(n)) fail(`shard ${n} の報告が 2 本以上ある（${byShard.get(n).name} と ${name}）。旧報告の混入の恐れ。各 shard ちょうど 1 本にすること。`);
+    byShard.set(n, { id, name });
   }
-  const shards = [...ids.keys()].sort();
-  if (shards.join(',') !== '0,1,2,3') { console.error(`${kind}: shard 0〜3 が揃っていない（あるもの: ${shards.join(',') || 'なし'}）。全 shard を同じ実行で走らせること。`); process.exit(1); }
-  if (new Set(ids.values()).size !== 1) { console.error(`${kind}: shard の runid が混在している（別の実行の結果が混ざっている）。残骸を消して全 shard を同じ実行で走らせること。`); process.exit(1); }
-  return [...ids.values()][0];
+  const shards = [...byShard.keys()].sort();
+  if (shards.join(',') !== '0,1,2,3') fail(`shard 0〜3 が揃っていない（あるもの: ${shards.join(',') || 'なし'}）。全 shard を同じ実行で走らせること。`);
+  const ids = new Set([...byShard.values()].map((v) => v.id));
+  if (ids.size !== 1) fail('shard の runid が混在している（別の実行の結果が混ざっている）。残骸を消して全 shard を同じ実行で走らせること。');
+  return [...ids][0];
 }
+const REPORT_FILE = /^report-shard(\d+)\.tsv$/;
+const LEDGER_FILE = /^ledger-shard(\d+)\.tsv$/;
 
 if (process.argv.includes('--ledger')) {
   const ledgerFiles = files('ledger-shard');
@@ -36,8 +55,8 @@ if (process.argv.includes('--ledger')) {
     console.error('ledger-shard*.tsv が無い。AUTHZ_PATROL_REGENERATE=1 で巡回を走らせること。');
     process.exit(1);
   }
-  const ledgerRun = requireSameRun(ledgerFiles, '台帳', '#runid\t');
-  const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t');
+  const ledgerRun = requireSameRun(ledgerFiles, '台帳', '#runid\t', LEDGER_FILE, false);
+  const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t', REPORT_FILE, true);
   if (ledgerRun !== reportRun) { console.error('台帳と報告の runid が違う（別の実行）。'); process.exit(1); }
   const lines = ledgerFiles.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')));
   console.log('# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md');
@@ -51,7 +70,7 @@ if (reports.length === 0) {
   console.error('report-shard*.tsv が無い。先に ./gradlew authzPatrolTest を走らせること。');
   process.exit(1);
 }
-requireSameRun(reports, '報告', 'runid\t');
+requireSameRun(reports, '報告', 'runid\t', REPORT_FILE, true);
 // 検算の失敗は problems に貯め、表を出し切ったあとで非0終了にする（生成済みの報告は消さない。不完全な集計を正常扱いしない）
 const problems = [];
 // 巡回の途中で落ちた shard の報告（最後の end 行が無い）は不完全なので赤にする（AC-21）

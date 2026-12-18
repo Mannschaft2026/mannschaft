@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 子資源の存在秘匿の要否表（戦役 CMP-261216-0851 第2段・主体隊、AC-12・AC-13）。
@@ -103,7 +104,45 @@ final class PatrolChildContracts {
         }
     }
 
-    /** 行の要否（表に無ければ null＝資源 ID 変数を持たない行）。 */
+    /**
+     * 資源 ID 変数の抜き方（正本 §3.2）: パス変数のうちスコープ変数を除いたもの。{@code /teams/{id}}・{@code /organizations/{id}} の
+     * {@code id} もスコープ変数に数える。クエリ・本文で資源を指す行は対象外。
+     */
+    static final Set<String> SCOPE_VARS = Set.of("teamId", "organizationId", "orgId", "slug", "scopeType", "scopeId", "teamSlug",
+            "orgSlug", "orgPublicId", "teamPublicId");
+
+    /** パスの資源 ID 変数（スコープ変数を除いたパス変数。出現順）。 */
+    static List<String> resourceVars(String path) {
+        List<String> vars = new ArrayList<>();
+        String prev = "";
+        for (String seg : path.split("/", -1)) {
+            if (seg.startsWith("{") && seg.endsWith("}")) {
+                String name = seg.substring(1, seg.length() - 1).split(":", 2)[0];
+                boolean scopeId = "id".equals(name) && ("teams".equals(prev) || "organizations".equals(prev));
+                if (!SCOPE_VARS.contains(name) && !scopeId) {
+                    vars.add(name);
+                }
+            }
+            prev = seg;
+        }
+        return vars;
+    }
+
+    /**
+     * 分類台帳の行のうち、資源 ID 変数を持つのに要否表に無い行（契約表の登録漏れ。{@code メソッド\tパス}）。
+     * 分類台帳だけ増えて要否表が追従しないと、その行は子資源の検査の対象にも除外理由にも載らずに消えるので、番人で赤にする（指摘4）。
+     */
+    List<String> unregistered(Collection<PatrolRow> classification) {
+        List<String> out = new ArrayList<>();
+        for (PatrolRow row : classification) {
+            if (!resourceVars(row.path()).isEmpty() && !byKey.containsKey(row.key())) {
+                out.add(row.key());
+            }
+        }
+        return out;
+    }
+
+    /** 行の要否（表に無ければ null。資源 ID 変数を持つのに null なら契約表の登録漏れ＝{@link #unregistered}）。 */
     Child of(PatrolRow row) {
         return byKey.get(row.key());
     }

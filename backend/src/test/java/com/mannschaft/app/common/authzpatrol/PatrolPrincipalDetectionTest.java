@@ -230,6 +230,52 @@ class PatrolPrincipalDetectionTest {
             }
             return ITEM_A.equals(itemId) ? ResponseEntity.ok(Map.of("v", 1)) : error(404, "RES_404");
         }
+
+        /**
+         * 子資源だけで判定する（パスのスコープを見ない。アンケート回答者一覧のように surveyId と利用者だけをサービスへ渡す形）。
+         * 子資源軸では割れる（実在 403・不在 404）が、親スコープの実在・不在では割れない（指摘2）。
+         */
+        @GetMapping("/synthetic/child-only/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> childOnly(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                         @RequestHeader(SUBJECT_HEADER) String subject) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!ITEM_A.equals(itemId) && !ITEM_B.equals(itemId)) {
+                return error(404, "RES_404");
+            }
+            return ITEM_A.equals(itemId) && insideA(subject) ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+        }
+
+        /**
+         * 本文の必須項目を認可より先に検証する書き込み（確認通知テンプレートの更新の形。指摘1）。{@code leaky} なら、有効な本文で
+         * 子資源の実在 403・不在 404 と割れる。健全版は両方 404。
+         */
+        @PostMapping("/synthetic/child-body-leaky/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> bodyLeaky(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                         @RequestHeader(SUBJECT_HEADER) String subject, @RequestBody Map<String, Object> body) {
+            return bodyFirst(teamId, itemId, subject, body, true);
+        }
+
+        @PostMapping("/synthetic/child-body-healthy/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> bodyHealthy(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                           @RequestHeader(SUBJECT_HEADER) String subject, @RequestBody Map<String, Object> body) {
+            return bodyFirst(teamId, itemId, subject, body, false);
+        }
+
+        private ResponseEntity<Object> bodyFirst(String teamId, String itemId, String subject, Map<String, Object> body, boolean leaky) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!body.containsKey("name")) {
+                return error(400, "VALIDATION");
+            }
+            boolean inside = TEAM_A.equals(teamId) && ITEM_A.equals(itemId) && insideA(subject);
+            if (inside) {
+                return ResponseEntity.ok(Map.of("v", 1));
+            }
+            return leaky && ITEM_A.equals(itemId) ? error(403, "AUTH_403") : error(404, "RES_404");
+        }
     }
 
     /** 個別契約（AC-17）。本文つきの書き込みで、欠陥版は SUPPORTER にも 201・健全版は 403。 */
@@ -344,10 +390,18 @@ class PatrolPrincipalDetectionTest {
 
     /** 合成の URL の作り手。{@code withResources=false} は資源隊の実装が無い状態（子資源の URL を作れない）。 */
     private static UrlFactory urls(boolean withResources) {
+        return urls(withResources, false);
+    }
+
+    /**
+     * {@code realItems=true} は実コンテキストの作り手と同じく、通常の URL の子資源を {@link UrlSpec#resource()} のテナントの実在資源で埋める
+     * （スコープの存在秘匿の比較側 {@link UrlSpec#missingScope()} は子資源を A に固定する）。false は従来どおり常に不在の子資源。
+     */
+    private static UrlFactory urls(boolean withResources, boolean realItems) {
         return new UrlFactory() {
             @Override
             public String url(PatrolRow row, UrlSpec spec) {
-                return row.path().replace("{teamId}", team(spec.tenant())).replace("{itemId}", ITEM_MISSING);
+                return row.path().replace("{teamId}", team(spec.tenant())).replace("{itemId}", realItems ? item(spec.resource()) : ITEM_MISSING);
             }
 
             @Override
@@ -376,7 +430,12 @@ class PatrolPrincipalDetectionTest {
 
     private static Result run(List<PatrolRow> rows, PatrolWritePolicy policy, List<Delegation> delegations, List<Child> children,
                               boolean withResources) {
-        PatrolEngine engine = new PatrolEngine(urls(withResources), CLIENT, PatrolEngine.WriteGuard.NONE, policy)
+        return run(rows, policy, delegations, children, urls(withResources));
+    }
+
+    private static Result run(List<PatrolRow> rows, PatrolWritePolicy policy, List<Delegation> delegations, List<Child> children,
+                              UrlFactory urls) {
+        PatrolEngine engine = new PatrolEngine(urls, CLIENT, PatrolEngine.WriteGuard.NONE, policy)
                 .withContracts(PatrolDelegations.of(delegations), PatrolChildContracts.of(children));
         engine.runReadPhase(rows);
         engine.runWritePhase(rows);
@@ -493,6 +552,75 @@ class PatrolPrincipalDetectionTest {
         assertThat(found(r, split.path())).contains("CROSS_TENANT_ADMIN:CHILD_CROSS_TENANT");
         assertThat(found(r, healthy.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_CROSS_TENANT");
         assertThat(r.coverage.get("CHILD_CROSS_TENANT")).containsExactly(2, 2);
+    }
+
+    @Test
+    @DisplayName("指摘2 スコープの存在秘匿は親スコープだけを不在にし、子資源は実在に固定する。子資源だけで割れる行は EXISTENCE_HIDING に計上せず CHILD_EXISTENCE_HIDING だけ")
+    void 指摘2_スコープ比較は子資源を固定() {
+        PatrolRow childOnly = row("GET", "/synthetic/child-only/teams/{teamId}/items/{itemId}", ChildController.class, "childOnly", "SCOPE_MEMBER");
+        PatrolRow both = row("GET", "/synthetic/child-both/teams/{teamId}/items/{itemId}", ChildController.class, "both", "SCOPE_MEMBER");
+        List<Child> required = List.of(
+                new Child("GET", childOnly.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED),
+                new Child("GET", both.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED));
+        UrlFactory urls = urls(true, true);
+        Result r = run(List.of(childOnly, both), PatrolWritePolicy.denyOnly(), List.of(), required, urls);
+        assertThat(found(r, childOnly.path())).as("子資源の差はスコープ軸に数えない")
+                .doesNotContain("CROSS_TENANT_ADMIN:EXISTENCE_HIDING")
+                .contains("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING", "OUTSIDER:CHILD_EXISTENCE_HIDING");
+        assertThat(found(r, both.path())).as("親スコープで割れる行は従来どおり EXISTENCE_HIDING")
+                .contains("CROSS_TENANT_ADMIN:EXISTENCE_HIDING", "CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
+        assertThat(r.coverage.get("EXISTENCE_HIDING")).containsExactly(2, 2);
+        // 比較側の URL は、親スコープだけが不在で子資源は実在側と同じ
+        assertThat(urls.url(childOnly, UrlSpec.missingScope())).isEqualTo("/synthetic/child-only/teams/" + TEAM_MISSING + "/items/" + ITEM_A);
+        assertThat(urls.url(childOnly, UrlSpec.missing())).isEqualTo("/synthetic/child-only/teams/" + TEAM_MISSING + "/items/" + ITEM_MISSING);
+    }
+
+    @Test
+    @DisplayName("指摘1 子資源の書き込みは正常対照の有効な本文で比べる。本文が無く両側とも 400 で止まる比較は検査済みにせず理由付きの未検査")
+    void 指摘1_子資源の書き込みは有効な本文で比べる() {
+        PatrolRow leaky = row("POST", "/synthetic/child-body-leaky/teams/{teamId}/items/{itemId}", ChildController.class, "bodyLeaky", "SCOPE_MEMBER");
+        PatrolRow healthy = row("POST", "/synthetic/child-body-healthy/teams/{teamId}/items/{itemId}", ChildController.class, "bodyHealthy", "SCOPE_MEMBER");
+        List<Child> required = List.of(
+                new Child("POST", leaky.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED),
+                new Child("POST", healthy.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED));
+        String body = "{\"name\":\"巡回\"}";
+
+        // 本文の登録が無い: 実在・不在とも 400 で一致するが、認可に届いていないので検査に数えない（欠陥も見逃したことが件数で見える）
+        Result noBody = run(List.of(leaky, healthy), PatrolWritePolicy.denyOnly(), List.of(), required, urls(true, true));
+        assertThat(found(noBody, leaky.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
+        assertThat(noBody.coverage.get("CHILD_EXISTENCE_HIDING")).as("[対象, 検査]").containsExactly(2, 0);
+        assertThat(noBody.skips.get("CHILD_EXISTENCE_HIDING"))
+                .containsEntry(PatrolEngine.SKIP_CHILD_NOT_REACHED + Kind.INVALID_INPUT.label, 2);
+        assertThat(noBody.coverage.get("CHILD_CROSS_TENANT")).containsExactly(2, 0);
+
+        // 正常対照の本文を登録すれば、同じ本文で比べて欠陥を検出し、健全な行は検査済みで違反なし
+        PatrolWritePolicy policy = PatrolWritePolicy.builder()
+                .withControl("POST", leaky.path(), Subject.ADMIN, body)
+                .withControl("POST", healthy.path(), Subject.ADMIN, body).build();
+        Result withBody = run(List.of(leaky, healthy), policy, List.of(), required, urls(true, true));
+        assertThat(found(withBody, leaky.path())).contains("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING", "OUTSIDER:CHILD_EXISTENCE_HIDING",
+                "CROSS_TENANT_ADMIN:CHILD_CROSS_TENANT");
+        assertThat(found(withBody, healthy.path())).isEmpty();
+        assertThat(withBody.coverage.get("CHILD_EXISTENCE_HIDING")).containsExactly(2, 2);
+        assertThat(withBody.coverage.get("CHILD_CROSS_TENANT")).containsExactly(2, 2);
+    }
+
+    @Test
+    @DisplayName("指摘4 資源 ID 変数を持つのに要否表に無い行は、静かに飛ばさず「契約表未登録」として対象・未検査・除外の件数に出る。資源変数の無い行は出ない")
+    void 指摘4_契約表未登録を集計に出す() {
+        PatrolRow unregistered = row("GET", "/synthetic/child-healthy/teams/{teamId}/items/{itemId}", ChildController.class, "healthy", "SCOPE_MEMBER");
+        PatrolRow scopeOnly = row("GET", "/synthetic/member-read/teams/{teamId}/data", MemberReadController.class, "read", "SCOPE_MEMBER");
+        Result r = run(List.of(unregistered, scopeOnly), PatrolWritePolicy.denyOnly(), List.of(), List.of(), true);
+        assertThat(r.coverage.get("CHILD_EXISTENCE_HIDING")).as("[対象, 検査]").containsExactly(1, 0);
+        assertThat(r.coverage.get("CHILD_CROSS_TENANT")).containsExactly(1, 0);
+        assertThat(r.skips.get("CHILD_EXISTENCE_HIDING")).containsEntry(PatrolEngine.SKIP_CHILD_UNREGISTERED, 1);
+        assertThat(r.childExcluded).containsOnly(Map.entry(PatrolEngine.CHILD_UNREGISTERED + "\titemId", 1));
+
+        // 陰性: 要否表に載っていれば未登録にならない
+        Result registered = run(List.of(unregistered), PatrolWritePolicy.denyOnly(), List.of(),
+                List.of(new Child("GET", unregistered.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED)), true);
+        assertThat(registered.childExcluded).isEmpty();
+        assertThat(registered.skips.getOrDefault("CHILD_EXISTENCE_HIDING", Map.of())).doesNotContainKey(PatrolEngine.SKIP_CHILD_UNREGISTERED);
     }
 
     @Test
