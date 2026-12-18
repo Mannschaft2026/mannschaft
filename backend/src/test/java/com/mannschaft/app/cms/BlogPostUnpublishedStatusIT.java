@@ -58,7 +58,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * （roles へ直接書かない）。</p>
  *
  * <p>対応する受け入れ条件: AC-1・AC-2・AC-3・AC-5（version）・AC-8・AC-9・AC-10〜AC-14・AC-15（詳細）・
- * AC-17（発行済みトークンの消去）・AC-18・AC-19。公開面（AC-4・AC-15・AC-16）は
+ * AC-17（発行済みトークンの消去）・AC-19（AC-18 の共有の 409 は旧共有 API とともに CMP-261216-1649 で撤去）。公開面（AC-4・AC-15・AC-16）は
  * {@code BlogPostUnpublishedPublicSurfaceIT}、遷移規則の単体は {@code BlogPostUnpublishedTransitionTest}。</p>
  */
 @AutoConfigureMockMvc
@@ -528,22 +528,6 @@ class BlogPostUnpublishedStatusIT extends AbstractMySqlIntegrationTest {
         Map<String, Object> row = row(post.getId());
         assertThat(row.get("preview_token_hash")).isNull();
         assertThat(row.get("preview_token_expires_at")).isNull();
-    }
-
-    @Test
-    @DisplayName("AC-18: UNPUBLISHED の個人記事の共有は 409 CMS_008。共有は作られない")
-    void ac18_非公開記事は共有できない() throws Exception {
-        BlogPostEntity post = save(null, null, authorId, Visibility.PUBLIC, unpublished());
-        em.flush();
-
-        MvcResult res = perform(post("/api/v1/users/me/blog/posts/{id}/share", post.getId())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("teamId", teamId))), authorId);
-
-        assertThat(outcome(res)).as(body(res)).isEqualTo("409 CMS_008");
-        Number shares = (Number) em.createNativeQuery("SELECT COUNT(*) FROM blog_post_shares WHERE blog_post_id = :id")
-                .setParameter("id", post.getId()).getSingleResult();
-        assertThat(shares.longValue()).isZero();
     }
 
     @Test

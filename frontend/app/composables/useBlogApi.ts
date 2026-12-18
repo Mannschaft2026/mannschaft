@@ -72,12 +72,6 @@ interface BlogSettings {
   theme: string | null
 }
 
-interface BlogShareResponse {
-  id: number
-  platform: string
-  sharedAt: string
-}
-
 export function useBlogApi() {
   const api = useApi()
 
@@ -294,17 +288,6 @@ export function useBlogApi() {
     return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
   }
 
-  async function sharePost(postId: number, body: Record<string, unknown>) {
-    return api<{ data: BlogShareResponse }>(`/api/v1/users/me/blog/posts/${postId}/share`, {
-      method: 'POST',
-      body,
-    })
-  }
-
-  async function deleteShare(postId: number, shareId: number) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/shares/${shareId}`, { method: 'DELETE' })
-  }
-
   // === User Blog Settings ===
   async function getMyBlogSettings() {
     return api<{ data: BlogSettings }>('/api/v1/users/me/blog/settings')
@@ -370,8 +353,6 @@ export function useBlogApi() {
     deleteMyPost,
     publishMyPost,
     selfReviewPost,
-    sharePost,
-    deleteShare,
     getMyBlogSettings,
     updateMyBlogSettings,
     getUserPosts,

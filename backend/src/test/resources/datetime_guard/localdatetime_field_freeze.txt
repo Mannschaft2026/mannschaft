@@ -231,7 +231,6 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogMediaUploadEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostEntity|5
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostReactionEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostRevisionEntity|1
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostShareEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeDistributeRequest|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeDistributionLogResponse|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeInvitationResponse|3

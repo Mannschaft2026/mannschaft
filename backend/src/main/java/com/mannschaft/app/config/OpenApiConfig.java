@@ -231,6 +231,22 @@ public class OpenApiConfig {
     }
 
     /**
+     * 本人支払い一覧の履歴欠損文脈を OAS 3.1 の null union で表現する。
+     *
+     * <p>点呼開始候補と同じ {@link #nullableRequiredProperties(Schema, String...)} を使い、
+     * wire 上で常に存在する {@code paymentItem} / {@code scope} だけを
+     * {@code anyOf[$ref, {type:null}]} にする。</p>
+     */
+    @Bean
+    public OpenApiCustomizer myPaymentListSchemaCustomizer() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            nullableRequiredProperties(openApi.getComponents().getSchemas().get("MyPaymentListResponse"),
+                    "paymentItem", "scope");
+        };
+    }
+
+    /**
      * {@link com.mannschaft.app.reflection.RecallDirection} を named component として登録する。
      *
      * <p>springdoc は ネストされた record フィールドの enum を inline 展開するため、

@@ -1,19 +1,16 @@
+import type { components } from '~/types/generated'
+
 export type GalleryMediaType = 'PHOTO' | 'VIDEO'
 export type GalleryProcessingStatus = 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED'
 
-export interface GalleryAlbum {
-  id: number
-  scopeType: 'TEAM' | 'ORGANIZATION'
-  scopeId: string
-  title: string
-  description: string | null
-  coverPhotoUrl: string | null
-  photoCount: number
-  isPublic: boolean
-  createdBy: { id: number; displayName: string } | null
-  createdAt: string
-  updatedAt: string
-}
+/**
+ * アルバム一覧・詳細の 1 件。BE の `AlbumResponse`（生成型）が正本。
+ * 表紙は `coverPhotoId` しか持たず画像 URL は含まない。URL を解決できないときは代替アイコンを出す。
+ */
+export type GalleryAlbum = components['schemas']['AlbumResponse']
+
+/** アルバム一覧の応答（`data` は省略されうる）。総件数は `meta.total`。 */
+export type GalleryAlbumPage = components['schemas']['PagedResponseAlbumResponse']
 
 export interface GalleryPhoto {
   id: number

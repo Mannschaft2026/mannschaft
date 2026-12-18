@@ -73,7 +73,8 @@ class ActivityControllerTest {
                 Mockito.mock(com.mannschaft.app.activity.service.ActivityDetailService.class), automaticLists,
                 Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityScheduleFacade.class),
                 Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityMutationFacade.class),
-                Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityScheduleCreationFacade.class));
+                Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityScheduleCreationFacade.class),
+                Mockito.mock(com.mannschaft.app.activity.service.ActivityAttachmentService.class));
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)

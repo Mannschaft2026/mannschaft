@@ -472,7 +472,8 @@
         "noSealMessage": "Kein Siegel konfiguriert. Bitte zuerst ein Siegel einrichten.",
         "goToSealSettings": "Zu den Siegeleinstellungen",
         "stampSuccess": "Gestempelt",
-        "stampError": "Stempeln fehlgeschlagen"
+        "stampError": "Stempeln fehlgeschlagen",
+        "sealLoadError": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen."
       },
       "surveyModal": {
         "loadError": "Umfrage konnte nicht geladen werden"

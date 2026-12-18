@@ -91,6 +91,9 @@ const {
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
+/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+
 const {
   settings: widgetVisibilitySettings,
   fetch: fetchWidgetVisibility,
@@ -832,7 +835,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
+        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
@@ -846,6 +849,7 @@ provideTeamShellContext({
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
             :can-post-blog="canPostBlog"
+            :can-create-listing="canCreateListing"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

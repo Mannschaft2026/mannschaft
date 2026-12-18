@@ -99,7 +99,6 @@ erDiagram
 | [chat](chat.md) | `chat_channels` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_post_publication_requests` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_post_series` | `team_id` | ID参照 | `teams` |
-| [cms](cms.md) | `blog_post_shares` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_posts` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_scope_settings` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_tags` | `team_id` | ID参照 | `teams` |
