@@ -6,7 +6,7 @@ const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
 
-const { getEditablePost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
+const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const authStore = useAuthStore()
 const api = useApi()
@@ -205,9 +205,19 @@ async function load() {
     const currentUserId = authStore.currentUser?.id
     isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
     // 匿名の FOLLOWERS_ONLY は PRIVATE に倒し、保存で書き込む（AC-47）
+    // 名義は edit-source に含まれない。個人記事は作者向け API から取る。取れなければ不明（null）= FOLLOWERS_ONLY を出さない安全側
+    let postIdentity: string | null = null
+    if (!isTeamOrOrgScope.value) {
+      try {
+        postIdentity = (await getMyPostIdentity(postId)).data?.identity ?? null
+      }
+      catch (e) {
+        console.error('[blog] 記事の名義の取得に失敗しました:', e)
+      }
+    }
     visibilityDraft.load({
       isPersonal: !isTeamOrOrgScope.value,
-      identity: post.identity ?? null,
+      identity: postIdentity,
       visibility: post.meta?.visibility ?? 'PRIVATE',
     })
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null

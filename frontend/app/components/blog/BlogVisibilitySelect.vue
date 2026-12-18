@@ -64,7 +64,7 @@ const options = computed(() =>
     >
       {{ $t('blog.visibility.downgradedNotice') }}
     </p>
-    <p v-else-if="identity !== 'REAL_NAME'" class="mt-2 text-xs text-surface-500" data-testid="blog-visibility-anonymous-hint">
+    <p v-else-if="identity === 'SOCIAL_PROFILE'" class="mt-2 text-xs text-surface-500" data-testid="blog-visibility-anonymous-hint">
       {{ $t('blog.visibility.followersOnlyRealNameOnly') }}
     </p>
   </div>

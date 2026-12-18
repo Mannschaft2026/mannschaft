@@ -81,7 +81,9 @@ export function useSocialProfileApi() {
   }
 
   async function unfollow(body: { followedType: FollowTargetType; followedId: number }) {
-    await api(FOLLOWS, { method: 'DELETE', body })
+    // BE の DELETE /api/v1/social/follows は followedType・followedId を @RequestParam（クエリ）で受ける
+    const query = new URLSearchParams({ followedType: body.followedType, followedId: String(body.followedId) })
+    await api(`${FOLLOWS}?${query.toString()}`, { method: 'DELETE' })
   }
 
   async function listFollowing(params?: { cursor?: string; size?: number }) {
