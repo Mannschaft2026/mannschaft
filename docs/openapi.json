@@ -85627,11 +85627,13 @@
           "写真アルバム"
         ],
         "summary": "アルバム一覧",
+        "description": "teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field\u003dpage）。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total\u003d0）。",
         "operationId": "listAlbums",
         "parameters": [
           {
             "name": "teamId",
             "in": "query",
+            "description": "チーム ID。organizationId と排他（どちらか一方が必須）",
             "required": false,
             "schema": {
               "type": "integer",
@@ -85641,6 +85643,7 @@
           {
             "name": "organizationId",
             "in": "query",
+            "description": "組織 ID。teamId と排他（どちらか一方が必須）",
             "required": false,
             "schema": {
               "type": "integer",
@@ -85684,21 +85687,25 @@
           {
             "name": "page",
             "in": "query",
+            "description": "ページ番号（0 始まり）",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 0
+              "default": 0,
+              "minimum": 0
             }
           },
           {
             "name": "size",
             "in": "query",
+            "description": "1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める）",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 20
+              "default": 20,
+              "minimum": 1
             }
           }
         ],
@@ -85709,6 +85716,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseAlbumResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "teamId と organizationId の両方指定・どちらも無し、page が負、size が 1 未満（COMMON_001）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
