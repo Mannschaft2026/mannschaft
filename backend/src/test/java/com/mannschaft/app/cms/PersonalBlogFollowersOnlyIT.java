@@ -317,15 +317,18 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
             Long profile = socialProfile(a);
             BlogPostEntity anon = anonymousPost(a, profile, Visibility.PRIVATE);
             em.flush();
+            Long id = anon.getId();
+            List<String> before = rowOf(id); // 依頼前に DB の値を退避（管理 Entity とは比べない）
 
-            MvcResult result = mockMvc.perform(put(MY_DETAIL, anon.getId()).with(user(a.toString()))
+            MvcResult result = mockMvc.perform(put(MY_DETAIL, id).with(user(a.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(json(Map.of("title", anon.getTitle(), "body", anon.getBody(),
-                            "visibility", "FOLLOWERS_ONLY", "version", anon.getVersion()))))
+                    .content(json(Map.of("title", "書き換えた題", "body", "書き換えた本文",
+                            "visibility", "FOLLOWERS_ONLY", "version", versionOf(id)))))
                     .andReturn();
 
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
-            assertThat(visibilityOf(anon.getId())).isEqualTo("PRIVATE");
+            assertThat(rowOf(id)).as("題・本文・公開範囲・状態・版は依頼前と同じ").isEqualTo(before);
+            assertThat(before.get(2)).isEqualTo("PRIVATE");
         }
 
         @Test
@@ -602,6 +605,7 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-30: 更新・削除・状態変更・複製は F には 403、N には 404 で、記事は変わらない")
         void ac30_書込の門() throws Exception {
+            List<String> before = rowOf(p.getId()); // 依頼前に DB の値を退避（管理 Entity とは比べない）
             String update = json(Map.of("title", "改ざん", "body", "改ざん", "visibility", "PUBLIC",
                     "version", p.getVersion()));
             String publish = json(Map.of("status", "DRAFT"));
@@ -619,15 +623,12 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
                 assertThat(status(mockMvc.perform(delete("/api/v1/blog/posts/{id}", p.getId())
                         .with(user(viewer.toString()))).andReturn())).as("delete " + viewer).isEqualTo(expected);
             }
-            em.flush();
-            em.clear();
-            Object[] row = (Object[]) em.createNativeQuery(
-                    "SELECT title, visibility, status, deleted_at FROM blog_posts WHERE id = :id")
+            assertThat(rowOf(p.getId())).as("題・本文・公開範囲・状態・版は依頼前と同じ").isEqualTo(before);
+            assertThat(before.get(2)).isEqualTo("FOLLOWERS_ONLY");
+            assertThat(before.get(3)).isEqualTo("PUBLISHED");
+            Object deletedAt = em.createNativeQuery("SELECT deleted_at FROM blog_posts WHERE id = :id")
                     .setParameter("id", p.getId()).getSingleResult();
-            assertThat(row[0]).isEqualTo(p.getTitle());
-            assertThat(row[1]).isEqualTo("FOLLOWERS_ONLY");
-            assertThat(row[2]).isEqualTo("PUBLISHED");
-            assertThat(row[3]).isNull();
+            assertThat(deletedAt).isNull();
         }
     }
 
@@ -930,20 +931,22 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
             Long scopeId = scopeOf(scopeKind);
             BlogPostEntity post = scopedPost(a, scopeKind, scopeId, Visibility.PUBLIC, PostStatus.PUBLISHED);
             em.flush();
+            Long id = post.getId();
+            List<String> before = rowOf(id); // 依頼前に DB の値を退避（管理 Entity とは比べない）
 
-            Outcome result = outcome(mockMvc.perform(put("/api/v1/blog/posts/{id}", post.getId())
+            Outcome result = outcome(mockMvc.perform(put("/api/v1/blog/posts/{id}", id)
                     .with(user(a.toString())).contentType(MediaType.APPLICATION_JSON)
-                    .content(json(Map.of("title", "限定へ", "body", post.getBody(), "visibility", "FOLLOWERS_ONLY",
-                            "version", versionOf(post.getId()))))).andReturn());
+                    .content(json(Map.of("title", "限定へ", "body", "書き換えた本文", "visibility", "FOLLOWERS_ONLY",
+                            "version", versionOf(id))))).andReturn());
             assertThat(result.status()).isEqualTo(400);
             assertThat(result.code()).isEqualTo("CMS_035");
-            assertThat(visibilityOf(post.getId())).isEqualTo("PUBLIC");
-            assertThat(titleOf(post.getId())).isEqualTo(post.getTitle());
+            assertThat(rowOf(id)).as("題・本文・公開範囲・状態・版は依頼前と同じ").isEqualTo(before);
+            assertThat(before.get(2)).isEqualTo("PUBLIC");
 
-            MvcResult control = mockMvc.perform(put("/api/v1/blog/posts/{id}", post.getId())
+            MvcResult control = mockMvc.perform(put("/api/v1/blog/posts/{id}", id)
                     .with(user(a.toString())).contentType(MediaType.APPLICATION_JSON)
-                    .content(json(Map.of("title", "題の変更", "body", post.getBody(), "visibility", "PUBLIC",
-                            "version", versionOf(post.getId()))))).andReturn();
+                    .content(json(Map.of("title", "題の変更", "body", before.get(1), "visibility", "PUBLIC",
+                            "version", versionOf(id))))).andReturn();
             assertThat(control.getResponse().getStatus()).as("対照: 同じ作者・同じ経路の更新は通る").isEqualTo(200);
         }
 
@@ -1125,13 +1128,6 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
                 .setParameter("f", follower).setParameter("d", followed).getSingleResult()).longValue();
     }
 
-    private String visibilityOf(Long postId) {
-        em.flush();
-        em.clear();
-        return (String) em.createNativeQuery("SELECT visibility FROM blog_posts WHERE id = :id")
-                .setParameter("id", postId).getSingleResult();
-    }
-
     private void follow(Long follower, Long followed) {
         em.persist(FollowEntity.builder()
                 .followerType(FollowerType.USER).followerId(follower)
@@ -1207,11 +1203,21 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
                 .setParameter("id", postId).getSingleResult()).intValue();
     }
 
-    private String titleOf(Long postId) {
+    /**
+     * DB の行の [title, body, visibility, status, version]。持続性コンテキストを flush/clear してから
+     * native SQL で読むので、同一 TX の管理 Entity の値（依頼中に書き換えられうる）とは独立に比較できる。
+     */
+    private List<String> rowOf(Long postId) {
         em.flush();
         em.clear();
-        return (String) em.createNativeQuery("SELECT title FROM blog_posts WHERE id = :id")
+        Object[] row = (Object[]) em.createNativeQuery(
+                        "SELECT title, body, visibility, status, version FROM blog_posts WHERE id = :id")
                 .setParameter("id", postId).getSingleResult();
+        List<String> values = new ArrayList<>();
+        for (Object v : row) {
+            values.add(String.valueOf(v));
+        }
+        return values;
     }
 
     private BlogPostEntity personalPost(Long author, Visibility visibility, PostStatus status) {
