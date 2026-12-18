@@ -29,6 +29,7 @@ function report(shard, runid, { violations = [VIOLATION], end = true, extra = []
     'subject\tOUTSIDER\tDENIED\t1',
     'reach\tADMIN\t4\t3',
     'unreached\tADMIN\tGET\t/api/v1/y\tNOT_FOUND',
+    'uncontrolled\tGET\t/api/v1/y\tADMIN\tDENIED\t404',
     'observe\tSUPPORTER\tPUBLIC\tSUCCESS\t1',
     'observe2xx\tGET\t/api/v1/z',
     ...violations.map((v) => `violation\t${v.join('\t')}\tevidence`),

@@ -104,13 +104,13 @@ node ../scripts/authz-matrix-patrol-aggregate.mjs --ledger > src/test/resources/
 
 ## 走らせ方
 
-専用タスク `authzPatrolTest`（タグ `authz-patrol`）だけが走らせる。**通常の `test` には含まれず、PR 必須ジョブには載せていない**（当面は夜間実行の想定。`.github/workflows/` は触っていない）。Docker（Testcontainers の MySQL）が要る。Windows 側の Gradle から Docker に届かない環境では、WSL に固定 HEAD を展開して WSL 内で実行する（[ローカル検証環境](../development/local-verification.md)・[worktree 運用](../development/worktree_operations.md#wsl検証コピーの寿命管理)）。
+専用タスク `authzPatrolTest`（タグ `authz-patrol`）だけが走らせる。**通常の `test` には含まれず、PR 必須ジョブには載せていない**（夜間実行は `.github/workflows/authz-patrol-nightly.yml`。下の「第2段の結果」）。Docker（Testcontainers の MySQL）が要る。Windows 側の Gradle から Docker に届かない環境では、WSL に固定 HEAD を展開して WSL 内で実行する（[ローカル検証環境](../development/local-verification.md)・[worktree 運用](../development/worktree_operations.md#wsl検証コピーの寿命管理)）。
 
 ```bash
 cd backend
 ./scripts/gradle-turnstile.sh ./gradlew authzPatrolTest          # 全 shard。4 shard は同じ Spring コンテキスト・同じ MySQL を共有して直列に走る
 ./scripts/gradle-turnstile.sh ./gradlew authzPatrolTest --tests '*AuthzMatrixPatrolShard2IT'   # 1 shard だけ
-node ../scripts/authz-matrix-patrol-aggregate.mjs                 # 4 shard の報告を合算して表示
+node ../scripts/authz-matrix-patrol-aggregate.mjs                 # 4 shard の報告を合算して表示し、検算に失敗したら非0で終わる
 ```
 
 タグの除外は `backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts`（`excludeTags` と `authzPatrolTest` の登録）と `CompiledTestClassScanner.kt`（CI の shard 割り当てから外すタグ）にある。
@@ -510,3 +510,47 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 ## 既存の仕組みとの関係
 
 `ExtendedScopeInScopePatrolIT`（閉鎖中の範囲内 API 巡回）の仕組みを踏襲した。同じ基底（`AbstractMySqlIntegrationTest` の共有コンテキスト。構成キーを増やさない）、`user(id).roles(..)` による認証、実コンテキストの `RequestMappingHandlerMapping` から Controller のメソッドを引いて必須クエリ・パス変数を型に合わせて埋める方式、固定 ID の試験データの後始末、実測と台帳の完全一致（`@Disabled` にしない）。
+
+## 第2段の結果（戦役 CMP-261216-0851、2026-12-18）
+
+### 夜間実行（AC-22）
+
+`.github/workflows/authz-patrol-nightly.yml`。毎日 19:00 UTC（JST 04:00）と `workflow_dispatch` で `authzPatrolTest` を走らせ、続けて集計スクリプトを走らせる。**`pull_request` トリガーを持たず、PR の必須チェックに入れない**（このジョブ名を main の保護 Ruleset に登録しないこと。paths 付きの必須チェックは該当しない PR で永久 pending になる）。4 shard は同じ JVM・同じ MySQL で直列に走るので 1 ジョブ（timeout 60 分。実測 約 9 分）。各 shard の報告（`report-shard*.tsv`）・集計（`aggregate.txt`）・JUnit 結果は、失敗しても `if: always()` で artifact に残す。例外台帳との不一致は、試験自身（`AuthzMatrixPatrolBase`）と集計スクリプトの両方が赤にする。秘密情報は使わない。
+
+### 集計の検算（AC-21）
+
+`scripts/authz-matrix-patrol-aggregate.mjs` は次のいずれでも非 0 で終わる。失敗しても、生成済みの報告は消さない（表は出し切ってから検算の結果で終わる）。
+
+| 異常 | 検出 |
+|---|---|
+| 報告が 0 件 | `report-shard*.tsv が無い` |
+| 1 組（shard）の欠落 | shard 0〜3 が揃っていない |
+| runid の混在（別の実行の残骸） | runid が混在している |
+| 巡回の途中失敗 | 報告の最後の `end` 行が無い（`AuthzMatrixPatrolBase#report` が書き終えた印） |
+| 件数の不一致 | ①各報告の「対象−検査＝飛ばした理由の合計」②応答の分類の区分別合計＝主体別合計③入力生成不能＝到達率の（対象−成立）の合計、未到達＝基本区分の（対象−成立）の合計、理由区分の合計＝未到達④観測の 2xx＝`observe2xx` 行 |
+| 例外台帳との不一致 | 新しい違反、台帳にあって出なかった違反、違反の重複 |
+
+試験は `scripts/authz-matrix-patrol-aggregate.test.mjs`（`node --test`。PR の `pr-light-checks.yml` の Harness 試験に載せた）。
+
+### 違反の型別件数（実測）
+
+違反 175 件＝例外台帳 175 行（完全一致）。要求 5384 件（1356・1358・1461・1209）、試験 135 本すべて緑。
+
+| 不変条件 | 件数 |
+|---|---|
+| `CHILD_EXISTENCE_HIDING` | 72 |
+| `EXISTENCE_HIDING` | 62 |
+| `SERVER_5XX` | 20 |
+| `CROSS_TENANT_ADMIN_2XX` | 8 |
+| `OUTSIDER_2XX` | 7 |
+| `TYPE_CONFUSION_2XX` | 4 |
+| `CHILD_CROSS_TENANT` | 1 |
+| `CONTRACT_DENY_2XX` | 1 |
+
+### 所要（AC-23）
+
+WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。
+
+### 残る課題
+
+委譲 DEPUTY の正常対照が成立しない 32 行（前提資源の不在 404 が 18 など）は、マスター裁定（2026-12-18）で理由付きの合格とした。前提資源（フレンド関係・再発行依頼・所属申請・ダイジェスト・メディア・作成者本人の下書き）と有効な本文を用意して成立させる作業は台帳 CMP-261218-1849 で扱う。

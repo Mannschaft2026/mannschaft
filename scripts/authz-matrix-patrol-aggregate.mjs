@@ -185,10 +185,12 @@ for (const f of reports) {
 // ② 応答の分類は、区分別の合計と主体別の合計が一致する
 const totalOf = (m) => Object.values(m).reduce((a, x) => a + Object.values(x).reduce((b, n) => b + n, 0), 0);
 if (totalOf(census) !== totalOf(bySubject)) problems.push(`応答の分類の合計が区分別 ${totalOf(census)} と主体別 ${totalOf(bySubject)} で一致しない`);
-// ③ 未到達の GET の件数は、到達率の（対象 − 成立）の合計と一致する
-const unreachedExpected = Object.values(reach).reduce((a, [n, ok]) => a + n - ok, 0);
-if (unreached.length !== unreachedExpected) problems.push(`未到達の件数 ${unreached.length} が到達率の対象−成立の合計 ${unreachedExpected} と一致しない`);
-const reasonTotal = totalOf(reasonTable);
+// ③ 入力生成不能（uncontrolled）の件数は到達率の（対象 − 成立）の合計と、未到達の GET（unreached。区分名に / を含まない基本区分だけ）の件数は
+//    基本区分の（対象 − 成立）の合計と一致し、理由区分の合計は未到達の件数と一致する
+const missed = (pred) => Object.entries(reach).filter(([k]) => pred(k)).reduce((a, [, [n, ok]]) => a + n - ok, 0);
+if (uncontrolled.length !== missed(() => true)) problems.push(`入力生成不能の件数 ${uncontrolled.length} が到達率の対象−成立の合計 ${missed(() => true)} と一致しない`);
+if (unreached.length !== missed((k) => !k.includes('/'))) problems.push(`未到達の件数 ${unreached.length} が基本区分の到達率の対象−成立の合計 ${missed((k) => !k.includes('/'))} と一致しない`);
+const reasonTotal = Object.values(reasonTable).reduce((a, m) => a + Object.values(m).reduce((b, n) => b + n, 0), 0);
 if (reasonTotal !== unreached.length) problems.push(`未到達の理由区分の合計 ${reasonTotal} が未到達の件数 ${unreached.length} と一致しない`);
 // ④ 主体別観測の 2xx 件数は observe2xx 行の件数と一致する
 const observe2xxCounted = Object.values(observe).reduce((a, m) => a + (m.SUCCESS || 0), 0);
