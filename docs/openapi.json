@@ -14305,6 +14305,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -14319,7 +14332,25 @@
         },
         "responses": {
           "200": {
-            "description": "割当成功"
+            "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -14345,6 +14376,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -14410,6 +14453,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -14425,6 +14481,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -14434,7 +14502,7 @@
             }
           },
           "400": {
-            "description": "入力不正・未知または重複キー",
+            "description": "入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）",
             "content": {
               "*/*": {
                 "schema": {
@@ -14472,6 +14540,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -18903,6 +18974,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -18917,7 +19001,25 @@
         },
         "responses": {
           "200": {
-            "description": "割当成功"
+            "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -19015,6 +19117,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -19080,6 +19194,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -19095,6 +19222,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -19104,7 +19243,7 @@
             }
           },
           "400": {
-            "description": "入力不正・未知または重複キー",
+            "description": "入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）",
             "content": {
               "*/*": {
                 "schema": {
@@ -19142,6 +19281,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -24839,6 +24981,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -24855,6 +25009,21 @@
         ],
         "summary": "通知種別設定一括更新",
         "operationId": "bulkUpdateTypePreferences",
+        "parameters": [
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -24868,6 +25037,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -24875,6 +25056,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -28394,6 +28581,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -28409,6 +28609,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28416,6 +28628,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       },
@@ -28631,6 +28849,18 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28664,6 +28894,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -28679,6 +28922,18 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28686,6 +28941,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -55896,6 +56157,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -55930,6 +56203,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -55945,6 +56231,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -55952,6 +56250,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -66784,6 +67088,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -66818,6 +67134,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -66833,6 +67162,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -66840,6 +67181,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -94594,6 +94941,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -94627,6 +94986,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -94642,6 +95014,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -94649,6 +95033,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -94669,11 +95059,36 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "responses": {
           "201": {
             "description": "複製成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -94681,6 +95096,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -104240,6 +104661,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -104255,6 +104689,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -104262,6 +104708,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -108835,6 +109287,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -108850,6 +109315,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -108857,6 +109334,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -116948,11 +117431,36 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "解除成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -116960,6 +117468,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -117006,11 +117520,36 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -117018,6 +117557,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -130975,6 +131520,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -131006,6 +131563,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -140338,6 +140907,18 @@
         "responses": {
           "200": {
             "description": "取得成功（名前順）",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -141229,6 +141810,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -141260,6 +141853,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
