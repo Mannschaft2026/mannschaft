@@ -187,7 +187,7 @@ final class PatrolStateGuard implements WriteGuard {
 
     /**
      * 全監視テーブルの要約を 1 往復で取る（テーブル → 「行数:ハッシュ上半:ハッシュ下半」）。各行は主キーを含む全列の値を
-     * {@code QUOTE}（NULL と文字列 'NULL' を区別する）で並べた MD5 にし、テーブルごとに行のハッシュの排他的論理和をとる。
+     * バイト列の 16 進（NULL は 'N'。NULL と文字列 'NULL' を区別する）で並べた MD5 にし、テーブルごとに行のハッシュの排他的論理和をとる。
      * 行の増減は行数とハッシュの両方、値の変化（論理削除を含む）はハッシュで変わる。全行を取る {@link #capture()} と同じ
      * テーブル・同じ条件・同じ列を見る（対象を減らさない）。
      */
@@ -217,7 +217,9 @@ final class PatrolStateGuard implements WriteGuard {
      * 組の終わりの監査ログの検査（{@code AuthzMatrixPatrolBase}）も使う。
      */
     static String digestSelect(String label, Collection<String> columns, String table, String where) {
-        String cols = String.join(", ", columns.stream().map(c -> "QUOTE(`" + c + "`)").toList());
+        // 列の値は文字集合の変換をせずにバイト列として 16 進にする（BINARY の列を文字列に混ぜると 3854 で落ちる。数値・日時・JSON は
+        // 文字列表現のバイト列）。NULL は 16 進に現れない 'N' にして値と区別する
+        String cols = String.join(", ", columns.stream().map(c -> "IFNULL(HEX(CAST(`" + c + "` AS BINARY)), 'N')").toList());
         return "SELECT '" + label + "' AS t, COUNT(*) AS n, "
                 + "BIT_XOR(CAST(CONV(SUBSTRING(h, 1, 16), 16, 10) AS UNSIGNED)) AS x1, "
                 + "BIT_XOR(CAST(CONV(SUBSTRING(h, 17, 16), 16, 10) AS UNSIGNED)) AS x2 "

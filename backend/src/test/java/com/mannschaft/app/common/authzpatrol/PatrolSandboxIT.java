@@ -84,7 +84,8 @@ class PatrolSandboxIT extends AbstractMySqlIntegrationTest {
         jdbc.execute("CREATE TABLE " + BLOCKED + " (id BIGINT NOT NULL PRIMARY KEY, team_id BIGINT NOT NULL, note VARCHAR(50) NOT NULL)");
         jdbc.execute("CREATE TRIGGER azp_synth_blocked_ins BEFORE INSERT ON " + BLOCKED
                 + " FOR EACH ROW BEGIN IF NEW.note = 'restore' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'blocked'; END IF; END");
-        jdbc.execute("CREATE TABLE " + LOG + " (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, memo VARCHAR(50) NOT NULL)");
+        // bin: 文字集合に変換できないバイト列の列（要約がバイト列の値を扱えることの対照。短縮隊）
+        jdbc.execute("CREATE TABLE " + LOG + " (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, memo VARCHAR(50) NOT NULL, bin VARBINARY(16) NULL)");
     }
 
     @AfterAll
@@ -623,6 +624,16 @@ class PatrolSandboxIT extends AbstractMySqlIntegrationTest {
             jdbc.update("UPDATE " + LOG + " SET memo = 'x' WHERE id = ?", 8_100_000L + env.teamA());
             Map<String, String> other = g.digest();
             assertThat(other).as("記録した行の値の変化").isNotEqualTo(base);
+            // 文字集合に変換できないバイト列の値も扱え、1 バイトの違いで変わる。NULL と空のバイト列も区別する
+            jdbc.update("UPDATE " + LOG + " SET bin = UNHEX('01A2882CC486') WHERE id = ?", 8_100_000L + env.teamA());
+            Map<String, String> bin1 = g.digest();
+            assertThat(bin1).isNotEqualTo(other);
+            jdbc.update("UPDATE " + LOG + " SET bin = UNHEX('01A2882CC487') WHERE id = ?", 8_100_000L + env.teamA());
+            assertThat(g.digest()).as("バイト列の 1 バイトの違い").isNotEqualTo(bin1);
+            jdbc.update("UPDATE " + LOG + " SET bin = UNHEX('') WHERE id = ?", 8_100_000L + env.teamA());
+            assertThat(g.digest()).as("空のバイト列と NULL").isNotEqualTo(other);
+            jdbc.update("UPDATE " + LOG + " SET bin = NULL WHERE id = ?", 8_100_000L + env.teamA());
+            assertThat(g.digest()).isEqualTo(other);
             // 要求前の状態: 要約が同じなら前回の全行を使い、変わっていれば取り直す（古い全行で復元しない）
             PatrolStateGuard.Token t1 = (PatrolStateGuard.Token) g.begin();
             assertThat((PatrolStateGuard.Token) g.begin()).as("変化が無ければ前回の全行を使う").isSameAs(t1);
