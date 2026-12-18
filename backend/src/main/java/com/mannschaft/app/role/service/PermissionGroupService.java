@@ -135,6 +135,11 @@ public class PermissionGroupService {
         String scopeType = scopeType(group);
         // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを要求に合成して残す（effective = 要求 ∪（既存 ∩ 範囲外））。
         // 範囲外を隠した画面から保存しても消えない。課金権限ガード・ADMIN 専用の判定は合成後の全権限で行う。
+        // 要求そのものの重複は合成の前に拒否する（作成と同じ ROLE_007）。合成（union）は重複を取り除くため、
+        // 後段の validatePermissionIds では検出できない。重複を取り除くのは、保存済みの範囲外と重なった分だけ。
+        if (req.getPermissionIds().stream().distinct().count() != req.getPermissionIds().size()) {
+            throw new BusinessException(RoleErrorCode.ROLE_007);
+        }
         boolean closed = extendedScopeView.isClosed();
         List<Long> retainedOutOfScope = closed ? outOfScopePermissionIds(oldPermissionIds) : List.of();
         List<Long> effectivePermissionIds = union(req.getPermissionIds(), retainedOutOfScope);
@@ -450,7 +455,7 @@ public class PermissionGroupService {
             throw new BusinessException(RoleErrorCode.ROLE_006);
         }
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
-                assignedBy, userId, scopeId, scopeType, oldGroupIds, groupIds);
+                assignedBy, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
         requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         // A4-7: 閉鎖中は、新しく付けるグループに範囲外を含むものがあれば拒否する（原則 B）。
         // 既に付いているものを残す・外すのは可（原則 A。外した結果 MEMBER が既定権限に戻るのは例外として許容）。
@@ -525,7 +530,7 @@ public class PermissionGroupService {
         List<Long> oldPermissionIds = permissionIdsOf(permissionIdsByGroup, oldGroupIds);
         List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
-                assignedBy, userId, scopeId, scopeType, oldGroupIds, newGroupIds);
+                assignedBy, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
         requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         extendedScopeView.requireMatch();
         if (oldGroupIds.contains(groupId)) {
@@ -584,7 +589,7 @@ public class PermissionGroupService {
         List<Long> oldPermissionIds = permissionIdsOf(permissionIdsByGroup, oldGroupIds);
         List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
-                actorUserId, userId, scopeId, scopeType, oldGroupIds, newGroupIds);
+                actorUserId, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
         requireMutationAuthority(actorUserId, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         extendedScopeView.requireMatch();
         if (!oldGroupIds.contains(groupId)) {

@@ -5,8 +5,6 @@ import com.mannschaft.app.role.security.BillingPermissionGroupGuard;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.role.entity.PermissionEntity;
-import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
-import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
 import com.mannschaft.app.role.repository.PermissionRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,8 +34,6 @@ class BillingPermissionGroupGuardTest {
     private AccessControlService accessControlService;
     @Mock
     private PermissionRepository permissionRepository;
-    @Mock
-    private PermissionGroupPermissionRepository groupPermissionRepository;
     @Mock
     private AuditLogService auditLogService;
 
@@ -94,7 +90,7 @@ class BillingPermissionGroupGuardTest {
         billingGroup(30L, 2L);
 
         assertThatThrownBy(() -> guard.authorizeAssignment(
-                10L, 10L, 20L, "TEAM", List.of(), List.of(30L)))
+                10L, 10L, 20L, "TEAM", List.of(), List.of(2L)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -107,7 +103,7 @@ class BillingPermissionGroupGuardTest {
         given(accessControlService.getRoleName(11L, 20L, "TEAM")).willReturn("ADMIN");
 
         assertThatThrownBy(() -> guard.authorizeAssignment(
-                10L, 11L, 20L, "TEAM", List.of(), List.of(30L)))
+                10L, 11L, 20L, "TEAM", List.of(), List.of(2L)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -120,7 +116,7 @@ class BillingPermissionGroupGuardTest {
         given(accessControlService.getRoleName(11L, 20L, "TEAM")).willReturn("DEPUTY_ADMIN");
 
         assertThat(guard.authorizeAssignment(
-                10L, 11L, 20L, "TEAM", List.of(), List.of(30L))).isTrue();
+                10L, 11L, 20L, "TEAM", List.of(), List.of(2L))).isTrue();
         verify(auditLogService, never()).record(any(), anyLong(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -150,9 +146,6 @@ class BillingPermissionGroupGuardTest {
     }
 
     private void billingGroup(Long groupId, Long permissionId) {
-        given(groupPermissionRepository.findByGroupId(groupId)).willReturn(List.of(
-                PermissionGroupPermissionEntity.builder()
-                        .groupId(groupId).permissionId(permissionId).build()));
         given(permissionRepository.findByIdIn(List.of(permissionId)))
                 .willReturn(List.of(permission(
                         permissionId, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM)));
@@ -164,6 +157,6 @@ class BillingPermissionGroupGuardTest {
 
     private BillingPermissionGroupGuard guard() {
         return new BillingPermissionGroupGuard(
-                accessControlService, permissionRepository, groupPermissionRepository, auditLogService);
+                accessControlService, permissionRepository, auditLogService);
     }
 }

@@ -608,7 +608,7 @@ class PermissionGroupServiceTest {
         }
 
         @Test
-        @DisplayName("A4-7: 割当（全件・単件追加・単件解除）は権限の紐付けを 1 回の findByGroupIdIn で取り、グループごとに問い合わせない")
+        @DisplayName("A4-7: 割当（全件・単件追加・単件解除）は権限の紐付けを 1 回の findByGroupIdIn で取り、課金権限ガードにも取得済みの権限 ID を渡す")
         void assignmentsLoadGroupPermissionsInOneQuery() {
             Long otherGroupId = GROUP_ID + 1;
             given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
@@ -626,6 +626,12 @@ class PermissionGroupServiceTest {
 
             verify(permissionGroupPermissionRepository, times(3)).findByGroupIdIn(anyCollection());
             verify(permissionGroupPermissionRepository, never()).findByGroupId(anyLong());
+            // 課金権限ガードには取得済みの権限 ID を渡し、ガード側で再検索させない（引数が権限 ID であることを確かめる）。
+            // 全件割当と単件追加はいずれも {A} → {A, B}。
+            verify(billingPermissionGroupGuard, times(2)).authorizeAssignment(CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
+                    List.of(PERM_ID_1), List.of(PERM_ID_1, PERM_ID_2));
+            verify(billingPermissionGroupGuard).authorizeAssignment(CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
+                    List.of(PERM_ID_1), List.of());
         }
     }
 
@@ -1027,7 +1033,7 @@ class PermissionGroupServiceTest {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .when(billingPermissionGroupGuard).authorizeAssignment(
                         CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
-                        List.of(GROUP_ID), List.of());
+                        List.of(PERM_ID_1), List.of());
 
         assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
                 USER_ID, SCOPE_ID, "TEAM",

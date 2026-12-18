@@ -399,6 +399,26 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
 
     // ── 開放中は従来どおり ──
 
+    @Test
+    @DisplayName("閉鎖中: 要求の中の同じ権限 ID の重複は合成の前に 404 ROLE_007（作成と同じ応答・DB 不変）。保存済みの範囲外と重なるだけなら重複を除いて 200")
+    void 閉鎖中の重複ID() throws Exception {
+        Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+        flushAndClear();
+        MvcResult dup = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                groupJson("混在", "DEPUTY_ADMIN", posts, posts)), adminId);
+        assertThat(dup.getResponse().getStatus()).as(dup.getResponse().getContentAsString()).isEqualTo(404);
+        assertThat(errorCode(dup)).isEqualTo("ROLE_007");
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+
+        // 保存済みの範囲外（MANAGE_SHIFTS）を要求にも含めた場合は、合成で重なるだけなので重複を除いて保存する
+        MvcResult overlap = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                groupJson("混在", "DEPUTY_ADMIN", sched, shifts)), adminId);
+        assertThat(overlap.getResponse().getStatus()).as(overlap.getResponse().getContentAsString()).isEqualTo(200);
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+    }
+
     @Nested
     @DisplayName("開放中")
     class OpenState {
@@ -421,6 +441,20 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
                     groupJson("新", "DEPUTY_ADMIN", sched)), adminId).getResponse().getStatus()).isEqualTo(200);
             em.clear();
             assertThat(groupPermissionNames(g)).as("開放中は送ったとおり（範囲外も外せる）").containsExactly("MANAGE_SCHEDULES");
+        }
+
+        @Test
+        @DisplayName("開放中も、要求の中の同じ権限 ID の重複は 404 ROLE_007（DB 不変。作成と同じ）")
+        void 開放中の重複ID() throws Exception {
+            setOpen(true);
+            Long g = group(ScopeType.TEAM, teamId, "範囲内", "DEPUTY_ADMIN", "MANAGE_SCHEDULES");
+            flushAndClear();
+            MvcResult dup = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                    groupJson("範囲内", "DEPUTY_ADMIN", posts, posts)), adminId);
+            assertThat(dup.getResponse().getStatus()).as(dup.getResponse().getContentAsString()).isEqualTo(404);
+            assertThat(errorCode(dup)).isEqualTo("ROLE_007");
+            em.clear();
+            assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SCHEDULES");
         }
     }
 }
