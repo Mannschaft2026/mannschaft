@@ -130,6 +130,11 @@ const retainedNames = computed(() => new Set(props.group?.retainedByExtendedScop
 const isRetainedByExtendedScope = (item: PermissionCatalogItem) =>
   retainedNames.value.has(item.name) && selected.value.has(item.id)
 const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedScope))
+/**
+ * 保持対象があるグループは対象ロールを変えられない（BE は閉鎖中のロール変更を 403 にする）。
+ * 変えられると下の watch が保持対象を選択から外し、保存が 409 ROLE_020 になるため、Select ごと止めて理由を出す。
+ */
+const roleLockedByRetained = computed(() => retainedNames.value.size > 0)
 
 /** 選択中の対象ロールに付与できない権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
 const roleAllows = (item: PermissionCatalogItem) =>
@@ -141,7 +146,10 @@ const roleConflict = computed(() => conflictItems.value.length > 0)
 watch(targetRole, () => {
   if (!roleConflict.value) return
   const next = new Set(selected.value)
-  for (const item of conflictItems.value) next.delete(item.id)
+  // 閉鎖中に保持される範囲外の権限は外さない（外すと保存が 409 ROLE_020 になる）。
+  for (const item of conflictItems.value) {
+    if (!retainedNames.value.has(item.name)) next.delete(item.id)
+  }
   selected.value = next
 })
 
@@ -239,10 +247,15 @@ async function save() {
             option-label="label"
             option-value="value"
             class="w-full"
-            :disabled="lockedByAdminOnly"
+            :disabled="lockedByAdminOnly || roleLockedByRetained"
             data-testid="pf-target-role"
           />
           <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
+          <span
+            v-if="roleLockedByRetained"
+            class="block text-xs text-amber-600"
+            data-testid="pf-retained-role-reason"
+          >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
         </label>
 
         <fieldset class="space-y-2">
