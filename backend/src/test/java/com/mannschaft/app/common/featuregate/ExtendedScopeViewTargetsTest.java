@@ -95,6 +95,17 @@ class ExtendedScopeViewTargetsTest {
     }
 
     @Test
+    @DisplayName("matchWired: GET は常に false。T0 では書き込みも全件 false（Service が requireMatch を呼ぶ T2・T3a・T4 が true にする）")
+    void 照合未導入の印() {
+        assertThat(ExtendedScopeViewTargets.all())
+                .filteredOn(t -> t.kind() == HeaderKind.RESPONSE_ONLY)
+                .noneMatch(Target::matchWired);
+        assertThat(ExtendedScopeViewTargets.all())
+                .as("T0 では業務 Service が照合を呼ばないので、OpenAPI に要求ヘッダ・400・409 を公開しない")
+                .noneMatch(Target::matchWired);
+    }
+
+    @Test
     @DisplayName("一覧は重複しない（メソッドと正規化パスで一意）")
     void 重複しない() {
         List<String> keys = ExtendedScopeViewTargets.all().stream()

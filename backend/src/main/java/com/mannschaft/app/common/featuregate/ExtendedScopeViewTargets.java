@@ -43,8 +43,17 @@ public final class ExtendedScopeViewTargets {
      * @param method      HTTP メソッド（大文字）
      * @param pathPattern 正規化済みのパス（パス変数は {@code {}}）
      * @param kind        区分
+     * @param matchWired  業務 Service が {@link ExtendedScopeView#requireMatch()} を呼ぶ（照合を導入済み）か。
+     *                    OpenAPI の要求ヘッダと 400・409 の公開は true の操作だけ（契約と実際の動作を一致させる）。
+     *                    {@code requireMatch()} 自体の動作は印に関係しない。T2・T3a・T4 などが照合を入れたら true にして
+     *                    OpenAPI を再生成する（{@code ExtendedScopeViewWiringGuardIT} が Service の呼び出しを検査する）。
+     *                    RESPONSE_ONLY は照合しないので常に false
      */
-    public record Target(String method, String pathPattern, HeaderKind kind) {
+    public record Target(String method, String pathPattern, HeaderKind kind, boolean matchWired) {
+
+        public Target(String method, String pathPattern, HeaderKind kind) {
+            this(method, pathPattern, kind, false);
+        }
     }
 
     /**

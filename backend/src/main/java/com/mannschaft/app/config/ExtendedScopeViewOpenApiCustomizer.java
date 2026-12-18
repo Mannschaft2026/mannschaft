@@ -26,7 +26,7 @@ import java.util.Set;
  *
  * <ul>
  *   <li>すべての対象: 2xx の応答ヘッダ {@value ExtendedScopeView#HEADER_NAME}（{@code OPEN}／{@code CLOSED}）。</li>
- *   <li>OPTIONAL・REQUIRED（書き込み）: 要求ヘッダ（REQUIRED のときだけ {@code required: true}）と、400 {@code FEATURE_GATE_003}・
+ *   <li>OPTIONAL・REQUIRED（書き込み）のうち照合を導入済み（{@code matchWired}）の操作だけ: 要求ヘッダ（REQUIRED のときだけ {@code required: true}）と、400 {@code FEATURE_GATE_003}・
  *       409 {@code FEATURE_GATE_002} の応答。既に 400・409 の記述があれば、残したまま説明を追記する。</li>
  * </ul>
  * <p>Controller には注釈を足さない。一覧の区分を変えれば生成物が追従する。何度適用しても結果は変わらない（冪等）。</p>
@@ -66,12 +66,12 @@ public class ExtendedScopeViewOpenApiCustomizer implements OpenApiCustomizer {
                 targets.stream()
                         .filter(t -> t.method().equals(method) && t.pathPattern().equals(normalized))
                         .findFirst()
-                        .ifPresent(t -> apply(operation.getValue(), t.kind()));
+                        .ifPresent(t -> apply(operation.getValue(), t.kind(), t.matchWired()));
             }
         }
     }
 
-    private static void apply(Operation operation, HeaderKind kind) {
+    private static void apply(Operation operation, HeaderKind kind, boolean matchWired) {
         if (operation.getResponses() == null) {
             operation.setResponses(new ApiResponses());
         }
@@ -81,7 +81,8 @@ public class ExtendedScopeViewOpenApiCustomizer implements OpenApiCustomizer {
                 value.addHeaderObject(HEADER, new Header().description(RESPONSE_HEADER_DESCRIPTION).schema(modeSchema()));
             }
         }
-        if (kind == HeaderKind.RESPONSE_ONLY) {
+        // 要求ヘッダと 400・409 は、業務 Service が照合を呼ぶ操作だけ公開する（未導入の操作に契約だけ出さない）
+        if (kind == HeaderKind.RESPONSE_ONLY || !matchWired) {
             return;
         }
         boolean required = kind == HeaderKind.REQUIRED;

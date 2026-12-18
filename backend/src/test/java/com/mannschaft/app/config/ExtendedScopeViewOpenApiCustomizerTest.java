@@ -39,6 +39,15 @@ class ExtendedScopeViewOpenApiCustomizerTest {
         return operation;
     }
 
+    /** 照合導入済み（matchWired=true）の書き込みを含む一覧。 */
+    private static ExtendedScopeViewOpenApiCustomizer wiredCustomizer() {
+        return new ExtendedScopeViewOpenApiCustomizer(java.util.List.of(
+                new ExtendedScopeViewTargets.Target("GET", "/api/v1/permissions", HeaderKind.RESPONSE_ONLY),
+                new ExtendedScopeViewTargets.Target("GET", "/api/v1/teams/{}/permission-groups", HeaderKind.RESPONSE_ONLY),
+                new ExtendedScopeViewTargets.Target("POST", "/api/v1/teams/{}/permission-groups", HeaderKind.OPTIONAL, true),
+                new ExtendedScopeViewTargets.Target("PUT", "/api/v1/admin/member-permissions", HeaderKind.OPTIONAL, true)));
+    }
+
     private static OpenAPI sample() {
         Paths paths = new Paths();
         paths.addPathItem("/api/v1/permissions", new PathItem().get(op("200")));
@@ -53,7 +62,7 @@ class ExtendedScopeViewOpenApiCustomizerTest {
     @DisplayName("対象の GET: 2xx の応答に X-Extended-Scope-View ヘッダ（OPEN／CLOSED）を書く。要求ヘッダは書かない")
     void 対象のGET() {
         OpenAPI api = sample();
-        new ExtendedScopeViewOpenApiCustomizer().customise(api);
+        wiredCustomizer().customise(api);
 
         Operation get = api.getPaths().get("/api/v1/permissions").getGet();
         assertThat(get.getResponses().get("200").getHeaders()).containsKey(HEADER);
@@ -67,7 +76,7 @@ class ExtendedScopeViewOpenApiCustomizerTest {
     @DisplayName("対象の書き込み（OPTIONAL）: 任意の要求ヘッダ・応答ヘッダ・400／409 を書く。既存の 400 は残して追記する")
     void 対象の書き込み() {
         OpenAPI api = sample();
-        new ExtendedScopeViewOpenApiCustomizer().customise(api);
+        wiredCustomizer().customise(api);
 
         Operation post = api.getPaths().get("/api/v1/teams/{teamSlug}/permission-groups").getPost();
         Parameter header = post.getParameters().stream()
@@ -89,10 +98,29 @@ class ExtendedScopeViewOpenApiCustomizerTest {
     }
 
     @Test
+    @DisplayName("照合を導入していない書き込み（matchWired=false）には、応答ヘッダだけを書き、要求ヘッダと 400・409 は書かない")
+    void 未導入の書き込みは契約を出さない() {
+        OpenAPI api = sample();
+        new ExtendedScopeViewOpenApiCustomizer(java.util.List.of(
+                new ExtendedScopeViewTargets.Target("POST", "/api/v1/teams/{}/permission-groups", HeaderKind.OPTIONAL),
+                new ExtendedScopeViewTargets.Target("PUT", "/api/v1/admin/member-permissions", HeaderKind.OPTIONAL)))
+                .customise(api);
+
+        Operation post = api.getPaths().get("/api/v1/teams/{teamSlug}/permission-groups").getPost();
+        assertThat(post.getParameters()).isNull();
+        assertThat(post.getResponses().get("201").getHeaders()).containsKey(HEADER);
+        assertThat(post.getResponses().get("400").getDescription()).isEqualTo("既存 400");
+        Operation put = api.getPaths().get("/api/v1/admin/member-permissions").getPut();
+        assertThat(put.getParameters()).isNull();
+        assertThat(put.getResponses().get("409").getDescription()).isEqualTo("既存 409");
+        assertThat(put.getResponses()).doesNotContainKey("400");
+    }
+
+    @Test
     @DisplayName("対象外の操作には何も書かない。再実行しても重複しない")
     void 対象外と冪等() {
         OpenAPI api = sample();
-        ExtendedScopeViewOpenApiCustomizer customizer = new ExtendedScopeViewOpenApiCustomizer();
+        ExtendedScopeViewOpenApiCustomizer customizer = wiredCustomizer();
         customizer.customise(api);
         customizer.customise(api);
 
@@ -110,7 +138,7 @@ class ExtendedScopeViewOpenApiCustomizerTest {
     void 必須の区分() {
         OpenAPI api = new OpenAPI().paths(new Paths().addPathItem("/x", new PathItem().put(op("200"))));
         new ExtendedScopeViewOpenApiCustomizer(java.util.List.of(
-                new ExtendedScopeViewTargets.Target("PUT", "/x", HeaderKind.REQUIRED))).customise(api);
+                new ExtendedScopeViewTargets.Target("PUT", "/x", HeaderKind.REQUIRED, true))).customise(api);
         Parameter header = api.getPaths().get("/x").getPut().getParameters().get(0);
         assertThat(header.getRequired()).isTrue();
     }
@@ -143,7 +171,7 @@ class ExtendedScopeViewOpenApiCustomizerTest {
                 }
             }
             assertThat(hasRequestHeader).as("要求ヘッダ: %s %s", target.method(), target.pathPattern())
-                    .isEqualTo(target.kind() != HeaderKind.RESPONSE_ONLY);
+                    .isEqualTo(target.kind() != HeaderKind.RESPONSE_ONLY && target.matchWired());
         }
     }
 
