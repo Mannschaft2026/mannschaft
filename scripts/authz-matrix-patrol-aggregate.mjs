@@ -22,6 +22,45 @@ const files = (prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter
 // 同じ shard 番号の報告が 2 本（旧報告の写しなど）あると、後から読んだ方で上書きされて重複が見えなくなるので、shard ごとに数える。
 // ファイル名・ヘッダー・（報告なら）end 行の shard 番号が一致しないもの、runid が空のものも失敗にする。
 // failOnMissingEnd: end 行の無い報告をここで失敗にする（--ledger。書き出してから気づいても遅い）。
+//
+// 1 ファイルの中の構造も検査する（Codex 4回目の検分の指摘。以前は runid 行・end 行を find() で最初の 1 件だけ見たので、
+// 正常な報告の末尾に別の実行の途中報告を連結しても通った）:
+//   報告: 先頭の非空行が `meta\tshard\t<N>`、2 行目が `runid` 行。runid 行・end 行はそれぞれちょうど 1 件（end 行は無いことはあり得るが
+//         2 件以上は不可）で、end 行は最後の非空行。行の種類は既知のものだけ。集計の値を持つ行（meta・coverage・skip 等）は、
+//         同じキーの行が 1 ファイルに 2 件以上あってはならない（巡回は種類ごとに Map から 1 回ずつ書くので、重なりは連結・混入の印）。
+//   台帳: 先頭の非空行が `#runid` 行で、`#runid` 行はちょうど 1 件。
+// 行の種類 → 一意であるべきキーの列数（種類の列を含む）。null は一覧の行（同じ内容が複数あり得る。例: uncontrolled は同じ行が 2 件出る）。
+const REPORT_KINDS = {
+  meta: 2, runid: 1, end: 1, timing: 2, runinfo: 1, coverage: 2, skip: 3, census: 3, subject: 3, reach: 2,
+  resource: 2, rowchange: 2, observe: 4, childExcluded: 3, seed: 2, violation: 5,
+  uncontrolled: null, unreached: null, unsupported: null, observe2xx: null, adminDelegated: null,
+};
+function requireReportStructure(name, lines, shard, fail) {
+  const body = lines.filter((l) => l.trim() !== '');
+  if (body[0] !== `meta\tshard\t${shard}`) fail(`${name} の先頭行が \`meta<TAB>shard<TAB>${shard}\` でない（${JSON.stringify(body[0] ?? '')}）。報告の先頭が欠けた・別のファイルと連結された恐れ。`);
+  if (!(body[1] ?? '').startsWith('runid\t')) fail(`${name} の 2 行目が runid 行でない。`);
+  const runids = body.filter((l) => l.startsWith('runid\t')).length;
+  if (runids !== 1) fail(`${name} に runid 行が ${runids} 件ある（ちょうど 1 件であるべき。別の実行の報告が連結された恐れ）。`);
+  const ends = body.filter((l) => l.startsWith('end\t')).length;
+  if (ends > 1) fail(`${name} に end 行が ${ends} 件ある（ちょうど 1 件であるべき。別の実行の報告が連結された恐れ）。`);
+  if (ends === 1 && !body[body.length - 1].startsWith('end\t')) fail(`${name} の end 行が最後の行でない（end 行の後ろに ${body.length - 1 - body.findIndex((l) => l.startsWith('end\t'))} 行ある。別の実行の報告が連結された恐れ）。`);
+  const seen = new Map();
+  body.forEach((l, i) => {
+    const c = l.split('\t');
+    if (!(c[0] in REPORT_KINDS)) fail(`${name} の ${i + 1} 行目の種類 ${JSON.stringify(c[0])} を知らない（壊れた・別形式の報告の恐れ）。`);
+    const n = REPORT_KINDS[c[0]];
+    if (n === null) return;
+    const key = c.slice(0, n).join('\t');
+    if (seen.has(key)) fail(`${name} に同じキーの行が 2 件ある（${seen.get(key)} 行目と ${i + 1} 行目: ${key.replaceAll('\t', ' ')}）。別の実行の報告が連結された恐れ。`);
+    seen.set(key, i + 1);
+  });
+}
+function requireLedgerStructure(name, lines, fail) {
+  const body = lines.filter((l) => l.trim() !== '');
+  if (!(body[0] ?? '').startsWith('#runid\t')) fail(`${name} の先頭行が #runid 行でない。`);
+  const heads = body.filter((l) => l.startsWith('#runid\t')).length;
+  if (heads !== 1) fail(`${name} に #runid 行が ${heads} 件ある（ちょうど 1 件であるべき。別の実行の台帳が連結された恐れ）。`);
+}
 function requireSameRun(list, kind, headerPrefix, fileRe, needEnd, failOnMissingEnd = false) {
   const byShard = new Map();
   const fail = (msg) => { console.error(`${kind}: ${msg}`); process.exit(1); };
@@ -41,6 +80,8 @@ function requireSameRun(list, kind, headerPrefix, fileRe, needEnd, failOnMissing
       if (!end && failOnMissingEnd) fail(`${name} に end 行が無い（巡回の途中で失敗した不完全な報告）。台帳を書き出さない。`);
       if (end && end.split('\t')[1] !== m[1]) fail(`${name} の end 行の shard 番号（${end.split('\t')[1]}）がファイル名の shard 番号（${m[1]}）と一致しない。`);
     }
+    if (needEnd) requireReportStructure(name, lines, m[1], fail);
+    else requireLedgerStructure(name, lines, fail);
     const n = Number(m[1]);
     if (byShard.has(n)) fail(`shard ${n} の報告が 2 本以上ある（${byShard.get(n).name} と ${name}）。旧報告の混入の恐れ。各 shard ちょうど 1 本にすること。`);
     byShard.set(n, { id, name });

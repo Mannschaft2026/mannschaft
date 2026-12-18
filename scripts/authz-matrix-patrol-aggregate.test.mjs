@@ -1,6 +1,6 @@
 // 認可の機械巡回試験の集計スクリプト（authz-matrix-patrol-aggregate.mjs）の異常系の試験（戦役 CMP-261216-0851 AC-21）。
 // 報告0件・shard 欠落・同じ shard の重複（旧報告の混入）・runid の空と混在・shard 番号の不一致・巡回途中失敗・件数の不一致・
-// （--ledger）報告の違反集合と台帳の行の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
+// （--ledger）報告の違反集合と台帳の行の不一致・1 ファイル内の別の実行の連結のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,7 @@ const script = fileURLToPath(new URL('./authz-matrix-patrol-aggregate.mjs', impo
 const VIOLATION = ['GET', '/api/v1/x', 'OUTSIDER', 'OUTSIDER_2XX'];
 
 // 検算がすべて通る 1 shard 分の報告
-function report(shard, runid, { violations = [VIOLATION], end = true, endShard = shard, extra = [] } = {}) {
+function report(shard, runid, { violations = [VIOLATION], end = true, endShard = shard, extra = [], prepend = '', append = '' } = {}) {
   const lines = [
     `meta\tshard\t${shard}`,
     `runid\t${runid}\t${shard}`,
@@ -37,7 +37,8 @@ function report(shard, runid, { violations = [VIOLATION], end = true, endShard =
     ...extra,
   ];
   if (end) lines.push(`end\t${endShard}`);
-  return lines.join('\n') + '\n';
+  // prepend・append: ファイルの前後に連結する生の文字列（別の実行の報告の連結・混入の試験。Codex 4回目の検分の指摘）
+  return prepend + lines.join('\n') + '\n' + append;
 }
 
 async function fixture(t, build = {}) {
@@ -55,7 +56,7 @@ async function fixture(t, build = {}) {
     if (!(build.ledgerShards && !build.ledgerShards.includes(s))) {
       // ledgerRows で shard ごとの台帳の行（理由列まで含む文字列の配列）を差し替えられる（報告の違反集合との不一致の試験）
       const rows = build.ledgerRows?.[s] ?? own.map((v) => `${v.join('\t')}\t理由`);
-      await writeFile(join(dir, `ledger-shard${s}.tsv`), eol(`#runid\t${lid}\t${s}\n${rows.join('\n')}\n`));
+      await writeFile(join(dir, `ledger-shard${s}.tsv`), eol(`#runid\t${lid}\t${s}\n${rows.join('\n')}\n${build.ledgerAppend?.[s] ?? ''}`));
     }
   }
   // 追加の報告（旧報告の写しの混入など）: { name, shard, runid, opts }
@@ -150,7 +151,7 @@ test('巡回の途中で落ちた shard（end 行なし）があれば非0', asy
 });
 
 test('件数の不一致（応答の分類の区分別と主体別）なら非0', async (t) => {
-  const f = await fixture(t, { opts: { 2: { extra: ['subject\tADMIN\tSUCCESS\t5'] } } });
+  const f = await fixture(t, { opts: { 2: { extra: ['subject\tGUEST\tSUCCESS\t5'] } } });
   const r = await run(f);
   assert.notEqual(r.code, 0);
   assert.match(r.err, /応答の分類の合計/);
@@ -269,6 +270,62 @@ test('--ledger: 台帳の行の列が足りない・同じ違反が理由違い�
   const r2 = await run(twice, ['--ledger']);
   assert.notEqual(r2.code, 0);
   assert.match(r2.err, /理由違いで 2 行以上/);
+});
+
+// ---- 1 ファイルの中の構造（別の実行の報告・台帳の連結）も検査する（Codex 4回目の検分の指摘） ----
+
+// 別の実行（run-OLD）の、途中で落ちた（end 行の無い）shard 1 の報告
+const OLD_PARTIAL = report(1, 'run-OLD', { violations: [['GET', '/api/v1/old', 'MEMBER', 'MEMBER_ON_ADMIN_2XX']], end: false });
+
+test('正常な報告の末尾に別の実行の途中報告が連結されたら非0（Codex の再現・通常の集計）', async (t) => {
+  const f = await fixture(t, { opts: { 1: { append: OLD_PARTIAL } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.tsv の end 行が最後の行でない|report-shard1\.tsv に runid 行が 2 件ある/);
+});
+
+test('--ledger: 正常な報告の末尾に別の実行の途中報告が連結されたら非0で、台帳を出さない（Codex の再現）', async (t) => {
+  const f = await fixture(t, { opts: { 1: { append: OLD_PARTIAL } } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.tsv/);
+  assert.equal(r.out, '');
+});
+
+test('runid 行が 2 件・end 行が 2 件・end 行の後ろに行がある報告は非0', async (t) => {
+  // 同じ実行の報告どうしの連結（runid が同じでも 2 件は不可）
+  const twice = await fixture(t, { opts: { 2: { append: report(2, 'run-1', { violations: [] }) } } });
+  assert.match((await run(twice)).err, /report-shard2\.tsv に runid 行が 2 件ある/);
+  const twoEnds = await fixture(t, { opts: { 2: { append: 'end\t2\n' } } });
+  assert.match((await run(twoEnds)).err, /report-shard2\.tsv に end 行が 2 件ある/);
+  const afterEnd = await fixture(t, { opts: { 3: { append: 'coverage\tOUTSIDER_2XX\t1\t1\n' } } });
+  const r = await run(afterEnd, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard3\.tsv の end 行が最後の行でない/);
+});
+
+test('先頭が meta shard 行でない・2 行目が runid 行でない報告は非0（前に別の内容が連結された）', async (t) => {
+  const head = await fixture(t, { opts: { 0: { prepend: 'violation\tGET\t/api/v1/old\tMEMBER\tMEMBER_ON_ADMIN_2XX\tevidence\n' } } });
+  assert.match((await run(head)).err, /report-shard0\.tsv の先頭行が/);
+});
+
+test('集計の値を持つ行（meta 等）が同じキーで 2 件ある報告・知らない種類の行がある報告は非0', async (t) => {
+  const dupMeta = await fixture(t, { opts: { 1: { extra: ['meta\tcalls\t9'] } } });
+  const r1 = await run(dupMeta);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /report-shard1\.tsv に同じキーの行が 2 件ある（.*meta calls）/);
+  const dupCoverage = await fixture(t, { opts: { 1: { extra: ['coverage\tAUTH_REQUIRED\t10\t10'] } } });
+  assert.match((await run(dupCoverage, ['--ledger'])).err, /同じキーの行が 2 件ある（.*coverage AUTH_REQUIRED）/);
+  const unknown = await fixture(t, { opts: { 1: { extra: ['garbage\tx'] } } });
+  assert.match((await run(unknown)).err, /種類 "garbage" を知らない/);
+});
+
+test('--ledger: 台帳（ledger-shard）に別の実行の台帳が連結されたら非0', async (t) => {
+  const f = await fixture(t, { ledgerAppend: { 2: '#runid\trun-OLD\t2\nGET\t/api/v1/old\tMEMBER\tMEMBER_ON_ADMIN_2XX\t理由\n' } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /ledger-shard2\.tsv に #runid 行が 2 件ある/);
+  assert.equal(r.out, '');
 });
 
 // ---- 行末が CRLF の報告・台帳（Windows で Files.write した出力・autocrlf の写し）も読める（Codex 2回目の検分の指摘2） ----
