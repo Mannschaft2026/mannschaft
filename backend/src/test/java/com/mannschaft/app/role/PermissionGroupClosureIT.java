@@ -276,6 +276,13 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
         assertThat(assignResult.getResponse().getStatus()).isEqualTo(409);
         em.clear();
         assertThat(assignedGroupIds(deputyId)).isEmpty();
+
+        // 対象ユーザーが不在で空配列（何も変えずに成功で終える経路）でも、照合を飛ばさない。
+        MvcResult absentEmpty = perform(json(put("/api/v1/teams/" + T + "/members/926121899/permission-groups"),
+                "{\"groupIds\":[]}").header(HEADER, "OPEN"), adminId);
+        assertThat(absentEmpty.getResponse().getStatus()).as(absentEmpty.getResponse().getContentAsString())
+                .isEqualTo(409);
+        assertThat(errorCode(absentEmpty)).isEqualTo("FEATURE_GATE_002");
     }
 
     // ── AC-17 既定権限への戻り ──

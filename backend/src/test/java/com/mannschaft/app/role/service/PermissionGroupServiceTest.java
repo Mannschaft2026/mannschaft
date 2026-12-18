@@ -105,6 +105,15 @@ class PermissionGroupServiceTest {
         lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
                 .thenAnswer(invocation -> ((List<Long>) invocation.getArgument(0)).stream()
                         .map(id -> createGroupEntity(id, "locked-" + id)).toList());
+        delegateFindByGroupIdInToFindByGroupId();
+    }
+
+    /** 割当系は権限の紐付けを findByGroupIdIn でまとめて取る。既存試験の findByGroupId のスタブを流用する（reset 後も呼び直す）。 */
+    @SuppressWarnings("unchecked")
+    private void delegateFindByGroupIdInToFindByGroupId() {
+        lenient().when(permissionGroupPermissionRepository.findByGroupIdIn(anyCollection()))
+                .thenAnswer(invocation -> ((java.util.Collection<Long>) invocation.getArgument(0)).stream()
+                        .flatMap(id -> permissionGroupPermissionRepository.findByGroupId(id).stream()).toList());
     }
 
     // ========================================
@@ -566,6 +575,58 @@ class PermissionGroupServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ROLE_006"));
         }
+
+        @Test
+        @DisplayName("A4-7: 対象ユーザーが不在で空配列のときも、成功で終える前に表示版を照合する（単件解除の不在と同じ順）")
+        void assignUserPermissionGroups_absentUserEmpty_requiresMatch() {
+            given(userRowLockService.lockAll(CREATED_BY, USER_ID))
+                    .willReturn(Map.of(CREATED_BY, UserRowLockService.UserState.ACTIVE));
+
+            permissionGroupService.assignUserPermissionGroups(
+                    USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of()), CREATED_BY);
+
+            InOrder order = inOrder(accessControlService, extendedScopeView);
+            order.verify(accessControlService).checkAdminOrAbove(CREATED_BY, SCOPE_ID, "TEAM");
+            order.verify(extendedScopeView).requireMatch();
+            verify(userPermissionGroupRepository, never()).deleteByUserIdAndGroupIdIn(anyLong(), anyList());
+            verify(cacheGenerationService, never()).incrementGeneration(anyString(), anyLong());
+        }
+
+        @Test
+        @DisplayName("A4-7: 対象ユーザーが不在で空配列のとき、版の不一致は照合の例外がそのまま出る")
+        void assignUserPermissionGroups_absentUserEmpty_mismatchPropagates() {
+            given(userRowLockService.lockAll(CREATED_BY, USER_ID))
+                    .willReturn(Map.of(CREATED_BY, UserRowLockService.UserState.ACTIVE));
+            doThrow(new BusinessException(com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_002))
+                    .when(extendedScopeView).requireMatch();
+
+            assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                    USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of()), CREATED_BY))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("FEATURE_GATE_002"));
+        }
+
+        @Test
+        @DisplayName("A4-7: 割当（全件・単件追加・単件解除）は権限の紐付けを 1 回の findByGroupIdIn で取り、グループごとに問い合わせない")
+        void assignmentsLoadGroupPermissionsInOneQuery() {
+            Long otherGroupId = GROUP_ID + 1;
+            given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
+                    createGroupEntity(GROUP_ID, "A"), createGroupEntity(otherGroupId, "B")));
+            given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
+                    UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
+            given(permissionGroupPermissionRepository.findByGroupIdIn(anyCollection())).willReturn(List.of(
+                    PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_1).build(),
+                    PermissionGroupPermissionEntity.builder().groupId(otherGroupId).permissionId(PERM_ID_2).build()));
+
+            permissionGroupService.assignUserPermissionGroups(USER_ID, SCOPE_ID, "TEAM",
+                    new UserPermissionGroupAssignRequest(List.of(GROUP_ID, otherGroupId)), CREATED_BY);
+            permissionGroupService.addUserPermissionGroup(otherGroupId, USER_ID, SCOPE_ID, "TEAM", CREATED_BY);
+            permissionGroupService.removeUserPermissionGroup(GROUP_ID, USER_ID, SCOPE_ID, "TEAM", CREATED_BY);
+
+            verify(permissionGroupPermissionRepository, times(3)).findByGroupIdIn(anyCollection());
+            verify(permissionGroupPermissionRepository, never()).findByGroupId(anyLong());
+        }
     }
 
     // ========================================
@@ -812,6 +873,7 @@ class PermissionGroupServiceTest {
                 .isInstanceOf(BusinessException.class);
         // 敏感→通常（置換）
         reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
+        delegateFindByGroupIdInToFindByGroupId();
         given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup, normalGroup));
         given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
                 UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
@@ -830,6 +892,7 @@ class PermissionGroupServiceTest {
                 .isInstanceOf(BusinessException.class);
         // 敏感→空集合（解除）
         reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
+        delegateFindByGroupIdInToFindByGroupId();
         given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup));
         given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
                 UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));

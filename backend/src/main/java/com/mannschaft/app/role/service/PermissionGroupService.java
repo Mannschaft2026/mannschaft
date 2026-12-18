@@ -406,6 +406,8 @@ public class PermissionGroupService {
                 .getOrDefault(userId, UserRowLockService.UserState.ABSENT);
         if (userState == UserRowLockService.UserState.ABSENT) {
             if (groupIds.isEmpty()) {
+                // 何も変えずに成功で終える場合も、表示版の照合は通す（単件解除で対象が不在のときと同じ順）。
+                extendedScopeView.requireMatch();
                 return;
             }
             throw new BusinessException(RoleErrorCode.ROLE_006);
@@ -436,9 +438,12 @@ public class PermissionGroupService {
         }
         List<Long> oldGroupIds = userPermissionGroupRepository.findByUserId(userId).stream()
                 .map(UserPermissionGroupEntity::getGroupId).filter(scopeGroupIds::contains).toList();
-        List<Long> oldPermissionIds = oldGroupIds.stream().flatMap(id -> permissionIdsForGroup(id).stream()).toList();
-        List<Long> newPermissionIds = groupIds.stream().filter(scopeGroupIds::contains)
-                .flatMap(id -> permissionIdsForGroup(id).stream()).toList();
+        // 変更の前後と閉鎖の判定で共有する（ロック保持中に 1 回だけ問い合わせる）。
+        Map<Long, List<Long>> permissionIdsByGroup = permissionIdsByGroup(
+                union(oldGroupIds, groupIds.stream().filter(scopeGroupIds::contains).toList()));
+        List<Long> oldPermissionIds = permissionIdsOf(permissionIdsByGroup, oldGroupIds);
+        List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup,
+                groupIds.stream().filter(scopeGroupIds::contains).toList());
         if (lockedGroups.size() < lockGroupIds.size()
                 && groupIds.stream().anyMatch(id -> lockedGroups.stream()
                 .noneMatch(group -> group.getId().equals(id)))) {
@@ -452,7 +457,7 @@ public class PermissionGroupService {
         extendedScopeView.requireMatch();
         if (extendedScopeView.isClosed()) {
             List<Long> addedGroupIds = groupIds.stream().filter(id -> !oldGroupIds.contains(id)).toList();
-            requireNoOutOfScopeGroup(addedGroupIds);
+            requireNoOutOfScopeGroup(permissionIdsOf(permissionIdsByGroup, addedGroupIds));
         }
         if (!scopeGroupIds.isEmpty()) {
             userPermissionGroupRepository.deleteByUserIdAndGroupIdIn(userId, scopeGroupIds);
@@ -516,8 +521,9 @@ public class PermissionGroupService {
         List<PermissionGroupEntity> lockedGroups = permissionGroupRepository
                 .findByIdInForUpdateOrderByIdAsc(newGroupIds.stream().sorted().toList());
         validateAssignmentTarget(userId, scopeId, scopeType, List.of(groupId), lockedGroups);
-        List<Long> oldPermissionIds = permissionIdsOfGroups(oldGroupIds);
-        List<Long> newPermissionIds = permissionIdsOfGroups(newGroupIds);
+        Map<Long, List<Long>> permissionIdsByGroup = permissionIdsByGroup(newGroupIds);
+        List<Long> oldPermissionIds = permissionIdsOf(permissionIdsByGroup, oldGroupIds);
+        List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 assignedBy, userId, scopeId, scopeType, oldGroupIds, newGroupIds);
         requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
@@ -527,7 +533,7 @@ public class PermissionGroupService {
             return;
         }
         if (extendedScopeView.isClosed()) {
-            requireNoOutOfScopeGroup(List.of(groupId));
+            requireNoOutOfScopeGroup(permissionIdsOf(permissionIdsByGroup, List.of(groupId)));
         }
         userPermissionGroupRepository.save(UserPermissionGroupEntity.builder()
                 .userId(userId)
@@ -574,8 +580,9 @@ public class PermissionGroupService {
         List<Long> newGroupIds = oldGroupIds.stream().filter(id -> !id.equals(groupId)).toList();
         List<Long> lockGroupIds = union(oldGroupIds, List.of(groupId)).stream().sorted().toList();
         permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(lockGroupIds);
-        List<Long> oldPermissionIds = permissionIdsOfGroups(oldGroupIds);
-        List<Long> newPermissionIds = permissionIdsOfGroups(newGroupIds);
+        Map<Long, List<Long>> permissionIdsByGroup = permissionIdsByGroup(oldGroupIds);
+        List<Long> oldPermissionIds = permissionIdsOf(permissionIdsByGroup, oldGroupIds);
+        List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 actorUserId, userId, scopeId, scopeType, oldGroupIds, newGroupIds);
         requireMutationAuthority(actorUserId, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
@@ -608,8 +615,22 @@ public class PermissionGroupService {
                 .toList();
     }
 
-    private List<Long> permissionIdsOfGroups(List<Long> groupIds) {
-        return groupIds.stream().flatMap(id -> permissionIdsForGroup(id).stream()).distinct().toList();
+    /** グループ ID ごとの権限 ID を 1 回の問い合わせでまとめて取る（ロック保持中の N+1 を避ける）。 */
+    private Map<Long, List<Long>> permissionIdsByGroup(List<Long> groupIds) {
+        if (groupIds.isEmpty()) {
+            return Map.of();
+        }
+        return permissionGroupPermissionRepository.findByGroupIdIn(groupIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(PermissionGroupPermissionEntity::getGroupId,
+                        java.util.stream.Collectors.mapping(PermissionGroupPermissionEntity::getPermissionId,
+                                java.util.stream.Collectors.toList())));
+    }
+
+    private List<Long> permissionIdsOf(Map<Long, List<Long>> permissionIdsByGroup, List<Long> groupIds) {
+        return groupIds.stream()
+                .flatMap(id -> permissionIdsByGroup.getOrDefault(id, List.of()).stream())
+                .distinct()
+                .toList();
     }
 
     /** 指定した権限 ID のうち、範囲外の権限（{@link PermissionExtendedScope}）の ID。未知の ID は含めない。 */
@@ -627,9 +648,9 @@ public class PermissionGroupService {
         return !outOfScopePermissionIds(permissionIds).isEmpty();
     }
 
-    /** 閉鎖中に、範囲外を含むグループを新しく付けようとしていれば 403 {@code FEATURE_GATE_001}。 */
-    private void requireNoOutOfScopeGroup(List<Long> addedGroupIds) {
-        if (containsOutOfScopePermission(permissionIdsOfGroups(addedGroupIds))) {
+    /** 閉鎖中に、新しく付けるグループの権限（{@code addedPermissionIds}）に範囲外があれば 403 {@code FEATURE_GATE_001}。 */
+    private void requireNoOutOfScopeGroup(List<Long> addedPermissionIds) {
+        if (containsOutOfScopePermission(addedPermissionIds)) {
             throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
         }
     }
