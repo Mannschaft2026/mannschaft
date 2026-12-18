@@ -635,13 +635,24 @@ class PatrolSandboxIT extends AbstractMySqlIntegrationTest {
             jdbc.update("UPDATE " + LOG + " SET bin = NULL WHERE id = ?", 8_100_000L + env.teamA());
             assertThat(g.digest()).isEqualTo(other);
             // 要求前の状態: 要約が同じなら前回の全行を使い、変わっていれば取り直す（古い全行で復元しない）
-            PatrolStateGuard.Token t1 = (PatrolStateGuard.Token) g.begin();
-            assertThat((PatrolStateGuard.Token) g.begin()).as("変化が無ければ前回の全行を使う").isSameAs(t1);
+            PatrolStateGuard.Token t1 = PatrolStateGuard.unwrap(g.begin());
+            assertThat(PatrolStateGuard.unwrap(g.begin())).as("変化が無ければ前回の全行を使う").isSameAs(t1);
             jdbc.update("UPDATE " + LOG + " SET memo = 'NULL' WHERE id = ?", 8_100_000L + env.teamA());
-            PatrolStateGuard.Token t2 = (PatrolStateGuard.Token) g.begin();
+            PatrolStateGuard.Token t2 = PatrolStateGuard.unwrap(g.begin());
             assertThat(t2).isNotSameAs(t1);
             assertThat(digest(t2.full())).isEqualTo(digest(g.capture())).isNotEqualTo(digest(t1.full()));
-            assertThat(g.end(t2)).as("要求前後で変化なし").isNull();
+            Object b2 = g.begin();
+            assertThat(g.end(b2)).as("要求前後で変化なし").isNull();
+            // 要求の間に監視対象の行が変われば（行操作の累計が増える）、要約で確かめて検出し、要求前へ戻す
+            Object b3 = g.begin();
+            jdbc.update("UPDATE " + LOG + " SET memo = 'changed-in-request' WHERE id = ?", 8_100_000L + env.teamA());
+            assertThat(g.end(b3)).as("要求中の変化を検出する").contains(LOG).contains("UPDATE");
+            assertThat(jdbc.queryForObject("SELECT memo FROM " + LOG + " WHERE id = ?", String.class, 8_100_000L + env.teamA()))
+                    .as("要求前へ戻した").isEqualTo("NULL");
+            // 監視外の行だけが変わった（累計は増えた）ときは、要約が同じなので変化なし
+            Object b4 = g.begin();
+            jdbc.update("UPDATE " + ITEMS + " SET hits = hits + 1 WHERE id = ?", 9_000_000L + foreign[0]);
+            assertThat(g.end(b4)).as("監視外の変化だけ").isNull();
         } finally {
             sb.cleanup();
             removeForeign(foreign[0], foreign[1]);

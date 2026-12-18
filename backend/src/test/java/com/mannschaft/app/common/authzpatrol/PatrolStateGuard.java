@@ -58,12 +58,18 @@ final class PatrolStateGuard implements WriteGuard {
     record Token(Map<String, String> watches, Map<String, String> digest, Snapshot full) {
     }
 
+    /** 要求前の状態と、その時点のサーバ全体の行操作の累計（{@link #rowOps()}）。 */
+    private record Before(Token token, String rowOps) {
+    }
+
     private final JdbcTemplate jdbc;
     private final PatrolSandbox sandbox;
     private final Map<String, List<String>> pkCache = new HashMap<>();
     private final Map<String, Set<String>> columnCache = new HashMap<>();
     /** 直近に取った全行と、そのときの監視条件・要約。要約が一致する間は全行を取り直さずに要求前の状態として使う。 */
     private Token cached;
+    /** {@link #cached} が正しいと確かめた時点（要約を取る直前）の行操作の累計。 */
+    private String cachedOps;
     /** 監視条件 → 要約の SQL（条件が変わらない間は組み立て直さない）。 */
     private Map<String, String> digestSqlFor;
     private String digestSql;
@@ -80,14 +86,21 @@ final class PatrolStateGuard implements WriteGuard {
     @Override
     public Object begin() {
         Map<String, String> w = watches();
-        Map<String, String> d = digest(w);
+        String ops = rowOps();
         Token c = cached;
+        if (c != null && c.watches().equals(w) && ops.equals(cachedOps)) {
+            // 前回確かめてから、サーバ全体で行の INSERT・UPDATE・DELETE が 1 件も無い → 監視対象も変わっていない
+            return new Before(c, ops);
+        }
+        Map<String, String> d = digest(w);
         if (c != null && c.watches().equals(w) && c.digest().equals(d)) {
-            return c;
+            cachedOps = ops;
+            return new Before(c, ops);
         }
         Token t = new Token(w, d, capture());
         cached = t;
-        return t;
+        cachedOps = ops;
+        return new Before(t, ops);
     }
 
     /**
@@ -96,8 +109,8 @@ final class PatrolStateGuard implements WriteGuard {
      */
     @Override
     public String end(Object token) {
-        Token before = (Token) token;
-        if (unchanged(before)) {
+        Token before = unwrap(token);
+        if (unchanged(token)) {
             return null;
         }
         cached = null;
@@ -112,8 +125,8 @@ final class PatrolStateGuard implements WriteGuard {
 
     @Override
     public void abort(Object token, Throwable cause) {
-        Token before = (Token) token;
-        if (unchanged(before)) {
+        Token before = unwrap(token);
+        if (unchanged(token)) {
             return;
         }
         cached = null;
@@ -128,10 +141,59 @@ final class PatrolStateGuard implements WriteGuard {
         }
     }
 
-    /** 監視条件も全テーブルの要約も要求前と同じか。 */
-    private boolean unchanged(Token before) {
+    /** {@link #begin()} の戻り値から要求前の状態を取り出す（試験も使う）。 */
+    static Token unwrap(Object token) {
+        return token instanceof Before b ? b.token() : (Token) token;
+    }
+
+    /**
+     * 監視条件も全テーブルの要約も要求前と同じか。要求の前後でサーバ全体の行操作の累計が同じなら（行の INSERT・UPDATE・DELETE が
+     * 1 件も無い）、要約を取らずに同じとみなす。
+     */
+    private boolean unchanged(Object token) {
+        Token before = unwrap(token);
         Map<String, String> w = watches();
-        return w.equals(before.watches()) && digest(w).equals(before.digest());
+        if (!w.equals(before.watches())) {
+            return false;
+        }
+        String ops = rowOps();
+        if (token instanceof Before b && ops.equals(b.rowOps())) {
+            return true;
+        }
+        if (digest(w).equals(before.digest())) {
+            if (before == cached) {
+                cachedOps = ops;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * サーバ全体の InnoDB の行操作（INSERT・UPDATE・DELETE）の累計（短縮隊）。値が前回と同じなら、その間にどの表の行も
+     * 変わっていない（監視する表はすべて InnoDB。{@link #requireInnoDb}）。要約より軽い 1 往復で「何も起きていない」を確かめる。
+     * 累計はアプリ以外（統計の更新等）でも増えるが、増えたときは要約で確かめ直すだけなので、見逃しにはならない。
+     */
+    private String rowOps() {
+        PatrolTimings t = PatrolTimings.current();
+        long t0 = System.nanoTime();
+        try {
+            return String.join(":", jdbc.queryForList("SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME IN "
+                    + "('Innodb_rows_inserted', 'Innodb_rows_updated', 'Innodb_rows_deleted') ORDER BY VARIABLE_NAME", String.class));
+        } finally {
+            t.add("guard.rowOps", System.nanoTime() - t0);
+        }
+    }
+
+    /** 監視する表がすべて InnoDB であること（行操作の累計で「変わっていない」とみなす前提。違えば例外で止める）。 */
+    private void requireInnoDb(Collection<String> tables) {
+        for (String table : tables) {
+            String engine = jdbc.queryForObject("SELECT ENGINE FROM information_schema.tables WHERE table_schema = DATABASE() "
+                    + "AND table_name = ?", String.class, table);
+            if (!"InnoDB".equalsIgnoreCase(engine)) {
+                throw new IllegalStateException("監視する表 " + table + " が InnoDB でない（" + engine + "）。行操作の累計で変化なしと判定できない");
+            }
+        }
     }
 
     // ---- 取得 ------------------------------------------------------------
@@ -199,6 +261,7 @@ final class PatrolStateGuard implements WriteGuard {
             }
             digestSql = String.join(" UNION ALL ", parts);
             digestSqlFor = new LinkedHashMap<>(w);
+            requireInnoDb(w.keySet());
             profileParts(parts);
         }
         PatrolTimings t = PatrolTimings.current();
