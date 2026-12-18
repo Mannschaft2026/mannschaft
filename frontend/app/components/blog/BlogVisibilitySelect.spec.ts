@@ -33,6 +33,11 @@ describe('BlogVisibilitySelect（CMP-261008-1704）', () => {
     expect(optionValues(wrapper)).not.toContain('FOLLOWERS_ONLY')
   })
 
+  it('名義が不明（null）なら匿名向けヒントを出さない', async () => {
+    const wrapper = await mountSelect({ modelValue: 'PRIVATE', isPersonal: true, identity: null })
+    expect(wrapper.find('[data-testid="blog-visibility-anonymous-hint"]').exists()).toBe(false)
+  })
+
   it('チーム・組織の記事では選択欄そのものを出さない', async () => {
     const wrapper = await mountSelect({ modelValue: 'MEMBERS_ONLY', isPersonal: false, identity: 'REAL_NAME' })
     expect(wrapper.find('[data-testid="blog-visibility-select"]').exists()).toBe(false)

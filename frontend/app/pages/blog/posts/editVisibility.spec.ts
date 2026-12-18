@@ -7,6 +7,7 @@ import Page from './[id]/edit.vue'
 
 const h = vi.hoisted(() => ({
   getEditablePost: vi.fn(),
+  getMyPostIdentity: vi.fn(),
   updateMyPost: vi.fn(),
   publishMyPost: vi.fn(),
   selfReviewPost: vi.fn(),
@@ -22,10 +23,12 @@ mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), info: vi.fn()
 mockNuxtImport('useBlogDuplicate', () => () => ({ duplicate: vi.fn(), duplicatingId: ref(null) }))
 mockNuxtImport('navigateTo', () => vi.fn())
 
-function post(status: string, identity = 'REAL_NAME', visibility = 'PUBLIC') {
+function post(status: string, identity: string | null = 'REAL_NAME', visibility = 'PUBLIC') {
+  // 実 API の形: edit-source の応答に identity は無い。identity は GET /users/me/blog/posts/{id} だけが返す
+  h.getMyPostIdentity.mockResolvedValue(identity === null ? { data: {} } : { data: { id: 7, identity } })
   return {
     data: {
-      id: 7, identity,
+      id: 7,
       content: { title: 'T', body: 'B', excerpt: null, coverImageUrl: null },
       meta: { status, visibility, publicVisible: true },
       scope: { authorId: 1 },
@@ -119,6 +122,40 @@ describe('編集画面の公開範囲の連携（CMP-261008-1704）', () => {
     release()
     await flushPromises()
     expect(w.find('[data-testid="blog-visibility-select"]').attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('名義（identity）の取得（CMP-261008-1704 実機E2E）', () => {
+  beforeEach(() => {
+    h.order.length = 0
+    h.getEditablePost.mockReset()
+    h.getMyPostIdentity.mockReset()
+  })
+
+  it('実名の個人記事: 個人記事 API から identity を取り、FOLLOWERS_ONLY を選べる', async () => {
+    h.getEditablePost.mockResolvedValue(post('DRAFT', 'REAL_NAME'))
+    const w = await mountPage()
+    expect(h.getMyPostIdentity).toHaveBeenCalledWith(7)
+    const values = w.find('[data-testid="blog-visibility-select"]').findAll('option').map(o => o.attributes('value'))
+    expect(values).toContain('FOLLOWERS_ONLY')
+    expect(w.find('[data-testid="blog-visibility-anonymous-hint"]').exists()).toBe(false)
+  })
+
+  it('匿名名義: FOLLOWERS_ONLY を出さず、匿名向けヒントを出す', async () => {
+    h.getEditablePost.mockResolvedValue(post('DRAFT', 'SOCIAL_PROFILE'))
+    const w = await mountPage()
+    const values = w.find('[data-testid="blog-visibility-select"]').findAll('option').map(o => o.attributes('value'))
+    expect(values).not.toContain('FOLLOWERS_ONLY')
+    expect(w.find('[data-testid="blog-visibility-anonymous-hint"]').exists()).toBe(true)
+  })
+
+  it('identity の取得に失敗したら、FOLLOWERS_ONLY を出さず、ヒントも出さない', async () => {
+    h.getEditablePost.mockResolvedValue(post('DRAFT', 'REAL_NAME'))
+    h.getMyPostIdentity.mockRejectedValue(new Error('boom'))
+    const w = await mountPage()
+    const values = w.find('[data-testid="blog-visibility-select"]').findAll('option').map(o => o.attributes('value'))
+    expect(values).not.toContain('FOLLOWERS_ONLY')
+    expect(w.find('[data-testid="blog-visibility-anonymous-hint"]').exists()).toBe(false)
   })
 })
 

@@ -99,9 +99,9 @@ describe('UserFollowButton（CMP-261008-1704）', () => {
     apiMock.mockResolvedValueOnce(undefined)
     await wrapper.find('[data-testid="user-follow-button"]').trigger('click')
     await flushPromises()
-    expect(apiMock).toHaveBeenLastCalledWith('/api/v1/social/follows', {
+    // BE の DELETE /api/v1/social/follows は @RequestParam（クエリ）で受ける。JSON ボディでは届かない
+    expect(apiMock).toHaveBeenLastCalledWith('/api/v1/social/follows?followedType=USER&followedId=5', {
       method: 'DELETE',
-      body: { followedType: 'USER', followedId: 5 },
     })
     expect(wrapper.emitted('changed')).toEqual([[false]])
   })
