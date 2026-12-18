@@ -12,8 +12,11 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepositor
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -30,6 +33,11 @@ import java.util.Objects;
  *
  * <p>各実行は独立トランザクション ({@link Propagation#REQUIRES_NEW}) で動かし、
  * 1 件の失敗が他のリトライ処理を巻き戻さないようにする。</p>
+ *
+ * <p>CMP-260909-2152（Codex r3 P1-A）: {@code THRESHOLD_ALERT}／{@code WORKFLOW_START} の再試行も、ほかの入口と同じく
+ * 月次締め後訂正を反映した<b>訂正後の消化額</b>で閾値を判定する。訂正差額は budget の値なので、再試行の TX に入る前
+ * （{@link #execute} の冒頭、TX の外）で、訂正差額と消化額を同じ時点で整合させて判定し（Codex r8 P1）、判定結果だけを TX の中へ持ち込む（TX の中で他ドメインを呼ばない）。
+ * TX の入口を注釈ではなく {@link TransactionTemplate} で開くのはそのため。</p>
  */
 @Slf4j
 @Component
@@ -43,14 +51,60 @@ public class ShiftBudgetRetryExecutor {
     private final ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     private final ShiftBudgetNotificationResendService notificationResendService;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 呼び出し元が選んだ世代の失敗イベントを再実行する。
      *
+     * <p>閾値の再判定に使う訂正差額を TX の外で読み、そのあと独立トランザクション（REQUIRES_NEW）で再実行する。</p>
+     *
      * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）false
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean execute(ShiftBudgetFailedEventEntity snapshot) {
+        ThresholdOutcome outcome = thresholdOutcomeOf(snapshot);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return Boolean.TRUE.equals(template.execute(status -> executeInTransaction(snapshot, outcome)));
+    }
+
+    /**
+     * 閾値の再判定の結果（TX の外で、訂正差額と消化額を同じ時点で整合させて判定済み。Codex r8 P1）。
+     * 判定できなかった（判定中に訂正が続いた等）ときは {@code failure} を持ち、TX の中で失敗として記録する。
+     */
+    private record ThresholdOutcome(ThresholdAlertEvaluationService.Decision decision, RuntimeException failure) {
+        static final ThresholdOutcome NONE = new ThresholdOutcome(null, null);
+    }
+
+    /**
+     * 閾値の再判定の対象割当について、訂正差額と消化額を同じ時点で整合させた判定（副作用なし）。対象割当の無い種別・
+     * payload を読めない行は判定しない（実行時に従来どおり失敗として記録される）。
+     */
+    private ThresholdOutcome thresholdOutcomeOf(ShiftBudgetFailedEventEntity snapshot) {
+        Long allocationId = switch (snapshot.getEventType() == null ? ShiftBudgetFailedEventType.NOTIFICATION_SEND
+                : snapshot.getEventType()) {
+            case THRESHOLD_ALERT -> snapshot.getSourceId();
+            case WORKFLOW_START -> allocationIdOfPayload(snapshot);
+            default -> null;
+        };
+        if (allocationId == null) {
+            return ThresholdOutcome.NONE;
+        }
+        try {
+            return new ThresholdOutcome(thresholdAlertEvaluationService.consistentDecision(allocationId), null);
+        } catch (RuntimeException e) {
+            return new ThresholdOutcome(null, e);
+        }
+    }
+
+    private Long allocationIdOfPayload(ShiftBudgetFailedEventEntity snapshot) {
+        try {
+            return toLong(parsePayload(snapshot).get("allocation_id"));
+        } catch (IllegalStateException e) {
+            return null;
+        }
+    }
+
+    private boolean executeInTransaction(ShiftBudgetFailedEventEntity snapshot, ThresholdOutcome outcome) {
         ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
         if (!sameGeneration(snapshot, entity) || !canRetryManually(entity)) {
@@ -62,8 +116,8 @@ public class ShiftBudgetRetryExecutor {
 
         try {
             switch (entity.getEventType()) {
-                case THRESHOLD_ALERT -> retryThresholdAlert(entity);
-                case WORKFLOW_START -> retryWorkflowStart(entity);
+                case THRESHOLD_ALERT -> retryThresholdAlert(entity, outcome);
+                case WORKFLOW_START -> retryWorkflowStart(entity, outcome);
                 case NOTIFICATION_SEND -> retryNotificationSend(entity);
                 default -> throw new IllegalStateException(
                         "Unknown event type: " + entity.getEventType());
@@ -145,15 +199,23 @@ public class ShiftBudgetRetryExecutor {
                 && Objects.equals(snapshot.getLastRetriedAt(), entity.getLastRetriedAt());
     }
 
-    private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity) {
+    private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity, ThresholdOutcome outcome) {
         Long allocationId = entity.getSourceId();
         if (allocationId == null) {
             throw new IllegalStateException("THRESHOLD_ALERT failed event has no source_id");
         }
-        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
+        fireOutcome(outcome);
     }
 
-    private void retryWorkflowStart(ShiftBudgetFailedEventEntity entity) {
+    /** TX の外で整合させた判定の副作用を実行する。判定できなかったなら失敗として記録させる。 */
+    private void fireOutcome(ThresholdOutcome outcome) {
+        if (outcome.failure() != null) {
+            throw outcome.failure();
+        }
+        thresholdAlertEvaluationService.fireDecision(outcome.decision());
+    }
+
+    private void retryWorkflowStart(ShiftBudgetFailedEventEntity entity, ThresholdOutcome outcome) {
         // WORKFLOW_START のリトライは閾値再評価と同じ allocation 経路で行う。
         // tryStartWorkflow は既に発火済 alert に対しては UNIQUE で skip されるため冪等。
         Map<String, Object> payload = parsePayload(entity);
@@ -161,7 +223,7 @@ public class ShiftBudgetRetryExecutor {
         if (allocationId == null) {
             throw new IllegalStateException("WORKFLOW_START payload has no allocation_id");
         }
-        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
+        fireOutcome(outcome);
     }
 
     /**

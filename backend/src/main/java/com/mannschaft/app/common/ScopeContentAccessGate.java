@@ -192,6 +192,23 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 1 組織の複数ユーザーのうち、組織に在籍する（{@link #canAccessScopeContentWithoutExemption} が真になる）ユーザー ID を
+     * 一括で返す（ユーザー複数版。一覧の候補ごとに問い合わせを増やさないため。照会は人数に依らず 1 本）。
+     *
+     * <p>本人以外（対象者）の資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。ORGANIZATION スコープには親チーム上限が
+     * 無いので、単体版の判定は在籍（{@link AccessControlService#isMember}）だけで、その集合版
+     * {@link AccessControlService#listActiveMemberIds} と同じ判定源（{@code memberships} の {@code left_at IS NULL}）を使う。</p>
+     */
+    public Set<Long> filterOrganizationMembersWithoutExemption(Long organizationId, Collection<Long> userIds) {
+        if (organizationId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> members = new java.util.HashSet<>(accessControlService.listActiveMemberIds(organizationId, "ORGANIZATION"));
+        return userIds.stream().filter(Objects::nonNull).filter(members::contains)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
      * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContentWithoutExemption}
      * のユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
      *

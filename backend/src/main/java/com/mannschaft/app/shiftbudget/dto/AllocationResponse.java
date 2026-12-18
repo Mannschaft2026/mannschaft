@@ -1,9 +1,11 @@
 package com.mannschaft.app.shiftbudget.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonView;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.view.BudgetView;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 import java.math.BigDecimal;
@@ -21,7 +23,7 @@ import java.time.LocalDateTime;
  *   <li>{@link BudgetView.BudgetViewer} — 金額情報を解禁</li>
  * </ul>
  */
-@Builder
+@Builder(toBuilder = true)
 public record AllocationResponse(
 
         @JsonView(BudgetView.Public.class)
@@ -84,6 +86,14 @@ public record AllocationResponse(
         @JsonProperty("currency")
         String currency,
 
+        /**
+         * CMP-260909-2152 月次締め後の訂正による確定額の増減（訂正が無ければ 0）。
+         * consumed_amount / confirmed_amount は訂正後の値で、これは締めた時点からの差額。
+         */
+        @JsonView(BudgetView.BudgetViewer.class)
+        @JsonProperty("correction_delta_total")
+        BigDecimal correctionDeltaTotal,
+
         @JsonView(BudgetView.BudgetViewer.class)
         @JsonProperty("note")
         String note,
@@ -102,7 +112,16 @@ public record AllocationResponse(
 
         @JsonView(BudgetView.Public.class)
         @JsonProperty("updated_at")
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+
+        /**
+         * CMP-260909-2152（Codex r5 P1）生存 CONFIRMED 消化を明細ごとに円へ丸めた合計。応答には出さない（訂正後の
+         * 消化額の予定額部分を、明細ごとに円で丸めて加減算される消化額キャッシュと同じ丸め単位で出すための内部値）。
+         * 割当の読取と同じ TX で集計する。
+         */
+        @JsonIgnore
+        @Schema(hidden = true)
+        BigDecimal confirmedYenAmount
 ) {
 
     /**
@@ -110,6 +129,18 @@ public record AllocationResponse(
      */
     public static AllocationResponse from(ShiftBudgetAllocationEntity entity) {
         return from(entity, 0L, BigDecimal.ZERO);
+    }
+
+    /**
+     * Entity と、生存 CONFIRMED 消化の件数・合計・明細ごとに円へ丸めた合計からレスポンス DTO に変換する。
+     */
+    public static AllocationResponse from(ShiftBudgetAllocationEntity entity,
+                                          long confirmedConsumptionCount,
+                                          BigDecimal confirmedAmount,
+                                          BigDecimal confirmedYenAmount) {
+        return from(entity, confirmedConsumptionCount, confirmedAmount).toBuilder()
+                .confirmedYenAmount(confirmedYenAmount)
+                .build();
     }
 
     /**
@@ -132,11 +163,13 @@ public record AllocationResponse(
                 .confirmedAmount(confirmedAmount)
                 .confirmedConsumptionCount(confirmedConsumptionCount)
                 .currency(entity.getCurrency())
+                .correctionDeltaTotal(BigDecimal.ZERO)
                 .note(entity.getNote())
                 .createdBy(entity.getCreatedBy())
                 .version(entity.getVersion())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
+                .confirmedYenAmount(BigDecimal.ZERO)
                 .build();
     }
 }

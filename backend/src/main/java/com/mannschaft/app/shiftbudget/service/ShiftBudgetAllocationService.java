@@ -90,10 +90,11 @@ public class ShiftBudgetAllocationService {
                 allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
                         organizationId, pageable);
 
-        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(
-                entities.stream().map(ShiftBudgetAllocationEntity::getId).toList());
+        List<Long> ids = entities.stream().map(ShiftBudgetAllocationEntity::getId).toList();
+        Map<Long, ConfirmedAggregateRow> confirmed = confirmedAggregates(ids);
+        Map<Long, BigDecimal> confirmedYen = confirmedYen(ids);
         List<AllocationResponse> items = entities.stream()
-                .map(entity -> toResponse(entity, entity.getId(), confirmed))
+                .map(entity -> toResponse(entity, entity.getId(), confirmed, confirmedYen))
                 .toList();
 
         // 厳密な total は別 count クエリで取れるが、Phase 9-β では items.size() で簡易表示
@@ -115,13 +116,26 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    /**
+     * CMP-260909-2152（Codex r9 P2）: 更新応答の読み直し。更新の前後で訂正が確定して訂正番号が揃わなかったとき、段取り役
+     * （{@code ShiftBudgetAllocationReadFacade#update}）が更新済みの割当を読み直すためだけに使う。認可は直前の更新 TX
+     * （{@link #updateAllocation}）で確認済みなので、ここでは組織に属する生存割当であることだけを確かめる（別組織は 404）。
+     */
+    @Transactional(readOnly = true)
+    AllocationResponse readAllocationAfterUpdate(Long organizationId, Long allocationId) {
+        ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
+    }
+
     @Transactional(readOnly = true)
     public AllocationResponse getAllocation(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
         requireBudgetView(organizationId);
 
         ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
-        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -267,7 +281,8 @@ public class ShiftBudgetAllocationService {
                 null, null, null,
                 buildUpdateMetadata(entity, beforeAmount));
 
-        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)));
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
     }
 
     // ====================================================================
@@ -363,14 +378,34 @@ public class ShiftBudgetAllocationService {
                 .collect(Collectors.toMap(ConfirmedAggregateRow::getAllocationId, Function.identity()));
     }
 
+    /**
+     * 割当ごとの生存 CONFIRMED 消化を明細ごとに円へ丸めた合計（CMP-260909-2152 Codex r5 P1）。訂正後の消化額の予定額部分を、
+     * 明細ごとに円で丸めて加減算される消化額キャッシュと同じ丸め単位で出すために、割当の読取と同じ TX で集計する。
+     */
+    private Map<Long, BigDecimal> confirmedYen(List<Long> allocationIds) {
+        if (allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> yen = new java.util.HashMap<>();
+        for (ShiftBudgetConsumptionRepository.ConfirmedYenRow row
+                : consumptionRepository.aggregateLiveConfirmedYen(allocationIds)) {
+            if (row.getAllocationId() != null && row.getConfirmedYen() != null) {
+                yen.put(row.getAllocationId(), row.getConfirmedYen());
+            }
+        }
+        return yen;
+    }
+
     private static AllocationResponse toResponse(ShiftBudgetAllocationEntity entity, Long allocationId,
-                                                 Map<Long, ConfirmedAggregateRow> confirmed) {
+                                                 Map<Long, ConfirmedAggregateRow> confirmed,
+                                                 Map<Long, BigDecimal> confirmedYen) {
         ConfirmedAggregateRow row = allocationId == null ? null : confirmed.get(allocationId);
+        BigDecimal yen = allocationId == null ? BigDecimal.ZERO : confirmedYen.getOrDefault(allocationId, BigDecimal.ZERO);
         if (row == null) {
-            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO);
+            return AllocationResponse.from(entity, 0L, BigDecimal.ZERO, yen);
         }
         BigDecimal amount = row.getConfirmedAmount() == null ? BigDecimal.ZERO : row.getConfirmedAmount();
-        return AllocationResponse.from(entity, row.getConfirmedCount(), amount);
+        return AllocationResponse.from(entity, row.getConfirmedCount(), amount, yen);
     }
 
     /**
@@ -385,8 +420,10 @@ public class ShiftBudgetAllocationService {
     /**
      * 一覧/詳細など参照系の権限要件: {@code BUDGET_VIEW}（V11.034 で全 MEMBER に自動付与済）。
      * <p>{@code BUDGET_ADMIN} 保有者は階層上 {@code BUDGET_VIEW} も持つため通過する。</p>
+     * <p>CMP-260909-2152 β: 訂正後の値を重ねる段取り役（{@code ShiftBudgetAllocationReadFacade}）が、budget 側の読取の前に
+     * 同じ判定を呼べるよう public にする（判定を複製しない）。</p>
      */
-    private void requireBudgetView(Long organizationId) {
+    public void requireBudgetView(Long organizationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_VIEW")) {

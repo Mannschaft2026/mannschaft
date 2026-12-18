@@ -69,10 +69,10 @@ class ShiftBudgetFailedEventServiceTest {
     private AuditLogService auditLogService;
     @Mock
     private ShiftBudgetRetryExecutor retryExecutor;
-    @Mock
-    private jakarta.persistence.EntityManager entityManager;
 
     private ShiftBudgetFailedEventService service;
+    /** 手動再試行の段取り役（CMP-260909-2152 Codex r3 P1-A で retry をサービスから移した）。 */
+    private ShiftBudgetFailedEventRetryCoordinator coordinator;
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = ShiftBudgetFailedEventType.class,
@@ -87,7 +87,7 @@ class ShiftBudgetFailedEventServiceTest {
         org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
 
-        assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
+        assertThatThrownBy(() -> coordinator.retry(ORG_ID, EVENT_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE));
 
@@ -102,7 +102,8 @@ class ShiftBudgetFailedEventServiceTest {
         service = new ShiftBudgetFailedEventService(
                 repository, featureService, accessControlService,
                 new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()),
-                auditLogService, retryExecutor, new ObjectMapper(), entityManager);
+                auditLogService, new ObjectMapper());
+        coordinator = new ShiftBudgetFailedEventRetryCoordinator(featureService, service, retryExecutor, auditLogService);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
@@ -155,7 +156,7 @@ class ShiftBudgetFailedEventServiceTest {
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
         given(retryExecutor.execute(entity)).willReturn(true);
 
-        FailedEventResponse result = service.retry(ORG_ID, EVENT_ID);
+        FailedEventResponse result = coordinator.retry(ORG_ID, EVENT_ID);
 
         assertThat(result).isNotNull();
         verify(retryExecutor).execute(entity);
@@ -172,7 +173,7 @@ class ShiftBudgetFailedEventServiceTest {
         given(repository.findById(EVENT_ID))
                 .willReturn(Optional.of(sample(ShiftBudgetFailedEventStatus.SUCCEEDED)));
 
-        assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
+        assertThatThrownBy(() -> coordinator.retry(ORG_ID, EVENT_ID))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE.getCode()));
@@ -189,7 +190,7 @@ class ShiftBudgetFailedEventServiceTest {
         given(repository.findById(EVENT_ID))
                 .willReturn(Optional.of(sample(ShiftBudgetFailedEventStatus.MANUAL_RESOLVED)));
 
-        assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
+        assertThatThrownBy(() -> coordinator.retry(ORG_ID, EVENT_ID))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE.getCode()));
@@ -207,7 +208,7 @@ class ShiftBudgetFailedEventServiceTest {
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
         given(retryExecutor.execute(entity)).willReturn(true);
 
-        FailedEventResponse result = service.retry(ORG_ID, EVENT_ID);
+        FailedEventResponse result = coordinator.retry(ORG_ID, EVENT_ID);
 
         assertThat(result).isNotNull();
         verify(retryExecutor).execute(entity);
@@ -226,7 +227,7 @@ class ShiftBudgetFailedEventServiceTest {
         org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(repository.findById(EVENT_ID)).willReturn(Optional.of(entity));
 
-        assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
+        assertThatThrownBy(() -> coordinator.retry(ORG_ID, EVENT_ID))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND.getCode()));
@@ -240,7 +241,7 @@ class ShiftBudgetFailedEventServiceTest {
         org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
 
-        assertThatThrownBy(() -> service.retry(ORG_ID, EVENT_ID))
+        assertThatThrownBy(() -> coordinator.retry(ORG_ID, EVENT_ID))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED.getCode()));

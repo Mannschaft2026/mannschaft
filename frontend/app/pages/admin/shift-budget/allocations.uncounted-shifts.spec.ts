@@ -1,0 +1,639 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import { defineComponent, reactive, ref } from 'vue'
+import Select from 'primevue/select'
+import Allocations from './allocations.vue'
+
+/**
+ * CMP-260909-2152 試練40（FE）: 締め後に未計上の勤務のワンクリック追加（AC21）。
+ *
+ * 割当一覧の各行から「締め後に未計上の勤務」を開き、各行の「締め後追加」ボタンで、
+ * slot・人・勤務日・時間・その勤務日に有効な時給を初期値に埋めた確認ダイアログを出す。
+ * 理由を入力して1操作で ADD API を呼び（時給はリクエストに明示）、成功後は一覧から消える。
+ * 時給未設定の勤務はボタンを無効化し理由を表示する。予算管理者でなければ導線を出さない。
+ * 実装前は導線（data-testid）が無いため red。
+ */
+
+const scope = reactive({
+  current: { type: 'organization', id: '10' },
+  loadFromStorage: vi.fn(),
+})
+const canManageBudget = ref(true)
+// main の入口ガード（useShiftBudgetViewGuard・CMP-261121-2127）は BUDGET_VIEW で判定するため閲覧権限も与える
+const canViewBudget = ref(true)
+const ensureLoaded = vi.fn(async () => {})
+const listAllocations = vi.fn()
+const listUncountedShifts = vi.fn()
+const listAllocationClosePeriods = vi.fn()
+const createMonthlyCloseCorrection = vi.fn()
+const notifySuccess = vi.fn()
+const notifyWarn = vi.fn()
+const notifyError = vi.fn()
+
+mockNuxtImport('useScopeStore', () => () => scope)
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn(), warn: notifyWarn }))
+mockNuxtImport('useShiftBudgetApi', () => () => ({
+  listAllocations,
+  createAllocation: vi.fn(),
+  updateAllocation: vi.fn(),
+  deleteAllocation: vi.fn(),
+  listUncountedShifts,
+  listAllocationClosePeriods,
+  createMonthlyCloseCorrection,
+}))
+vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
+  useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget, ensureLoaded }),
+}))
+
+const InlineDialog = defineComponent({
+  props: { visible: Boolean },
+  emits: ['update:visible'],
+  template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
+})
+
+function candidates() {
+  return {
+    items: [
+      { slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06', hours: 8, hourly_rate: 1200,
+        add_available: true, unavailable_reason: null },
+      { slot_id: 502, shift_id: 91, user_id: 7, work_date: '2026-06-08', hours: 4, hourly_rate: null,
+        add_available: false, unavailable_reason: 'HOURLY_RATE_MISSING' },
+    ],
+  }
+}
+
+/** 締め期間一覧（GET /allocations/{id}/close-periods）の応答。 */
+function periods(...keys: [string, string, string][]) {
+  return {
+    items: keys.map(([key, start, end]) => ({ period_key: key, period_start: start, period_end: end, closing_day: 0, ended: true })),
+  }
+}
+
+async function mountPage() {
+  const wrapper = await mountSuspended(Allocations, {
+    global: { stubs: { Dialog: InlineDialog, AllocationFormModal: true } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(async () => {
+  await useNuxtApp().$i18n.setLocale('ja')
+  canManageBudget.value = true
+  canViewBudget.value = true
+  listAllocations.mockReset().mockResolvedValue({
+    items: [{
+      id: 1, organization_id: 10, team_id: 3, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
+      period_start: '2026-06-01', period_end: '2026-06-30', allocated_amount: 50000, consumed_amount: 10000,
+      confirmed_amount: 10000, correction_delta_total: 0, currency: 'JPY', note: null, version: 0,
+    }],
+    total: 1, page: 0, size: 20,
+  })
+  listUncountedShifts.mockReset().mockResolvedValue(candidates())
+  listAllocationClosePeriods.mockReset().mockResolvedValue(periods(['2026-06', '2026-06-01', '2026-06-30']))
+  createMonthlyCloseCorrection.mockReset().mockResolvedValue({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
+  notifySuccess.mockReset()
+  notifyWarn.mockReset()
+  notifyError.mockReset()
+})
+
+describe('締め後に未計上の勤務のワンクリック追加', () => {
+  it('割当の行から未計上の勤務を開き、時給未設定の勤務はボタン無効で理由を出す', async () => {
+    const wrapper = await mountPage()
+    const open = wrapper.find('[data-testid="uncounted-shifts-open-1"]')
+    expect(open.exists()).toBe(true)
+    await open.trigger('click')
+    await flushPromises()
+
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+    const disabled = wrapper.find('[data-testid="uncounted-shift-add-502-7"]')
+    expect(disabled.exists()).toBe(true)
+    expect(disabled.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="uncounted-shift-unavailable-502-7"]').text()).not.toBe('')
+  })
+
+  it('初期値を埋めた確認ダイアログから理由を入れて1操作で ADD し、成功後は一覧から消える', async () => {
+    const wrapper = await mountPage()
+    const open = wrapper.find('[data-testid="uncounted-shifts-open-1"]')
+    expect(open.exists()).toBe(true)
+    await open.trigger('click')
+    await flushPromises()
+    const add = wrapper.find('[data-testid="uncounted-shift-add-501-6"]')
+    expect(add.exists()).toBe(true)
+    await add.trigger('click')
+    await flushPromises()
+
+    const rate = wrapper.find('[data-testid="uncounted-shift-add-rate"]')
+    expect(rate.exists()).toBe(true)
+    expect((rate.element as HTMLInputElement).value.replace(/[^0-9]/g, '')).toBe('1200')
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
+    listUncountedShifts.mockResolvedValue({ items: [candidates().items[1]] })
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 1, '2026-06', expect.objectContaining({
+      kind: 'ADD', slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06', hours: 8, hourly_rate: 1200,
+      reason: '再公開でスキップされた勤務',
+      // 摘要は画面の言語の文言ではなく、言語に依存しないコードで保存する（実機の気付き）
+      content: 'UNCOUNTED_SHIFT_ADD',
+    }))
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+  })
+
+  it('複数月の割当では対象の締め月を選んで、後続月の未計上の勤務を表示・追加できる', async () => {
+    listAllocations.mockResolvedValue({
+      items: [{
+        id: 2, organization_id: 10, team_id: 3, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
+        period_start: '2026-04-01', period_end: '2026-06-30', allocated_amount: 90000, consumed_amount: 10000,
+        confirmed_amount: 10000, correction_delta_total: 0, currency: 'JPY', note: null, version: 0,
+      }],
+      total: 1, page: 0, size: 20,
+    })
+    listAllocationClosePeriods.mockResolvedValue(periods(
+      ['2026-04', '2026-04-01', '2026-04-30'], ['2026-05', '2026-05-01', '2026-05-31'], ['2026-06', '2026-06-01', '2026-06-30']))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-2"]').trigger('click')
+    await flushPromises()
+    // 既定は開始月
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 2, '2026-04')
+
+    const select = wrapper.findComponent(Select)
+    expect(select.exists()).toBe(true)
+    expect((select.props('options') as { value: string }[]).map(o => o.value))
+      .toEqual(['2026-04', '2026-05', '2026-06'])
+    select.vm.$emit('update:modelValue', '2026-06')
+    await flushPromises()
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 2, '2026-06')
+
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('6月締めの追加')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 2, '2026-06', expect.objectContaining({
+      kind: 'ADD', slot_id: 501,
+    }))
+  })
+
+  // マスター御裁可（2026-12-16）: BUDGET_VIEW のみの閲覧者は一覧（人・勤務日）を見られるが、時給・時間の初期値は
+  // BE が返さず、画面も初期値欄と追加ボタンを出さない（ADD は BUDGET_ADMIN）
+  it('BUDGET_VIEW のみの閲覧者は一覧を見られるが、時給・時間の欄と追加ボタンは出ない', async () => {
+    canManageBudget.value = false
+    listUncountedShifts.mockResolvedValue({
+      items: [
+        { slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06' },
+        { slot_id: 502, shift_id: 91, user_id: 7, work_date: '2026-06-08' },
+      ],
+    })
+    const wrapper = await mountPage()
+    const open = wrapper.find('[data-testid="uncounted-shifts-open-1"]')
+    expect(open.exists()).toBe(true)
+    await open.trigger('click')
+    await flushPromises()
+
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').text()).toContain('2026-06-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-add-501-6"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-502-7"]').exists()).toBe(false)
+    const i18n = useNuxtApp().$i18n
+    const headers = wrapper.findAll('th').map(th => th.text())
+    expect(headers).not.toContain(i18n.t('shiftBudget.uncounted.hours'))
+    expect(headers).not.toContain(i18n.t('shiftBudget.uncounted.rate'))
+  })
+
+  it('BUDGET_VIEW も無ければ未計上の勤務への導線を出さない', async () => {
+    canManageBudget.value = false
+    canViewBudget.value = false
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="uncounted-shifts-open-1"]').exists()).toBe(false)
+    expect(listUncountedShifts).not.toHaveBeenCalled()
+  })
+  // Codex 検分 P1-2: 締め期間は締め日に従う（20日締めなら 5月 = 4/21〜5/20）。暦月を数えると、4/1〜4/30 の割当の
+  // 4/21 以降の勤務が属する 5月締めを選べない。選択肢と既定値は BE の締め期間一覧から取る。
+  it('締め日が末日でない組織では、暦月ではなく割当と重なる締め期間を選択肢にし、後ろの締め期間へ追加できる', async () => {
+    listAllocations.mockResolvedValue({
+      items: [{
+        id: 3, organization_id: 10, team_id: 3, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
+        period_start: '2026-04-01', period_end: '2026-04-30', allocated_amount: 90000, consumed_amount: 10000,
+        confirmed_amount: 10000, correction_delta_total: 0, currency: 'JPY', note: null, version: 0,
+      }],
+      total: 1, page: 0, size: 20,
+    })
+    listAllocationClosePeriods.mockResolvedValue(periods(
+      ['2026-04', '2026-03-21', '2026-04-20'], ['2026-05', '2026-04-21', '2026-05-20']))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-3"]').trigger('click')
+    await flushPromises()
+    expect(listAllocationClosePeriods).toHaveBeenCalledWith(10, 3)
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 3, '2026-04')
+
+    const select = wrapper.findComponent(Select)
+    expect(select.exists()).toBe(true)
+    expect((select.props('options') as { value: string }[]).map(o => o.value)).toEqual(['2026-04', '2026-05'])
+    listUncountedShifts.mockResolvedValue({
+      items: [{ slot_id: 601, shift_id: 92, user_id: 6, work_date: '2026-04-25', hours: 8, hourly_rate: 1200,
+        add_available: true, unavailable_reason: null }],
+      revision: 2,
+    })
+    select.vm.$emit('update:modelValue', '2026-05')
+    await flushPromises()
+    expect(listUncountedShifts).toHaveBeenLastCalledWith(10, 3, '2026-05')
+
+    await wrapper.find('[data-testid="uncounted-shift-add-601-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('5月締めの追加')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 3, '2026-05', expect.objectContaining({
+      kind: 'ADD', slot_id: 601, work_date: '2026-04-25', expected_revision: 2,
+    }))
+  })
+
+  // Codex 検分 P2-8: 締め期間を素早く切り替え、前の期間の応答が後から届いても、選択中の期間の一覧と revision を上書きしない
+  it('締め期間の切替後に後着した古い期間の応答は捨て、選択中の期間の一覧と revision で追加する', async () => {
+    listAllocations.mockResolvedValue({
+      items: [{
+        id: 2, organization_id: 10, team_id: 3, project_id: null, fiscal_year_id: 1, budget_category_id: 1,
+        period_start: '2026-04-01', period_end: '2026-05-31', allocated_amount: 90000, consumed_amount: 10000,
+        confirmed_amount: 10000, correction_delta_total: 0, currency: 'JPY', note: null, version: 0,
+      }],
+      total: 1, page: 0, size: 20,
+    })
+    listAllocationClosePeriods.mockResolvedValue(periods(
+      ['2026-04', '2026-04-01', '2026-04-30'], ['2026-05', '2026-05-01', '2026-05-31']))
+    let resolveApril: (v: unknown) => void = () => {}
+    listUncountedShifts.mockImplementation((_org: number, _alloc: number, month: string) => {
+      if (month === '2026-04') {
+        return new Promise((resolve) => { resolveApril = resolve })
+      }
+      return Promise.resolve({
+        items: [{ slot_id: 702, shift_id: 93, user_id: 7, work_date: '2026-05-10', hours: 4, hourly_rate: 1000,
+          add_available: true, unavailable_reason: null }],
+        revision: 5,
+      })
+    })
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-2"]').trigger('click')
+    await flushPromises()
+    // 4月の取得が終わらないうちに 5月へ切り替える
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', '2026-05')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-shift-row-702-7"]').exists()).toBe(true)
+    // 4月の応答が後着する
+    resolveApril({
+      items: [{ slot_id: 701, shift_id: 93, user_id: 6, work_date: '2026-04-10', hours: 4, hourly_rate: 1000,
+        add_available: true, unavailable_reason: null }],
+      revision: 1,
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-shift-row-701-6"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-702-7"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="uncounted-shift-add-702-7"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('5月の追加')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 2, '2026-05', expect.objectContaining({
+      slot_id: 702, expected_revision: 5,
+    }))
+  })
+})
+
+
+// CMP-260909-2152 Codex r2 P2: 取得失敗を「未計上の勤務はありません」（0件）と区別する（FE 規約: 取得失敗を空状態へフォールバックさせない）
+describe('締め後に未計上の勤務の取得失敗', () => {
+  const EMPTY = '締め後に未計上の勤務はありません'
+
+  it('未締め（409 BUDGET_024）は0件ではなく未締めの案内を出す', async () => {
+    listUncountedShifts.mockRejectedValue(Object.assign(new Error('409'), {
+      statusCode: 409, data: { error: { code: 'BUDGET_024', message: 'x' } },
+    }))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-not-closed"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(false)
+  })
+
+  it('通信断などの失敗は0件ではなく再試行できるエラーを出し、再試行で一覧を取り直す', async () => {
+    listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="uncounted-load-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+  })
+
+  it('締め期間一覧の取得失敗も再試行できるエラーを出し、再試行で期間と一覧を取り直す', async () => {
+    listAllocationClosePeriods.mockRejectedValueOnce(Object.assign(new Error('500'), { statusCode: 500 }))
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="uncounted-load-error"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(EMPTY)
+    expect(listUncountedShifts).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-testid="uncounted-load-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(listAllocationClosePeriods).toHaveBeenCalledTimes(2)
+    expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(true)
+  })
+})
+
+
+// CMP-260909-2152 Codex r3 P2-E: 一覧を開いた後に別の管理者が同じ締め期間を訂正すると、ADD は訂正番号の競合（409 BUDGET_026）になる。
+// 競合時は一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログから最新の訂正番号で再操作でき、既に計上済みなら再操作させない
+// （古い訂正番号を送り続けて永久に失敗する状態にしない。失敗を握りつぶさない）。
+describe('締め後追加の訂正番号の競合', () => {
+  const conflict = () => Object.assign(new Error('409'), {
+    statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } },
+  })
+
+  async function openAndConfirm() {
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('競合後は一覧と訂正番号を取り直し、まだ未計上なら同じダイアログから最新の訂正番号で再操作できる', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ ...candidates(), revision: 3 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, expected_revision: 1,
+    }))
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-add-conflict"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(2)
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, user_id: 6, expected_revision: 3,
+    }))
+  })
+
+  // Codex r9 P2: 競合で取り直すと勤務枠が時給改定日をまたいで移動していることがある。古い時給のまま計上させない
+  function movedAcrossRateChange() {
+    return {
+      items: [{ ...candidates().items[0], work_date: '2026-06-20', hourly_rate: 1300 }, candidates().items[1]],
+      revision: 3,
+    }
+  }
+
+  it('競合後に勤務日の時給の初期値が変わったら、時給を編集していなければ新しい初期値で再操作する', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue(movedAcrossRateChange())
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value
+      .replace(/\.0+$/, '')).toBe('1300')
+    expect(wrapper.find('[data-testid="uncounted-add-rate-changed"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, work_date: '2026-06-20', hourly_rate: 1300, expected_revision: 3,
+    }))
+  })
+
+  it('競合後に勤務日の時給の初期値が変わったら、時給を編集済みなら差し替えず、変わったことを示して確認させる', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue(movedAcrossRateChange())
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-rate"]').setValue('1250')
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value).toBe('1250')
+    const changed = wrapper.find('[data-testid="uncounted-add-rate-changed"]')
+    expect(changed.exists()).toBe(true)
+    expect(changed.text()).toContain('1300')
+  })
+
+  it('競合後に対象が既に計上済みなら、ダイアログを閉じて一覧から消し、再操作させない', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ items: [candidates().items[1]], revision: 2 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex r10 P2: 別の締め期間で同じ勤務枠×人が復活（BUDGET_030）・再公開で予定が作られた（BUDGET_031）場合は、表示中の
+  // 期間の訂正番号は変わらない。これらの重複でも一覧を取り直し、計上済みならダイアログを閉じて古い候補を残さない
+  it.each(['BUDGET_030', 'BUDGET_031'])('%s（別の経路で計上済み）でも一覧を取り直し、計上済みならダイアログを閉じて再操作させない', async (code) => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ items: [candidates().items[1]], revision: 1 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(Object.assign(new Error('409'), {
+      statusCode: 409, data: { error: { code, message: 'x' } },
+    }))
+    const wrapper = await openAndConfirm()
+
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
+    expect(notifyError).not.toHaveBeenCalled()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+})
+
+
+// CMP-260909-2152 Codex r6 P2: 未計上の勤務を開いたまま組織を切り替えたら、取得の世代を進めて両ダイアログと対象を破棄する。
+// 旧組織の応答が後から届いても、新組織の画面に旧組織の勤務者・時給を出さない。
+describe('組織の切替と未計上の勤務の後着応答', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  async function switchOrganization(id: string) {
+    scope.current = { type: 'organization', id }
+    await flushPromises()
+  }
+
+  it('取得中に組織を切り替えると、旧組織の一覧の応答が後から届いても表示せずダイアログを閉じる', async () => {
+    const late = deferred<ReturnType<typeof candidates>>()
+    listUncountedShifts.mockReturnValueOnce(late.promise)
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      expect(listUncountedShifts).toHaveBeenCalledWith(10, 1, '2026-06')
+
+      await switchOrganization('20')
+      late.resolve(candidates())
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-501-6"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('2026-06-06')
+    }
+    finally {
+      await switchOrganization('10')
+    }
+  })
+
+  it('締め後追加の確認ダイアログを開いたまま組織を切り替えると、両ダイアログと対象を破棄し、旧組織へ ADD を送れない', async () => {
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="uncounted-shift-add-rate"]').exists()).toBe(true)
+
+      await switchOrganization('20')
+
+      expect(wrapper.find('[data-testid="uncounted-shift-add-rate"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+      expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    }
+    finally {
+      await switchOrganization('10')
+    }
+  })
+})
+
+// CMP-260909-2152 Codex r8 P2: 締め後追加の送信中にダイアログを閉じて別の勤務の確認を開いたり、組織を切り替えたりしたら、
+// 送信元の応答（成功・競合）が後から届いても今のダイアログを閉じたり、別の対象で競合の回復をしたりしない。
+describe('締め後追加の送信結果は送信元のダイアログに限る', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+
+  function twoAvailable() {
+    return {
+      items: [
+        candidates().items[0],
+        { slot_id: 503, shift_id: 92, user_id: 8, work_date: '2026-06-10', hours: 6, hourly_rate: 1300,
+          add_available: true, unavailable_reason: null },
+      ],
+      revision: 1,
+    }
+  }
+
+  /** 勤務A（501）の追加を送信したまま（応答待ち）にし、ダイアログを閉じて勤務B（503）の確認を開く。 */
+  async function sendAThenOpenB(pending: Promise<unknown>) {
+    listUncountedShifts.mockResolvedValue(twoAvailable())
+    createMonthlyCloseCorrection.mockReturnValueOnce(pending)
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Aの追加')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 1, '2026-06', expect.objectContaining({ slot_id: 501 }))
+
+    await wrapper.find('[data-testid="uncounted-shift-add-cancel"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-503-8"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Bの入力中')
+    return wrapper
+  }
+
+  it('勤務Aの成功応答が勤務Bの確認を開いた後に届いても、Bのダイアログと入力を残す', async () => {
+    const a = deferred<unknown>()
+    const wrapper = await sendAThenOpenB(a.promise)
+
+    a.resolve({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+    expect((wrapper.find('[data-testid="uncounted-shift-add-reason"]').element as HTMLInputElement).value)
+      .toBe('勤務Bの入力中')
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value
+      .replace(/\.0+$/, '')).toBe('1300')
+    // Aの追加は成功しているので、成功の通知と一覧・金額の取り直しは行う
+    expect(notifySuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('勤務Aの競合応答が勤務Bの確認を開いた後に届いても、Bを対象に競合の回復をしない', async () => {
+    const a = deferred<unknown>()
+    const wrapper = await sendAThenOpenB(a.promise)
+    const listedBefore = listUncountedShifts.mock.calls.length
+
+    a.reject(Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } } }))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="uncounted-add-conflict"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+    expect((wrapper.find('[data-testid="uncounted-shift-add-reason"]').element as HTMLInputElement).value)
+      .toBe('勤務Bの入力中')
+    expect(listUncountedShifts.mock.calls.length).toBe(listedBefore)
+    expect(notifyWarn).not.toHaveBeenCalled()
+  })
+
+  it('送信中に組織を切り替えると、旧組織の成功応答が後から届いても通知も取り直しもしない', async () => {
+    const a = deferred<unknown>()
+    listUncountedShifts.mockResolvedValue(twoAvailable())
+    createMonthlyCloseCorrection.mockReturnValueOnce(a.promise)
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Aの追加')
+      await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+      await flushPromises()
+
+      scope.current = { type: 'organization', id: '20' }
+      await flushPromises()
+      const listedAfterSwitch = listAllocations.mock.calls.length
+
+      a.resolve({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
+      await flushPromises()
+
+      expect(notifySuccess).not.toHaveBeenCalled()
+      expect(listAllocations.mock.calls.length).toBe(listedAfterSwitch)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    }
+    finally {
+      scope.current = { type: 'organization', id: '10' }
+      await flushPromises()
+    }
+  })
+})

@@ -1,5 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -84,7 +86,9 @@ class ShiftBudgetSummaryFacadeTest {
                 () -> new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate));
         context.registerBean(ShiftBudgetSummaryFacade.class, () -> new ShiftBudgetSummaryFacade(
                 featureService, context.getBean(ShiftBudgetSummaryAccessPolicy.class),
-                context.getBean(ShiftBudgetSummaryService.class)));
+                context.getBean(ShiftBudgetSummaryService.class),
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY),
+                new ShiftBudgetCorrectionConsistentRead(org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY))));
         context.refresh();
         facade = context.getBean(ShiftBudgetSummaryFacade.class);
     }
