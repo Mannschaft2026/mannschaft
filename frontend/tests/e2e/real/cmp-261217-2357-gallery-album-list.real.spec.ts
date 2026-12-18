@@ -37,8 +37,8 @@ const U = {
   org5Admin: 'e2e-dummy-10@test.mannschaft.local', // 組織5 ADMIN（チーム1・組織1 のどちらにも所属しない＝他テナント）
   orgMember: 'e2e-dummy-2@test.mannschaft.local', // 組織1 には招待で MEMBER 参加させる
 }
-const TEAM1 = { id: 1, slug: 'fc-u-18' }
-const TEAM2 = { id: 2, slug: 'fc-u-15' }
+const TEAM1 = { id: 1, slug: 'fc-u-18', name: 'FC東京U-18（テスト）' }
+const TEAM2 = { id: 2, slug: 'fc-u-15', name: 'FC東京U-15（テスト）' }
 const ORG1 = { id: 1, slug: 's-f78916b0' }
 const ORG4 = { id: 4, slug: 's-c6151c64' }
 const ROLE_MEMBER = 4
@@ -160,17 +160,43 @@ async function expectAlbums(page: Page, expected: string[]) {
   await expect(page.locator('h3', { hasText: 'e2e2357' })).toHaveCount(expected.length)
 }
 
-async function openGallery(page: Page, path: string) {
-  await page.goto(path)
-  await waitForHydration(page)
-  await expect(page.getByRole('heading', { name: 'ギャラリー' }).first()).toBeVisible()
-  // 初回の組織管理者には「メンバーの権限を初期設定」の案内が出る（本件と無関係の導線）。出たら「あとで決める」で閉じる。
+/** 初回の管理者には「メンバーの権限を初期設定」の案内が出る（本件と無関係の導線）。出たら「あとで決める」で閉じる。 */
+async function dismissInitialGuide(page: Page) {
   const later = page.getByRole('button', { name: 'あとで決める' })
   await later
     .waitFor({ state: 'visible', timeout: 4_000 })
     .then(() => later.click())
     // eslint-disable-next-line no-restricted-syntax -- 案内が出ない場合（2 回目以降・非管理者）を許容する任意待ち。
     .catch(() => undefined)
+}
+
+/**
+ * 画面の導線だけでチームのギャラリーへ移る: ヘッダーの「チーム」メニューでチーム名を選ぶ → そのチームのダッシュボード →
+ * 「連絡・共有」の中の「ギャラリー」リンク。URL と一覧取得（200・対象チームの teamId）まで確かめる。
+ */
+async function switchTeamViaUi(page: Page, team: { id: number; slug: string; name: string }) {
+  await page.getByRole('button', { name: 'チーム' }).first().click()
+  await page.getByRole('menu').getByText(team.name).first().click()
+  await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}$`))
+  await dismissInitialGuide(page)
+  const galleryLink = page.locator(`a[href="/teams/${team.slug}/gallery"]`)
+  if (!(await galleryLink.isVisible())) await page.getByText('連絡・共有').first().click()
+  const listRes = page.waitForResponse(
+    (r) =>
+      r.url().includes('/api/v1/gallery/albums?') &&
+      r.url().includes(`teamId=${team.id}`) &&
+      r.request().method() === 'GET',
+  )
+  await galleryLink.click()
+  await expect(page).toHaveURL(new RegExp(`/teams/${team.slug}/gallery$`))
+  expect((await listRes).status()).toBe(200)
+}
+
+async function openGallery(page: Page, path: string) {
+  await page.goto(path)
+  await waitForHydration(page)
+  await expect(page.getByRole('heading', { name: 'ギャラリー' }).first()).toBeVisible()
+  await dismissInitialGuide(page)
 }
 
 test.beforeAll(async () => {
@@ -313,7 +339,7 @@ test.describe('組織のギャラリー: 見えてよい範囲だけが一覧に
 })
 
 test.describe('切替・0 件', () => {
-  test('チームを切り替えると、一覧がそのチームのものに切り替わる（同じページのまま遷移）', async ({
+  test('チームを切り替えると、一覧がそのチームのものに切り替わる（ヘッダーのチームメニューとダッシュボードの導線）', async ({
     browser,
   }) => {
     // team2Admin はチーム2 の ADMIN・チーム1 の MEMBER
@@ -321,27 +347,30 @@ test.describe('切替・0 件', () => {
     await openGallery(page, `/teams/${TEAM1.slug}/gallery`)
     await expectAlbums(page, [T.t1All, T.t1Sup])
 
-    // アプリ内遷移（ページの作り直しなし）でチーム2 へ
-    const listRes = page.waitForResponse(
-      (r) => r.url().includes('/api/v1/gallery/albums?') && r.url().includes(`teamId=${TEAM2.id}`),
-    )
-    await page.evaluate((path) => {
-      const app = (
-        document.querySelector('#__nuxt') as unknown as {
-          __vue_app__: { config: { globalProperties: { $router: { push: (p: string) => void } } } }
-        }
-      ).__vue_app__
-      app.config.globalProperties.$router.push(path)
-    }, `/teams/${TEAM2.slug}/gallery`)
-    expect((await listRes).status()).toBe(200)
-    await expect(page).toHaveURL(new RegExp(`/teams/${TEAM2.slug}/gallery`))
+    // 画面の導線でチーム2 へ: チーム2 の一覧に切り替わり、チーム1 のアルバムは消える
+    await switchTeamViaUi(page, TEAM2)
     await expectAlbums(page, [T.t2All])
+    await expect(page.getByText(T.t1All)).toHaveCount(0)
+
+    // 同じ導線でチーム1 へ戻る
+    await switchTeamViaUi(page, TEAM1)
+    await expectAlbums(page, [T.t1All, T.t1Sup])
+    await expect(page.getByText(T.t2All)).toHaveCount(0)
     await page.context().close()
   })
 
   test('アルバムが 0 件の組織は、エラーではなく空表示になる', async ({ browser }) => {
     const page = await openAs(browser, U.org4Admin)
+    const listRes = page.waitForResponse(
+      (r) => r.url().includes('/api/v1/gallery/albums?') && r.request().method() === 'GET',
+    )
     await openGallery(page, `/organizations/${ORG4.slug}/gallery`)
+    // 画面より先に、取得が成功（200）し、データが空であることを確かめる
+    const res = await listRes
+    expect(res.status()).toBe(200)
+    expect(new URL(res.url()).searchParams.get('organizationId')).toBe(String(ORG4.id))
+    expect(new URL(res.url()).searchParams.get('teamId')).toBeNull()
+    expect(((await res.json()) as { data: unknown[] }).data).toEqual([])
     await expect(page.getByText('アルバムがありません')).toBeVisible()
     await expect(page.getByTestId('gallery-load-error')).toHaveCount(0)
     await page.context().close()
