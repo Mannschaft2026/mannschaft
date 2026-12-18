@@ -537,7 +537,7 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 
 ### 違反の型別件数（実測）
 
-違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 140 本すべて緑。Codex 検分の指摘4件（下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18、`3ea1b6d646`、再生成モードと通常モード）。
+違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 140 本すべて緑。Codex 検分の指摘4件（下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18。再生成モードは `3ea1b6d646`、台帳を合わせた後の通常モードは `0aa213176a`。違反集合は同じ）。
 
 | 不変条件 | 件数 | 直す前 |
 |---|---|---|
@@ -586,6 +586,10 @@ PR #5979 の Codex 検分で差し戻された 4 件を直した（製品コー�
 - **消した 1 行（指摘2。誤計上と分かって出なくなった）**: `GET /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents` の `CROSS_TENANT_ADMIN`・`EXISTENCE_HIDING`。`SurveyController` はサービスへ `surveyId` と利用者 ID だけを渡し、応答の差（403 SURVEY_013／404 SURVEY_001）は子資源（アンケート）の実在から来ていた。親スコープだけを不在にすると割れない。子資源軸の `CHILD_EXISTENCE_HIDING`（2 行）と `CHILD_CROSS_TENANT`（1 行）は残る。
 - **足した 10 行（指摘1。有効な本文で比べて初めて認可に届き、割れた）**: いずれも `CHILD_EXISTENCE_HIDING`（別テナント管理者・非所属の 2 行ずつ）。`PATCH /api/v1/bulletin/threads/{threadId}/priority`（実在の子=403 COMMON_002／不在の子=404 BULLETIN_002）、`PUT /api/v1/bulletin/categories/{categoryId}`（403 COMMON_002／404 BULLETIN_001）、`POST /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions`（403 SURVEY_022／404 SURVEY_001）、`POST /api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview` と組織版（403 VISIBILITY_001／404 SCHEDULE_001）。理由列は「第2段・修正隊の実測（指摘1: …）: <応答>」。
 - ほかの 174 行は引き続き出ている。
+
+### 所要（AC-23）
+
+WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。検分の指摘を直した後の再実測（`0aa213176a`、`--no-daemon`、`gradle-turnstile.sh` 経由、`verification-run.mjs` の検証コピー）は、通常モード **8 分 27 秒**（140 試験すべて緑・違反 184＝台帳 184、巡回本体〔`meta millis` の 4 shard 合計〕約 123 秒）、再生成モード 10 分 15 秒（同 約 126 秒）。
 
 ### 残る課題
 
