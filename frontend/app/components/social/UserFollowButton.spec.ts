@@ -59,14 +59,24 @@ describe('UserFollowButton（CMP-261008-1704）', () => {
     expect(wrapper.find('[data-testid="user-follow-button"]').exists()).toBe(false)
   })
 
-  it('UNAVAILABLE は押せない状態で出し、理由は出し分けない', async () => {
+  it('UNAVAILABLE はボタンを出さない（理由は出し分けない。AC-51⑤）', async () => {
     apiMock.mockResolvedValueOnce(state(false, false, 'UNAVAILABLE'))
     const wrapper = await mountButton()
+    expect(wrapper.find('[data-testid="user-follow-button"]').exists()).toBe(false)
+  })
+
+  it('連打しても API は 1 回だけ', async () => {
+    apiMock.mockResolvedValueOnce(state(false, true, null))
+    const wrapper = await mountButton()
+    let release: () => void = () => {}
+    apiMock.mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
     const button = wrapper.find('[data-testid="user-follow-button"]')
-    expect(button.exists()).toBe(true)
-    expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
-    expect(apiMock).toHaveBeenCalledTimes(1)
+    await button.trigger('click')
+    release()
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledTimes(2) // follow-state + POST 1 回
+    expect(wrapper.emitted('changed')).toEqual([[true]])
   })
 
   it('フォローは followedType=USER だけを POST し、changed(true) を通知する', async () => {
@@ -105,6 +115,6 @@ describe('UserFollowButton（CMP-261008-1704）', () => {
     await flushPromises()
     expect(notification.error).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('changed')).toBeUndefined()
-    expect(wrapper.find('[data-testid="user-follow-button"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="user-follow-button"]').exists()).toBe(false)
   })
 })
