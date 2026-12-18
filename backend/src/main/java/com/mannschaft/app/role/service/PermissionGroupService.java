@@ -133,8 +133,8 @@ public class PermissionGroupService {
         List<Long> oldPermissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(group);
         String scopeType = scopeType(group);
-        // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを要求に合成して残す（effective = 要求 ∪（既存 ∩ 範囲外））。
-        // 範囲外を隠した画面から保存しても消えない。課金権限ガード・ADMIN 専用の判定は合成後の全権限で行う。
+        // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを消さない。要求から外す更新は後段で 409 ROLE_020 にする
+        // （黙って再合成して 200 を返さない）。課金権限ガード・ADMIN 専用の判定は、既存の範囲外を含めた全権限で行う。
         // 要求そのものの重複は合成の前の要求で判定する（作成と同じ ROLE_007）。合成（union）は重複を取り除くため、
         // 後段の validatePermissionIds では検出できない。重複を取り除くのは、保存済みの範囲外と重なった分だけ。
         // 拒否は課金権限ガード・ADMIN 専用の判定の後に行う（403 COMMON_002 と拒否の監査を先に出す）。
@@ -159,6 +159,11 @@ public class PermissionGroupService {
             boolean roleChanged = !group.getTargetRole().name().equals(req.getTargetRole());
             if (!addedOutOfScope.isEmpty() || (roleChanged && !retainedOutOfScope.isEmpty())) {
                 throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+            }
+            // 保存済みの範囲外の権限を要求から外す更新は、黙って再合成せず 409 ROLE_020 で拒否する（DB 不変）。
+            // 再合成して 200 を返すと、管理者は外せたと誤認し、開放後も権限が残る。外すのは開放後に行う。
+            if (!req.getPermissionIds().containsAll(retainedOutOfScope)) {
+                throw new BusinessException(RoleErrorCode.ROLE_020);
             }
         }
 
@@ -810,10 +815,13 @@ public class PermissionGroupService {
                 .map(PermissionEntity::getName)
                 .toList();
 
+        List<String> retained = closed
+                ? permissions.stream().filter(PermissionExtendedScope::isOutOfScope).sorted().toList()
+                : List.of();
         return new PermissionGroupResponse(
                 group.getId(), group.getName(), group.getTargetRole().name(),
                 permissions, group.getCreatedAt(),
                 permissions.stream().anyMatch(ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains),
-                closed && PermissionExtendedScope.containsOutOfScope(permissions));
+                !retained.isEmpty(), retained);
     }
 }

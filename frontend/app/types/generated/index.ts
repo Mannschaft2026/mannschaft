@@ -59553,6 +59553,7 @@ export interface components {
             name?: string;
             permissions?: string[];
             restrictedByExtendedScope?: boolean;
+            retainedByExtendedScope?: string[];
             targetRole?: string;
         };
         MemberPermissionUpdateItem: {

@@ -45,6 +45,15 @@ class PermissionScopeOpenApiContractTest {
     }
 
     @Test
+    @DisplayName("PermissionGroupResponse に retainedByExtendedScope（文字列の配列）がある（閉鎖中に外せない範囲外の権限名）")
+    void 外せない権限名() {
+        assertThat(document.at("/components/schemas/PermissionGroupResponse/properties/retainedByExtendedScope/type")
+                .asText()).isEqualTo("array");
+        assertThat(document.at("/components/schemas/PermissionGroupResponse/properties/retainedByExtendedScope/items/type")
+                .asText()).isEqualTo("string");
+    }
+
+    @Test
     @DisplayName("照合を入れた書き込み（既定権限の PUT・単件割当・解除）に、任意の要求ヘッダと 409 が載る")
     void 照合の契約() {
         for (String[] op : new String[][]{

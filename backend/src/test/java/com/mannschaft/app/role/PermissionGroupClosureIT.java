@@ -105,26 +105,37 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
     // ── AC-8 (2) 更新（合成） ──
 
     @Test
-    @DisplayName("AC-8 (2): 更新しても既存の範囲外の紐付けは残る（名前だけの変更でも）。既存に無い範囲外 ID は 403")
-    void 更新は範囲外を合成して残す() throws Exception {
-        Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+    @DisplayName("AC-8 (2): 保存済みの範囲外を要求から外す更新は 409 ROLE_020・DB 不変（黙って再合成しない）。全部含めた保存は 200。既存に無い範囲外 ID は 403")
+    void 更新は範囲外を外させない() throws Exception {
+        Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
         flushAndClear();
 
-        // 範囲外を送らずに範囲内を差し替える → 範囲外は合成で残る
-        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+        // MANAGE_SHIFTS のチェックを外して保存 → 外せたと誤認させないよう 409・不変
+        MvcResult removed = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                groupJson("混在", "DEPUTY_ADMIN", posts)), adminId);
+        assertThat(removed.getResponse().getStatus()).as(removed.getResponse().getContentAsString()).isEqualTo(409);
+        assertThat(errorCode(removed)).isEqualTo("ROLE_020");
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
+
+        // 範囲内を差し替えても、範囲外を外していれば同じく 409（名前だけの変更でも）
+        MvcResult replaced = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
                 groupJson("混在2", "DEPUTY_ADMIN", sched, posts)), adminId);
+        assertThat(replaced.getResponse().getStatus()).isEqualTo(409);
+        assertThat(errorCode(replaced)).isEqualTo("ROLE_020");
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
+
+        // 範囲外を全部含めた保存（範囲内の差し替え・名前の変更）は従来どおり 200
+        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                groupJson("混在3", "DEPUTY_ADMIN", sched, posts, shifts)), adminId);
         assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(200);
         assertThat((Boolean) JsonPath.read(r.getResponse().getContentAsString(), "$.data.restrictedByExtendedScope"))
                 .isTrue();
+        List<String> retained = JsonPath.read(r.getResponse().getContentAsString(), "$.data.retainedByExtendedScope");
+        assertThat(retained).as("閉鎖中に外せない範囲外の権限名").containsExactly("MANAGE_SHIFTS");
         List<String> returned = JsonPath.read(r.getResponse().getContentAsString(), "$.data.permissions");
         assertThat(returned).as("T3a 段階では応答の名前を隠さない").contains("MANAGE_SHIFTS");
-        em.clear();
-        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
-
-        // 名前だけの変更
-        MvcResult rename = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("混在3", "DEPUTY_ADMIN", sched, posts)), adminId);
-        assertThat(rename.getResponse().getStatus()).isEqualTo(200);
         em.clear();
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
 
@@ -133,6 +144,19 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
                 groupJson("混在4", "DEPUTY_ADMIN", sched, posts, shifts, files)), adminId), "新しい範囲外");
         em.clear();
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+    }
+
+    @Test
+    @DisplayName("AC-8 (2): 取得時の版（OPEN）を添えて範囲外を外す保存は、ROLE_020 より先に 409 FEATURE_GATE_002（開閉をまたぐ保存の検出が優先）")
+    void 外す保存も版の不一致が先() throws Exception {
+        Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
+        flushAndClear();
+        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                groupJson("混在", "DEPUTY_ADMIN", posts)).header(HEADER, "OPEN"), adminId);
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(errorCode(r)).isEqualTo("FEATURE_GATE_002");
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
     }
 
     @Test
@@ -441,6 +465,21 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
                     groupJson("新", "DEPUTY_ADMIN", sched)), adminId).getResponse().getStatus()).isEqualTo(200);
             em.clear();
             assertThat(groupPermissionNames(g)).as("開放中は送ったとおり（範囲外も外せる）").containsExactly("MANAGE_SCHEDULES");
+        }
+
+        @Test
+        @DisplayName("開放中は範囲外の権限を外す保存が従来どおり 200 で外れ、retainedByExtendedScope は空")
+        void 開放中は範囲外を外せる() throws Exception {
+            setOpen(true);
+            Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
+            flushAndClear();
+            MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+                    groupJson("混在", "DEPUTY_ADMIN", posts)), adminId);
+            assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(200);
+            List<String> retained = JsonPath.read(r.getResponse().getContentAsString(), "$.data.retainedByExtendedScope");
+            assertThat(retained).isEmpty();
+            em.clear();
+            assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS");
         }
 
         @Test

@@ -183663,6 +183663,12 @@
           "restrictedByExtendedScope": {
             "type": "boolean"
           },
+          "retainedByExtendedScope": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "targetRole": {
             "type": "string"
           }

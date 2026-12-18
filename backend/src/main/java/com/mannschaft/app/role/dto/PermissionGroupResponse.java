@@ -27,6 +27,11 @@ public class PermissionGroupResponse {
      * 開放中は常に false。範囲内と範囲外の混在グループと範囲外だけのグループを区別しない（保存できるかの判定には使わない）。
      */
     private final boolean restrictedByExtendedScope;
+    /**
+     * 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限名（陣 A4-7 T3a）。閉鎖中は更新の要求から外せない
+     * （外すと 409 {@code ROLE_020}）。FE はこれらのチェックを解除できないようにし、理由を示す。開放中は常に空。
+     */
+    private final List<String> retainedByExtendedScope;
 
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
                                    LocalDateTime createdAt) {
@@ -41,6 +46,13 @@ public class PermissionGroupResponse {
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
                                    LocalDateTime createdAt, boolean containsAdminOnlyPermission,
                                    boolean restrictedByExtendedScope) {
+        this(id, name, targetRole, permissions, createdAt, containsAdminOnlyPermission, restrictedByExtendedScope,
+                List.of());
+    }
+
+    public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
+                                   LocalDateTime createdAt, boolean containsAdminOnlyPermission,
+                                   boolean restrictedByExtendedScope, List<String> retainedByExtendedScope) {
         this.id = id;
         this.name = name;
         this.targetRole = targetRole;
@@ -48,5 +60,6 @@ public class PermissionGroupResponse {
         this.createdAt = createdAt;
         this.containsAdminOnlyPermission = containsAdminOnlyPermission;
         this.restrictedByExtendedScope = restrictedByExtendedScope;
+        this.retainedByExtendedScope = retainedByExtendedScope;
     }
 }

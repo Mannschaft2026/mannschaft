@@ -218,6 +218,49 @@ describe('TeamPermissionGroupFormDialog', () => {
     })
   })
 
+  it('PF-15（A4-7 T3a）: 閉鎖中に保持される範囲外の権限（retainedByExtendedScope）はチェックを外せず、理由が出て、保存に含めて送る', async () => {
+    updatePermissionGroup.mockResolvedValue({})
+    const group = {
+      id: 9, name: '予定+シフト', targetRole: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'], retainedByExtendedScope: ['MANAGE_SHIFTS'],
+    }
+    const w = await mountDialog({ group })
+    const box = (id: number) => w.find(`[data-testid="pf-perm-${id}"]`)
+    expect((box(4).element as HTMLInputElement).checked).toBe(true)
+    expect((box(4).element as HTMLInputElement).disabled).toBe(true)
+    expect((box(2).element as HTMLInputElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pf-retained-reason-4"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pf-retained-notice"]').exists()).toBe(true)
+    await w.find('[data-testid="pf-name"]').setValue('予定+シフト改')
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(updatePermissionGroup).toHaveBeenCalledWith('team-1', 9, {
+      name: '予定+シフト改',
+      targetRole: 'DEPUTY_ADMIN',
+      permissionIds: [2, 4],
+    })
+  })
+
+  it('PF-16（A4-7 T3a）: retainedByExtendedScope が空（開放中）なら範囲外の権限も従来どおり外せる', async () => {
+    updatePermissionGroup.mockResolvedValue({})
+    const group = {
+      id: 9, name: '予定+シフト', targetRole: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'], retainedByExtendedScope: [],
+    }
+    const w = await mountDialog({ group })
+    const box = (id: number) => w.find(`[data-testid="pf-perm-${id}"]`)
+    expect((box(4).element as HTMLInputElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pf-retained-notice"]').exists()).toBe(false)
+    await box(4).setValue(false)
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(updatePermissionGroup).toHaveBeenCalledWith('team-1', 9, {
+      name: '予定+シフト',
+      targetRole: 'DEPUTY_ADMIN',
+      permissionIds: [2],
+    })
+  })
+
   it('PF-07: 保存後に「メンバー一覧で割り当てる」案内が出る', async () => {
     createPermissionGroup.mockResolvedValue({})
     const w = await mountDialog()
