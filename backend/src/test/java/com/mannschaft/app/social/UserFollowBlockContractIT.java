@@ -42,6 +42,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>正本は軍議案 §2.3 / §2.4 と AC-14・AC-15・AC-15b・AC-22・AC-22c・AC-44・AC-45、および「マスター御裁可（最終）」2
  * （相手にブロックされている場合の POST フォローは、存在しない ID と同じ 404 に揃える。自分が相手をブロックしている場合は 403）。
+ * 自己スコープ契約（UserFollowController#getFollowState）: follow-state の応答は閲覧者自身と相手の関係だけで、
+ * 無効・不存在・どちら向きのブロックは本文がバイト単位で同一の 200 UNAVAILABLE に畳まれ、他人の関係には到達できない
+ * （{@code FollowState} の unavailableIsIndistinguishable / thirdPartyFollowNotReflected で固定）。
  * 有効の定義は §1.3（status = ACTIVE かつ deleted_at IS NULL。{@link UserRowLockService#lockAll} の ACTIVE と同一）。</p>
  */
 @Transactional
@@ -301,6 +304,18 @@ class UserFollowBlockContractIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(new HashSet<>(bodies)).as("本文が完全一致: " + bodies).hasSize(1);
             assertState(objectMapper.readTree(bodies.get(0)).path("data"), false, false, "UNAVAILABLE");
+        }
+
+        @Test
+        @DisplayName("UserFollowController#getFollowState 自己スコープ: 無関係な第三者のフォロー・ブロックは閲覧者の応答に現れない")
+        void thirdPartyRelationNotReflected() throws Exception {
+            Long other = saveUser("third-party-x", UserEntity.UserStatus.ACTIVE);
+            em.flush();
+            follow(FollowerType.USER, other, FollowerType.USER, a);
+            em.persist(UserBlockEntity.builder().blockerId(other).blockedId(a).build());
+            em.flush();
+            // f から見た a は、other の関係に影響されず「未フォロー・フォロー可」のまま
+            assertState(okState(f, a), false, true, null);
         }
 
         @Test
