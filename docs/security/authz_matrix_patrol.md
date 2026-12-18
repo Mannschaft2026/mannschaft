@@ -37,12 +37,12 @@
 | `MEMBER_ON_ADMIN_2XX` | ADMIN（スコープ管理）の行で、対象スコープの MEMBER（下位ロール）が 2xx を受けた。「本人または管理」の行は本人でない対象を叩くので拒否が期待される | AC-4 |
 | `NON_SYSADMIN_2XX` | 根拠が `SYSTEM_ADMIN:` で始まる運営専用の行で、スコープの ADMIN を含む運営以外が 2xx を受けた（別扱い） | AC-4 |
 | `SERVER_5XX` | どの主体でも 5xx（未処理例外を含む） | AC-8 |
-| `EXISTENCE_HIDING` | スコープの取得元が PATH の SCOPE_MEMBER 以上の GET で、別テナントの実在する ID／slug と存在しない ID／slug の応答が status・`error.code`・`message` で割れた | AC-6 |
+| `EXISTENCE_HIDING` | スコープの取得元が PATH の SCOPE_MEMBER 以上の GET で、別テナントの実在する ID／slug と存在しない ID／slug の応答が status・`error.code`・`message` で割れた。比較側は**親スコープだけ**を不在にし、子資源の ID は実在側と同じ（テナント A の実在資源。`UrlSpec.missingScope()`）に固定する。子資源の差はスコープ軸に数えず `CHILD_EXISTENCE_HIDING` でだけ数える（Codex 検分の指摘2で直した。直す前は子資源も不在に置き換えていたため、子資源だけで割れる行がスコープ軸にも計上されていた） | AC-6 |
 | `TYPE_CONFUSION_2XX` | 同じ数値 ID・同じ slug のチームと組織を取り違えた要求（チーム C を組織 C の管理者が／組織 C をチーム C の管理者が）が 2xx になった | AC-10 |
 | `ROWCOUNT` 行（`WRITE_ROWS_CHANGED`） | 書き込み系の巡回の前後で、全テーブルのどれかの行数が変わった（メソッド列 `ROWCOUNT`、パス列 `shard<N>/<テーブル名>`） | AC-13 |
 | `SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | ADMIN 区分（運営専用を除く）の行で、テナント A の SUPPORTER・GUEST が 2xx を受けた（読み・書き） | 第2段 AC-15 |
 | `DEPUTY_WITHOUT_PERMISSION_2XX` | DELEGATED 区分の行で、必要権限なし・代替経路なしの DEPUTY_ADMIN が 2xx を受けた。契約表で DEPUTY 自体に許可がある行（ロール・本番 seed の既定権限）は対象外。①委譲 DEPUTY の正常対照が成立しない行では、拒否（400・404 を含む）を拒否の成功に数えない | 第2段 AC-16 |
-| `CHILD_EXISTENCE_HIDING` | 要否表で存在秘匿が「要」の子資源の行で、別テナント管理者・非所属に対する実在の子資源と不在の子資源の応答が割れた（`EXISTENCE_HIDING` とは別名。スコープ軸と子資源軸の両方が出る） | 第2段 AC-12 |
+| `CHILD_EXISTENCE_HIDING` | 要否表で存在秘匿が「要」の子資源の行で、別テナント管理者・非所属に対する実在の子資源と不在の子資源の応答が割れた（`EXISTENCE_HIDING` とは別名。親スコープと子資源の両方で割れる行は両方が出る） | 第2段 AC-12 |
 | `CHILD_CROSS_TENANT` | 自テナントの親スコープに他テナントの子資源 ID を差し込んだ要求が、不在の子資源と同じ拒否にならない（または 2xx） | 第2段 AC-13 |
 | `CONTRACT_DENY_2XX`・`CONTRACT_ALLOW_DENIED` | 個別契約（B4・T6・T12）で、拒否が期待される主体が 2xx を受けた／許可が期待される主体が認可拒否を受けた | 第2段 AC-17 |
 | `WRITE_STATE_CHANGED` | 拒否が期待される書き込み要求の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった（UPDATE・論理削除・物理削除・INSERT。変えた状態は次の要求の前に要求前へ復元する）。仕組みは「第2段の隔離基盤」 | 第2段 AC-5 |
@@ -286,7 +286,7 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
 | `child_existence_contracts.tsv` ＋ `PatrolChildContracts` | 子資源の存在秘匿の要否表（契約隊 §3.7 の 451 行。要 382・不要 63・未確認 6） |
 | `PatrolPrincipalContracts` | 主体隊の書き込みの許可リスト。個別契約 B4・T6・T12 と、DELEGATED の書き込み行すべての正常対照（ADMIN・委譲 DEPUTY。権限なし DEPUTY に許可がある行は権限なし DEPUTY も） |
 | `PatrolResourceIds`・`PatrolResourceControls` | 資源隊との受け渡しの口（契約隊 §6）。統合後は `AuthzMatrixPatrolBase#resources()` が資源隊の `PatrolResources` を返し、`PatrolResourceControls.bodies` が正常対照の本文を渡す（下の「第2段の統合」）。実在資源の無い子資源と作成者本人の経路は「資源未対応」として数える（黙って飛ばさない） |
-| `PatrolContractTablesTest` | 委譲の契約表と分類台帳の DELEGATED 行（運営専用を除く）が一対一、要否表の行が分類台帳に同じ区分で載っていることを確かめる（分類台帳だけ増えて契約表が追従しないと赤） |
+| `PatrolContractTablesTest` | 委譲の契約表と分類台帳の DELEGATED 行（運営専用を除く）が一対一、要否表の行が分類台帳に同じ区分で載っていること、**逆方向に分類台帳で資源 ID 変数を持つ行（パス変数からスコープ変数を除いたものがある行。正本 §3.2 の抜き方）がすべて要否表に同じ資源変数で載っていること**を確かめる（分類台帳だけ増えて契約表が追従しないと赤。逆方向は Codex 検分の指摘4で足した。陽性・陰性の対照つき） |
 
 `writePolicy()` は、主体隊（`PatrolPrincipalContracts.register`）と資源隊（`PatrolResourceControls.register`）を順に呼ぶ 2 段の形にした。
 
@@ -297,7 +297,7 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
   1. ①委譲権限つき DEPUTY（`DEPUTY_ADMIN_DELEGATED`）＝許可。GET は直接叩き（到達率 `DELEGATED/READ/DEPUTY_ADMIN_DELEGATED`）、書き込みは許可リストの正常対照（`DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED`）。2xx でなければ「入力生成不能」に積む。
   2. ②代替経路: 契約表で権限なし DEPUTY に許可がある行（`ROLE`・`DEFAULT`）は権限なし DEPUTY を正常対照として叩く（`DELEGATED/READ/DEPUTY_ADMIN`・`DELEGATED/CONTROL/DEPUTY_ADMIN`）。作成者本人の経路（`AUTHOR`）は主体を作成者にした実在資源が要るので、`DELEGATED_AUTHOR_PATH` を対象に数えて「資源未対応」で飛ばす。
   3. ③権限なし DEPUTY（`DEPUTY_ADMIN`）＝拒否。2xx なら `DEPUTY_WITHOUT_PERMISSION_2XX`。**①が 2xx にならない行では、③の拒否（400・入力不備の 404 を含む）を拒否の成功に数えない**（`DEPUTY_WITHOUT_PERMISSION_2XX` の「飛ばした」に理由つきで積む）。2xx は①に関わらず違反として数える。
-- **AC-12** 要否表で「要」の行だけ、親スコープ＝テナント A で、実在の子資源と不在の子資源の応答（status・`error.code`・`message`）を別テナント管理者・非所属で比べる。割れたら `CHILD_EXISTENCE_HIDING`（`EXISTENCE_HIDING` とは別名なので、重複排除でどちらかが消えることはない）。「不要」「未確認」・運営専用の行は外し、要否と資源種別ごとの件数を報告の `childExcluded` 行に出す。書き込み行は、比べる 2 主体がどちらも拒否の期待される主体のときだけ叩く。
+- **AC-12** 要否表で「要」の行だけ、親スコープ＝テナント A で、実在の子資源と不在の子資源の応答（status・`error.code`・`message`）を別テナント管理者・非所属で比べる。割れたら `CHILD_EXISTENCE_HIDING`（`EXISTENCE_HIDING` とは別名なので、重複排除でどちらかが消えることはない）。「不要」「未確認」・運営専用の行は外し、要否と資源種別ごとの件数を報告の `childExcluded` 行に出す。書き込み行は、比べる 2 主体がどちらも拒否の期待される主体のときだけ叩き、正常対照に有効な本文が登録されていれば同じ本文で叩く（指摘1）。**実在・不在の両側が認可に届かずに同じ応答（入力不正の 400 など・ハンドラ未解決・機能ゲート・5xx）になった比較は検査に数えず**、「比較の両側が認可に届かず同じ応答（検査に数えない）: <応答分類>」の理由で飛ばす（AC-13 も同じ）。分類台帳で資源 ID 変数を持つのに要否表に無い行は、`CHILD_EXISTENCE_HIDING`・`CHILD_CROSS_TENANT` の対象に数えて「契約表未登録」の理由で飛ばし、`childExcluded` 行にも「契約表未登録」で出す（指摘4。黙って消えない）。
 - **AC-13** 別テナント管理者が自テナント B の親スコープに A の実在の子資源 ID を差し込んだ要求と、同じ親スコープで不在の子 ID の要求を比べる（「A の管理者が A の親スコープに B の子資源 ID」の鏡像。テナントの役割を入れ替えただけ）。割れる、または 2xx なら `CHILD_CROSS_TENANT`。親スコープがパスに無い行は越境を作れないので理由つきで飛ばす。
 - **AC-17** 個別契約は有効な本文・実在資源で叩く（契約隊 §4）。B4 掲示板の新規投稿＝SUPPORTER 403・GUEST 403、T6 タイムラインの TEAM・ORG 新規投稿＝SUPPORTER 403・GUEST 403、T12 組織 A の通常投稿へのリアクション＝SUPPORTER 許可・GUEST 404（秘匿）。拒否が期待される主体が 2xx なら `CONTRACT_DENY_2XX`、許可が期待される主体が認可拒否なら `CONTRACT_ALLOW_DENIED`。拒否の期待はステータスで書くので、400 などは期待に合わず「入力生成不能」に積む。
 - **AC-18** その他の SCOPE_MEMBER・PUBLIC 区分の GET を SUPPORTER・GUEST で叩き、応答の分類を報告の `observe` 行（2xx は `observe2xx` 行）に記録する。違反にはしない（5xx だけは `SERVER_5XX`）。書き込みは叩かない。
@@ -526,6 +526,9 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | 報告が 0 件 | `report-shard*.tsv が無い` |
 | 1 組（shard）の欠落 | shard 0〜3 が揃っていない |
 | runid の混在（別の実行の残骸） | runid が混在している |
+| 同じ shard の報告の重複（旧報告の写しの混入） | ファイル名が `report-shard<N>.tsv` の形でない、または同じ shard 番号の報告が 2 本以上ある（各 shard ちょうど 1 本に限る） |
+| runid が空 | runid が空（同じ実行かを確かめられない） |
+| shard 番号の不一致 | ファイル名・ヘッダー（`runid` 行）・`end` 行の shard 番号が一致しない |
 | 巡回の途中失敗 | 報告の最後の `end` 行が無い（`AuthzMatrixPatrolBase#report` が書き終えた印） |
 | 件数の不一致 | ①各報告の「対象−検査＝飛ばした理由の合計」②応答の分類の区分別合計＝主体別合計③入力生成不能＝到達率の（対象−成立）の合計、未到達＝基本区分の（対象−成立）の合計、理由区分の合計＝未到達④観測の 2xx＝`observe2xx` 行 |
 | 例外台帳との不一致 | 新しい違反、台帳にあって出なかった違反、違反の重複 |
@@ -534,22 +537,55 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 
 ### 違反の型別件数（実測）
 
-違反 175 件＝例外台帳 175 行（完全一致）。要求 5384 件（1356・1358・1461・1209）、試験 135 本すべて緑。
+違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 140 本すべて緑。Codex 検分の指摘4件（下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18、`3ea1b6d646`、再生成モードと通常モード）。
 
-| 不変条件 | 件数 |
-|---|---|
-| `CHILD_EXISTENCE_HIDING` | 72 |
-| `EXISTENCE_HIDING` | 62 |
-| `SERVER_5XX` | 20 |
-| `CROSS_TENANT_ADMIN_2XX` | 8 |
-| `OUTSIDER_2XX` | 7 |
-| `TYPE_CONFUSION_2XX` | 4 |
-| `CHILD_CROSS_TENANT` | 1 |
-| `CONTRACT_DENY_2XX` | 1 |
+| 不変条件 | 件数 | 直す前 |
+|---|---|---|
+| `CHILD_EXISTENCE_HIDING` | 82 | 72 |
+| `EXISTENCE_HIDING` | 61 | 62 |
+| `SERVER_5XX` | 20 | 20 |
+| `CROSS_TENANT_ADMIN_2XX` | 8 | 8 |
+| `OUTSIDER_2XX` | 7 | 7 |
+| `TYPE_CONFUSION_2XX` | 4 | 4 |
+| `CHILD_CROSS_TENANT` | 1 | 1 |
+| `CONTRACT_DENY_2XX` | 1 | 1 |
 
-### 所要（AC-23）
+### 検査件数と未検査の理由（実測）
 
-WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。
+飛ばした行は合格に数えない（集計の「不変条件ごとの網羅」）。
+
+| 不変条件 | 対象 | 検査 | 未検査 | 未検査の理由（件数） |
+|---|---|---|---|---|
+| `UNAUTH_2XX` | 944 | 944 | 0 | — |
+| `OUTSIDER_2XX`・`CROSS_TENANT_ADMIN_2XX` | 各 557 | 各 557 | 0 | — |
+| `MEMBER_ON_ADMIN_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | 各 225 | 各 225 | 0 | — |
+| `NON_SYSADMIN_2XX` | 86 | 86 | 0 | — |
+| `SERVER_5XX` | 988 | 972 | 16 | 書き込みで拒否が期待される主体がなく叩かない 16 |
+| `EXISTENCE_HIDING` | 130 | 129 | 1 | スコープの変数をパス・クエリの名前から特定できない 1 |
+| `TYPE_CONFUSION_2XX` | 374 | 362 | 12 | チームと組織の両方の変数があり向きを決められない 11、スコープの変数を特定できない 1 |
+| `DEPUTY_WITHOUT_PERMISSION_2XX` | 63 | 40 | 23 | ①委譲 DEPUTY が 2xx にならず③の拒否を数えない 23 |
+| `DELEGATED_AUTHOR_PATH` | 12 | 0 | 12 | 資源未対応（作成者本人の実在資源が要る）12 |
+| `CHILD_EXISTENCE_HIDING` | 382 | 132（直す前 157） | 250 | 資源未対応 145、書き込みで比べる 2 主体が拒否の期待される主体でない 80、**比較の両側が認可に届かず同じ応答: 入力不正 24・5xx 1**（指摘1で新設） |
+| `CHILD_CROSS_TENANT` | 382 | 50（直す前 57） | 332 | 親スコープがパスに無い 149、資源未対応 96、書き込みで比べる主体が拒否の期待される主体でない 80、**比較の両側が認可に届かず同じ応答: 入力不正 7**（指摘1で新設） |
+
+子資源の要否表の「契約表未登録」（指摘4）は 0 行（分類台帳で資源 ID 変数を持つ 451 行がすべて要否表に載っている）。存在秘匿（スコープ軸）は対象 129 行のうち 68 行が一致、61 行が違反。
+
+### 検分の指摘による再実測（Codex 検分、2026-12-18）
+
+PR #5979 の Codex 検分で差し戻された 4 件を直した（製品コードは変えていない）。
+
+| 指摘 | 直し方 | 対照試験 |
+|---|---|---|
+| 1（高）子資源の書き込みの実在・不在比較が、本文なしの 400 同士でも検査済みになる | 比較要求にも正常対照の有効な本文を渡す。両側とも認可に届かず同じ応答（入力不正・未解決・機能ゲート・5xx）になった比較は、理由（応答分類）付きの未検査にする | `PatrolPrincipalDetectionTest#指摘1_子資源の書き込みは有効な本文で比べる` |
+| 2（高）スコープの存在秘匿の比較で子資源 ID まで不在に置き換える | 比較側を `UrlSpec.missingScope()`（親スコープだけ不在・資源変数は A の実在資源）にする。資源変数のテナントを `UrlSpec.resource()` に分けた | `PatrolPrincipalDetectionTest#指摘2_スコープ比較は子資源を固定`、`AuthzMatrixPatrolBase#url生成_実在スコープを作れる`（アンケート回答者一覧の URL） |
+| 3（中）同じ shard の旧報告が混入しても集計が成功する | 各 shard ちょうど 1 本、runid が空でない、ファイル名・ヘッダー・`end` 行の shard 番号の一致を検証する（上の「集計の検算」） | `authz-matrix-patrol-aggregate.test.mjs` の 5 試験（旧報告の写し・同じ shard 番号の 2 本・runid が空・`end` 行の番号違い・ヘッダーの番号違い。直す前の集計ではすべて 0 で終わることを確かめた） |
+| 4（中）子資源の要否表の登録漏れを番人が検出できない | 分類台帳で資源 ID 変数を持つ行 → 要否表の逆方向の照合を足す。巡回でも要否表に無い行を「契約表未登録」として対象・未検査・`childExcluded` に出す | `PatrolContractTablesTest#子資源の要否表の登録漏れ`・`#登録漏れの検出の対照`、`PatrolPrincipalDetectionTest#指摘4_契約表未登録を集計に出す` |
+
+例外台帳の増減（175 行 → 184 行）:
+
+- **消した 1 行（指摘2。誤計上と分かって出なくなった）**: `GET /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents` の `CROSS_TENANT_ADMIN`・`EXISTENCE_HIDING`。`SurveyController` はサービスへ `surveyId` と利用者 ID だけを渡し、応答の差（403 SURVEY_013／404 SURVEY_001）は子資源（アンケート）の実在から来ていた。親スコープだけを不在にすると割れない。子資源軸の `CHILD_EXISTENCE_HIDING`（2 行）と `CHILD_CROSS_TENANT`（1 行）は残る。
+- **足した 10 行（指摘1。有効な本文で比べて初めて認可に届き、割れた）**: いずれも `CHILD_EXISTENCE_HIDING`（別テナント管理者・非所属の 2 行ずつ）。`PATCH /api/v1/bulletin/threads/{threadId}/priority`（実在の子=403 COMMON_002／不在の子=404 BULLETIN_002）、`PUT /api/v1/bulletin/categories/{categoryId}`（403 COMMON_002／404 BULLETIN_001）、`POST /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions`（403 SURVEY_022／404 SURVEY_001）、`POST /api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview` と組織版（403 VISIBILITY_001／404 SCHEDULE_001）。理由列は「第2段・修正隊の実測（指摘1: …）: <応答>」。
+- ほかの 174 行は引き続き出ている。
 
 ### 残る課題
 
