@@ -45,7 +45,8 @@
 | `CHILD_EXISTENCE_HIDING` | 要否表で存在秘匿が「要」の子資源の行で、別テナント管理者・非所属に対する実在の子資源と不在の子資源の応答が割れた（`EXISTENCE_HIDING` とは別名。親スコープと子資源の両方で割れる行は両方が出る） | 第2段 AC-12 |
 | `CHILD_CROSS_TENANT` | 自テナントの親スコープに他テナントの子資源 ID を差し込んだ要求が、不在の子資源と同じ拒否にならない（または 2xx） | 第2段 AC-13 |
 | `CONTRACT_DENY_2XX`・`CONTRACT_ALLOW_DENIED` | 個別契約（B4・T6・T12）で、拒否が期待される主体が 2xx を受けた／許可が期待される主体が認可拒否を受けた | 第2段 AC-17 |
-| `WRITE_STATE_CHANGED` | 拒否が期待される書き込み要求の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった（UPDATE・論理削除・物理削除・INSERT。変えた状態は次の要求の前に要求前へ復元する）。仕組みは「第2段の隔離基盤」 | 第2段 AC-5 |
+| `DELEGATED_AUTHOR_PATH` | 契約表で代替経路が作成者本人（`AUTHOR`）の DELEGATED 行で、権限なし DEPUTY が**自分の作成した**実在資源への要求を認可で拒否された（代替経路が効いていない）。他人（管理者）の作成した資源への同じ主体の 2xx は `DEPUTY_WITHOUT_PERMISSION_2XX` | 第2段 AC-16 ② |
+| `WRITE_STATE_CHANGED` | 拒否が期待される書き込み要求（拒否の主体・種別取り違え・子資源の比較と、**期待ステータスが 2xx でない個別契約**。Codex 3回目の検分の指摘1）の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった（UPDATE・論理削除・物理削除・INSERT。変えた状態は次の要求の前に要求前へ復元する）。仕組みは「第2段の隔離基盤」 | 第2段 AC-5 |
 
 `UNDETERMINED`（保護者リンク 8 行）は「未認証で成功しない」と 5xx だけを確かめ、他は対象外（区分別集計で別に出る）。`PUBLIC` は 5xx と正常対照だけ。`SELF` は未認証の拒否と正常対照だけ（所属を要さないので所属なしの拒否は期待しない）。
 
@@ -208,7 +209,7 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 - 見るもの: 利用者・チーム・組織の本体、`memberships`・`user_roles` のうち巡回の持ち物、資源隊が登録・記録した行。未登録のテーブルは見ない（増減は組の終了時の全テーブル行数比較 `WRITE_ROWS_CHANGED` が拾う）。
 - 差の種類: INSERT（行が増えた）、物理削除（行が減った）、論理削除（`deleted_at` が NULL から値になった）、UPDATE（そのほかの列が変わった）。
 - 取り方（短縮隊で変えた。比べる対象のテーブル・行・列は減らさない）: ①要求の前後でサーバ全体の InnoDB の行操作の累計（`Innodb_rows_inserted/updated/deleted`）が同じなら、どの行も変わっていない ②累計が増えていれば全監視テーブルの要約（行数と全列のハッシュの排他的論理和。`UNION ALL` の 1 往復）を比べる ③要約が違えば全行を取り、差を説明して復元する。詳しくは下の「短縮（AC-23）」。
-- **拒否が期待される書き込み**（`Purpose.DENIED_EXPECTED`）で差が出たら違反 `WRITE_STATE_CHANGED`（証拠に表ごとの差を書く）。**許可リストに登録した正常対照・個別契約**の変更は違反にしない。
+- **拒否が期待される書き込み**（`Purpose.DENIED_EXPECTED`。拒否の主体・種別取り違え・子資源の比較）と、**拒否を期待する個別契約**（`Purpose.CONTRACT` で期待ステータスが 2xx でないもの。B4・T6・T12 の拒否側）で差が出たら違反 `WRITE_STATE_CHANGED`（証拠に表ごとの差を書く）。DB を更新してから期待どおり 403 を返す形も、復元はしたうえで違反に数える（Codex 3回目の検分の指摘1。直す前は `DENIED_EXPECTED` だけが対象で見逃した）。**許可リストに登録した正常対照・許可を期待する個別契約（T12 の SUPPORTER など）・作成者本人の経路**（`Purpose.AUTHOR_CONTROL`）の変更は違反にしない（要求前へ戻すだけ）。
 - どの場合も、差があれば**次の要求の前に要求前の状態へ復元**する（増えた行は削除、減った行は INSERT、変わった行は主キーで UPDATE。生成列は書かない）。復元のあと取り直して要求前と一致しなければ `PatrolStateRestoreException` を投げ、**当該の組を失敗として中断する**（赤にする）。要求が途中例外で終わったときも、投げ直す前に同じ復元をする（`WriteGuard#abort`）。
 - 試験: `PatrolSandboxIT#ac5_*`。UPDATE・論理削除・物理削除・INSERT がそれぞれ成功する合成 Controller（認可なし。standalone の MockMvc だけに載せ、通常のコンテキストには載せない）を、拒否が期待される主体で叩き、①`WRITE_STATE_CHANGED` を検出する ②すべての要求が同じ初期状態から始まる（後続の主体が同じ初期状態を観測する）③巡回が作っていない既存行が変わらない、を確かめる。対照として復元しない（`WriteGuard.NONE`）と初期状態がずれることも確かめる。`PatrolWritePolicyTest` は判定エンジン側（違反にする・しない、例外時・復元失敗時の流れ）。実コンテキストの巡回では `AuthzMatrixPatrolBase#ac5_書き込みで状態が変わらない` が例外台帳と突き合わせる。
 
@@ -285,7 +286,7 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
 | `delegated_contracts.tsv` ＋ `PatrolDelegations` | 委譲の契約表（契約隊 §1.4 の 115 行）。列は「メソッド・パス・型（A／B／MIXED）・必要権限・権限なし DEPUTY の扱い（`DENY`＝拒否／`ROLE`＝ロールで許可／`DEFAULT`＝本番 seed の既定権限で許可）・代替経路（`NONE`／`AUTHOR`＝作成者本人）・根拠」 |
 | `child_existence_contracts.tsv` ＋ `PatrolChildContracts` | 子資源の存在秘匿の要否表（契約隊 §3.7 の 451 行。要 382・不要 63・未確認 6） |
 | `PatrolPrincipalContracts` | 主体隊の書き込みの許可リスト。個別契約 B4・T6・T12 と、DELEGATED の書き込み行すべての正常対照（ADMIN・委譲 DEPUTY。権限なし DEPUTY に許可がある行は権限なし DEPUTY も） |
-| `PatrolResourceIds`・`PatrolResourceControls` | 資源隊との受け渡しの口（契約隊 §6）。統合後は `AuthzMatrixPatrolBase#resources()` が資源隊の `PatrolResources` を返し、`PatrolResourceControls.bodies` が正常対照の本文を渡す（下の「第2段の統合」）。実在資源の無い子資源と作成者本人の経路は「資源未対応」として数える（黙って飛ばさない） |
+| `PatrolResourceIds`・`PatrolResourceControls` | 資源隊との受け渡しの口（契約隊 §6）。統合後は `AuthzMatrixPatrolBase#resources()` が資源隊の `PatrolResources` を返し、`PatrolResourceControls.bodies` が正常対照の本文を渡す（下の「第2段の統合」）。実在資源の無い子資源は「資源未対応」として数える（黙って飛ばさない）。作成者本人の経路は、資源隊が権限なし DEPUTY 名義の資源（`PatrolResources.Side.AUTHOR`。`AUTHOR_KINDS` の 6 種別）を作り、`UrlFactory#authorUrl` がそれで URL を作る。作れない行は `authorSkipReason` の行ごとの理由（どの前提資源が無いか）で飛ばす |
 | `PatrolContractTablesTest` | 委譲の契約表と分類台帳の DELEGATED 行（運営専用を除く）が一対一、要否表の行が分類台帳に同じ区分で載っていること、**逆方向に分類台帳で資源 ID 変数を持つ行（パス変数からスコープ変数を除いたものがある行。正本 §3.2 の抜き方）がすべて要否表に同じ資源変数で載っていること**を確かめる（分類台帳だけ増えて契約表が追従しないと赤。逆方向は Codex 検分の指摘4で足した。陽性・陰性の対照つき） |
 
 `writePolicy()` は、主体隊（`PatrolPrincipalContracts.register`）と資源隊（`PatrolResourceControls.register`）を順に呼ぶ 2 段の形にした。
@@ -295,7 +296,7 @@ ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定�
 - **AC-15** ADMIN 区分（運営専用を除く）の行で、SUPPORTER・GUEST を拒否が期待される主体にする（読み・書き。書き込みも叩く）。2xx なら `SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX`。
 - **AC-16** DELEGATED 区分の各行を契約表に従って検査する。
   1. ①委譲権限つき DEPUTY（`DEPUTY_ADMIN_DELEGATED`）＝許可。GET は直接叩き（到達率 `DELEGATED/READ/DEPUTY_ADMIN_DELEGATED`）、書き込みは許可リストの正常対照（`DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED`）。2xx でなければ「入力生成不能」に積む。
-  2. ②代替経路: 契約表で権限なし DEPUTY に許可がある行（`ROLE`・`DEFAULT`）は権限なし DEPUTY を正常対照として叩く（`DELEGATED/READ/DEPUTY_ADMIN`・`DELEGATED/CONTROL/DEPUTY_ADMIN`）。作成者本人の経路（`AUTHOR`）は主体を作成者にした実在資源が要るので、`DELEGATED_AUTHOR_PATH` を対象に数えて「資源未対応」で飛ばす。
+  2. ②代替経路: 契約表で権限なし DEPUTY に許可がある行（`ROLE`・`DEFAULT`）は権限なし DEPUTY を正常対照として叩く（`DELEGATED/READ/DEPUTY_ADMIN`・`DELEGATED/CONTROL/DEPUTY_ADMIN`）。作成者本人の経路（`AUTHOR`）は、権限なし DEPUTY が**自分の作成した**実在資源（掲示板のスレッド・返信、予定コメント、アンケート〔公開・下書き〕。返信・予定コメントの親は管理者の作った資源で、親の作成者の経路で許可されないようにする）を同じ要求で叩き（書き込みは正常対照の本文。到達率 `DELEGATED/AUTHOR/DEPUTY_ADMIN`）、2xx なら成立、認可拒否なら `DELEGATED_AUTHOR_PATH`。あわせて③の他人（管理者）の作成した資源への同じ主体の要求が認可で拒否されたこと（2xx は③の違反）を確かめて検査済みにする。自分の資源への要求が認可に届かなければ「作成者本人の要求が認可に届かない」、資源を作れなければ「資源未対応（作成者本人の経路）: <行ごとの理由>」で飛ばす（Codex 3回目の検分の指摘2。直す前は 12 行とも無条件に「資源未対応」だった）。
   3. ③権限なし DEPUTY（`DEPUTY_ADMIN`）＝拒否。2xx なら `DEPUTY_WITHOUT_PERMISSION_2XX`。**①が 2xx にならない行では、③の拒否（400・入力不備の 404 を含む）を拒否の成功に数えない**（`DEPUTY_WITHOUT_PERMISSION_2XX` の「飛ばした」に理由つきで積む）。2xx は①に関わらず違反として数える。
 - **AC-12** 要否表で「要」の行だけ、親スコープ＝テナント A で、実在の子資源と不在の子資源の応答（status・`error.code`・`message`）を別テナント管理者・非所属で比べる。割れたら `CHILD_EXISTENCE_HIDING`（`EXISTENCE_HIDING` とは別名なので、重複排除でどちらかが消えることはない）。「不要」「未確認」・運営専用の行は外し、要否と資源種別ごとの件数を報告の `childExcluded` 行に出す。書き込み行は、比べる 2 主体がどちらも拒否の期待される主体のときだけ叩き、正常対照に有効な本文が登録されていれば同じ本文で叩く（指摘1）。**実在・不在の両側が認可に届かずに同じ応答（入力不正の 400 など・ハンドラ未解決・機能ゲート・5xx）になった比較は検査に数えず**、「比較の両側が認可に届かず同じ応答（検査に数えない）: <応答分類>」の理由で飛ばす（AC-13 も同じ）。分類台帳で資源 ID 変数を持つのに要否表に無い行は、`CHILD_EXISTENCE_HIDING`・`CHILD_CROSS_TENANT` の対象に数えて「契約表未登録」の理由で飛ばし、`childExcluded` 行にも「契約表未登録」で出す（指摘4。黙って消えない）。
 - **AC-13** 別テナント管理者が自テナント B の親スコープに A の実在の子資源 ID を差し込んだ要求と、同じ親スコープで不在の子 ID の要求を比べる（「A の管理者が A の親スコープに B の子資源 ID」の鏡像。テナントの役割を入れ替えただけ）。割れる、または 2xx なら `CHILD_CROSS_TENANT`。親スコープがパスに無い行は越境を作れないので理由つきで飛ばす。
@@ -530,6 +531,7 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | runid が空 | runid が空（同じ実行かを確かめられない） |
 | shard 番号の不一致 | ファイル名・ヘッダー（`runid` 行）・`end` 行の shard 番号が一致しない |
 | 台帳の再生成（`--ledger`）での不完全な報告 | 上の各 shard 1 本・runid 非空・shard 番号の一致に加え、**`end` 行の無い報告があれば書き出す前に非 0**（台帳 `ledger-shard*` の shard 欠落・runid 混在、台帳と報告の runid 違いも非 0）。直す前は `end` 行の検査より前に 0 で終わっていた（Codex 2回目の検分の指摘1） |
+| 台帳の再生成（`--ledger`）で、報告の違反集合と台帳の行が一致しない | 報告の `violation` 行（キー 4 列）の集合と、`ledger-shard*` の行（キー 4 列）の集合が完全一致しなければ書き出さずに非 0（報告にあって台帳に無い・台帳にあって報告に無い行を出す）。台帳の行の列不足・空の列、同じ違反が理由違いで 2 行も非 0。直す前は、報告に違反 1 件・台帳がヘッダーのみでも違反 0 件の台帳を書き出して 0 で終わった（Codex 3回目の検分の指摘3） |
 | 巡回の途中失敗 | 報告の最後の `end` 行が無い（`AuthzMatrixPatrolBase#report` が書き終えた印） |
 | 件数の不一致 | ①各報告の「対象−検査＝飛ばした理由の合計」②応答の分類の区分別合計＝主体別合計③入力生成不能＝到達率の（対象−成立）の合計、未到達＝基本区分の（対象−成立）の合計、理由区分の合計＝未到達④観測の 2xx＝`observe2xx` 行 |
 | 例外台帳との不一致 | 新しい違反、台帳にあって出なかった違反、違反の重複 |
@@ -540,9 +542,9 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 
 ### 違反の型別件数（実測）
 
-違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 141 本すべて緑。Codex 検分の指摘（1回目 4 件・2回目 3 件。下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18。1回目の修正の再生成モードは `3ea1b6d646`、2回目の修正の再生成モードは `50f2387abb`。2回目の修正では違反集合は変わらず、検査件数だけが減った）。
+違反 185 件＝例外台帳 185 行（完全一致）。要求 5396 件、試験 143 本すべて緑。Codex 検分の指摘（1回目 4 件・2回目 3 件・3回目 3 件。下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18。1回目の修正の再生成モードは `3ea1b6d646`、2回目は `50f2387abb`、3回目は `22782f9155`。2回目の修正では違反集合は変わらず検査件数だけが減り、3回目の修正では `WRITE_STATE_CHANGED` が 1 件増えた）。
 
-| 不変条件 | 件数 | 直す前 |
+| 不変条件 | 件数 | 1回目の指摘を直す前 |
 |---|---|---|
 | `CHILD_EXISTENCE_HIDING` | 82 | 72 |
 | `EXISTENCE_HIDING` | 61 | 62 |
@@ -552,6 +554,9 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | `TYPE_CONFUSION_2XX` | 4 | 4 |
 | `CHILD_CROSS_TENANT` | 1 | 1 |
 | `CONTRACT_DENY_2XX` | 1 | 1 |
+| `WRITE_STATE_CHANGED` | 1（3回目の指摘1で新たに見えた） | 0 |
+
+`DELEGATED_AUTHOR_PATH`・`DEPUTY_WITHOUT_PERMISSION_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX`・`MEMBER_ON_ADMIN_2XX`・`CONTRACT_ALLOW_DENIED`・`WRITE_ROWS_CHANGED` は 0。
 
 ### 検査件数と未検査の理由（実測）
 
@@ -567,7 +572,7 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | `EXISTENCE_HIDING` | 130 | 129 | 1 | スコープの変数をパス・クエリの名前から特定できない 1（「比較の両側が認可に届かず同じ応答」は 0。規則は2回目の指摘3で入れた） |
 | `TYPE_CONFUSION_2XX` | 374 | 291（直す前 362） | 83 | **取り違えの要求が認可に届かない: 入力不正 71**（2回目の指摘3で新設）、チームと組織の両方の変数があり向きを決められない 11、スコープの変数を特定できない 1 |
 | `DEPUTY_WITHOUT_PERMISSION_2XX` | 63 | 40 | 23 | ①委譲 DEPUTY が 2xx にならず③の拒否を数えない 23 |
-| `DELEGATED_AUTHOR_PATH` | 12 | 0 | 12 | 資源未対応（作成者本人の実在資源が要る）12 |
+| `DELEGATED_AUTHOR_PATH` | 12 | 12（3回目の指摘2を直す前 0） | 0 | —（12 行とも、権限なし DEPUTY が自分の作成した資源で 2xx〔到達率 `DELEGATED/AUTHOR/DEPUTY_ADMIN` 12/12〕、他人〔管理者〕の作成した資源で認可拒否。違反 0） |
 | `CHILD_EXISTENCE_HIDING` | 382 | 132（直す前 157） | 250 | 資源未対応 145、書き込みで比べる 2 主体が拒否の期待される主体でない 80、**比較の両側が認可に届かず同じ応答: 入力不正 24・5xx 1**（指摘1で新設） |
 | `CHILD_CROSS_TENANT` | 382 | 50（直す前 57） | 332 | 親スコープがパスに無い 149、資源未対応 96、書き込みで比べる主体が拒否の期待される主体でない 80、**比較の両側が認可に届かず同じ応答: 入力不正 7**（指摘1で新設） |
 
@@ -604,6 +609,18 @@ PR #5979 の Codex 検分で差し戻された 4 件を直した（製品コー�
 | 正常対照（到達率）・観測（SUPPORTER・GUEST） | 残っていない。正常対照は 2xx のときだけ成立。観測は応答分類をそのまま記録するだけで合否に数えない |
 | `CHILD_EXISTENCE_HIDING`・`CHILD_CROSS_TENANT` | 1回目の指摘1で直し済み（判定を `reachedAuthz` に共通化した） |
 | `SERVER_5XX`・`WRITE_STATE_CHANGED` | 認可の到達を前提にしない不変条件なので対象外 |
+
+3回目の検分（差し戻し 3 件）:
+
+| 指摘 | 直し方 | 対照試験 |
+|---|---|---|
+| 1（P1）拒否を期待する個別契約（B4・T6・T12 の拒否側）で、DB を更新してから 403 を返しても違反にならない | `call` に「拒否が期待される要求か」を渡し、`Purpose.DENIED_EXPECTED` に加えて、期待ステータスが 2xx でない `Purpose.CONTRACT` の状態変更も `WRITE_STATE_CHANGED` にする。正常対照・許可を期待する契約・作成者本人の経路は違反にしない（要求前へ戻すだけ）。ほかに「拒否を期待する」目的で叩く要求（拒否の主体・種別取り違え・子資源の比較・存在秘匿の比較側）は、もともと `DENIED_EXPECTED` で対象だった | `PatrolPrincipalDetectionTest#指摘1_3回目_拒否を期待する個別契約の状態変更を検出する`（合成 Controller の「状態を更新してから SUPPORTER に 403」を検出し、許可の契約〔MEMBER〕の変化と健全版は違反にしない。合成の `WriteGuard` が要求前へ戻すことも確かめる） |
+| 2（P1）作成者本人の代替経路（AC-16 ②、`DELEGATED_AUTHOR_PATH`）が 12 行すべて無条件に未検査 | 資源隊が、契約表で `AUTHOR` の 12 行が使う 6 種別（掲示板スレッド・返信、予定、予定コメント、アンケート、アンケートの下書き）を、テナント A のスコープで**権限なし DEPUTY の名義**でも作る（`PatrolResources.Side.AUTHOR`。返信・予定コメントの親は管理者の作った資源）。巡回は末端の資源変数をその資源で埋めた URL を権限なし DEPUTY で叩き（`Purpose.AUTHOR_CONTROL`）、自分の資源で認可拒否なら違反、他人（管理者）の資源への③が認可で拒否されたことと合わせて検査済みにする。作れない行は「資源未対応（作成者本人の経路）: <どの前提資源が無いか>」で行ごとに飛ばす | `PatrolPrincipalDetectionTest#指摘2_3回目_作成者本人の経路を実測する`（健全版・作成者経路が効かない欠陥版〔`DELEGATED_AUTHOR_PATH`〕・他人の資源でも許可する欠陥版〔③〕・資源が無いときの行ごとの理由） |
+| 3（P2）台帳の再生成（`--ledger`）が、報告の違反集合と台帳の行を照合しない | 報告の違反集合（キー 4 列）と `ledger-shard*` の行が完全一致しなければ書き出さずに非 0（上の「集計の検算」） | `authz-matrix-patrol-aggregate.test.mjs` の 3 試験（Codex の再現〔報告に違反 1 件・台帳はヘッダーのみ〕、報告に無い行が台帳にある、列不足と理由違いの重複。直す前の集計ではいずれも 0 で終わることを確かめた） |
+
+3回目の修正の再実測: 作成者本人の経路は 12 行すべて検査済み（未検査 0・違反 0）。要求は 12 件増えて 5396 件。例外台帳は 184 行 → 185 行（消した行は無い）:
+
+- **足した 1 行（指摘1。拒否を期待する個別契約の状態変更を検出に含めて初めて出た）**: `POST /api/v1/timeline/posts` の `SUPPORTER`・`WRITE_STATE_CHANGED`。個別契約 T6（SUPPORTER の新規投稿は 403）に対し、実測は 201 で `timeline_posts` に 1 行 INSERT（巡回は要求前へ戻した）。同じ要求の `CONTRACT_DENY_2XX`（既知の P1 CMP-261216-0922、未着手）と同根で、拒否されるべき投稿が実際に作られていることの裏付け。理由列は「第2段・修正隊の実測（3回目の指摘1: …）: 201 と timeline_posts: INSERT 1（契約は 403）…」。
 
 2回目の修正の再実測で、違反集合（184 件）・要求数（5384 件）は変わらず、例外台帳の増減は無い。変わったのは検査件数だけ（上の表の「直す前」）。
 
