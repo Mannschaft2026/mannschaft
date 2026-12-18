@@ -44,7 +44,7 @@ import java.util.UUID;
         uniqueConstraints = {
                 @UniqueConstraint(
                         name = "uq_sbc_slot_user_status",
-                        columnNames = {"slot_id", "user_id", "active_status", "deleted_at_uq"}
+                        columnNames = {"slot_id", "user_id", "active_status", "deleted_at_uq", "confirmed_close_key"}
                 )
         },
         indexes = {
@@ -121,6 +121,15 @@ public class ShiftBudgetConsumptionEntity extends BaseEntity {
     @GeneratedColumn("CASE WHEN status = 'CANCELLED' THEN NULL ELSE status END")
     @Column(name = "active_status", length = 20, insertable = false, updatable = false)
     private String activeStatus;
+
+    /**
+     * CONFIRMED の一意性を締めごとにする STORED 生成カラム（CMP-260909-2152 Codex r7 P1）。CONFIRMED は締めの印
+     * （close_event_id。印の無い旧締めは LEGACY）、それ以外は '-'。締め後訂正で取り消した原明細の勤務枠×人を、
+     * 移動先の未締めの期間の締めで CONFIRMED にしても、元の締めの CONFIRMED と一意制約で衝突しない。
+     */
+    @GeneratedColumn("CASE WHEN status = 'CONFIRMED' THEN COALESCE(HEX(close_event_id), 'LEGACY') ELSE '-' END")
+    @Column(name = "confirmed_close_key", length = 32, insertable = false, updatable = false)
+    private String confirmedCloseKey;
 
     /** 公開イベント発火時刻 */
     @Column(name = "recorded_at", nullable = false)

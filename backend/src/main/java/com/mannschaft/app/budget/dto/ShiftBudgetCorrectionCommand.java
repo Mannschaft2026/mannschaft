@@ -16,6 +16,10 @@ import java.util.UUID;
  *
  * @param kind     MODIFY / CANCEL / ADD / REVERSAL
  * @param lineKind ORIGINAL / ADDED（ADD は ADDED、REVERSAL は取り消す訂正の明細で決まるため null 可）
+ * @param targetSlotId 取り消す訂正（REVERSAL）・訂正する追加明細（ADDED の MODIFY／CANCEL）の勤務枠。書込み TX の前に
+ *                     {@code ShiftBudgetCorrectionCommandService#withTargetSlot} が読んで入れる（年度行などのロックを
+ *                     持ったまま別の接続を取らないため。Codex r7 P2）。書込み TX は、この勤務枠をロックした後に、
+ *                     ロック付きで読んだ訂正行の勤務枠と一致するかを再検証する。要求の同一性（request_hash）には含めない
  */
 public record ShiftBudgetCorrectionCommand(
         UUID commandId,
@@ -37,8 +41,16 @@ public record ShiftBudgetCorrectionCommand(
         String content,
         String reason,
         Long actorUserId,
-        Snapshot snapshot
+        Snapshot snapshot,
+        Long targetSlotId
 ) {
+
+    /** 対象の勤務枠を入れた写し。 */
+    public ShiftBudgetCorrectionCommand withTargetSlotId(Long targetSlot) {
+        return new ShiftBudgetCorrectionCommand(commandId, allocationId, targetMonth, originalTransactionDate,
+                expectedRevision, kind, lineKind, consumptionId, addedLineId, reversesCorrectionId, userId, workDate,
+                slotId, shiftId, hours, hourlyRate, content, reason, actorUserId, snapshot, targetSlot);
+    }
 
     /**
      * 締め時点の事実（shiftbudget 側の値）。
@@ -50,6 +62,8 @@ public record ShiftBudgetCorrectionCommand(
      * @param plannedSlotUsers 同じ割当の生存 PLANNED 消化の「slotId:userId」
      * @param otherCloseConfirmed 同じ割当の、この締め以外の締めで確定した消化の「slotId:userId」→ 消化行ID
      *                            （締め期間をまたぐ二重計上の検査用。その明細の訂正後の生死は budget 側が訂正行で判定する）
+     * @param ambiguousLegacyClose この締めが印の無い旧締め（LEGACY_IMPORT）で、同じ割当に旧締めが複数ある
+     *                            （印の無い確定明細がどの旧締めのものか特定できない。合計が原仕訳と偶然一致しても使わない）
      */
     public record Snapshot(
             String closeActorKind,
@@ -57,7 +71,8 @@ public record ShiftBudgetCorrectionCommand(
             Instant closedAt,
             List<ClosedLine> lines,
             Set<String> plannedSlotUsers,
-            Map<String, Long> otherCloseConfirmed
+            Map<String, Long> otherCloseConfirmed,
+            boolean ambiguousLegacyClose
     ) {
         public Snapshot {
             lines = lines == null ? List.of() : List.copyOf(lines);
@@ -77,7 +92,9 @@ public record ShiftBudgetCorrectionCommand(
          * 訂正の登録（締め記録の作成）と、訂正前の履歴の取得で同じ検査を使う（Codex r5 P2）。
          */
         public boolean matchesJournal(BigDecimal journalAmount) {
-            return journalAmount != null
+            // 同じ割当に印の無い旧締めが複数あれば、金額が一致しても明細を特定しない（4月 4,800円・5月 0円の旧締めで、
+            // 5月の明細を4月の明細として訂正させない。AC22・Codex r7 P1）
+            return !ambiguousLegacyClose && journalAmount != null
                     && exactTotal().setScale(0, java.math.RoundingMode.HALF_UP).compareTo(journalAmount) == 0;
         }
     }

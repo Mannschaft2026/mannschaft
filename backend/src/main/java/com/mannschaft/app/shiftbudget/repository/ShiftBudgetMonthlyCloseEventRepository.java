@@ -21,6 +21,10 @@ import java.util.UUID;
 @Repository
 public interface ShiftBudgetMonthlyCloseEventRepository extends JpaRepository<ShiftBudgetMonthlyCloseEventEntity, UUID> {
 
+    /** 割当の、指定の状態・由来の締めイベントの件数（同じ割当に印の無い旧締めが複数あるかの判定。Codex r7 P1）。 */
+    long countByAllocationIdAndStateAndOrigin(Long allocationId, ShiftBudgetCloseEventState state,
+                                              com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin origin);
+
     /** 割当×期間キーの有効イベント（ABORTED 以外）を {@code FOR UPDATE} で取る（Prepare・ensureCloseEvent 用）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM ShiftBudgetMonthlyCloseEventEntity e WHERE e.allocationId = :allocationId "

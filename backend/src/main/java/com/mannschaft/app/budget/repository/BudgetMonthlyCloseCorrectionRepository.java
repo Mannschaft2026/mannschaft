@@ -38,12 +38,6 @@ public interface BudgetMonthlyCloseCorrectionRepository
      * 1000 だけ減る等）。ロック付き読み取りは最新のコミット済み行を読む。各明細の最新は呼出側が revision で選ぶ。
      */
 
-    /**
-     * 訂正行（締め記録の中に限る）。ロック無しの読取。訂正の書込み TX の中では使わない（勤務枠の特定は
-     * {@code ShiftBudgetCorrectionQueryService#slotOfCorrection} が別 TX で行う）。
-     */
-    Optional<BudgetMonthlyCloseCorrectionEntity> findByIdAndCloseRecordId(UUID id, UUID closeRecordId);
-
     /** 取消（REVERSAL）の対象の訂正行を、ロック付き読み取りで読む（締め記録の中に限る）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.id = :id AND c.closeRecordId = :closeRecordId")
@@ -81,6 +75,17 @@ public interface BudgetMonthlyCloseCorrectionRepository
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.lineKind = 'ADDED' AND c.slotId IN :slotIds")
     List<BudgetMonthlyCloseCorrectionEntity> findAddedBySlotIdsForShare(@Param("slotIds") Collection<Long> slotIds);
+
+    /**
+     * 勤務枠×人の元の確定明細（ORIGINAL）の訂正行を、締め記録を問わずすべて共有ロック付きで読む（Codex r7 P1）。
+     * 公開・再公開の予定記録が、勤務枠の行ロックの後に、取り消し済みの原明細を計上済みから外すために使う
+     * （「勤務枠 → 訂正行 → 割当 → 消化行」のロック順。各明細の最新は呼出側が選ぶ）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.lineKind = 'ORIGINAL' AND c.slotId = :slotId "
+            + "AND c.userId = :userId")
+    List<BudgetMonthlyCloseCorrectionEntity> findOriginalsBySlotUserForShare(@Param("slotId") Long slotId,
+                                                                            @Param("userId") Long userId);
 
     /**
      * 指定の元の確定明細（消化行ID）の訂正行を、締め記録を問わずすべて読む（ロックなし。未計上勤務の一覧で、

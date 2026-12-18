@@ -254,6 +254,10 @@ public class ShiftBudgetConsumptionService {
                     new com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser(slotId, userId))) {
                 return RecordResult.SKIPPED_COUNTED;
             }
+            // 締め後訂正で取り消した原明細（CONFIRMED の消化行は訂正で書き換えないため残る）は計上済みとみなさない
+            // （Codex r7 P1）。勤務枠が未締めの期間へ移っていれば、移動先で予定を記録する（取り消した分がどこにも計上されない
+            // のを防ぐ）。判定は未計上一覧・ADD の重複検査と同じ規則（budget の訂正行。勤務枠の後・割当より前に共有ロックで読む）
+            Set<Long> cancelledOriginals = correctionQueryService.cancelledOriginalsOfSlotUserLocked(slotId, userId);
 
             // (2) L ＝ {T} ∪ {発見割当} を ID 昇順で FOR UPDATE
             Set<Long> lockSet = new TreeSet<>(discovered);
@@ -298,6 +302,9 @@ public class ShiftBudgetConsumptionService {
             ShiftBudgetConsumptionEntity existingPlanned = null;
             for (ShiftBudgetConsumptionEntity row : rows) {
                 if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
+                    if (cancelledOriginals.contains(row.getId())) {
+                        continue;
+                    }
                     return RecordResult.SKIPPED_COUNTED;
                 }
                 existingPlanned = row;

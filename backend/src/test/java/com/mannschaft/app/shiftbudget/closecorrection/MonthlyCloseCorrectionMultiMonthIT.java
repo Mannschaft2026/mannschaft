@@ -328,6 +328,75 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
                 slot[1], workerId)).as("復活した締め後追加で計上済みなので予定は作らない").isZero();
     }
 
+    @Test
+    @DisplayName("試練71 Codex r7 P1 印の無い旧締めが2回ある割当は、金額が偶然一致しても（4月 4,800円・5月 0円）明細を特定せず、"
+            + "登録・履歴とも BUDGET_033（409）")
+    void 試練71_旧締めが複数あれば金額が一致しても特定しない() throws Exception {
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
+        Long aprilLine = consumption(allocationId, nextSlot(), workerId, "1200", "4",
+                ShiftBudgetConsumptionStatus.CONFIRMED);
+        Long aprilJournal = legacyJournal(allocationId, LocalDate.of(2026, 4, 30), "4800");
+        Long mayJournal = legacyJournal(allocationId, LocalDate.of(2026, 5, 31), "0");
+        legacyCloseEvent(allocationId, "2026-04", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30),
+                LocalDate.of(2026, 4, 30), aprilJournal);
+        legacyCloseEvent(allocationId, "2026-05", LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31),
+                LocalDate.of(2026, 5, 31), mayJournal);
+        List<Map<String, Object>> consumptionsBefore = consumptionRows(allocationId);
+
+        correct(allocationId, "2026-04", modify(aprilLine, "1.5", "1200", 0, "旧締めの訂正"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        for (String periodKey : List.of("2026-04", "2026-05")) {
+            mvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get(base(allocationId, periodKey) + "/corrections"), adminId, orgId))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        }
+        assertThat(recordCount(allocationId, "2026-04")).isZero();
+        assertThat(correctionCount(allocationId)).isZero();
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
+        assertThat(consumptionRows(allocationId)).isEqualTo(consumptionsBefore);
+    }
+
+    @Test
+    @DisplayName("試練72 Codex r7 P1 締め済みの原明細を CANCEL した勤務枠を未締めの 5月へ移して再公開すると、5月に予定を記録し、"
+            + "5月を締めると元の 4月の確定明細と並んで確定する（一意制約に当たらない）。移動先の締め後は未計上一覧にも出ない")
+    void 試練72_取消した原明細の勤務枠は移動先で計上し直せる() throws Exception {
+        closingDay(0);
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 31));
+        hourlyRate(workerId, teamId, "1000", LocalDate.of(2026, 1, 1));
+        Long line = planned(allocationId, workerId, "1000", "8", LocalDate.of(2026, 4, 25));
+        long slotId = jdbc.queryForObject("SELECT slot_id FROM shift_budget_consumptions WHERE id = ?", Long.class, line);
+        long scheduleId = jdbc.queryForObject("SELECT schedule_id FROM shift_slots WHERE id = ?", Long.class, slotId);
+        closePeriod(APRIL);
+        correct(allocationId, "2026-04", cancel(line, 0, "4月の勤務を取消（実は5月の勤務）"))
+                .andExpect(status().isCreated());
+
+        // 勤務枠が未締めの 5月へ移り、再公開される
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 5, 12), slotId);
+        long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
+                Long.class, scheduleId);
+        int failedBefore = jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_failed_events", Integer.class);
+        recordListener.onShiftPublished(new ShiftPublishedEvent(scheduleId, teamId, adminId, null, generation));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_failed_events", Integer.class))
+                .isEqualTo(failedBefore);
+        assertThat(jdbc.queryForList("SELECT CAST(work_date AS CHAR) FROM shift_budget_consumptions WHERE slot_id = ? "
+                + "AND user_id = ? AND status = 'PLANNED' AND deleted_at IS NULL", String.class, slotId, workerId))
+                .as("取り消した原明細の勤務は移動先の 5月で予定として記録される").containsExactly("2026-05-12");
+
+        closePeriod(MAY);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_consumptions WHERE slot_id = ? AND user_id = ? "
+                + "AND status = 'CONFIRMED' AND deleted_at IS NULL", Integer.class, slotId, workerId))
+                .as("4月の原明細（取消済み）と 5月の確定明細が並ぶ").isEqualTo(2);
+        assertThat(slotUsers(uncounted(adminId, allocationId, "2026-05"))).doesNotContain(slotId + ":" + workerId);
+        // 4月の締めの明細・履歴は変わらない（原明細は書き換えない）
+        mvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get(base(allocationId, "2026-04") + "/corrections"), adminId, orgId))
+                .andExpect(status().isOk());
+    }
+
     // ───────────── Codex 検分（β）P1-1・P1-3 の回帰 ─────────────
 
     @Test

@@ -84,9 +84,13 @@ public class ShiftBudgetCorrectionSnapshotService {
                 allocationId, List.of(ShiftBudgetConsumptionStatus.PLANNED))) {
             planned.add(c.getSlotId() + ":" + c.getUserId());
         }
+        // 印の無い旧締め（LEGACY_IMPORT）が同じ割当に複数あれば、印の無い確定明細の締めを特定できない（AC22・Codex r7 P1）
+        boolean ambiguousLegacy = event != null && event.getOrigin() == ShiftBudgetCloseEventOrigin.LEGACY_IMPORT
+                && closeEventRepository.countByAllocationIdAndStateAndOrigin(allocationId,
+                        ShiftBudgetCloseEventState.CLOSED, ShiftBudgetCloseEventOrigin.LEGACY_IMPORT) > 1;
         Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind().name(),
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
-                lines, planned, otherCloseConfirmed);
+                lines, planned, otherCloseConfirmed, ambiguousLegacy);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
                 allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null,
                 event == null ? null : event.getJournalDate(), snapshot);
@@ -103,8 +107,9 @@ public class ShiftBudgetCorrectionSnapshotService {
     /**
      * 確定明細が、この締めイベントの明細か。印（close_event_id）がこの締めと一致する行、または
      * 印の無い旧行（導入前に確定。{@code NULL}）で、この締めが旧締めの取り込み（α の LEGACY_IMPORT）の場合。
-     * 印の無い旧行を新しい印付きの締め（3段締め）へは混ぜない。旧締めが複数ある割当では旧行の合計が
-     * 原仕訳と一致せず、budget の締め記録の作成が BUDGET_033 で拒否する（誤った月へ訂正を作らない）。
+     * 印の無い旧行を新しい印付きの締め（3段締め）へは混ぜない。旧締めが複数ある割当では、旧行がどの旧締めのものか
+     * 特定できないため、合計の一致に依らず budget の締め記録の作成・履歴が BUDGET_033 で拒否する
+     * （{@code Snapshot#ambiguousLegacyClose}。誤った月へ訂正を作らない）。
      */
     private static boolean belongsToClose(ShiftBudgetConsumptionEntity c, ShiftBudgetMonthlyCloseEventEntity event) {
         if (c.getCloseEventId() != null) {

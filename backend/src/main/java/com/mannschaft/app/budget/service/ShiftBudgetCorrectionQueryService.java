@@ -100,11 +100,34 @@ public class ShiftBudgetCorrectionQueryService {
         if (consumptionIds == null || consumptionIds.isEmpty()) {
             return Set.of();
         }
-        Map<Long, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
-        for (BudgetMonthlyCloseCorrectionEntity c : ShiftBudgetCorrectionCommandService.latestPerLine(
-                correctionRepository.findAllByConsumptionIds(consumptionIds))) {
-            latest.put(c.getConsumptionId(), c);
+        return cancelledOf(consumptionIds, correctionRepository.findAllByConsumptionIds(consumptionIds));
+    }
+
+    /**
+     * 勤務枠×人の元の確定明細のうち、最新の訂正で取り消されているものの消化行ID（Codex r7 P1）。公開・再公開の予定記録
+     * （shiftbudget の記録 TX）が、勤務枠の行ロックを取った後に呼ぶ。取り消し済みの原明細は計上済みとみなさず、勤務枠が
+     * 未締めの期間へ移っていれば移動先で予定を記録する（訂正は原明細を書き換えないため、元の CONFIRMED 行は残る）。
+     * 判定は未計上一覧（{@link #cancelledOriginals}）・ADD の重複検査と同じ規則（3か所で同じ関数を使う）。
+     *
+     * <p>{@link #liveAddedSlotUsersLocked} と同じく、呼出側の記録 TX に参加し、ロック待ちの間に確定した訂正まで読むため
+     * 共有ロック付きで読む（書込みはしない）。訂正行は勤務枠の後・割当と消化行より前に取る。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Set<Long> cancelledOriginalsOfSlotUserLocked(Long slotId, Long userId) {
+        if (slotId == null || userId == null) {
+            return Set.of();
         }
+        List<BudgetMonthlyCloseCorrectionEntity> rows = correctionRepository.findOriginalsBySlotUserForShare(slotId, userId);
+        Set<Long> ids = new HashSet<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : rows) {
+            ids.add(c.getConsumptionId());
+        }
+        return cancelledOf(ids, rows);
+    }
+
+    /** 訂正行から、各元の確定明細の最新の訂正で取り消されているものを選ぶ（ADD の重複検査と同じ生死の規則）。 */
+    private static Set<Long> cancelledOf(Collection<Long> consumptionIds, List<BudgetMonthlyCloseCorrectionEntity> rows) {
+        Map<Long, BudgetMonthlyCloseCorrectionEntity> latest = ShiftBudgetCorrectionCommandService.latestOriginals(rows);
         Set<Long> cancelled = new HashSet<>();
         for (Long consumptionId : consumptionIds) {
             if (!ShiftBudgetCorrectionCommandService.originalLive(latest.get(consumptionId))) {
@@ -157,23 +180,6 @@ public class ShiftBudgetCorrectionQueryService {
             }
         }
         return live;
-    }
-
-    /**
-     * 訂正行の勤務枠（最新のコミット済み行を、別の読取専用 TX で読む）。訂正の書込み TX が、訂正行をロックする前に
-     * 勤務枠をロックするために使う（Codex r5 P1: 勤務枠 → 訂正行の順にそろえ、公開・再公開の予定記録とのデッドロックを防ぐ）。
-     *
-     * <p>書込み TX の中の通常 SELECT は、年度行ロックより前に決まった REPEATABLE READ のスナップショットを読むため、
-     * ロック待ちの間に確定した訂正行（直前の取消など）が見えない。ロック付き読み取りは勤務枠より先に訂正行をロックしてしまう。
-     * そのため別 TX（{@link Propagation#REQUIRES_NEW}。行ロックを取らない）で読む。訂正行は追記のみで勤務枠は変わらないので、
-     * 読んだ後に変わることはない（対象の存在・最新性は、勤務枠のロック後に書込み TX がロック付き読み取りで再検証する）。</p>
-     *
-     * @return 勤務枠 ID。訂正行が無い・勤務枠の無い明細なら空
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public Optional<Long> slotOfCorrection(UUID correctionId, UUID closeRecordId) {
-        return correctionRepository.findByIdAndCloseRecordId(correctionId, closeRecordId)
-                .map(BudgetMonthlyCloseCorrectionEntity::getSlotId);
     }
 
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */

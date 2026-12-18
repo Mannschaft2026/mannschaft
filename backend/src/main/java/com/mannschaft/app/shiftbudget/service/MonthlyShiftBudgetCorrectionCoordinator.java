@@ -78,7 +78,7 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
                 month.toString(), facts.journalDate(), request.expectedRevision(), kind, lineKind,
                 request.consumptionId(), addedLineId, null, request.userId(), request.workDate(), request.slotId(),
                 request.shiftId(), request.hours(), request.hourlyRate(), emptyToNull(request.content()),
-                request.reason(), actorId, facts.snapshot());
+                request.reason(), actorId, facts.snapshot(), null);
         // 同じ command の再送は、後から変わりうる業務条件（締め期間・勤務者の所属・勤務枠の日付）を見る前に
         // 保存済みの結果を返す（登録後に勤務者が退会・勤務枠が移動しても、再送は1回目と同じ応答。内容違いは 409）
         java.util.Optional<ShiftBudgetCorrectionOutcome> recorded = commandService.findRecorded(command);
@@ -123,7 +123,7 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
         ShiftBudgetCorrectionCommand command = new ShiftBudgetCorrectionCommand(parseUuid(request.commandId()),
                 allocationId, month.toString(), facts.journalDate(), request.expectedRevision(),
                 BudgetMonthlyCloseCorrectionEntity.KIND_REVERSAL, null, null, null, target, null, null, null, null,
-                null, null, null, request.reason(), actorId, facts.snapshot());
+                null, null, null, request.reason(), actorId, facts.snapshot(), null);
         return finish(command, facts, organizationId);
     }
 
@@ -142,7 +142,8 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
 
     private ShiftBudgetCorrectionView finish(ShiftBudgetCorrectionCommand command,
                                              ShiftBudgetCorrectionSnapshotService.Facts facts, Long organizationId) {
-        ShiftBudgetCorrectionOutcome outcome = commandService.record(command);
+        // 対象の訂正行の勤務枠は、書込み TX（年度行・原仕訳・締め記録のロック）を始める前に読む（Codex r7 P2）
+        ShiftBudgetCorrectionOutcome outcome = commandService.record(commandService.withTargetSlot(command));
         ShiftBudgetCorrectionView view = outcome.correction();
         if (!outcome.replayed()) {
             auditLogService.record(SOURCE_AUDIT, command.actorUserId(), null, facts.teamId(), organizationId,

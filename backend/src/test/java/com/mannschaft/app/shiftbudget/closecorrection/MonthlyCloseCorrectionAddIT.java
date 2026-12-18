@@ -283,6 +283,36 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
                 "正しい追加")).andExpect(status().isCreated());
     }
 
+    // ───────────── 試練73（Codex r7 P2 訂正後の月合計の桁） ─────────────
+
+    @Test
+    @DisplayName("試練73 訂正後の月合計が保存できる桁（丸め前 DECIMAL(14,2)・円 DECIMAL(12,0)）を超える訂正は400（BUDGET_035）で、"
+            + "仕訳・訂正・締め記録は変わらない")
+    void 試練73_訂正後の月合計の桁あふれは400() throws Exception {
+        Long allocationId = closedTenThousand();
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "1", "1000", 0, "最初の追加"))
+                .andExpect(status().isCreated());
+        // 訂正を重ねて月合計が上限の直前まで来た状態（明細ごとの上限内でも積み上がる）
+        jdbc.update("UPDATE budget_monthly_close_records SET exact_total = ?, posted_total = ? WHERE allocation_id = ?",
+                new BigDecimal("999999999999.00"), new BigDecimal("999999999999"), allocationId);
+        int journalsBefore = journals(allocationId, SOURCE_CORRECTION).size();
+
+        // 丸め前は収まるが、円に丸めると 1兆円（13桁）になる
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "0.5", "1", 1, "丸めで桁あふれ"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_035"));
+        // 丸め前の合計が DECIMAL(14,2) を超える
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "1", "1", 1, "合計の桁あふれ"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_035"));
+
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(journalsBefore);
+        assertThat(jdbc.queryForObject("SELECT revision FROM budget_monthly_close_records WHERE allocation_id = ?",
+                Long.class, allocationId)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT exact_total FROM budget_monthly_close_records WHERE allocation_id = ?",
+                BigDecimal.class, allocationId)).isEqualByComparingTo("999999999999.00");
+    }
+
     // ───────────── 試練36（r4-2 復活の重複） ─────────────
 
     @Test
