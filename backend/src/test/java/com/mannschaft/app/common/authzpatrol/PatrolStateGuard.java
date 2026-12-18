@@ -33,7 +33,11 @@ import java.util.TreeSet;
  *   <li>既定: 利用者・チーム・組織の本体と、{@code memberships}・{@code user_roles} のうち巡回の持ち物（{@link PatrolScope}）。</li>
  *   <li>資源隊が {@link PatrolSandbox#registerOwned}・{@link PatrolSandbox#recordRow} で足した実在資源の行。</li>
  * </ul>
- * <p>要求ごとに {@code begin()} で全行（全列の値）を取り、{@code end()} で取り直して比べる。差は次のとおり説明する:
+ * <p>要求の前後で、監視する全テーブル・全行・全列の状態を比べる。取り方は軽い順に3段（短縮隊。比べる対象は減らさない）:
+ * ①サーバ全体の InnoDB の行操作の累計（{@code Innodb_rows_inserted/updated/deleted}）が前回と同じなら、どの行も変わっていない。
+ * ②累計が増えていれば、全監視テーブルの要約（行数と全列のハッシュ。1 往復の {@code UNION ALL}）を比べる。
+ * ③要約が違えば全行（全列の値）を取り、差を説明して復元する。要求前の全行は、要約が一致する間は前回取ったものを使う。
+ * 差は次のとおり説明する:
  * INSERT（行が増えた）、物理削除（行が減った）、論理削除（{@code deleted_at} が NULL から値になった）、UPDATE（そのほかの列が変わった）。
  * 差があれば、要求前の行の値へ戻す（増えた行は削除、減った行は INSERT、変わった行は UPDATE）。戻したあと取り直して要求前と一致しなければ
  * {@link PatrolStateRestoreException}（当該の組を失敗として中断する）。</p>

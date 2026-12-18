@@ -207,6 +207,7 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 
 - 見るもの: 利用者・チーム・組織の本体、`memberships`・`user_roles` のうち巡回の持ち物、資源隊が登録・記録した行。未登録のテーブルは見ない（増減は組の終了時の全テーブル行数比較 `WRITE_ROWS_CHANGED` が拾う）。
 - 差の種類: INSERT（行が増えた）、物理削除（行が減った）、論理削除（`deleted_at` が NULL から値になった）、UPDATE（そのほかの列が変わった）。
+- 取り方（短縮隊で変えた。比べる対象のテーブル・行・列は減らさない）: ①要求の前後でサーバ全体の InnoDB の行操作の累計（`Innodb_rows_inserted/updated/deleted`）が同じなら、どの行も変わっていない ②累計が増えていれば全監視テーブルの要約（行数と全列のハッシュの排他的論理和。`UNION ALL` の 1 往復）を比べる ③要約が違えば全行を取り、差を説明して復元する。詳しくは下の「短縮（AC-23）」。
 - **拒否が期待される書き込み**（`Purpose.DENIED_EXPECTED`）で差が出たら違反 `WRITE_STATE_CHANGED`（証拠に表ごとの差を書く）。**許可リストに登録した正常対照・個別契約**の変更は違反にしない。
 - どの場合も、差があれば**次の要求の前に要求前の状態へ復元**する（増えた行は削除、減った行は INSERT、変わった行は主キーで UPDATE。生成列は書かない）。復元のあと取り直して要求前と一致しなければ `PatrolStateRestoreException` を投げ、**当該の組を失敗として中断する**（赤にする）。要求が途中例外で終わったときも、投げ直す前に同じ復元をする（`WriteGuard#abort`）。
 - 試験: `PatrolSandboxIT#ac5_*`。UPDATE・論理削除・物理削除・INSERT がそれぞれ成功する合成 Controller（認可なし。standalone の MockMvc だけに載せ、通常のコンテキストには載せない）を、拒否が期待される主体で叩き、①`WRITE_STATE_CHANGED` を検出する ②すべての要求が同じ初期状態から始まる（後続の主体が同じ初期状態を観測する）③巡回が作っていない既存行が変わらない、を確かめる。対照として復元しない（`WriteGuard.NONE`）と初期状態がずれることも確かめる。`PatrolWritePolicyTest` は判定エンジン側（違反にする・しない、例外時・復元失敗時の流れ）。実コンテキストの巡回では `AuthzMatrixPatrolBase#ac5_書き込みで状態が変わらない` が例外台帳と突き合わせる。
@@ -405,11 +406,71 @@ SUPPORTER・GUEST の ADMIN 行の 2xx、権限なし DEPUTY の 2xx、`CONTRACT
 
 ③権限なし DEPUTY は 63 行のうち 40 行を検査し、違反 0。23 行は①が 2xx にならないので、③の拒否（400・入力不備の 404 を含む）を拒否の成功に数えていない（規則は主体隊のまま）。
 
+**AC-16 の裁定（マスター、2026-12-18）**: ①委譲 DEPUTY の正常対照が成立しない 32 行は、**理由付きで報告に残したまま AC-16 を合格とする**。前提資源（フレンド関係・再発行依頼・所属申請・ダイジェスト・アップロード済みメディア等）の追加は後続の台帳行で扱う。この 32 行は ③の拒否を拒否の成功に数えない規則のまま（合格に数えるのは AC-16 の判定であって、③の検査をしたことにはしない）。報告では `uncontrolled` 行の `DELEGATED/READ/DEPUTY_ADMIN_DELEGATED`・`DELEGATED/CONTROL/DEPUTY_ADMIN_DELEGATED` として出る（2026-12-18 の短縮隊の実測でも同じ 32 行）。
+
+| 理由 | 件数 | 行（応答） |
+|---|---|---|
+| 前提資源の不在による 404 | 18 | フレンド 4: `DELETE /api/v1/teams/{id}/friend-feed/forwards/{forwardId}`（SOCIAL_120）、`DELETE /api/v1/teams/{id}/friend-folders/{folderId}`・`DELETE …/friend-folders/{folderId}/members/{teamFriendId}`（SOCIAL_110）、`DELETE /api/v1/teams/{id}/friends/follow/{targetTeamId}`（SOCIAL_103）／組織との所属と申請 5: `DELETE /api/v1/teams/{teamSlug}/org-affiliation-restrictions/{restrictionId}`（COMMON_005）、`DELETE …/org-applications/{membershipId}`・`DELETE …/organizations/{orgSlug}`・`POST …/org-invites/{membershipId}/accept`・`POST …/org-invites/{membershipId}/reject`（TEAM_070）／再発行依頼 4: `POST /api/v1/{organizations,teams}/{slug}/invite-reissue-requests/{id}/{decline,reissue}`（ROLE_016）／チャットの招待 1: `POST /api/v1/chat/channels/{channelId}/membership-invite`（CHAT_001）／ダイジェスト 1: `POST /api/v1/timeline-digest/{id}/publish`（DIGEST_011）／ブログのメディア 1: `POST /api/v1/blog/media/{mediaId}/complete`（STORAGE_005）／確認通知の下書きの GET 2: `GET /api/v1/{organizations/{orgId},teams/{teamId}}/confirmable-notifications/drafts/{draftId}`（CONFIRMABLE_NOTIFICATION_DRAFT_NOT_FOUND。下書きは作成者本人だけが読み書きできる） |
+| 本文・前提の不備による 400 | 10 | フレンド 6: `POST /api/v1/teams/{id}/friend-feed/{postId}/forward`、`POST …/friend-folders`、`POST …/friend-folders/{folderId}/members`、`PUT …/friend-folders/{folderId}`、`POST …/friends/follow`、`POST …/friends/follow-operations`／確認通知の下書きの PUT 2: `PUT /api/v1/{organizations/{orgId},teams/{teamId}}/confirmable-notifications/drafts/{draftId}`／所属申請 1: `POST /api/v1/teams/{teamSlug}/org-applications`／ブログのメディア 1: `POST /api/v1/blog/media/upload-url`（いずれも COMMON_001。upload-url は有効な本文だと試験データのチームにストレージ契約が無く 500 STORAGE_QUOTA_002 になるので本文を置いていない） |
+| 状態の 409 | 1 | `PATCH /api/v1/{scopeType}/{scopeId}/bulletin/archive/threads/{threadId}/folder`（BULLETIN_021。アーカイブされていないスレッド） |
+| ADMIN でも 403 | 1 | `PATCH /api/v1/proxy-input-consents/{id}/approve`（COMMON_002） |
+| 既知の 500 | 2 | `POST /api/v1/{organizations/{orgId},teams/{teamId}}/announcement-templates`（COMMON_999。例外台帳の `SERVER_5XX`） |
+
 **違反の型別件数（合計 175。例外台帳 175 行と完全一致）**: `CHILD_EXISTENCE_HIDING` 72、`EXISTENCE_HIDING` 62、`SERVER_5XX` 20、`CROSS_TENANT_ADMIN_2XX` 8、`OUTSIDER_2XX` 7、`TYPE_CONFUSION_2XX` 4、`CHILD_CROSS_TENANT` 1、`CONTRACT_DENY_2XX` 1。`WRITE_STATE_CHANGED`・`WRITE_ROWS_CHANGED`・`DEPUTY_WITHOUT_PERMISSION_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` は 0。統合で台帳に足した行は 75（`CHILD_EXISTENCE_HIDING` 72、`EXISTENCE_HIDING` 2〔アンケートの一覧・詳細。slug で埋めたら認可に届き、実在=403 COMMON_002／不在=404 TEAM_001 と割れた〕、`CHILD_CROSS_TENANT` 1）。理由列は「第2段・統合隊の実測: <応答>」。統合前の 100 行はすべて引き続き出ており、削除した行は無い。
 
 途中の実測で一度出た `DELETE .../bulletin/threads/{threadId}/replies/{replyId}` の `CHILD_CROSS_TENANT`・`WRITE_STATE_CHANGED`（204／204 と返信の論理削除）は、上の「複数の資源変数」の差し替え漏れで、別テナント管理者が**自テナント B の返信**を消していた巡回側の誤りだった。直した後は出ない（製品の欠陥ではない）。
 
-**所要**: 再生成モードの Gradle 全体は、ほかの検証が同時に走っていない時間帯で 17 分 31 秒（`569bdeb170`。コンパイルを含む）、他の担当の MySQL コンテナが 2〜4 個同時に動いていた時間帯で 48 分 22 秒・1 時間 21 分 23 秒。巡回本体（`meta millis`。4 shard の合計）は 310 秒（静かなとき）〜1402 秒。台帳と一致させた後の通常モード（`0fb61ec778`、`--no-daemon`、133 試験すべて緑・違反 175＝台帳 175）は 1 回目 1 時間 11 分 3 秒（巡回本体 1431 秒）、2 回目 55 分 34 秒（同 1164 秒）で、どちらも他の担当の検証と同時に走っていた。時間の大半は書き込み要求ごとの状態の取得（監視する表ごとに 1 往復。正常対照の副作用の表を足して監視する表が増えた）で、DB の往復の遅さにそのまま比例する。目標の 15 分には届いていない。
+**所要**: 再生成モードの Gradle 全体は、ほかの検証が同時に走っていない時間帯で 17 分 31 秒（`569bdeb170`。コンパイルを含む）、他の担当の MySQL コンテナが 2〜4 個同時に動いていた時間帯で 48 分 22 秒・1 時間 21 分 23 秒。巡回本体（`meta millis`。4 shard の合計）は 310 秒（静かなとき）〜1402 秒。台帳と一致させた後の通常モード（`0fb61ec778`、`--no-daemon`、133 試験すべて緑・違反 175＝台帳 175）は 1 回目 1 時間 11 分 3 秒（巡回本体 1431 秒）、2 回目 55 分 34 秒（同 1164 秒）で、どちらも他の担当の検証と同時に走っていた。時間の大半は書き込み要求ごとの状態の取得（監視する表ごとに 1 往復。正常対照の副作用の表を足して監視する表が増えた）で、DB の往復の遅さにそのまま比例する。目標の 15 分には届いていない。短縮隊が縮めた後の値は下の「短縮（AC-23）」。
+
+## 短縮（AC-23。短縮隊、2026-12-18）
+
+統合後の通常モードは Gradle 全体で 55 分 34 秒〜1 時間 11 分 3 秒かかり、AC-23（15 分以内）を超えていた。製品コード（`src/main`）と Gradle の設定は変えず、検出力（比べる対象・違反集合・要求数）を変えずに縮めた。
+
+### 計測のしかた
+
+各 shard の報告に `timing` 行（`フェーズ名	回数	合計 ms`。`PatrolTimings`）を足した。主なフェーズ: `fixture.build`（試験データ・実在資源の準備）、`run.readPhase`・`run.writePhase`（読み取り・書き込みの巡回）、`run.rowCounts`（組の前後の全テーブル行数）、`write.settle`（非同期の後処理の待ち）、`write.request`（要求そのもの）、`write.begin`・`write.end`（状態の取得・比較）、その内訳の `guard.capture`（全行の取得）・`guard.digest`（要約）・`guard.rowOps`（行操作の累計）・`guard.restore`（復元）、`jvmUptimeAtStart`（テスト JVM の起動から巡回の開始まで。shard 0 では Spring コンテキスト・MySQL コンテナの起動と先行する試験クラスを含む）。作り直しの準備・後始末と `@AfterAll` の後始末の所要は標準出力（テスト結果 XML の system-out）に出る。
+
+### 短縮前の内訳（基準、`d7677f9955`＝`b367126409` に計測だけを足したもの）
+
+静かな時間帯（他の担当の検証・コンテナなし。常駐の開発用 MySQL・Valkey・MinIO のみ）で Gradle 全体 **20 分 1 秒**（`--no-daemon`、コンパイルを含む。133 試験すべて緑、違反 175、要求 5384）。統合隊の 55 分〜1 時間 11 分は、他の担当の検証と重なった時の値。
+
+| shard | 巡回本体（`meta millis`） | うち書き込み | うち状態の取得（`guard.capture`） | 読み取り | 試験クラス全体（巡回 2 回＝AC-1 の作り直しを含む） |
+|---|---|---|---|---|---|
+| 0 | 88.5 秒 | 63.8 秒 | 54.7 秒（1559 回 × 40 表） | 14.5 秒 | 196.8 秒 |
+| 1 | 85.8 秒 | 68.7 秒 | 60.3 秒 | 9.1 秒 | 196.1 秒 |
+| 2 | 110.3 秒 | 89.5 秒 | 79.3 秒 | 10.0 秒 | 233.8 秒 |
+| 3 | 87.9 秒 | 68.1 秒 | 60.3 秒 | 8.8 秒 | 185.2 秒 |
+
+時間の大半は書き込み要求ごとの状態の取得（要求の前後で、監視する 40 表を 1 表ずつ `SELECT *`）で、巡回本体の 6〜7 割。要求そのもの（`write.request`）は 1 shard 7〜10 秒、非同期の待ちは 0.2〜0.4 秒、復元は 1.4〜2.1 秒、組の前後の全テーブル行数は 3.5〜4.3 秒、試験データの準備は 1〜2 秒、後始末は 2〜3 秒だった。巡回は shard ごとに 2 回走る（AC-1 の「同じ JVM で作り直して再実行」）ので、状態の取得の分は 2 倍効く。
+
+### 採った手段
+
+1. **要約を 1 往復で取る**（`PatrolStateGuard#digest`）。全監視表について、行ごとに全列の値（バイト列の 16 進。NULL は `'N'`）を並べた MD5 の排他的論理和と行数を、`UNION ALL` の 1 本の SQL で取る。比べる表・行（監視の条件）・列は全行の取得と同じ。要約が要求前と同じなら全行を取らない。違えば全行を取り、従来どおり差を説明・復元・復元の検算をする。要求前の全行は、要約が一致する間は前回取ったものを使う（要約が変われば取り直す。古い全行で復元しない）。
+   - 実測すると要約 1 回は 15〜18 ms で、40 表の `SELECT *`（約 35 ms）の半分にしかならなかった（1 往復にしても、40 表ぶんの問い合わせの実行が残る。派生表をやめても同じ）。Gradle 全体は 15 分 58 秒・15 分 7 秒。
+2. **行操作の累計で「何も変わっていない」を先に確かめる**（`PatrolStateGuard#rowOps`）。要求の前後でサーバ全体の `Innodb_rows_inserted`・`Innodb_rows_updated`・`Innodb_rows_deleted` の累計（`performance_schema.global_status`）が同じなら、どの表のどの行も変わっていないので要約を取らない。累計が増えていれば（巡回の要求以外の書き込み、統計の更新等も含む）要約で確かめ直すだけなので、見逃しは生まない。前提として監視する表がすべて InnoDB であることを確かめる（違えば例外で止める）。拒否された書き込みの多くは行を 1 件も書かないので、要約は 1 shard 1366〜1622 回 → 71〜101 回になった。
+
+### 採らなかった候補
+
+- **比較対象の表を要求ごとに絞る**（要求の資源種別と無関係な表を外す）: 検出漏れの入口になるので禁止（指示どおり）。
+- **`CHECKSUM TABLE`**: 表全体が対象で、巡回が作った行だけに絞れない（他の行の変化と区別できない）。
+- **Spring コンテキストの再利用・shard の並べ方**: 4 shard と状態比較の試験はすでに同じコンテキスト・同じ MySQL を共有している（テスト JVM 1 つ）。巡回の開始までの約 165 秒（Spring・MySQL コンテナの起動と `PatrolSandboxIT` 等）は短縮の後も同じで、ここを縮めるには Gradle・Testcontainers の設定に触れる必要があり、目標に届いたので見送った。
+- **MySQL の設定（tmpfs 等）**: 既存の Testcontainers の設定のまま。測ると時間は DB の I/O ではなく問い合わせの回数に比例していた。
+- **組の前後の全テーブル行数（`run.rowCounts`）を 1 本にまとめる**: 1 shard 3〜4 秒で、目標に届いたので見送った。
+
+### 監査ログの扱い
+
+統合隊が `audit_logs` を `rowcount_ignored_tables.txt` に足して行数比較から丸ごと外していたのを、**巡回由来の監査ログ行の増加だけを数えない形に絞った**（`PatrolAuditLogCheck`）。拒否された要求が監査を残すのは状態変化ではないが、丸ごと外すと既存の監査ログの改ざん・削除（行数が変わらない UPDATE を含む）を見逃す。書き込み系の巡回の開始時点の最大 ID を記録し、終わりに ①開始時点からある監査ログ（ID がそれ以下）の行数と全列の要約が変わっていれば、②開始時点より後の行のうち記録者（`user_id`）が巡回の利用者でも無し（未認証）でもない行が増えていれば、`WRITE_ROWS_CHANGED`（`ROWCOUNT shard<n>/audit_logs`）にする。巡回の利用者・未認証が残す監査ログの増加だけを数えない。後始末（作成時点の最大 ID より後を消す）は従来どおり。試験は `PatrolSandboxIT#監査ログは巡回由来の増加だけを数えない`。実測では違反は出ていない（違反集合 175 のまま）。
+
+### 検出力の維持
+
+- 違反集合: 短縮後の各実行で 175 件、短縮前（基準）の違反キーの集合と**完全一致**（`diff` で差なし）。例外台帳 175 行と一致。
+- 要求数: 各 shard 1356・1358・1461・1209（計 5384）で短縮前と同じ。書き込みの復元（`writeRestores`）も 39・42・34・46 で同じ。
+- 試験: `authzPatrolTest` の 135 試験すべて緑（短縮前の 133 に、`PatrolSandboxIT` の 2 試験を足した）。`PatrolSandboxIT`（UPDATE・論理削除・物理削除・INSERT の検出と復元、既存行の不変）、`PatrolEngineDetectionTest`、`PatrolPrincipalDetectionTest`、`PatrolResourcesTest`、`PatrolContractTablesTest`、`PatrolIdsTest`、`PatrolWritePolicyTest` を含む。
+- 足した試験: `PatrolSandboxIT#ac5_要約の検出力`（要約が値だけの UPDATE・論理削除・物理削除・INSERT・2 行の値の入れ替え・バイト列の 1 バイトの違い・空のバイト列と NULL を区別し、監視外の既存行の変化では変わらないこと。要約が変われば要求前の全行を取り直すこと。要求中の変化を行操作の累計の増加から要約へ進んで検出・復元すること）、`PatrolSandboxIT#監査ログは巡回由来の増加だけを数えない`。
+
+### 短縮後の所要
+
+SHORTENED_TIMES_PLACEHOLDER
 
 ## 検査を飛ばした行の数え方
 
