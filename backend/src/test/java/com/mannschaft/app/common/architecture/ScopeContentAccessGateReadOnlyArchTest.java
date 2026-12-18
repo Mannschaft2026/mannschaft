@@ -97,6 +97,20 @@ class ScopeContentAccessGateReadOnlyArchTest {
     static final ArchRule extended_scope_gate_should_be_read_only = readOnlyGateRule(EXTENDED_SCOPE_GATE_CLASS_NAME);
 
     /**
+     * 試練スタブ（CMP-261008-1704 §2.2 / AC-41）: D-3T の読取側境界の 3 件目（IF）。番人の対象への登録（@ArchTest）は BE① が行う。
+     */
+    static final String FOLLOW_BATCH_SERVICE_CLASS_NAME = "com.mannschaft.app.common.visibility.FollowBatchService";
+
+    /**
+     * 試練スタブ（CMP-261008-1704 §2.2 中3 / AC-41）: IF {@code port} から取込集合内の唯一の具象実装を解決し、
+     * 実装の全メソッドから推移的に読み取り専用を検査した違反を返す。実装が 0 件・2 件以上なら違反とする。
+     * 推移先のメソッド・所属クラスの readOnly でない {@code @Transactional}（合成注釈を含む）も違反とする。実装は BE①。
+     */
+    static List<String> findPortViolations(JavaClass port, Iterable<JavaClass> candidates) {
+        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+    }
+
+    /**
      * 門 {@code gateClassName} が読み取り専用であることを求める規則。自己検査も同じ規則を DSL 経由で評価する。
      *
      * <p><b>that() で門に絞り込まない理由</b>: {@link ArchCondition#init(Collection)} に渡るのは that() で

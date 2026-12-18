@@ -61,4 +61,25 @@ public class SocialAnonymizationEventListener {
                     userId, e.getMessage(), e);
         }
     }
+
+    /**
+     * 試練スタブ（CMP-261008-1704 高1）: 30 日後の物理削除（{@link com.mannschaft.app.gdpr.event.AccountPurgedEvent}）で
+     * フォロー行を両方向とも削除し、完了を {@code AccountPurgeCompletionService} に記録する。
+     * 形は {@code ActivityStatsSettingsPurgeEventListener} に揃える（purge-pool・REQUIRES_NEW・AFTER_COMMIT）。実装は BE①。
+     *
+     * @param event 物理削除イベント
+     */
+    public void onAccountPurged(com.mannschaft.app.gdpr.event.AccountPurgedEvent event) {
+        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+    }
+
+    /**
+     * 試練スタブ（CMP-261008-1704 殿の補正 高1）: 手動再試行。実装は BE①。
+     *
+     * @param userId 物理削除されたユーザーID
+     * @return 成功なら true
+     */
+    public boolean retryPurge(Long userId) {
+        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+    }
 }

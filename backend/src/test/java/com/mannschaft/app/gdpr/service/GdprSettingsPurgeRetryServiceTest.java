@@ -47,6 +47,8 @@ class GdprSettingsPurgeRetryServiceTest {
     @Mock
     private TeamMemberProfilePurgeEventListener teamMemberProfilePurgeEventListener;
     @Mock
+    private com.mannschaft.app.social.event.SocialAnonymizationEventListener socialAnonymizationEventListener;
+    @Mock
     private Clock clock;
 
     @InjectMocks
@@ -120,6 +122,23 @@ class GdprSettingsPurgeRetryServiceTest {
         assertThat(entity.getLastRetriedAt()).isEqualTo(RETRIED_AT_SERVER);
         assertThat(entity.getCompletedAt()).isEqualTo(COMPLETED_AT_SERVER);
         verify(completionStatusRepository).save(entity);
+    }
+
+    @Test
+    @DisplayName("CMP-261008-1704 AC-20c: social（フォロー行の物理削除）の再試行は所有リスナーに委譲され、成功後に SUCCESS へ進む（試練）")
+    void socialFollowPurgeCanRetry() {
+        Long userId = 1704L;
+        var social = buildPendingEntity(userId, "social");
+        given(completionStatusRepository.findByUserIdAndDomainName(userId, "social"))
+                .willReturn(Optional.of(social));
+        given(clock.instant()).willReturn(RETRIED_AT, COMPLETED_AT);
+        given(socialAnonymizationEventListener.retryPurge(userId)).willReturn(true);
+
+        assertThat(service.supports("social")).isTrue();
+        assertThat(service.retryDomainPurge(userId, "social").succeeded()).isTrue();
+
+        verify(socialAnonymizationEventListener).retryPurge(userId);
+        assertThat(social.getStatus()).isEqualTo("SUCCESS");
     }
 
     @Test

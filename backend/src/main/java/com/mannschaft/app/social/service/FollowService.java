@@ -95,6 +95,18 @@ public class FollowService {
     }
 
     /**
+     * 試練スタブ（CMP-261008-1704）: {@code a} と {@code b} の間の USER→USER フォローを両方向とも削除する
+     * （ブロック成立と同じ取引で呼ばれる。軍議案 §2.3）。TEAM/ORG のフォローには触れない。実装は BE①。
+     *
+     * @param a 一方のユーザーID
+     * @param b 他方のユーザーID
+     */
+    @Transactional
+    public void removeUserFollowsBetween(Long a, Long b) {
+        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+    }
+
+    /**
      * フォロー一覧（自分がフォローしている対象）を取得する。
      *
      * @param userId ユーザーID

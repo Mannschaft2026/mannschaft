@@ -226,4 +226,12 @@ public interface FollowRepository extends JpaRepository<FollowEntity, Long> {
             @Param("followerId") Long followerId,
             @Param("followedType") FollowerType followedType,
             @Param("followedId") Long followedId);
+
+    /**
+     * 試練スタブ（CMP-261008-1704）: viewer が USER→USER でフォローしている作者 ID を {@code authorIds} の中から 1 本の SQL で返す。
+     * 実装は BE①（{@code @Query} に置き換え、{@code FollowerType} で USER/USER に限定する）。
+     */
+    default java.util.Set<Long> findFollowedUserIds(Long viewerUserId, java.util.Collection<Long> authorIds) {
+        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+    }
 }
