@@ -99,7 +99,7 @@ class BlogPostVisibilityResolverTest {
             Long id, Long teamId, Long organizationId,
             Visibility visibility, PostStatus status) {
         return BlogPostVisibilityProjection.of(
-                id, teamId, organizationId, AUTHOR_ID, null, visibility, status);
+                id, teamId, organizationId, AUTHOR_ID, null, visibility, status, null);
     }
 
     // ========================================================================
@@ -125,7 +125,7 @@ class BlogPostVisibilityResolverTest {
         void teamScope() {
             BlogPostVisibilityProjection p = BlogPostVisibilityProjection.of(
                     POST_ID, TEAM_ID, null, AUTHOR_ID, null,
-                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED, null);
             assertThat(p.scopeType()).isEqualTo("TEAM");
             assertThat(p.scopeId()).isEqualTo(TEAM_ID);
         }
@@ -135,7 +135,7 @@ class BlogPostVisibilityResolverTest {
         void orgScope() {
             BlogPostVisibilityProjection p = BlogPostVisibilityProjection.of(
                     POST_ID, null, ORG_ID, AUTHOR_ID, null,
-                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED, null);
             assertThat(p.scopeType()).isEqualTo("ORGANIZATION");
             assertThat(p.scopeId()).isEqualTo(ORG_ID);
         }
@@ -145,7 +145,7 @@ class BlogPostVisibilityResolverTest {
         void personalBlogScope() {
             BlogPostVisibilityProjection p = BlogPostVisibilityProjection.of(
                     POST_ID, null, null, AUTHOR_ID, null,
-                    Visibility.PRIVATE, PostStatus.PUBLISHED);
+                    Visibility.PRIVATE, PostStatus.PUBLISHED, null);
             assertThat(p.scopeType()).isNull();
             assertThat(p.scopeId()).isNull();
         }
@@ -155,7 +155,7 @@ class BlogPostVisibilityResolverTest {
         void teamPreferredOverOrg() {
             BlogPostVisibilityProjection p = BlogPostVisibilityProjection.of(
                     POST_ID, TEAM_ID, ORG_ID, AUTHOR_ID, null,
-                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED, null);
             assertThat(p.scopeType()).isEqualTo("TEAM");
             assertThat(p.scopeId()).isEqualTo(TEAM_ID);
         }
@@ -387,13 +387,13 @@ class BlogPostVisibilityResolverTest {
         private BlogPostVisibilityProjection customProjection() {
             return BlogPostVisibilityProjection.of(
                     GATE_POST_ID, TEAM_ID, null, AUTHOR_ID, null,
-                    Visibility.CUSTOM, PostStatus.PUBLISHED);
+                    Visibility.CUSTOM, PostStatus.PUBLISHED, null);
         }
 
         private BlogPostVisibilityProjection publicProjection() {
             return BlogPostVisibilityProjection.of(
                     GATE_POST_ID, TEAM_ID, null, AUTHOR_ID, null,
-                    Visibility.PUBLIC, PostStatus.PUBLISHED);
+                    Visibility.PUBLIC, PostStatus.PUBLISHED, null);
         }
 
         @Test
@@ -414,7 +414,7 @@ when(paymentGateService.checkAccessBatch(eq("POST"), any(), eq(VIEWER_ID), any(M
         void membersVisibility_hiddenGate_isExcluded() {
             BlogPostVisibilityProjection members = BlogPostVisibilityProjection.of(
                     GATE_POST_ID, TEAM_ID, null, AUTHOR_ID, null,
-                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED);
+                    Visibility.MEMBERS_ONLY, PostStatus.PUBLISHED, null);
             when(blogPostRepository.findVisibilityProjectionsByIdIn(any())).thenReturn(List.of(members));
             when(membershipBatchQueryService.snapshotForUser(any(), any(), any()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
