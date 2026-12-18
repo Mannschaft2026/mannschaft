@@ -1172,6 +1172,8 @@ docker compose up -d
 docker ps  # mannschaft-mysql と mannschaft-valkey が Running であれば OK
 ```
 
+トリガーを含む migration（V13.045・V13.046・V303 など）のため、MySQL は `log_bin_trust_function_creators=1` が必要（binlog 有効でアプリ用ユーザーに SUPER が無い環境で、これが無いと CREATE TRIGGER が失敗する）。本番（RDS）はパラメータグループで設定する（2026-12-18 マスター裁可・案A）。 `docker-compose.yml` の MySQL は起動引数で設定済み。この設定より前に作ったコンテナは、作り直すか、root で `SET PERSIST log_bin_trust_function_creators = 1;` を実行する。
+
 ### 本番FEコンテナのヘルスチェック
 
 本番FEコンテナは `HOST=0.0.0.0` / `PORT=3000` で待ち受け、healthは `http://127.0.0.1:3000/` をGETする。`localhost` がIPv6を先に解決する環境でもIPv4待受と一致させるためである。main push限定のFrontend CIは公開HTTPを60秒、続いてDocker `healthy` を180秒の期限で待ち、成功時にも公開HTTPを再確認する。状態不正・health欠損・期限超過は失敗とし、コンテナ状態とログを出力して専有コンテナを撤去する。開発用ブラウザURLは下記の `localhost` を使う。
