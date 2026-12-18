@@ -57,6 +57,13 @@ let api: APIRequestContext
 const tokens: Record<string, string> = {}
 const userIds: Record<string, number> = {}
 const createdAlbums: { id: number; owner: string }[] = []
+/** 発行した招待トークン。参加の成否にかかわらず後始末で失効させる（発行直後・参加より前に記録する）。 */
+const issuedInvites: {
+  kind: 'teams' | 'organizations'
+  slug: string
+  id: number
+  owner: string
+}[] = []
 let orgMemberJoined = false
 let team2AdminJoinedTeam1 = false
 
@@ -92,10 +99,12 @@ async function joinByInvite(
 ) {
   const inv = await api.post(`/api/v1/${kind}/${slug}/invite-tokens`, {
     headers: auth(inviter),
-    data: { roleId: ROLE_MEMBER, maxUses: 1 },
+    data: { roleId: ROLE_MEMBER, maxUses: 1, expiresIn: '1d' },
   })
   expect(inv.status(), '招待トークン作成').toBe(201)
-  const token = ((await inv.json()).data as { token: string }).token
+  const issued = (await inv.json()).data as { token: string; id: number }
+  issuedInvites.push({ kind, slug, id: issued.id, owner: inviter })
+  const token = issued.token
   const join = await api.post(`/api/v1/invite/${token}/join`, { headers: auth(joiner) })
   expect(join.status(), '招待での参加').toBe(200)
 }
@@ -177,6 +186,13 @@ test.afterAll(async () => {
   for (const a of createdAlbums) {
     await cleanup(`アルバム ${a.id} の削除`, () =>
       api.delete(`/api/v1/gallery/albums/${a.id}`, { headers: auth(a.owner) }),
+    )
+  }
+  for (const inv of issuedInvites) {
+    await cleanup(`招待トークン ${inv.id} の失効`, () =>
+      api.delete(`/api/v1/${inv.kind}/${inv.slug}/invite-tokens/${inv.id}`, {
+        headers: auth(inv.owner),
+      }),
     )
   }
   if (orgMemberJoined) {
