@@ -21,7 +21,7 @@ const post = {
 } satisfies BlogPostResponse
 const wrappers: VueWrapper[] = []
 const stubs = {
-  BackButton: true, PageLoading: true, TimelineMitayoButton: true, BlogSeriesNav: true, BlogRelatedPosts: true,
+  BackButton: true, PageLoading: true, TimelineMitayoButton: true, UserFollowButton: true, BlogSeriesNav: true, BlogRelatedPosts: true,
   BlogPostDetail: { props: ['post'], template: '<article>{{ post.content.title }}</article>' },
   PaywallLock: { template: '<slot />' },
   DashboardEmptyState: { props: ['message'], template: '<p data-testid="empty">{{ message }}</p>' },
