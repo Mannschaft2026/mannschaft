@@ -98,7 +98,6 @@ Class <com.mannschaft.app.cms.entity.BlogPostEntity> is not assignable to com.ma
 Class <com.mannschaft.app.cms.entity.BlogPostReactionEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogPostReactionEntity.java:0)
 Class <com.mannschaft.app.cms.entity.BlogPostRevisionEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogPostRevisionEntity.java:0)
 Class <com.mannschaft.app.cms.entity.BlogPostSeriesEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogPostSeriesEntity.java:0)
-Class <com.mannschaft.app.cms.entity.BlogPostShareEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogPostShareEntity.java:0)
 Class <com.mannschaft.app.cms.entity.BlogPostTagEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogPostTagEntity.java:0)
 Class <com.mannschaft.app.cms.entity.BlogTagEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (BlogTagEntity.java:0)
 Class <com.mannschaft.app.cms.entity.UserBlogSettingsEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (UserBlogSettingsEntity.java:0)

@@ -1,14 +1,11 @@
 package com.mannschaft.app.cms;
 
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostRevisionEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
-import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 実 DB で「Connection is read-only」にならず書き込めることを固定する。
  *
  * <p>委譲先の {@code @Transactional} は REQUIRED で外側の readOnly 取引に参加するため、ファサード側に
- * {@code @Transactional} が無いと書込時に 500 になる（実機で restoreRevision・sharePost を確認）。
+ * {@code @Transactional} が無いと書込時に 500 になる（実機で restoreRevision と、撤去した旧共有 API で確認）。
  * モックの単体テストでは取引の readOnly を再現できないので、テスト全体の取引を置かず実 DB で呼ぶ。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -71,22 +68,6 @@ class BlogPostDelegatedWriteTxIT extends AbstractMySqlIntegrationTest {
 
         assertThat(jdbcTemplate.queryForObject("SELECT title FROM blog_posts WHERE id = ?", String.class, postId))
                 .isEqualTo("旧題");
-    }
-
-    @Test
-    @DisplayName("sharePost / revokeShare: 共有を作成でき、取り消すと行が消える")
-    void sharePostとrevokeShareは書き込める() {
-        Long teamId = transactionTemplate.execute(s -> TeamOrgFixtureHelper.insertTeam(em, "委譲チーム", "deleg-" + key));
-
-        SharePostResponse shared = blogPostService.sharePost(postId, userId, new SharePostRequest(teamId, null));
-
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM blog_post_shares WHERE id = ?", Long.class, shared.getShareId())).isEqualTo(1L);
-
-        blogPostService.revokeShare(postId, shared.getShareId(), userId);
-
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM blog_post_shares WHERE id = ?", Long.class, shared.getShareId())).isZero();
     }
 
     @Test

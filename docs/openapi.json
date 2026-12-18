@@ -139,10 +139,6 @@
       "description": "非公開村への招待の発行・失効・受諾"
     },
     {
-      "name": "個人ブログ",
-      "description": "F06.1 個人ブログ記事CRUD・共有・セルフレビュー設定"
-    },
-    {
       "name": "フレンドコンテンツ転送",
       "description": "F01.5 Phase 1 フレンド投稿転送・取消・透明性API"
     },
@@ -1581,6 +1577,10 @@
     {
       "name": "大会連絡スペース",
       "description": "F08.7.1 参加者向け連絡スペース一覧"
+    },
+    {
+      "name": "個人ブログ",
+      "description": "F06.1 個人ブログ記事CRUD・セルフレビュー設定"
     },
     {
       "name": "フレンド通知",
@@ -37464,48 +37464,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBlogPostResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/users/me/blog/posts/{id}/share": {
-      "post": {
-        "tags": [
-          "個人ブログ"
-        ],
-        "summary": "個人ブログ記事共有",
-        "operationId": "sharePost",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SharePostRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "共有成功",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSharePostResponse"
                 }
               }
             }
@@ -158980,40 +158938,6 @@
         }
       }
     },
-    "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
-      "delete": {
-        "tags": [
-          "個人ブログ"
-        ],
-        "summary": "共有取消",
-        "operationId": "revokeShare",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "shareId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "取消成功"
-          }
-        }
-      }
-    },
     "/api/v1/users/blocks/{blockedId}": {
       "delete": {
         "tags": [
@@ -188779,48 +188703,6 @@
           },
           "visibility": {
             "type": "string"
-          }
-        }
-      },
-      "SharePostRequest": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "teamId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "ApiResponseSharePostResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/SharePostResponse"
-          }
-        }
-      },
-      "SharePostResponse": {
-        "type": "object",
-        "properties": {
-          "blogPostId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "organizationId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "shareId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "teamId": {
-            "type": "integer",
-            "format": "int64"
           }
         }
       },
