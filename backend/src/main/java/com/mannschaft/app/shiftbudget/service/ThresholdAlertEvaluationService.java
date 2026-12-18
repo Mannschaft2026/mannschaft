@@ -3,7 +3,6 @@ package com.mannschaft.app.shiftbudget.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion;
 import com.mannschaft.app.budget.entity.BudgetConfigEntity;
 import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -94,6 +93,9 @@ public class ThresholdAlertEvaluationService {
     private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
     @org.springframework.beans.factory.annotation.Autowired
     private PlatformTransactionManager transactionManager;
+    /** 訂正差額と消化額を同じ時点で整合した値として読む共通の部品（上と同じ理由でフィールド注入）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ShiftBudgetCorrectionConsistentRead consistentRead;
     /**
      * 判定に使う確定額の基準（生存 CONFIRMED 消化の生合計。reader と同じ。CMP-260910-1558）の読取。
      * 上と同じ理由でフィールド注入（同ドメインの Repository）。
@@ -129,29 +131,18 @@ public class ThresholdAlertEvaluationService {
      * TX の中で {@link #fireDecision} を呼ぶ（TX の中で budget を読まない。Codex r3 P1-A／r8 P1）。</p>
      *
      * @return 判定結果。対象の割当が不在・論理削除済みなら null
-     * @throws IllegalStateException 判定中に訂正が続き、整合した値を得られないとき（誤った値で副作用を起こさない）
+     * @throws com.mannschaft.app.common.BusinessException 判定中に訂正が続き、整合した値を得られないとき（409 BUDGET_026。誤った値で副作用を起こさない）
      */
     public Decision consistentDecision(Long allocationId) {
         // 訂正差額（budget）と消化額（shiftbudget）は別々の時点で読む。その間に取消と再公開が確定すると、取消前の差額と
         // 再公開後の予定額を二重に足した「どの時点にも無い値」で警告・承認ワークフローを起動してしまう（警告は残り、後の
-        // 正しい再評価でも消えない）。消化額を読んだ後に差額の版（訂正番号の合計）を読み直し、変わっていなければ同じ時点で
-        // 整合した値として判定を確定し、そのあとで副作用（警告・通知・ワークフロー・監査）を実行する（Codex r8 P1）
-        for (int attempt = 1; attempt <= MAX_CONSISTENT_READS; attempt++) {
-            ShiftBudgetCorrectionDeltaVersion before = correctionDeltaReader.versionOf(allocationId);
-            Decision decision = inNewTransaction(() -> decide(allocationId, before.exact()));
-            ShiftBudgetCorrectionDeltaVersion after = correctionDeltaReader.versionOf(allocationId);
-            if (before.sameVersion(after)) {
-                return decision;
-            }
-            log.info("F08.7 閾値判定: 判定中に訂正が確定したため読み直す: allocId={}, attempt={}", allocationId, attempt);
-        }
-        // 訂正が続いて整合した値を得られない。誤った値で副作用を起こさず、呼出側の失敗イベント（再試行）に任せる
-        throw new IllegalStateException("閾値判定中に訂正が続いたため、整合した消化額を得られませんでした: allocId="
-                + allocationId);
+        // 正しい再評価でも消えない）。読む前後の訂正番号を照合する共通の部品で、同じ時点で整合した値だけで判定する
+        // （揃わなければ副作用を起こさず例外。呼出側の失敗イベントへ。Codex r8 P1／r9 P2）
+        return consistentRead.read(List.of(allocationId), () -> {
+            BigDecimal correctionDelta = correctionDeltaReader.totalOf(allocationId);
+            return inNewTransaction(() -> decide(allocationId, correctionDelta));
+        });
     }
-
-    /** 判定中に訂正が確定したときに読み直す上限。 */
-    static final int MAX_CONSISTENT_READS = 3;
 
     /**
      * 同じ時点で整合した値による判定結果（副作用はまだ起こしていない）。

@@ -87,7 +87,8 @@ class ShiftBudgetSummaryServiceTest {
                 alertRepository, featureService, accessControlService, scopeContentAccessGate);
         facade = new ShiftBudgetSummaryFacade(featureService,
                 new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), service,
-                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> ShiftBudgetCorrectionOverlay.EMPTY));
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY),
+                new ShiftBudgetCorrectionConsistentRead(org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY)));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }

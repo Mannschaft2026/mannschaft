@@ -123,7 +123,8 @@ class ShiftBudgetEndToEndIntegrationTest {
                 alertRepository, featureService, accessControlService, scopeContentAccessGate);
         summaryService = new ShiftBudgetSummaryFacade(featureService,
                 new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), calculationService,
-                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> ShiftBudgetCorrectionOverlay.EMPTY));
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY),
+                new com.mannschaft.app.shiftbudget.service.ShiftBudgetCorrectionConsistentRead(org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY)));
 
         allocation = ShiftBudgetAllocationEntity.builder()
                 .organizationId(ORG_ID).teamId(TEAM_ID)

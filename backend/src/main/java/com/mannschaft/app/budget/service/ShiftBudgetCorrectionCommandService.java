@@ -143,6 +143,11 @@ public class ShiftBudgetCorrectionCommandService {
         BudgetTransactionEntity journal = requireSingle(transactionRepository
                 .findBySourceForUpdate(ShiftBudgetJournalSources.MONTHLY, cmd.allocationId(),
                         cmd.originalTransactionDate()));
+        // 3b 汎用取消の禁止（BUDGET_023）より前に反転された月次締め仕訳は、反転仕訳が生きている限り収支が 0 で、訂正後の
+        // 月合計と食い違う（訂正の差額仕訳を重ねると実際の収支とずれる）。整合性を回復するまで訂正させない（Codex r9 P1）
+        if (transactionRepository.existsByReversalOfId(journal.getId())) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_033);
+        }
 
         // 4 ロック待ちの間に同 command が確定していないか。この TX は READ COMMITTED なので、ロックを取らない通常の読み取りで
         // 最新のコミット済み行を読める。以前は REPEATABLE READ のスナップショットを避けるため欠番の command_id を FOR UPDATE で

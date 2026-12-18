@@ -271,6 +271,10 @@ const addReason = ref('')
 const addSubmitting = ref(false)
 /** 訂正番号の競合（別の管理者が同じ締め期間を訂正した）後に、一覧と訂正番号を取り直して再操作を待っている。 */
 const addConflict = ref(false)
+/** 確認ダイアログを開いた（または競合で取り直した）ときの時給の初期値。利用者が時給を編集したかの判定に使う。 */
+const addRateInitial = ref('')
+/** 競合で取り直した勤務日の時給の初期値が、利用者の編集済みの時給と食い違う（新しい初期値。無ければ null）。 */
+const addRateChangedTo = ref<number | null>(null)
 /**
  * 締め後追加の操作の世代。ダイアログを開く・閉じる・組織を切り替えるたびに進める。送信時の世代と組織を応答の時点で照合し、
  * 古い応答（勤務Aの送信後に閉じて勤務Bを開いた等）が今のダイアログを閉じたり、別の対象で競合の回復をしたりしないようにする
@@ -376,6 +380,8 @@ function openAdd(item: UncountedShift) {
   addSubmitting.value = false
   addTarget.value = item
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
+  addRateInitial.value = addRate.value
+  addRateChangedTo.value = null
   addReason.value = ''
   addConflict.value = false
   addVisible.value = true
@@ -404,6 +410,17 @@ async function recoverAddConflict() {
   if (fresh && fresh.add_available) {
     addTarget.value = fresh
     addConflict.value = true
+    // 勤務枠が時給改定日をまたいで移動していれば、勤務日に有効な時給の初期値も変わる（Codex r9 P2）。利用者が時給を
+    // 編集していなければ新しい初期値に差し替え、編集済みなら差し替えずに変わったことを示して確認させる
+    const freshRate = fresh.hourly_rate == null ? '' : String(fresh.hourly_rate)
+    if (addRate.value === addRateInitial.value) {
+      addRate.value = freshRate
+      addRateChangedTo.value = null
+    }
+    else if (freshRate !== addRateInitial.value) {
+      addRateChangedTo.value = fresh.hourly_rate ?? null
+    }
+    addRateInitial.value = freshRate
     return
   }
   addVisible.value = false
@@ -516,6 +533,8 @@ function resetUncounted() {
   addVisible.value = false
   addTarget.value = null
   addRate.value = ''
+  addRateInitial.value = ''
+  addRateChangedTo.value = null
   addReason.value = ''
   addConflict.value = false
 }
@@ -781,6 +800,9 @@ whenAdminGuardReady(ready, load)
       <div v-if="addTarget" class="flex flex-col gap-3">
         <Message v-if="addConflict" severity="warn" :closable="false" data-testid="uncounted-add-conflict">
           {{ t('shiftBudget.uncounted.conflictRetry') }}
+        </Message>
+        <Message v-if="addRateChangedTo != null" severity="warn" :closable="false" data-testid="uncounted-add-rate-changed">
+          {{ t('shiftBudget.uncounted.rateChanged', { rate: addRateChangedTo }) }}
         </Message>
         <p class="text-sm text-surface-600">
           {{ t('shiftBudget.uncounted.addSummary', {

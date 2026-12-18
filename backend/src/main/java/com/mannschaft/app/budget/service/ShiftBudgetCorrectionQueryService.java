@@ -6,7 +6,6 @@ import com.mannschaft.app.budget.dto.ShiftBudgetCloseView;
 import com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionCommand.Snapshot;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
-import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionHistoryView;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionView;
@@ -62,15 +61,19 @@ public class ShiftBudgetCorrectionQueryService {
     }
 
     /**
-     * 割当の丸め前の訂正差額合計と、その版（締め記録の訂正番号の合計）を同じ1文で読む（Codex r8 P1。閾値判定が
-     * 消化額を読んだ前後で版を照合し、同じ時点で整合した値だけで警告・承認ワークフローを起動するため）。
+     * 割当ごとの訂正の版（締め記録の訂正番号の合計）。締め記録の無い割当は含めない（呼出側の照合では「無い」同士で一致）。
+     * 割当数に依らず1クエリ（空なら0クエリ）。shiftbudget の {@code ShiftBudgetCorrectionConsistentRead} が、訂正の値と
+     * 基準額を読んだ前後で照合する（Codex r8 P1／r9 P2）。
      */
-    public ShiftBudgetCorrectionDeltaVersion correctionDeltaVersion(Long allocationId) {
-        List<Object[]> rows = recordRepository.sumExactDeltaAndRevisionByAllocationId(allocationId);
-        if (rows.isEmpty() || rows.get(0)[1] == null) {
-            return ShiftBudgetCorrectionDeltaVersion.NONE;
+    public Map<Long, Long> correctionVersions(Collection<Long> allocationIds) {
+        if (allocationIds == null || allocationIds.isEmpty()) {
+            return Map.of();
         }
-        return new ShiftBudgetCorrectionDeltaVersion((BigDecimal) rows.get(0)[0], ((Number) rows.get(0)[1]).longValue());
+        Map<Long, Long> versions = new HashMap<>();
+        for (Object[] row : recordRepository.sumRevisionByAllocationIds(allocationIds)) {
+            versions.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+        return versions;
     }
 
     /**
@@ -250,6 +253,40 @@ public class ShiftBudgetCorrectionQueryService {
     }
 
     /**
+     * 締めが訂正できる状態か（訂正の登録・履歴・未計上一覧で同じ判定。Codex r5 P2／r9 P1）。月次締め仕訳が無ければ 404、
+     * 複数あれば 409、訂正できなければ 409 {@code BUDGET_033}。
+     *
+     * @param journalDate 原月次仕訳の日付（締めイベントが持つ）
+     */
+    public void requireCorrectable(Long allocationId, LocalDate journalDate, Snapshot facts) {
+        List<BudgetTransactionEntity> journals = transactionRepository.findBySourceTypeAndSourceIdAndTransactionDate(
+                ShiftBudgetJournalSources.MONTHLY, allocationId, journalDate);
+        if (journals.isEmpty()) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_024);
+        }
+        if (journals.size() > 1) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_025);
+        }
+        BudgetTransactionEntity journal = journals.get(0);
+        requireCorrectable(journal, recordRepository.findByOriginalTransactionId(journal.getId()), facts);
+    }
+
+    /**
+     * 訂正できない締め: ① 汎用取消の禁止より前に反転された月次締め仕訳（生存する反転仕訳がある。収支は 0 で、訂正後の月合計と
+     * 食い違う。Codex r9 P1）、② 締め記録がまだ無く（訂正前）、明細集合を特定できない（確定明細の合計が原仕訳と合わない・
+     * 印の無い旧締めが同じ割当に複数ある。Codex r5 P2）。
+     */
+    private void requireCorrectable(BudgetTransactionEntity journal, Optional<BudgetMonthlyCloseRecordEntity> record,
+                                    Snapshot facts) {
+        if (transactionRepository.existsByReversalOfId(journal.getId())) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_033);
+        }
+        if (record.isEmpty() && !facts.matchesJournal(journal.getAmount())) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_033);
+        }
+    }
+
+    /**
      * 締め事実と訂正履歴（revision 昇順）。締め記録がまだ無い月（訂正前）は、原仕訳と shiftbudget の値から
      * 「締めた事実」を合成して返す（履歴は空）。月次締め仕訳が無ければ 404、複数あれば 409。
      *
@@ -270,12 +307,8 @@ public class ShiftBudgetCorrectionQueryService {
         }
         BudgetTransactionEntity journal = journals.get(0);
         Optional<BudgetMonthlyCloseRecordEntity> found = recordRepository.findByOriginalTransactionId(journal.getId());
+        requireCorrectable(journal, found, facts);
         if (found.isEmpty()) {
-            // 締め記録の作成（訂正の登録）と同じ明細集合の整合性検査（Codex r5 P2）。印の無い旧締め（LEGACY_IMPORT）が
-            // 同じ割当に複数あると、close_event_id の無い確定明細がすべての旧締めに数えられ、元件数を誤る。特定できなければ 409。
-            if (!facts.matchesJournal(journal.getAmount())) {
-                throw new BusinessException(BudgetErrorCode.BUDGET_033);
-            }
             return new ShiftBudgetCorrectionHistoryView(new ShiftBudgetCloseView(journal.getAmount(),
                     facts.lines().size(), facts.closedAt() != null ? facts.closedAt()
                             : journal.getCreatedAt().atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant(),

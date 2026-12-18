@@ -87,7 +87,8 @@ class ShiftBudgetSummaryFacadeTest {
         context.registerBean(ShiftBudgetSummaryFacade.class, () -> new ShiftBudgetSummaryFacade(
                 featureService, context.getBean(ShiftBudgetSummaryAccessPolicy.class),
                 context.getBean(ShiftBudgetSummaryService.class),
-                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> ShiftBudgetCorrectionOverlay.EMPTY)));
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY),
+                new ShiftBudgetCorrectionConsistentRead(org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY))));
         context.refresh();
         facade = context.getBean(ShiftBudgetSummaryFacade.class);
     }

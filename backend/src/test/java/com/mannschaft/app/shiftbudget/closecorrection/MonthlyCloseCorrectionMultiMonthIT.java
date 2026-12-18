@@ -689,6 +689,44 @@ class MonthlyCloseCorrectionMultiMonthIT extends MonthlyCloseCorrectionTestBase 
         }
     }
 
+    @Test
+    @DisplayName("試練77 Codex r9 P1 導入前に汎用取消（反転仕訳）された旧締めは、明細の合計が原仕訳と一致しても訂正・履歴・未計上一覧とも"
+            + " BUDGET_033（409）で拒否し、差額仕訳を作らない")
+    void 試練77_汎用取消された旧締めは訂正しない() throws Exception {
+        Long allocationId = allocationBetween("90000", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30));
+        Long aprilLine = consumption(allocationId, nextSlot(), workerId, "1200", "4",
+                ShiftBudgetConsumptionStatus.CONFIRMED);
+        Long aprilJournal = legacyJournal(allocationId, LocalDate.of(2026, 4, 30), "4800");
+        legacyCloseEvent(allocationId, "2026-04", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30),
+                LocalDate.of(2026, 4, 30), aprilJournal);
+        // 汎用取消の禁止（BUDGET_023）より前に BudgetTransactionService.reverse が作った反転仕訳（収支は 0 になっている）
+        tx.executeWithoutResult(s -> {
+            BudgetTransactionEntity reversal = BudgetTransactionEntity.builder().fiscalYearId(fiscalYearId)
+                    .categoryId(categoryId).scopeType("TEAM").scopeId(teamId)
+                    .transactionType(BudgetTransactionType.INCOME).amount(new BigDecimal("4800"))
+                    .transactionDate(LocalDate.of(2026, 5, 2)).title("[取消] 2026年4月 シフト人件費（自動集計） - 誤計上")
+                    .approvalStatus(BudgetApprovalStatus.APPROVED).reversalOfId(aprilJournal).recordedBy(adminId).build();
+            em.persist(reversal);
+            em.flush();
+        });
+        int transactionsBefore = budgetTransactionCount();
+
+        correct(allocationId, "2026-04", modify(aprilLine, "1.5", "1200", 0, "反転済みの旧締めの訂正"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        mvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get(base(allocationId, "2026-04") + "/corrections"), adminId, orgId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        uncounted(adminId, allocationId, "2026-04")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_033"));
+        assertThat(recordCount(allocationId, "2026-04")).isZero();
+        assertThat(correctionCount(allocationId)).isZero();
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
+        assertThat(budgetTransactionCount()).isEqualTo(transactionsBefore);
+    }
+
     /** 締めイベント導入前の締めの原月次仕訳（印の無い旧締め）を作り、仕訳 ID を返す。 */
     private Long legacyJournal(Long allocationId, LocalDate date, String amount) {
         return tx.execute(s -> {

@@ -391,6 +391,51 @@ describe('締め後追加の訂正番号の競合', () => {
     }))
   })
 
+  // Codex r9 P2: 競合で取り直すと勤務枠が時給改定日をまたいで移動していることがある。古い時給のまま計上させない
+  function movedAcrossRateChange() {
+    return {
+      items: [{ ...candidates().items[0], work_date: '2026-06-20', hourly_rate: 1300 }, candidates().items[1]],
+      revision: 3,
+    }
+  }
+
+  it('競合後に勤務日の時給の初期値が変わったら、時給を編集していなければ新しい初期値で再操作する', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue(movedAcrossRateChange())
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await openAndConfirm()
+
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value
+      .replace(/\.0+$/, '')).toBe('1300')
+    expect(wrapper.find('[data-testid="uncounted-add-rate-changed"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 501, work_date: '2026-06-20', hourly_rate: 1300, expected_revision: 3,
+    }))
+  })
+
+  it('競合後に勤務日の時給の初期値が変わったら、時給を編集済みなら差し替えず、変わったことを示して確認させる', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue(movedAcrossRateChange())
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-rate"]').setValue('1250')
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value).toBe('1250')
+    const changed = wrapper.find('[data-testid="uncounted-add-rate-changed"]')
+    expect(changed.exists()).toBe(true)
+    expect(changed.text()).toContain('1300')
+  })
+
   it('競合後に対象が既に計上済みなら、ダイアログを閉じて一覧から消し、再操作させない', async () => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue({ items: [candidates().items[1]], revision: 2 })

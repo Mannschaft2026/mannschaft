@@ -116,6 +116,18 @@ public class ShiftBudgetAllocationService {
      *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
+    /**
+     * CMP-260909-2152（Codex r9 P2）: 更新応答の読み直し。更新の前後で訂正が確定して訂正番号が揃わなかったとき、段取り役
+     * （{@code ShiftBudgetAllocationReadFacade#update}）が更新済みの割当を読み直すためだけに使う。認可は直前の更新 TX
+     * （{@link #updateAllocation}）で確認済みなので、ここでは組織に属する生存割当であることだけを確かめる（別組織は 404）。
+     */
+    @Transactional(readOnly = true)
+    AllocationResponse readAllocationAfterUpdate(Long organizationId, Long allocationId) {
+        ShiftBudgetAllocationEntity entity = findOrThrow(allocationId, organizationId);
+        return toResponse(entity, allocationId, confirmedAggregates(List.of(allocationId)),
+                confirmedYen(List.of(allocationId)));
+    }
+
     @Transactional(readOnly = true)
     public AllocationResponse getAllocation(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);

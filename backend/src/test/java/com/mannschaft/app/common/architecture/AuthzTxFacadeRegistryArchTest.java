@@ -303,6 +303,9 @@ class AuthzTxFacadeRegistryArchTest {
                 cls(SBUDGET + "service.ShiftBudgetClosePeriodResolver"),
                 cls(SBUDGET + "service.ShiftBudgetUncountedShiftService"),
                 cls("com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService"),
+                // CMP-260909-2152 Codex r9 P1: 訂正できない締め（汎用取消済み・明細集合を特定できない旧締め）の判定に、
+                // 訂正の登録・履歴と同じ締めの事実（shiftbudget の読取 TX）を読む
+                cls(SBUDGET + "service.ShiftBudgetCorrectionSnapshotService"),
                 cls(SBUDGET + "ShiftBudgetFeatureService")));
         // project集計の旧認可は対象外。summary計算だけをMETHODで検査する。
         // FeatureServiceは認可を持たない他ドメイン設定の参照（TX外）。既存SkillCategoryServiceと同じ登録。

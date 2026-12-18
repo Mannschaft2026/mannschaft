@@ -273,6 +273,7 @@
       "loadError": "Nach Abschluss nicht erfasste Schichten konnten nicht geladen werden",
       "notClosed": "Dieser Monat ist noch nicht abgeschlossen. Nicht erfasste Schichten können nach dem Monatsabschluss geprüft werden.",
       "conflictRetry": "Ein anderer Administrator hat diesen Abschlusszeitraum korrigiert, daher wurden Liste und Korrekturnummer neu geladen. Prüfen Sie die Angaben und fügen Sie erneut hinzu.",
+      "rateChanged": "Der Standard-Stundensatz für diesen Arbeitstag hat sich auf {rate} Yen geändert. Prüfen Sie vor dem Hinzufügen, ob Ihr eingegebener Satz noch stimmt.",
       "conflictGone": "Diese Schicht wurde bereits durch einen anderen Vorgang erfasst und daher nicht hinzugefügt.",
       "monthLabel": "Abschlussmonat",
       "monthHint": "Eine Zuweisung über mehrere Monate wird monatsweise abgeschlossen. Wählen Sie einen bereits abgeschlossenen Monat."

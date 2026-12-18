@@ -83,6 +83,9 @@ class ThresholdAlertEvaluationServiceTest {
     /** CMP-260909-2152: 訂正差額の読取口（既定は訂正なし = 0）。 */
     @Mock
     private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    /** 訂正の版の読取（共通の部品 {@link ShiftBudgetCorrectionConsistentRead} が読む前後で照合する）。 */
+    @Mock
+    private com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueryService;
     @Mock
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Mock
@@ -102,8 +105,13 @@ class ThresholdAlertEvaluationServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "transactionManager", transactionManager);
         // 確定額の基準（生存 CONFIRMED の生合計）。既定は確定済みの消化なし
         org.springframework.test.util.ReflectionTestUtils.setField(service, "consumptionRepository", consumptionRepository);
-        org.mockito.Mockito.lenient().when(correctionDeltaReader.versionOf(org.mockito.ArgumentMatchers.anyLong()))
-                .thenReturn(com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion.NONE);
+        org.mockito.Mockito.lenient().when(correctionDeltaReader.totalOf(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.math.BigDecimal.ZERO);
+        // 訂正の版（締め記録の訂正番号の合計）。既定は締め記録なし（読む前後で変わらない）
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "consistentRead",
+                new ShiftBudgetCorrectionConsistentRead(correctionQueryService));
+        org.mockito.Mockito.lenient().when(correctionQueryService.correctionVersions(org.mockito.ArgumentMatchers.anyCollection()))
+                .thenReturn(java.util.Map.of());
     }
 
     /**
@@ -472,12 +480,11 @@ class ThresholdAlertEvaluationServiceTest {
         given(yenRow.getConfirmedYen()).willReturn(new BigDecimal("60"));
         given(consumptionRepository.aggregateLiveConfirmed(List.of(ALLOCATION_ID))).willReturn(List.of(confirmedRow));
         given(consumptionRepository.aggregateLiveConfirmedYen(List.of(ALLOCATION_ID))).willReturn(List.of(yenRow));
-        // 1回目の差額は取消の確定前（0・訂正番号 1）。消化額を読んだ後には取消が確定している（-60・訂正番号 2）
-        com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion beforeCancel =
-                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(BigDecimal.ZERO, 1L);
-        com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion afterCancel =
-                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(new BigDecimal("-60"), 2L);
-        given(correctionDeltaReader.versionOf(ALLOCATION_ID)).willReturn(beforeCancel, afterCancel);
+        // 1回目は取消の確定前の差額（0・訂正番号 1）を読み、消化額を読んだ後には取消が確定している（訂正番号 2）。
+        // 読み直すと差額は -60
+        given(correctionQueryService.correctionVersions(List.of(ALLOCATION_ID)))
+                .willReturn(java.util.Map.of(ALLOCATION_ID, 1L), java.util.Map.of(ALLOCATION_ID, 2L));
+        given(correctionDeltaReader.totalOf(ALLOCATION_ID)).willReturn(BigDecimal.ZERO, new BigDecimal("-60"));
 
         service.evaluateAndTrigger(ALLOCATION_ID);
 
@@ -492,11 +499,11 @@ class ThresholdAlertEvaluationServiceTest {
         ShiftBudgetAllocationEntity alloc = allocationWith(new BigDecimal("100"), new BigDecimal("150"));
         given(allocationRepository.findById(ALLOCATION_ID)).willReturn(Optional.of(alloc));
         final long[] revision = {0L};
-        given(correctionDeltaReader.versionOf(ALLOCATION_ID)).willAnswer(inv ->
-                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(BigDecimal.ZERO, ++revision[0]));
+        given(correctionQueryService.correctionVersions(List.of(ALLOCATION_ID)))
+                .willAnswer(inv -> java.util.Map.of(ALLOCATION_ID, ++revision[0]));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.evaluateAndTrigger(ALLOCATION_ID))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
         verify(alertRepository, never()).saveAndFlush(any());
         verifyNoInteractions(eventPublisher, workflowRequestService);
     }
