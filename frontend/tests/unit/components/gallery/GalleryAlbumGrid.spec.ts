@@ -16,13 +16,15 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import GalleryAlbumGrid from '~/components/gallery/GalleryAlbumGrid.vue'
 import enMessages from '~/locales/en/common.json'
 
-const { getAlbums, resolveScopeNumericId, showError } = vi.hoisted(() => ({
+const { getAlbums, resolveScopeNumericId, showError, markIfDenied } = vi.hoisted(() => ({
+  markIfDenied: vi.fn(),
   getAlbums: vi.fn(),
   resolveScopeNumericId: vi.fn(),
   showError: vi.fn(),
 }))
 mockNuxtImport('useGalleryApi', () => () => ({ getAlbums }))
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied }))
 mockNuxtImport('useNotification', () => () => ({ showError, error: showError }))
 
 const i18n = createI18n({
@@ -71,6 +73,9 @@ describe('GalleryAlbumGrid', () => {
     getAlbums.mockReset()
     resolveScopeNumericId.mockReset()
     showError.mockReset()
+    markIfDenied.mockReset()
+    markIfDenied.mockImplementation((e: { statusCode?: number, data?: { error?: { code?: string } } }) =>
+      (e.statusCode === 403 && e.data?.error?.code !== 'FEATURE_GATE_001') || e.statusCode === 404)
     resolveScopeNumericId.mockImplementation(async (_t: string, ref: string) => (ref === 'alpha' ? 11 : 22))
   })
 
@@ -96,7 +101,6 @@ describe('GalleryAlbumGrid', () => {
 
   it.each([
     ['400', httpError(400, 'COMMON_001')],
-    ['403 権限拒否', httpError(403, 'COMMON_003')],
     ['403 FEATURE_GATE_001', httpError(403, 'FEATURE_GATE_001')],
     ['500', httpError(500)],
     ['ネットワーク', Object.assign(new Error('Failed to fetch'), { name: 'FetchError' })],
@@ -109,6 +113,46 @@ describe('GalleryAlbumGrid', () => {
     expect(showError).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['一覧が通常の 403', httpError(403, 'COMMON_003'), 'list'],
+    ['一覧が 404', httpError(404), 'list'],
+    ['ID 解決が通常の 403', httpError(403, 'COMMON_003'), 'resolve'],
+    ['ID 解決が 404', httpError(404), 'resolve'],
+  ])('%s: ScopeNotFound に渡し、エラー区画も空表示も独自トーストも出さない', async (_label, err, where) => {
+    if (where === 'list') getAlbums.mockRejectedValue(err)
+    else resolveScopeNumericId.mockRejectedValue(err)
+    const wrapper = await mountGrid()
+    expect(markIfDenied).toHaveBeenCalledWith(err)
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('古い要求の 403 は先に捨て、markIfDenied に渡さない', async () => {
+    const old = deferred<{ data: unknown[] }>()
+    getAlbums.mockReturnValueOnce(old.promise)
+    const wrapper = await mountGrid()
+    getAlbums.mockResolvedValueOnce({ data: [] })
+    await wrapper.setProps({ scopeId: 'beta' })
+    await flushPromises()
+    old.reject(httpError(403, 'COMMON_003'))
+    await flushPromises()
+    expect(markIfDenied).not.toHaveBeenCalled()
+  })
+
+  it('古い ID の解決が遅れて成功しても、getAlbums を呼ばない', async () => {
+    const oldResolve = deferred<number>()
+    resolveScopeNumericId.mockReturnValueOnce(oldResolve.promise)
+    const wrapper = await mountGrid()
+    getAlbums.mockResolvedValueOnce({ data: [] })
+    await wrapper.setProps({ scopeId: 'beta' })
+    await flushPromises()
+    expect(getAlbums).toHaveBeenCalledTimes(1)
+    oldResolve.resolve(11)
+    await flushPromises()
+    expect(getAlbums).toHaveBeenCalledTimes(1)
+    expect(getAlbums).toHaveBeenLastCalledWith('TEAM', 22)
+  })
+
   it('ID 解決の失敗: エラー区画と再試行ボタンを出し、一覧 API は呼ばない', async () => {
     resolveScopeNumericId.mockRejectedValue(new Error('numericId is unavailable'))
     const wrapper = await mountGrid()
@@ -119,7 +163,6 @@ describe('GalleryAlbumGrid', () => {
   })
 
   it.each([
-    ['403 権限拒否', httpError(403, 'COMMON_003')],
     ['403 FEATURE_GATE_001', httpError(403, 'FEATURE_GATE_001')],
     ['500', httpError(500)],
   ])('再試行 %s: 押すと取り直し、成功したらカードを描いてエラー区画を消す', async (_label, err) => {

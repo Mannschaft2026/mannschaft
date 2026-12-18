@@ -13,6 +13,7 @@ const emit = defineEmits<{
 
 const { getAlbums } = useGalleryApi()
 const { resolveScopeNumericId } = useScopeNumericId()
+const { markIfDenied } = useScopeNotFound()
 
 const albums = ref<GalleryAlbum[]>([])
 const loading = ref(false)
@@ -38,11 +39,14 @@ async function loadAlbums() {
   albums.value = []
   try {
     const id = await resolveScopeNumericId(props.scopeType, props.scopeId)
+    if (seq !== requestSeq) return
     const res = await getAlbums(props.scopeType, id)
     if (seq !== requestSeq) return
     albums.value = res.data ?? []
   } catch (e) {
     if (seq !== requestSeq) return
+    // 通常の 403・404 は ScopeNotFound に寄せる（FE 規約。機能閉鎖 FEATURE_GATE_001 は対象外で、再試行を出す）
+    if (markIfDenied(e)) return
     loadFailed.value = true
     loadError.value = e
   } finally {

@@ -20,6 +20,7 @@ const { getAlbums, resolveScopeNumericId, route } = vi.hoisted(() => ({
 const reactiveRoute = reactive(route)
 mockNuxtImport('useRoute', () => () => reactiveRoute)
 mockNuxtImport('useGalleryApi', () => () => ({ getAlbums }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId }))
 
 const i18n = createI18n({
