@@ -1,0 +1,138 @@
+// 認可の機械巡回試験の集計スクリプト（authz-matrix-patrol-aggregate.mjs）の異常系の試験（戦役 CMP-261216-0851 AC-21）。
+// 報告0件・shard 欠落・runid 混在・巡回途中失敗・件数の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import test from 'node:test';
+
+const execFileAsync = promisify(execFile);
+const script = fileURLToPath(new URL('./authz-matrix-patrol-aggregate.mjs', import.meta.url));
+
+const VIOLATION = ['GET', '/api/v1/x', 'OUTSIDER', 'OUTSIDER_2XX'];
+
+// 検算がすべて通る 1 shard 分の報告
+function report(shard, runid, { violations = [VIOLATION], end = true, extra = [] } = {}) {
+  const lines = [
+    `meta\tshard\t${shard}`,
+    `runid\t${runid}\t${shard}`,
+    'meta\trowsPatrolled\t10',
+    'meta\tcalls\t4',
+    'coverage\tAUTH_REQUIRED\t10\t8',
+    'skip\tAUTH_REQUIRED\tNO_URL\t2',
+    'census\tADMIN\tSUCCESS\t3',
+    'census\tADMIN\tDENIED\t1',
+    'subject\tADMIN\tSUCCESS\t3',
+    'subject\tOUTSIDER\tDENIED\t1',
+    'reach\tADMIN\t4\t3',
+    'unreached\tADMIN\tGET\t/api/v1/y\tNOT_FOUND',
+    'observe\tSUPPORTER\tPUBLIC\tSUCCESS\t1',
+    'observe2xx\tGET\t/api/v1/z',
+    ...violations.map((v) => `violation\t${v.join('\t')}\tevidence`),
+    ...extra,
+  ];
+  if (end) lines.push(`end\t${shard}`);
+  return lines.join('\n') + '\n';
+}
+
+async function fixture(t, build = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'authz-aggregate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const shards = build.shards ?? [0, 1, 2, 3];
+  for (const s of shards) {
+    // 台帳との照合は 1 件の違反を全 shard が同じ内容で持つ形（重複は一意化して比べる）だと違反の重複になるので shard 0 だけに置く
+    const own = s === 0 ? [VIOLATION] : [];
+    const opts = { violations: own, ...(build.opts?.[s] ?? {}) };
+    await writeFile(join(dir, `report-shard${s}.tsv`), report(s, build.runids?.[s] ?? 'run-1', opts));
+  }
+  const ledger = join(dir, 'known_violations.tsv');
+  await writeFile(ledger, build.ledger ?? `# header\n${VIOLATION.join('\t')}\t理由\n`);
+  return { dir, ledger };
+}
+
+async function run({ dir, ledger }) {
+  try {
+    const r = await execFileAsync(process.execPath, [script, '--dir', dir, '--ledger-file', ledger]);
+    return { code: 0, out: r.stdout, err: r.stderr };
+  } catch (e) {
+    return { code: e.code, out: e.stdout, err: e.stderr };
+  }
+}
+
+test('正常: 4 shard が揃い検算が通れば 0', async (t) => {
+  const f = await fixture(t);
+  const r = await run(f);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /集計の検算: 全件一致/);
+});
+
+test('報告が 0 件なら非0', async (t) => {
+  const f = await fixture(t, { shards: [] });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard\*\.tsv が無い/);
+});
+
+test('1 組（shard）が欠けたら非0。生成済みの報告は消さない', async (t) => {
+  const f = await fixture(t, { shards: [0, 1, 3] });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /shard 0〜3 が揃っていない/);
+  assert.deepEqual((await readdir(f.dir)).filter((n) => n.startsWith('report-shard')).sort(), ['report-shard0.tsv', 'report-shard1.tsv', 'report-shard3.tsv']);
+});
+
+test('runid が混在したら非0', async (t) => {
+  const f = await fixture(t, { runids: { 2: 'run-OLD' } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /runid が混在/);
+});
+
+test('巡回の途中で落ちた shard（end 行なし）があれば非0', async (t) => {
+  const f = await fixture(t, { opts: { 1: { end: false } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.tsv に end 行が無い/);
+});
+
+test('件数の不一致（応答の分類の区分別と主体別）なら非0', async (t) => {
+  const f = await fixture(t, { opts: { 2: { extra: ['subject\tADMIN\tSUCCESS\t5'] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /応答の分類の合計/);
+});
+
+test('件数の不一致（未到達の件数と到達率）なら非0', async (t) => {
+  const f = await fixture(t, { opts: { 3: { extra: ['unreached\tADMIN\tGET\t/api/v1/w\tNOT_FOUND'] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /未到達の件数/);
+});
+
+test('件数の不一致（観測の 2xx と observe2xx 行）なら非0', async (t) => {
+  const f = await fixture(t, { opts: { 0: { extra: ['observe\tGUEST\tPUBLIC\tSUCCESS\t2'] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /観測の 2xx 件数/);
+});
+
+test('飛ばした行の件数が理由の合計と合わなければ非0', async (t) => {
+  const f = await fixture(t, { opts: { 1: { extra: ['skip\tAUTH_REQUIRED\tOTHER\t1'] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /飛ばした行/);
+});
+
+test('台帳に無い新しい違反・台帳にあって出なかった違反は非0', async (t) => {
+  const fresh = await fixture(t, { ledger: '# header\n' });
+  const r1 = await run(fresh);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /新しい違反/);
+  const gone = await fixture(t, { ledger: `${VIOLATION.join('\t')}\t理由\nGET\t/api/v1/gone\tOUTSIDER\tOUTSIDER_2XX\t理由\n` });
+  const r2 = await run(gone);
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.err, /台帳にあるが出なかった違反/);
+});

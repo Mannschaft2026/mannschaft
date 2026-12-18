@@ -52,6 +52,13 @@ if (reports.length === 0) {
   process.exit(1);
 }
 requireSameRun(reports, '報告', 'runid\t');
+// 検算の失敗は problems に貯め、表を出し切ったあとで非0終了にする（生成済みの報告は消さない。不完全な集計を正常扱いしない）
+const problems = [];
+// 巡回の途中で落ちた shard の報告（最後の end 行が無い）は不完全なので赤にする（AC-21）
+for (const f of reports) {
+  const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
+  if (!lines.some((l) => l.startsWith('end\t'))) problems.push(`${path.basename(f)} に end 行が無い（巡回の途中で失敗した不完全な報告）`);
+}
 const meta = {};
 const coverage = {};
 const skips = {};
@@ -161,3 +168,49 @@ if (Object.keys(observe).length) {
 if (Object.keys(childExcluded).length) { console.log('[子資源の検査から外した行（要否・資源種別。AC-12）]'); console.table(childExcluded); }
 if (Object.keys(adminDelegated).length) { console.log('[DELEGATED 行で ADMIN が受けた status（権限の seed の効き目）]'); console.table(adminDelegated); }
 if (Object.keys(seed).length) { console.log('[権限の seed（最初の組。前 → 後）]'); console.table(seed); }
+
+// ---- 検算（AC-21）: 件数が各組の合計と一致することを確かめる ----
+// ① 各報告ごと: 不変条件の「対象 − 検査 = 飛ばした理由の合計」
+for (const f of reports) {
+  const cov = {}; const sk = {};
+  for (const line of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
+    const c = line.split('\t');
+    if (c[0] === 'coverage') { cov[c[1]] = Number(c[2]) - Number(c[3]); }
+    if (c[0] === 'skip') sk[c[1]] = (sk[c[1]] || 0) + Number(c[3]);
+  }
+  for (const inv of new Set([...Object.keys(cov), ...Object.keys(sk)])) {
+    if ((cov[inv] || 0) !== (sk[inv] || 0)) problems.push(`${path.basename(f)}: 不変条件 ${inv} の飛ばした行 ${cov[inv] || 0} と理由の合計 ${sk[inv] || 0} が一致しない`);
+  }
+}
+// ② 応答の分類は、区分別の合計と主体別の合計が一致する
+const totalOf = (m) => Object.values(m).reduce((a, x) => a + Object.values(x).reduce((b, n) => b + n, 0), 0);
+if (totalOf(census) !== totalOf(bySubject)) problems.push(`応答の分類の合計が区分別 ${totalOf(census)} と主体別 ${totalOf(bySubject)} で一致しない`);
+// ③ 未到達の GET の件数は、到達率の（対象 − 成立）の合計と一致する
+const unreachedExpected = Object.values(reach).reduce((a, [n, ok]) => a + n - ok, 0);
+if (unreached.length !== unreachedExpected) problems.push(`未到達の件数 ${unreached.length} が到達率の対象−成立の合計 ${unreachedExpected} と一致しない`);
+const reasonTotal = totalOf(reasonTable);
+if (reasonTotal !== unreached.length) problems.push(`未到達の理由区分の合計 ${reasonTotal} が未到達の件数 ${unreached.length} と一致しない`);
+// ④ 主体別観測の 2xx 件数は observe2xx 行の件数と一致する
+const observe2xxCounted = Object.values(observe).reduce((a, m) => a + (m.SUCCESS || 0), 0);
+if (observe2xxCounted !== observed2xx.length) problems.push(`観測の 2xx 件数 ${observe2xxCounted} が observe2xx 行 ${observed2xx.length} 件と一致しない`);
+// ⑤ 違反は例外台帳と完全一致（新しい違反も、台帳にあって出なくなった違反も赤）
+const ledgerPath = path.join(root, 'backend', 'src', 'test', 'resources', 'authz_patrol', 'known_violations.tsv');
+const ledgerArg = process.argv.indexOf('--ledger-file');
+const ledgerFile = ledgerArg >= 0 ? path.resolve(process.argv[ledgerArg + 1]) : ledgerPath;
+if (fs.existsSync(ledgerFile)) {
+  const keyOf = (c) => c.slice(0, 4).join('\t');
+  const known = new Set(fs.readFileSync(ledgerFile, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => keyOf(l.split('\t'))));
+  const actual = new Set(violations.map(keyOf));
+  const fresh = [...actual].filter((k) => !known.has(k));
+  const gone = [...known].filter((k) => !actual.has(k));
+  console.log(`\n[例外台帳との照合] 違反 ${actual.size} / 台帳 ${known.size} / 新しい違反 ${fresh.length} / 台帳にあって出なかった ${gone.length}`);
+  for (const k of fresh) problems.push(`新しい違反（台帳に無い）: ${k.replaceAll('\t', ' ')}`);
+  for (const k of gone) problems.push(`台帳にあるが出なかった違反: ${k.replaceAll('\t', ' ')}`);
+  if (actual.size !== violations.length) problems.push(`違反の重複: 行 ${violations.length} / 一意 ${actual.size}`);
+} else problems.push(`例外台帳が無い: ${ledgerFile}`);
+if (problems.length) {
+  console.error(`\n集計の検算に失敗した（${problems.length} 件）。不完全な集計を正常結果として扱わない:`);
+  for (const p of problems) console.error(`  - ${p}`);
+  process.exit(1);
+}
+console.log('\n集計の検算: 全件一致');

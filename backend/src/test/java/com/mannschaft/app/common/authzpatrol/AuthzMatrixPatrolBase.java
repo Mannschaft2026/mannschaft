@@ -1121,6 +1121,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 out.append("seed\trolePermissionsSeeded\t").append(c.rolePermissionsSeeded()).append('\n');
             }
         }
+        // 完了の印（集計は、これが無い報告＝巡回の途中で落ちた shard を赤にする。AC-21）
+        out.append("end\t").append(shard()).append('\n');
         Files.createDirectories(Paths.get(OUT_DIR));
         Files.writeString(Paths.get(OUT_DIR, "report-shard" + shard() + ".tsv"), out.toString(), StandardCharsets.UTF_8);
         if (isRegenerate()) {
