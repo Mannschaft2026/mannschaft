@@ -59482,7 +59482,7 @@ export interface components {
              * Format: int64
              * @description 作成者のユーザー ID。退会者の場合は null
              */
-            createdBy?: number;
+            createdBy: number | null;
             description?: string;
             /** Format: int64 */
             id?: number;
@@ -83847,13 +83847,13 @@ export interface components {
             url?: string;
         };
         SearchHitAuthor: {
-            avatarUrl?: string;
-            displayName?: string;
+            avatarUrl: string | null;
+            displayName: string | null;
             /**
              * Format: int64
              * @description 作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）
              */
-            id?: number;
+            id: number | null;
         };
         SearchHitScope: {
             /** Format: int64 */
@@ -89089,7 +89089,7 @@ export interface components {
              * Format: int64
              * @description 編集者のユーザー ID。退会者の場合は null
              */
-            editorId?: number;
+            editorId: number | null;
             /** Format: int64 */
             id?: number;
             /** Format: int32 */

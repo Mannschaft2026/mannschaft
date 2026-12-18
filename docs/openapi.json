@@ -182939,7 +182939,10 @@
             "format": "date-time"
           },
           "createdBy": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "作成者のユーザー ID。退会者の場合は null"
           },
@@ -182969,7 +182972,10 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "createdBy"
+        ]
       },
       "CustomFaqInput": {
         "type": "object",
@@ -249915,17 +249921,31 @@
         "type": "object",
         "properties": {
           "avatarUrl": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "displayName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）"
           }
-        }
+        },
+        "required": [
+          "avatarUrl",
+          "displayName",
+          "id"
+        ]
       },
       "SearchHitScope": {
         "type": "object",
@@ -263445,7 +263465,10 @@
             "format": "date-time"
           },
           "editorId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "編集者のユーザー ID。退会者の場合は null"
           },
@@ -263460,7 +263483,10 @@
           "title": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "editorId"
+        ]
       },
       "ApiResponseBillingPlanCatalogResponse": {
         "type": "object",

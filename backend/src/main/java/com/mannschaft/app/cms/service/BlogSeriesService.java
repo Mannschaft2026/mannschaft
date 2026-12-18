@@ -115,6 +115,16 @@ public class BlogSeriesService {
     }
 
     /**
+     * シリーズの作成者 ID を返す（読み取りのみ）。更新の前に、呼び出し側（controller・TX の外）が作成者の退会判定を
+     * 済ませるために使う。シリーズが無ければ SERIES_NOT_FOUND。
+     */
+    public Long findCreatedBy(Long id) {
+        return seriesRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.SERIES_NOT_FOUND))
+                .getCreatedBy();
+    }
+
+    /**
      * シリーズを削除する。
      *
      * <p>認可根治戦役 Wave3-B7: {@link #updateSeries} と同一の認可方式（スコープADMIN限定）。</p>

@@ -1,6 +1,7 @@
 package com.mannschaft.app.search;
 
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -87,10 +88,11 @@ public record SearchHit(
 
     /** 作成者。 */
     @Schema(name = "SearchHitAuthor")
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Author(
-            @Schema(nullable = true, description = "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）") Long id,
-            @Schema(nullable = true) String displayName,
-            @Schema(nullable = true) String avatarUrl) {
+            @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED, description = "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）") Long id,
+            @Schema(types = {"string", "null"}, requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
+            @Schema(types = {"string", "null"}, requiredMode = Schema.RequiredMode.REQUIRED) String avatarUrl) {
     }
 
     /** 所属スコープ。 */

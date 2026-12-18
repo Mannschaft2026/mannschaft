@@ -45,9 +45,26 @@ public class BlogWithdrawnUserIdMasker {
         return series.stream().map(s -> maskSeries(s, active)).collect(Collectors.toList());
     }
 
-    /** シリーズ 1 件の退会者の createdBy を null にして返す。 */
-    public BlogSeriesResponse maskSeries(BlogSeriesResponse series) {
-        return maskSeries(series, activeIds(java.util.Collections.singletonList(series.getCreatedBy())));
+    /**
+     * 作成者が有効（users 行があり deleted_at なし）か、または ID が null・0 以下（照会不要）かを返す。
+     *
+     * <p>シリーズ更新のように「書き込み TX が確定した後に照会が失敗すると、更新は確定済みなのに応答が 500」になる経路では、
+     * 更新の前（TX の外）にこれで判定を済ませ、結果を {@link #maskSeries(BlogSeriesResponse, boolean)} へ渡す。
+     * null・0 以下は {@code maskSeries} 側で null として扱うため、照会しない。</p>
+     */
+    public boolean isActiveCreator(Long userId) {
+        if (userId == null || userId <= 0) {
+            return false;
+        }
+        return !activeIds(java.util.Collections.singletonList(userId)).isEmpty();
+    }
+
+    /** 事前に判定した作成者の有効性（{@link #isActiveCreator}）で、シリーズ 1 件の createdBy を null にして返す。照会しない。 */
+    public BlogSeriesResponse maskSeries(BlogSeriesResponse series, boolean creatorActive) {
+        if (creatorActive || series.getCreatedBy() == null) {
+            return series;
+        }
+        return maskSeries(series, Set.of());
     }
 
     private BlogSeriesResponse maskSeries(BlogSeriesResponse s, Set<Long> active) {

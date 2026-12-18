@@ -71,9 +71,11 @@ public class BlogSeriesController {
     public ResponseEntity<ApiResponse<BlogSeriesResponse>> updateSeries(
             @PathVariable Long id,
             @Valid @RequestBody UpdateSeriesRequest request) {
-        return ResponseEntity.ok(
-                ApiResponse.of(withdrawnUserIdMasker.maskSeries(
-                        seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request))));
+        // 作成者の退会判定の照会は更新の確定前（TX の外）に済ませる。更新の確定後に照会が失敗して
+        // 「更新は確定・応答は 500」になるのを避ける（D-3T）。createdBy は更新で変わらない。
+        boolean creatorActive = withdrawnUserIdMasker.isActiveCreator(seriesService.findCreatedBy(id));
+        BlogSeriesResponse updated = seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request);
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskSeries(updated, creatorActive)));
     }
 
     /**
