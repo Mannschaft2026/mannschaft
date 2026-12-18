@@ -199,6 +199,7 @@ final class PatrolStateGuard implements WriteGuard {
             }
             digestSql = String.join(" UNION ALL ", parts);
             digestSqlFor = new LinkedHashMap<>(w);
+            profileParts(parts);
         }
         PatrolTimings t = PatrolTimings.current();
         long t0 = System.nanoTime();
@@ -212,6 +213,17 @@ final class PatrolStateGuard implements WriteGuard {
         return out;
     }
 
+    /** 所要の計測（AC-23）: 監視条件が変わったときだけ、表ごとの要約の所要を 1 回ずつ測って {@code guard.digestPart.<表>} に足す。 */
+    private void profileParts(List<String> parts) {
+        PatrolTimings t = PatrolTimings.current();
+        for (String part : parts) {
+            String table = part.substring(part.indexOf('\'') + 1, part.indexOf('\'', part.indexOf('\'') + 1));
+            long t0 = System.nanoTime();
+            jdbc.queryForList(part);
+            t.add("guard.digestPart." + table, System.nanoTime() - t0);
+        }
+    }
+
     /**
      * 1 テーブルの要約（「行数:ハッシュ上半:ハッシュ下半」）を取る SQL の選択部。{@link #digest(Map)} と同じ作り方で、
      * 組の終わりの監査ログの検査（{@code AuthzMatrixPatrolBase}）も使う。
@@ -220,10 +232,12 @@ final class PatrolStateGuard implements WriteGuard {
         // 列の値は文字集合の変換をせずにバイト列として 16 進にする（BINARY の列を文字列に混ぜると 3854 で落ちる。数値・日時・JSON は
         // 文字列表現のバイト列）。NULL は 16 進に現れない 'N' にして値と区別する
         String cols = String.join(", ", columns.stream().map(c -> "IFNULL(HEX(CAST(`" + c + "` AS BINARY)), 'N')").toList());
+        // 派生表を使わない（派生表は部分ごとに一時表へ実体化され、40 表の UNION ALL で遅くなる）。MD5 は上半・下半で 2 回計算する
+        String md5 = "MD5(CONCAT_WS(0x02, " + cols + "))";
         return "SELECT '" + label + "' AS t, COUNT(*) AS n, "
-                + "BIT_XOR(CAST(CONV(SUBSTRING(h, 1, 16), 16, 10) AS UNSIGNED)) AS x1, "
-                + "BIT_XOR(CAST(CONV(SUBSTRING(h, 17, 16), 16, 10) AS UNSIGNED)) AS x2 "
-                + "FROM (SELECT MD5(CONCAT_WS(0x02, " + cols + ")) AS h FROM `" + table + "` WHERE " + where + ") d";
+                + "BIT_XOR(CAST(CONV(SUBSTRING(" + md5 + ", 1, 16), 16, 10) AS UNSIGNED)) AS x1, "
+                + "BIT_XOR(CAST(CONV(SUBSTRING(" + md5 + ", 17, 16), 16, 10) AS UNSIGNED)) AS x2 "
+                + "FROM `" + table + "` WHERE " + where;
     }
 
     /** 1 テーブルの条件に合う行の要約（{@link #digestSelect}）。 */
