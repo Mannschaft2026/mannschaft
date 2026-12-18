@@ -3,6 +3,7 @@
 // （--ledger）報告の違反集合と台帳の行の不一致・1 ファイル内の別の実行の連結のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,20 +16,54 @@ const script = fileURLToPath(new URL('./authz-matrix-patrol-aggregate.mjs', impo
 
 const VIOLATION = ['GET', '/api/v1/x', 'OUTSIDER', 'OUTSIDER_2XX'];
 
-// 検算がすべて通る 1 shard 分の報告
-function report(shard, runid, { violations = [VIOLATION], end = true, endShard = shard, extra = [], prepend = '', append = '' } = {}) {
-  const lines = [
-    `meta\tshard\t${shard}`,
-    `runid\t${runid}\t${shard}`,
+// 到達率の目標判定の分母（集計スクリプトと同じく、分類台帳の正常対照の対象 GET を区分ごとに数える）。各区分の分母を 4 shard に割り振る
+const classificationFile = fileURLToPath(new URL('../docs/security/authz_scope_in_classification.tsv', import.meta.url));
+const DENOMINATOR = {};
+for (const l of readFileSync(classificationFile, 'utf8').split(/\r?\n/)) {
+  if (!l || l.startsWith('#')) continue;
+  const c = l.split('\t');
+  if (c[0] !== 'GET' || c[3] === 'UNDETERMINED' || (c[3] === 'ADMIN' && c[6].startsWith('SYSTEM_ADMIN:'))) continue;
+  DENOMINATOR[c[3]] = (DENOMINATOR[c[3]] || 0) + 1;
+}
+const GOAL_CLASSES = ['SCOPE_MEMBER', 'PUBLIC', 'ADMIN', 'SELF', 'DELEGATED'];
+const shareOf = (total, shard) => Math.floor(total / 4) + (Number(shard) < total % 4 ? 1 : 0);
+// 既定の到達率の行: 各区分の分母を割り振り、ADMIN だけ各 shard 1 件を未到達（unreached・uncontrolled 1 件ずつ）にする
+function defaultReach(shard) {
+  return GOAL_CLASSES.map((cls) => {
+    const n = shareOf(DENOMINATOR[cls] || 0, shard);
+    return `reach\t${cls}\t${n}\t${cls === 'ADMIN' ? n - 1 : n}`;
+  });
+}
+
+// 検算がすべて通る 1 shard 分の報告（巡回 AuthzMatrixPatrolBase#report が必ず書く行をすべて持つ）
+function report(shard, runid, { violations = [VIOLATION], end = true, endShard = shard, extra = [], prepend = '', append = '', reach, bare = false } = {}) {
+  // bare: meta shard・runid・end の 3 行だけ（集計データが欠けた報告。Codex 5回目の検分の指摘1の再現）
+  const body = bare ? [] : [
+    'meta\trowsInShard\t10',
     'meta\trowsPatrolled\t10',
+    'meta\trowsUnmapped\t0',
     'meta\tcalls\t4',
+    'meta\twritesCalled\t0',
+    'meta\twritesNotCalled\t0',
+    'meta\texistenceTargets\t0',
+    'meta\texistenceMatched\t0',
+    'meta\tconfusionTargets\t0',
+    'meta\tconfusionCalls\t0',
+    'meta\tconfusionSkippedMixed\t0',
+    'meta\tmillis\t100',
+    'timing\tjvmUptimeAtStart\t1\t1000',
+    'meta\tclientCalls\t4',
+    'meta\twriteRestores\t0',
+    'meta\twriteControlsCalled\t0',
+    'meta\twriteControlsSucceeded\t0',
+    `runinfo\t${shard}\tserial=1\tpid=1\tteamA=1`,
     'coverage\tAUTH_REQUIRED\t10\t8',
     'skip\tAUTH_REQUIRED\tNO_URL\t2',
     'census\tADMIN\tSUCCESS\t3',
     'census\tADMIN\tDENIED\t1',
     'subject\tADMIN\tSUCCESS\t3',
     'subject\tOUTSIDER\tDENIED\t1',
-    'reach\tADMIN\t4\t3',
+    ...(reach ?? defaultReach(shard)),
     'unreached\tADMIN\tGET\t/api/v1/y\tNOT_FOUND',
     'uncontrolled\tGET\t/api/v1/y\tADMIN\tDENIED\t404',
     'observe\tSUPPORTER\tPUBLIC\tSUCCESS\t1',
@@ -36,6 +71,7 @@ function report(shard, runid, { violations = [VIOLATION], end = true, endShard =
     ...violations.map((v) => `violation\t${v.join('\t')}\tevidence`),
     ...extra,
   ];
+  const lines = [`meta\tshard\t${shard}`, `runid\t${runid}\t${shard}`, ...body];
   if (end) lines.push(`end\t${endShard}`);
   // prepend・append: ファイルの前後に連結する生の文字列（別の実行の報告の連結・混入の試験。Codex 4回目の検分の指摘）
   return prepend + lines.join('\n') + '\n' + append;
@@ -326,6 +362,92 @@ test('--ledger: 台帳（ledger-shard）に別の実行の台帳が連結され�
   assert.notEqual(r.code, 0);
   assert.match(r.err, /ledger-shard2\.tsv に #runid 行が 2 件ある/);
   assert.equal(r.out, '');
+});
+
+// ---- 必須の集計行・組ごとの件数・--ledger での同じ検算（Codex 5回目の検分の指摘1） ----
+
+test('集計データが欠けた報告（meta shard・runid・end の 3 行だけ）は非0（Codex の再現・通常の集計）', async (t) => {
+  const f = await fixture(t, { opts: { 1: { bare: true, violations: [] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.tsv: 必須の meta 行が無い/);
+  assert.match(r.err, /report-shard1\.tsv: 必須の coverage 行が 1 件も無い/);
+  assert.match(r.err, /report-shard1\.tsv: 必須の runinfo 行が無い/);
+});
+
+test('--ledger: 集計データが欠けた報告からは台帳を出さない（Codex の再現）', async (t) => {
+  const f = await fixture(t, { opts: { 1: { bare: true, violations: [] } } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /必須の meta 行が無い/);
+  assert.match(r.err, /台帳を書き出さない/);
+  assert.equal(r.out, '');
+});
+
+test('--ledger: 応答件数の不一致・未到達の件数の不一致は、通常の集計と同じ検算で非0になり台帳を出さない（Codex の再現）', async (t) => {
+  const counts = await fixture(t, { opts: { 2: { extra: ['subject\tGUEST\tSUCCESS\t5'] } } });
+  const r1 = await run(counts, ['--ledger']);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /応答の分類の合計/);
+  assert.equal(r1.out, '');
+  const unreached = await fixture(t, { opts: { 3: { extra: ['unreached\tADMIN\tGET\t/api/v1/w\tNOT_FOUND'] } } });
+  const r2 = await run(unreached, ['--ledger']);
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.err, /未到達の件数/);
+  assert.equal(r2.out, '');
+});
+
+test('組ごとの件数の不一致は、合算で打ち消し合っても非0（区分別・主体別・meta calls）', async (t) => {
+  // shard 1 は区分別が 1 多く、shard 2 は主体別が 1 多い。合算では区分別＝主体別になる
+  const f = await fixture(t, { opts: { 1: { extra: ['census\tSELF\tSUCCESS\t1'] }, 2: { extra: ['subject\tGUEST\tSUCCESS\t1'] } } });
+  const r = await run(f);
+  assert.notEqual(r.code, 0);
+  assert.doesNotMatch(r.err, /応答の分類の合計が区分別/);
+  assert.match(r.err, /report-shard1\.tsv: 応答の分類の区分別 5・主体別 4・meta calls 4 が一致しない/);
+  assert.match(r.err, /report-shard2\.tsv: 応答の分類の区分別 4・主体別 5・meta calls 4 が一致しない/);
+});
+
+// ---- 到達率の目標判定は 5 区分すべて（DELEGATED を含む）80% 以上で、未達は非0（Codex 5回目の検分の指摘2） ----
+
+// shard 0 の cls の到達率の行を、成立 ok に差し替える（未到達・入力生成不能の件数も合わせ、到達率の判定だけが落ちるようにする）
+function reachWith(cls, ok) {
+  const n = shareOf(DENOMINATOR[cls], 0);
+  const lines = defaultReach(0).map((l) => (l.startsWith(`reach\t${cls}\t`) ? `reach\t${cls}\t${n}\t${ok}` : l));
+  const missed = n - ok;
+  return { reach: lines, extra: [...Array(missed)].flatMap((_, i) => [`uncontrolled\tGET\t/api/v1/m${i}\t${cls}\tDENIED\t404`,
+    ...(cls.includes('/') ? [] : [`unreached\t${cls}\tGET\t/api/v1/m${i}\tNOT_FOUND`])]) };
+}
+
+test('DELEGATED の到達率が 80% 未満なら非0（通常の集計・--ledger）。80% 以上なら 0', async (t) => {
+  const total = DENOMINATOR.DELEGATED;
+  const n0 = shareOf(total, 0);
+  // 全体の成立が 80% を割るよう、shard 0 の成立を減らす（他の shard は全件成立）
+  const okLow = Math.max(0, n0 - (Math.floor(total * 0.2) + 1));
+  const low = await fixture(t, { opts: { 0: reachWith('DELEGATED', okLow) } });
+  const r1 = await run(low);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /到達率の目標（80%）: DELEGATED が未達/);
+  assert.doesNotMatch(r1.out, /別枠/);
+  const r2 = await run(low, ['--ledger']);
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.err, /DELEGATED が未達/);
+  assert.equal(r2.out, '');
+  // ちょうど 80% 以上（全体の 20% 未満の未到達）なら合格
+  const okHigh = n0 - Math.floor(total * 0.2);
+  const high = await fixture(t, { opts: { 0: reachWith('DELEGATED', okHigh) } });
+  const r3 = await run(high);
+  assert.equal(r3.code, 0, r3.err);
+  assert.match(r3.out, /DELEGATED[^\n]*達成/);
+});
+
+test('ほかの区分の未達・分母が台帳と不一致・分母 0 も非0', async (t) => {
+  const total = DENOMINATOR.SCOPE_MEMBER;
+  const low = await fixture(t, { opts: { 0: reachWith('SCOPE_MEMBER', Math.max(0, shareOf(total, 0) - (Math.floor(total * 0.2) + 1))) } });
+  assert.match((await run(low)).err, /SCOPE_MEMBER が未達/);
+  const denom = await fixture(t, { opts: { 3: { reach: defaultReach(3).filter((l) => !l.startsWith('reach\tPUBLIC\t')).concat('reach\tPUBLIC\t1\t1') } } });
+  assert.match((await run(denom)).err, /PUBLIC が分母が台帳\(\d+\)と不一致/);
+  const zero = await fixture(t, { opts: Object.fromEntries([0, 1, 2, 3].map((s) => [s, { reach: defaultReach(s).filter((l) => !l.startsWith('reach\tSELF\t')) }])) });
+  assert.match((await run(zero)).err, /SELF が分母0件/);
 });
 
 // ---- 行末が CRLF の報告・台帳（Windows で Files.write した出力・autocrlf の写し）も読める（Codex 2回目の検分の指摘2） ----

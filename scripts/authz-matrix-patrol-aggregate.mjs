@@ -95,7 +95,17 @@ function requireSameRun(list, kind, headerPrefix, fileRe, needEnd, failOnMissing
 const REPORT_FILE = /^report-shard(\d+)\.tsv$/;
 const LEDGER_FILE = /^ledger-shard(\d+)\.tsv$/;
 
-if (process.argv.includes('--ledger')) {
+// --ledger: 台帳の行は書き出す前に、下の通常の集計と同じ検算（必須の集計行・件数の一致・到達率の判定など）を同じコードで通す。
+// 以前は台帳の照合だけで 0 で終わり、件数が合わない報告・集計行の欠けた報告からも台帳を作れた（Codex 5回目の検分の指摘1）。
+// 表は標準エラーへ出し、標準出力には台帳の本文だけを、検算がすべて通ったときにだけ書く。
+const LEDGER_MODE = process.argv.includes('--ledger');
+let ledgerOutput = null;
+if (LEDGER_MODE) {
+  const toErr = new console.Console(process.stderr);
+  console.log = (...a) => toErr.log(...a);
+  console.table = (...a) => toErr.table(...a);
+}
+if (LEDGER_MODE) {
   const ledgerFiles = files('ledger-shard');
   if (ledgerFiles.length === 0) {
     console.error('ledger-shard*.tsv が無い。AUTHZ_PATROL_REGENERATE=1 で巡回を走らせること。');
@@ -132,10 +142,8 @@ if (process.argv.includes('--ledger')) {
     for (const k of onlyLedger.slice(0, 20)) console.error(`  - 台帳にあって報告に無い: ${k.replaceAll('\t', ' ')}`);
     process.exit(1);
   }
-  console.log('# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md');
-  console.log('# 列（タブ区切り）: method\tpath\tsubject\tinvariant\treason');
-  for (const l of [...new Set(lines)].sort()) console.log(l);
-  process.exit(0);
+  ledgerOutput = ['# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md',
+    '# 列（タブ区切り）: method\tpath\tsubject\tinvariant\treason', ...[...new Set(lines)].sort()];
 }
 
 const reports = files('report-shard');
@@ -143,13 +151,41 @@ if (reports.length === 0) {
   console.error('report-shard*.tsv が無い。先に ./gradlew authzPatrolTest を走らせること。');
   process.exit(1);
 }
-requireSameRun(reports, '報告', 'runid\t', REPORT_FILE, true);
+if (!LEDGER_MODE) requireSameRun(reports, '報告', 'runid\t', REPORT_FILE, true);
 // 検算の失敗は problems に貯め、表を出し切ったあとで非0終了にする（生成済みの報告は消さない。不完全な集計を正常扱いしない）
 const problems = [];
 // 巡回の途中で落ちた shard の報告（最後の end 行が無い）は不完全なので赤にする（AC-21）
 for (const f of reports) {
   const lines = readLines(f).filter(Boolean);
   if (!lines.some((l) => l.startsWith('end\t'))) problems.push(`${path.basename(f)} に end 行が無い（巡回の途中で失敗した不完全な報告）`);
+}
+// 必須の集計行（AC-21。Codex 5回目の検分の指摘1）: 巡回（AuthzMatrixPatrolBase#report）が各組で必ず書く行が欠けた報告は不完全。
+// 「meta shard・runid・end の 3 行だけ」の報告が、合算すると件数の検算をすべて素通りして 0 で終わった。
+// 各組で、必須の meta のキー・timing の jvmUptimeAtStart・runinfo がちょうど揃い、coverage・census・subject・reach が 1 件以上あり、
+// 応答の分類の区分別合計＝主体別合計＝meta calls（組ごとの件数の一致。合算だけだと組どうしの過不足が打ち消し合う）であることを確かめる。
+const REQUIRED_META = ['shard', 'rowsInShard', 'rowsPatrolled', 'rowsUnmapped', 'calls', 'writesCalled', 'writesNotCalled',
+  'existenceTargets', 'existenceMatched', 'confusionTargets', 'confusionCalls', 'confusionSkippedMixed', 'millis', 'clientCalls',
+  'writeRestores', 'writeControlsCalled', 'writeControlsSucceeded'];
+const REQUIRED_KINDS = ['coverage', 'census', 'subject', 'reach'];
+for (const f of reports) {
+  const name = path.basename(f);
+  const rows = readLines(f).filter(Boolean).map((l) => l.split('\t'));
+  const metaOf = new Map(rows.filter((c) => c[0] === 'meta').map((c) => [c[1], c[2]]));
+  const missingMeta = REQUIRED_META.filter((k) => !metaOf.has(k));
+  if (missingMeta.length) problems.push(`${name}: 必須の meta 行が無い（${missingMeta.join(', ')}）`);
+  for (const [k, v] of metaOf) if (k !== 'shard' && !/^\d+$/.test(v ?? '')) problems.push(`${name}: meta ${k} の値が非負の整数でない（${JSON.stringify(v)}）`);
+  if (!rows.some((c) => c[0] === 'timing' && c[1] === 'jvmUptimeAtStart')) problems.push(`${name}: 必須の timing jvmUptimeAtStart 行が無い`);
+  if (!rows.some((c) => c[0] === 'runinfo')) problems.push(`${name}: 必須の runinfo 行が無い`);
+  for (const k of REQUIRED_KINDS) if (!rows.some((c) => c[0] === k)) problems.push(`${name}: 必須の ${k} 行が 1 件も無い（集計データが欠けた報告）`);
+  const sum = (kind, col) => rows.filter((c) => c[0] === kind).reduce((a, c) => a + Number(c[col]), 0);
+  const byClass = sum('census', 3);
+  const bySubj = sum('subject', 3);
+  const calls = Number(metaOf.get('calls'));
+  if (byClass !== bySubj || byClass !== calls) problems.push(`${name}: 応答の分類の区分別 ${byClass}・主体別 ${bySubj}・meta calls ${metaOf.get('calls')} が一致しない`);
+  for (const c of rows.filter((r) => ['coverage', 'reach'].includes(r[0]))) {
+    const [n, ok] = [Number(c[2]), Number(c[3])];
+    if (!Number.isInteger(n) || !Number.isInteger(ok) || ok < 0 || ok > n) problems.push(`${name}: ${c[0]} ${c[1]} の件数が不正（対象 ${c[2]} / 成立・検査 ${c[3]}）`);
+  }
 }
 const meta = {};
 const coverage = {};
@@ -209,7 +245,9 @@ const reachRows = {};
 for (const [k, [n, ok]] of Object.entries(reach)) reachRows[k] = { 対象: n, 成立: ok, 入力生成不能: n - ok, 到達率: `${n ? ((100 * ok) / n).toFixed(1) : '-'}%` };
 console.table(reachRows);
 // 到達率の分母は、分類台帳上の正常対照の対象 GET 全件（URL を作れない・未対応・未解決も含む。運営専用・UNDETERMINED は除く）に固定する。
-// 分母が 0 件の区分は達成扱いにしない。目標は SCOPE_MEMBER・PUBLIC・ADMIN・SELF が 80% 以上（DELEGATED は権限の seed を要するので別枠）。
+// 分母が 0 件の区分は達成扱いにしない。目標は SCOPE_MEMBER・PUBLIC・ADMIN・SELF・DELEGATED の 5 区分すべてが 80% 以上（AC-10）。
+// 未達・分母 0・分母が台帳と不一致はいずれも検算の失敗（非0）にする。以前は表に「未達」と出すだけで終了コードに効かず、
+// DELEGATED は無条件に「別枠」と表示して判定から外していた（Codex 5回目の検分の指摘2）。
 const classificationFile = path.join(root, 'docs', 'security', 'authz_scope_in_classification.tsv');
 const expectedDenominator = {};
 for (const l of readLines(classificationFile)) {
@@ -224,7 +262,8 @@ for (const cls of ['SCOPE_MEMBER', 'PUBLIC', 'ADMIN', 'SELF', 'DELEGATED']) {
   const [n, ok] = reach[cls] || [0, 0];
   const denom = expectedDenominator[cls] || 0;
   const rate = n ? (100 * ok) / n : 0;
-  const note = n === 0 ? '分母0件（達成扱いにしない）' : n !== denom ? `分母が台帳(${denom})と不一致（達成扱いにしない）` : cls === 'DELEGATED' ? '別枠（権限の seed は主体隊）' : rate >= TARGET ? '達成' : '未達';
+  const note = n === 0 ? '分母0件（達成扱いにしない）' : n !== denom ? `分母が台帳(${denom})と不一致（達成扱いにしない）` : rate >= TARGET ? '達成' : '未達';
+  if (note !== '達成') problems.push(`到達率の目標（${TARGET}%）: ${cls} が${note}（分母 台帳 ${denom} / 巡回 ${n}、成立 ${ok}、${rate.toFixed(1)}%）`);
   goalRows[cls] = { 分母_台帳: denom, 分母_巡回: n, 成立: ok, 到達率: `${rate.toFixed(1)}%`, 目標80: note };
 }
 console.log('[到達率の目標判定（分母は分類台帳の正常対照対象 GET 全件に固定）]');
@@ -291,7 +330,11 @@ if (observe2xxCounted !== observed2xx.length) problems.push(`観測の 2xx 件�
 const ledgerPath = path.join(root, 'backend', 'src', 'test', 'resources', 'authz_patrol', 'known_violations.tsv');
 const ledgerArg = process.argv.indexOf('--ledger-file');
 const ledgerFile = ledgerArg >= 0 ? path.resolve(process.argv[ledgerArg + 1]) : ledgerPath;
-if (fs.existsSync(ledgerFile)) {
+if (LEDGER_MODE) {
+  // 台帳の再生成では、例外台帳（正本）との違いは想定内（新しい台帳を作る目的）。報告の違反集合と生成元の台帳の一致は上で確かめた
+  const uniq = new Set(violations.map((c) => c.slice(0, 4).join('\t')));
+  if (uniq.size !== violations.length) problems.push(`違反の重複: 行 ${violations.length} / 一意 ${uniq.size}`);
+} else if (fs.existsSync(ledgerFile)) {
   const keyOf = (c) => c.slice(0, 4).join('\t');
   const known = new Set(readLines(ledgerFile).filter((l) => l && !l.startsWith('#')).map((l) => keyOf(l.split('\t'))));
   const actual = new Set(violations.map(keyOf));
@@ -305,6 +348,8 @@ if (fs.existsSync(ledgerFile)) {
 if (problems.length) {
   console.error(`\n集計の検算に失敗した（${problems.length} 件）。不完全な集計を正常結果として扱わない:`);
   for (const p of problems) console.error(`  - ${p}`);
+  if (LEDGER_MODE) console.error('台帳を書き出さない。');
   process.exit(1);
 }
 console.log('\n集計の検算: 全件一致');
+if (LEDGER_MODE) process.stdout.write(ledgerOutput.join('\n') + '\n');

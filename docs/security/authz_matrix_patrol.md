@@ -69,13 +69,15 @@ GET の各対象で、対象スコープの ADMIN（SELF・PUBLIC は本人）�
 
 運営専用（`SYSTEM_ADMIN:`）の行は SYSTEM_ADMIN を主体にしないので正常対照を持たず、到達率の分母に入れない。
 
+**到達率の目標判定（AC-10）**: 集計スクリプトは、SCOPE_MEMBER・PUBLIC・ADMIN・SELF・DELEGATED の **5 区分すべて**について、GET の正常対照の到達率（分母は分類台帳の正常対照対象 GET 全件に固定）が 80% 以上かを判定し、1 区分でも「未達」「分母 0 件」「分母が分類台帳と不一致」なら検算の失敗として非 0 で終わる（通常の集計・`--ledger` とも）。以前は表に「未達」と出すだけで終了コードに効かず、DELEGATED は無条件に「別枠」と表示して判定から外していた（Codex 5回目の検分の指摘2）。
+
 ## 検出力の対照（AC-9）
 
 `PatrolEngineDetectionTest` が、テスト専用の合成 Controller 3 種（①認可なしでデータを返す ②越境に 403・不在に 404 と割れる ③下位ロールだけ通る）と健全な Controller 1 種を置き、巡回と同じ判定エンジン（`PatrolEngine`）がそれぞれ違反として検出し／検出しないことを確かめる。製品の Controller には手を入れない。巡回が全部緑のとき「欠陥が無い」のか「検出力が無い」のかを区別するための試験。
 
 ## 分割（AC-12）
 
-分類台帳の行を `method\tpath` の CRC32 の余りで 4 shard に割る（`PatrolShards`）。試験クラスは `AuthzMatrixPatrolShard{0..3}IT`。`PatrolShardGuardTest` が、分割が重複・欠落なく分類台帳の全行と一致すること、分類台帳が元 TSV（`scope-in-screen-apis.tsv` の scope=in）と一致すること、4 shard の試験クラスがそろっていることを確かめる。
+分類台帳の行を `method\tpath` の CRC32 の余りで 4 shard に割る（`PatrolShards`）。試験クラスは `AuthzMatrixPatrolShard{0..3}IT`。`PatrolShardGuardTest` が、分割が重複・欠落なく分類台帳の全行と一致すること、分類台帳が元 TSV（`scope-in-screen-apis.tsv` の scope=in）と一致すること、4 shard の試験クラスがそろっていることを確かめる。違反型（不変条件）の既知一覧の正本は `PatrolEngine.INVARIANTS` で、`Violation` と網羅（`coverage`・`skip`）はこれ以外の名前を受け付けない（登録漏れは出た時点で例外）。`PatrolShardGuardTest` は写しを持たずにこの一覧と `Subject` を引いて例外台帳の主体・不変条件を確かめ、さらに巡回の本体のソースに現れる違反型らしい名前（`_2XX` 等で終わる大文字の文字列）と既知一覧が双方向に一致することを確かめる（Codex 5回目の検分の指摘3。`DELEGATED_AUTHOR_PATH` を番人の写しに登録し忘れていた）。
 
 ## 例外台帳（AC-11）
 
@@ -531,8 +533,12 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | runid が空 | runid が空（同じ実行かを確かめられない） |
 | shard 番号の不一致 | ファイル名・ヘッダー（`runid` 行）・`end` 行の shard 番号が一致しない |
 | 台帳の再生成（`--ledger`）での不完全な報告 | 上の各 shard 1 本・runid 非空・shard 番号の一致に加え、**`end` 行の無い報告があれば書き出す前に非 0**（台帳 `ledger-shard*` の shard 欠落・runid 混在、台帳と報告の runid 違いも非 0）。直す前は `end` 行の検査より前に 0 で終わっていた（Codex 2回目の検分の指摘1） |
+| 台帳の再生成（`--ledger`）での検算 | `--ledger` は、台帳を書き出す前に**通常の集計と同じ検算（この表の件数の一致・必須の集計行・到達率の目標判定など）を同じコードで通し**、1 つでも失敗すれば台帳を書き出さずに非 0（表は標準エラーへ出し、標準出力には検算がすべて通ったときだけ台帳の本文を出す）。例外台帳（正本）との照合だけは、再生成の目的上行わない。直す前の `--ledger` は報告の構造と違反集合の照合だけで 0 で終わり、応答件数の合わない報告からも台帳を作れた（Codex 5回目の検分の指摘1） |
 | 台帳の再生成（`--ledger`）で、報告の違反集合と台帳の行が一致しない | 報告の `violation` 行（キー 4 列）の集合と、`ledger-shard*` の行（キー 4 列）の集合が完全一致しなければ書き出さずに非 0（報告にあって台帳に無い・台帳にあって報告に無い行を出す）。台帳の行の列不足・空の列、同じ違反が理由違いで 2 行も非 0。直す前は、報告に違反 1 件・台帳がヘッダーのみでも違反 0 件の台帳を書き出して 0 で終わった（Codex 3回目の検分の指摘3） |
 | 1 ファイルの中への別の実行の連結・混入（報告・台帳） | 報告は、先頭の非空行が `meta<TAB>shard<TAB><N>`、2 行目が `runid` 行、`runid` 行と `end` 行がそれぞれちょうど 1 件（`end` 行は最後の非空行）、行の種類が既知のものだけ、集計の値を持つ行（`meta`・`timing`・`runinfo`・`coverage`・`skip`・`census`・`subject`・`reach`・`resource`・`rowchange`・`observe`・`childExcluded`・`seed`・`violation`）は同じキーが 1 件だけ、でなければ非 0。台帳 `ledger-shard<N>.tsv` は、先頭の非空行が `#runid` 行で、`#runid` 行がちょうど 1 件。通常の集計と `--ledger` の両方で検査する。直す前は `runid` 行・`end` 行を最初の 1 件だけ見ていたので、正常な報告の末尾に別の実行の途中報告を連結しても 0 で終わった（Codex 4回目の検分の指摘） |
+| 集計データの欠けた報告 | 各組（shard）の報告に、巡回が必ず書く行が揃っていなければ非 0: `meta` の 17 キー（`shard`・`rowsInShard`・`rowsPatrolled`・`rowsUnmapped`・`calls`・`writesCalled`・`writesNotCalled`・`existenceTargets`・`existenceMatched`・`confusionTargets`・`confusionCalls`・`confusionSkippedMixed`・`millis`・`clientCalls`・`writeRestores`・`writeControlsCalled`・`writeControlsSucceeded`。値は非負の整数）、`timing jvmUptimeAtStart`、`runinfo`、`coverage`・`census`・`subject`・`reach` が 1 件以上。`coverage`・`reach` の件数は「0 ≤ 検査・成立 ≤ 対象」。直す前は `meta shard`・`runid`・`end` の 3 行だけの組でも、合算の件数の検算をすべて素通りして 0 で終わった（Codex 5回目の検分の指摘1） |
+| 組ごとの応答件数の不一致 | 各組で、応答の分類の区分別合計＝主体別合計＝`meta calls`。合算だけの比較だと、組どうしの過不足が打ち消し合って通る |
+| 到達率の目標の未達 | 上の「到達率の目標判定」（5 区分すべて 80% 以上。DELEGATED を含む） |
 | 巡回の途中失敗 | 報告の最後の `end` 行が無い（`AuthzMatrixPatrolBase#report` が書き終えた印） |
 | 件数の不一致 | ①各報告の「対象−検査＝飛ばした理由の合計」②応答の分類の区分別合計＝主体別合計③入力生成不能＝到達率の（対象−成立）の合計、未到達＝基本区分の（対象−成立）の合計、理由区分の合計＝未到達④観測の 2xx＝`observe2xx` 行 |
 | 例外台帳との不一致 | 新しい違反、台帳にあって出なかった違反、違反の重複 |

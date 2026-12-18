@@ -223,6 +223,11 @@ public final class PatrolEngine {
     }
 
     public record Violation(String method, String path, Subject subject, String invariant, String evidence) {
+        /** 既知の違反型（{@link #INVARIANTS}）以外は作れない（番人・例外台帳の既知一覧への登録漏れを、出た時点で赤にする）。 */
+        public Violation {
+            requireKnownInvariant(invariant);
+        }
+
         public String key() {
             return method + "\t" + path + "\t" + (subject == null ? "-" : subject.name()) + "\t" + invariant;
         }
@@ -276,14 +281,17 @@ public final class PatrolEngine {
         public final List<String> adminDelegated = new ArrayList<>();
 
         void target(String invariant) {
+            requireKnownInvariant(invariant);
             coverage.computeIfAbsent(invariant, k -> new int[2])[0]++;
         }
 
         void checked(String invariant) {
+            requireKnownInvariant(invariant);
             coverage.computeIfAbsent(invariant, k -> new int[2])[1]++;
         }
 
         void skip(String invariant, String reason) {
+            requireKnownInvariant(invariant);
             skips.computeIfAbsent(invariant, k -> new TreeMap<>()).merge(reason, 1, Integer::sum);
         }
 
@@ -397,6 +405,23 @@ public final class PatrolEngine {
      * 拒否される（③。2xx は {@code DEPUTY_WITHOUT_PERMISSION_2XX}）ことを確かめる。作成者名義の資源を作れない行は、行ごとの理由で飛ばす。
      */
     static final String DELEGATED_AUTHOR_PATH = "DELEGATED_AUTHOR_PATH";
+
+    /**
+     * 巡回が生成しうる違反型（不変条件）の正本。{@link Violation} と網羅（{@code coverage}・{@code skip}）は、これ以外の名前を受け付けない。
+     * 番人（{@code PatrolShardGuardTest} の例外台帳の形）はこの一覧を引く（番人側に一覧を写さない。Codex 5回目の検分の指摘3:
+     * {@code DELEGATED_AUTHOR_PATH} を足したとき番人の写しに登録し忘れた）。新しい違反型を足すときはここに足す。
+     */
+    public static final java.util.Set<String> INVARIANTS = java.util.Set.of(
+            "UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX", "SERVER_5XX",
+            "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED", "WRITE_STATE_CHANGED",
+            "SUPPORTER_ON_ADMIN_2XX", "GUEST_ON_ADMIN_2XX", DEPUTY_WITHOUT_PERMISSION, CHILD_EXISTENCE_HIDING, CHILD_CROSS_TENANT,
+            CONTRACT_DENY_2XX, CONTRACT_ALLOW_DENIED, DELEGATED_AUTHOR_PATH);
+
+    static void requireKnownInvariant(String invariant) {
+        if (!INVARIANTS.contains(invariant)) {
+            throw new IllegalArgumentException("未登録の違反型: " + invariant + "（PatrolEngine.INVARIANTS に足すこと）");
+        }
+    }
 
     // =====================================================================
     // 実行
