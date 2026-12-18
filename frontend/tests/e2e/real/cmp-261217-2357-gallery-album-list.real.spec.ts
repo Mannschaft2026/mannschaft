@@ -22,7 +22,7 @@ import { waitForHydration } from '../helpers/wait'
  *   部外者: e2e-outsider（どこにも所属しない）
  *
  * 前提データ（アルバム・招待による所属）と後始末は API。対象操作（一覧の表示・切替・再試行）はすべて画面から踏む。
- * 失敗系は FE からの一覧取得だけを 500 にして「空表示ではなくエラー区画＋再試行」を見る（BE 停止の代わりに通信層で障害を起こす）。
+ * 取得失敗時のエラー区画と再試行は、モックを使わないこの spec には含めない（vitest の GalleryAlbumGrid.spec.ts が確認済み。実際に BE を止めた手動確認は PR #6011 本文）。
  */
 
 const API = process.env.API_BASE_URL ?? 'http://localhost:8081'
@@ -164,20 +164,37 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  // 1 件の後始末が失敗しても残りは最後まで実行し、失敗はまとめて報告する（応答は必ず検証する）
+  const failures: string[] = []
+  const cleanup = async (label: string, run: () => Promise<{ status(): number }>) => {
+    try {
+      const status = (await run()).status()
+      if (![200, 204].includes(status)) failures.push(`${label}: ${status}`)
+    } catch (e) {
+      failures.push(`${label}: ${String(e)}`)
+    }
+  }
   for (const a of createdAlbums) {
-    await api.delete(`/api/v1/gallery/albums/${a.id}`, { headers: auth(a.owner) })
+    await cleanup(`アルバム ${a.id} の削除`, () =>
+      api.delete(`/api/v1/gallery/albums/${a.id}`, { headers: auth(a.owner) }),
+    )
   }
   if (orgMemberJoined) {
-    await api.delete(`/api/v1/organizations/${ORG1.slug}/members/${userIds[U.orgMember]}`, {
-      headers: auth(U.admin),
-    })
+    await cleanup('組織1 のメンバー削除', () =>
+      api.delete(`/api/v1/organizations/${ORG1.slug}/members/${userIds[U.orgMember]}`, {
+        headers: auth(U.admin),
+      }),
+    )
   }
   if (team2AdminJoinedTeam1) {
-    await api.delete(`/api/v1/teams/${TEAM1.slug}/members/${userIds[U.team2Admin]}`, {
-      headers: auth(U.admin),
-    })
+    await cleanup('チーム1 のメンバー削除', () =>
+      api.delete(`/api/v1/teams/${TEAM1.slug}/members/${userIds[U.team2Admin]}`, {
+        headers: auth(U.admin),
+      }),
+    )
   }
   await api.dispose()
+  expect(failures, '後始末に失敗した項目').toEqual([])
 })
 
 test.describe('チームのギャラリー: 見えてよい範囲だけが一覧に出る', () => {
@@ -263,7 +280,7 @@ test.describe('組織のギャラリー: 見えてよい範囲だけが一覧に
   }
 })
 
-test.describe('切替・失敗・0 件', () => {
+test.describe('切替・0 件', () => {
   test('チームを切り替えると、一覧がそのチームのものに切り替わる（同じページのまま遷移）', async ({
     browser,
   }) => {
@@ -287,34 +304,6 @@ test.describe('切替・失敗・0 件', () => {
     expect((await listRes).status()).toBe(200)
     await expect(page).toHaveURL(new RegExp(`/teams/${TEAM2.slug}/gallery`))
     await expectAlbums(page, [T.t2All])
-    await page.context().close()
-  })
-
-  test('一覧の取得が失敗すると、空表示ではなくエラー区画と再試行が出て、再試行で一覧が出る', async ({
-    browser,
-  }) => {
-    const page = await openAs(browser, U.admin)
-    let failing = true
-    await page.route('**/api/v1/gallery/albums?*', async (route) => {
-      if (failing) {
-        await route.fulfill({
-          status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: { code: 'COMMON_999', message: 'e2e injected failure' } }),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-    await openGallery(page, `/teams/${TEAM1.slug}/gallery`)
-    const errorBox = page.getByTestId('gallery-load-error')
-    await expect(errorBox).toBeVisible()
-    await expect(page.getByText('アルバムがありません')).toHaveCount(0)
-
-    failing = false
-    await errorBox.getByRole('button').click()
-    await expect(errorBox).toHaveCount(0)
-    await expectAlbums(page, [T.t1All, T.t1Sup, T.t1Adm])
     await page.context().close()
   })
 
