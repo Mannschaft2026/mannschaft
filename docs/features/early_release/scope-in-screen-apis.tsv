@@ -1035,6 +1035,7 @@ GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	out	notificat
 POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11

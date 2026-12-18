@@ -18,6 +18,7 @@ GET	/api/v1/system-admin/warning-re-reviews	FEATURE_GATE_001	A4	範囲内画面�
 GET	/api/v1/system-admin/yabai/unflag-requests	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（moderation）
 GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（notification）
 GET	/api/v1/system-admin/promotion-billing	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（promotion）
+GET	/api/v1/teams/{teamId}/attendance/permissions	FEATURE_GATE_001	A4	学校出欠（FEATURE_FAMILY_CARE_ENABLED の範囲外機能）の権限照会。TeamSidebar と teams/[slug]/index.vue は isRouteAvailable で閉鎖中は呼ばない（静的抽出は条件分岐を区別できず TSV に載るだけ。FE の単体テストで呼ばないことを固定済み）（school）
 GET	/api/v1/system-admin/tournament-presets	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（tournament）
 GET	/api/v1/system-admin/tournament-presets/{presetId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（tournament）
 # 再確認条件（system-logs）: AWS SDK の接続失敗（SdkClientException）が 500 のまま返るのは、外部依存の障害を 503 へ写像していない本体側の課題でもある（SdkClientException→503 の写像は別課題で起票予定）。
