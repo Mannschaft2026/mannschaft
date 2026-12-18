@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -28,5 +29,13 @@ public class ShiftBudgetCorrectionDeltaReader {
     public BigDecimal totalOf(Long allocationId) {
         return queryService.correctionDeltas(List.of(allocationId))
                 .getOrDefault(allocationId, ShiftBudgetCorrectionDelta.ZERO).exact();
+    }
+
+    /**
+     * 割当の丸め前の訂正差額合計と、その版（締め記録の訂正番号の合計）。閾値判定が消化額を読んだ前後で版を照合するために使う
+     * （Codex r8 P1。{@link ThresholdAlertEvaluationService#evaluateAndTrigger}）。
+     */
+    public ShiftBudgetCorrectionDeltaVersion versionOf(Long allocationId) {
+        return queryService.correctionDeltaVersion(allocationId);
     }
 }

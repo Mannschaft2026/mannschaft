@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -143,6 +144,119 @@ class MonthlyCloseCorrectionConcurrentCommandIT extends MonthlyCloseCorrectionTe
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM budget_monthly_close_corrections WHERE slot_id = ?",
                 Integer.class, slot[1])).as("追加は確定しない").isZero();
         assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
+    }
+
+    // ───────────── 試練76（Codex r8 P2）別の年度の訂正どうしは、欠番の command_id でデッドロックしない ─────────────
+    // 年度行は年度ごとなので、別の年度の訂正は直列化されない。REPEATABLE READ で欠番の command_id を FOR UPDATE で読むと
+    // 一意索引のギャップロックを取り、隣り合う command_id（同じギャップ）を持つ2件が、その後の INSERT で互いのギャップロックを
+    // 待ってデッドロックする（片方が 500）。両者を締め記録のロックで待たせて「両方がギャップを読んだ後」にそろえてから解放する。
+
+    @Test
+    @DisplayName("試練76 別の年度の割当への訂正2件が、隣り合う command_id で同時に走ってもデッドロックせず両方 201")
+    void 試練76_別年度の訂正は欠番command_idでデッドロックしない() throws Exception {
+        Long[] lines = twoFiscalYearLines();
+        // 締め記録を先に作っておく（締め記録の初回作成ではなく、command_id のギャップだけを試す）
+        assertThat(send(lines[0], modify(lines[1], "1.5", "1200", 0, "事前の訂正"))).isEqualTo(201);
+        assertThat(send(lines[2], modify(lines[3], "1.5", "1200", 0, "事前の訂正"))).isEqualTo(201);
+        String[] commandIds = adjacentCommandIds();
+        Map<String, Object> first = modify(lines[1], "2", "1200", 1, "別年度の同時訂正A");
+        first.put("command_id", commandIds[0]);
+        Map<String, Object> second = modify(lines[3], "2", "1200", 1, "別年度の同時訂正B");
+        second.put("command_id", commandIds[1]);
+
+        CompletableFuture<Integer> a;
+        CompletableFuture<Integer> b;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            // 締め記録の行（書込み TX が command_id の確認の直後にロックする）を握り、両者を command_id を読んだ後で待たせる
+            lockCloseRecordsOf(holder, lines[0], lines[2]);
+            a = CompletableFuture.supplyAsync(() -> send(lines[0], first));
+            b = CompletableFuture.supplyAsync(() -> send(lines[2], second));
+            Thread.sleep(2500);
+            assertThat(a.isDone() || b.isDone()).as("両者とも締め記録のロックを待つはず").isFalse();
+            // command_id を読んだ後の両者が、冪等キーの一意索引（欠番のギャップ）にロックを持っていない
+            List<Map<String, Object>> commandLocks = jdbc.queryForList("SELECT LOCK_MODE, LOCK_DATA FROM performance_schema.data_locks "
+                    + "WHERE OBJECT_NAME = 'budget_monthly_close_corrections' AND INDEX_NAME = 'uq_bmcc_command'");
+            assertThat(commandLocks).as("欠番の command_id へのロック（ギャップロック）").isEmpty();
+            holder.commit();
+        }
+        assertThat(a.get(60, TimeUnit.SECONDS)).isEqualTo(201);
+        assertThat(b.get(60, TimeUnit.SECONDS)).isEqualTo(201);
+        assertThat(journals(lines[0], SOURCE_CORRECTION)).hasSize(2);
+        assertThat(journals(lines[2], SOURCE_CORRECTION)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("試練76b 別の年度の割当への最初の訂正2件（締め記録・訂正行がまだ無い）が同時に走ってもデッドロックせず両方 201")
+    void 試練76b_別年度の最初の訂正は同時でもデッドロックしない() throws Exception {
+        Long[] lines = twoFiscalYearLines();
+        String[] commandIds = adjacentCommandIds();
+        Map<String, Object> first = modify(lines[1], "2", "1200", 0, "別年度の最初の訂正A");
+        first.put("command_id", commandIds[0]);
+        Map<String, Object> second = modify(lines[3], "2", "1200", 0, "別年度の最初の訂正B");
+        second.put("command_id", commandIds[1]);
+
+        CompletableFuture<Integer> a;
+        CompletableFuture<Integer> b;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockSlotsOf(holder, lines[1], lines[3]);
+            a = CompletableFuture.supplyAsync(() -> send(lines[0], first));
+            b = CompletableFuture.supplyAsync(() -> send(lines[2], second));
+            Thread.sleep(2500);
+            holder.commit();
+        }
+        assertThat(a.get(60, TimeUnit.SECONDS)).isEqualTo(201);
+        assertThat(b.get(60, TimeUnit.SECONDS)).isEqualTo(201);
+        assertThat(journals(lines[0], SOURCE_CORRECTION)).hasSize(1);
+        assertThat(journals(lines[2], SOURCE_CORRECTION)).hasSize(1);
+    }
+
+    /** 別の年度の割当2つを締め、{割当1, 割当1の明細, 割当2, 割当2の明細} を返す。 */
+    private Long[] twoFiscalYearLines() {
+        Long alloc1 = allocation("50000");
+        planned(alloc1, workerId, "1200", "4");
+        Long[] fy2 = new Long[2];
+        tx.executeWithoutResult(s -> {
+            fy2[0] = insertFiscalYear(orgId, adminId);
+            fy2[1] = insertCategory(fy2[0]);
+        });
+        Long alloc2 = allocation(orgId, teamId, fy2[0], fy2[1], "50000");
+        planned(alloc2, workerId, "1200", "4");
+        closeJune();
+        return new Long[] {alloc1, consumptionIdOf(alloc1, "1200"), alloc2, consumptionIdOf(alloc2, "1200")};
+    }
+
+    /**
+     * 一意索引の同じギャップに入る隣り合う command_id。既存のどの訂正よりも大きい値にする（時刻から作るので、同じ DB で
+     * 先に走った試験の値より大きい）ため、2つの間に既存の行は無い。
+     */
+    private static String[] adjacentCommandIds() {
+        long n = (System.currentTimeMillis() << 8) & 0x7FFFFFFFFFFFL;
+        return new String[] {
+                String.format("ffffffff-ffff-ffff-ffff-%012x", n),
+                String.format("ffffffff-ffff-ffff-ffff-%012x", n + 1)};
+    }
+
+    private void lockCloseRecordsOf(Connection holder, Long... allocationIds) throws Exception {
+        for (Long allocationId : allocationIds) {
+            try (PreparedStatement ps = holder.prepareStatement(
+                    "SELECT id FROM budget_monthly_close_records WHERE allocation_id = ? FOR UPDATE")) {
+                ps.setLong(1, allocationId);
+                ps.executeQuery().close();
+            }
+        }
+    }
+
+    private void lockSlotsOf(Connection holder, Long... consumptionIds) throws Exception {
+        for (Long consumptionId : consumptionIds) {
+            Long slotId = jdbc.queryForObject("SELECT slot_id FROM shift_budget_consumptions WHERE id = ?", Long.class,
+                    consumptionId);
+            try (PreparedStatement ps = holder.prepareStatement("SELECT id FROM shift_slots WHERE id = ? FOR UPDATE")) {
+                ps.setLong(1, slotId);
+                ps.executeQuery().close();
+            }
+        }
     }
 
     private void lockFiscalYear(Connection holder) throws Exception {

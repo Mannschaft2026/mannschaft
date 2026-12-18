@@ -6,6 +6,7 @@ import com.mannschaft.app.budget.dto.ShiftBudgetCloseView;
 import com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionCommand.Snapshot;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionHistoryView;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionView;
@@ -58,6 +59,18 @@ public class ShiftBudgetCorrectionQueryService {
         Map<Long, BigDecimal> totals = new HashMap<>();
         correctionDeltas(allocationIds).forEach((id, d) -> totals.put(id, d.posted()));
         return totals;
+    }
+
+    /**
+     * 割当の丸め前の訂正差額合計と、その版（締め記録の訂正番号の合計）を同じ1文で読む（Codex r8 P1。閾値判定が
+     * 消化額を読んだ前後で版を照合し、同じ時点で整合した値だけで警告・承認ワークフローを起動するため）。
+     */
+    public ShiftBudgetCorrectionDeltaVersion correctionDeltaVersion(Long allocationId) {
+        List<Object[]> rows = recordRepository.sumExactDeltaAndRevisionByAllocationId(allocationId);
+        if (rows.isEmpty() || rows.get(0)[1] == null) {
+            return ShiftBudgetCorrectionDeltaVersion.NONE;
+        }
+        return new ShiftBudgetCorrectionDeltaVersion((BigDecimal) rows.get(0)[0], ((Number) rows.get(0)[1]).longValue());
     }
 
     /**

@@ -17,6 +17,7 @@ import com.mannschaft.app.shiftbudget.dto.MonthlyCloseCorrectionRequest;
 import com.mannschaft.app.shiftbudget.dto.MonthlyCloseReversalRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -143,7 +144,14 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
     private ShiftBudgetCorrectionView finish(ShiftBudgetCorrectionCommand command,
                                              ShiftBudgetCorrectionSnapshotService.Facts facts, Long organizationId) {
         // 対象の訂正行の勤務枠は、書込み TX（年度行・原仕訳・締め記録のロック）を始める前に読む（Codex r7 P2）
-        ShiftBudgetCorrectionOutcome outcome = commandService.record(commandService.withTargetSlot(command));
+        ShiftBudgetCorrectionOutcome outcome;
+        try {
+            outcome = commandService.record(commandService.withTargetSlot(command));
+        } catch (DataIntegrityViolationException e) {
+            // 同じ command_id が別の要求で先に確定した（command_id の一意制約。Codex r8 P2）。保存済みの結果を別の読取 TX で
+            // 読み、同じ内容なら1回目と同じ応答、違えば BUDGET_032 を返す。保存済みが無ければ別の制約違反なのでそのまま返す
+            outcome = commandService.findRecorded(command).orElseThrow(() -> e);
+        }
         ShiftBudgetCorrectionView view = outcome.correction();
         if (!outcome.replayed()) {
             auditLogService.record(SOURCE_AUDIT, command.actorUserId(), null, facts.teamId(), organizationId,

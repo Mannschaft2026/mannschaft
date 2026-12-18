@@ -102,8 +102,8 @@ class ThresholdAlertEvaluationServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "transactionManager", transactionManager);
         // 確定額の基準（生存 CONFIRMED の生合計）。既定は確定済みの消化なし
         org.springframework.test.util.ReflectionTestUtils.setField(service, "consumptionRepository", consumptionRepository);
-        org.mockito.Mockito.lenient().when(correctionDeltaReader.totalOf(org.mockito.ArgumentMatchers.anyLong()))
-                .thenReturn(java.math.BigDecimal.ZERO);
+        org.mockito.Mockito.lenient().when(correctionDeltaReader.versionOf(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion.NONE);
     }
 
     /**
@@ -454,4 +454,50 @@ class ThresholdAlertEvaluationServiceTest {
         assertThat(zeroCaptor.getValue().recipientUserIds()).isEmpty();
     }
 
+
+    @Test
+    @DisplayName("試練75 差額を読んだ後に取消と再公開が確定しても、取消前の差額と再公開後の予定額を合算して警告しない（Codex r8 P1）")
+    void 訂正の確定を挟んだ判定は整合した値で読み直す() {
+        // 予算100円・確定60円の明細を取り消し（差額 -60）、同じ勤務を60円で再公開した直後の割当。
+        // キャッシュ 120 = 生存 CONFIRMED 60（原明細は書き換えない）+ 再公開の予定 60。正しい消化額は 60（60%）
+        ShiftBudgetAllocationEntity alloc = allocationWith(new BigDecimal("100"), new BigDecimal("120"));
+        given(allocationRepository.findById(ALLOCATION_ID)).willReturn(Optional.of(alloc));
+        com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedAggregateRow confirmedRow =
+                org.mockito.Mockito.mock(
+                        com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedAggregateRow.class);
+        given(confirmedRow.getConfirmedAmount()).willReturn(new BigDecimal("60"));
+        com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedYenRow yenRow =
+                org.mockito.Mockito.mock(
+                        com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository.ConfirmedYenRow.class);
+        given(yenRow.getConfirmedYen()).willReturn(new BigDecimal("60"));
+        given(consumptionRepository.aggregateLiveConfirmed(List.of(ALLOCATION_ID))).willReturn(List.of(confirmedRow));
+        given(consumptionRepository.aggregateLiveConfirmedYen(List.of(ALLOCATION_ID))).willReturn(List.of(yenRow));
+        // 1回目の差額は取消の確定前（0・訂正番号 1）。消化額を読んだ後には取消が確定している（-60・訂正番号 2）
+        com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion beforeCancel =
+                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(BigDecimal.ZERO, 1L);
+        com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion afterCancel =
+                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(new BigDecimal("-60"), 2L);
+        given(correctionDeltaReader.versionOf(ALLOCATION_ID)).willReturn(beforeCancel, afterCancel);
+
+        service.evaluateAndTrigger(ALLOCATION_ID);
+
+        // 取消前の差額（0）で判定すると 120%（80/100/120 の警告とワークフロー）になる。読み直して 60% で判定する
+        verify(alertRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher, workflowRequestService);
+    }
+
+    @Test
+    @DisplayName("試練75c 判定中に訂正が続いて版が揃わなければ、警告もワークフローも起こさず例外で呼出側（失敗イベント）へ返す（Codex r8 P1）")
+    void 訂正が続けば副作用を起こさない() {
+        ShiftBudgetAllocationEntity alloc = allocationWith(new BigDecimal("100"), new BigDecimal("150"));
+        given(allocationRepository.findById(ALLOCATION_ID)).willReturn(Optional.of(alloc));
+        final long[] revision = {0L};
+        given(correctionDeltaReader.versionOf(ALLOCATION_ID)).willAnswer(inv ->
+                new com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion(BigDecimal.ZERO, ++revision[0]));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.evaluateAndTrigger(ALLOCATION_ID))
+                .isInstanceOf(IllegalStateException.class);
+        verify(alertRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher, workflowRequestService);
+    }
 }

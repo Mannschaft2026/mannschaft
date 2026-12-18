@@ -271,6 +271,12 @@ const addReason = ref('')
 const addSubmitting = ref(false)
 /** 訂正番号の競合（別の管理者が同じ締め期間を訂正した）後に、一覧と訂正番号を取り直して再操作を待っている。 */
 const addConflict = ref(false)
+/**
+ * 締め後追加の操作の世代。ダイアログを開く・閉じる・組織を切り替えるたびに進める。送信時の世代と組織を応答の時点で照合し、
+ * 古い応答（勤務Aの送信後に閉じて勤務Bを開いた等）が今のダイアログを閉じたり、別の対象で競合の回復をしたりしないようにする
+ * （CMP-260909-2152 Codex r8 P2）。
+ */
+let addOperation = 0
 
 /**
  * 割当と重なる締め期間の期間キー（YYYY-MM）。締め日が末日でない組織では締め期間は暦月と一致しない
@@ -366,6 +372,8 @@ async function openUncounted(allocation: AllocationResponse) {
 }
 
 function openAdd(item: UncountedShift) {
+  ++addOperation
+  addSubmitting.value = false
   addTarget.value = item
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
   addReason.value = ''
@@ -380,7 +388,10 @@ function openAdd(item: UncountedShift) {
  */
 async function recoverAddConflict() {
   const target = addTarget.value
+  const operation = addOperation
   await loadUncounted()
+  // 取り直しの間にダイアログを閉じた・別の勤務を開いた・組織を切り替えたなら、今のダイアログに触れない
+  if (operation !== addOperation) return
   if (uncountedError.value || uncountedNotClosed.value) {
     addVisible.value = false
     addTarget.value = null
@@ -408,28 +419,48 @@ const addReady = computed(() =>
   && Number.isFinite(addRateValue.value)
   && addRateValue.value > 0)
 
+// ダイアログを閉じたら（キャンセル・×・外側のクリック）操作の世代を進め、送信中の応答が後から今のダイアログを変えないようにする
+watch(addVisible, (visible) => {
+  if (!visible) {
+    ++addOperation
+    addSubmitting.value = false
+  }
+})
+
 async function confirmAdd() {
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
+  // 送信時の操作の世代・組織（応答の時点で照合する）
+  const operation = addOperation
+  const orgAtSend = organizationId.value
+  const target = addTarget.value
   addSubmitting.value = true
   try {
     await api.createMonthlyCloseCorrection(
-      organizationId.value,
+      orgAtSend,
       uncountedTarget.value.id,
       uncountedMonth.value,
       {
         command_id: crypto.randomUUID(),
         expected_revision: uncountedRevision.value,
         kind: 'ADD',
-        user_id: addTarget.value.user_id,
-        work_date: addTarget.value.work_date,
-        slot_id: addTarget.value.slot_id,
-        shift_id: addTarget.value.shift_id,
-        hours: addTarget.value.hours ?? null,
+        user_id: target.user_id,
+        work_date: target.work_date,
+        slot_id: target.slot_id,
+        shift_id: target.shift_id,
+        hours: target.hours ?? null,
         hourly_rate: addRateValue.value,
         content: t('shiftBudget.uncounted.content'),
         reason: addReason.value.trim(),
       },
     )
+    if (operation !== addOperation) {
+      // 送信元のダイアログはもう無い。今のダイアログは変えず、同じ組織なら追加の成功だけ伝えて一覧と金額を取り直す
+      if (orgAtSend === organizationId.value) {
+        notification.success(t('shiftBudget.uncounted.addSuccess'))
+        await Promise.all([loadUncounted(), load()])
+      }
+      return
+    }
     notification.success(t('shiftBudget.uncounted.addSuccess'))
     addVisible.value = false
     addTarget.value = null
@@ -438,6 +469,8 @@ async function confirmAdd() {
     await Promise.all([loadUncounted(), load()])
   }
   catch (error) {
+    // 送信元のダイアログがもう無いなら、競合の回復（今のダイアログの対象を差し替える）も失敗の表示もしない
+    if (operation !== addOperation) return
     const info = parseApiError(error)
     if (info.status === 409 && info.code === 'BUDGET_026') {
       await recoverAddConflict()
@@ -446,7 +479,7 @@ async function confirmAdd() {
     notification.error(t('shiftBudget.uncounted.addError'))
   }
   finally {
-    addSubmitting.value = false
+    if (operation === addOperation) addSubmitting.value = false
   }
 }
 
@@ -469,6 +502,8 @@ function onPage(event: { page: number; rows: number }) {
  */
 function resetUncounted() {
   ++uncountedRequest
+  ++addOperation
+  addSubmitting.value = false
   uncountedVisible.value = false
   uncountedTarget.value = null
   uncountedPeriods.value = []
@@ -770,6 +805,7 @@ whenAdminGuardReady(ready, load)
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
+            data-testid="uncounted-shift-add-cancel"
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
             @click="addVisible = false"

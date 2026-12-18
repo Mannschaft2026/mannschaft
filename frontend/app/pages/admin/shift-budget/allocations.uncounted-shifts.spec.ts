@@ -463,3 +463,110 @@ describe('組織の切替と未計上の勤務の後着応答', () => {
     }
   })
 })
+
+// CMP-260909-2152 Codex r8 P2: 締め後追加の送信中にダイアログを閉じて別の勤務の確認を開いたり、組織を切り替えたりしたら、
+// 送信元の応答（成功・競合）が後から届いても今のダイアログを閉じたり、別の対象で競合の回復をしたりしない。
+describe('締め後追加の送信結果は送信元のダイアログに限る', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+
+  function twoAvailable() {
+    return {
+      items: [
+        candidates().items[0],
+        { slot_id: 503, shift_id: 92, user_id: 8, work_date: '2026-06-10', hours: 6, hourly_rate: 1300,
+          add_available: true, unavailable_reason: null },
+      ],
+      revision: 1,
+    }
+  }
+
+  /** 勤務A（501）の追加を送信したまま（応答待ち）にし、ダイアログを閉じて勤務B（503）の確認を開く。 */
+  async function sendAThenOpenB(pending: Promise<unknown>) {
+    listUncountedShifts.mockResolvedValue(twoAvailable())
+    createMonthlyCloseCorrection.mockReturnValueOnce(pending)
+    const wrapper = await mountPage()
+    await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Aの追加')
+    await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 1, '2026-06', expect.objectContaining({ slot_id: 501 }))
+
+    await wrapper.find('[data-testid="uncounted-shift-add-cancel"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-503-8"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Bの入力中')
+    return wrapper
+  }
+
+  it('勤務Aの成功応答が勤務Bの確認を開いた後に届いても、Bのダイアログと入力を残す', async () => {
+    const a = deferred<unknown>()
+    const wrapper = await sendAThenOpenB(a.promise)
+
+    a.resolve({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+    expect((wrapper.find('[data-testid="uncounted-shift-add-reason"]').element as HTMLInputElement).value)
+      .toBe('勤務Bの入力中')
+    expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value
+      .replace(/\.0+$/, '')).toBe('1300')
+    // Aの追加は成功しているので、成功の通知と一覧・金額の取り直しは行う
+    expect(notifySuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('勤務Aの競合応答が勤務Bの確認を開いた後に届いても、Bを対象に競合の回復をしない', async () => {
+    const a = deferred<unknown>()
+    const wrapper = await sendAThenOpenB(a.promise)
+    const listedBefore = listUncountedShifts.mock.calls.length
+
+    a.reject(Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } } }))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="uncounted-add-conflict"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
+    expect((wrapper.find('[data-testid="uncounted-shift-add-reason"]').element as HTMLInputElement).value)
+      .toBe('勤務Bの入力中')
+    expect(listUncountedShifts.mock.calls.length).toBe(listedBefore)
+    expect(notifyWarn).not.toHaveBeenCalled()
+  })
+
+  it('送信中に組織を切り替えると、旧組織の成功応答が後から届いても通知も取り直しもしない', async () => {
+    const a = deferred<unknown>()
+    listUncountedShifts.mockResolvedValue(twoAvailable())
+    createMonthlyCloseCorrection.mockReturnValueOnce(a.promise)
+    const wrapper = await mountPage()
+    try {
+      await wrapper.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('勤務Aの追加')
+      await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+      await flushPromises()
+
+      scope.current = { type: 'organization', id: '20' }
+      await flushPromises()
+      const listedAfterSwitch = listAllocations.mock.calls.length
+
+      a.resolve({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
+      await flushPromises()
+
+      expect(notifySuccess).not.toHaveBeenCalled()
+      expect(listAllocations.mock.calls.length).toBe(listedAfterSwitch)
+      expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    }
+    finally {
+      scope.current = { type: 'organization', id: '10' }
+      await flushPromises()
+    }
+  })
+})

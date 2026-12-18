@@ -35,4 +35,13 @@ public interface BudgetMonthlyCloseRecordRepository extends JpaRepository<Budget
             + "FROM BudgetMonthlyCloseRecordEntity r "
             + "WHERE r.allocationId IN :allocationIds GROUP BY r.allocationId")
     List<Object[]> sumCorrectionDeltaByAllocationIds(@Param("allocationIds") Collection<Long> allocationIds);
+
+    /**
+     * 割当の丸め前の訂正差額合計と、締め記録の訂正番号の合計（同じ1文で読む＝同じ時点の値。CMP-260909-2152 Codex r8 P1）。
+     * 訂正番号の合計は訂正が1件確定するたびに必ず増えるため、閾値判定が「差額を読んだ時点から変わっていないか」の照合に使う。
+     * 戻り値は [丸め前の差額合計, 訂正番号の合計] の1行（締め記録が無ければ両方 null）。
+     */
+    @Query("SELECT SUM(r.exactTotal - r.originalExactTotal), SUM(r.revision) FROM BudgetMonthlyCloseRecordEntity r "
+            + "WHERE r.allocationId = :allocationId")
+    List<Object[]> sumExactDeltaAndRevisionByAllocationId(@Param("allocationId") Long allocationId);
 }

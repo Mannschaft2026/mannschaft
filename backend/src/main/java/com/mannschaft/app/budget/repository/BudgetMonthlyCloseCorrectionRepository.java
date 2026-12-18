@@ -22,15 +22,6 @@ public interface BudgetMonthlyCloseCorrectionRepository
 
     Optional<BudgetMonthlyCloseCorrectionEntity> findByCommandId(UUID commandId);
 
-    /**
-     * 同じ command の保存済み結果を、ロック付き読み取りで探す。ロック付き読み取りは REPEATABLE READ の
-     * スナップショットではなく最新のコミット済み行を読むため、行ロック待ちの間に先行リクエストが確定した
-     * 同 command の結果を取りこぼさない。
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.commandId = :commandId")
-    Optional<BudgetMonthlyCloseCorrectionEntity> findByCommandIdForUpdate(@Param("commandId") UUID commandId);
-
     /*
      * 訂正の書込み TX（{@code ShiftBudgetCorrectionCommandService#record}）の中の読み取りは、すべてロック付き読み取り
      * （FOR UPDATE）にする（Codex r4 P1）。その TX は最初の通常 SELECT で REPEATABLE READ のスナップショットが決まり、

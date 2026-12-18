@@ -21,6 +21,7 @@ import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -110,9 +111,14 @@ public class ShiftBudgetCorrectionCommandService {
     /**
      * 訂正を1件登録する。
      *
+     * <p>分離レベルは READ COMMITTED（Codex r8 P2）。REPEATABLE READ のままだと、欠番の command_id・まだ無い締め記録
+     * （初回の訂正）へのロック付き読み取りがギャップロックを取り、別の年度の訂正どうしがデッドロックする。READ COMMITTED の
+     * ロック付き読み取りはギャップをロックしない。同じ締め記録への書込みは年度行・原仕訳・締め記録の行ロックで直列化され、
+     * 待った後の読み取りは最新のコミット済み行を読む。</p>
+     *
      * @return 登録した訂正行。同 command の再送では保存済みの結果（{@code replayed=true}）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShiftBudgetCorrectionOutcome record(ShiftBudgetCorrectionCommand cmd) {
         validate(cmd);
         String hash = requestHash(cmd);
@@ -138,9 +144,11 @@ public class ShiftBudgetCorrectionCommandService {
                 .findBySourceForUpdate(ShiftBudgetJournalSources.MONTHLY, cmd.allocationId(),
                         cmd.originalTransactionDate()));
 
-        // 4 ロック待ちの間に同 command が確定していないか（通常の SELECT は REPEATABLE READ のスナップショットを
-        // 読むため、ロック付き読み取りで最新のコミット済み行を読む）
-        prior = correctionRepository.findByCommandIdForUpdate(cmd.commandId());
+        // 4 ロック待ちの間に同 command が確定していないか。この TX は READ COMMITTED なので、ロックを取らない通常の読み取りで
+        // 最新のコミット済み行を読める。以前は REPEATABLE READ のスナップショットを避けるため欠番の command_id を FOR UPDATE で
+        // 読んでおり、存在しない一意キーへのロックがギャップロックになって、年度行で直列化されない別の年度の訂正どうしが同じ
+        // ギャップへの INSERT で互いに待ち合いデッドロックした（Codex r8 P2）
+        prior = correctionRepository.findByCommandId(cmd.commandId());
         if (prior.isPresent()) {
             return replay(prior.get(), hash);
         }
@@ -173,7 +181,9 @@ public class ShiftBudgetCorrectionCommandService {
             journalId = transactionRepository.save(correctionJournal(cmd, journal, postedDelta, record.getRevision() + 1))
                     .getId();
         }
-        BudgetMonthlyCloseCorrectionEntity saved = correctionRepository.save(BudgetMonthlyCloseCorrectionEntity.builder()
+        // command_id の一意制約違反をこの TX の中で確定させる（保存時に flush。別の割当に同じ command_id を送った後着は、
+        // 段取り役が保存済みの結果を読んで内容の違い（BUDGET_032）を返す）
+        BudgetMonthlyCloseCorrectionEntity saved = correctionRepository.saveAndFlush(BudgetMonthlyCloseCorrectionEntity.builder()
                 // ADD 行は自身の ID が追加明細ID。以後の訂正はこの ID で明細を特定する。
                 .id(KIND_ADD.equals(t.kind()) ? t.after().addedLineId() : null)
                 .closeRecordId(record.getId())

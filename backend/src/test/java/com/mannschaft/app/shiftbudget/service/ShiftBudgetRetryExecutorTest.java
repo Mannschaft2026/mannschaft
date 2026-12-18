@@ -47,8 +47,6 @@ class ShiftBudgetRetryExecutorTest {
     private ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     @Mock
     private ShiftBudgetNotificationResendService notificationResendService;
-    @Mock
-    private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
     /** TransactionTemplate の入口（モックの TX マネージャは何もしない）。 */
     @Mock
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
@@ -59,7 +57,7 @@ class ShiftBudgetRetryExecutorTest {
     void setUp() {
         executor = new ShiftBudgetRetryExecutor(
                 repository, thresholdAlertEvaluationService, notificationResendService,
-                new ObjectMapper(), correctionDeltaReader, transactionManager);
+                new ObjectMapper(), transactionManager);
     }
 
     private ShiftBudgetFailedEventEntity entity(ShiftBudgetFailedEventType type,
@@ -221,16 +219,30 @@ class ShiftBudgetRetryExecutorTest {
     }
 
     @Test
-    @DisplayName("THRESHOLD_ALERT → TX の外で読んだ訂正差額を添えて閾値再評価へ委譲し SUCCEEDED になる（CMP-260909-2152 r3 P1-A）")
+    @DisplayName("THRESHOLD_ALERT → TX の外で整合させた判定の副作用を実行し SUCCEEDED になる（CMP-260909-2152 r3 P1-A／r8 P1）")
     void 閾値再評価() {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
-
-        given(correctionDeltaReader.totalOf(ALLOCATION_ID)).willReturn(new java.math.BigDecimal("-4200.00"));
+        ThresholdAlertEvaluationService.Decision decision = new ThresholdAlertEvaluationService.Decision(
+                ALLOCATION_ID, new java.math.BigDecimal("80000"), List.of(80));
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID)).willReturn(decision);
 
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateWithCorrection(ALLOCATION_ID, new java.math.BigDecimal("-4200.00"));
+        verify(thresholdAlertEvaluationService).fireDecision(decision);
         assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("試練75b THRESHOLD_ALERT の再試行で、判定中に訂正が続いて整合した値を得られなければ副作用を起こさず FAILED（Codex r8 P1）")
+    void 閾値再評価_整合した値を得られない() {
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID))
+                .willThrow(new IllegalStateException("閾値判定中に訂正が続いた"));
+
+        assertThat(executor.execute(e)).isFalse();
+        verify(thresholdAlertEvaluationService, org.mockito.Mockito.never()).fireDecision(any());
+        assertThat(e.getErrorMessage()).contains("訂正が続いた");
     }
 
     @Test
@@ -250,10 +262,12 @@ class ShiftBudgetRetryExecutorTest {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.WORKFLOW_START, 900L, "{\"allocation_id\":42}");
 
-        given(correctionDeltaReader.totalOf(ALLOCATION_ID)).willReturn(new java.math.BigDecimal("1500.50"));
+        ThresholdAlertEvaluationService.Decision decision = new ThresholdAlertEvaluationService.Decision(
+                ALLOCATION_ID, new java.math.BigDecimal("150000"), List.of(80, 100, 120));
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID)).willReturn(decision);
 
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateWithCorrection(ALLOCATION_ID, new java.math.BigDecimal("1500.50"));
+        verify(thresholdAlertEvaluationService).fireDecision(decision);
     }
 
     @Test

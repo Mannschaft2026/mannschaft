@@ -3,6 +3,7 @@ package com.mannschaft.app.shiftbudget.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDeltaVersion;
 import com.mannschaft.app.budget.entity.BudgetConfigEntity;
 import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -118,51 +119,94 @@ public class ThresholdAlertEvaluationService {
      * @param allocationId 評価対象 allocation の ID
      */
     public void evaluateAndTrigger(Long allocationId) {
-        BigDecimal correctionDelta = correctionDeltaReader.totalOf(allocationId);
-        inNewTransaction(() -> evaluate(allocationId, correctionDelta));
+        fireDecision(consistentDecision(allocationId));
     }
 
     /**
-     * 呼出側が TX の外で取得済みの訂正差額（{@link ShiftBudgetCorrectionDeltaReader#totalOf}）で、訂正後の消化額を出して
-     * 閾値を判定する（式は {@link #evaluateAndTrigger} と同じ）。
+     * 同じ時点で整合した値（訂正差額と消化額）で到達した閾値を判定する（副作用なし。呼出側は TX の外で呼ぶ）。
      *
-     * <p>失敗イベントの再試行（{@code ShiftBudgetRetryExecutor#execute}）は、再試行の TX に入る前に差額を読んでから
-     * 本メソッドを TX の中で呼ぶ（TX の中で budget を読まない。CMP-260909-2152 Codex r3 P1-A）。</p>
+     * <p>失敗イベントの再試行（{@code ShiftBudgetRetryExecutor#execute}）も、再試行の TX に入る前にこれで判定してから、
+     * TX の中で {@link #fireDecision} を呼ぶ（TX の中で budget を読まない。Codex r3 P1-A／r8 P1）。</p>
      *
-     * @param correctionDelta 丸め前の訂正差額合計（訂正の無い割当は 0）
+     * @return 判定結果。対象の割当が不在・論理削除済みなら null
+     * @throws IllegalStateException 判定中に訂正が続き、整合した値を得られないとき（誤った値で副作用を起こさない）
      */
-    public void evaluateWithCorrection(Long allocationId, BigDecimal correctionDelta) {
-        BigDecimal delta = correctionDelta == null ? BigDecimal.ZERO : correctionDelta;
-        inNewTransaction(() -> evaluate(allocationId, delta));
+    public Decision consistentDecision(Long allocationId) {
+        // 訂正差額（budget）と消化額（shiftbudget）は別々の時点で読む。その間に取消と再公開が確定すると、取消前の差額と
+        // 再公開後の予定額を二重に足した「どの時点にも無い値」で警告・承認ワークフローを起動してしまう（警告は残り、後の
+        // 正しい再評価でも消えない）。消化額を読んだ後に差額の版（訂正番号の合計）を読み直し、変わっていなければ同じ時点で
+        // 整合した値として判定を確定し、そのあとで副作用（警告・通知・ワークフロー・監査）を実行する（Codex r8 P1）
+        for (int attempt = 1; attempt <= MAX_CONSISTENT_READS; attempt++) {
+            ShiftBudgetCorrectionDeltaVersion before = correctionDeltaReader.versionOf(allocationId);
+            Decision decision = inNewTransaction(() -> decide(allocationId, before.exact()));
+            ShiftBudgetCorrectionDeltaVersion after = correctionDeltaReader.versionOf(allocationId);
+            if (before.sameVersion(after)) {
+                return decision;
+            }
+            log.info("F08.7 閾値判定: 判定中に訂正が確定したため読み直す: allocId={}, attempt={}", allocationId, attempt);
+        }
+        // 訂正が続いて整合した値を得られない。誤った値で副作用を起こさず、呼出側の失敗イベント（再試行）に任せる
+        throw new IllegalStateException("閾値判定中に訂正が続いたため、整合した消化額を得られませんでした: allocId="
+                + allocationId);
     }
 
-    private void inNewTransaction(Runnable action) {
+    /** 判定中に訂正が確定したときに読み直す上限。 */
+    static final int MAX_CONSISTENT_READS = 3;
+
+    /**
+     * 同じ時点で整合した値による判定結果（副作用はまだ起こしていない）。
+     *
+     * @param thresholds 到達した閾値（予算 0 円で消化ありは 100・120）
+     */
+    public record Decision(Long allocationId, BigDecimal consumed, List<Integer> thresholds) {
+    }
+
+    /**
+     * 判定結果の副作用（警告・通知・ワークフロー・監査）を独立トランザクション（REQUIRES_NEW）で実行する。
+     * 判定結果が null（割当不在）・到達閾値なしなら何もしない。
+     */
+    public void fireDecision(Decision decision) {
+        if (decision == null || decision.thresholds().isEmpty()) {
+            return;
+        }
+        inNewTransaction(() -> {
+            fire(decision);
+            return null;
+        });
+    }
+
+    private <T> T inNewTransaction(java.util.function.Supplier<T> action) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        template.executeWithoutResult(status -> action.run());
+        return template.execute(status -> action.get());
     }
 
     /**
+     * 到達した閾値を判定する（副作用なし）。
+     *
      * @param correctionDelta 丸め前の訂正差額合計（Σ exact_total − original_exact_total）
+     * @return 判定結果。対象の割当が不在・論理削除済みなら null
      */
-    private void evaluate(Long allocationId, BigDecimal correctionDelta) {
+    private Decision decide(Long allocationId, BigDecimal correctionDelta) {
         ShiftBudgetAllocationEntity allocation = allocationRepository.findById(allocationId)
                 .orElse(null);
         if (allocation == null || allocation.getDeletedAt() != null) {
             log.debug("F08.7 閾値判定: 対象 allocation 不在/論理削除済のためスキップ: id={}", allocationId);
-            return;
+            return null;
         }
 
         BigDecimal allocated = allocation.getAllocatedAmount();
         BigDecimal consumed = correctedConsumed(allocation, correctionDelta);
+        List<Integer> reached = new ArrayList<>();
         if (allocated == null || allocated.signum() == 0) {
             // 予算ゼロ円の境界ケース: 設計書 §11 では即 100% 超過判定とするが、
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
             // （割当0+消化>0 は理論上ありえる：その場合は 100/120% 発火相当と扱う）
             if (consumed != null && consumed.signum() > 0) {
-                triggerForZeroBudget(allocation, consumed);
+                reached.add(100);
+                reached.add(120);
             }
-            return;
+            return new Decision(allocationId, consumed, reached);
         }
 
         // 消化率を 4 桁小数で算出（BigDecimal で厳密計算）
@@ -171,8 +215,20 @@ public class ThresholdAlertEvaluationService {
 
         for (int threshold : THRESHOLDS) {
             if (percent.compareTo(BigDecimal.valueOf(threshold)) >= 0) {
-                fireAlertIfNotExists(allocation, threshold, consumed);
+                reached.add(threshold);
             }
+        }
+        return new Decision(allocationId, consumed, reached);
+    }
+
+    /** 判定結果の副作用（警告・通知・ワークフロー・監査）。割当を読み直し、不在・論理削除済みなら何もしない。 */
+    private void fire(Decision decision) {
+        ShiftBudgetAllocationEntity allocation = allocationRepository.findById(decision.allocationId()).orElse(null);
+        if (allocation == null || allocation.getDeletedAt() != null) {
+            return;
+        }
+        for (int threshold : decision.thresholds()) {
+            fireAlertIfNotExists(allocation, threshold, decision.consumed());
         }
     }
 
@@ -199,15 +255,6 @@ public class ThresholdAlertEvaluationService {
                 .orElse(BigDecimal.ZERO);
         return CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), liveConfirmedYen,
                 CorrectedAmounts.confirmed(liveConfirmed, correctionDelta));
-    }
-
-    /**
-     * 予算 0 円で消化発生したケースの特殊処理（設計書 §11 境界ケース）。
-     */
-    private void triggerForZeroBudget(ShiftBudgetAllocationEntity allocation, BigDecimal consumed) {
-        // 100% / 120% 相当として扱う
-        fireAlertIfNotExists(allocation, 100, consumed);
-        fireAlertIfNotExists(allocation, 120, consumed);
     }
 
     /**
