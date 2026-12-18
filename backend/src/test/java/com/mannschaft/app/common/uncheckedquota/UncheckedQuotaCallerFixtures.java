@@ -66,20 +66,6 @@ public final class UncheckedQuotaCallerFixtures {
         }
     }
 
-    /** 陽性: 共有ファイルの窓口の、上限判定の無い旧 API を呼ぶ。 */
-    public static final class SharedFileLegacyCaller {
-        private final SharedFileQuotaService sharedFileQuotaService;
-
-        public SharedFileLegacyCaller(SharedFileQuotaService sharedFileQuotaService) {
-            this.sharedFileQuotaService = sharedFileQuotaService;
-        }
-
-        public void confirm(SharedFolderEntity folder, long bytes) {
-            sharedFileQuotaService.recordFileUpload(folder, 1L, bytes, null);
-            sharedFileQuotaService.recordVersionUpload(folder, 2L, bytes, null);
-        }
-    }
-
     /** 陰性: within-quota・減算・目安の判定だけを呼ぶ。 */
     public static final class WithinQuotaCaller {
         private final StorageQuotaService quotaService;
@@ -101,8 +87,9 @@ public final class UncheckedQuotaCallerFixtures {
             quotaService.recordDeletion(StorageScopeType.TEAM, scopeId, bytes, StorageFeatureType.CMS, "x", 1L, null);
             quotaService.recordUuidDeletion(StorageScopeType.TEAM, scopeId, bytes, StorageFeatureType.SCHEDULE_MEDIA,
                     "x", UUID.randomUUID(), null);
-            sharedFileQuotaService.recordFileUploadWithinQuota(folder, 1L, bytes, null);
-            sharedFileQuotaService.recordVersionUploadWithinQuota(folder, 2L, bytes, null);
+            SharedFileQuotaService.ScopeResolution scope = sharedFileQuotaService.resolveScope(folder);
+            sharedFileQuotaService.recordFileUploadWithinQuota(scope, 1L, bytes, null);
+            sharedFileQuotaService.recordVersionUploadWithinQuota(scope, 2L, bytes, null);
             sharedFileQuotaService.recordFileDeletion(folder, 1L, bytes, null);
         }
     }

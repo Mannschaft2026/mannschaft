@@ -27,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 新しい呼び出し元を足す者は、ここで判断を強制される（within-quota を使うか、許可リストに理由付きで載せるか）。</p>
  *
  * <p>許可リスト: B 群の 4 経路（写真・掲示板・チャット・時間割メモ。確定時の上限判定は別 CMP＝論点 2）と、
- * 宣言しているクラス自身（内部の呼び出し）。共有ファイルの旧 API は 0 件（窓口の within-quota へ移す）。
+ * 宣言しているクラス自身（内部の呼び出し）。共有ファイルの旧 API は呼び出し元を within-quota の窓口へ移したうえで削除した
+ * （窓口が上限判定の無い加算を再び呼べば、{@code StorageQuotaService#recordUpload} の許可リスト違反として検出される）。
  * 呼び出し元はラムダ・内部クラスを外側のトップレベルのクラスに寄せて数える。許可リストに載っているのに呼び出しが
  * 無くなった項目も違反にする（古い許可を残さない）。対照試験は {@link StorageQuotaUncheckedUploadCallerGuardConditionTest}。</p>
  */
@@ -56,8 +57,8 @@ class StorageQuotaUncheckedUploadCallerArchTest {
         // B 群は recordUpload だけを呼ぶ（recordUuidUpload は呼ばない）。UUID 版の呼び出し元（ScheduleMediaUploadService）は
         // recordUuidUploadWithinQuota へ移すので、許可するのは宣言クラス自身だけ。
         allowed.put(STORAGE_QUOTA_SERVICE + "#recordUuidUpload", Set.of(STORAGE_QUOTA_SERVICE));
-        allowed.put(SHARED_FILE_QUOTA_SERVICE + "#recordFileUpload", Set.of(SHARED_FILE_QUOTA_SERVICE));
-        allowed.put(SHARED_FILE_QUOTA_SERVICE + "#recordVersionUpload", Set.of(SHARED_FILE_QUOTA_SERVICE));
+        // 共有ファイルの上限判定の無い旧窓口（recordFileUpload / recordVersionUpload）は削除した（設計 §1.5）。窓口が
+        // 再び recordUpload を呼べば、SharedFileQuotaService は上の許可リストに無いので、ここで検出される。
         return Map.copyOf(allowed);
     }
 

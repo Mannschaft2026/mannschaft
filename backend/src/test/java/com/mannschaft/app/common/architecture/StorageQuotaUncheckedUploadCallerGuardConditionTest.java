@@ -44,7 +44,7 @@ class StorageQuotaUncheckedUploadCallerGuardConditionTest {
     }
 
     @Test
-    @DisplayName("AC-46b 陽性: 許可リストに無いクラスの直接・ラムダ・匿名クラスの呼び出しと、共有ファイルの旧 API を検出する（外側のクラスに寄せる）")
+    @DisplayName("AC-46b 陽性: 許可リストに無いクラスの直接・ラムダ・匿名クラスの呼び出しを検出する（外側のクラスに寄せる）")
     void AC46b_陽性_許可リストに無い呼び出しを検出する() {
         List<String> found = violations(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS);
 
@@ -52,8 +52,6 @@ class StorageQuotaUncheckedUploadCallerGuardConditionTest {
         assertThat(found).allSatisfy(v -> assertThat(v).startsWith(FIXTURES + " → "));
         assertThat(found).anyMatch(v -> v.contains("StorageQuotaService#recordUpload ("));
         assertThat(found).anyMatch(v -> v.contains("StorageQuotaService#recordUuidUpload ("));
-        assertThat(found).anyMatch(v -> v.contains("SharedFileQuotaService#recordFileUpload ("));
-        assertThat(found).anyMatch(v -> v.contains("SharedFileQuotaService#recordVersionUpload ("));
         // recordUpload は直接・匿名クラス・許可リスト用の 3 か所（場所が違うので 3 件）
         assertThat(found.stream().filter(v -> v.contains("StorageQuotaService#recordUpload (")).count())
                 .isEqualTo(3);
@@ -111,7 +109,7 @@ class StorageQuotaUncheckedUploadCallerGuardConditionTest {
     }
 
     @Test
-    @DisplayName("AC-46b 本番の許可リストは B 群の 4 経路と宣言クラス自身だけ（共有ファイルの旧 API は外部の呼び出し元 0 件）")
+    @DisplayName("AC-46b 本番の許可リストは B 群の 4 経路と宣言クラス自身だけ（共有ファイルの旧窓口は削除済み）")
     void AC46b_本番の許可リストの中身を固定する() {
         Set<String> uploadCallers = new HashSet<>(StorageQuotaUncheckedUploadCallerArchTest.B_GROUP);
         uploadCallers.add(StorageQuotaUncheckedUploadCallerArchTest.STORAGE_QUOTA_SERVICE);
@@ -119,15 +117,15 @@ class StorageQuotaUncheckedUploadCallerGuardConditionTest {
         String sfqs = StorageQuotaUncheckedUploadCallerArchTest.SHARED_FILE_QUOTA_SERVICE;
 
         assertThat(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS).containsOnlyKeys(
-                sqs + "#recordUpload", sqs + "#recordUuidUpload",
-                sfqs + "#recordFileUpload", sfqs + "#recordVersionUpload");
+                sqs + "#recordUpload", sqs + "#recordUuidUpload");
         assertThat(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS.get(sqs + "#recordUpload"))
-                .containsExactlyInAnyOrderElementsOf(uploadCallers);
+                .containsExactlyInAnyOrderElementsOf(uploadCallers)
+                .doesNotContain(sfqs);
         assertThat(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS.get(sqs + "#recordUuidUpload"))
                 .containsExactly(sqs);
-        assertThat(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS.get(sfqs + "#recordFileUpload"))
-                .containsExactly(sfqs);
-        assertThat(StorageQuotaUncheckedUploadCallerArchTest.ALLOWED_CALLERS.get(sfqs + "#recordVersionUpload"))
-                .containsExactly(sfqs);
+        // CMP-261217-0206 設計 §1.5: 共有ファイルの上限判定の無い旧窓口は削除済み（外部の呼び出し元 0 件のうえで消した）
+        assertThat(Arrays.stream(SharedFileQuotaService.class.getMethods()).map(Method::getName))
+                .doesNotContain("recordFileUpload", "recordVersionUpload")
+                .contains("recordFileUploadWithinQuota", "recordVersionUploadWithinQuota");
     }
 }

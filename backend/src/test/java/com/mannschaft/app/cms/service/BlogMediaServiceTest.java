@@ -418,7 +418,8 @@ class BlogMediaServiceTest {
             assertThat(media.getProcessingStatus()).isEqualTo("READY");
             then(storageAclService).should().claimPending(
                     eq(media.getS3Key()), eq(UPLOADER_ID), eq(target().scope()), eq(target().parent()), eq(target().binding()));
-            then(storageQuotaService).should().recordUpload(
+            // CMP-261217-0206: 確定はロック後の値で判定して加算する within-quota を 1 回（上限判定の無い recordUpload は使わない）
+            then(storageQuotaService).should().recordUploadWithinQuota(
                     StorageScopeType.TEAM, 10L, 1024L, StorageFeatureType.CMS,
                     "blog_media_uploads", 7L, UPLOADER_ID);
         }
@@ -522,10 +523,10 @@ class BlogMediaServiceTest {
             // when
             blogMediaService.generateUploadUrl(UPLOADER_ID, req);
 
-            // then: checkQuota → recordUpload の順に呼ばれる
+            // then: presign 前の checkQuota（目安）→ multipart 開始後の within-quota の順に呼ばれる（CMP-261217-0206）
             then(storageQuotaService).should().checkQuota(
                     eq(StorageScopeType.ORGANIZATION), eq(5L), eq(100L * 1024 * 1024));
-            then(storageQuotaService).should().recordUpload(
+            then(storageQuotaService).should().recordUploadWithinQuota(
                     eq(StorageScopeType.ORGANIZATION), eq(5L), eq(100L * 1024 * 1024),
                     eq(StorageFeatureType.CMS), anyString(), any(), eq(UPLOADER_ID));
         }
@@ -548,6 +549,122 @@ class BlogMediaServiceTest {
             then(r2StorageService).should(never()).generateUploadUrl(anyString(), anyString(), any());
             then(blogMediaUploadRepository).should(never()).save(any());
             then(storageQuotaService).should(never()).recordUpload(any(), anyLong(), anyLong(), any(), anyString(), any(), anyLong());
+        }
+    }
+
+    // ==================== CMP-261217-0206 呼び出し元の付け替え（A1・A2） ====================
+
+    @Nested
+    @DisplayName("CMP-261217-0206 確定時はロック後の値で判定して加算する within-quota を使う")
+    class WithinQuota0206 {
+
+        private BlogMediaUploadEntity uploadingImage() {
+            return BlogMediaUploadEntity.builder().id(7L).uploaderId(UPLOADER_ID)
+                    .scopeType("TEAM").scopeId(10L).mediaType("IMAGE")
+                    .s3Key("blog/TEAM/10/image.jpg").fileSize(1024L)
+                    .contentType("image/jpeg").processingStatus("UPLOADING").build();
+        }
+
+        private com.mannschaft.app.common.storage.acl.MultipartContentTarget target() {
+            return new com.mannschaft.app.common.storage.acl.MultipartContentTarget(
+                    com.mannschaft.app.common.storage.acl.StorageAclScope.team(10L),
+                    new com.mannschaft.app.common.storage.acl.StorageAclContentReference("BLOG_POST", "draft:7"),
+                    new com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding("BLOG_MEDIA_UPLOAD", "7"));
+        }
+
+        private BlogMediaUploadEntity givenConfirmable() {
+            BlogMediaUploadEntity media = uploadingImage();
+            given(blogMediaUploadRepository.findByIdForUploadCompletion(7L)).willReturn(java.util.Optional.of(media));
+            given(mediaAclService.resolveMultipartTarget(media.getS3Key(), UPLOADER_ID))
+                    .willReturn(java.util.Optional.of(target()));
+            given(r2StorageService.objectExists(media.getS3Key())).willReturn(true);
+            given(r2StorageService.getObjectSize(media.getS3Key())).willReturn(1024L);
+            return media;
+        }
+
+        private BlogMediaUploadUrlRequest videoRequest() {
+            return new BlogMediaUploadUrlRequest("VIDEO", "video/mp4", 100L * 1024 * 1024, "ORGANIZATION", 5L, null);
+        }
+
+        private void givenVideoStartable() {
+            given(multipartUploadService.startContentUpload(eq(UPLOADER_ID), any(StartMultipartUploadRequest.class),
+                    anyString())).willReturn(new StartMultipartUploadResponse(
+                            "test-upload-id", "blog/ORGANIZATION/5/uuid.mp4", 1, 10L * 1024 * 1024));
+            given(blogMediaUploadRepository.save(any(BlogMediaUploadEntity.class))).willAnswer(inv ->
+                    ((BlogMediaUploadEntity) inv.getArgument(0)).toBuilder().id(7L).build());
+        }
+
+        @Test
+        @DisplayName("AC-15u 画像の確定は within-quota を 1 回だけ呼び、checkQuota と recordUpload は呼ばない")
+        void AC15u_画像の確定はwithinQuotaを1回だけ呼ぶ() {
+            givenConfirmable();
+
+            blogMediaService.confirmImageUpload(7L, UPLOADER_ID);
+
+            then(storageQuotaService).should(times(1)).recordUploadWithinQuota(StorageScopeType.TEAM, 10L, 1024L,
+                    StorageFeatureType.CMS, BlogMediaService.REFERENCE_TYPE, 7L, UPLOADER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-15u 画像の確定で容量超過なら CMS_023（MEDIA_QUOTA_EXCEEDED）にし、媒体は UPLOADING のまま")
+        void AC15u_画像の確定の容量超過はCMS023() {
+            BlogMediaUploadEntity media = givenConfirmable();
+            willThrow(new StorageQuotaExceededException(StorageScopeType.TEAM, 10L, 1024L, 100L, 120L))
+                    .given(storageQuotaService).recordUploadWithinQuota(any(), anyLong(), anyLong(), any(), anyString(),
+                            any(Long.class), anyLong());
+
+            assertThatThrownBy(() -> blogMediaService.confirmImageUpload(7L, UPLOADER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.MEDIA_QUOTA_EXCEEDED));
+            assertThat(media.getProcessingStatus()).isEqualTo("UPLOADING");
+            then(blogMediaUploadRepository).should(never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-33 画像の確定では R2 の呼び出し（objectExists / getObjectSize）がすべて within-quota より前にある")
+        void AC33_R2の呼び出しはwithinQuotaより前() {
+            givenConfirmable();
+
+            blogMediaService.confirmImageUpload(7L, UPLOADER_ID);
+
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(r2StorageService, storageQuotaService);
+            inOrder.verify(r2StorageService).objectExists("blog/TEAM/10/image.jpg");
+            inOrder.verify(r2StorageService).getObjectSize("blog/TEAM/10/image.jpg");
+            inOrder.verify(storageQuotaService).recordUploadWithinQuota(any(), anyLong(), anyLong(), any(), anyString(),
+                    any(Long.class), anyLong());
+            inOrder.verifyNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-16u 動画は multipart の開始の後に within-quota で記録し、上限判定の無い recordUpload は呼ばない")
+        void AC16u_動画はmultipart開始の後にwithinQuota() {
+            givenVideoStartable();
+
+            blogMediaService.generateUploadUrl(UPLOADER_ID, videoRequest());
+
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(multipartUploadService, storageQuotaService);
+            inOrder.verify(multipartUploadService).startContentUpload(eq(UPLOADER_ID), any(StartMultipartUploadRequest.class),
+                    anyString());
+            inOrder.verify(storageQuotaService).recordUploadWithinQuota(StorageScopeType.ORGANIZATION, 5L,
+                    100L * 1024 * 1024, StorageFeatureType.CMS, BlogMediaService.REFERENCE_TYPE, 7L, UPLOADER_ID);
+            then(storageQuotaService).should(never()).recordUpload(any(), anyLong(), anyLong(), any(), anyString(),
+                    any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("AC-16u 動画の記録で容量超過なら CMS_023（MEDIA_QUOTA_EXCEEDED）")
+        void AC16u_動画の容量超過はCMS023() {
+            givenVideoStartable();
+            willThrow(new StorageQuotaExceededException(StorageScopeType.ORGANIZATION, 5L, 1L, 100L, 120L))
+                    .given(storageQuotaService).recordUploadWithinQuota(any(), anyLong(), anyLong(), any(), anyString(),
+                            any(Long.class), anyLong());
+
+            assertThatThrownBy(() -> blogMediaService.generateUploadUrl(UPLOADER_ID, videoRequest()))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CmsErrorCode.MEDIA_QUOTA_EXCEEDED));
         }
     }
 }

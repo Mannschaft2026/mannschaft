@@ -1,6 +1,6 @@
 # CMP-261111-0508 追撃①: テストコンテキストの BeanOverride 棚卸し（凍結スナップショット）。手で編集しない。
 # 再生成: docs/conventions/backend/31-ci-shard-weighting.md の「構成キーの棚卸しと認可 override の番人」節。
-# summary classes=9890 nonSpring=6608 zero=25 overrides=3257 failed=0 distinctKeys=344 authzOverrides=1123
+# summary classes=9937 nonSpring=6626 zero=25 overrides=3286 failed=0 distinctKeys=344 authzOverrides=1123
 !distinctKeysBaseline=344
 !authzOverrideBaseline=1123
 com.mannschaft.app.MannschaftApplicationTests	SPRING
@@ -31,6 +31,7 @@ com.mannschaft.app.actionmemo.controller.ActionMemoSettingsControllerTest	SPRING
 com.mannschaft.app.actionmemo.controller.ActionMemoSettingsControllerTest$GetSettings	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.actionmemo.controller.ActionMemoSettingsControllerTest$UpdateSettings	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.actionmemo.service.ActionMemoWeeklySummaryRegenerateIT	SPRING
+com.mannschaft.app.activity.ActivityAttachmentContractIT	SPRING
 com.mannschaft.app.activity.ActivityAutomaticCompletionIntegrationTest	SPRING
 com.mannschaft.app.activity.ActivityAutomaticCreationPathsIntegrationTest	SPRING
 com.mannschaft.app.activity.ActivityAutomaticScheduleIntegrationTest	SPRING
@@ -474,6 +475,7 @@ com.mannschaft.app.circulation.CirculationReadScopeConsistencyIT$ScopeRequiremen
 com.mannschaft.app.circulation.CirculationReadScopeConsistencyIT$TeamScope	SPRING
 com.mannschaft.app.circulation.CirculationScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.circulation.CirculationStampRecipientAclScopeContractIT	SPRING
+com.mannschaft.app.circulation.CirculationStampRecipientAclScopeContractIT$ClosedStampSeal	SPRING
 com.mannschaft.app.circulation.CirculationStampRecipientAclScopeContractIT$CorrectStamp	SPRING
 com.mannschaft.app.circulation.CirculationStampRecipientAclScopeContractIT$DelegateStamp	SPRING
 com.mannschaft.app.circulation.CirculationStampRecipientAclScopeContractIT$DeleteComment	SPRING
@@ -597,6 +599,8 @@ com.mannschaft.app.cms.CmsSeriesTagScopeContractIT$ListSeries	SPRING
 com.mannschaft.app.cms.CmsSeriesTagScopeContractIT$ListTags	SPRING
 com.mannschaft.app.cms.CmsSeriesTagScopeContractIT$UpdateAndDeleteSeries	SPRING
 com.mannschaft.app.cms.CmsSeriesTagScopeContractIT$UpdateAndDeleteTag	SPRING
+com.mannschaft.app.cms.publication.BlogAuthorSnapshotPurgeIT	SPRING
+com.mannschaft.app.cms.publication.BlogMediaQuotaCallerIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationCascadeIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationCascadeNonTxIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationConcurrencyIT	SPRING
@@ -712,7 +716,9 @@ com.mannschaft.app.common.security.OracleWave1HttpContractIT$Skill	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclReleaseRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageClaimedIdentityReaderIT	SPRING
+com.mannschaft.app.common.storage.quota.StorageQuotaConcurrentDeltaIT	SPRING
 com.mannschaft.app.common.storage.quota.StorageQuotaConcurrentUploadIT	SPRING
+com.mannschaft.app.common.storage.quota.StorageQuotaSubscriptionLockIT	SPRING
 com.mannschaft.app.common.storage.quota.controller.StorageUsageControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.common.sysadminbypass.SysAdminCommonBypassRemovalContractIT	SPRING
 com.mannschaft.app.common.sysadminbypass.SysAdminCommonBypassRemovalContractIT$AccessGuardRepresentativeEndpoints	SPRING
@@ -906,6 +912,7 @@ com.mannschaft.app.errorreport.service.ErrorReportAsyncExecutorAsyncIntegrationT
 com.mannschaft.app.errorreport.service.ErrorReportDiagnosticUrlContractIT	SPRING
 com.mannschaft.app.errorreport.service.ErrorReportIngestR1IT	SPRING
 com.mannschaft.app.errorreport.service.ErrorReportManagementR1ContractIT	SPRING
+com.mannschaft.app.event.EventAuthorSnapshotPurgeIT	SPRING
 com.mannschaft.app.event.EventCareNotificationTransactionIT	SPRING
 com.mannschaft.app.event.EventCheckinScopeContractIT	SPRING
 com.mannschaft.app.event.EventCheckinScopeContractIT$GetCheckinCount	SPRING
@@ -1043,6 +1050,9 @@ com.mannschaft.app.filesharing.PublicFileLinkContractIT	SPRING
 com.mannschaft.app.filesharing.SharedFileLinkFlywayColumnIT	SPRING
 com.mannschaft.app.filesharing.SharedFileLinkMembersOnlyTeamIT	SPRING
 com.mannschaft.app.filesharing.SharedFileListVisibilityContractIT	SPRING	mock:com.mannschaft.app.common.AccessControlService
+com.mannschaft.app.filesharing.SharedFileLockOrderConcurrentIT	SPRING
+com.mannschaft.app.filesharing.SharedFileQuotaCallerIT	SPRING
+com.mannschaft.app.filesharing.SharedFileQuotaConcurrentIT	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$CreateTeamFolder	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$GetTeamFolder	SPRING
@@ -1100,6 +1110,7 @@ com.mannschaft.app.gdpr.repository.DataExportRepositoryIT	SPRING
 com.mannschaft.app.gdpr.service.ModuleEventResumeGdprIT	SPRING
 com.mannschaft.app.gdpr.service.PersonalSettingsAccountPurgeIT	SPRING
 com.mannschaft.app.gdpr.service.VisibilityTemplateAccountPurgeIT	SPRING
+com.mannschaft.app.gdpr.snapshotpurge.AuthorSnapshotConcurrentUpdatePurgeIT	SPRING
 com.mannschaft.app.inbox.AnnouncementInboxRoleBatchIT	SPRING
 com.mannschaft.app.inbox.ConfirmableInboxAggregationIT	SPRING
 com.mannschaft.app.inbox.InboxScopeContractIT	SPRING
@@ -1525,6 +1536,7 @@ com.mannschaft.app.payment.MembershipSubscriptionBeneficiaryOpsContractIT	SPRING
 com.mannschaft.app.payment.MembershipSubscriptionEndingGateContractIT	SPRING
 com.mannschaft.app.payment.MembershipSubscriptionSelfListScopeContractIT	SPRING
 com.mannschaft.app.payment.MembershipUserCancelIntentIT	SPRING
+com.mannschaft.app.payment.MyPaymentReceiptListContractIT	SPRING
 com.mannschaft.app.payment.OrganizationPaymentSummaryScopeContractIT	SPRING
 com.mannschaft.app.payment.OrganizationPaymentSummaryScopeContractIT$OrganizationSummary	SPRING
 com.mannschaft.app.payment.OrganizationPaymentSummaryScopeContractIT$TeamSummary	SPRING
@@ -1675,10 +1687,13 @@ com.mannschaft.app.proxyvote.ProxyVoteAuthzContractIT$Export	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteAuthzContractIT$MutationAuthz	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteAuthzContractIT$ReadAuthz	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteAuthzContractIT$ReviewDelegation	SPRING
+com.mannschaft.app.proxyvote.ProxyVoteCreationScopeContractIT	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$EndVote	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$StartAllVotes	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$StartVote	SPRING
+com.mannschaft.app.publicview.NameDisclosureChangeLogPurgeIT	SPRING
+com.mannschaft.app.publicview.PublicPostCommentAuthorSnapshotPurgeIT	SPRING
 com.mannschaft.app.publicview.PublicRoutesMembersOnlyTeamIT	SPRING
 com.mannschaft.app.publicview.controller.AdminPublicSettingsControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
@@ -1769,6 +1784,11 @@ com.mannschaft.app.recruitment.RecruitmentCancellationRecordListContractIT$Other
 com.mannschaft.app.recruitment.RecruitmentCancellationRecordListContractIT$PayeeChangedAfterwards	SPRING
 com.mannschaft.app.recruitment.RecruitmentCancellationRecordListContractIT$TeamPayee	SPRING
 com.mannschaft.app.recruitment.RecruitmentCancellationRecordListContractIT$UserPayee	SPRING
+com.mannschaft.app.recruitment.RecruitmentCreatePermissionContractIT	SPRING
+com.mannschaft.app.recruitment.RecruitmentCreatePermissionContractIT$OrgCreate	SPRING
+com.mannschaft.app.recruitment.RecruitmentCreatePermissionContractIT$OrgFromTemplate	SPRING
+com.mannschaft.app.recruitment.RecruitmentCreatePermissionContractIT$TeamCreate	SPRING
+com.mannschaft.app.recruitment.RecruitmentCreatePermissionContractIT$TeamFromTemplate	SPRING
 com.mannschaft.app.recruitment.RecruitmentListingArchiveDisputeAutoRevokeIT	SPRING
 com.mannschaft.app.recruitment.RecruitmentListingArchiveDisputeAutoRevokeIT$ArchiveAutoRevoke	SPRING
 com.mannschaft.app.recruitment.RecruitmentListingArchiveDisputeAutoRevokeIT$Attribution	SPRING
@@ -2094,6 +2114,7 @@ com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerE
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerEndpointTest$PostUploadUrl	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerEndpointTest$UuidBoundary	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$UnauthorizedAccessTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
+com.mannschaft.app.schedule.ScheduleMediaQuotaCallerIT	SPRING
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT$DistributionAudienceInteraction	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT$OrganizationAndDescendantsMembershipOnlyThreshold	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
@@ -2254,6 +2275,7 @@ com.mannschaft.app.scopefolder.repository.MyScopeFolderRepositoryTest$ItemReposi
 com.mannschaft.app.seal.SealSelfScopeContractIT	SPRING
 com.mannschaft.app.seal.SealSelfScopeContractIT$ClosedIdor	SPRING
 com.mannschaft.app.seal.SealSelfScopeContractIT$ClosedOwner	SPRING
+com.mannschaft.app.seal.SealSelfScopeContractIT$ClosedRegenerateLimit	SPRING
 com.mannschaft.app.seal.SealSelfScopeContractIT$OpenIdor	SPRING
 com.mannschaft.app.seal.SealServiceRecreateIntegrationTest	SPRING
 com.mannschaft.app.search.GlobalSearchActivityVisibilityIT	SPRING
@@ -2415,6 +2437,7 @@ com.mannschaft.app.shift.ShiftManualAssignmentSourceContractIT$ScheduleSummary	S
 com.mannschaft.app.shift.ShiftManualAssignmentSourceContractIT$UpcomingEvents	SPRING
 com.mannschaft.app.shift.ShiftMembersOnlyTeamSupporterConcealmentContractIT	SPRING
 com.mannschaft.app.shift.ShiftOverlapAssignmentPurgeIT	SPRING
+com.mannschaft.app.shift.ShiftPdfQueryCountIT	SPRING
 com.mannschaft.app.shift.ShiftPublicationBudgetContextBoundaryIT	SPRING
 com.mannschaft.app.shift.ShiftPublicationHourlyRateContractIT	SPRING
 com.mannschaft.app.shift.ShiftPublicationReservationIT	SPRING
@@ -2467,6 +2490,7 @@ com.mannschaft.app.shift.ShiftSlotAssignmentMembershipContractIT	SPRING
 com.mannschaft.app.shift.ShiftSlotDateMoveContractIT	SPRING
 com.mannschaft.app.shift.ShiftSlotMoveConcurrentOverlapIT	SPRING
 com.mannschaft.app.shift.ShiftSlotMoveOverlapContractIT	SPRING
+com.mannschaft.app.shift.ShiftSlotPositionTeamBoundaryIT	SPRING
 com.mannschaft.app.shift.ShiftSlotScopeContractIT	SPRING
 com.mannschaft.app.shift.ShiftSlotScopeContractIT$BulkCreateSlots	SPRING
 com.mannschaft.app.shift.ShiftSlotScopeContractIT$CreateSlot	SPRING
@@ -2760,6 +2784,7 @@ com.mannschaft.app.succession.repository.UnsealRequestRepositoryTest	SPRING
 com.mannschaft.app.succession.service.DelinquencyEscalationBatchServiceIntegrationTest	SPRING
 com.mannschaft.app.support.test.RoleSeedSupportIT	SPRING
 com.mannschaft.app.support.test.scopecontent.AdvertisingScopeContentAccessMatrixIT	SPRING
+com.mannschaft.app.support.test.scopecontent.AlicizationBeScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.BudgetScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ChartScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ChatScopeContentAccessMatrixIT	SPRING
@@ -2792,6 +2817,8 @@ com.mannschaft.app.support.test.scopecontent.RecruitmentScopeContentAccessMatrix
 com.mannschaft.app.support.test.scopecontent.RepairplanScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ReservationScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ResidentScopeContentAccessMatrixIT	SPRING
+com.mannschaft.app.support.test.scopecontent.RoleOnlyAdminAlicizationRegressionIT	SPRING
+com.mannschaft.app.support.test.scopecontent.RoleOnlyAdminTeamGetParityIT	SPRING
 com.mannschaft.app.support.test.scopecontent.SafetycheckScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ScheduleScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.ScopeContentAccessMatrixHarnessSelfCheckIT	SPRING
@@ -2942,6 +2969,7 @@ com.mannschaft.app.ticket.TicketScopeContractIT$LegitimateAdmin	SPRING
 com.mannschaft.app.ticket.TicketScopeContractIT$ProductOperations	SPRING
 com.mannschaft.app.ticket.TicketScopeContractIT$StaffBookOperations	SPRING
 com.mannschaft.app.ticket.TicketScopeContractIT$TicketSummary	SPRING
+com.mannschaft.app.timeline.TimelineAuthorSnapshotPurgeIT	SPRING
 com.mannschaft.app.timeline.TimelineMitayoContractIT	SPRING
 com.mannschaft.app.timeline.TimelinePostStatusVisibilityContractIT	SPRING
 com.mannschaft.app.timeline.TimelineReadScopeContractIT	SPRING
@@ -2977,6 +3005,7 @@ com.mannschaft.app.timeline.TimelineWriteScopeContractIT$Repost	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest$DeliveryScopeTest	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest$MuteTest	SPRING
+com.mannschaft.app.timeline.service.TimelineQuotaCallerIT	SPRING
 com.mannschaft.app.timeline.service.TimelineRanchImagePoolIT	SPRING
 com.mannschaft.app.timeline.service.TimelineRanchNativeTransportIT	SPRING
 com.mannschaft.app.timetable.TeamSlotNoteNotificationTransactionIT	SPRING
