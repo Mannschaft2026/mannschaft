@@ -32,8 +32,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <ul>
  *   <li>AC-39: 監査済み例外 2 件（follow・block）の Repository 集合が完全一致。</li>
- *   <li>AC-40: 本番クラスを取り込み、cms の {@code @Transactional} 入口から Resolver の FOLLOWERS_ONLY 経路で
+ *   <li>AC-40: 本番クラスを取り込み、{@code @Transactional} 入口から Resolver の FOLLOWERS_ONLY 経路で
  *       {@code FollowBatchService} を経る到達が、境界ありなら違反にならず、境界を外すと違反として検出される。
+ *       駆動する実在の経路は dashboard の {@code ActivityFeedService}（{@code @Transactional(readOnly = true)}）→
+ *       具象の {@code ScheduleVisibilityResolver#filterAccessible} → 共通テンプレートの FOLLOWERS_ONLY 判定 →
+ *       {@code FollowBatchService#findReadableAuthorIds}。cms の入口は複数実装の IF {@code ContentVisibilityChecker}
+ *       経由で Resolver を呼ぶため D-3T がそもそも展開せず（境界の有無で結果が変わらない）、境界が効いていることの
+ *       証明には使えない。cms については「境界ありで SPI の先に届かない」側だけを残して確かめる。
  *       実装 {@code FollowReadabilityQueryImpl} は {@code @Transactional} の入口ではない。</li>
  *   <li>AC-41: IF から唯一の具象実装を解決し、0 件・2 件・書き込み・readOnly でない取引（メソッド・クラス・合成注釈）・
  *       悲観ロックのそれぞれで赤になる。既存の門にも推移先の取引検査を当てる。</li>
@@ -75,24 +80,38 @@ class FollowBatchServiceBoundaryGuardConditionTest {
     }
 
     @Test
-    @DisplayName("AC-40(a)(b): cms の取引入口から FOLLOWERS_ONLY 経路で SPI 実装の先へ届く違反は、境界ありでは 0 件、境界を外すと検出される")
+    @DisplayName("AC-40(a)(b): 実在の取引入口（dashboard の ActivityFeedService）から FOLLOWERS_ONLY 経路で SPI 実装の先へ届く違反は、境界ありでは 0 件、境界を外すと検出される")
     void ac40_境界が実際に効いている() {
         JavaClasses production = ProductionClasses.get();
         Set<String> withoutFollow = new HashSet<>(CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES);
         withoutFollow.remove(FOLLOW_BATCH_SERVICE);
 
-        List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> bounded = cmsViolations(
-            production, CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES);
-        List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> unbounded = cmsViolations(
-            production, withoutFollow);
+        List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> bounded = violationsThroughSpi(
+            production, ACTIVITY_FEED_ENTRY, CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES);
+        List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> unbounded = violationsThroughSpi(
+            production, ACTIVITY_FEED_ENTRY, withoutFollow);
 
-        assertThat(bounded).filteredOn(v -> v.diagnosticPath().contains("FollowReadabilityQueryImpl"))
-            .as("境界ありでは SPI の先へ展開しない").isEmpty();
-        assertThat(unbounded).filteredOn(v -> v.diagnosticPath().contains("FollowReadabilityQueryImpl"))
-            .as("境界を外すと social / user / auth の Repository への到達が違反として出る")
+        assertThat(bounded).as("境界ありでは SPI の先へ展開しない").isEmpty();
+        assertThat(unbounded)
+            .as("境界を外すと、実在の取引入口から SPI 実装を経て social / user / auth の Repository への到達が違反として出る")
             .isNotEmpty()
+            .allSatisfy(v -> {
+                assertThat(v.sourceDomain()).isEqualTo("dashboard");
+                assertThat(v.diagnosticPath()).contains("ScheduleVisibilityResolver.", "FollowBatchService.findReadableAuthorIds()");
+            })
             .extracting(CrossDomainTransactionalTransitiveArchTest.TransitiveViolation::targetDomain)
             .containsAnyOf("social", "user", "auth");
+    }
+
+    @Test
+    @DisplayName("AC-40(a): cms の取引入口からも、境界ありでは SPI 実装の先への到達は違反に出ない")
+    void ac40_cmsでも境界の先へ展開しない() {
+        JavaClasses production = ProductionClasses.get();
+        assertThat(production.stream()
+            .filter(c -> c.getPackageName().equals("com.mannschaft.app.cms.service"))
+            .flatMap(c -> violationsThroughSpi(production, c.getName(),
+                CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES).stream())
+            .toList()).isEmpty();
     }
 
     @Test
@@ -179,11 +198,19 @@ class FollowBatchServiceBoundaryGuardConditionTest {
 
     // ---- 補助 ----
 
-    private static List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> cmsViolations(
-            JavaClasses production, Set<String> boundaries) {
-        return production.stream()
-            .filter(c -> c.getPackageName().equals("com.mannschaft.app.cms.service"))
-            .flatMap(c -> CrossDomainTransactionalTransitiveArchTest.findViolations(c, production, boundaries).stream())
+    /** 境界が効いていることを駆動する実在の取引入口（dashboard → 具象 ScheduleVisibilityResolver → SPI）。 */
+    private static final String ACTIVITY_FEED_ENTRY = "com.mannschaft.app.dashboard.service.ActivityFeedService";
+
+    /**
+     * 入口クラスの D-3T 違反のうち、SPI 実装（FollowReadabilityQueryImpl）を経由したものだけ。
+     * 診断経路は「単純名.メソッド() [呼出元のソース位置]」の列なので、実装の中から出た呼び出しは
+     * {@code FollowReadabilityQueryImpl.java} の位置を含む。
+     */
+    private static List<CrossDomainTransactionalTransitiveArchTest.TransitiveViolation> violationsThroughSpi(
+            JavaClasses production, String entryClassName, Set<String> boundaries) {
+        return CrossDomainTransactionalTransitiveArchTest.findViolations(
+                production.get(entryClassName), production, boundaries).stream()
+            .filter(v -> v.diagnosticPath().contains("FollowReadabilityQueryImpl"))
             .toList();
     }
 
