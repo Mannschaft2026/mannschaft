@@ -70,6 +70,8 @@ export default defineConfig({
         '**/real/cmp-261201-2347-route-closure.real.spec.ts',
         // 同上（A4-2 の導線閉鎖の実機E2E。閉鎖キーと公開 FAQ・公開設定を切り替えるため専用設定でだけ流す）
         '**/real/cmp-261201-2347-closed-links.real.spec.ts',
+        // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
+        '**/real/cmp-261217-2357-*.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
         // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する

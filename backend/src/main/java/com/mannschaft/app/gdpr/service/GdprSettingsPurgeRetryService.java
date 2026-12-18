@@ -44,6 +44,7 @@ import com.mannschaft.app.scopefolder.event.MyScopeFolderPurgeEventListener;
 import com.mannschaft.app.seal.event.SealScopeDefaultsPurgeEventListener;
 import com.mannschaft.app.search.event.SearchAnonymizationEventListener;
 import com.mannschaft.app.shift.event.ShiftAvailabilityPurgeEventListener;
+import com.mannschaft.app.social.event.SocialAnonymizationEventListener;
 import com.mannschaft.app.timeline.event.TimelineBookmarkAnonymizationEventListener;
 import com.mannschaft.app.timetable.notes.event.TimetableNoteFieldsPurgeEventListener;
 import com.mannschaft.app.timetable.personal.event.PersonalTimetableSettingsPurgeEventListener;
@@ -129,6 +130,7 @@ public class GdprSettingsPurgeRetryService {
     private final ConfirmableNotificationDraftPurgeEventListener confirmableNotificationDraftPurgeEventListener;
     private final PublicViewPurgeEventListener publicViewPurgeEventListener;
     private final EventAuthorSnapshotPurgeEventListener eventAuthorSnapshotPurgeEventListener;
+    private final SocialAnonymizationEventListener socialAnonymizationEventListener;
 
     /** 受け付けるドメイン名の集合。不明なドメイン名は即時 IllegalArgumentException。 */
     private static final Set<String> VALID_DOMAINS =
@@ -142,7 +144,9 @@ public class GdprSettingsPurgeRetryService {
                     // 確認通知の下書き・活動統計の設定・再開理由・歴代チーム紹介
                     "confirmabledraft", "activity", "moduleevent", "member",
                     // CMP-261217-1530: 本名スナップショットの匿名化
-                    "publicview", "event");
+                    "publicview", "event",
+                    // CMP-261008-1704: 物理削除された利用者のフォロー行
+                    "social");
 
     /** 設定専用の retry 対象か判定する。 */
     public boolean supports(String domainName) {
@@ -291,6 +295,7 @@ public class GdprSettingsPurgeRetryService {
                 case "confirmabledraft" -> confirmableNotificationDraftPurgeEventListener.retryPurge(userId);
                 case "publicview" -> publicViewPurgeEventListener.retryPurge(userId);
                 case "event" -> eventAuthorSnapshotPurgeEventListener.retryPurge(userId);
+                case "social" -> socialAnonymizationEventListener.retryPurge(userId);
                 default -> throw new IllegalStateException("到達不能: " + domainName);
             };
         } catch (Exception ex) {

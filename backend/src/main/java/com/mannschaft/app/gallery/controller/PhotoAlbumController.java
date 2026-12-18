@@ -1,7 +1,10 @@
 package com.mannschaft.app.gallery.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.gallery.dto.AlbumResponse;
 import com.mannschaft.app.gallery.dto.CreateAlbumRequest;
 import com.mannschaft.app.gallery.dto.DownloadResponse;
@@ -15,6 +18,8 @@ import com.mannschaft.app.gallery.service.GalleryMediaUploadService;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
 import com.mannschaft.app.gallery.service.PhotoService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -52,20 +57,39 @@ public class PhotoAlbumController {
 
     /**
      * アルバム一覧を取得する。
+     *
+     * <p>契約: {@code teamId} と {@code organizationId} はちょうど一方を指定する（両方・どちらも無しは 400 COMMON_001）。
+     * {@code page} は 0 以上、{@code size} は 1 以上（違反は 400 COMMON_001）。{@code size} が 100 を超えたら 100 に切り詰める。</p>
      */
     @GetMapping
-    @Operation(summary = "アルバム一覧")
+    @Operation(summary = "アルバム一覧",
+            description = "teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。"
+                    + "page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field=page）。size の上限は 100 で、"
+                    + "超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。"
+                    + "総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "teamId と organizationId の両方指定・どちらも無し、page が負、size が 1 未満（COMMON_001）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @Schema(implementation = com.mannschaft.app.common.ErrorResponse.class)))
     public ResponseEntity<PagedResponse<AlbumResponse>> listAlbums(
+            @Parameter(description = "チーム ID。organizationId と排他（どちらか一方が必須）")
             @RequestParam(required = false) Long teamId,
+            @Parameter(description = "組織 ID。teamId と排他（どちらか一方が必須）")
             @RequestParam(required = false) Long organizationId,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
             @RequestParam(required = false) String visibility,
+            @Parameter(description = "ページ番号（0 始まり）", schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
             @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める）",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1", defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size) {
-        Page<AlbumResponse> result = albumService.listAlbums(teamId, organizationId, q, from, to, visibility, PageRequest.of(page, size));
+        // page<0・size<1・巨大な page（OFFSET の桁あふれ）は 400 COMMON_001（fieldErrors 付き）、size が上限（100）を超えたら 100 へ丸める。
+        // 一覧は閲覧者に見える分だけを返す絞り込みで拒否経路が無いため、ここで組み立ててよい（規約: PageRequests を必ず通す）。
+        Page<AlbumResponse> result = albumService.listAlbums(teamId, organizationId, q, from, to, visibility,
+                PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

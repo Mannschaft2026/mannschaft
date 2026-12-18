@@ -460,7 +460,7 @@ class BlogPostListScopeVisibilityIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-7a: 非所属のフォロワーにも FOLLOWERS_ONLY は返らない（FollowBatchService の実装 Bean 不在のため現行 Resolver では誰にも不可視）")
+    @DisplayName("AC-7a: 非所属のフォロワーにもチーム記事の FOLLOWERS_ONLY は返らない（CMP-261008-1704 Q4: フォローで開くのは個人記事だけ）")
     void ac7a_非所属フォロワーにもFOLLOWERS_ONLYは返らない() throws Exception {
         String visible = teamPost(Visibility.PUBLIC, PostStatus.PUBLISHED).getSlug();
         String followersOnly = teamPost(Visibility.FOLLOWERS_ONLY, PostStatus.PUBLISHED).getSlug();
