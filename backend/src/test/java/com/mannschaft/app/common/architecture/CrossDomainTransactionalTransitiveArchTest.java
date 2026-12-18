@@ -67,9 +67,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  * 呼び出し先型自体がRepositoryパッケージなら、実装解決の前に検出する。
  *
  * <h2>越境読み取り専用の認可境界（{@link #AUTHORIZATION_BOUNDARIES}）</h2>
- * <p>{@code common} の中継は原則として通り抜けて探索を続けるが、F00 §20 の共通の門
- * {@code com.mannschaft.app.common.ScopeContentAccessGate} だけは「越境読み取り専用の認可境界」として扱い、
- * そこで展開を止める（門への呼び出し自体は辿るが、門の中身へは入らない）。詳細は定数の Javadoc。
+ * <p>{@code common} の中継は原則として通り抜けて探索を続けるが、完全修飾名で登録した次の 3 件だけは
+ * 「越境読み取り専用の認可境界」として扱い、そこで展開を止める（境界への呼び出し自体は辿るが、中身へは入らない）:
+ * F00 §20 の共通の門 {@code com.mannschaft.app.common.ScopeContentAccessGate}、範囲外の閉鎖判定の門
+ * {@code com.mannschaft.app.common.featuregate.ExtendedScopeGate}、FOLLOWERS_ONLY の読取判定の SPI（IF）
+ * {@code com.mannschaft.app.common.visibility.FollowBatchService}（CMP-261008-1704）。詳細は定数の Javadoc。
  */
 @AnalyzeClasses(packages = "com.mannschaft.app", importOptions = ImportOption.DoNotIncludeTests.class)
 @ArchTag(ArchUnitTestTag.ARCHUNIT)
@@ -159,7 +161,19 @@ class CrossDomainTransactionalTransitiveArchTest {
         "com.mannschaft.app.cms.service.BlogPublicationRequestTxService.apply("
                 + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.Long, "
                 + "com.mannschaft.app.cms.Visibility, java.lang.String)",
-        Set.of("com.mannschaft.app.auth.repository.UserRepository"));
+        Set.of("com.mannschaft.app.auth.repository.UserRepository"),
+        // CMP-261008-1704 / F04.1・F04.4「ブロックとフォローは併存しない」（Codex 検分で規則上可と判定。マスター御裁可）。
+        // フォローは両端の users 行を auth の公開 Service（UserRowLockService）でロックしてから、user の公開 Service
+        // （UserBlockQueryService）でブロックの有無を読み、自ドメインの follows にだけ書く。
+        "com.mannschaft.app.social.service.FollowService.follow("
+                + "java.lang.String, java.lang.Long, java.lang.Long)",
+        Set.of("com.mannschaft.app.auth.repository.UserRepository",
+               "com.mannschaft.app.user.repository.UserBlockRepository"),
+        // ブロックは同じ users 行のロックの下でブロック行を作り、同じ取引で social の公開 Service
+        // （FollowService#removeUserFollowsBetween）で両方向の USER→USER フォローを消す（途中失敗は全体をロールバック）。
+        "com.mannschaft.app.user.service.UserBlockService.block(java.lang.Long, java.lang.Long)",
+        Set.of("com.mannschaft.app.auth.repository.UserRepository",
+               "com.mannschaft.app.social.repository.FollowRepository"));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。
@@ -175,7 +189,8 @@ class CrossDomainTransactionalTransitiveArchTest {
      *
      * <p>境界にする前提条件として、門が本当に読み取り専用であること（{@code @Transactional} は readOnly のみ・
      * Repository の書き込み系メソッドへ推移的に到達しない・悲観ロックを使わない）を
-     * {@code ScopeContentAccessGateReadOnlyArchTest} が機械的に保証する。対象は門の 1 クラスだけで、
+     * {@code ScopeContentAccessGateReadOnlyArchTest} が機械的に保証する。PR-D0 の裁定時点の対象は門の 1 クラスだったが、
+     * その後の裁定で 3 件（門 2 件と IF のポート 1 件。下の各行のコメント）になった。いずれも完全修飾名で 1 件ずつ登録し、
      * ワイルドカードやパッケージ単位の指定はしない（ほかの {@code common} の中継はこれまでどおり通り抜ける。
      * メタテスト {@code CrossDomainTransactionalTransitiveGuardConditionTest} が両方を固定する）。
      * この境界により、門へ移行した各 PR で旧 {@code checkMembership} 経由の凍結行が消えるのは負債の返済ではなく、
@@ -187,7 +202,15 @@ class CrossDomainTransactionalTransitiveArchTest {
         // 中身は FeatureFlagService#isEnabled（readOnly + キャッシュ）1 本で、admin の FeatureFlagRepository へ届く。
         // 展開を止めないと、門を呼ぶ範囲内の @Transactional 入口が全部 admin の Repository への見かけの越境違反になる。
         // 読み取り専用であることは ScopeContentAccessGateReadOnlyArchTest#extended_scope_gate_should_be_read_only が保証する。
-        "com.mannschaft.app.common.featuregate.ExtendedScopeGate");
+        "com.mannschaft.app.common.featuregate.ExtendedScopeGate",
+        // CMP-261008-1704（マスター御裁可（最終）1、2026-12-18）: FOLLOWERS_ONLY の読取判定の SPI（IF）。
+        // 呼出側（AbstractContentVisibilityResolver）が宣言する型が IF なので、実装クラスではなく IF を登録する。
+        // 唯一の実装 FollowReadabilityQueryImpl は @Transactional を持たず、social の FollowRepository・user の
+        // UserBlockQueryService・auth の UserEligibilityQueryService（いずれも readOnly）だけを読む。展開を止めないと、
+        // 記事を読む cms などの @Transactional 入口が全部 social / user / auth の Repository への見かけの越境違反になる。
+        // 読み取り専用であることは ScopeContentAccessGateReadOnlyArchTest#follow_batch_service_should_be_read_only が
+        // IF から唯一の実装へ展開して推移的に保証する（実装が 0 件・2 件以上なら赤）。
+        "com.mannschaft.app.common.visibility.FollowBatchService");
 
     @ArchTest
     static final ArchRule transactional_entries_should_not_reach_other_domain_repositories =
@@ -283,7 +306,7 @@ class CrossDomainTransactionalTransitiveArchTest {
                     continue;
                 }
                 if (boundaries.contains(targetOwner.getName())) {
-                    // 越境読み取り専用の認可境界（F00 §20 の門）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
+                    // 越境読み取り専用の認可境界（門 2 件と FollowBatchService）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
                     continue;
                 }
                 boolean billingAsyncAudit = current.billingAsyncAudit()

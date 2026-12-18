@@ -524,9 +524,13 @@ public class BlogPostVisibilityResolver
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService
-                .isFollower(viewerUserId, row.authorUserId());
-            case CUSTOM, FOLLOWERS_ONLY -> false; // 機能側で個別 override
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず可視、
+            // それ以外は一括照会済みの読める作者集合で判定する（§4.6.1。正本は §4.6 の共通テンプレート）
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
+            case CUSTOM -> false; // 機能側で個別 override
         };
     }
 }
@@ -557,7 +561,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
     protected final MembershipBatchQueryService membershipBatchQueryService;
     protected final VisibilityTemplateEvaluator templateEvaluator;
-    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可）
+    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可。個人記事の FOLLOWERS_ONLY を扱う Resolver は必須にする。§4.6.1）
 
     /** 機能側 Repository から実存 Projection を一括取得 (SQL 1) */
     protected abstract List<P> loadProjections(Collection<Long> ids);
@@ -647,8 +651,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService != null
-                && followBatchService.isFollower(viewerUserId, row.authorUserId());
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず PRIVATE と同じ扱い。§4.6.1
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
             case CUSTOM -> evaluateCustom(row, viewerUserId, snapshot);
         };
     }
@@ -1609,13 +1616,20 @@ public class MembershipBatchQueryService {
         return UserScopeRoleSnapshot.of(direct, parentOrgs, orgMembers);
     }
 
-    /** FOLLOWERS_ONLY 用バッチフォロー判定 */
-    public Set<Long> findFollowedUserIds(Long viewerUserId, Set<Long> targetUserIds) {
-        if (viewerUserId == null || targetUserIds.isEmpty()) return Set.of();
-        return followRepository.findFollowedTargetIds(viewerUserId, targetUserIds);
+    /** FOLLOWERS_ONLY 用バッチフォロー判定（CMP-261008-1704 で一括版に統一） */
+    public Set<Long> findReadableAuthorIds(Long viewerUserId, Collection<Long> authorUserIds) {
+        // viewer→author の USER→USER フォローあり・どちら向きのブロックも無し・両端が有効（ACTIVE かつ deleted_at IS NULL）
+        // viewer null・作者 0 件は照会せず空集合。null の作者は無視。照会はフォロー・ブロック・有効ユーザー各 1 本まで。失敗は伝播。
     }
 }
 ```
+
+#### 4.6.1 FOLLOWERS_ONLY の評価（CMP-261008-1704）
+- 対象は個人記事（`scopeType == null`）だけ。チーム・組織の記事は常に不可視で、SPI も呼ばない。
+- 作者本人（`viewer == author`）は SPI を通さず可視（PRIVATE と同じ扱い）。作者の特例は `visibleByLevel` の FOLLOWERS_ONLY 分岐にだけ置くので、課金軸などの追加軸は AND のまま維持される。
+- SPI は一括（`filterAccessible`）・単票（`decide`）とも 1 回だけ `findReadableAuthorIds` を呼ぶ。対象は「解決後の段が FOLLOWERS_ONLY・個人記事・作者あり・作者が閲覧者でない」行の作者（重複除去）。閲覧者 null・対象 0 件・SPI の Bean なしなら照会せず空集合（fail-closed）。照会の失敗は握りつぶさず伝播する。
+- 匿名名義（`social_profile_id` あり）の記事の FOLLOWERS_ONLY は、機能側の `adjustLevel` で PRIVATE に写す（作者のみ可視）。
+- 実装は `social.visibility.FollowReadabilityQueryImpl`（D-3T の読取側認可境界 `AUTHORIZATION_BOUNDARIES` の 3 件目）。
 
 `UserScopeRoleSnapshot` は値オブジェクト:
 
@@ -3228,7 +3242,7 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 - GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。
 - 門と Resolver（§20.2）の結果が非公開チームで一致することを等価性の番人（§20.6 `ScopeContentAccessGateEquivalenceTest`）で固定する。
 - 中身を返さない書き込みは不変条件（非公開チームにサポーター・ゲストが在籍しない）で守る。**応答本文で中身を返す書き込み**（作成・更新の応答に一覧・他人の投稿・添付 URL 等を含むもの）は門を通す（精査 S-5）。
-- **D-3T の認可境界（PR-D0・殿の裁定）**: 門は、ドメインがドメインの外の認可（在籍・ロール・チームの公開範囲）を Service 経由で問い合わせる正規の経路であり、**読み取り専用の認可ポート**である。番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は門の 1 クラス（`AUTHORIZATION_BOUNDARIES`。完全修飾名で明示し、ワイルドカードは使わない）を「越境読み取り専用の認可境界」として扱い、門への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける（メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が両方を固定）。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、門の先の role / membership の Repository の読み取りはこれに反しない。門の中まで辿ると、門を呼ぶ全ドメインの `@Transactional` 入口が `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る（PR-D2 #4963 で 73 件）。凍結ストアへの大量追加（負債増・約 30 本の PR が同じストアを触り直列マージになる）と門の native SQL 化（精査 M-2 に反する）は採らない。
+- **D-3T の認可境界（PR-D0・殿の裁定）**: 門は、ドメインがドメインの外の認可（在籍・ロール・チームの公開範囲）を Service 経由で問い合わせる正規の経路であり、**読み取り専用の認可ポート**である。番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は `AUTHORIZATION_BOUNDARIES` に完全修飾名で明示した境界（PR-D0 時点は門の 1 クラス。現在は門 2 件と FOLLOWERS_ONLY の SPI `FollowBatchService` の 3 件。CMP-261008-1704。ワイルドカードは使わない）を「越境読み取り専用の認可境界」として扱い、門への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける（メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が両方を固定）。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、門の先の role / membership の Repository の読み取りはこれに反しない。門の中まで辿ると、門を呼ぶ全ドメインの `@Transactional` 入口が `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る（PR-D2 #4963 で 73 件）。凍結ストアへの大量追加（負債増・約 30 本の PR が同じストアを触り直列マージになる）と門の native SQL 化（精査 M-2 に反する）は採らない。
 - **門の読み取り専用の番人**（境界を名乗る前提条件）: `ScopeContentAccessGateReadOnlyArchTest` が、(1) 門のクラス・メソッドの `@Transactional` は付かないか `readOnly = true`、(2) 門から推移的に（interface は全実装へ展開して）Repository の `save*` / `delete*` / `flush*` / `@Modifying`、`EntityManager` の `persist` / `merge` / `remove` / `flush` / `lock`、`Query#executeUpdate`、`JdbcTemplate` の更新系へ到達しない、(3) `@Lock`・`FOR UPDATE` / `FOR SHARE` の `@Query`・`LockModeType.PESSIMISTIC_*` を使わない、を機械的に強制する。自己検査 `ScopeContentAccessGateReadOnlyGuardConditionTest` が違反するダミーの門で赤になることを確かめる。門に書き込みが必要になったら境界は名乗れない（境界の定義から見直す）。
 
 #### 20.3.1 通知の読み出し時の除外（精査 S-4）
@@ -3742,3 +3756,4 @@ TimelinePostService    MentionDetectionService     ContentVisibilityChecker
 - v1.1 (2026-06-05): **コンテンツ可視性 `_AND_ABOVE` 統一（W0 設計統一・目標仕様確定）**。`StandardVisibility` を 9→10 値に拡張。(1) 旧 `MEMBERS_ONLY` を `SCOPE_AFFILIATED` に**改名**（名前と裏腹に SUPPORTER/GUEST 含む直接所属者全員で `SUPPORTERS_AND_ABOVE` より広いという**逆転**を解消、別軸＝直接所属であることを明確化、挙動不変）。(2) 旧 `ADMINS_ONLY` を `ADMINS_AND_ABOVE` に**改名**（挙動不変）。(3) 「メンバー以上＝応援者除外」の内輪用途のため `MEMBERS_AND_ABOVE` を**新設**。F02.6 announcement が旧 F00 `MEMBERS_ONLY` と同名なのに逆意味（応援者除外）を「F00 と同一意味論」と誤称していた問題も是正の起点とした。§5.1（enum 定義）/ §5.1.5（命名規約・別軸）/ §5.1.6（移行方式）/ §5.2（対応表）/ §15 D-2 / Q13 / 各コード例を新ラダーに整合。**コードは後続 wave で Expand→Migrate→Contract で追従**（移行ステータス注記を各所に添付）。F00.5 課題#5・F02.6 を同時是正。
 
 次フェーズ: マスター上奏 → 御裁可後に Phase A 着手（2〜3 週見込み）→ Phase B〜F へ展開（全体 6〜8 週見込み）。
+- v1.2 (2026-12-18): **FOLLOWERS_ONLY の閲覧契約を確定（CMP-261008-1704）**。§4.6 の `FollowBatchService` を一括版 `findReadableAuthorIds` に統一し、評価対象を個人記事に限定、作者本人は SPI を通さず可視、匿名名義は機能側 `adjustLevel` で PRIVATE、照会は一括・単票とも 1 回、失敗は伝播（§4.6.1）。

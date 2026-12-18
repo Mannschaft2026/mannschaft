@@ -41,6 +41,12 @@ public enum SocialErrorCode implements ErrorCode {
     /** ユーザーが見つからない */
     FOLLOW_USER_NOT_FOUND("SOCIAL_010", "ユーザーが見つかりません", Severity.WARN),
 
+    /** 自分がブロックしている相手はフォローできない（403。CMP-261008-1704 / F04.1） */
+    FOLLOW_BLOCKED_BY_SELF("SOCIAL_011", "ブロック中のユーザーはフォローできません", Severity.WARN),
+
+    /** POST /social/follows で受け付けないフォロー対象種別（400。CMP-261008-1704 AC-45） */
+    UNSUPPORTED_FOLLOW_TYPE("SOCIAL_012", "このフォロー対象種別には対応していません", Severity.WARN),
+
     // ─────────────────────────────────────────────
     // F01.5 フレンドチーム関係
     // ─────────────────────────────────────────────
