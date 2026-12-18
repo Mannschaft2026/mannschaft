@@ -99,19 +99,20 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 
 ### scope
 
-scopeは `app` / `tooling` / `test-only` の3値。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
+scopeは `app` / `tooling` / `test-only` / `db-only` の4値（`db-only` は 2026-12-18 マスター裁可で新設。CMP-261218-1101）。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
 
 1. 不正path（文字列でない、filename欠落、`..` セグメント、`/` か `\` で始まる、`\` を含む、`path.posix.normalize` で変わる）→ app
-2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。ハンクから数えた追加・削除行数が `additions`・`deletions` と一致しない（`patch` が切り詰められた）場合や欠落も app。`.gitattributes` は一般のパス分類（`docs/` 等）より先に判定し、ルート以外（`docs/.gitattributes` など任意階層・改名前パス）は常に app。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
-3. 次のいずれか（大文字小文字を区別）→ test
+2. `backend/src/main/resources/db/migration/` 配下の `*.sql`（`rollback/` などの下位ディレクトリを含む）→ migration。同じディレクトリでも SQL 以外のファイル、`db/` の他のディレクトリの SQL は app
+3. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。ハンクから数えた追加・削除行数が `additions`・`deletions` と一致しない（`patch` が切り詰められた）場合や欠落も app。`.gitattributes` は一般のパス分類（`docs/` 等）より先に判定し、ルート以外（`docs/.gitattributes` など任意階層・改名前パス）は常に app。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
+4. 次のいずれか（大文字小文字を区別）→ test
    - `backend/src/test/` 配下
    - `frontend/tests/` 配下
    - `frontend/{app,server,scripts,eslint-rules}/` 配下の `*.spec.ts` / `*.test.ts` / `*.spec.mjs` / `*.test.mjs`（同居spec）
-4. その他 → app
+5. その他 → app
 
-appが1件でもあれば `app`、無くてtestが1件でもあれば `test-only`、それ以外は `tooling`。テスト設定（`vitest.config.ts`、`playwright*.config.ts`、`package.json`、`build.gradle`）はテストの実行範囲や合否を変えうるため app のまま扱う。ArchUnitのfreezeストアなどテスト側の基準を緩める変更が test-only に入りうる点は、自動判定では区別できないためreviewで確認する。
+appが1件でもあれば `app`。migrationが1件でもあれば、ほかが `backend/src/test/` 配下のテストと `docs/` 配下（ER 図 `docs/architecture/er/` を含む。API 契約の `docs/openapi.json` は除く）だけのとき `db-only`、それ以外（`scripts/`・`.github/`・`.claude/` などの tooling、FE のテスト、`docs/openapi.json` が混じる）は `app`。migrationが無ければ、testが1件でもあれば `test-only`、それ以外は `tooling`（db-only の追加でこの判定は変わらない）。Java の main コード・FE・設定（`application*.yml` 等）は分類 5 で app になるので、migration と同居すれば `app` のまま。テスト設定（`vitest.config.ts`、`playwright*.config.ts`、`package.json`、`build.gradle`）はテストの実行範囲や合否を変えうるため app のまま扱う。ArchUnitのfreezeストアなどテスト側の基準を緩める変更が test-only に入りうる点は、自動判定では区別できないためreviewで確認する。
 
-申告scopeは推定scopeと一致するか、より厳しい `app` であれば認める。`app` は実機検証と探索がどちらも `passed` でなければ完了できない。reviewは常に`passed`必須。`not-applicable`には理由が必要で、reviewには使えない。real/exploratoryの`not-applicable`は、scopeが `tooling` か `test-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。成功stageにはGitHub URLまたは存在するリポジトリ内ファイルの参照が必要。
+申告scopeは推定scopeと一致するか、より厳しい `app` であれば認める。`app` は実機検証と探索がどちらも `passed` でなければ完了できない。reviewは常に`passed`必須。`not-applicable`には理由が必要で、reviewには使えない。realの`not-applicable`は、scopeが `tooling` か `test-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。exploratoryの`not-applicable`は、scopeが `tooling` / `test-only` / `db-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。`db-only` のrealは `passed` 必須で、証跡は実 MySQL に migration を適用した記録（適用した版、`flyway_schema_history` の該当行、スキーマを確かめたクエリとその結果）を置いたリポジトリ内ファイルへのパスとする（GitHub URL だけでは適用を示せないため拒否する）。`db-only` のexploratoryは理由付きの `not-applicable`（画面・APIに触れないため）か `passed`。review など他の扱いは app と同じ。db-only の導入前に記録された完了証拠（migration だけの PR を `app` で締めたもの）には遡及適用しない（申告 `app` は推定 `db-only` より厳しいので、そのまま通る）。成功stageにはGitHub URLまたは存在するリポジトリ内ファイルの参照が必要。
 
 test-onlyの例:
 
@@ -137,6 +138,37 @@ test-onlyの例:
   "regressions": []
 }
 ```
+
+db-onlyの例（画面・APIに触れない migration と、そのテスト・ER 図だけの PR）:
+
+```json
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260924-0012",
+  "scope": "db-only",
+  "implementation": { "pr": 4540, "sha": "40桁の実装PR head SHA" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受け入れ条件",
+      "tests": [{ "name": "対象テスト名", "evidence": "backend/src/test/.../ArchiveTableColumnParityTest.java" }]
+    }
+  ],
+  "ci": [{ "runId": 123456789 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/OWNER/REPO/pull/4540" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260924-0012/mysql-migration-applied.md" },
+    "exploratory": { "status": "not-applicable", "scope": "db-only", "reason": "画面・API に触れない DB だけの変更で、探索する導線が無い" }
+  },
+  "regressions": []
+}
+```
+
+real の証跡ファイル（上の例の `docs/evidence/CMP-260924-0012/mysql-migration-applied.md`）には、少なくとも次を書く。
+
+- 適用先（開発用 MySQL のコンテナ名・ポートなど）と確認日時
+- 適用した版と、`SELECT installed_rank, version, description, success FROM flyway_schema_history WHERE version = '…'` の結果（`success = 1`）
+- スキーマを確かめたクエリ（例: `information_schema.COLUMNS` で対象表の列を本体と比べる）とその結果
 
 証拠参照は `https://github.com/<同一owner>/<同一repo>/...` または相対リポジトリファイルとする。絶対パス、別リポジトリURL、`..`を含むパスは拒否する。リポジトリは `kenta-0420/mannschaft` から `Mannschaft2026/mannschaft` へ移管されたため、同一リポジトリの判定は現在名と旧名を同一とみなし（旧名の一覧は `scripts/completion-evidence.mjs` の `REPOSITORY_FORMER_NAMES` の1か所）、大文字小文字は区別しない。回帰を修正した場合は `regressions` に説明、テスト名、red/green両方の証拠を記録する。該当する回帰が無い場合は空配列でよい。
 

@@ -89396,8 +89396,11 @@ export interface components {
         NameDisclosureChangeLogResponse: {
             /** Format: date-time */
             changedAt?: string;
-            /** Format: int64 */
-            changedBy?: number;
+            /**
+             * Format: int64
+             * @description 変更者のユーザーID。変更者が退会して強匿名化された履歴では null
+             */
+            changedBy?: number | null;
             confirmed?: boolean;
             /** Format: uuid */
             id?: string;

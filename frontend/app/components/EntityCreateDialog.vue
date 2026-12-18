@@ -271,9 +271,11 @@ const otherFieldErrors = computed(() =>
   Object.entries(fieldErrors.value).filter(([field]) => !INLINE_ERROR_FIELDS.includes(field)),
 )
 
+const { templateLabel } = useScopeLabels()
 const templateOptions = computed(() => [
   { label: t('entity_create.team_types.CLUB'), value: 'CLUB' },
   { label: t('entity_create.team_types.CLINIC'), value: 'CLINIC' },
+  { label: templateLabel.SCHOOL, value: 'SCHOOL' },
   { label: t('entity_create.team_types.CLASS'), value: 'CLASS' },
   { label: t('entity_create.team_types.COMMUNITY'), value: 'COMMUNITY' },
   { label: t('entity_create.team_types.COMPANY'), value: 'COMPANY' },

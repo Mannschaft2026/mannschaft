@@ -96,17 +96,28 @@ const TOOLING_PATH = /^(?:scripts\/|\.github\/|\.claude\/|\.agents\/|docs\/|back
 
 /** テストコードだけの変更と認めるpath。大文字小文字を区別し、テスト設定（vitest/playwright設定・package.json・build.gradle）は含めない。 */
 const TEST_PATH = /^(?:backend\/src\/test\/|frontend\/tests\/|frontend\/(?:app|server|scripts|eslint-rules)\/.+\.(?:spec|test)\.(?:ts|mjs)$)/;
-const SCOPES = ['app', 'tooling', 'test-only'];
-const NOT_APPLICABLE_SCOPES = new Set(['tooling', 'test-only']);
+/** Flyway migration の SQL（rollback/ 等の下位ディレクトリを含む）。DB だけの変更（db-only）を判定する起点になる。 */
+const MIGRATION_PATH = /^backend\/src\/main\/resources\/db\/migration\/.+\.sql$/;
+/**
+ * db-only で migration と同居を認める tooling は docs/ 配下（ER 図を含む）だけ。scripts/・.github/ 等が混じれば app。
+ * docs/openapi.json は API 契約（FE の生成型の入力）なので、db-only の同居先から外す。
+ */
+const DOCS_PATH = /^docs\/(?!openapi\.json$)/;
+const SCOPES = ['app', 'tooling', 'test-only', 'db-only'];
+/** real の not-applicable を認める scope。db-only は実 MySQL への適用記録が要るので含めない。 */
+const REAL_NOT_APPLICABLE_SCOPES = new Set(['tooling', 'test-only']);
+/** exploratory の not-applicable を認める scope。db-only は画面・API に触れないので理由付きで認める。 */
+const EXPLORATORY_NOT_APPLICABLE_SCOPES = new Set(['tooling', 'test-only', 'db-only']);
 
-/** 1pathを app / tooling / test に分類する（先勝ち）。正規形でないpathは常に app とする。 */
+/** 1pathを app / migration / docs / tooling / test に分類する（先勝ち）。正規形でないpathは常に app とする。docs は tooling の一種。 */
 function classifyPath(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return 'app';
   if (filePath.startsWith('/') || filePath.startsWith('\\') || filePath.includes('\\')) return 'app';
   if (filePath.split('/').includes('..') || path.posix.normalize(filePath) !== filePath) return 'app';
   // .gitattributes は階層を問わず、docs/ 等の一般規則より先に app とする（台帳限定のルートの変更だけを classifyFile が例外 tooling にする）。
   if (path.posix.basename(filePath) === '.gitattributes') return 'app';
-  if (TOOLING_PATH.test(filePath)) return 'tooling';
+  if (MIGRATION_PATH.test(filePath)) return 'migration';
+  if (TOOLING_PATH.test(filePath)) return DOCS_PATH.test(filePath) ? 'docs' : 'tooling';
   if (TEST_PATH.test(filePath)) return 'test';
   return 'app';
 }
@@ -152,16 +163,31 @@ function classifyFile(file) {
   return kinds;
 }
 
+function fileIsBackendTest(file) {
+  const names = typeof file === 'string' ? [file] : [file.filename, file.previous_filename].filter(name => name !== undefined && name !== null);
+  return names.every(name => typeof name !== 'string' || !TEST_PATH.test(name) || name.startsWith('backend/src/test/'));
+}
+
 /** 実装PRの変更ファイル（文字列または {filename, previous_filename, status}）から scope を推定する。 */
 export function inferImplementationScope(files) {
   if (!Array.isArray(files) || files.length === 0) throw new Error('実装PRの変更ファイル一覧を取得できません');
   let hasTest = false;
+  let hasMigration = false;
+  let dbOnlyCompatible = true;
   for (const file of files) {
     for (const kind of classifyFile(file)) {
       if (kind === 'app') return 'app';
-      if (kind === 'test') hasTest = true;
+      if (kind === 'migration') hasMigration = true;
+      if (kind === 'test') {
+        hasTest = true;
+        // db-only と同居できるテストは backend/src/test/ だけ（FE のテストは画面に関わる変更とみなす）。
+        if (!fileIsBackendTest(file)) dbOnlyCompatible = false;
+      }
+      if (kind === 'tooling') dbOnlyCompatible = false;
     }
   }
+  // migration を含み、ほかが backend/src/test/・docs/ だけなら db-only。それ以外のものと同居する migration は app。
+  if (hasMigration) return dbOnlyCompatible ? 'db-only' : 'app';
   return hasTest ? 'test-only' : 'tooling';
 }
 
@@ -553,7 +579,7 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) throw new Error(`${cmpId}: 証拠JSONが空または不正です`);
   if (evidence.schemaVersion !== 1) throw new Error(`${cmpId}: schemaVersion は1でなければなりません`);
   if (evidence.cmpId !== cmpId) throw new Error(`${cmpId}: cmpId が一致しません`);
-  if (!SCOPES.includes(evidence.scope)) throw new Error(`${cmpId}: scope はapp/tooling/test-onlyのいずれかが必要です`);
+  if (!SCOPES.includes(evidence.scope)) throw new Error(`${cmpId}: scope はapp/tooling/test-only/db-onlyのいずれかが必要です`);
   if (!evidence.implementation || !Number.isSafeInteger(evidence.implementation.pr) || evidence.implementation.pr < 1 || !/^[0-9a-f]{40}$/i.test(evidence.implementation.sha ?? '')) {
     throw new Error(`${cmpId}: implementation PR/head SHAが不正です`);
   }
@@ -579,11 +605,21 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (stages.review.status !== 'passed') throw new Error(`${cmpId}: reviewはpassed必須です`);
   for (const [name, stage] of Object.entries(stages)) {
     if (!stage || typeof stage !== 'object' || !['passed', 'not-applicable'].includes(stage.status)) throw new Error(`${cmpId}: ${name} statusはpassedまたはnot-applicableが必要です`);
-    if (stage.status === 'passed') validateReference(stage.evidence, cmpId, options);
+    if (stage.status === 'passed') {
+      // db-only の real は実 MySQL への migration 適用記録をリポジトリ内のファイルとして残す（PR URL だけでは適用を示せない）。
+      if (name === 'real' && evidence.scope === 'db-only' && (typeof stage.evidence !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(stage.evidence))) {
+        throw new Error(`${cmpId}: db-onlyのrealの証跡はリポジトリ内ファイル（実MySQLへのmigration適用記録）への参照が必要です`);
+      }
+      validateReference(stage.evidence, cmpId, options);
+    }
     if (stage.status === 'not-applicable') {
       if (typeof stage.reason !== 'string' || !stage.reason.trim()) throw new Error(`${cmpId}: ${name} not-applicableにreasonが必要です`);
-      if ((name === 'real' || name === 'exploratory') && (!NOT_APPLICABLE_SCOPES.has(evidence.scope) || stage.scope !== evidence.scope)) {
-        throw new Error(`${cmpId}: 実機・探索のnot-applicableはtooling/test-onlyで、stage.scopeが証拠のscopeと一致する場合だけです`);
+      if (name === 'real' && evidence.scope === 'db-only') throw new Error(`${cmpId}: db-onlyのrealはpassed必須です（実MySQLへのmigration適用記録が要ります）`);
+      if (name === 'real' && (!REAL_NOT_APPLICABLE_SCOPES.has(evidence.scope) || stage.scope !== evidence.scope)) {
+        throw new Error(`${cmpId}: 実機のnot-applicableはtooling/test-onlyで、stage.scopeが証拠のscopeと一致する場合だけです`);
+      }
+      if (name === 'exploratory' && (!EXPLORATORY_NOT_APPLICABLE_SCOPES.has(evidence.scope) || stage.scope !== evidence.scope)) {
+        throw new Error(`${cmpId}: 探索のnot-applicableはtooling/test-only/db-onlyで、stage.scopeが証拠のscopeと一致する場合だけです`);
       }
     }
   }

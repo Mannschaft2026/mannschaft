@@ -45,6 +45,7 @@ class TimelineBookmarkAnonymizationEventListenerTest {
     @Mock
     private TimelineBookmarkRepository timelineBookmarkRepository;
     @Mock private com.mannschaft.app.timeline.repository.TimelineRanchTransportRepository ranchTransport;
+    @Mock private com.mannschaft.app.timeline.repository.TimelinePostRepository timelinePostRepository;
 
 
     @InjectMocks
