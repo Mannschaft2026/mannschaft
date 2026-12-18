@@ -73,6 +73,10 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
     /**
      * §4.6 任意依存。FOLLOWERS_ONLY を扱う Resolver のみ Bean 配線が必要。
      * Spring 側で Bean 不在の場合は {@code null} 注入される。
+     *
+     * <p>型は IF のまま宣言すること。D-3T（{@code CrossDomainTransactionalTransitiveArchTest}）は認可境界を
+     * 完全修飾名 3 件（{@code ScopeContentAccessGate}・{@code ExtendedScopeGate}・本 IF）で登録しており、
+     * 呼出側の宣言型が IF であることで本フィールド経由の呼び出しを境界で止める（CMP-261008-1704）。</p>
      */
     protected final FollowBatchService followBatchService;
 

@@ -35,7 +35,9 @@ import java.util.regex.Pattern;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 /**
- * 共通の門 {@code ScopeContentAccessGate}（F00 §20）が読み取り専用であることの番人（CMP-261124-0159 PR-D0）。
+ * D-3T の越境読み取り専用の認可境界 3 件（共通の門 {@code ScopeContentAccessGate}（F00 §20）・{@code ExtendedScopeGate}・
+ * IF のポート {@code FollowBatchService}）が読み取り専用であることの番人（CMP-261124-0159 PR-D0 で門 1 件から始め、
+ * CMP-261008-1704 で 3 件に拡張）。
  *
  * <p>D-3T（{@link CrossDomainTransactionalTransitiveArchTest}）は門を「越境読み取り専用の認可境界」として扱い、
  * そこで展開を止める（{@link CrossDomainTransactionalTransitiveArchTest#AUTHORIZATION_BOUNDARIES}）。その前提条件

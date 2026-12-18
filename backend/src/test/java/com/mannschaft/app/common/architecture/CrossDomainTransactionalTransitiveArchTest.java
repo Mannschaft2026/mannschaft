@@ -67,9 +67,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  * 呼び出し先型自体がRepositoryパッケージなら、実装解決の前に検出する。
  *
  * <h2>越境読み取り専用の認可境界（{@link #AUTHORIZATION_BOUNDARIES}）</h2>
- * <p>{@code common} の中継は原則として通り抜けて探索を続けるが、F00 §20 の共通の門
- * {@code com.mannschaft.app.common.ScopeContentAccessGate} だけは「越境読み取り専用の認可境界」として扱い、
- * そこで展開を止める（門への呼び出し自体は辿るが、門の中身へは入らない）。詳細は定数の Javadoc。
+ * <p>{@code common} の中継は原則として通り抜けて探索を続けるが、完全修飾名で登録した次の 3 件だけは
+ * 「越境読み取り専用の認可境界」として扱い、そこで展開を止める（境界への呼び出し自体は辿るが、中身へは入らない）:
+ * F00 §20 の共通の門 {@code com.mannschaft.app.common.ScopeContentAccessGate}、範囲外の閉鎖判定の門
+ * {@code com.mannschaft.app.common.featuregate.ExtendedScopeGate}、FOLLOWERS_ONLY の読取判定の SPI（IF）
+ * {@code com.mannschaft.app.common.visibility.FollowBatchService}（CMP-261008-1704）。詳細は定数の Javadoc。
  */
 @AnalyzeClasses(packages = "com.mannschaft.app", importOptions = ImportOption.DoNotIncludeTests.class)
 @ArchTag(ArchUnitTestTag.ARCHUNIT)
@@ -187,7 +189,8 @@ class CrossDomainTransactionalTransitiveArchTest {
      *
      * <p>境界にする前提条件として、門が本当に読み取り専用であること（{@code @Transactional} は readOnly のみ・
      * Repository の書き込み系メソッドへ推移的に到達しない・悲観ロックを使わない）を
-     * {@code ScopeContentAccessGateReadOnlyArchTest} が機械的に保証する。対象は門の 1 クラスだけで、
+     * {@code ScopeContentAccessGateReadOnlyArchTest} が機械的に保証する。PR-D0 の裁定時点の対象は門の 1 クラスだったが、
+     * その後の裁定で 3 件（門 2 件と IF のポート 1 件。下の各行のコメント）になった。いずれも完全修飾名で 1 件ずつ登録し、
      * ワイルドカードやパッケージ単位の指定はしない（ほかの {@code common} の中継はこれまでどおり通り抜ける。
      * メタテスト {@code CrossDomainTransactionalTransitiveGuardConditionTest} が両方を固定する）。
      * この境界により、門へ移行した各 PR で旧 {@code checkMembership} 経由の凍結行が消えるのは負債の返済ではなく、
@@ -303,7 +306,7 @@ class CrossDomainTransactionalTransitiveArchTest {
                     continue;
                 }
                 if (boundaries.contains(targetOwner.getName())) {
-                    // 越境読み取り専用の認可境界（F00 §20 の門）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
+                    // 越境読み取り専用の認可境界（門 2 件と FollowBatchService）。中身へは展開しない（AUTHORIZATION_BOUNDARIES）。
                     continue;
                 }
                 boolean billingAsyncAudit = current.billingAsyncAudit()
