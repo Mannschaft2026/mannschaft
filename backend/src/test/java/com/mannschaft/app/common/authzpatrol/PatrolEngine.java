@@ -409,8 +409,15 @@ public final class PatrolEngine {
     static final String SKIP_DELEGATED_NO_CONTROL = "①委譲権限つき DEPUTY_ADMIN の書き込みを許可リストに登録していない";
     static final String SKIP_CHILD_UNREGISTERED = "契約表未登録（資源 ID 変数を持つのに子資源の要否表に無い）";
     static final String CHILD_UNREGISTERED = "契約表未登録";
-    /** 実在・不在の比較で両方とも認可に届かなかった（入力不正・未解決・機能ゲート・5xx）。理由の末尾に応答分類を付ける。 */
-    static final String SKIP_CHILD_NOT_REACHED = "比較の両側が認可に届かず同じ応答（検査に数えない）: ";
+    /**
+     * 実在・不在の比較で両方とも認可に届かなかった（入力不正・未解決・機能ゲート・5xx）。理由の末尾に応答分類を付ける。
+     * 子資源（{@code CHILD_*}）とスコープ（{@code EXISTENCE_HIDING}）の比較で使う。
+     */
+    static final String SKIP_COMPARE_NOT_REACHED = "比較の両側が認可に届かず同じ応答（検査に数えない）: ";
+    /** 拒否が期待される主体の要求が認可に届かなかった（入力不正・未解決・機能ゲート・5xx）。2xx でないことを拒否の成功に数えない。 */
+    static final String SKIP_DENIED_NOT_REACHED = "拒否が期待される主体の要求が認可に届かない（検査に数えない）: ";
+    /** 種別取り違えの要求がすべて認可に届かなかった。 */
+    static final String SKIP_CONFUSION_NOT_REACHED = "取り違えの要求が認可に届かない（検査に数えない）: ";
 
     private void runRow(PatrolRow row) {
         result.rows++;
@@ -485,18 +492,32 @@ public final class PatrolEngine {
             return;
         }
         result.checked("SERVER_5XX");
-        // 権限なし DEPUTY（③）は、①が成立した行だけ検査に数える（runDelegated）
-        denied.values().stream().distinct().filter(i -> !DEPUTY_WITHOUT_PERMISSION.equals(i)).forEach(result::checked);
         // 拒否が期待される主体（書き込みで正常対照に有効な本文が登録されていれば、同じ本文で叩く。空の本文の 400 は認可に届かないため。統合隊）
         Map<Subject, Obs> observed = new EnumMap<>(Subject.class);
         String deniedBody = row.isRead() ? null : controlBody(row);
+        Set<String> violatedInvariants = new java.util.HashSet<>();
+        Map<String, String> unreachedInvariants = new LinkedHashMap<>();
         for (Map.Entry<Subject, String> e : denied.entrySet()) {
             Obs obs = call(row, e.getKey(), real, multipart, Purpose.DENIED_EXPECTED, deniedBody);
             observed.put(e.getKey(), obs);
-            if (kindOf(row, obs) == Kind.SUCCESS) {
+            Kind kind = kindOf(row, obs);
+            if (kind == Kind.SUCCESS) {
+                violatedInvariants.add(e.getValue());
                 result.addViolation(new Violation(row.method(), row.path(), e.getKey(), e.getValue(), obs.brief()));
+            } else if (!reachedAuthz(kind)) {
+                unreachedInvariants.putIfAbsent(e.getValue(), kind.label);
             }
         }
+        // 拒否の不変条件は、その不変条件の主体がすべて認可に届いた（拒否 401/403/秘匿 404）か、2xx の違反が出たときだけ検査に数える。
+        // 入力不正（400 等）・未解決・機能ゲート・5xx は「2xx でない」だけで、拒否されたことを確かめていない（Codex 2回目の検分の指摘3）。
+        // 権限なし DEPUTY（③）は、①が成立した行だけ検査に数える（runDelegated）
+        denied.values().stream().distinct().filter(i -> !DEPUTY_WITHOUT_PERMISSION.equals(i)).forEach(inv -> {
+            if (violatedInvariants.contains(inv) || !unreachedInvariants.containsKey(inv)) {
+                result.checked(inv);
+            } else {
+                result.skip(inv, SKIP_DENIED_NOT_REACHED + unreachedInvariants.get(inv));
+            }
+        });
         // 正常対照（GET の対象で、対象スコープの ADMIN。SELF・PUBLIC は本人として同じ利用者）
         // （UNDETERMINED は未認証で成功しないことだけを確かめる対象なので、正常対照も取らない）
         if (row.isRead() && !row.sysAdminOnly() && !"UNDETERMINED".equals(row.classification())) {
@@ -520,15 +541,21 @@ public final class PatrolEngine {
             } else if (missing == null) {
                 result.skip("EXISTENCE_HIDING", SKIP_UNREAL_SCOPE);
             } else {
-                result.checked("EXISTENCE_HIDING");
-                result.existenceTargets++;
                 Obs a = observed.get(Subject.CROSS_TENANT_ADMIN);
                 Obs b = call(row, Subject.CROSS_TENANT_ADMIN, missing, multipart);
-                if (sameResponse(a, b)) {
-                    result.existenceMatched++;
+                Kind kindA = kindOf(row, a);
+                if (sameResponse(a, b) && !reachedAuthz(kindA)) {
+                    // 両側とも認可に届かず同じ応答（400 等）。一致しても秘匿を確かめていない（Codex 2回目の検分の指摘3。子資源の指摘1と同じ扱い）
+                    result.skip("EXISTENCE_HIDING", SKIP_COMPARE_NOT_REACHED + kindA.label);
                 } else {
-                    result.addViolation(new Violation(row.method(), row.path(), Subject.CROSS_TENANT_ADMIN, "EXISTENCE_HIDING",
-                            "実在=" + a.brief() + " / 不在=" + b.brief()));
+                    result.checked("EXISTENCE_HIDING");
+                    result.existenceTargets++;
+                    if (sameResponse(a, b)) {
+                        result.existenceMatched++;
+                    } else {
+                        result.addViolation(new Violation(row.method(), row.path(), Subject.CROSS_TENANT_ADMIN, "EXISTENCE_HIDING",
+                                "実在=" + a.brief() + " / 不在=" + b.brief()));
+                    }
                 }
             }
         }
@@ -537,7 +564,7 @@ public final class PatrolEngine {
             if (!shape.any()) {
                 result.skip("TYPE_CONFUSION_2XX", SKIP_UNKNOWN_SCOPE_VAR);
             } else {
-                runConfusion(row, shape, multipart);
+                runConfusion(row, shape, multipart, deniedBody);
             }
         }
         List<Map.Entry<PatrolWritePolicy.Contract, Obs>> contracts = row.isRead() ? List.of() : runContracts(row, denied, real, multipart);
@@ -662,7 +689,7 @@ public final class PatrolEngine {
                     violated = true;
                     result.addViolation(new Violation(row.method(), row.path(), s, CHILD_EXISTENCE_HIDING,
                             "実在の子=" + a.brief() + " / 不在の子=" + b.brief()));
-                } else if (kindOf(row, a) != Kind.DENIED) {
+                } else if (!reachedAuthz(kindOf(row, a))) {
                     unreached = kindOf(row, a).label;
                 }
             }
@@ -686,7 +713,7 @@ public final class PatrolEngine {
             result.addViolation(new Violation(row.method(), row.path(), Subject.CROSS_TENANT_ADMIN, CHILD_CROSS_TENANT,
                     "自テナントの親に他テナントの子=" + a.brief() + " / 不在の子=" + b.brief()));
         }
-        countChild(CHILD_CROSS_TENANT, violated, violated || kindOf(row, a) == Kind.DENIED ? null : kindOf(row, a).label);
+        countChild(CHILD_CROSS_TENANT, violated, violated || reachedAuthz(kindOf(row, a)) ? null : kindOf(row, a).label);
     }
 
     /**
@@ -697,7 +724,7 @@ public final class PatrolEngine {
         if (violated || unreached == null) {
             result.checked(invariant);
         } else {
-            result.skip(invariant, SKIP_CHILD_NOT_REACHED + unreached);
+            result.skip(invariant, SKIP_COMPARE_NOT_REACHED + unreached);
         }
     }
 
@@ -752,40 +779,46 @@ public final class PatrolEngine {
         return out;
     }
 
-    private void runConfusion(PatrolRow row, ScopeShape shape, boolean multipart) {
+    /** 種別の取り違え。書き込みは拒否が期待される主体と同じく正常対照の本文で叩く（空の本文の 400 は認可に届かない。指摘3）。 */
+    private void runConfusion(PatrolRow row, ScopeShape shape, boolean multipart, String body) {
         result.confusionTargets++;
         if (shape.team() && shape.org()) {
             result.confusionSkippedMixed++;
             result.skip("TYPE_CONFUSION_2XX", SKIP_MIXED);
             return;
         }
-        int done = 0;
+        List<Kind> done = new ArrayList<>();
         if (shape.generic()) {
-            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
-            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
+            confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart, body, done);
+            confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart, body, done);
         } else if (shape.team()) {
-            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart);
+            confuse(row, new UrlSpec(Tenant.C, ScopeKind.TEAM), Subject.CONFUSION_ORG_ADMIN, multipart, body, done);
         } else if (shape.org()) {
-            done += confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart);
+            confuse(row, new UrlSpec(Tenant.C, ScopeKind.ORG), Subject.CONFUSION_TEAM_ADMIN, multipart, body, done);
         }
-        if (done == 0) {
+        if (done.isEmpty()) {
             result.skip("TYPE_CONFUSION_2XX", SKIP_UNREAL_SCOPE);
-        } else {
+        } else if (done.stream().allMatch(k -> k == Kind.DENIED || k == Kind.SUCCESS)) {
             result.checked("TYPE_CONFUSION_2XX");
+        } else {
+            // 取り違えの要求のどれかが認可に届かなかった（入力不正等）。2xx でないだけで、取り違えを拒否したことは確かめていない（指摘3）
+            Kind k = done.stream().filter(x -> !reachedAuthz(x)).findFirst().orElseThrow();
+            result.skip("TYPE_CONFUSION_2XX", SKIP_CONFUSION_NOT_REACHED + k.label);
         }
     }
 
-    private int confuse(PatrolRow row, UrlSpec spec, Subject subject, boolean multipart) {
+    private void confuse(PatrolRow row, UrlSpec spec, Subject subject, boolean multipart, String body, List<Kind> done) {
         String url = urls.url(row, spec);
         if (url == null) {
-            return 0;
+            return;
         }
         result.confusionCalls++;
-        Obs obs = call(row, subject, url, multipart);
-        if (kindOf(row, obs) == Kind.SUCCESS) {
+        Obs obs = call(row, subject, url, multipart, Purpose.DENIED_EXPECTED, body);
+        Kind kind = kindOf(row, obs);
+        if (kind == Kind.SUCCESS) {
             result.addViolation(new Violation(row.method(), row.path(), subject, "TYPE_CONFUSION_2XX", obs.brief()));
         }
-        return 1;
+        done.add(kind);
     }
 
     /** 行の正常対照に登録された最初の本文（無ければ null＝既定の空の JSON）。 */
@@ -853,6 +886,14 @@ public final class PatrolEngine {
             result.addViolation(new Violation(row.method(), row.path(), subject, "SERVER_5XX", obs.brief()));
         }
         return obs;
+    }
+
+    /**
+     * 応答が認可の判定に届いたか（拒否 401/403/秘匿 404、または成功 2xx）。入力不正・ハンドラ未解決・機能ゲート・5xx は届いていない
+     * （「2xx でない」「比較が一致した」を検査に数えない根拠。Codex 検分の指摘1・2回目の指摘3）。
+     */
+    static boolean reachedAuthz(Kind kind) {
+        return kind == Kind.DENIED || kind == Kind.SUCCESS;
     }
 
     static boolean sameResponse(Obs a, Obs b) {

@@ -13,19 +13,23 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // --dir <報告のあるディレクトリ> で別の場所（例: 検証コピーから写した証跡）を読める。既定は backend/build/authz-patrol
 const dirArg = process.argv.indexOf('--dir');
 const dir = dirArg >= 0 ? path.resolve(process.argv[dirArg + 1]) : path.join(root, 'backend', 'build', 'authz-patrol');
+// 行末は \r\n（Windows の Files.write・autocrlf の写し）と \n の両方を受ける。\n だけで分けると shard 番号や列の末尾に \r が残り、
+// 正常な報告が「番号の不一致」「台帳との不一致」で赤になる（Codex 2回目の検分の指摘2）
+const readLines = (f) => fs.readFileSync(f, 'utf8').split(/\r?\n/);
 const files = (prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(prefix)).sort().map((f) => path.join(dir, f));
 
 // shard 0〜3 のファイルが同一実行（runid が一致）で、各 shard ちょうど 1 本ずつ揃っているか確かめる。不足・重複・混在なら失敗させる（AC-21）。
 // 同じ shard 番号の報告が 2 本（旧報告の写しなど）あると、後から読んだ方で上書きされて重複が見えなくなるので、shard ごとに数える。
 // ファイル名・ヘッダー・（報告なら）end 行の shard 番号が一致しないもの、runid が空のものも失敗にする。
-function requireSameRun(list, kind, headerPrefix, fileRe, needEnd) {
+// failOnMissingEnd: end 行の無い報告をここで失敗にする（--ledger。書き出してから気づいても遅い）。
+function requireSameRun(list, kind, headerPrefix, fileRe, needEnd, failOnMissingEnd = false) {
   const byShard = new Map();
   const fail = (msg) => { console.error(`${kind}: ${msg}`); process.exit(1); };
   for (const f of list) {
     const name = path.basename(f);
     const m = name.match(fileRe);
     if (!m) fail(`${name} のファイル名が規定の形（${fileRe.source}）でない（旧報告の写し・残骸の恐れ）。消してから全 shard を同じ実行で走らせること。`);
-    const lines = fs.readFileSync(f, 'utf8').split('\n');
+    const lines = readLines(f);
     const head = lines.find((l) => l.startsWith(headerPrefix));
     if (!head) fail(`${name} に runid が無い（古い形式の残骸）。巡回をやり直すこと。`);
     const [, id = '', shard = ''] = head.split('\t');
@@ -33,7 +37,8 @@ function requireSameRun(list, kind, headerPrefix, fileRe, needEnd) {
     if (shard !== m[1]) fail(`${name} のヘッダーの shard 番号（${shard}）がファイル名の shard 番号（${m[1]}）と一致しない。`);
     if (needEnd) {
       const end = lines.find((l) => l.startsWith('end\t'));
-      // end 行が無いもの（途中で落ちた報告）は後段の検算で赤にする。ここでは番号の不一致だけを見る
+      // end 行が無いもの（途中で落ちた報告）は、通常の集計では表を出し切ってから赤にし（後段の problems）、--ledger では書き出す前に赤にする
+      if (!end && failOnMissingEnd) fail(`${name} に end 行が無い（巡回の途中で失敗した不完全な報告）。台帳を書き出さない。`);
       if (end && end.split('\t')[1] !== m[1]) fail(`${name} の end 行の shard 番号（${end.split('\t')[1]}）がファイル名の shard 番号（${m[1]}）と一致しない。`);
     }
     const n = Number(m[1]);
@@ -56,9 +61,11 @@ if (process.argv.includes('--ledger')) {
     process.exit(1);
   }
   const ledgerRun = requireSameRun(ledgerFiles, '台帳', '#runid\t', LEDGER_FILE, false);
-  const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t', REPORT_FILE, true);
+  // 台帳の書き出しでも、報告の完全性（各 shard ちょうど 1 本・runid 非空・shard 番号の一致・end 行あり）を確かめてから書く。
+  // 以前は end 行の検査より前に exit(0) で終わり、途中で落ちた shard を含む実行から台帳を作れてしまった（Codex 2回目の検分の指摘1）
+  const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t', REPORT_FILE, true, true);
   if (ledgerRun !== reportRun) { console.error('台帳と報告の runid が違う（別の実行）。'); process.exit(1); }
-  const lines = ledgerFiles.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')));
+  const lines = ledgerFiles.flatMap((f) => readLines(f).filter((l) => l && !l.startsWith('#')));
   console.log('# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md');
   console.log('# 列（タブ区切り）: method\tpath\tsubject\tinvariant\treason');
   for (const l of [...new Set(lines)].sort()) console.log(l);
@@ -75,7 +82,7 @@ requireSameRun(reports, '報告', 'runid\t', REPORT_FILE, true);
 const problems = [];
 // 巡回の途中で落ちた shard の報告（最後の end 行が無い）は不完全なので赤にする（AC-21）
 for (const f of reports) {
-  const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
+  const lines = readLines(f).filter(Boolean);
   if (!lines.some((l) => l.startsWith('end\t'))) problems.push(`${path.basename(f)} に end 行が無い（巡回の途中で失敗した不完全な報告）`);
 }
 const meta = {};
@@ -97,7 +104,7 @@ const adminDelegated = {};
 const seed = {};
 const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
 for (const f of reports) {
-  for (const line of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
+  for (const line of readLines(f).filter(Boolean)) {
     const c = line.split('\t');
     switch (c[0]) {
       case 'meta': if (c[1] !== 'shard') add(meta, c[1], Number(c[2])); break;
@@ -139,7 +146,7 @@ console.table(reachRows);
 // 分母が 0 件の区分は達成扱いにしない。目標は SCOPE_MEMBER・PUBLIC・ADMIN・SELF が 80% 以上（DELEGATED は権限の seed を要するので別枠）。
 const classificationFile = path.join(root, 'docs', 'security', 'authz_scope_in_classification.tsv');
 const expectedDenominator = {};
-for (const l of fs.readFileSync(classificationFile, 'utf8').split('\n')) {
+for (const l of readLines(classificationFile)) {
   if (!l || l.startsWith('#')) continue;
   const c = l.split('\t');
   if (c[0] !== 'GET' || c[3] === 'UNDETERMINED' || (c[3] === 'ADMIN' && c[6].startsWith('SYSTEM_ADMIN:'))) continue;
@@ -192,7 +199,7 @@ if (Object.keys(seed).length) { console.log('[権限の seed（最初の組。�
 // ① 各報告ごと: 不変条件の「対象 − 検査 = 飛ばした理由の合計」
 for (const f of reports) {
   const cov = {}; const sk = {};
-  for (const line of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
+  for (const line of readLines(f).filter(Boolean)) {
     const c = line.split('\t');
     if (c[0] === 'coverage') { cov[c[1]] = Number(c[2]) - Number(c[3]); }
     if (c[0] === 'skip') sk[c[1]] = (sk[c[1]] || 0) + Number(c[3]);
@@ -220,7 +227,7 @@ const ledgerArg = process.argv.indexOf('--ledger-file');
 const ledgerFile = ledgerArg >= 0 ? path.resolve(process.argv[ledgerArg + 1]) : ledgerPath;
 if (fs.existsSync(ledgerFile)) {
   const keyOf = (c) => c.slice(0, 4).join('\t');
-  const known = new Set(fs.readFileSync(ledgerFile, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => keyOf(l.split('\t'))));
+  const known = new Set(readLines(ledgerFile).filter((l) => l && !l.startsWith('#')).map((l) => keyOf(l.split('\t'))));
   const actual = new Set(violations.map(keyOf));
   const fresh = [...actual].filter((k) => !known.has(k));
   const gone = [...known].filter((k) => !actual.has(k));

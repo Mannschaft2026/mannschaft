@@ -47,20 +47,27 @@ async function fixture(t, build = {}) {
     // 台帳との照合は 1 件の違反を全 shard が同じ内容で持つ形（重複は一意化して比べる）だと違反の重複になるので shard 0 だけに置く
     const own = s === 0 ? [VIOLATION] : [];
     const opts = { violations: own, ...(build.opts?.[s] ?? {}) };
-    await writeFile(join(dir, `report-shard${s}.tsv`), report(s, build.runids?.[s] ?? 'run-1', opts));
+    const eol = (text) => (build.crlf ? text.replaceAll('\n', '\r\n') : text);
+    await writeFile(join(dir, `report-shard${s}.tsv`), eol(report(s, build.runids?.[s] ?? 'run-1', opts)));
+    // 再生成モードの台帳（--ledger の入力）。runid は報告と同じ（ledgerRunids で個別に変えられる）
+    const lid = build.ledgerRunids?.[s] ?? build.runids?.[s] ?? 'run-1';
+    if (!(build.ledgerShards && !build.ledgerShards.includes(s))) {
+      await writeFile(join(dir, `ledger-shard${s}.tsv`), eol(`#runid\t${lid}\t${s}\n${own.map((v) => `${v.join('\t')}\t理由`).join('\n')}\n`));
+    }
   }
   // 追加の報告（旧報告の写しの混入など）: { name, shard, runid, opts }
   for (const x of build.extraReports ?? []) {
     await writeFile(join(dir, x.name), report(x.shard, x.runid ?? 'run-1', { violations: [], ...(x.opts ?? {}) }));
   }
   const ledger = join(dir, 'known_violations.tsv');
-  await writeFile(ledger, build.ledger ?? `# header\n${VIOLATION.join('\t')}\t理由\n`);
+  const ledgerText = build.ledger ?? `# header\n${VIOLATION.join('\t')}\t理由\n`;
+  await writeFile(ledger, build.crlf ? ledgerText.replaceAll('\n', '\r\n') : ledgerText);
   return { dir, ledger };
 }
 
-async function run({ dir, ledger }) {
+async function run({ dir, ledger }, extra = []) {
   try {
-    const r = await execFileAsync(process.execPath, [script, '--dir', dir, '--ledger-file', ledger]);
+    const r = await execFileAsync(process.execPath, [script, '--dir', dir, '--ledger-file', ledger, ...extra]);
     return { code: 0, out: r.stdout, err: r.stderr };
   } catch (e) {
     return { code: e.code, out: e.stdout, err: e.stderr };
@@ -176,4 +183,81 @@ test('台帳に無い新しい違反・台帳にあって出なかった違反�
   const r2 = await run(gone);
   assert.notEqual(r2.code, 0);
   assert.match(r2.err, /台帳にあるが出なかった違反/);
+});
+
+// ---- 台帳の再生成（--ledger）も、報告の完全性を確かめてから書き出す（Codex 2回目の検分の指摘1） ----
+
+test('--ledger: 4 shard が揃えば 0 で台帳の本文を出す', async (t) => {
+  const f = await fixture(t);
+  const r = await run(f, ['--ledger']);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^${VIOLATION.join('\t')}\t理由$`, 'm'));
+});
+
+test('--ledger: end 行の無い報告（途中で落ちた shard）があれば非0で、台帳を出さない', async (t) => {
+  const f = await fixture(t, { opts: { 2: { end: false } } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard2\.tsv に end 行が無い/);
+  assert.doesNotMatch(r.out, /OUTSIDER_2XX/);
+});
+
+test('--ledger: 報告の shard が欠けたら非0', async (t) => {
+  const f = await fixture(t, { shards: [0, 1, 2], ledgerShards: [0, 1, 2] });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /shard 0〜3 が揃っていない/);
+});
+
+test('--ledger: 台帳の shard が欠けたら非0', async (t) => {
+  const f = await fixture(t, { ledgerShards: [0, 1, 3] });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /台帳: shard 0〜3 が揃っていない/);
+});
+
+test('--ledger: runid が混在したら非0（報告の中・台帳と報告の間）', async (t) => {
+  const mixed = await fixture(t, { runids: { 1: 'run-OLD' } });
+  const r1 = await run(mixed, ['--ledger']);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /runid が混在/);
+  const crossed = await fixture(t, { ledgerRunids: { 0: 'run-2', 1: 'run-2', 2: 'run-2', 3: 'run-2' } });
+  const r2 = await run(crossed, ['--ledger']);
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.err, /台帳と報告の runid が違う/);
+});
+
+test('--ledger: runid が空・同じ shard の重複・end 行の番号違いは非0', async (t) => {
+  const empty = await fixture(t, { runids: { 0: '', 1: '', 2: '', 3: '' } });
+  assert.match((await run(empty, ['--ledger'])).err, /runid が空/);
+  const dup = await fixture(t, { extraReports: [{ name: 'report-shard01.tsv', shard: '01' }] });
+  assert.match((await run(dup, ['--ledger'])).err, /shard 1 の報告が 2 本以上ある/);
+  const endNo = await fixture(t, { opts: { 3: { endShard: 0 } } });
+  const r = await run(endNo, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard3\.tsv の end 行の shard 番号（0）/);
+});
+
+// ---- 行末が CRLF の報告・台帳（Windows で Files.write した出力・autocrlf の写し）も読める（Codex 2回目の検分の指摘2） ----
+
+test('CRLF: 報告と例外台帳が CRLF でも、集計は 0 で検算が通る', async (t) => {
+  const f = await fixture(t, { crlf: true });
+  const r = await run(f);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /集計の検算: 全件一致/);
+});
+
+test('CRLF: --ledger も 0 で、書き出す台帳の行に \\r が残らない', async (t) => {
+  const f = await fixture(t, { crlf: true });
+  const r = await run(f, ['--ledger']);
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.out, /\r/);
+  assert.match(r.out, new RegExp(`^${VIOLATION.join('\t')}\t理由$`, 'm'));
+});
+
+test('CRLF: 異常（end 行の欠落）は CRLF でも検出する', async (t) => {
+  const f = await fixture(t, { crlf: true, opts: { 1: { end: false } } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /report-shard1\.tsv に end 行が無い/);
 });

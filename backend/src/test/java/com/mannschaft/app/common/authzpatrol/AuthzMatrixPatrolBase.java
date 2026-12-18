@@ -1130,7 +1130,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             List<String> ledgerLines = new ArrayList<>();
             ledgerLines.add("#runid\t" + RUN_ID + "\t" + shard());
             ledgerLines.addAll(PatrolLedger.format(r.violations, old));
-            Files.write(Paths.get(OUT_DIR, "ledger-shard" + shard() + ".tsv"), ledgerLines, StandardCharsets.UTF_8);
+            // 改行は OS に依らず LF に固定する（Files.write(List) は Windows で CRLF になる。報告 report-shard と同じ LF にそろえ、
+            // 生成した OS で台帳の中身が変わらないようにする。集計は CRLF も読めるが、出力の正本は 1 つの形にしておく。Codex 2回目の検分の指摘2）
+            Files.writeString(Paths.get(OUT_DIR, "ledger-shard" + shard() + ".tsv"), String.join("\n", ledgerLines) + "\n",
+                    StandardCharsets.UTF_8);
         }
         System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
                 shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),

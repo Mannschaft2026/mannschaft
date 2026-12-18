@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.method.HandlerMethod;
 
@@ -113,6 +114,30 @@ class PatrolPrincipalDetectionTest {
 
         @PostMapping("/synthetic/healthy-admin/teams/{teamId}/settings")
         ResponseEntity<Object> write(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return adminOnly(teamId, subject);
+        }
+    }
+
+    /**
+     * 入力の検証が認可より先に来る ADMIN 区分の行（Codex 2回目の検分の指摘3）。GET は必須のクエリ {@code q} が無いと、主体に関わらず
+     * 引数束縛で 400 になる。POST は本文の {@code name} が無いと 400。どちらも 400 の主体は「2xx でない」だけで、拒否は確かめていない。
+     */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class ValidateFirstController {
+        @GetMapping("/synthetic/validate-first/teams/{teamId}/settings")
+        ResponseEntity<Object> read(@PathVariable("teamId") String teamId, @RequestParam("q") String q,
+                                    @RequestHeader(SUBJECT_HEADER) String subject) {
+            return adminOnly(teamId, subject);
+        }
+
+        @PostMapping("/synthetic/validate-first/teams/{teamId}/settings")
+        ResponseEntity<Object> write(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject,
+                                     @RequestBody Map<String, Object> body) {
+            if (!body.containsKey("name")) {
+                return error(400, "VALIDATION");
+            }
             return adminOnly(teamId, subject);
         }
     }
@@ -342,7 +367,7 @@ class PatrolPrincipalDetectionTest {
     // ---- 巡回の差し替え部品 ------------------------------------------------
 
     private static final MockMvc MVC = MockMvcBuilders.standaloneSetup(new LeakyAdminController(), new HealthyAdminController(),
-            new DelegatedController(), new ChildController(), new ContractController(), new MemberReadController()).build();
+            new DelegatedController(), new ChildController(), new ContractController(), new MemberReadController(), new ValidateFirstController()).build();
 
     private static final Client CLIENT = new Client() {
         @Override
@@ -590,7 +615,7 @@ class PatrolPrincipalDetectionTest {
         assertThat(found(noBody, leaky.path())).doesNotContain("CROSS_TENANT_ADMIN:CHILD_EXISTENCE_HIDING");
         assertThat(noBody.coverage.get("CHILD_EXISTENCE_HIDING")).as("[対象, 検査]").containsExactly(2, 0);
         assertThat(noBody.skips.get("CHILD_EXISTENCE_HIDING"))
-                .containsEntry(PatrolEngine.SKIP_CHILD_NOT_REACHED + Kind.INVALID_INPUT.label, 2);
+                .containsEntry(PatrolEngine.SKIP_COMPARE_NOT_REACHED + Kind.INVALID_INPUT.label, 2);
         assertThat(noBody.coverage.get("CHILD_CROSS_TENANT")).containsExactly(2, 0);
 
         // 正常対照の本文を登録すれば、同じ本文で比べて欠陥を検出し、健全な行は検査済みで違反なし
@@ -621,6 +646,41 @@ class PatrolPrincipalDetectionTest {
                 List.of(new Child("GET", unregistered.path(), "SCOPE_MEMBER", "itemId", "合成", Required.REQUIRED)), true);
         assertThat(registered.childExcluded).isEmpty();
         assertThat(registered.skips.getOrDefault("CHILD_EXISTENCE_HIDING", Map.of())).doesNotContainKey(PatrolEngine.SKIP_CHILD_UNREGISTERED);
+    }
+
+    @Test
+    @DisplayName("指摘3 認可に届かない応答（400 等）は、拒否の不変条件・スコープの存在秘匿・種別取り違えのどれでも検査に数えず、理由付きの未検査にする。届けば検査済み")
+    void 指摘3_認可に届かない応答は検査に数えない() {
+        PatrolRow read = row("GET", "/synthetic/validate-first/teams/{teamId}/settings", ValidateFirstController.class, "read", "ADMIN");
+        PatrolRow write = row("POST", "/synthetic/validate-first/teams/{teamId}/settings", ValidateFirstController.class, "write", "ADMIN");
+        Result r = run(List.of(read, write));
+        assertThat(r.violations).isEmpty();
+        for (String inv : List.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "SUPPORTER_ON_ADMIN_2XX",
+                "GUEST_ON_ADMIN_2XX")) {
+            assertThat(r.coverage.get(inv)).as(inv + " [対象, 検査]").containsExactly(2, 0);
+            assertThat(r.skips.get(inv)).as(inv).containsKey(PatrolEngine.SKIP_DENIED_NOT_REACHED + Kind.INVALID_INPUT.label);
+        }
+        assertThat(r.coverage.get("EXISTENCE_HIDING")).containsExactly(1, 0);
+        assertThat(r.skips.get("EXISTENCE_HIDING")).containsEntry(PatrolEngine.SKIP_COMPARE_NOT_REACHED + Kind.INVALID_INPUT.label, 1);
+        assertThat(r.existenceMatched).as("一致に数えない").isZero();
+        assertThat(r.coverage.get("TYPE_CONFUSION_2XX")).containsExactly(2, 0);
+        assertThat(r.skips.get("TYPE_CONFUSION_2XX")).containsEntry(PatrolEngine.SKIP_CONFUSION_NOT_REACHED + Kind.INVALID_INPUT.label, 2);
+
+        // 対照: 書き込みは正常対照の有効な本文を登録すれば、拒否が期待される主体も同じ本文で叩くので認可に届き、検査に数える
+        PatrolWritePolicy policy = PatrolWritePolicy.builder().withControl("POST", write.path(), Subject.ADMIN, "{\"name\":\"巡回\"}").build();
+        Result withBody = run(List.of(write), policy, List.of(), List.of(), true);
+        assertThat(withBody.violations).isEmpty();
+        for (String inv : List.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "SUPPORTER_ON_ADMIN_2XX",
+                "GUEST_ON_ADMIN_2XX", "TYPE_CONFUSION_2XX")) {
+            assertThat(withBody.coverage.get(inv)).as(inv + " [対象, 検査]").containsExactly(1, 1);
+        }
+        // 対照: 健全な ADMIN 行（認可で拒否する）は従来どおり検査済み（存在秘匿は一致に数える）
+        PatrolRow healthy = row("GET", "/synthetic/healthy-admin/teams/{teamId}/settings", HealthyAdminController.class, "read", "ADMIN");
+        Result good = run(List.of(healthy));
+        assertThat(good.coverage.get("OUTSIDER_2XX")).containsExactly(1, 1);
+        assertThat(good.coverage.get("EXISTENCE_HIDING")).containsExactly(1, 1);
+        assertThat(good.existenceMatched).isEqualTo(1);
+        assertThat(good.coverage.get("TYPE_CONFUSION_2XX")).containsExactly(1, 1);
     }
 
     @Test
