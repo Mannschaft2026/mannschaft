@@ -267,7 +267,9 @@
     "noFollowers": "Aún no tienes seguidores",
     "loadMore": "Cargar más",
     "unfollow": "Dejar de seguir",
-    "advanced_settings": "Ajustes avanzados"
+    "advanced_settings": "Ajustes avanzados",
+    "follow": "Seguir",
+    "followFailed": "No se pudo completar la acción de seguir. Inténtalo de nuevo más tarde."
   },
   "dialog": {
     "confirm_delete": "¿Está seguro de que desea eliminar esto? Esta acción no se puede deshacer.",
@@ -1042,6 +1044,20 @@
       "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
       "success": "Entrada duplicada. Abriendo el nuevo borrador.",
       "failed": "No se pudo duplicar la entrada"
+    },
+    "visibility": {
+      "label": "Visibilidad",
+      "option": {
+        "PUBLIC": "Público",
+        "FOLLOWERS_ONLY": "Solo seguidores",
+        "PRIVATE": "Solo yo (privado)",
+        "MEMBERS_ONLY": "Solo miembros",
+        "OTHER": "Otro (mantener la configuración actual)"
+      },
+      "downgradedNotice": "Esta entrada usa una identidad anónima, por lo que no puede ser solo para seguidores. La visibilidad se cambió a \"Solo yo (privado)\". Guarda para aplicar el cambio.",
+      "followersOnlyRealNameOnly": "\"Solo seguidores\" solo está disponible para entradas de blog personal escritas con tu nombre real.",
+      "followersOnlyNotAllowed": "\"Solo seguidores\" solo está disponible para entradas de blog personal con nombre real. Cambia la visibilidad.",
+      "lockedWhileBusy": "La visibilidad no se puede cambiar hasta que termine el guardado o la publicación."
     }
   },
   "todo": {

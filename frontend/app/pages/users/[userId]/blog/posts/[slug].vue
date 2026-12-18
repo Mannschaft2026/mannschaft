@@ -8,6 +8,8 @@ definePageMeta({ key: route => route.fullPath })
 const route = useRoute()
 const userId = parseBlogUserId(route.params.userId)
 const slug = route.params.slug as string
+// フォロー API の followedId は number。安全に表せない巨大な ID ではボタンを出さない
+const followUserId = userId !== null && Number.isSafeInteger(Number(userId)) ? Number(userId) : null
 
 const { getUserPost, addMitayo, removeMitayo } = useBlogApi()
 const { checkAccess } = useContentGateApi()
@@ -178,8 +180,10 @@ onScopeDispose(() => { ++postSequence })
 
 <template>
   <div class="mx-auto max-w-3xl px-4 py-8">
-    <div class="mb-6">
+    <div class="mb-6 flex items-center gap-3">
       <BackButton :to="`/users/${userId}/blog`" />
+      <!-- CMP-261008-1704 フォロー／解除。操作後は記事を取り直す（解除するとフォロワー限定記事は閲覧できなくなる） -->
+      <UserFollowButton v-if="followUserId !== null" class="ml-auto" :user-id="followUserId" @changed="loadPost" />
     </div>
 
     <PageLoading v-if="loading" />

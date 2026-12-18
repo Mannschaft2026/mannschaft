@@ -249,6 +249,14 @@ export function useBlogApi() {
     return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/edit-source`)
   }
 
+  /**
+   * 自分の個人記事の名義（identity）を取る。名義（REAL_NAME / SOCIAL_PROFILE）は作者向けのこの API だけが返し、
+   * edit-source の応答には含まれない（CMP-261008-1704）。
+   */
+  async function getMyPostIdentity(postId: number) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}`)
+  }
+
   async function createMyPost(body: BlogCreateInput) {
     return api<{ data: BlogPostResponse }>('/api/v1/users/me/blog/posts', {
       method: 'POST',
@@ -347,6 +355,7 @@ export function useBlogApi() {
     deleteSeries,
     getMyPosts,
     getEditablePost,
+    getMyPostIdentity,
     createMyPost,
     updateMyPost,
     patchPublicVisible,

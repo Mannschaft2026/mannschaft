@@ -30,16 +30,6 @@ async function loadProfile() {
   }
 }
 
-function handleFollowToggle(isFollowing: boolean) {
-  if (profile.value) {
-    profile.value = {
-      ...profile.value,
-      isFollowing,
-      followerCount: profile.value.followerCount + (isFollowing ? 1 : -1),
-    }
-  }
-}
-
 onMounted(loadProfile)
 watch(handle, loadProfile)
 </script>
@@ -80,12 +70,6 @@ watch(handle, loadProfile)
             >
               <strong>{{ profile.followingCount }}</strong> {{ $t('label.following') }}
             </GuardedLink>
-            <FollowButton
-              followed-type="SOCIAL_PROFILE"
-              :followed-id="profile.id"
-              :is-following="profile.isFollowing ?? false"
-              @toggle="handleFollowToggle"
-            />
           </div>
         </div>
       </div>
