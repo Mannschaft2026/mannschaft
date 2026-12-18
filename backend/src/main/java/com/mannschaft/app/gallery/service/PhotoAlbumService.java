@@ -72,8 +72,9 @@ public class PhotoAlbumService {
     public Page<AlbumResponse> listAlbums(Long teamId, Long organizationId, String query,
                                              LocalDate from, LocalDate to, String visibility,
                                              Pageable pageable) {
-        if (teamId == null && organizationId == null) {
-            // スコープ未指定は入力不備（以前は ScopeKey の NPE で 500 になっていた。陣 A3-0 の巡回で発見）
+        if ((teamId == null) == (organizationId == null)) {
+            // スコープ未指定は入力不備（以前は ScopeKey の NPE で 500 になっていた。陣 A3-0 の巡回で発見）。
+            // 両方指定も曖昧（暗黙に teamId を優先すると、組織の ID を渡した利用者にチームの一覧が返る）ため同じく拒否する。
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
