@@ -121,3 +121,41 @@ describe('編集画面の公開範囲の連携（CMP-261008-1704）', () => {
     expect(w.find('[data-testid="blog-visibility-select"]').attributes('disabled')).toBeUndefined()
   })
 })
+
+describe('連打の防止（CMP-261008-1704）', () => {
+  beforeEach(() => {
+    h.order.length = 0
+    h.getEditablePost.mockReset()
+    h.updateMyPost.mockReset()
+    h.publishMyPost.mockReset()
+    h.selfReviewPost.mockReset()
+    h.updateMyPost.mockImplementation(async (_id: number, body: Record<string, unknown>) => {
+      h.order.push(`update:${String(body.visibility)}`)
+      return { data: { audit: { version: 2 } } }
+    })
+    h.publishMyPost.mockImplementation(async () => { h.order.push('publish'); return { data: { audit: { version: 3 } } } })
+    h.selfReviewPost.mockImplementation(async () => { h.order.push('selfReview'); return { data: { audit: { version: 3 } } } })
+  })
+
+  it('公開申請の連打で PUT 1 回・PATCH 1 回だけ送る', async () => {
+    h.getEditablePost.mockResolvedValue(post('PENDING_SELF_REVIEW'))
+    const w = await mountPage()
+    const b = buttonByText(w, '公開申請する')
+    await b.trigger('click')
+    await b.trigger('click')
+    await flushPromises()
+    expect(h.order.filter(x => x.startsWith('update'))).toHaveLength(1)
+    expect(h.order.filter(x => x === 'selfReview')).toHaveLength(1)
+  })
+
+  it('今すぐ公開の連打で PUT 1 回・PATCH 1 回だけ送る', async () => {
+    h.getEditablePost.mockResolvedValue(post('DRAFT'))
+    const w = await mountPage()
+    const b = w.find('[data-testid="blog-publish-now-button"]')
+    await b.trigger('click')
+    await b.trigger('click')
+    await flushPromises()
+    expect(h.order.filter(x => x.startsWith('update'))).toHaveLength(1)
+    expect(h.order.filter(x => x === 'publish')).toHaveLength(1)
+  })
+})
