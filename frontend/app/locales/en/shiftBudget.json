@@ -242,6 +242,9 @@
         "UNKNOWN": "Processing failed. Please quote the ID when contacting us."
       }
     },
+    "correctionContent": {
+      "UNCOUNTED_SHIFT_ADD": "Addition of a shift that was not counted after closing"
+    },
     "uncounted": {
       "open": "Shifts not counted after closing",
       "title": "Shifts not counted after closing",
@@ -267,7 +270,6 @@
       "reasonPlaceholder": "e.g. Shift skipped when the schedule was republished",
       "addNote": "It is recorded in the history as an addition to a month that was already closed. The original close is not changed.",
       "addConfirm": "Add",
-      "content": "Addition of a shift that was not counted after closing",
       "addSuccess": "Counted as a post-close addition",
       "addError": "Failed to add. Reload the list and try again.",
       "loadError": "Failed to load shifts not counted after closing",

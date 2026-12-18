@@ -14,7 +14,9 @@ import java.time.LocalDate;
  * consumption_id または added_line_id で明細を特定する。ADD は user_id・work_date・hours・
  * hourly_rate（必須・サーバ再計算なし）と任意の slot_id / shift_id を受け取る。
  * ID は正の値、訂正番号は 0 以上をここで検査する（負の ID は 400。Codex r6 P2）。種別ごとの必須・金額の範囲・
- * 勤務枠なしのシフト単独指定の拒否は段取り役（{@code MonthlyShiftBudgetCorrectionCoordinator}）が検査する。</p>
+ * 勤務枠なしのシフト単独指定の拒否は段取り役（{@code MonthlyShiftBudgetCorrectionCoordinator}）が検査する。
+ * content（摘要）は利用者の自由記述、または画面が自動で付ける言語に依存しない摘要コード（{@code UNCOUNTED_SHIFT_ADD}
+ * ＝締め後に未計上だった勤務の追加）。摘要コードは操作した人の言語の文言にせず保存し、表示する側で訳す。</p>
  */
 public record MonthlyCloseCorrectionRequest(
         @JsonProperty("command_id") String commandId,

@@ -242,6 +242,9 @@
         "UNKNOWN": "Falló el procesamiento. Indique el ID al contactarnos."
       }
     },
+    "correctionContent": {
+      "UNCOUNTED_SHIFT_ADD": "Adición de un turno no contabilizado tras el cierre"
+    },
     "uncounted": {
       "open": "Turnos no contabilizados tras el cierre",
       "title": "Turnos no contabilizados tras el cierre",
@@ -267,7 +270,6 @@
       "reasonPlaceholder": "Ej.: turno omitido al republicar el horario",
       "addNote": "Quedará en el historial como una adición a un mes ya cerrado. El cierre original no se modifica.",
       "addConfirm": "Añadir",
-      "content": "Adición de un turno no contabilizado tras el cierre",
       "addSuccess": "Contabilizado como adición posterior al cierre",
       "addError": "No se pudo añadir. Recargue la lista e inténtelo de nuevo.",
       "loadError": "No se pudieron cargar los turnos no contabilizados tras el cierre",

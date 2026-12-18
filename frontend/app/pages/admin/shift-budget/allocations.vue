@@ -2,6 +2,7 @@
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import { parseApiError } from '~/utils/apiError'
+import { UNCOUNTED_SHIFT_ADD_CONTENT } from '~/utils/shiftBudgetCorrectionContent'
 import type {
   AllocationCreateRequest,
   AllocationResponse,
@@ -469,7 +470,8 @@ async function confirmAdd() {
         shift_id: target.shift_id,
         hours: target.hours ?? null,
         hourly_rate: addRateValue.value,
-        content: t('shiftBudget.uncounted.content'),
+        // 摘要は画面の言語の文言ではなく言語に依存しないコードで保存する（表示側で訳す）
+        content: UNCOUNTED_SHIFT_ADD_CONTENT,
         reason: addReason.value.trim(),
       },
     )

@@ -137,6 +137,8 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     expect(createMonthlyCloseCorrection).toHaveBeenCalledWith(10, 1, '2026-06', expect.objectContaining({
       kind: 'ADD', slot_id: 501, shift_id: 91, user_id: 6, work_date: '2026-06-06', hours: 8, hourly_rate: 1200,
       reason: '再公開でスキップされた勤務',
+      // 摘要は画面の言語の文言ではなく、言語に依存しないコードで保存する（実機の気付き）
+      content: 'UNCOUNTED_SHIFT_ADD',
     }))
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
   })
