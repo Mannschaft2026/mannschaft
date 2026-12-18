@@ -282,11 +282,13 @@ async function save(): Promise<boolean> {
 
 // 今すぐ公開 / 予約公開
 async function publish() {
+  if (publishing.value) return
   if (blockedByConflict()) return
   // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
-  if (!(await saveAll())) return
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   publishing.value = true
   try {
+    if (!(await saveAll())) return
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
     // 予約公開は BE 未実装のため即時公開のみ（UI からも導線を外している）。
     await editVersion.patch(() => publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d))))
@@ -318,10 +320,12 @@ async function publish() {
 // 公開日時は BE が元の値を保つ（予約再公開は不可なので publishedAt は送らない）。お知らせは再登録しない
 // （元の登録が公開状態に連動して再び出る）。
 async function republish() {
+  if (publishing.value) return
   if (blockedByConflict()) return
-  if (!(await saveAll())) return
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   publishing.value = true
   try {
+    if (!(await saveAll())) return
     await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
     status.value = 'PUBLISHED'
     success($t('blog.post.republishSuccess'))
@@ -335,11 +339,13 @@ async function republish() {
 
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
+  if (selfReviewing.value) return
   if (blockedByConflict()) return
   // 未保存の公開範囲の変更を取りこぼさない: 公開申請の前に保存し、失敗したら申請しない
-  if (!(await saveAll())) return
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   selfReviewing.value = true
   try {
+    if (!(await saveAll())) return
     await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
     status.value = 'PENDING_REVIEW'
     success('公開申請しました')
@@ -518,6 +524,7 @@ onUnmounted(() => {
           icon="pi pi-send"
           size="small"
           :loading="publishing"
+          :disabled="publishing"
           data-testid="blog-publish-now-button"
           @click="publish"
         />
@@ -528,6 +535,7 @@ onUnmounted(() => {
           icon="pi pi-replay"
           size="small"
           :loading="publishing"
+          :disabled="publishing"
           data-testid="blog-republish-button"
           @click="republish"
         />
@@ -603,6 +611,7 @@ onUnmounted(() => {
             size="small"
             severity="success"
             :loading="selfReviewing"
+            :disabled="selfReviewing"
             @click="selfReviewPublish"
           />
           <Button
