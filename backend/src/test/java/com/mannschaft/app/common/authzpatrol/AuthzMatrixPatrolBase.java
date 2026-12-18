@@ -245,8 +245,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         String scope = "(scope_type = 'TEAM' AND scope_id IN ({teams})) OR (scope_type = 'ORGANIZATION' AND scope_id IN ({orgs}))";
         sb.registerOwned("notifications", "user_id IN ({users})");
         // 監査ログは資源の状態ではなく記録（拒否された要求の可視性検査も監査を残す。例: 予定の活動同期プレビューを
-        // 別テナント管理者が叩くと 2 行）。状態比較の対象にすると正当な拒否の記録を違反に数えるので、後始末だけ
-        // （作成時点の最大 ID より後を消す）にし、組の終わりの行数比較からも外す（rowcount_ignored_tables.txt）
+        // 別テナント管理者が叩くと 2 行）。要求ごとの状態比較の対象にすると正当な拒否の記録を違反に数えるので、後始末
+        // （作成時点の最大 ID より後を消す）にし、組の終わりの行数比較は巡回由来の行の増加だけを数えない形に絞る（PatrolAuditLogCheck）
         sb.registerEphemeral("audit_logs", "id", null);
         sb.registerOwned("bulletin_categories", scope);
         sb.registerOwned("bulletin_archive_folders", scope);
@@ -491,6 +491,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる。
         // 要求ごとの状態比較・復元（WRITE_STATE_CHANGED）は PatrolStateGuard が行う
         Map<String, Long> before = timings.time("run.rowCounts", () -> PatrolSandbox.rowCounts(jdbc));
+        PatrolAuditLogCheck audit = PatrolAuditLogCheck.start(jdbc);
         timings.time("run.writePhase", () -> {
             engine.runWritePhase(rows);
             return null;
@@ -504,8 +505,13 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             }
         }
         Set<String> ignored = ignoredRowCountTables();
+        // 監査ログは巡回由来の行の増加だけを数えない（PatrolAuditLogCheck）。それ以外の変化は WRITE_ROWS_CHANGED
+        for (String problem : audit.problems(jdbc, sb.scope())) {
+            engine.result().addViolation(new Violation(PatrolLedger.ROWCOUNT, "shard" + shard() + "/" + PatrolAuditLogCheck.TABLE, null,
+                    "WRITE_ROWS_CHANGED", problem));
+        }
         for (Map.Entry<String, Integer> e : changes.entrySet()) {
-            if (!ignored.contains(e.getKey())) {
+            if (!ignored.contains(e.getKey()) && !e.getKey().equals(PatrolAuditLogCheck.TABLE)) {
                 engine.result().addViolation(new Violation(PatrolLedger.ROWCOUNT, "shard" + shard() + "/" + e.getKey(), null,
                         "WRITE_ROWS_CHANGED", "書き込み系の巡回で行数が " + e.getValue() + " 変化"));
             }

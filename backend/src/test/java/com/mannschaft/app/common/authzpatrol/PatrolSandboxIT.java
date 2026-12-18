@@ -583,6 +583,101 @@ class PatrolSandboxIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC-5 短縮: 1 往復の要約は、監視対象の値だけの UPDATE・論理削除・物理削除・INSERT・NULL と文字列 'NULL' の入れ替え・"
+            + "既存行でない監視外の変化を区別し（監視外は変えない）、変化が無ければ同じ。要約が変われば要求前の全行を取り直す")
+    void ac5_要約の検出力() {
+        long[] foreign = seedForeign();
+        PatrolSandbox sb = newSandbox();
+        try {
+            Env env = prepare(sb, foreign[0], foreign[1], null);
+            jdbc.update("INSERT INTO " + LOG + " (id, memo) VALUES (?, 'NULL')", 8_100_000L + env.teamA());
+            sb.recordRow(LOG, "id", 8_100_000L + env.teamA());
+            PatrolStateGuard g = sb.guard();
+            Map<String, String> base = g.digest();
+            assertThat(base).as("全監視テーブルの要約が 1 回で取れる").containsKeys("users", "teams", "memberships", ITEMS, BLOCKED, LOG);
+            assertThat(g.digest()).as("変化が無ければ同じ").isEqualTo(base);
+            long item = env.teamA() * 10;
+            // 監視外（既存行）の変化では変わらない
+            jdbc.update("UPDATE " + ITEMS + " SET hits = hits + 1 WHERE id = ?", 9_000_000L + foreign[0]);
+            assertThat(g.digest()).as("既存行（監視外）の変化").isEqualTo(base);
+            // 監視対象の各種の変化で変わり、戻せば元に戻る
+            List<String[]> changes = List.of(
+                    new String[]{"UPDATE " + ITEMS + " SET hits = 99 WHERE id = " + item, "UPDATE " + ITEMS + " SET hits = 1 WHERE id = " + item},
+                    new String[]{"UPDATE " + ITEMS + " SET deleted_at = NOW() WHERE id = " + item,
+                            "UPDATE " + ITEMS + " SET deleted_at = NULL WHERE id = " + item},
+                    new String[]{"INSERT INTO " + ITEMS + " (id, team_id, name) VALUES (" + (item + 5) + ", " + env.teamA() + ", 'x')",
+                            "DELETE FROM " + ITEMS + " WHERE id = " + (item + 5)},
+                    new String[]{"DELETE FROM " + ITEMS + " WHERE id = " + (item + 1),
+                            "INSERT INTO " + ITEMS + " (id, team_id, name, hits) VALUES (" + (item + 1) + ", " + env.teamA() + ", 'patrol2', 2)"},
+                    // 行の入れ替え（2 行の値を交換）でも変わる
+                    new String[]{"UPDATE " + ITEMS + " SET name = IF(id = " + item + ", 'patrol2', 'patrol'), hits = IF(id = " + item + ", 2, 1) "
+                            + "WHERE id IN (" + item + ", " + (item + 1) + ")",
+                            "UPDATE " + ITEMS + " SET name = IF(id = " + item + ", 'patrol', 'patrol2'), hits = IF(id = " + item + ", 1, 2) "
+                                    + "WHERE id IN (" + item + ", " + (item + 1) + ")"});
+            for (String[] c : changes) {
+                jdbc.execute(c[0]);
+                assertThat(g.digest()).as("変化: %s", c[0]).isNotEqualTo(base);
+                jdbc.execute(c[1]);
+                assertThat(g.digest()).as("戻した: %s", c[1]).isEqualTo(base);
+            }
+            jdbc.update("UPDATE " + LOG + " SET memo = 'x' WHERE id = ?", 8_100_000L + env.teamA());
+            Map<String, String> other = g.digest();
+            assertThat(other).as("記録した行の値の変化").isNotEqualTo(base);
+            // 要求前の状態: 要約が同じなら前回の全行を使い、変わっていれば取り直す（古い全行で復元しない）
+            PatrolStateGuard.Token t1 = (PatrolStateGuard.Token) g.begin();
+            assertThat((PatrolStateGuard.Token) g.begin()).as("変化が無ければ前回の全行を使う").isSameAs(t1);
+            jdbc.update("UPDATE " + LOG + " SET memo = 'NULL' WHERE id = ?", 8_100_000L + env.teamA());
+            PatrolStateGuard.Token t2 = (PatrolStateGuard.Token) g.begin();
+            assertThat(t2).isNotSameAs(t1);
+            assertThat(digest(t2.full())).isEqualTo(digest(g.capture())).isNotEqualTo(digest(t1.full()));
+            assertThat(g.end(t2)).as("要求前後で変化なし").isNull();
+        } finally {
+            sb.cleanup();
+            removeForeign(foreign[0], foreign[1]);
+        }
+    }
+
+    @Test
+    @DisplayName("監査ログの扱い: 巡回由来の行（巡回の利用者か記録者なし）の増加は数えず、開始時点からある行の UPDATE・削除と、"
+            + "巡回の利用者以外を記録者とする行の増加は検出する")
+    void 監査ログは巡回由来の増加だけを数えない() {
+        long[] foreign = seedForeign();
+        PatrolSandbox sb = newSandbox();
+        List<Long> ids = new ArrayList<>();
+        java.util.function.Function<Long, Long> insertAudit = user -> {
+            jdbc.update("INSERT INTO audit_logs (user_id, event_type, created_at) VALUES (?, 'AZP_SYNTH', NOW())", user);
+            long id = jdbc.queryForObject("SELECT MAX(id) FROM audit_logs", Long.class);
+            ids.add(id);
+            return id;
+        };
+        try {
+            Env env = prepare(sb, foreign[0], foreign[1], null);
+            long existing = insertAudit.apply(foreign[1]);
+            PatrolAuditLogCheck check = PatrolAuditLogCheck.start(jdbc);
+            insertAudit.apply(env.user());
+            insertAudit.apply(null);
+            assertThat(check.problems(jdbc, sb.scope())).as("巡回由来の行の増加は数えない").isEmpty();
+
+            jdbc.update("UPDATE audit_logs SET event_type = 'AZP_TAMPERED' WHERE id = ?", existing);
+            assertThat(check.problems(jdbc, sb.scope())).as("開始時点からある行の UPDATE").singleElement().asString().contains("開始時点");
+            jdbc.update("UPDATE audit_logs SET event_type = 'AZP_SYNTH' WHERE id = ?", existing);
+            assertThat(check.problems(jdbc, sb.scope())).isEmpty();
+
+            jdbc.update("DELETE FROM audit_logs WHERE id = ?", existing);
+            assertThat(check.problems(jdbc, sb.scope())).as("開始時点からある行の削除").singleElement().asString().contains("開始時点");
+
+            PatrolAuditLogCheck again = PatrolAuditLogCheck.start(jdbc);
+            insertAudit.apply(foreign[1]);
+            assertThat(again.problems(jdbc, sb.scope())).as("巡回の利用者以外を記録者とする行の増加").singleElement().asString()
+                    .contains("巡回の利用者以外");
+        } finally {
+            ids.forEach(id -> jdbc.update("DELETE FROM audit_logs WHERE id = ?", id));
+            sb.cleanup();
+            removeForeign(foreign[0], foreign[1]);
+        }
+    }
+
+    @Test
     @DisplayName("PatrolWritePolicy: 合成の許可リストの件数と行の対応")
     void 許可リストの登録() {
         PatrolWritePolicy p = PatrolWritePolicy.builder().withControl("POST", "/a", Subject.ADMIN, null)

@@ -13,6 +13,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -50,45 +51,87 @@ final class PatrolStateGuard implements WriteGuard {
     record Snapshot(Map<String, Map<String, Row>> tables) {
     }
 
+    /**
+     * 要求前の状態。{@code digest} は全監視テーブルの要約（{@link #digest()}）、{@code full} はその時点の全行（復元の元）。
+     * {@code watches} は要約を取ったときの監視条件（条件が変われば要約は比べられない）。
+     */
+    record Token(Map<String, String> watches, Map<String, String> digest, Snapshot full) {
+    }
+
     private final JdbcTemplate jdbc;
     private final PatrolSandbox sandbox;
     private final Map<String, List<String>> pkCache = new HashMap<>();
     private final Map<String, Set<String>> columnCache = new HashMap<>();
+    /** 直近に取った全行と、そのときの監視条件・要約。要約が一致する間は全行を取り直さずに要求前の状態として使う。 */
+    private Token cached;
+    /** 監視条件 → 要約の SQL（条件が変わらない間は組み立て直さない）。 */
+    private Map<String, String> digestSqlFor;
+    private String digestSql;
 
     PatrolStateGuard(JdbcTemplate jdbc, PatrolSandbox sandbox) {
         this.jdbc = jdbc;
         this.sandbox = sandbox;
     }
 
+    /**
+     * 要求前の状態を取る（短縮隊）。全監視テーブルの要約を 1 往復で取り、直近に取った全行の要約と一致すればその全行を要求前の状態として
+     * 使う（一致しなければ全行を取り直す）。要約は監視する全テーブル・全行・全列から作る（{@link #digest()}）ので、比べる対象は減らない。
+     */
     @Override
     public Object begin() {
-        return capture();
+        Map<String, String> w = watches();
+        Map<String, String> d = digest(w);
+        Token c = cached;
+        if (c != null && c.watches().equals(w) && c.digest().equals(d)) {
+            return c;
+        }
+        Token t = new Token(w, d, capture());
+        cached = t;
+        return t;
     }
 
+    /**
+     * 要求後の要約を 1 往復で取り、要求前と同じなら変化なし（全行は取らない）。違えば全行を取り、差を説明して要求前へ復元する
+     * （復元のあとは全行を取り直して要求前と一致することを確かめる。従来どおり）。
+     */
     @Override
     public String end(Object token) {
-        Snapshot before = (Snapshot) token;
+        Token before = (Token) token;
+        if (unchanged(before)) {
+            return null;
+        }
+        cached = null;
         Snapshot after = capture();
-        String diff = describe(before, after);
+        String diff = describe(before.full(), after);
         if (diff == null) {
             return null;
         }
-        restoreAndVerify(before, after);
+        restoreAndVerify(before.full(), after);
         return diff;
     }
 
     @Override
     public void abort(Object token, Throwable cause) {
-        Snapshot before = (Snapshot) token;
+        Token before = (Token) token;
+        if (unchanged(before)) {
+            return;
+        }
+        cached = null;
         Snapshot after = capture();
-        if (describe(before, after) != null) {
+        if (describe(before.full(), after) != null) {
             try {
-                restoreAndVerify(before, after);
+                restoreAndVerify(before.full(), after);
             } catch (PatrolStateRestoreException e) {
                 e.addSuppressed(cause);
                 throw e;
             }
         }
+    }
+
+    /** 監視条件も全テーブルの要約も要求前と同じか。 */
+    private boolean unchanged(Token before) {
+        Map<String, String> w = watches();
+        return w.equals(before.watches()) && digest(w).equals(before.digest());
     }
 
     // ---- 取得 ------------------------------------------------------------
@@ -135,6 +178,58 @@ final class PatrolStateGuard implements WriteGuard {
         }
         t.add("guard.capture", System.nanoTime() - t0);
         return new Snapshot(tables);
+    }
+
+    /** 試験用: いまの全監視テーブルの要約（テーブル → 行数と全行の内容のハッシュ）。 */
+    Map<String, String> digest() {
+        return digest(watches());
+    }
+
+    /**
+     * 全監視テーブルの要約を 1 往復で取る（テーブル → 「行数:ハッシュ上半:ハッシュ下半」）。各行は主キーを含む全列の値を
+     * {@code QUOTE}（NULL と文字列 'NULL' を区別する）で並べた MD5 にし、テーブルごとに行のハッシュの排他的論理和をとる。
+     * 行の増減は行数とハッシュの両方、値の変化（論理削除を含む）はハッシュで変わる。全行を取る {@link #capture()} と同じ
+     * テーブル・同じ条件・同じ列を見る（対象を減らさない）。
+     */
+    private Map<String, String> digest(Map<String, String> w) {
+        if (!w.equals(digestSqlFor)) {
+            List<String> parts = new ArrayList<>();
+            for (Map.Entry<String, String> e : w.entrySet()) {
+                parts.add(digestSelect(e.getKey(), columnsOf(e.getKey()), e.getKey(), e.getValue()));
+            }
+            digestSql = String.join(" UNION ALL ", parts);
+            digestSqlFor = new LinkedHashMap<>(w);
+        }
+        PatrolTimings t = PatrolTimings.current();
+        long t0 = System.nanoTime();
+        Map<String, String> out = new TreeMap<>();
+        if (!w.isEmpty()) {
+            jdbc.query(digestSql, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                out.put(rs.getString("t"), rs.getLong("n") + ":" + rs.getString("x1") + ":" + rs.getString("x2"));
+            });
+        }
+        t.add("guard.digest", System.nanoTime() - t0);
+        return out;
+    }
+
+    /**
+     * 1 テーブルの要約（「行数:ハッシュ上半:ハッシュ下半」）を取る SQL の選択部。{@link #digest(Map)} と同じ作り方で、
+     * 組の終わりの監査ログの検査（{@code AuthzMatrixPatrolBase}）も使う。
+     */
+    static String digestSelect(String label, Collection<String> columns, String table, String where) {
+        String cols = String.join(", ", columns.stream().map(c -> "QUOTE(`" + c + "`)").toList());
+        return "SELECT '" + label + "' AS t, COUNT(*) AS n, "
+                + "BIT_XOR(CAST(CONV(SUBSTRING(h, 1, 16), 16, 10) AS UNSIGNED)) AS x1, "
+                + "BIT_XOR(CAST(CONV(SUBSTRING(h, 17, 16), 16, 10) AS UNSIGNED)) AS x2 "
+                + "FROM (SELECT MD5(CONCAT_WS(0x02, " + cols + ")) AS h FROM `" + table + "` WHERE " + where + ") d";
+    }
+
+    /** 1 テーブルの条件に合う行の要約（{@link #digestSelect}）。 */
+    static String digestOf(JdbcTemplate jdbc, String table, String where) {
+        List<String> cols = jdbc.queryForList("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                + "AND table_name = ? ORDER BY column_name", String.class, table);
+        return jdbc.queryForObject(digestSelect(table, cols, table, where),
+                (rs, i) -> rs.getLong("n") + ":" + rs.getString("x1") + ":" + rs.getString("x2"));
     }
 
     private Set<String> columnsOf(String table) {
