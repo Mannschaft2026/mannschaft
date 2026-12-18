@@ -98,18 +98,18 @@ public class PhotoAlbumService {
         Page<PhotoAlbumEntity> page;
         if (query != null && !query.isBlank()) {
             if (teamId != null) {
-                page = albumRepository.findByTeamIdAndTitleContainingAndVisibilityInOrderByEventDateDesc(
+                page = albumRepository.findByTeamIdAndTitleContainingAndVisibilityInOrderByEventDateDescIdDesc(
                         teamId, query, visibleVisibilities, pageable);
             } else {
-                page = albumRepository.findByOrganizationIdAndTitleContainingAndVisibilityInOrderByEventDateDesc(
+                page = albumRepository.findByOrganizationIdAndTitleContainingAndVisibilityInOrderByEventDateDescIdDesc(
                         organizationId, query, visibleVisibilities, pageable);
             }
         } else {
             if (teamId != null) {
-                page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+                page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                         teamId, visibleVisibilities, pageable);
             } else {
-                page = albumRepository.findByOrganizationIdAndVisibilityInOrderByEventDateDesc(
+                page = albumRepository.findByOrganizationIdAndVisibilityInOrderByEventDateDescIdDesc(
                         organizationId, visibleVisibilities, pageable);
             }
         }

@@ -231,6 +231,37 @@ class PhotoAlbumVisibilityMatrixIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("eventDate が同じ（null 含む）アルバムが多数あっても、ページをまたいで重複も欠落もなく id 降順で並ぶ（検索あり・なし）")
+    void 同順位でもページをまたいで重複も欠落もしない() throws Exception {
+        List<Long> tied = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            tied.add(albumRepository.save(PhotoAlbumEntity.builder().teamId(teamId).title("同順位-" + i)
+                    .eventDate(i < 4 ? null : java.time.LocalDate.of(2026, 1, 1)).build()).getId());
+        }
+        em.flush();
+        em.clear();
+        for (String q : new String[]{null, "同順位"}) {
+            List<Long> collected = new ArrayList<>();
+            long total = -1;
+            for (int page = 0; page < 5; page++) {
+                JsonNode body = q == null
+                        ? list(teamViewers.get(Viewer.ADMIN), "teamId", teamId, "size", "2", "page", String.valueOf(page))
+                        : list(teamViewers.get(Viewer.ADMIN), "teamId", teamId, "size", "2", "page", String.valueOf(page), "q", q);
+                total = body.path("meta").path("total").asLong();
+                body.path("data").forEach(n -> collected.add(n.path("id").asLong()));
+            }
+            assertThat(collected).as("q=%s 重複なし", q).doesNotHaveDuplicates();
+            assertThat(total).as("q=%s total", q).isEqualTo(q == null ? 10 : 7);
+            assertThat(collected).as("q=%s 欠落なし", q).hasSize((int) total);
+            List<Long> nullDates = tied.subList(0, 4);
+            List<Long> sortedNull = new ArrayList<>(nullDates);
+            sortedNull.sort(java.util.Comparator.reverseOrder());
+            List<Long> actualNull = collected.stream().filter(nullDates::contains).toList();
+            assertThat(actualNull).as("q=%s 同順位は id 降順", q).isEqualTo(sortedNull);
+        }
+    }
+
+    @Test
     @DisplayName("未認証は 401（チーム・組織とも。データは返らない）")
     void 未認証は401() throws Exception {
         for (String[] p : new String[][]{{"teamId", String.valueOf(teamId)}, {"organizationId", String.valueOf(orgId)}}) {

@@ -40,11 +40,11 @@ class PhotoAlbumListAlbumsOpenApiContractTest {
     }
 
     @Test
-    @DisplayName("page は minimum=0、size は minimum=1・maximum=100（切り詰めの上限）")
+    @DisplayName("page は minimum=0、size は minimum=1 で maximum は無い（100 超は拒否でなく切り詰めのため）")
     void pageとsizeの境界が書かれている() {
         assertThat(parameter("page").path("schema").path("minimum").asInt(-99)).isZero();
         assertThat(parameter("size").path("schema").path("minimum").asInt(-99)).isEqualTo(1);
-        assertThat(parameter("size").path("schema").path("maximum").asInt(-99)).isEqualTo(100);
+        assertThat(parameter("size").path("schema").has("maximum")).as("maximum を付けると入力検証するクライアントが切り詰めに到達できない").isFalse();
     }
 
     @Test

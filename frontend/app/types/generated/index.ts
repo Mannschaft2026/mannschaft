@@ -140483,7 +140483,7 @@ export interface operations {
                 visibility?: string;
                 /** @description ページ番号（0 始まり） */
                 page?: number;
-                /** @description 1 ページの件数（1 以上。100 を超える値は 100 に切り詰める） */
+                /** @description 1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める） */
                 size?: number;
             };
             header?: never;

@@ -85,8 +85,8 @@ public class PhotoAlbumController {
             @RequestParam(required = false) String visibility,
             @Parameter(description = "ページ番号（0 始まり）", schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
             @RequestParam(defaultValue = "0") int page,
-            @Parameter(description = "1 ページの件数（1 以上。100 を超える値は 100 に切り詰める）",
-                    schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "100", defaultValue = "20"))
+            @Parameter(description = "1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める）",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1", defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size) {
         // PageRequest.of は page<0・size<1 で IllegalArgumentException を投げる（500 になる）ため、先に入力検査する。
         if (page < 0 || size < 1) {
