@@ -56,6 +56,12 @@ const T = {
 let api: APIRequestContext
 const tokens: Record<string, string> = {}
 const userIds: Record<string, number> = {}
+/** 登録済みユーザーの ID を返す。未登録なら値が無いまま後続に流さず、どのユーザーか分かる例外で止める。 */
+function requireUserId(name: string): number {
+  const id = userIds[name]
+  if (id === undefined) throw new Error(`userIds に ${name} の ID がありません（ユーザー登録より前に参照）`)
+  return id
+}
 const createdAlbums: { id: number; owner: string }[] = []
 /** 発行した招待トークン。参加の成否にかかわらず後始末で失効させる（発行直後・参加より前に記録する）。 */
 const issuedInvites: {
@@ -115,8 +121,8 @@ async function joinByInvite(
   joiner: string,
 ) {
   // 参加の前に所属の有無を確かめ、もともと無い場合だけ後始末の対象にする（参加の途中失敗でも所属が残りうるため）。
-  expect(await isMember(kind, slug, inviter, userIds[joiner]), '参加前の所属').toBe(false)
-  joinedMemberships.push({ kind, slug, userId: userIds[joiner], owner: inviter })
+  expect(await isMember(kind, slug, inviter, requireUserId(joiner)), '参加前の所属').toBe(false)
+  joinedMemberships.push({ kind, slug, userId: requireUserId(joiner), owner: inviter })
   const inv = await api.post(`/api/v1/${kind}/${slug}/invite-tokens`, {
     headers: auth(inviter),
     data: { roleId: ROLE_MEMBER, maxUses: 1, expiresIn: '1d' },
