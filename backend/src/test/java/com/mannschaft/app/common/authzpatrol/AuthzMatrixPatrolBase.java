@@ -849,6 +849,46 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             }
         }
 
+        /** {@link #authorUrl} の間だけ: 作成者本人（権限なし DEPUTY）名義の資源で埋める変数名（行の末端の資源変数）。 */
+        private String authorVar;
+        private boolean authorUnresolved;
+        private boolean authorSubstituted;
+
+        /**
+         * 作成者本人の経路（AC-16 ②）の URL。行の末端の資源変数を、権限なし DEPUTY が作成した実在資源で埋める（途中の親資源・スコープは
+         * テナント A の非公開の実在資源）。埋められなければ null（理由は {@link #authorSkipReason}）。
+         */
+        @Override
+        public String authorUrl(PatrolRow row) {
+            List<String> vars = PatrolChildContracts.resourceVars(row.path());
+            if (resources == null || vars.isEmpty()) {
+                return null;
+            }
+            authorVar = vars.get(vars.size() - 1);
+            authorUnresolved = false;
+            authorSubstituted = false;
+            privateOnly = true;
+            try {
+                String u = url(row, UrlSpec.real());
+                return authorUnresolved || !authorSubstituted ? null : u;
+            } finally {
+                authorVar = null;
+                privateOnly = false;
+            }
+        }
+
+        @Override
+        public String authorSkipReason(PatrolRow row) {
+            List<String> vars = PatrolChildContracts.resourceVars(row.path());
+            if (resources == null) {
+                return "資源隊の実在資源が無い";
+            }
+            if (vars.isEmpty()) {
+                return "パスに資源変数が無く、作成者本人の資源を指せない";
+            }
+            return resources.authorMissingReason(row, vars.get(vars.size() - 1));
+        }
+
         /** 個別契約の URL（T12 は組織 A の通常投稿）。 */
         @Override
         public String contractUrl(PatrolRow row, PatrolWritePolicy.Contract c, String real) {
@@ -915,6 +955,15 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
 
         private String value(String name, String prev, MethodParameter param, UrlSpec spec, boolean query) {
+            if (authorVar != null && authorVar.equals(name)) {
+                authorSubstituted = true;
+                Optional<String> v = resources.authorValueFor(currentRow, name, prev, spec);
+                if (v.isEmpty()) {
+                    authorUnresolved = true;
+                    return NO_SUCH_TOKEN;
+                }
+                return v.get();
+            }
             if (childVar != null && childVar.equals(name)) {
                 childSubstituted = true;
                 Optional<String> v = resources.privateValueFor(childRow, name, prev, new UrlSpec(childTenant, spec.generic()));

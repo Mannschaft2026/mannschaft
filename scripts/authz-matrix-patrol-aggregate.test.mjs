@@ -1,5 +1,6 @@
 // 認可の機械巡回試験の集計スクリプト（authz-matrix-patrol-aggregate.mjs）の異常系の試験（戦役 CMP-261216-0851 AC-21）。
-// 報告0件・shard 欠落・同じ shard の重複（旧報告の混入）・runid の空と混在・shard 番号の不一致・巡回途中失敗・件数の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
+// 報告0件・shard 欠落・同じ shard の重複（旧報告の混入）・runid の空と混在・shard 番号の不一致・巡回途中失敗・件数の不一致・
+// （--ledger）報告の違反集合と台帳の行の不一致のいずれでも非0で終わり、正常な報告だけが 0 で終わる。
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -52,7 +53,9 @@ async function fixture(t, build = {}) {
     // 再生成モードの台帳（--ledger の入力）。runid は報告と同じ（ledgerRunids で個別に変えられる）
     const lid = build.ledgerRunids?.[s] ?? build.runids?.[s] ?? 'run-1';
     if (!(build.ledgerShards && !build.ledgerShards.includes(s))) {
-      await writeFile(join(dir, `ledger-shard${s}.tsv`), eol(`#runid\t${lid}\t${s}\n${own.map((v) => `${v.join('\t')}\t理由`).join('\n')}\n`));
+      // ledgerRows で shard ごとの台帳の行（理由列まで含む文字列の配列）を差し替えられる（報告の違反集合との不一致の試験）
+      const rows = build.ledgerRows?.[s] ?? own.map((v) => `${v.join('\t')}\t理由`);
+      await writeFile(join(dir, `ledger-shard${s}.tsv`), eol(`#runid\t${lid}\t${s}\n${rows.join('\n')}\n`));
     }
   }
   // 追加の報告（旧報告の写しの混入など）: { name, shard, runid, opts }
@@ -236,6 +239,36 @@ test('--ledger: runid が空・同じ shard の重複・end 行の番号違い�
   const r = await run(endNo, ['--ledger']);
   assert.notEqual(r.code, 0);
   assert.match(r.err, /report-shard3\.tsv の end 行の shard 番号（0）/);
+});
+
+// ---- 台帳の行は報告の違反集合と完全一致しなければ書き出さない（Codex 3回目の検分の指摘3） ----
+
+test('--ledger: 報告に違反 1 件・対応する台帳がヘッダーのみなら非0で、台帳を出さない（Codex の再現）', async (t) => {
+  const f = await fixture(t, { ledgerRows: { 0: [] } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /報告の違反集合（1 件）と台帳の行（0 件）が一致しない/);
+  assert.match(r.err, /報告にあって台帳に無い: GET \/api\/v1\/x OUTSIDER OUTSIDER_2XX/);
+  assert.equal(r.out, '');
+});
+
+test('--ledger: 報告に無い違反が台帳にあれば非0（別の実行・手で足した行の混入）', async (t) => {
+  const f = await fixture(t, { ledgerRows: { 1: ['POST\t/api/v1/other\tMEMBER\tMEMBER_ON_ADMIN_2XX\t理由'] } });
+  const r = await run(f, ['--ledger']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /台帳にあって報告に無い: POST \/api\/v1\/other MEMBER MEMBER_ON_ADMIN_2XX/);
+  assert.equal(r.out, '');
+});
+
+test('--ledger: 台帳の行の列が足りない・同じ違反が理由違いで 2 行なら非0', async (t) => {
+  const short = await fixture(t, { ledgerRows: { 0: [VIOLATION.join('\t')] } });
+  const r1 = await run(short, ['--ledger']);
+  assert.notEqual(r1.code, 0);
+  assert.match(r1.err, /列が足りない/);
+  const twice = await fixture(t, { ledgerRows: { 0: [`${VIOLATION.join('\t')}\t理由`], 2: [`${VIOLATION.join('\t')}\t別の理由`] } });
+  const r2 = await run(twice, ['--ledger']);
+  assert.notEqual(r2.code, 0);
+  assert.match(r2.err, /理由違いで 2 行以上/);
 });
 
 // ---- 行末が CRLF の報告・台帳（Windows で Files.write した出力・autocrlf の写し）も読める（Codex 2回目の検分の指摘2） ----

@@ -344,6 +344,111 @@ class PatrolPrincipalDetectionTest {
         }
     }
 
+    /** 状態（合成の「DB」）。{@link #STATE_GUARD} が要求の前後で比べ、変わっていれば要求前へ戻す。 */
+    private static final java.util.concurrent.atomic.AtomicInteger STATE = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** 合成の状態比較（本物の {@code PatrolStateGuard} の代わり）。 */
+    private static final PatrolEngine.WriteGuard STATE_GUARD = new PatrolEngine.WriteGuard() {
+        @Override
+        public Object begin() {
+            return STATE.get();
+        }
+
+        @Override
+        public String end(Object token) {
+            int before = (Integer) token;
+            int after = STATE.getAndSet(before);
+            return after == before ? null : "state " + before + "→" + after;
+        }
+
+        @Override
+        public void abort(Object token, Throwable cause) {
+            STATE.set((Integer) token);
+        }
+    };
+
+    /**
+     * 拒否を期待する個別契約の状態変更（Codex 3回目の検分の指摘1）。欠陥版は「状態を更新してから」SUPPORTER に 403 を返す。
+     * 健全版は認可の後に更新する。どちらも MEMBER（許可が期待される契約）では更新して 201。
+     */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class StateController {
+        @PostMapping("/synthetic/state-leaky/teams/{teamId}/posts")
+        ResponseEntity<Object> leaky(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return write(teamId, subject, true);
+        }
+
+        @PostMapping("/synthetic/state-healthy/teams/{teamId}/posts")
+        ResponseEntity<Object> healthy(@PathVariable("teamId") String teamId, @RequestHeader(SUBJECT_HEADER) String subject) {
+            return write(teamId, subject, false);
+        }
+
+        private ResponseEntity<Object> write(String teamId, String subject, boolean updateFirst) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!TEAM_A.equals(teamId) || !insideA(subject)) {
+                return error(404, "RES_404");
+            }
+            if (updateFirst) {
+                STATE.incrementAndGet();
+            }
+            boolean ok = subject.equals("ADMIN") || subject.equals("MEMBER");
+            if (!ok) {
+                return error(403, "AUTH_403");
+            }
+            if (!updateFirst) {
+                STATE.incrementAndGet();
+            }
+            return ResponseEntity.status(201).body(Map.of("v", 1));
+        }
+    }
+
+    /** 作成者本人の経路（AC-16 ②。Codex 3回目の検分の指摘2）の資源 ID（権限なし DEPUTY が作成した資源）。 */
+    private static final String ITEM_BY_DEPUTY = "30";
+
+    /**
+     * DELEGATED 区分の、作成者本人の経路を持つ書き込み。健全版は ADMIN・委譲 DEPUTY と「自分の作成した資源の権限なし DEPUTY」だけ許可。
+     * 作成者経路の欠陥版は自分の資源でも権限なし DEPUTY を拒否し、他人資源の欠陥版は他人（管理者）の資源でも権限なし DEPUTY を許可する。
+     */
+    @TestComponent
+    @Controller
+    @ResponseBody
+    static class AuthorController {
+        @PostMapping("/synthetic/author-healthy/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> healthy(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                       @RequestHeader(SUBJECT_HEADER) String subject) {
+            return author(teamId, itemId, subject, true, false);
+        }
+
+        @PostMapping("/synthetic/author-broken/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> broken(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                      @RequestHeader(SUBJECT_HEADER) String subject) {
+            return author(teamId, itemId, subject, false, false);
+        }
+
+        @PostMapping("/synthetic/author-anyone/teams/{teamId}/items/{itemId}")
+        ResponseEntity<Object> anyone(@PathVariable("teamId") String teamId, @PathVariable("itemId") String itemId,
+                                      @RequestHeader(SUBJECT_HEADER) String subject) {
+            return author(teamId, itemId, subject, true, true);
+        }
+
+        private ResponseEntity<Object> author(String teamId, String itemId, String subject, boolean authorPath, boolean othersToo) {
+            if (subject.equals("UNAUTH")) {
+                return error(401, "AUTH_001");
+            }
+            if (!TEAM_A.equals(teamId) || !insideA(subject) || !(ITEM_A.equals(itemId) || ITEM_BY_DEPUTY.equals(itemId))) {
+                return error(404, "RES_404");
+            }
+            boolean own = ITEM_BY_DEPUTY.equals(itemId);
+            boolean ok = subject.equals("ADMIN") || subject.equals("DEPUTY_ADMIN_DELEGATED")
+                    || (subject.equals("DEPUTY_ADMIN") && ((authorPath && own) || othersToo));
+            return ok ? ResponseEntity.ok(Map.of("v", 1)) : error(403, "AUTH_403");
+        }
+    }
+
     /** 観測（AC-18）: SCOPE_MEMBER の GET で、SUPPORTER にも 2xx を返す（違反ではない）。 */
     @TestComponent
     @Controller
@@ -367,7 +472,8 @@ class PatrolPrincipalDetectionTest {
     // ---- 巡回の差し替え部品 ------------------------------------------------
 
     private static final MockMvc MVC = MockMvcBuilders.standaloneSetup(new LeakyAdminController(), new HealthyAdminController(),
-            new DelegatedController(), new ChildController(), new ContractController(), new MemberReadController(), new ValidateFirstController()).build();
+            new DelegatedController(), new ChildController(), new ContractController(), new MemberReadController(), new ValidateFirstController(),
+            new StateController(), new AuthorController()).build();
 
     private static final Client CLIENT = new Client() {
         @Override
@@ -446,6 +552,16 @@ class PatrolPrincipalDetectionTest {
                 }
                 return row.path().replace("{teamId}", team(scope.tenant())).replace("{" + childVar + "}", item(child));
             }
+
+            @Override
+            public String authorUrl(PatrolRow row) {
+                return withResources ? row.path().replace("{teamId}", TEAM_A).replace("{itemId}", ITEM_BY_DEPUTY) : null;
+            }
+
+            @Override
+            public String authorSkipReason(PatrolRow row) {
+                return "権限なし DEPUTY 名義の合成資源を作っていない";
+            }
         };
     }
 
@@ -460,7 +576,12 @@ class PatrolPrincipalDetectionTest {
 
     private static Result run(List<PatrolRow> rows, PatrolWritePolicy policy, List<Delegation> delegations, List<Child> children,
                               UrlFactory urls) {
-        PatrolEngine engine = new PatrolEngine(urls, CLIENT, PatrolEngine.WriteGuard.NONE, policy)
+        return run(rows, policy, delegations, children, urls, PatrolEngine.WriteGuard.NONE);
+    }
+
+    private static Result run(List<PatrolRow> rows, PatrolWritePolicy policy, List<Delegation> delegations, List<Child> children,
+                              UrlFactory urls, PatrolEngine.WriteGuard guard) {
+        PatrolEngine engine = new PatrolEngine(urls, CLIENT, guard, policy)
                 .withContracts(PatrolDelegations.of(delegations), PatrolChildContracts.of(children));
         engine.runReadPhase(rows);
         engine.runWritePhase(rows);
@@ -701,6 +822,55 @@ class PatrolPrincipalDetectionTest {
         assertThat(found(r, leaky.path())).contains("SUPPORTER:CONTRACT_DENY_2XX").doesNotContain("GUEST:CONTRACT_DENY_2XX");
         assertThat(found(r, healthy.path())).isEmpty();
         assertThat(found(r, overDeny.path())).contains("SUPPORTER:CONTRACT_ALLOW_DENIED");
+    }
+
+    @Test
+    @DisplayName("指摘1（3回目）拒否を期待する個別契約で状態を更新してから 403 を返すと WRITE_STATE_CHANGED。許可の契約・健全版の変化は違反にしない")
+    void 指摘1_3回目_拒否を期待する個別契約の状態変更を検出する() {
+        PatrolRow leaky = row("POST", "/synthetic/state-leaky/teams/{teamId}/posts", StateController.class, "leaky", "SCOPE_MEMBER");
+        PatrolRow healthy = row("POST", "/synthetic/state-healthy/teams/{teamId}/posts", StateController.class, "healthy", "SCOPE_MEMBER");
+        PatrolWritePolicy policy = PatrolWritePolicy.builder()
+                .withContract("POST", leaky.path(), Subject.SUPPORTER, null, 403)
+                .withContract("POST", leaky.path(), Subject.MEMBER, null, 0)
+                .withContract("POST", healthy.path(), Subject.SUPPORTER, null, 403)
+                .withContract("POST", healthy.path(), Subject.MEMBER, null, 0)
+                .build();
+        STATE.set(0);
+        Result r = run(List.of(leaky, healthy), policy, List.of(), List.of(), urls(true), STATE_GUARD);
+        // 欠陥版: SUPPORTER は期待どおり 403 だが、その前に状態を変えた（復元はされる）
+        assertThat(found(r, leaky.path())).contains("SUPPORTER:WRITE_STATE_CHANGED")
+                .doesNotContain("SUPPORTER:CONTRACT_DENY_2XX", "MEMBER:WRITE_STATE_CHANGED");
+        // 健全版: 許可の契約（MEMBER）は状態を変えるが違反にしない。拒否の契約は状態を変えない
+        assertThat(found(r, healthy.path())).isEmpty();
+        assertThat(r.writeRestores).as("許可の契約と欠陥版の拒否の契約の変化はどちらも要求前へ戻した").isGreaterThanOrEqualTo(3);
+        assertThat(STATE.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("指摘2（3回目）作成者本人の経路: 自分の作成した資源で権限なし DEPUTY が拒否されたら DELEGATED_AUTHOR_PATH。他人の資源で許可されたら③。資源が無ければ行の理由で未検査")
+    void 指摘2_3回目_作成者本人の経路を実測する() {
+        PatrolRow healthy = row("POST", "/synthetic/author-healthy/teams/{teamId}/items/{itemId}", AuthorController.class, "healthy", "DELEGATED");
+        PatrolRow broken = row("POST", "/synthetic/author-broken/teams/{teamId}/items/{itemId}", AuthorController.class, "broken", "DELEGATED");
+        PatrolRow anyone = row("POST", "/synthetic/author-anyone/teams/{teamId}/items/{itemId}", AuthorController.class, "anyone", "DELEGATED");
+        List<PatrolRow> rows = List.of(healthy, broken, anyone);
+        PatrolWritePolicy.Builder b = PatrolWritePolicy.builder();
+        rows.forEach(r -> b.withControl("POST", r.path(), Subject.DEPUTY_ADMIN_DELEGATED, null));
+        List<Delegation> delegations = rows.stream()
+                .map(r -> new Delegation("POST", r.path(), "A", List.of("MANAGE_CONTENT"), PlainDeputy.DENY, AltPath.AUTHOR)).toList();
+        Result r = run(rows, b.build(), delegations, List.of(), urls(true, true));
+        assertThat(found(r, healthy.path())).as("健全版").doesNotContain("DEPUTY_ADMIN:DELEGATED_AUTHOR_PATH",
+                "DEPUTY_ADMIN:DEPUTY_WITHOUT_PERMISSION_2XX");
+        assertThat(found(r, broken.path())).as("作成者経路の欠陥").contains("DEPUTY_ADMIN:DELEGATED_AUTHOR_PATH");
+        assertThat(found(r, anyone.path())).as("他人の資源でも許可").contains("DEPUTY_ADMIN:DEPUTY_WITHOUT_PERMISSION_2XX")
+                .doesNotContain("DEPUTY_ADMIN:DELEGATED_AUTHOR_PATH");
+        assertThat(r.coverage.get(PatrolEngine.DELEGATED_AUTHOR_PATH)).as("[対象, 検査]").containsExactly(3, 3);
+        assertThat(r.reach.get("DELEGATED/AUTHOR/DEPUTY_ADMIN")).as("[対象, 成立]").containsExactly(3, 2);
+
+        // 作成者名義の資源を作れない: 行ごとの理由で未検査（検査に数えない）
+        Result none = run(List.of(healthy), b.build(), delegations, List.of(), urls(false));
+        assertThat(none.coverage.get(PatrolEngine.DELEGATED_AUTHOR_PATH)).containsExactly(1, 0);
+        assertThat(none.skips.get(PatrolEngine.DELEGATED_AUTHOR_PATH))
+                .containsKey(PatrolEngine.SKIP_AUTHOR_NO_RESOURCE + "権限なし DEPUTY 名義の合成資源を作っていない");
     }
 
     @Test

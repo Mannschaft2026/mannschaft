@@ -167,8 +167,16 @@ public final class PatrolEngine {
         DENIED_EXPECTED,
         /** 正常対照（成功するべき書き込み。変化は違反にしない）。 */
         CONTROL,
-        /** 個別契約（行ごとに期待する応答を決めた書き込み。変化は違反にしない）。 */
-        CONTRACT
+        /**
+         * 個別契約（行ごとに期待する応答を決めた書き込み）。<b>拒否を期待する契約</b>（期待ステータスが 2xx 以外）で状態が変われば
+         * {@code WRITE_STATE_CHANGED}（DB を更新してから 403 を返す形を見逃さない。Codex 3回目の検分の指摘1）。許可を期待する契約の変化は違反にしない。
+         */
+        CONTRACT,
+        /**
+         * 作成者本人の代替経路（AC-16 ②）: 権限なし DEPUTY が<b>自分の作成した</b>資源を操作する（許可が期待される。変化は違反にしない）。
+         * 契約表で代替経路が {@code AUTHOR} の行の {@link Subject#DEPUTY_ADMIN} だけが使える（{@link #requireWriteAllowed}）。
+         */
+        AUTHOR_CONTROL
     }
 
     /** URL の作り手。 */
@@ -187,6 +195,19 @@ public final class PatrolEngine {
          */
         default String childUrl(PatrolRow row, UrlSpec scope, Tenant child, String childVar) {
             return null;
+        }
+
+        /**
+         * 作成者本人の経路（AC-16 ②）の URL: 資源変数を、権限なし DEPUTY（{@link Subject#DEPUTY_ADMIN}）が作成した実在資源で埋める。
+         * 作れなければ null（理由は {@link #authorSkipReason}）。
+         */
+        default String authorUrl(PatrolRow row) {
+            return null;
+        }
+
+        /** {@link #authorUrl} が null のときの、行ごとの具体的な理由（どの前提資源が無いか）。 */
+        default String authorSkipReason(PatrolRow row) {
+            return "作成者本人の実在資源を作る口が無い";
         }
 
         /** 登録した書き込み（{@link PatrolWritePolicy.Contract}）を叩く URL。既定は {@code real}（行の実在スコープの URL）。 */
@@ -371,7 +392,10 @@ public final class PatrolEngine {
     static final String CHILD_CROSS_TENANT = "CHILD_CROSS_TENANT";
     static final String CONTRACT_DENY_2XX = "CONTRACT_DENY_2XX";
     static final String CONTRACT_ALLOW_DENIED = "CONTRACT_ALLOW_DENIED";
-    /** 作成者本人の経路（AC-16 ②）。資源隊の実在資源が無いと確かめられないので、対象と飛ばした理由だけを数える。 */
+    /**
+     * 作成者本人の経路（AC-16 ②）: 権限なし DEPUTY が自分の作成した資源では許可され（認可拒否なら違反）、他人（管理者）の作成した資源では
+     * 拒否される（③。2xx は {@code DEPUTY_WITHOUT_PERMISSION_2XX}）ことを確かめる。作成者名義の資源を作れない行は、行ごとの理由で飛ばす。
+     */
     static final String DELEGATED_AUTHOR_PATH = "DELEGATED_AUTHOR_PATH";
 
     // =====================================================================
@@ -405,7 +429,9 @@ public final class PatrolEngine {
     static final String SKIP_NO_RESOURCE = "資源未対応（実在の子資源を作っていない）";
     static final String SKIP_NO_PARENT_SCOPE = "親スコープがパスに無い（越境を作れない）";
     static final String SKIP_CHILD_WRITE_NOT_DENIED = "書き込みで、比べる主体（別テナント管理者・非所属）が拒否の期待される主体でない";
-    static final String SKIP_AUTHOR_NO_RESOURCE = "資源未対応（作成者本人の経路は、主体を作成者にした実在資源が要る）";
+    static final String SKIP_AUTHOR_NO_RESOURCE = "資源未対応（作成者本人の経路）: ";
+    static final String SKIP_AUTHOR_NOT_REACHED = "作成者本人の要求が認可に届かない（検査に数えない）: ";
+    static final String SKIP_AUTHOR_OTHERS_NOT_REACHED = "他人の作成した資源への権限なし DEPUTY の要求が認可に届かない（検査に数えない）: ";
     static final String SKIP_DELEGATED_NO_CONTROL = "①委譲権限つき DEPUTY_ADMIN の書き込みを許可リストに登録していない";
     static final String SKIP_CHILD_UNREGISTERED = "契約表未登録（資源 ID 変数を持つのに子資源の要否表に無い）";
     static final String CHILD_UNREGISTERED = "契約表未登録";
@@ -572,7 +598,7 @@ public final class PatrolEngine {
             runDelegated(row, delegation, denied, observed, contracts, real, multipart);
         }
         if (authorTarget) {
-            result.skip(DELEGATED_AUTHOR_PATH, SKIP_AUTHOR_NO_RESOURCE);
+            runAuthor(row, observed, multipart);
         }
         if (childTarget) {
             runChild(row, child, shape, denied, multipart);
@@ -637,6 +663,42 @@ public final class PatrolEngine {
             } else {
                 result.skip(DEPUTY_WITHOUT_PERMISSION, "③が拒否でも成功でもない（" + third.label + "）");
             }
+        }
+    }
+
+    /**
+     * 作成者本人の経路（AC-16 ②）。権限なし DEPUTY が自分で作成した実在資源を叩き（書き込みは正常対照の本文で）、2xx なら許可の成立、
+     * 認可拒否なら {@code DELEGATED_AUTHOR_PATH} の違反（代替経路が効いていない）。あわせて③（他人＝管理者の作成した資源への同じ主体の要求）が
+     * 認可で拒否されていることを確かめる（2xx は③の違反として記録済み）。到達率は {@code DELEGATED/AUTHOR/DEPUTY_ADMIN} で数える。
+     */
+    private void runAuthor(PatrolRow row, Map<Subject, Obs> observed, boolean multipart) {
+        String url = urls.authorUrl(row);
+        if (url == null) {
+            result.skip(DELEGATED_AUTHOR_PATH, SKIP_AUTHOR_NO_RESOURCE + urls.authorSkipReason(row));
+            return;
+        }
+        Obs own = call(row, Subject.DEPUTY_ADMIN, url, multipart, Purpose.AUTHOR_CONTROL, row.isRead() ? null : controlBody(row));
+        Kind ownKind = kindOf(row, own);
+        String reachKey = row.classification() + "/AUTHOR/" + Subject.DEPUTY_ADMIN;
+        int[] r = result.reach.computeIfAbsent(reachKey, k -> new int[2]);
+        r[0]++;
+        if (ownKind == Kind.SUCCESS) {
+            r[1]++;
+        } else {
+            result.uncontrolled.add(new Uncontrolled(row.method(), row.path(), reachKey, ownKind, own.brief()));
+        }
+        Obs others = observed.get(Subject.DEPUTY_ADMIN);
+        Kind othersKind = others == null ? null : kindOf(row, others);
+        if (ownKind == Kind.DENIED) {
+            result.checked(DELEGATED_AUTHOR_PATH);
+            result.addViolation(new Violation(row.method(), row.path(), Subject.DEPUTY_ADMIN, DELEGATED_AUTHOR_PATH,
+                    "自分の作成した資源=" + own.brief() + " / 他人の作成した資源=" + (others == null ? "-" : others.brief())));
+        } else if (ownKind != Kind.SUCCESS) {
+            result.skip(DELEGATED_AUTHOR_PATH, SKIP_AUTHOR_NOT_REACHED + ownKind.label);
+        } else if (othersKind == null || reachedAuthz(othersKind)) {
+            result.checked(DELEGATED_AUTHOR_PATH);
+        } else {
+            result.skip(DELEGATED_AUTHOR_PATH, SKIP_AUTHOR_OTHERS_NOT_REACHED + othersKind.label);
         }
     }
 
@@ -754,7 +816,10 @@ public final class PatrolEngine {
                 throw new IllegalStateException("正常対照・個別契約の主体が、拒否が期待される主体と重なっている: " + row.key() + " " + c.subject());
             }
             result.writeControlsCalled++;
-            Obs obs = call(row, c.subject(), urls.contractUrl(row, c, url), multipart, c.purpose(), c.body());
+            boolean expectAllow = c.expectedStatus() == 0 || (c.expectedStatus() >= 200 && c.expectedStatus() < 300);
+            // 拒否を期待する個別契約は、状態の変化を違反にする（拒否の主体と同じ。正常対照・許可の契約は違反にしない。指摘1）
+            boolean denyExpected = c.purpose() == Purpose.CONTRACT && !expectAllow;
+            Obs obs = call(row, c.subject(), urls.contractUrl(row, c, url), multipart, c.purpose(), c.body(), denyExpected);
             Kind kind = kindOf(row, obs);
             boolean met = c.expectedStatus() == 0 ? kind == Kind.SUCCESS : obs.status() == c.expectedStatus();
             int[] r = result.reach.computeIfAbsent(row.classification() + "/" + c.purpose() + "/" + c.subject(), k -> new int[2]);
@@ -765,7 +830,6 @@ public final class PatrolEngine {
             } else {
                 result.uncontrolled.add(new Uncontrolled(row.method(), row.path(), row.classification() + "/" + c.purpose()
                         + "/" + c.subject(), kind, obs.brief()));
-                boolean expectAllow = c.expectedStatus() == 0 || (c.expectedStatus() >= 200 && c.expectedStatus() < 300);
                 if (c.purpose() == Purpose.CONTRACT && !expectAllow && kind == Kind.SUCCESS) {
                     result.addViolation(new Violation(row.method(), row.path(), c.subject(), CONTRACT_DENY_2XX,
                             "期待=" + c.expectedStatus() + " / 実測=" + obs.brief()));
@@ -849,6 +913,8 @@ public final class PatrolEngine {
             case DENIED_EXPECTED -> deniedSubjects(row, delegations).containsKey(subject)
                     || subject == Subject.CONFUSION_TEAM_ADMIN || subject == Subject.CONFUSION_ORG_ADMIN;
             case CONTROL, CONTRACT -> policy.contractsOf(row).stream().anyMatch(c -> c.subject() == subject && c.purpose() == purpose);
+            case AUTHOR_CONTROL -> subject == Subject.DEPUTY_ADMIN && delegations.of(row) != null
+                    && delegations.of(row).altPath() == PatrolDelegations.AltPath.AUTHOR;
         };
         if (!ok) {
             throw new IllegalStateException("許可リストに無い書き込み: " + row.key() + " 主体=" + subject + " 目的=" + purpose);
@@ -856,6 +922,14 @@ public final class PatrolEngine {
     }
 
     private Obs call(PatrolRow row, Subject subject, String url, boolean multipart, Purpose purpose, String body) {
+        return call(row, subject, url, multipart, purpose, body, purpose == Purpose.DENIED_EXPECTED);
+    }
+
+    /**
+     * @param denyExpected 拒否が期待される要求か。true なら、要求の前後で状態が変わったことを {@code WRITE_STATE_CHANGED} にする
+     *                     （拒否の主体・種別取り違え・子資源の比較と、拒否を期待する個別契約）。正常対照・許可の契約・作成者本人の経路は false。
+     */
+    private Obs call(PatrolRow row, Subject subject, String url, boolean multipart, Purpose purpose, String body, boolean denyExpected) {
         boolean write = !row.isRead();
         requireWriteAllowed(row, subject, purpose, policy, delegations);
         Object token = write ? guard.begin() : null;
@@ -873,7 +947,7 @@ public final class PatrolEngine {
             String changed = guard.end(token);
             if (changed != null) {
                 result.writeRestores++;
-                if (purpose == Purpose.DENIED_EXPECTED) {
+                if (denyExpected) {
                     result.addViolation(new Violation(row.method(), row.path(), subject, "WRITE_STATE_CHANGED", changed));
                 }
             }

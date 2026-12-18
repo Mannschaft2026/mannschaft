@@ -34,8 +34,16 @@ import java.util.UUID;
  */
 final class PatrolResources implements PatrolResourceIds {
 
-    /** 資源の持ち主テナント。A=巡回の主テナント、B=別テナント、D=公開ページ専用の公開テナント（PUBLIC 区分の行だけが使う。契約表 §5.4）。 */
-    enum Side {A, B, D}
+    /**
+     * 資源の持ち主テナント。A=巡回の主テナント、B=別テナント、D=公開ページ専用の公開テナント（PUBLIC 区分の行だけが使う。契約表 §5.4）、
+     * AUTHOR=テナント A のスコープで、作成者を権限なし DEPUTY（{@code PatrolPrincipals#deputy}）にした資源（作成者本人の経路 AC-16 ②用。
+     * {@link #AUTHOR_KINDS} の種別だけ作る）。
+     */
+    enum Side {A, B, D, AUTHOR}
+
+    /** 作成者本人の経路（契約表で代替経路が AUTHOR の 12 行）が使う資源の種別。親が先。 */
+    static final List<PatrolResourceKind> AUTHOR_KINDS = List.of(PatrolResourceKind.BULLETIN_THREAD, PatrolResourceKind.BULLETIN_REPLY,
+            PatrolResourceKind.SCHEDULE, PatrolResourceKind.SCHEDULE_COMMENT, PatrolResourceKind.SURVEY, PatrolResourceKind.SURVEY_DRAFT);
 
     /** 作った行の台帳への記録口（本物は {@link PatrolSandbox}。対照試験は偽物を渡す）。 */
     interface Recorder {
@@ -96,14 +104,18 @@ final class PatrolResources implements PatrolResourceIds {
             this.sandbox = sandbox;
         }
 
-        /** この側の管理者（作成者）。公開テナント D は所属者を持たないので、A の管理者名義で作る。 */
+        /** この側の管理者（作成者）。公開テナント D は所属者を持たないので、A の管理者名義で作る。AUTHOR は権限なし DEPUTY の名義。 */
         long admin() {
-            return side == Side.B ? fixture.otherAdmin() : fixture.admin();
+            return switch (side) {
+                case B -> fixture.otherAdmin();
+                case AUTHOR -> owner.authorUser;
+                case A, D -> fixture.admin();
+            };
         }
 
         long teamId() {
             return switch (side) {
-                case A -> fixture.teamA();
+                case A, AUTHOR -> fixture.teamA();
                 case B -> fixture.teamB();
                 case D -> owner.publicTeam;
             };
@@ -111,7 +123,7 @@ final class PatrolResources implements PatrolResourceIds {
 
         long orgId() {
             return switch (side) {
-                case A -> fixture.orgA();
+                case A, AUTHOR -> fixture.orgA();
                 case B -> fixture.orgB();
                 case D -> owner.publicOrg;
             };
@@ -137,7 +149,9 @@ final class PatrolResources implements PatrolResourceIds {
 
         /** 同じ保持者・同じ側の、先に作った別の種別の資源（親）。無ければ例外（この種別は「親が未作成」で未対応になる）。 */
         Made parent(PatrolResourceKind kind) {
-            Made m = owner.made.get(new Key(kind, holder, side));
+            // 作成者名義（AUTHOR）の子（返信・予定コメント）は、親を管理者の作った A の資源にする（親の作成者の経路〔予定作成者の
+            // モデレーター権限など〕で許可されると、子の作成者本人の経路を確かめたことにならない。URL の親変数も A の資源で埋まる）
+            Made m = owner.made.get(new Key(kind, holder, side == Side.AUTHOR ? Side.A : side));
             if (m == null) {
                 throw new IllegalStateException("親の資源 " + kind + " を作れていない");
             }
@@ -172,6 +186,10 @@ final class PatrolResources implements PatrolResourceIds {
     private final Map<Key, Made> made = new LinkedHashMap<>();
     /** 種別 → 作れなかった理由（保持者・側ごとの先頭の例外）。 */
     private final Map<PatrolResourceKind, String> unsupported = new TreeMap<>();
+    /** 作成者（権限なし DEPUTY）名義の資源の作成者 ID（0 なら作らない）。 */
+    private long authorUser;
+    /** 作成者名義で作れなかった種別 → 理由（{@link #unsupported} とは別に持つ。A・B の資源の可否を変えない）。 */
+    private final Map<PatrolResourceKind, String> authorUnsupported = new TreeMap<>();
     private final Map<String, List<String>> uuidOwned = new LinkedHashMap<>();
     private final List<Spec> specs;
     private final Recorder sandbox;
@@ -188,10 +206,10 @@ final class PatrolResources implements PatrolResourceIds {
         this.fixture = fixture;
     }
 
-    /** 既定の種別（{@link PatrolResourceBuilders}）で、テナント A・B に資源を作る。 */
+    /** 既定の種別（{@link PatrolResourceBuilders}）で、テナント A・B に資源を作り、作成者本人の経路用に権限なし DEPUTY 名義の資源も作る。 */
     static PatrolResources create(EntityManager em, PlatformTransactionManager tm, AuthzMatrixPatrolBase.Fixture f,
                                   PatrolSandbox sb) {
-        return create(em, tm, f, recorderOf(sb), PatrolResourceBuilders.all());
+        return create(em, tm, f, recorderOf(sb), PatrolResourceBuilders.all(), PatrolPrincipals.of(f.teamA()).deputy);
     }
 
     static Recorder recorderOf(PatrolSandbox sb) {
@@ -221,6 +239,12 @@ final class PatrolResources implements PatrolResourceIds {
     /** 種別の一覧を指定して作る（作れない種別が「未対応」に出ることの対照試験が、わざと失敗する作り手を渡す）。 */
     static PatrolResources create(EntityManager em, PlatformTransactionManager tm, AuthzMatrixPatrolBase.Fixture f,
                                   Recorder sb, List<Spec> specs) {
+        return create(em, tm, f, sb, specs, 0);
+    }
+
+    /** {@code authorUser} が正なら、{@link #AUTHOR_KINDS} の種別を {@link Side#AUTHOR}（その利用者の名義）でも作る。 */
+    static PatrolResources create(EntityManager em, PlatformTransactionManager tm, AuthzMatrixPatrolBase.Fixture f,
+                                  Recorder sb, List<Spec> specs, long authorUser) {
         TransactionTemplate tx = new TransactionTemplate(tm);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         PatrolResources r = new PatrolResources(specs, sb, tx, em, f);
@@ -237,7 +261,52 @@ final class PatrolResources implements PatrolResourceIds {
                 }
             }
         }
+        r.authorUser = authorUser;
+        if (authorUser > 0) {
+            for (Spec spec : specs) {
+                if (!AUTHOR_KINDS.contains(spec.kind())) {
+                    continue;
+                }
+                for (Holder holder : spec.holders()) {
+                    Context c = new Context(em, f, Side.AUTHOR, holder, r, sb);
+                    try {
+                        r.made.put(new Key(spec.kind(), holder, Side.AUTHOR), r.run(spec, c));
+                    } catch (RuntimeException e) {
+                        r.authorUnsupported.putIfAbsent(spec.kind(), holder + ": " + describe(e));
+                    }
+                }
+            }
+        }
         return r;
+    }
+
+    /** 作成者名義の資源の値（{@link PatrolResourceValues#authorValueFor}）。 */
+    Optional<String> authorValueFor(PatrolRow row, String varName, String prevSegment, UrlSpec spec) {
+        return PatrolResourceValues.authorValueFor(this, row, varName, prevSegment, spec);
+    }
+
+    /**
+     * 資源変数を作成者名義の資源で埋められない理由（行ごとの具体的な理由。作成者本人の経路を未検査にするときに出す）。
+     */
+    String authorMissingReason(PatrolRow row, String varName) {
+        Optional<PatrolResourceKind> kind = PatrolResourceValues.kindFor(row, varName);
+        if (kind.isEmpty()) {
+            return "資源変数 " + varName + " を実在資源で埋める規則が無い";
+        }
+        PatrolResourceKind k = kind.get();
+        if (authorUser <= 0) {
+            return "権限なし DEPUTY の利用者が無く、作成者名義の" + k.label() + "を作れない";
+        }
+        if (!AUTHOR_KINDS.contains(k)) {
+            return "権限なし DEPUTY 名義の" + k.label() + "（" + k + "）を作っていない";
+        }
+        String why = authorUnsupported.get(k);
+        return "権限なし DEPUTY 名義の" + k.label() + "（" + k + "）を作れない" + (why == null ? "（この保持者の分が無い）" : ": " + why);
+    }
+
+    /** 作成者名義で作れなかった種別（報告用）。 */
+    Map<PatrolResourceKind, String> authorUnsupported() {
+        return Map.copyOf(authorUnsupported);
     }
 
     /**

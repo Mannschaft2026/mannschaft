@@ -66,6 +66,31 @@ if (process.argv.includes('--ledger')) {
   const reportRun = requireSameRun(files('report-shard'), '報告', 'runid\t', REPORT_FILE, true, true);
   if (ledgerRun !== reportRun) { console.error('台帳と報告の runid が違う（別の実行）。'); process.exit(1); }
   const lines = ledgerFiles.flatMap((f) => readLines(f).filter((l) => l && !l.startsWith('#')));
+  // 台帳の行（キー 4 列）は、報告の違反集合と完全一致しなければ書き出さない。生成元の ledger-shard が欠けた・差し替わった
+  // （例: 報告に違反 1 件・台帳はヘッダーのみ）まま、違反の抜けた台帳を正常に作れてしまった（Codex 3回目の検分の指摘3）
+  const keyOf = (c) => c.slice(0, 4).join('\t');
+  const reported = files('report-shard').flatMap((f) => readLines(f).filter((l) => l.startsWith('violation\t')))
+    .map((l) => keyOf(l.split('\t').slice(1)));
+  const reportedSet = new Set(reported);
+  const ledgerKeys = lines.map((l) => l.split('\t'));
+  const malformed = ledgerKeys.filter((c) => c.length < 5 || c.slice(0, 5).some((v) => v.trim() === ''));
+  if (malformed.length) {
+    console.error(`台帳の行の列が足りない・空の列がある（${malformed.length} 行。例: ${malformed[0].join(' ')}）。台帳を書き出さない。`);
+    process.exit(1);
+  }
+  const ledgerSet = new Set(ledgerKeys.map(keyOf));
+  if (ledgerSet.size !== new Set(lines).size) {
+    console.error('台帳に同じ違反（キー 4 列）が理由違いで 2 行以上ある。台帳を書き出さない。');
+    process.exit(1);
+  }
+  const onlyReport = [...reportedSet].filter((k) => !ledgerSet.has(k));
+  const onlyLedger = [...ledgerSet].filter((k) => !reportedSet.has(k));
+  if (onlyReport.length || onlyLedger.length) {
+    console.error(`報告の違反集合（${reportedSet.size} 件）と台帳の行（${ledgerSet.size} 件）が一致しない。台帳を書き出さない。`);
+    for (const k of onlyReport.slice(0, 20)) console.error(`  - 報告にあって台帳に無い: ${k.replaceAll('\t', ' ')}`);
+    for (const k of onlyLedger.slice(0, 20)) console.error(`  - 台帳にあって報告に無い: ${k.replaceAll('\t', ' ')}`);
+    process.exit(1);
+  }
   console.log('# 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md');
   console.log('# 列（タブ区切り）: method\tpath\tsubject\tinvariant\treason');
   for (const l of [...new Set(lines)].sort()) console.log(l);

@@ -121,6 +121,35 @@ final class PatrolResourceValues {
         return Optional.empty();
     }
 
+    /**
+     * 作成者本人の経路（AC-16 ②）用: 資源変数を、権限なし DEPUTY が作成した資源（{@link PatrolResources.Side#AUTHOR}）から引く。
+     * 作っていなければ empty。
+     */
+    static Optional<String> authorValueFor(PatrolResources resources, PatrolRow row, String varName, String prevSegment, UrlSpec spec) {
+        Rule rule = ruleFor(row, varName);
+        if (rule == null) {
+            return Optional.empty();
+        }
+        Holder holder = rule.holder() != null ? rule.holder() : holderOf(row, spec);
+        return resources.field(rule.kind(), holder, Tenant.A, rule.field(), PatrolResources.Side.AUTHOR);
+    }
+
+    /** 変数に当たる規則の資源種別（規則が無ければ empty）。 */
+    static Optional<PatrolResourceKind> kindFor(PatrolRow row, String varName) {
+        Rule rule = ruleFor(row, varName);
+        return rule == null ? Optional.empty() : Optional.of(rule.kind());
+    }
+
+    private static Rule ruleFor(PatrolRow row, String varName) {
+        for (Rule rule : RULES) {
+            if (rule.var().equals(varName) && (rule.pathContains().startsWith("/") ? row.path().contains(rule.pathContains())
+                    : queryRule(row, rule))) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
     /** クエリ引数の規則（パスの断片でなく、ハンドラのクエリ引数名で引く）。 */
     private static boolean queryRule(PatrolRow row, Rule rule) {
         return !row.pathVariables().contains(rule.var());
