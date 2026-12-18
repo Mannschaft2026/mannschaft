@@ -120,6 +120,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     private static final Map<Integer, Run> RUNS = new HashMap<>();
     /** shard → 巡回が作った行の台帳と後始末（{@link PatrolSandbox}）。FIXTURES と同じ寿命。 */
     private static final Map<Integer, PatrolSandbox> SANDBOXES = new HashMap<>();
+    /** shard → 試験データ（実在資源を含む）を作るのにかかったミリ秒（所要の計測。AC-23）。 */
+    private static final Map<Integer, Long> FIXTURE_MILLIS = new HashMap<>();
     /** 試験データ（{@link Fixture}）→ 資源隊が作った実在資源（{@link PatrolResources}）。作り直した組（{@code runFresh}）の分も別に持つ。 */
     private static final Map<Fixture, PatrolResources> RESOURCES = new HashMap<>();
     /** この JVM で実際に巡回を走らせた通番（結果の使い回しでないことの証拠。報告に書く）。 */
@@ -183,7 +185,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             Fixture f = FIXTURES.get(shard());
             if (f == null) {
                 PatrolSandbox sb = new PatrolSandbox(jdbc);
+                long t0 = System.nanoTime();
                 f = buildFixture(sb);
+                FIXTURE_MILLIS.put(shard(), (System.nanoTime() - t0) / 1_000_000L);
                 SANDBOXES.put(shard(), sb);
                 FIXTURES.put(shard(), f);
             }
@@ -387,6 +391,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             RUNS.clear();
         }
         RuntimeException failure = null;
+        long cleanupStart = System.nanoTime();
         for (PatrolSandbox sb : all) {
             try {
                 sb.cleanup();
@@ -398,6 +403,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 }
             }
         }
+        System.out.printf("[authz-patrol] 後始末（%d 組）: %d ms%n", all.size(), (System.nanoTime() - cleanupStart) / 1_000_000L);
         if (failure != null) {
             throw failure;
         }
@@ -413,7 +419,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
      * @param teamA       この実行が使ったチーム A の ID（作り直しで別 ID になる証拠）
      */
     record Run(Result result, Map<String, Integer> rowCountChanges, int rowsInShard, long millis, int clientCalls, long serial,
-               long teamA) {
+               long teamA, Map<String, long[]> timings, long jvmUptimeAtStart) {
     }
 
     private synchronized Run run() throws IOException {
@@ -455,28 +461,41 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
      */
     private Run runFresh() throws Exception {
         PatrolSandbox sb = new PatrolSandbox(jdbc);
+        long t0 = System.nanoTime();
         Fixture fixture = buildFixture(sb);
+        long built = System.nanoTime();
         try {
             return sb.guarded(() -> runOn(fixture, sb));
         } finally {
+            long c0 = System.nanoTime();
             sb.cleanup();
+            System.out.printf("[authz-patrol shard%d] 作り直し: 準備 %d ms / 後始末 %d ms%n", shard(), (built - t0) / 1_000_000L,
+                    (System.nanoTime() - c0) / 1_000_000L);
         }
     }
 
     private Run runOn(Fixture fixture, PatrolSandbox sb) throws Exception {
         long start = System.currentTimeMillis();
+        long jvmUptime = java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime();
+        PatrolTimings timings = PatrolTimings.start();
         long serial = RUN_SERIAL.incrementAndGet();
         List<PatrolRow> rows = PatrolShards.rowsOf(PatrolRow.loadClassification(), shard());
         RealUrls urls = new RealUrls(fixture);
         enableFeatureKeys(rows, urls);
         MockMvcClient client = new MockMvcClient(fixture);
         PatrolEngine engine = new PatrolEngine(urls, client, settling(sb.guard()), writePolicy(fixture));
-        engine.runReadPhase(rows);
+        timings.time("run.readPhase", () -> {
+            engine.runReadPhase(rows);
+            return null;
+        });
         // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる。
         // 要求ごとの状態比較・復元（WRITE_STATE_CHANGED）は PatrolStateGuard が行う
-        Map<String, Long> before = PatrolSandbox.rowCounts(jdbc);
-        engine.runWritePhase(rows);
-        Map<String, Long> after = PatrolSandbox.rowCounts(jdbc);
+        Map<String, Long> before = timings.time("run.rowCounts", () -> PatrolSandbox.rowCounts(jdbc));
+        timings.time("run.writePhase", () -> {
+            engine.runWritePhase(rows);
+            return null;
+        });
+        Map<String, Long> after = timings.time("run.rowCounts", () -> PatrolSandbox.rowCounts(jdbc));
         Map<String, Integer> changes = new TreeMap<>();
         for (Map.Entry<String, Long> e : after.entrySet()) {
             long b = before.getOrDefault(e.getKey(), 0L);
@@ -492,7 +511,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             }
         }
         return new Run(engine.result(), changes, rows.size(), System.currentTimeMillis() - start, client.calls.get(), serial,
-                fixture.teamA());
+                fixture.teamA(), timings.snapshotMillis(), jvmUptime);
     }
 
     /**
@@ -525,22 +544,40 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             }
         };
         return new PatrolEngine.WriteGuard() {
+            private long requestStart;
+
             @Override
             public Object begin() {
-                settle.run();
-                return inner.begin();
+                PatrolTimings t = PatrolTimings.current();
+                t.time("write.settle", () -> {
+                    settle.run();
+                    return null;
+                });
+                Object token = t.time("write.begin", inner::begin);
+                requestStart = System.nanoTime();
+                return token;
             }
 
             @Override
             public String end(Object token) {
-                settle.run();
-                return inner.end(token);
+                PatrolTimings t = PatrolTimings.current();
+                t.add("write.request", System.nanoTime() - requestStart);
+                t.time("write.settle", () -> {
+                    settle.run();
+                    return null;
+                });
+                return t.time("write.end", () -> inner.end(token));
             }
 
             @Override
             public void abort(Object token, Throwable cause) {
+                PatrolTimings t = PatrolTimings.current();
+                t.add("write.request", System.nanoTime() - requestStart);
                 settle.run();
-                inner.abort(token, cause);
+                t.time("write.abort", () -> {
+                    inner.abort(token, cause);
+                    return null;
+                });
             }
         };
     }
@@ -1039,6 +1076,14 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         out.append("meta\tconfusionCalls\t").append(r.confusionCalls).append('\n');
         out.append("meta\tconfusionSkippedMixed\t").append(r.confusionSkippedMixed).append('\n');
         out.append("meta\tmillis\t").append(run.millis()).append('\n');
+        out.append("timing\tjvmUptimeAtStart\t1\t").append(run.jvmUptimeAtStart()).append('\n');
+        synchronized (FIXTURES) {
+            Long fm = FIXTURE_MILLIS.get(shard());
+            if (fm != null) {
+                out.append("timing\tfixture.build\t1\t").append(fm).append('\n');
+            }
+        }
+        run.timings().forEach((k, a) -> out.append("timing\t").append(k).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
         out.append("meta\tclientCalls\t").append(run.clientCalls()).append('\n');
         out.append("meta\twriteRestores\t").append(r.writeRestores).append('\n');
         out.append("meta\twriteControlsCalled\t").append(r.writeControlsCalled).append('\n');
@@ -1082,6 +1127,9 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
                 shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),
                 r.reach.entrySet().stream().map(e -> e.getKey() + Arrays.toString(e.getValue())).collect(Collectors.joining(" ")));
+        System.out.printf("[authz-patrol shard%d] 所要の内訳（フェーズ=[回数, ms]）: JVM 起動から %d ms / 準備 %s ms / %s%n", shard(),
+                run.jvmUptimeAtStart(), FIXTURE_MILLIS.get(shard()), run.timings().entrySet().stream()
+                        .map(e -> e.getKey() + "=" + Arrays.toString(e.getValue())).collect(Collectors.joining(" ")));
     }
 
     /** 資源隊の報告: 作れた資源の数・作れなかった種別（未対応。AC-11）・未到達の GET の理由区分（AC-10）。 */

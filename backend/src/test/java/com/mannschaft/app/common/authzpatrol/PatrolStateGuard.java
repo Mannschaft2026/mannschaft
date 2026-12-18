@@ -119,15 +119,21 @@ final class PatrolStateGuard implements WriteGuard {
     }
 
     Snapshot capture() {
+        PatrolTimings t = PatrolTimings.current();
+        long t0 = System.nanoTime();
         Map<String, Map<String, Row>> tables = new TreeMap<>();
         for (Map.Entry<String, String> w : watches().entrySet()) {
             List<String> pk = pkOf(w.getKey());
             Map<String, Row> rows = new LinkedHashMap<>();
-            for (Map<String, Object> cols : jdbc.queryForList("SELECT * FROM `" + w.getKey() + "` WHERE " + w.getValue())) {
+            long q0 = System.nanoTime();
+            List<Map<String, Object>> fetched = jdbc.queryForList("SELECT * FROM `" + w.getKey() + "` WHERE " + w.getValue());
+            t.add("guard.captureQuery", System.nanoTime() - q0);
+            for (Map<String, Object> cols : fetched) {
                 rows.put(keyOf(cols, pk), new Row(cols, hash(cols)));
             }
             tables.put(w.getKey(), rows);
         }
+        t.add("guard.capture", System.nanoTime() - t0);
         return new Snapshot(tables);
     }
 
@@ -239,6 +245,7 @@ final class PatrolStateGuard implements WriteGuard {
     // ---- 復元 ------------------------------------------------------------
 
     private void restoreAndVerify(Snapshot before, Snapshot after) {
+        long t0 = System.nanoTime();
         try {
             restore(before, after);
             Snapshot again = capture();
@@ -250,6 +257,8 @@ final class PatrolStateGuard implements WriteGuard {
             throw e;
         } catch (RuntimeException e) {
             throw new PatrolStateRestoreException("巡回が作った資源の状態の復元に失敗した: " + e.getMessage(), e);
+        } finally {
+            PatrolTimings.current().add("guard.restore", System.nanoTime() - t0);
         }
     }
 
