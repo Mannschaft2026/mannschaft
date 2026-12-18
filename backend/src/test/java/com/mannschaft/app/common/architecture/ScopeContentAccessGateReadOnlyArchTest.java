@@ -55,7 +55,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  *       </ul></li>
  *   <li>悲観ロックを使わない: 到達するメソッドに {@code @Lock} が無く、{@code @Query} に {@code FOR UPDATE} /
  *       {@code FOR SHARE} が無く、{@code LockModeType} の {@code PESSIMISTIC_*} を参照しない。</li>
+ *   <li>推移的に到達したメソッドの実効 {@code @Transactional}（メソッドの注釈、無ければ所属クラスの注釈。合成注釈を含む）が
+ *       readOnly である（CMP-261008-1704 中3 の拡張。門の先で書き込みトランザクションを開かない）。</li>
  * </ol>
+ *
+ * <p>対象は門 2 件（{@link #GATE_CLASS_NAME}・{@link #EXTENDED_SCOPE_GATE_CLASS_NAME}）と、IF のポート 1 件
+ * （{@link #FOLLOW_BATCH_SERVICE_CLASS_NAME}。唯一の具象実装へ展開して検査する。{@link #findPortViolations}）。</p>
  *
  * <p>自己検査は {@code ScopeContentAccessGateReadOnlyGuardConditionTest}（違反するダミーの門で赤になることを確かめる）。</p>
  */
@@ -97,17 +102,50 @@ class ScopeContentAccessGateReadOnlyArchTest {
     static final ArchRule extended_scope_gate_should_be_read_only = readOnlyGateRule(EXTENDED_SCOPE_GATE_CLASS_NAME);
 
     /**
-     * 試練スタブ（CMP-261008-1704 §2.2 / AC-41）: D-3T の読取側境界の 3 件目（IF）。番人の対象への登録（@ArchTest）は BE① が行う。
+     * D-3T の読取側境界の 3 件目（CMP-261008-1704 §2.2 / AC-41。マスター御裁可（最終）1）。IF なので、取込集合から
+     * 唯一の具象実装を解決し、実装の全メソッドから推移的に検査する（{@link #findPortViolations}）。
      */
     static final String FOLLOW_BATCH_SERVICE_CLASS_NAME = "com.mannschaft.app.common.visibility.FollowBatchService";
 
+    @ArchTest
+    static final ArchRule follow_batch_service_should_be_read_only = readOnlyPortRule(FOLLOW_BATCH_SERVICE_CLASS_NAME);
+
     /**
-     * 試練スタブ（CMP-261008-1704 §2.2 中3 / AC-41）: IF {@code port} から取込集合内の唯一の具象実装を解決し、
-     * 実装の全メソッドから推移的に読み取り専用を検査した違反を返す。実装が 0 件・2 件以上なら違反とする。
-     * 推移先のメソッド・所属クラスの readOnly でない {@code @Transactional}（合成注釈を含む）も違反とする。実装は BE①。
+     * IF {@code port} から取込集合内の唯一の具象実装を解決し、実装の全メソッドから推移的に読み取り専用を検査した違反を返す
+     * （CMP-261008-1704 §2.2 中3 / AC-41）。
+     *
+     * <p>実装が 0 件・2 件以上なら違反とする（2 件以上を黙って許すと、D-3T の単一実装展開と食い違う）。
+     * 実装に対しては {@link #findViolations} と同じ検査（書き込み・悲観ロック・推移先のメソッド／所属クラスの
+     * readOnly でない {@code @Transactional}。合成注釈を含む）を当てる。IF 自身の {@code @Transactional} も検査する。</p>
      */
     static List<String> findPortViolations(JavaClass port, Iterable<JavaClass> candidates) {
-        throw new UnsupportedOperationException("試練スタブ: CMP-261008-1704 BE① が実装する");
+        List<JavaClass> implementations = implementationIndex(candidates).getOrDefault(port.getName(), List.of());
+        if (implementations.isEmpty()) {
+            return List.of("ポート " + port.getName() + " の具象実装が無い（0 件）。境界を名乗るには唯一の実装が要る");
+        }
+        if (implementations.size() > 1) {
+            return List.of("ポート " + port.getName() + " の具象実装が " + implementations.size() + " 件ある（複数: "
+                + implementations.stream().map(JavaClass::getName).sorted().toList()
+                + "）。境界を名乗るには唯一の実装でなければならない");
+        }
+        Set<String> violations = new LinkedHashSet<>();
+        checkTransactional(port.tryGetAnnotationOfType(Transactional.class.getName()),
+            port.isMetaAnnotatedWith(Transactional.class), port.getName(), violations);
+        for (JavaMethod method : port.getMethods()) {
+            checkTransactional(method.tryGetAnnotationOfType(Transactional.class.getName()),
+                method.isMetaAnnotatedWith(Transactional.class), method.getFullName(), violations);
+        }
+        violations.addAll(findViolations(implementations.get(0), candidates));
+        return List.copyOf(violations);
+    }
+
+    /** IF のポート {@code portClassName} が読み取り専用であることを求める規則（{@link #readOnlyGateRule} の IF 版）。 */
+    static ArchRule readOnlyPortRule(String portClassName) {
+        return classes()
+            .should(beReadOnlyAuthorizationPort(portClassName, true))
+            .because("D-3T の越境読み取り専用の認可境界（IF）は、唯一の実装が書き込み・悲観ロック・書き込みトランザクションを"
+                + "持ってはならない（CMP-261008-1704 マスター御裁可（最終）1）")
+            .as(simpleName(portClassName) + " should be a read-only authorization port (D-3T boundary precondition)");
     }
 
     /**
@@ -121,7 +159,7 @@ class ScopeContentAccessGateReadOnlyArchTest {
      */
     static ArchRule readOnlyGateRule(String gateClassName) {
         return classes()
-            .should(beReadOnlyAuthorizationPort(gateClassName))
+            .should(beReadOnlyAuthorizationPort(gateClassName, false))
             .because("F00 §20 の共通の門は D-3T の越境読み取り専用の認可境界であり（CMP-261124-0159 PR-D0）、"
                 + "境界を名乗る前提として書き込み・悲観ロック・書き込みトランザクションを持ってはならない")
             .as(simpleName(gateClassName) + " should be a read-only authorization port (D-3T boundary precondition)");
@@ -131,7 +169,7 @@ class ScopeContentAccessGateReadOnlyArchTest {
         return className.substring(className.lastIndexOf('.') + 1);
     }
 
-    static ArchCondition<JavaClass> beReadOnlyAuthorizationPort(String gateClassName) {
+    static ArchCondition<JavaClass> beReadOnlyAuthorizationPort(String gateClassName, boolean port) {
         return new ArchCondition<>("contain " + gateClassName + " as a read-only authorization port") {
             private List<JavaClass> imported = List.of();
             private boolean gateFound;
@@ -149,7 +187,7 @@ class ScopeContentAccessGateReadOnlyArchTest {
                     return;
                 }
                 gateFound = true;
-                for (String violation : findViolations(clazz, imported)) {
+                for (String violation : port ? findPortViolations(clazz, imported) : findViolations(clazz, imported)) {
                     events.add(SimpleConditionEvent.violated(clazz, violation));
                 }
             }
@@ -184,6 +222,7 @@ class ScopeContentAccessGateReadOnlyArchTest {
         while (!queue.isEmpty()) {
             JavaCodeUnit current = queue.removeFirst();
             checkLockAnnotations(current, violations);
+            checkEffectiveTransactional(current, violations);
             for (JavaFieldAccess access : current.getFieldAccesses()) {
                 if (access.getTarget().getOwner().getName().equals(LOCK_MODE_TYPE)
                         && access.getTarget().getName().startsWith("PESSIMISTIC")) {
@@ -227,6 +266,27 @@ class ScopeContentAccessGateReadOnlyArchTest {
         } else if (metaAnnotated) {
             violations.add("合成注釈経由の @Transactional は readOnly を確かめられない: " + name);
         }
+    }
+
+    /**
+     * 推移的に到達したメソッドの実効 {@code @Transactional}（メソッドの注釈があればそれ、無ければ所属クラスの注釈。
+     * Spring の解決順と同じ）が readOnly であることを確かめる（CMP-261008-1704 中3 / AC-41 の拡張。既存の門にも当てる）。
+     * 門の先で書き込みトランザクションが開くと、門を呼ぶ側の取引の性質が変わるため、境界を名乗れない。
+     */
+    private static void checkEffectiveTransactional(JavaCodeUnit unit, Set<String> violations) {
+        if (!(unit instanceof JavaMethod method)) {
+            return;
+        }
+        Optional<? extends JavaAnnotation<?>> onMethod = method.tryGetAnnotationOfType(Transactional.class.getName());
+        if (onMethod.isPresent() || method.isMetaAnnotatedWith(Transactional.class)) {
+            checkTransactional(onMethod, method.isMetaAnnotatedWith(Transactional.class), method.getFullName(),
+                violations);
+            return;
+        }
+        JavaClass owner = method.getOwner();
+        checkTransactional(owner.tryGetAnnotationOfType(Transactional.class.getName()),
+            owner.isMetaAnnotatedWith(Transactional.class), method.getFullName() + "（クラス " + owner.getName() + "）",
+            violations);
     }
 
     private static void checkLockAnnotations(JavaCodeUnit unit, Set<String> violations) {
