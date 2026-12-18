@@ -34391,6 +34391,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{userId}/follow-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ユーザーへのフォロー状態取得 */
+        get: operations["getFollowState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{userId}/blog/posts": {
         parameters: {
             query?: never;
@@ -53062,6 +53079,7 @@ export interface components {
             content?: components["schemas"]["BlogPostContentDto"];
             /** Format: int64 */
             id?: number;
+            identity?: string;
             meta?: components["schemas"]["BlogPostMetaDto"];
             scope?: components["schemas"]["BlogPostScopeDto"];
             series?: components["schemas"]["BlogPostSeriesDto"];
@@ -77855,6 +77873,14 @@ export interface components {
         };
         ApiResponseListFollowResponse: {
             data?: components["schemas"]["FollowResponse"][];
+        };
+        ApiResponseFollowStateResponse: {
+            data?: components["schemas"]["FollowStateResponse"];
+        };
+        FollowStateResponse: {
+            canFollow?: boolean;
+            following?: boolean;
+            reason?: string;
         };
         PagedResponseBlogPostResponse: {
             data?: components["schemas"]["BlogPostResponse"][];
@@ -161643,6 +161669,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                };
+            };
+        };
+    };
+    getFollowState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowStateResponse"];
                 };
             };
         };
