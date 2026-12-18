@@ -23152,7 +23152,7 @@ export interface paths {
         };
         /**
          * アルバム一覧
-         * @description teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。
+         * @description teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field=page）。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。
          */
         get: operations["listAlbums"];
         put?: never;

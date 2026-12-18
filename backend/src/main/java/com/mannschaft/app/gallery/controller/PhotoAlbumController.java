@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.gallery.dto.AlbumResponse;
 import com.mannschaft.app.gallery.dto.CreateAlbumRequest;
 import com.mannschaft.app.gallery.dto.DownloadResponse;
@@ -54,9 +55,6 @@ public class PhotoAlbumController {
     private final GalleryMediaUploadService mediaUploadService;
 
 
-    /** アルバム一覧の 1 ページあたり件数の上限。超過した要求は切り詰める。 */
-    static final int MAX_LIST_SIZE = 100;
-
     /**
      * アルバム一覧を取得する。
      *
@@ -66,7 +64,7 @@ public class PhotoAlbumController {
     @GetMapping
     @Operation(summary = "アルバム一覧",
             description = "teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。"
-                    + "page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001。size の上限は 100 で、"
+                    + "page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field=page）。size の上限は 100 で、"
                     + "超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。"
                     + "総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -88,13 +86,10 @@ public class PhotoAlbumController {
             @Parameter(description = "1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める）",
                     schema = @Schema(type = "integer", format = "int32", minimum = "1", defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size) {
-        // PageRequest.of は page<0・size<1 で IllegalArgumentException を投げる（500 になる）ため、先に入力検査する。
-        if (page < 0 || size < 1) {
-            throw new BusinessException(CommonErrorCode.COMMON_001);
-        }
-        int boundedSize = Math.min(size, MAX_LIST_SIZE);
+        // page<0・size<1・巨大な page（OFFSET の桁あふれ）は 400 COMMON_001（fieldErrors 付き）、size が上限（100）を超えたら 100 へ丸める。
+        // 一覧は閲覧者に見える分だけを返す絞り込みで拒否経路が無いため、ここで組み立ててよい（規約: PageRequests を必ず通す）。
         Page<AlbumResponse> result = albumService.listAlbums(teamId, organizationId, q, from, to, visibility,
-                PageRequest.of(page, boundedSize));
+                PageRequests.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));

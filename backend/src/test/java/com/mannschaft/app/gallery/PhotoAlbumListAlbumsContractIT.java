@@ -162,4 +162,35 @@ class PhotoAlbumListAlbumsContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.meta.total").value(1))
                 .andExpect(jsonPath("$.meta.page").value(5));
     }
+
+    @Test
+    @DisplayName("巨大な page（OFFSET が int を超える）は 500 でなく 400 COMMON_001・fieldErrors の field=page")
+    void 巨大なpageは400() throws Exception {
+        mvc.perform(get(URL).param("teamId", String.valueOf(teamId)).param("page", String.valueOf(Integer.MAX_VALUE))
+                        .with(user(adminId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("page"));
+    }
+
+    @Test
+    @DisplayName("400 には fieldErrors が付く（page 負は field=page、size<1 は field=size）")
+    void 四百にfieldErrorsが付く() throws Exception {
+        mvc.perform(get(URL).param("teamId", String.valueOf(teamId)).param("page", "-1").with(user(adminId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("page"));
+        mvc.perform(get(URL).param("teamId", String.valueOf(teamId)).param("size", "0").with(user(adminId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("size"));
+    }
+
+    @Test
+    @DisplayName("size の境界: 1 は通り（meta.size=1）、100 は通り、101 は 100 へ丸める。巨大 size でも page=0 なら OFFSET は 0 で 200")
+    void sizeの境界() throws Exception {
+        for (String[] c : new String[][]{{"1", "1"}, {"100", "100"}, {"101", "100"}, {"2147483647", "100"}}) {
+            mvc.perform(get(URL).param("teamId", String.valueOf(teamId)).param("size", c[0]).with(user(adminId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.meta.size").value(Integer.parseInt(c[1])));
+        }
+    }
 }
