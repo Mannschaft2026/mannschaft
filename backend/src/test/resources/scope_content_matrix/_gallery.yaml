@@ -45,3 +45,17 @@ routes:
       OUTSIDER: STATUS:200
       OTHER_TEAM_MEMBER: STATUS:200
       OTHER_ORG_MEMBER: STATUS:200
+  # CMP-261217-2357: 組織スコープの一覧。一覧は「見えるものだけ返す」絞り込みなので、組織に在籍しない 8 区分も 200（拒否ではない）。
+  # 返る ID・件数・検索結果の照合は PhotoAlbumVisibilityMatrixIT（実データ）が担う。ここは経路が表に載っていることと状態コードの固定。
+  - id: R-gallery-albums-org
+    method: GET
+    path: /api/v1/gallery/albums?organizationId={orgId}
+    expect:
+      ADMIN: STATUS:200
+      DEPUTY_ADMIN: STATUS:200
+      MEMBER: STATUS:200
+      SUPPORTER: STATUS:200
+      GUEST: STATUS:200
+      OUTSIDER: STATUS:200
+      OTHER_TEAM_MEMBER: STATUS:200
+      OTHER_ORG_MEMBER: STATUS:200
