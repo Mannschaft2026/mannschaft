@@ -64,8 +64,25 @@ const issuedInvites: {
   id: number
   owner: string
 }[] = []
-let orgMemberJoined = false
-let team2AdminJoinedTeam1 = false
+/** 今回の実行で増やした可能性のある所属（参加の前に「もともとあったか」を記録する。参加の要求が失敗しても後始末で確認する）。 */
+const joinedMemberships: {
+  kind: 'teams' | 'organizations'
+  slug: string
+  userId: number
+  owner: string
+}[] = []
+
+async function isMember(
+  kind: 'teams' | 'organizations',
+  slug: string,
+  viewer: string,
+  userId: number,
+): Promise<boolean> {
+  const res = await api.get(`/api/v1/${kind}/${slug}/members?size=1000`, { headers: auth(viewer) })
+  expect(res.status(), `${kind}/${slug} のメンバー一覧`).toBe(200)
+  const body = (await res.json()) as { data: { userId: number }[] }
+  return body.data.some((m) => m.userId === userId)
+}
 
 async function login(email: string): Promise<string> {
   const res = await api.post('/api/v1/auth/login', { data: { email, password: PASSWORD } })
@@ -97,6 +114,9 @@ async function joinByInvite(
   inviter: string,
   joiner: string,
 ) {
+  // 参加の前に所属の有無を確かめ、もともと無い場合だけ後始末の対象にする（参加の途中失敗でも所属が残りうるため）。
+  expect(await isMember(kind, slug, inviter, userIds[joiner]), '参加前の所属').toBe(false)
+  joinedMemberships.push({ kind, slug, userId: userIds[joiner], owner: inviter })
   const inv = await api.post(`/api/v1/${kind}/${slug}/invite-tokens`, {
     headers: auth(inviter),
     data: { roleId: ROLE_MEMBER, maxUses: 1, expiresIn: '1d' },
@@ -167,9 +187,7 @@ test.beforeAll(async () => {
 
   // 組織1 の MEMBER（招待で参加）。チーム切替の確認用に、チーム2 の ADMIN をチーム1 の MEMBER にもする
   await joinByInvite('organizations', ORG1.slug, U.admin, U.orgMember)
-  orgMemberJoined = true
   await joinByInvite('teams', TEAM1.slug, U.admin, U.team2Admin)
-  team2AdminJoinedTeam1 = true
 })
 
 test.afterAll(async () => {
@@ -195,18 +213,16 @@ test.afterAll(async () => {
       }),
     )
   }
-  if (orgMemberJoined) {
-    await cleanup('組織1 のメンバー削除', () =>
-      api.delete(`/api/v1/organizations/${ORG1.slug}/members/${userIds[U.orgMember]}`, {
-        headers: auth(U.admin),
-      }),
-    )
-  }
-  if (team2AdminJoinedTeam1) {
-    await cleanup('チーム1 のメンバー削除', () =>
-      api.delete(`/api/v1/teams/${TEAM1.slug}/members/${userIds[U.team2Admin]}`, {
-        headers: auth(U.admin),
-      }),
+  for (const m of joinedMemberships) {
+    try {
+      // 参加の要求が失敗しても所属だけ成立していることがある（配置の失敗は参加を取り消さない）。今回増えた所属だけ消す。
+      if (!(await isMember(m.kind, m.slug, m.owner, m.userId))) continue
+    } catch (e) {
+      failures.push(`${m.kind}/${m.slug} の所属確認: ${String(e)}`)
+      continue
+    }
+    await cleanup(`${m.kind}/${m.slug} のメンバー削除`, () =>
+      api.delete(`/api/v1/${m.kind}/${m.slug}/members/${m.userId}`, { headers: auth(m.owner) }),
     )
   }
   await api.dispose()
