@@ -26,6 +26,8 @@ import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
+import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -45,9 +47,9 @@ import java.util.UUID;
 /**
  * 共有ファイルサービス。ファイルのCRUDを担当する。
  *
- * <p>F13 Phase 4-ε でアップロード前の {@link SharedFileQuotaService#checkFileQuota} 呼び出しと、
- * DB 登録完了後の {@link SharedFileQuotaService#recordFileUpload}、
- * 論理削除後の {@link SharedFileQuotaService#recordFileDeletion} を組み込んだ。</p>
+ * <p>F13 Phase 4-ε で容量に接続した。CMP-261217-0206 から、ファイル登録時は
+ * {@link SharedFileQuotaService#recordFileUploadWithinQuota}（契約行のロック後の値で上限を判定して加算）を、
+ * 論理削除後は {@link SharedFileQuotaService#recordFileDeletion} を呼ぶ。</p>
  */
 @Slf4j
 @Service
@@ -82,6 +84,10 @@ public class SharedFileService {
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
     private final AccessControlService accessControlService;
+    /** CMP-261217-0206 S-6: フォルダ行の共有ロック。 */
+    private final SharedFolderRepository folderRepository;
+    /** CMP-261217-0206 S-6: ガードが読んだ古いファイルを外してからロック付きで取り直す。 */
+    private final EntityManager entityManager;
 
     /**
      * ファイルアップロード用の Presigned PUT URL を発行する。
@@ -298,8 +304,10 @@ public class SharedFileService {
     /**
      * ファイルを作成する。
      *
-     * <p>F13 Phase 4-ε: DB 登録前に {@link SharedFileQuotaService#checkFileQuota} でクォータを確認し、
-     * 登録完了後に {@link SharedFileQuotaService#recordFileUpload} で使用量を加算する。</p>
+     * <p>CMP-261217-0206 S-6（A7）: フォルダ行を共有ロック（FOR SHARE）で取り直して削除状態を確かめ、ファイル・版の
+     * INSERT → ACL claim → {@link SharedFileQuotaService#recordFileUploadWithinQuota}（契約行のロック後の値で上限を判定
+     * して加算）の順で進める。目安の {@code checkFileQuota} は呼ばない（AC-23u）。ロック順序は「親コンテンツ行 → 契約行」で、
+     * フォルダ削除（B7: フォルダ行の排他ロックが先）と循環しない（AC-37a）。</p>
      *
      * @param userId  作成者ユーザーID
      * @param request 作成リクエスト
@@ -309,11 +317,10 @@ public class SharedFileService {
     public FileResponse createFile(Long userId, CreateFileRequest request) {
         // F08.7.1 / 04 §5: 大会フォルダはアップロード認可を通す。
         folderScopeAccessGuard.checkFolderPostByFolderId(request.getFolderId(), userId);
-        // F13 Phase 4-ε: クォータ事前チェック
-        SharedFolderEntity folder = folderService.findFolderOrThrow(request.getFolderId());
+        // CMP-261217-0206 S-6: フォルダ行を共有ロックで取り直す（削除済みなら FOLDER_NOT_FOUND で何も計上しない）
+        SharedFolderEntity folder = lockFolderForShare(request.getFolderId());
         checkManageFilesPermission(folder, userId);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;
-        quotaService.checkFileQuota(folder, fileSize);
 
         SharedFileEntity entity = SharedFileEntity.builder()
                 .folderId(request.getFolderId())
@@ -344,11 +351,35 @@ public class SharedFileService {
                 new StorageAclContentReference("SHARED_FOLDER", folder.getId().toString()),
                 new StorageAclAttachmentBinding("SHARED_FILE_VERSION", savedVersion.getId().toString()));
 
-        // F13 Phase 4-ε: 使用量加算
-        quotaService.recordFileUpload(folder, saved.getId(), fileSize, userId);
+        // CMP-261217-0206: 契約行のロック後の値で上限を判定して加算する（超過は FILE_SHARING_016 で取引ごと巻き戻る）
+        quotaService.recordFileUploadWithinQuota(quotaService.resolveScope(folder), saved.getId(), fileSize, userId);
 
         log.info("ファイル作成: fileId={}, folderId={}", saved.getId(), request.getFolderId());
         return fileSharingMapper.toFileResponse(saved);
+    }
+
+    /**
+     * CMP-261217-0206 S-6: フォルダ行を共有ロック（FOR SHARE）で取り直す。論理削除済み・不在なら {@code FOLDER_NOT_FOUND}。
+     *
+     * <p>ロックを掛けた読み取りなので、待機中にコミットされたフォルダ削除（B7）も見える。</p>
+     */
+    SharedFolderEntity lockFolderForShare(Long folderId) {
+        return folderRepository.findByIdForShare(folderId)
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));
+    }
+
+    /**
+     * CMP-261217-0206 S-6: ファイル行を排他ロック（FOR UPDATE）で取り直す。論理削除済み・不在なら {@code FILE_NOT_FOUND}。
+     *
+     * <p>認可のガードが先に読み込んだ古いインスタンス（{@code found}）は永続化コンテキストから外してから取り直す。
+     * 管理中のままロック付きの問い合わせをすると、待機中にコミットされた版の追加で {@code @Version} が進んでいた場合に
+     * Hibernate が古い状態との食い違いを {@code StaleObjectStateException} にするため（実 DB の AC-37b で確認）。
+     * 外してから取り直すと、ロックを掛けた読み取りの最新の行（版番号・サイズ・{@code @Version}）が新しく管理される。</p>
+     */
+    SharedFileEntity lockFileForUpdate(Long fileId, SharedFileEntity found) {
+        entityManager.detach(found);
+        return fileRepository.findByIdForUpdate(fileId)
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
     }
 
     static StorageAclScope aclScope(FileScopeType type, Long scopeId, Long ownerId) {
@@ -472,11 +503,12 @@ public class SharedFileService {
     public void deleteFile(Long fileId, Long actorId) {
         // F08.7.1 / 04 §5: 大会フォルダ配下のファイル削除は編集認可を通す。
         folderScopeAccessGuard.checkFolderPostByFileId(fileId, actorId);
-        SharedFileEntity entity = findFileOrThrow(fileId);
-        long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
+        SharedFileEntity found = findFileOrThrow(fileId);
 
-        // フォルダ情報を取得してスコープを解決する
-        SharedFolderEntity folder = folderService.findFolderOrThrow(entity.getFolderId());
+        // CMP-261217-0206 S-6（B6）: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE（削除状態を確かめ直す）→ 論理削除 → 減算
+        SharedFolderEntity folder = lockFolderForShare(found.getFolderId());
+        SharedFileEntity entity = lockFileForUpdate(fileId, found);
+        long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
         checkManageFilesPermission(folder, actorId);
 
         releaseAllVersions(entity);

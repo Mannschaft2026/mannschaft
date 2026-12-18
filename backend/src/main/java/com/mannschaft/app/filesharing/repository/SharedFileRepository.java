@@ -5,12 +5,15 @@ import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.visibility.FileAttachmentVisibilityProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 共有ファイルリポジトリ。
@@ -107,4 +110,23 @@ public interface SharedFileRepository extends JpaRepository<SharedFileEntity, Lo
             + "FROM SharedFileEntity f, SharedFolderEntity fol "
             + "WHERE f.folderId = fol.id AND f.id IN :ids")
     List<FileAttachmentVisibilityProjection> findVisibilityProjectionsByIdIn(@Param("ids") Collection<Long> ids);
+
+    /**
+     * ファイル行を排他ロック（{@code FOR UPDATE}）で読む（CMP-261217-0206 S-6 版の追加・ファイル削除）。
+     *
+     * <p>親のフォルダ行の共有ロックの後、契約行より前に取る。論理削除済みのファイルは {@code @SQLRestriction} で空になる。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM SharedFileEntity f WHERE f.id = :id")
+    Optional<SharedFileEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * フォルダ群の配下のファイルを、ロックを掛けた読み取り（{@code FOR UPDATE}）で取る（CMP-261217-0206 S-6 フォルダ削除）。
+     *
+     * <p>フォルダ行の排他ロックを待つ間にコミットされたファイル（作成が先にフォルダを取った場合）も見えるよう、
+     * 素の SELECT（取引のスナップショット）ではなくロックを掛けた読み取りにする。並びは id の昇順。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM SharedFileEntity f WHERE f.folderId IN :folderIds ORDER BY f.id ASC")
+    List<SharedFileEntity> findByFolderIdInForUpdate(@Param("folderIds") Collection<Long> folderIds);
 }

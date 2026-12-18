@@ -279,17 +279,18 @@ public class ScheduleMediaUploadService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "アップロード済み画像のサイズが申告値と一致しません");
         }
         ScheduleMediaService.ScopeResolution scope = ScheduleMediaService.resolveScopeFor(schedule, uploaderId);
+        storageAclService.claimPending(media.getR2Key(), uploaderId,
+                target.scope(), target.parent(), target.binding());
+        // CMP-261217-0206: R2 の確認を終えてから契約行をロックし、ロック後の値で上限を判定して加算する（1 回）。
+        // 超過は 409 にし、取引ごと巻き戻す（媒体は UPLOADING・ACL は PENDING のまま）。
         try {
-            storageQuotaService.checkQuota(scope.scopeType(), scope.scopeId(), actualSize);
+            storageQuotaService.recordUuidUploadWithinQuota(
+                    scope.scopeType(), scope.scopeId(), actualSize,
+                    StorageFeatureType.SCHEDULE_MEDIA, REFERENCE_TYPE, media.getId(), uploaderId);
         } catch (StorageQuotaExceededException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "ストレージ容量が不足しているためアップロードを完了できません");
         }
-        storageAclService.claimPending(media.getR2Key(), uploaderId,
-                target.scope(), target.parent(), target.binding());
-        storageQuotaService.recordUuidUpload(
-                scope.scopeType(), scope.scopeId(), actualSize,
-                StorageFeatureType.SCHEDULE_MEDIA, REFERENCE_TYPE, media.getId(), uploaderId);
         media.updateProcessingStatus("READY");
         scheduleMediaUploadRepository.save(media);
     }
@@ -300,9 +301,8 @@ public class ScheduleMediaUploadService {
      * schedule_media_uploads に INSERT する。
      * 100MB 超の IMAGE でも mediaType は IMAGE を維持する。
      *
-     * <p><b>F13 Phase 4-γ</b>: INSERT 完了直後に {@link StorageQuotaService#recordUpload} で
-     * 使用量を加算する。Multipart Upload は Multipart Complete（クライアント側）で確定するが、
-     * checkQuota は presign 時（本メソッド呼び出し前）に実施済みのため、ここでは recordUpload のみ行う。</p>
+     * <p><b>F13 Phase 4-γ</b>: Multipart 開始の後に {@link StorageQuotaService#recordUuidUploadWithinQuota} で
+     * 使用量を加算する（CMP-261217-0206: presign 時の checkQuota は目安で、確定時はロック後の値で上限を判定する）。</p>
      *
      * @param scheduleId スケジュール ID
      * @param uploaderId アップロードを行うユーザー ID
@@ -359,11 +359,18 @@ public class ScheduleMediaUploadService {
         log.info("Multipart Upload 開始: uploaderId={}, scheduleId={}, mediaId={}, uploadId={}, key={}",
                 uploaderId, scheduleId, saved.getId(), startResponse.getUploadId(), startResponse.getFileKey());
 
-        // F13 Phase 4-γ: 使用量加算（Multipart 開始＋DB INSERT 完了を確定とみなす）
-        storageQuotaService.recordUuidUpload(
-                scope.scopeType(), scope.scopeId(), req.getFileSize(),
-                StorageFeatureType.SCHEDULE_MEDIA,
-                REFERENCE_TYPE, saved.getId(), uploaderId);
+        // F13 Phase 4-γ: 使用量加算（Multipart 開始＋DB INSERT 完了を確定とみなす）。
+        // CMP-261217-0206: multipart の開始（R2 呼び出し）の後で契約行をロックし、ロック後の値で上限を判定して加算する。
+        // 超過で取引が巻き戻れば、MultipartUploadService の補償（abort、失敗時は補償台帳）が働く。
+        try {
+            storageQuotaService.recordUuidUploadWithinQuota(
+                    scope.scopeType(), scope.scopeId(), req.getFileSize(),
+                    StorageFeatureType.SCHEDULE_MEDIA,
+                    REFERENCE_TYPE, saved.getId(), uploaderId);
+        } catch (StorageQuotaExceededException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "ストレージ容量が不足しているためアップロードできません");
+        }
 
         return ScheduleMediaUploadUrlResponse.builder()
                 .mediaId(saved.getId())
