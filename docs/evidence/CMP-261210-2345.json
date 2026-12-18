@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261210-2345",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5645,
+    "sha": "38779f76bf5c66fc0bc2c936b5cf7282de47373b",
+    "note": "実装 PR #5645（2026-12-10T22:09:57Z マージ）。docs/features/early_release/scope-in-screen-apis.tsv の再生成と変更申告のみで、製品コードは変えていない"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "scope-in-screen-apis.tsv を抽出スクリプトの出力で再生成し、一覧の照合（test_screen_api_deps.py）が通る。検査は緩めていない。実装 PR #5645 の PR 軽量検査 run 48571905162 と Backend — CI (PR Check) run 48571904666（Compile & Test）が success",
+      "tests": [
+        {
+          "name": "test_screen_api_deps.py（一覧が抽出スクリプトの現在の出力と一致）",
+          "evidence": "docs/features/early_release/scripts/test_screen_api_deps.py"
+        },
+        {
+          "name": "PR 軽量検査（実装 PR #5645）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48571905162"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "最新 main でも一覧の照合が緑のまま。main 4642d2c780 を含む merge queue の Backend — CI (PR Check) run 50204219228（Compile & Test の同居検査に test_screen_api_deps.py を含む）が success",
+      "tests": [
+        {
+          "name": "Backend — CI (PR Check) の Compile & Test（最新 main 合成コミット）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50204219228"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48571905162,
+      "note": "PR #5645: PR 軽量検査 success"
+    },
+    {
+      "runId": 48571904666,
+      "note": "PR #5645: Backend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5645"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "docs の一覧ファイル再生成のみで画面・API の挙動を変えないため実機E2E は実施しない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "導線・画面を変えないためアリシゼーションは実施しない"
+    }
+  },
+  "regressions": []
+}
