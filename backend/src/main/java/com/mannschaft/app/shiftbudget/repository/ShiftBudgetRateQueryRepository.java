@@ -302,6 +302,13 @@ public interface ShiftBudgetRateQueryRepository
     List<Object[]> findSlotAssignments(@Param("scheduleId") Long scheduleId);
 
     /**
+     * シフトのすべての勤務枠 ID（論理削除済みを含む）。公開失効・担当外の整合取消が、締め後訂正の状態（取り消し済みの
+     * 原明細・締め後追加）を勤務枠でまとめ引きするために使う（CMP-260909-2152 Codex r10 P2）。
+     */
+    @Query(value = "SELECT sl.id FROM shift_slots sl WHERE sl.schedule_id = :scheduleId", nativeQuery = true)
+    List<Number> findAllSlotIdsBySchedule(@Param("scheduleId") Long scheduleId);
+
+    /**
      * シフトの属するチームと公開状態（再実行がイベントを組み立てるため。列は {@code team_id, status, deleted, publication_generation}）。
      * 公開世代は再実行の記録・取消を現在の公開に対応付けるために読む（CMP-261021-0718）。
      */

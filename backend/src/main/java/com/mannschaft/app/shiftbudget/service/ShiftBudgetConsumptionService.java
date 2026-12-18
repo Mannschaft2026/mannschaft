@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
 import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState;
@@ -512,10 +513,27 @@ public class ShiftBudgetConsumptionService {
         }
         long currentGeneration = publication.map(ShiftBudgetPublicationPort.PublicationState::publicationGeneration)
                 .orElse(-1L);
+        Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
+        // 公開中のシフトの孤児整合は、論理削除された勤務枠の行だけを対象にする（r18 P2-1）
+        Set<Long> deletedSlots = scope.deletedSlotsOnly() && published
+                ? consumptionRepository.findDeletedSlotIdsBySchedule(shiftId).stream().map(Number::longValue)
+                        .collect(java.util.stream.Collectors.toSet())
+                : null;
+        // 締め後訂正の状態（CMP-260909-2152 Codex r10 P2）。公開失効・担当外の整合取消で締め後の取消を促す対象は、実質的に
+        // 生きている締め後の明細だけ: 最新の訂正で取り消した原明細（CONFIRMED の消化行は訂正で書き換えないため残る）は除き、
+        // 締め後追加（ADD）だけで計上した勤務（消化行が無い）は加える。判定は予定記録・未計上一覧・ADD の重複検査と同じ規則。
+        // 訂正行はスケジュールの後・割当と消化行より前に共有ロックで読む（訂正の書込み TX は訂正行の後に消化行を読む）。
+        // 再公開の掃除は締め後の取消を促さないので読まない
+        ShiftBudgetSlotCorrectionState corrections = scope.publicationCleanup()
+                ? ShiftBudgetSlotCorrectionState.EMPTY
+                : correctionQueryService.correctionStateOfSlotsLocked(rateQueryRepository.findAllSlotIdsBySchedule(shiftId)
+                        .stream().map(Number::longValue).toList());
+        int afterClose = noteLiveAddsAfterClose(shiftId, scope, published, currentPairs, deletedSlots, corrections, notes);
 
         List<Long> discovered = consumptionRepository.findLiveAllocationIdsByShift(shiftId);
         if (discovered.isEmpty()) {
-            return CancelOutcome.none();
+            return afterClose == 0 ? CancelOutcome.none()
+                    : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of());
         }
         Set<Long> lockSet = new TreeSet<>(discovered);
         Map<Long, ShiftBudgetAllocationEntity> locked = new java.util.HashMap<>();
@@ -532,16 +550,9 @@ public class ShiftBudgetConsumptionService {
         // 取消（claim）は全経路共通の 割当 ID → 消化 ID の順（CMP-261021-0718 AC-2）
         rows.sort(Comparator.comparing(ShiftBudgetConsumptionEntity::getAllocationId)
                 .thenComparing(ShiftBudgetConsumptionEntity::getId));
-        Set<String> currentPairs = published ? currentPairs(shiftId) : Set.of();
-        // 公開中のシフトの孤児整合は、論理削除された勤務枠の行だけを対象にする（r18 P2-1）
-        Set<Long> deletedSlots = scope.deletedSlotsOnly() && published
-                ? consumptionRepository.findDeletedSlotIdsBySchedule(shiftId).stream().map(Number::longValue)
-                        .collect(java.util.stream.Collectors.toSet())
-                : null;
 
         int cancelled = 0;
         int deferred = 0;
-        int afterClose = 0;
         Map<Long, Long> cancelledByOrganization = new java.util.LinkedHashMap<>();
         Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
         for (ShiftBudgetConsumptionEntity row : rows) {
@@ -559,8 +570,9 @@ public class ShiftBudgetConsumptionService {
             boolean pairAssigned = published && currentPairs.contains(row.getSlotId() + ":" + row.getUserId());
             if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
                 // 締め後の行は取り消さない。再公開の掃除・担当中の枠では黙って残し（記録側が SKIPPED_COUNTED にする）、
-                // 公開失効・担当外の整合取消では訂正の CANCEL を促す失敗イベントを残す
-                if (!scope.publicationCleanup() && !pairAssigned && allocation != null) {
+                // 公開失効・担当外の整合取消では訂正の CANCEL を促す失敗イベントを残す（訂正で取り消し済みの原明細は除く。Codex r10 P2）
+                if (!scope.publicationCleanup() && !pairAssigned && allocation != null
+                        && !corrections.cancelledOriginals().contains(row.getId())) {
                     notes.add(new FailureNote(organizationId, allocation.getId(), "CANCEL_AFTER_CLOSE",
                             row.getSlotId(), row.getUserId(), shiftId));
                     afterClose++;
@@ -594,6 +606,52 @@ public class ShiftBudgetConsumptionService {
         }
         return new CancelOutcome(cancelled, deferred, afterClose, cancelledByOrganization,
                 cancelledAllocationOrganizations);
+    }
+
+    /**
+     * 締め後追加（ADD）だけで計上した勤務（消化行が無い）のうち、公開失効・担当外になったものに、訂正の CANCEL を促す
+     * 失敗イベントを残す（CMP-260909-2152 Codex r10 P2。CONFIRMED の消化行と同じ扱い）。再公開の掃除・担当中の勤務枠×人は
+     * 対象外。公開中のシフトの孤児整合は論理削除された勤務枠だけ。計上先の組織は割当から引く（割当数に依らず1クエリ）。
+     *
+     * @return 失敗イベントを残した件数
+     */
+    private int noteLiveAddsAfterClose(Long shiftId, CancelScope scope, boolean published, Set<String> currentPairs,
+                                       Set<Long> deletedSlots, ShiftBudgetSlotCorrectionState corrections,
+                                       List<FailureNote> notes) {
+        if (scope.publicationCleanup() || corrections.liveAdds().isEmpty()) {
+            return 0;
+        }
+        List<ShiftBudgetSlotCorrectionState.LiveAdd> targets = new ArrayList<>();
+        for (ShiftBudgetSlotCorrectionState.LiveAdd add : corrections.liveAdds()) {
+            if (deletedSlots != null && !deletedSlots.contains(add.slotId())) {
+                continue;
+            }
+            if (published && currentPairs.contains(add.slotId() + ":" + add.userId())) {
+                continue;
+            }
+            if (add.allocationId() != null) {
+                targets.add(add);
+            }
+        }
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        Map<Long, Long> organizationOf = new java.util.HashMap<>();
+        for (ShiftBudgetAllocationEntity a : allocationRepository.findAllById(
+                targets.stream().map(ShiftBudgetSlotCorrectionState.LiveAdd::allocationId).distinct().toList())) {
+            organizationOf.put(a.getId(), a.getOrganizationId());
+        }
+        int noted = 0;
+        for (ShiftBudgetSlotCorrectionState.LiveAdd add : targets) {
+            Long organizationId = organizationOf.get(add.allocationId());
+            if (organizationId == null || scope.excludes(organizationId)) {
+                continue;
+            }
+            notes.add(new FailureNote(organizationId, add.allocationId(), "CANCEL_AFTER_CLOSE", add.slotId(), add.userId(),
+                    shiftId));
+            noted++;
+        }
+        return noted;
     }
 
     /** シフトの現在の有効な (slot, user) 集合（"slotId:userId"）。 */
@@ -669,11 +727,33 @@ public class ShiftBudgetConsumptionService {
                 .divide(BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP);
     }
 
-    /** 指定 (slot, user) で CONFIRMED が存在するか（Listener 側で事前判定したい場合用）。 */
-    public boolean hasConfirmedRecord(Long slotId, Long userId) {
-        return consumptionRepository
-                .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId, ShiftBudgetConsumptionStatus.CONFIRMED)
-                .isPresent();
+    /**
+     * 指定の勤務枠×人の、締め後に計上が生きている明細の件数（読み取りだけ。CMP-260909-2152 Codex r10 P1）。
+     *
+     * <p>締め済み（CONFIRMED）の消化行のうち最新の訂正で取り消されていないものと、生存する締め後追加（ADD）を数える。
+     * V303 で確定の一意性を「締めごとに1件」にしたため、原明細を訂正で取り消した勤務枠が別の期間で再び確定すると、
+     * 同じ勤務枠×人に CONFIRMED が複数残る（単一行の検索は使えない）。生死の判定は予定記録・未計上一覧・ADD の重複検査と
+     * 同じ規則（budget の訂正行）。勤務枠×人あたり3クエリ。</p>
+     */
+    public int countLiveCloseCounted(Long slotId, Long userId) {
+        List<ShiftBudgetConsumptionEntity> confirmed = consumptionRepository
+                .findBySlotIdAndUserIdAndStatusAndDeletedAtIsNullOrderByIdAsc(slotId, userId,
+                        ShiftBudgetConsumptionStatus.CONFIRMED);
+        int live = 0;
+        if (!confirmed.isEmpty()) {
+            Set<Long> cancelled = correctionQueryService.cancelledOriginals(
+                    confirmed.stream().map(ShiftBudgetConsumptionEntity::getId).toList());
+            for (ShiftBudgetConsumptionEntity row : confirmed) {
+                if (!cancelled.contains(row.getId())) {
+                    live++;
+                }
+            }
+        }
+        if (correctionQueryService.liveAddedSlotUsers(List.of(slotId))
+                .contains(new com.mannschaft.app.budget.dto.ShiftBudgetAddedSlotUsers.SlotUser(slotId, userId))) {
+            live++;
+        }
+        return live;
     }
 
     /**

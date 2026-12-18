@@ -388,7 +388,7 @@ function openAdd(item: UncountedShift) {
 }
 
 /**
- * ADD が訂正番号の競合（409 BUDGET_026）になったとき: 一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログで
+ * ADD が訂正番号の競合（409 BUDGET_026）・別経路での計上済み（BUDGET_030・BUDGET_031）になったとき: 一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログで
  * 最新の訂正番号のまま再操作させる。既に計上済み（別の管理者が追加した等）なら閉じて再操作させない。取り直しに失敗したら
  * 一覧側のエラー表示（再試行つき）に任せてダイアログを閉じる（CMP-260909-2152 Codex r3 P2-E）。
  */
@@ -444,6 +444,9 @@ watch(addVisible, (visible) => {
   }
 })
 
+/** 一覧を取り直して回復する ADD の 409（訂正番号の競合・別経路での計上済み）。 */
+const ADD_RECOVERABLE_CODES = new Set(['BUDGET_026', 'BUDGET_030', 'BUDGET_031'])
+
 async function confirmAdd() {
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
   // 送信時の操作の世代・組織（応答の時点で照合する）
@@ -489,7 +492,10 @@ async function confirmAdd() {
     // 送信元のダイアログがもう無いなら、競合の回復（今のダイアログの対象を差し替える）も失敗の表示もしない
     if (operation !== addOperation) return
     const info = parseApiError(error)
-    if (info.status === 409 && info.code === 'BUDGET_026') {
+    // 訂正番号の競合（BUDGET_026）に加え、別の締め期間で同じ勤務枠×人が復活した（BUDGET_030）・再公開で予定が作られた
+    // （BUDGET_031）場合も一覧を取り直す。後者2つは表示中の期間の訂正番号が変わらないため、古い候補のまま再操作しても
+    // 成功しない。計上済みなら閉じ、まだ未計上なら同じダイアログで再操作させる（Codex r10 P2）
+    if (info.status === 409 && ADD_RECOVERABLE_CODES.has(info.code ?? '')) {
       await recoverAddConflict()
       return
     }

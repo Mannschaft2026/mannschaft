@@ -29,12 +29,22 @@ public interface ShiftBudgetConsumptionRepository
         extends JpaRepository<ShiftBudgetConsumptionEntity, Long> {
 
     /**
-     * 同一 (slot_id, user_id, status) の生存レコードを検索する。
+     * 同一 (slot_id, user_id, status) の生存レコードを検索する。<b>PLANNED 専用</b>（一意制約 {@code uq_sbc_slot_user_status} で
+     * 勤務枠×人あたり高々1件）。
      *
      * <p>設計書 §11.1 の (1) 同一 (slot, user) 再 INSERT パターンで利用。
-     * 既存 PLANNED を CANCELLED に遷移させる前段の検索に相当。</p>
+     * 既存 PLANNED を CANCELLED に遷移させる前段の検索に相当。CONFIRMED は V303（CMP-260909-2152）以降「締めごとに1件」で
+     * 同じ勤務枠×人に複数残りうるため、この単一行の検索を使わず
+     * {@link #findBySlotIdAndUserIdAndStatusAndDeletedAtIsNullOrderByIdAsc} を使う（Codex r10 P1）。</p>
      */
     Optional<ShiftBudgetConsumptionEntity> findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(
+            Long slotId, Long userId, ShiftBudgetConsumptionStatus status);
+
+    /**
+     * 同一 (slot_id, user_id, status) の生存レコードをすべて ID 昇順で返す。CONFIRMED は締めごとに1件のため、
+     * 同じ勤務枠×人に複数ありうる（V303。訂正で取り消した原明細の勤務枠が別の期間で再び確定した場合）。
+     */
+    List<ShiftBudgetConsumptionEntity> findBySlotIdAndUserIdAndStatusAndDeletedAtIsNullOrderByIdAsc(
             Long slotId, Long userId, ShiftBudgetConsumptionStatus status);
 
     /**

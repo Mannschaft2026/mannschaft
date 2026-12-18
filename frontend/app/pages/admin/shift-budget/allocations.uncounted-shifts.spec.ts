@@ -29,9 +29,10 @@ const listAllocationClosePeriods = vi.fn()
 const createMonthlyCloseCorrection = vi.fn()
 const notifySuccess = vi.fn()
 const notifyWarn = vi.fn()
+const notifyError = vi.fn()
 
 mockNuxtImport('useScopeStore', () => () => scope)
-mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: notifySuccess, info: vi.fn(), warn: notifyWarn }))
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn(), warn: notifyWarn }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
   listAllocations,
   createAllocation: vi.fn(),
@@ -94,6 +95,7 @@ beforeEach(async () => {
   createMonthlyCloseCorrection.mockReset().mockResolvedValue({ id: 'c1', kind: 'ADD', line_kind: 'ADDED' })
   notifySuccess.mockReset()
   notifyWarn.mockReset()
+  notifyError.mockReset()
 })
 
 describe('締め後に未計上の勤務のワンクリック追加', () => {
@@ -446,6 +448,24 @@ describe('締め後追加の訂正番号の競合', () => {
     expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
     expect(notifyWarn).toHaveBeenCalledTimes(1)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex r10 P2: 別の締め期間で同じ勤務枠×人が復活（BUDGET_030）・再公開で予定が作られた（BUDGET_031）場合は、表示中の
+  // 期間の訂正番号は変わらない。これらの重複でも一覧を取り直し、計上済みならダイアログを閉じて古い候補を残さない
+  it.each(['BUDGET_030', 'BUDGET_031'])('%s（別の経路で計上済み）でも一覧を取り直し、計上済みならダイアログを閉じて再操作させない', async (code) => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValue({ items: [candidates().items[1]], revision: 1 })
+    createMonthlyCloseCorrection.mockRejectedValueOnce(Object.assign(new Error('409'), {
+      statusCode: 409, data: { error: { code, message: 'x' } },
+    }))
+    const wrapper = await openAndConfirm()
+
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
+    expect(notifyError).not.toHaveBeenCalled()
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
   })
 })

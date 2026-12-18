@@ -198,6 +198,49 @@ public class ShiftBudgetCorrectionQueryService {
         return live;
     }
 
+    /**
+     * 指定の勤務枠群の締め後訂正の状態（Codex r10 P2）: 最新の訂正で取り消された元の確定明細と、生存する締め後追加（ADD）。
+     * 公開失効・担当外の整合取消（shiftbudget の取消 TX）が、取り消し済みの原明細を締め後の取消の対象から外し、
+     * ADD だけで計上した勤務を対象に加えるために使う。生死の判定は ADD の重複検査・未計上一覧・予定記録と同じ規則
+     * （{@link ShiftBudgetCorrectionCommandService#latestOriginals}・{@link ShiftBudgetCorrectionCommandService#originalLive}、
+     * ADD は追加明細ごとの最新の訂正後が生存か）。
+     *
+     * <p>{@link #liveAddedSlotUsersLocked} と同じく、呼出側の取消 TX に参加し、共有ロック付きで最新のコミット済み行を読む
+     * （書込みはしない）。呼出側はスケジュールの行ロックの後・割当と消化行のロックより前に呼ぶ（訂正の書込み TX は
+     * 訂正行の後に消化行を読むので、逆順に取ると行き違いになる）。勤務枠数・訂正件数に依らず3クエリ。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState correctionStateOfSlotsLocked(Collection<Long> slotIds) {
+        if (slotIds == null || slotIds.isEmpty()) {
+            return com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.EMPTY;
+        }
+        List<BudgetMonthlyCloseCorrectionEntity> originals = correctionRepository.findOriginalsBySlotIdsForShare(slotIds);
+        Set<Long> originalIds = new HashSet<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : originals) {
+            originalIds.add(c.getConsumptionId());
+        }
+        Set<Long> cancelled = cancelledOf(originalIds, originals);
+        Map<UUID, BudgetMonthlyCloseCorrectionEntity> latestAdded = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : correctionRepository.findAddedBySlotIdsForShare(slotIds)) {
+            latestAdded.merge(c.getAddedLineId(), c, (a, b) -> a.getRevision() >= b.getRevision() ? a : b);
+        }
+        List<BudgetMonthlyCloseCorrectionEntity> liveAdded = latestAdded.values().stream()
+                .filter(BudgetMonthlyCloseCorrectionEntity::isAfterLive).toList();
+        Map<UUID, Long> allocationOfRecord = new HashMap<>();
+        if (!liveAdded.isEmpty()) {
+            for (BudgetMonthlyCloseRecordEntity r : recordRepository.findAllById(
+                    liveAdded.stream().map(BudgetMonthlyCloseCorrectionEntity::getCloseRecordId).distinct().toList())) {
+                allocationOfRecord.put(r.getId(), r.getAllocationId());
+            }
+        }
+        List<com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.LiveAdd> adds = new ArrayList<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : liveAdded) {
+            adds.add(new com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.LiveAdd(c.getSlotId(), c.getUserId(), allocationOfRecord.get(c.getCloseRecordId())));
+        }
+        adds.sort(java.util.Comparator.comparing(com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.LiveAdd::slotId).thenComparing(com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.LiveAdd::userId));
+        return new com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState(cancelled, adds);
+    }
+
     /** 割当ひとつぶんの訂正の重ね合わせ（訂正された元の明細の現在値・追加明細・差額合計）。 */
     public ShiftBudgetCorrectionOverlay overlay(Long allocationId) {
         List<BudgetMonthlyCloseRecordEntity> records = recordRepository.findByAllocationId(allocationId);

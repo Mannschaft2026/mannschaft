@@ -22,10 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -62,21 +60,32 @@ public class ShiftBudgetCorrectionSnapshotService {
      * 割当・締め対象月の事実を値で返す。他組織の割当・組織に加盟していないチームの割当は 404。
      */
     public Facts snapshot(Long organizationId, Long allocationId, YearMonth month) {
-        ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
+        return factsOf(requireAllocation(organizationId, allocationId), month);
+    }
+
+    /**
+     * 未計上勤務の一覧が、締めが訂正できるか（{@code ShiftBudgetCorrectionQueryService#requireCorrectable}）を判定するための
+     * 事実。{@link #snapshot} と同じ値だが、チームの組織への加盟は問わない（他組織・不在の割当は 404）。一覧は割当が見える限り
+     * 返し、離脱したチームの勤務枠・担当者は一覧側が現在 ACTIVE 加盟で絞って出さない（CMP-260909-2152 r13 P1 の契約。
+     * 加盟で 404 にすると、離脱後の一覧が空でなく 404 になる）。
+     */
+    public Facts closeFactsForUncounted(Long organizationId, Long allocationId, YearMonth month) {
+        return factsOf(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND)), month);
+    }
+
+    private Facts factsOf(ShiftBudgetAllocationEntity allocation, YearMonth month) {
+        Long allocationId = allocation.getId();
         ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
         // 締めた明細は close_event_id で特定する（複数月にまたがる割当で、他の月の締めの明細を混ぜない）。
         List<ShiftBudgetConsumptionEntity> confirmed = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(allocationId,
                         List.of(ShiftBudgetConsumptionStatus.CONFIRMED));
         List<ClosedLine> lines = new ArrayList<>();
-        // この締め以外の締めで確定した勤務枠×人（締め期間をまたぐ二重計上の検査用。生死は budget が訂正行で判定する）
-        Map<String, Long> otherCloseConfirmed = new HashMap<>();
         for (ShiftBudgetConsumptionEntity c : confirmed) {
             if (belongsToClose(c, event)) {
                 lines.add(new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getWorkDate(), c.getHours(),
                         c.getHourlyRateSnapshot(), c.getAmount()));
-            } else if (c.getSlotId() != null && c.getUserId() != null) {
-                otherCloseConfirmed.put(c.getSlotId() + ":" + c.getUserId(), c.getId());
             }
         }
         Set<String> planned = new HashSet<>();
@@ -90,7 +99,7 @@ public class ShiftBudgetCorrectionSnapshotService {
                         ShiftBudgetCloseEventState.CLOSED, ShiftBudgetCloseEventOrigin.LEGACY_IMPORT) > 1;
         Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind().name(),
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
-                lines, planned, otherCloseConfirmed, ambiguousLegacy);
+                lines, planned, ambiguousLegacy);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
                 allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null,
                 event == null ? null : event.getJournalDate(), snapshot);

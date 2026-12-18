@@ -76,7 +76,7 @@ public class ShiftBudgetClosePeriodFacade {
                 uncountedShiftService.list(organizationId, allocationId, periodKey);
         // 訂正の登録・履歴と同じ判定で、訂正できない締め（導入前に汎用取消された月次締め仕訳・明細集合を特定できない旧締め）は
         // 候補を出さず 409 BUDGET_033 にする（追加できない候補を並べない。Codex r9 P1）
-        ShiftBudgetCorrectionSnapshotService.Facts facts = snapshotService.snapshot(organizationId, allocationId, periodKey);
+        ShiftBudgetCorrectionSnapshotService.Facts facts = snapshotService.closeFactsForUncounted(organizationId, allocationId, periodKey);
         correctionQueryService.requireCorrectable(allocationId, facts.journalDate(), facts.snapshot());
         // 追加済みの判定は割当をまたいで勤務枠×人で見る（別の割当の締めで追加した勤務枠が移ってきても候補に出さない。Codex r3 P1-B）
         ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString(),

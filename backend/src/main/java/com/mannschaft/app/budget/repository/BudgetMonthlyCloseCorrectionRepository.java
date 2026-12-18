@@ -79,6 +79,15 @@ public interface BudgetMonthlyCloseCorrectionRepository
                                                                             @Param("userId") Long userId);
 
     /**
+     * 指定の勤務枠群の元の確定明細（ORIGINAL）の訂正行を、締め記録を問わずすべて共有ロック付きで読む（Codex r10 P2）。
+     * 公開失効・担当外の整合取消（shiftbudget の取消 TX）が、スケジュールの行ロックの後・割当と消化行のロックより前に読み、
+     * 取り消し済みの原明細を「締め後の取消を促す」対象から外す（各明細の最新は呼出側が選ぶ）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT c FROM BudgetMonthlyCloseCorrectionEntity c WHERE c.lineKind = 'ORIGINAL' AND c.slotId IN :slotIds")
+    List<BudgetMonthlyCloseCorrectionEntity> findOriginalsBySlotIdsForShare(@Param("slotIds") Collection<Long> slotIds);
+
+    /**
      * 指定の元の確定明細（消化行ID）の訂正行を、締め記録を問わずすべて読む（ロックなし。未計上勤務の一覧で、
      * 取消済みの元の確定明細を判定するため。各明細の最新は呼出側が選ぶ）。
      */
