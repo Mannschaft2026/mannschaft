@@ -38,15 +38,23 @@ const filteredPosts = computed<BlogPostResponse[]>(() => {
   )
 })
 
+const loadFailed = ref(false)
+let postsSequence = 0
 async function loadPosts() {
+  const request = ++postsSequence
   loading.value = true
+  loadFailed.value = false
   try {
     const res = await getUserPosts(userId, { page: 0, size: 50 })
-    posts.value = res.data
+    if (request === postsSequence) posts.value = res.data
   } catch (error) {
+    // 再取得に失敗したら、解除前の（限定記事を含む）一覧を画面に残さない
+    if (request !== postsSequence) return
+    posts.value = []
+    loadFailed.value = true
     handleError(error)
   } finally {
-    loading.value = false
+    if (request === postsSequence) loading.value = false
   }
 }
 
@@ -77,6 +85,10 @@ onMounted(() => loadPosts())
     </div>
 
     <PageLoading v-if="loading" />
+
+    <p v-else-if="loadFailed" class="text-sm text-red-600" data-testid="blog-list-load-failed">
+      {{ $t('blog.post.loadListFailed') }}
+    </p>
 
     <template v-else>
       <!-- タグフィルタ -->

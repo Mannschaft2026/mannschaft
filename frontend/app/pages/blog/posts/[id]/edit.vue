@@ -35,10 +35,7 @@ const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scop
 const rejectionReason = ref<string | null>(null)
 // 公開範囲（CMP-261008-1704）。個人ブログの記事だけ選べる。identity は作者専用 API（edit-source）が返す名義。
 // 画面で変えた（または匿名の FOLLOWERS_ONLY を PRIVATE に倒した）ときだけ保存で送る。未送信は BE が「変更なし」と解釈する
-const visibility = ref('PRIVATE')
-const identity = ref<string | null>(null)
-const visibilityDirty = ref(false)
-const visibilityDowngraded = ref(false)
+const visibilityDraft = useBlogVisibilityDraft()
 /**
  * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
  * セルフレビュー（投稿者本人による最終確認）は個人記事の作者だけの操作（CMP-261202-1046。チーム・組織の記事は
@@ -166,12 +163,6 @@ const canTogglePublicVisible = computed(() => isTeamOrOrgScope.value || isAuthor
 /** セルフレビューは個人ブログだけの機能（チーム・組織の記事は BE が 409 CMS_008。CMP-261207-0832）。 */
 const canSelfReview = computed(() => isAuthor.value && !isTeamOrOrgScope.value)
 
-function onVisibilityChange(value: string) {
-  visibility.value = value
-  visibilityDirty.value = true
-  visibilityDowngraded.value = false
-}
-
 function onMediaInserted(markdownText: string) {
   body.value = body.value ? `${body.value}\n\n${markdownText}` : markdownText
 }
@@ -211,16 +202,12 @@ async function load() {
     const authorId = post.scope?.authorId
     const currentUserId = authStore.currentUser?.id
     isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
-    identity.value = post.identity ?? null
-    const normalized = normalizeLoadedBlogVisibility({
+    // 匿名の FOLLOWERS_ONLY は PRIVATE に倒し、保存で書き込む（AC-47）
+    visibilityDraft.load({
       isPersonal: !isTeamOrOrgScope.value,
-      identity: identity.value,
+      identity: post.identity ?? null,
       visibility: post.meta?.visibility ?? 'PRIVATE',
     })
-    visibility.value = normalized.visibility
-    visibilityDowngraded.value = normalized.downgraded
-    // 倒した値（PRIVATE）は保存で書き込む（AC-47）
-    visibilityDirty.value = normalized.downgraded
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
@@ -253,16 +240,17 @@ async function save(): Promise<boolean> {
   if (!title.value.trim()) return false
   saving.value = true
   try {
+    // 保存開始時点の公開範囲を送り、成功時は保存中に変更が無かったときだけ未保存扱いを解く
+    const visibilitySave = visibilityDraft.beginSave()
     const result = await editVersion.save(postId, {
       title: title.value,
       body: body.value || '.',
       excerpt: excerpt.value,
       coverImageUrl: coverImageUrl.value,
-      ...(visibilityDirty.value && !isTeamOrOrgScope.value ? { visibility: visibility.value } : {}),
+      ...visibilitySave.body,
     })
     if (result === 'ok') {
-      visibilityDirty.value = false
-      visibilityDowngraded.value = false
+      visibilityDraft.commit(visibilitySave)
       saveFailure.value = null
       success('保存しました')
     } else if (result === 'error') {
@@ -330,6 +318,8 @@ async function republish() {
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
   if (blockedByConflict()) return
+  // 未保存の公開範囲の変更を取りこぼさない: 公開申請の前に保存し、失敗したら申請しない
+  if (visibilityDraft.dirty.value && !(await save())) return
   selfReviewing.value = true
   try {
     await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
@@ -728,11 +718,11 @@ onUnmounted(() => {
 
       <!-- 公開範囲（個人ブログのみ。FOLLOWERS_ONLY は実名のときだけ。CMP-261008-1704） -->
       <BlogVisibilitySelect
-        :model-value="visibility"
+        :model-value="visibilityDraft.visibility.value"
         :is-personal="!isTeamOrOrgScope"
-        :identity="identity"
-        :downgraded="visibilityDowngraded"
-        @update:model-value="onVisibilityChange"
+        :identity="visibilityDraft.identity.value"
+        :downgraded="visibilityDraft.downgraded.value"
+        @update:model-value="visibilityDraft.change"
       />
 
       <div class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">

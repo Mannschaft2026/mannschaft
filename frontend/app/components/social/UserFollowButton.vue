@@ -6,7 +6,7 @@ import type { UserFollowState } from '~/composables/useSocialProfileApi'
  *
  * 表示は GET /api/v1/users/{userId}/follow-state に従う。
  * - SELF（自分自身）・PLATFORM_ACCOUNT（運営アカウント）: ボタンを出さない。
- * - UNAVAILABLE（相手が無効、またはブロック関係）: 押せない状態で出す。BE は理由を区別して返さないので画面でも出し分けない。
+ * - UNAVAILABLE（相手が無効、またはブロック関係）: ボタンを消す（軍議 §2.4・AC-51⑤）。理由は画面でも出し分けない。
  * - フォロー可能: following に応じて「フォロー」／「フォロー中」（押すと解除）。
  * 送るのは followedType=USER だけ（SOCIAL_PROFILE は BE が受理しない）。操作に成功したら changed を通知するので、
  * 呼び出し側は記事一覧・詳細を取り直す（解除後にフォロワー限定記事が消える）。403・404 は通知し、状態を取り直す。
@@ -34,9 +34,8 @@ async function loadState() {
   }
 }
 
-const hidden = computed(() =>
-  state.value === null || state.value.reason === 'SELF' || state.value.reason === 'PLATFORM_ACCOUNT',
-)
+// 操作を出してよい（canFollow）ときだけ出す。SELF・PLATFORM_ACCOUNT・UNAVAILABLE（理由は区別しない）はボタンを消す
+const hidden = computed(() => state.value?.canFollow !== true)
 const disabled = computed(() => state.value?.canFollow !== true)
 const following = computed(() => state.value?.following === true)
 
