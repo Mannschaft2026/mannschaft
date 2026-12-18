@@ -250,7 +250,9 @@ public class AccountPurgeService {
                 "moduleevent",
                 // CMP-261217-1530: 退会30日後の本名スナップショット匿名化（投稿・コメント・名義切替ログ）。
                 // cms/timeline は既存キー、publicview（コメント・名義切替ログ）と event（イベント主催者）は新設。
-                "publicview", "event");
+                "publicview", "event",
+                // CMP-261008-1704 高1: 物理削除された利用者が絡む USER のフォロー行を両方向とも削除する。
+                "social");
         LocalDateTime purgeAttemptedAt = LocalDateTime.now();
         purgeTargetDomains.forEach(domain -> {
             AccountPurgeCompletionStatusEntity pending = new AccountPurgeCompletionStatusEntity();

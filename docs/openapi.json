@@ -120455,6 +120455,38 @@
         }
       }
     },
+    "/api/v1/users/{userId}/follow-state": {
+      "get": {
+        "tags": [
+          "ユーザーフォロー可視化"
+        ],
+        "summary": "ユーザーへのフォロー状態取得",
+        "operationId": "getFollowState",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFollowStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/{userId}/blog/posts": {
       "get": {
         "tags": [
@@ -166113,6 +166145,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "identity": {
+            "type": "string"
           },
           "meta": {
             "$ref": "#/components/schemas/BlogPostMetaDto"
@@ -234284,6 +234319,28 @@
             "items": {
               "$ref": "#/components/schemas/FollowResponse"
             }
+          }
+        }
+      },
+      "ApiResponseFollowStateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowStateResponse"
+          }
+        }
+      },
+      "FollowStateResponse": {
+        "type": "object",
+        "properties": {
+          "canFollow": {
+            "type": "boolean"
+          },
+          "following": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
