@@ -1056,7 +1056,8 @@
       },
       "downgradedNotice": "Dieser Beitrag verwendet eine anonyme Identität und kann daher nicht nur für Follower sichtbar sein. Die Sichtbarkeit wurde auf „Nur ich (privat)“ geändert. Speichere, um die Änderung zu übernehmen.",
       "followersOnlyRealNameOnly": "„Nur Follower“ ist nur für persönliche Blogbeiträge unter echtem Namen verfügbar.",
-      "followersOnlyNotAllowed": "„Nur Follower“ ist nur für persönliche Blogbeiträge unter echtem Namen verfügbar. Bitte ändere die Sichtbarkeit."
+      "followersOnlyNotAllowed": "„Nur Follower“ ist nur für persönliche Blogbeiträge unter echtem Namen verfügbar. Bitte ändere die Sichtbarkeit.",
+      "lockedWhileBusy": "Die Sichtbarkeit kann erst geändert werden, wenn das Speichern oder Veröffentlichen abgeschlossen ist."
     }
   },
   "todo": {

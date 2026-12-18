@@ -1056,7 +1056,8 @@
       },
       "downgradedNotice": "Esta entrada usa una identidad anónima, por lo que no puede ser solo para seguidores. La visibilidad se cambió a \"Solo yo (privado)\". Guarda para aplicar el cambio.",
       "followersOnlyRealNameOnly": "\"Solo seguidores\" solo está disponible para entradas de blog personal escritas con tu nombre real.",
-      "followersOnlyNotAllowed": "\"Solo seguidores\" solo está disponible para entradas de blog personal con nombre real. Cambia la visibilidad."
+      "followersOnlyNotAllowed": "\"Solo seguidores\" solo está disponible para entradas de blog personal con nombre real. Cambia la visibilidad.",
+      "lockedWhileBusy": "La visibilidad no se puede cambiar hasta que termine el guardado o la publicación."
     }
   },
   "todo": {

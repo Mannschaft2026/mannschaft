@@ -48,6 +48,8 @@ const saving = ref(false)
 const publishing = ref(false)
 const selfReviewing = ref(false)
 const adminReviewing = ref(false)
+/** 保存・公開・申請・審査の処理中は公開範囲を変えさせない（処理中の変更が取りこぼされないように） */
+const visibilityBusy = computed(() => saving.value || publishing.value || selfReviewing.value || adminReviewing.value)
 
 // 管理者承認却下
 const showRejectionInput = ref(false)
@@ -235,22 +237,38 @@ async function reloadLatest() {
   await load()
 }
 
+/**
+ * 公開・公開申請の前の保存。未保存の公開範囲が残らなくなるまで保存し直す（合流した保存の成功では確定しないため）。
+ * 保存に失敗したら false（呼び出し元は公開・申請しない）。
+ */
+async function saveAll(): Promise<boolean> {
+  for (let i = 0; i < 3; i++) {
+    if (!(await save())) return false
+    if (!visibilityDraft.dirty.value) return true
+  }
+  return !visibilityDraft.dirty.value
+}
+
 async function save(): Promise<boolean> {
   if (loading.value || loadError.value) return false
   if (!title.value.trim()) return false
   saving.value = true
   try {
-    // 保存開始時点の公開範囲を送り、成功時は保存中に変更が無かったときだけ未保存扱いを解く
-    const visibilitySave = visibilityDraft.beginSave()
-    const result = await editVersion.save(postId, {
-      title: title.value,
-      body: body.value || '.',
-      excerpt: excerpt.value,
-      coverImageUrl: coverImageUrl.value,
-      ...visibilitySave.body,
+    // 公開範囲は「実際に送信する時点」の値を送り、その版までしか保存済みにしない。
+    // 待機中の保存に合流した場合は自分のボディは送られない（sent は undefined）ので、未保存のまま残して saveAll が送り直す
+    let sent: ReturnType<typeof visibilityDraft.beginSave> | undefined
+    const result = await editVersion.save(postId, () => {
+      sent = visibilityDraft.beginSave()
+      return {
+        title: title.value,
+        body: body.value || '.',
+        excerpt: excerpt.value,
+        coverImageUrl: coverImageUrl.value,
+        ...sent.body,
+      }
     })
     if (result === 'ok') {
-      visibilityDraft.commit(visibilitySave)
+      if (sent) visibilityDraft.commit(sent)
       saveFailure.value = null
       success('保存しました')
     } else if (result === 'error') {
@@ -266,7 +284,7 @@ async function save(): Promise<boolean> {
 async function publish() {
   if (blockedByConflict()) return
   // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
-  if (!(await save())) return
+  if (!(await saveAll())) return
   publishing.value = true
   try {
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
@@ -301,7 +319,7 @@ async function publish() {
 // （元の登録が公開状態に連動して再び出る）。
 async function republish() {
   if (blockedByConflict()) return
-  if (!(await save())) return
+  if (!(await saveAll())) return
   publishing.value = true
   try {
     await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
@@ -319,7 +337,7 @@ async function republish() {
 async function selfReviewPublish() {
   if (blockedByConflict()) return
   // 未保存の公開範囲の変更を取りこぼさない: 公開申請の前に保存し、失敗したら申請しない
-  if (visibilityDraft.dirty.value && !(await save())) return
+  if (!(await saveAll())) return
   selfReviewing.value = true
   try {
     await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
@@ -722,6 +740,7 @@ onUnmounted(() => {
         :is-personal="!isTeamOrOrgScope"
         :identity="visibilityDraft.identity.value"
         :downgraded="visibilityDraft.downgraded.value"
+        :busy="visibilityBusy"
         @update:model-value="visibilityDraft.change"
       />
 

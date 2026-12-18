@@ -1056,7 +1056,8 @@
       },
       "downgradedNotice": "This post uses an anonymous identity, so it cannot be followers-only. Its visibility was changed to \"Only me (private)\". Save to apply the change.",
       "followersOnlyRealNameOnly": "\"Followers only\" is available only for personal blog posts written under your real name.",
-      "followersOnlyNotAllowed": "\"Followers only\" is available only for personal blog posts under your real name. Please change the visibility."
+      "followersOnlyNotAllowed": "\"Followers only\" is available only for personal blog posts under your real name. Please change the visibility.",
+      "lockedWhileBusy": "Visibility cannot be changed until saving or publishing finishes."
     }
   },
   "todo": {

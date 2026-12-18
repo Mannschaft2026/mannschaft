@@ -13,6 +13,8 @@ const props = defineProps<{
   /** 匿名名義の FOLLOWERS_ONLY を PRIVATE に倒して表示しているか（AC-47）。 */
   downgraded?: boolean
   disabled?: boolean
+  /** 保存・公開などの処理中。選択を無効にし、理由を示す。 */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -43,9 +45,18 @@ const options = computed(() =>
       input-id="blog-visibility-select"
       data-testid="blog-visibility-select"
       class="w-full sm:w-72"
-      :disabled="disabled"
+      :disabled="disabled || busy"
+      :aria-describedby="busy ? 'blog-visibility-busy-notice' : undefined"
       @update:model-value="(v: string) => emit('update:modelValue', v)"
     />
+    <p
+      v-if="busy"
+      id="blog-visibility-busy-notice"
+      class="mt-2 text-xs text-surface-500"
+      data-testid="blog-visibility-busy-notice"
+    >
+      {{ $t('blog.visibility.lockedWhileBusy') }}
+    </p>
     <p
       v-if="downgraded"
       class="mt-2 text-sm text-amber-600 dark:text-amber-400"

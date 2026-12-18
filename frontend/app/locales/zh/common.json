@@ -1056,7 +1056,8 @@
       },
       "downgradedNotice": "此文章使用匿名身份，无法设为仅关注者可见。公开范围已改为“仅自己(私密)”，保存后生效。",
       "followersOnlyRealNameOnly": "“仅关注者”只能用于以实名撰写的个人博客文章。",
-      "followersOnlyNotAllowed": "“仅关注者”只能用于实名的个人博客文章，请更改公开范围。"
+      "followersOnlyNotAllowed": "“仅关注者”只能用于实名的个人博客文章，请更改公开范围。",
+      "lockedWhileBusy": "保存或发布处理完成前，无法更改公开范围。"
     }
   },
   "todo": {
