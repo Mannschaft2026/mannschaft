@@ -259,7 +259,9 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
         List<Long> withdrawnPosts = new ArrayList<>();
         for (int i = 0; i < 15; i++) {
             Long author = i % 3 == 0 ? withdrawn : saveUser("cnt-" + i, "計数", "作者" + i);
-            Long id = savePost(teamId, null, author, SNAPSHOT_NAME).getId();
+            // 有効作者の記事は本名スナップショットを持たせない（メンバー閲覧では有効作者のスナップショットが正しく表示され、
+            // ページ全体に SNAPSHOT_NAME が無いことを見る assertWithdrawnIdentity と両立しないため）
+            Long id = savePost(teamId, null, author, author.equals(withdrawn) ? SNAPSHOT_NAME : null).getId();
             if (author.equals(withdrawn)) {
                 withdrawnPosts.add(id);
             }
