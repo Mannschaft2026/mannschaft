@@ -876,4 +876,48 @@ class OrgAnnouncementDelegatedPreviewIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
     }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261218-1621 PR2 試練 AC-2: 告知プレビュー（委任閲覧）で退会者の旧ユーザー ID を返さない。
+    //   B01 と同じ委任経路（OSM: SUPPORTERS 告知→MEMBERS 記事）で、記事の作者だけを退会者にする。
+    //   有効作者（author）は従来どおり ID を返す（陽性対照）。
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DELETED_AT", "PURGED", "ZERO"})
+    @DisplayName("CMP-261218-1621 AC-2 委任閲覧のプレビューで退会者の blogPost.scope.authorId は null、有効作者は従来どおり")
+    void cmp1621_委任閲覧プレビューで退会者のauthorIdを返さない(String state) throws Exception {
+        Long withdrawn = withdrawnWriter1621(state);
+        BlogPostEntity post = saveBlog(null, orgX, withdrawn, Visibility.MEMBERS_AND_ABOVE, "退会者の会員本文");
+        AnnouncementFeedEntity feed = saveFeed(builder(AnnouncementSourceType.BLOG_POST, post.getId(), "SUPPORTERS")
+                .targetGroupIds(groups(east)).build());
+
+        String json = assertDelegated(feed, people.get("OSM"))
+                .andExpect(jsonPath("$.data.blogPost.content.body").value("退会者の会員本文"))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode scope = objectMapper.readTree(json).path("data").path("blogPost").path("scope");
+        assertThat(scope.get("authorId") == null || scope.get("authorId").isNull())
+                .as("委任閲覧の退会者(" + state + ") scope.authorId=" + scope.get("authorId")).isTrue();
+
+        BlogPostEntity active = saveOrgBlog(orgX, Visibility.MEMBERS_AND_ABOVE, "有効作者の会員本文");
+        AnnouncementFeedEntity activeFeed = saveFeed(builder(AnnouncementSourceType.BLOG_POST, active.getId(),
+                "SUPPORTERS").targetGroupIds(groups(east)).build());
+        assertDelegated(activeFeed, people.get("OSM"))
+                .andExpect(jsonPath("$.data.blogPost.scope.authorId").value(author));
+    }
+
+    /** 退会者の作者 ID（受付中・パージ済みは正の ID、ZERO は 0）。 */
+    private Long withdrawnWriter1621(String state) {
+        if ("ZERO".equals(state)) {
+            return 0L;
+        }
+        Long id = saveUser("wd1621-" + UUID.randomUUID().toString().substring(0, 8));
+        em.flush();
+        String sql = "DELETED_AT".equals(state)
+                ? "UPDATE users SET deleted_at = NOW() WHERE id = :id"
+                : "DELETE FROM users WHERE id = :id";
+        em.createNativeQuery(sql).setParameter("id", id).executeUpdate();
+        em.flush();
+        return id;
+    }
 }
