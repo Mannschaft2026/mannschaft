@@ -49,7 +49,7 @@ describe('UserFollowButton（CMP-261008-1704）', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/users/5/follow-state')
     const button = wrapper.find('[data-testid="user-follow-button"]')
     expect(button.exists()).toBe(true)
-    expect(button.text()).toBe('label.follow')
+    expect(button.text()).toBe('Follow')
     expect(button.attributes('disabled')).toBeUndefined()
   })
 
@@ -80,7 +80,7 @@ describe('UserFollowButton（CMP-261008-1704）', () => {
       body: { followedType: 'USER', followedId: 5 },
     })
     expect(wrapper.emitted('changed')).toEqual([[true]])
-    expect(wrapper.find('[data-testid="user-follow-button"]').text()).toBe('label.following')
+    expect(wrapper.find('[data-testid="user-follow-button"]').text()).toBe('Following')
   })
 
   it('フォロー中なら解除を DELETE し、changed(false) を通知する', async () => {

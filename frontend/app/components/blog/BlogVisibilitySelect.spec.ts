@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import BlogVisibilitySelect from './BlogVisibilitySelect.vue'
 
@@ -14,7 +14,7 @@ const stubs = {
   },
 }
 
-function mountSelect(props: Record<string, unknown>) {
+function mountSelect(props: { modelValue: string, isPersonal: boolean, identity: string | null, downgraded?: boolean }) {
   return mountSuspended(BlogVisibilitySelect, { props, global: { stubs } })
 }
 

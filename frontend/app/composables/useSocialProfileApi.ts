@@ -10,6 +10,8 @@ import type {
 import type { components } from '~/types/generated'
 
 type ProfileResponse = components['schemas']['ProfileResponse']
+/** ユーザーへのフォロー状態（BE FollowStateResponse。生成型が正準）。 */
+export type UserFollowState = components['schemas']['FollowStateResponse']
 
 export function useSocialProfileApi() {
   const api = useApi()
@@ -70,6 +72,12 @@ export function useSocialProfileApi() {
       method: 'POST',
       body,
     })
+  }
+
+  /** ユーザー（USER→USER）へのフォロー状態。操作の出し分け（canFollow・reason）の正本（CMP-261008-1704）。 */
+  async function getUserFollowState(userId: number): Promise<UserFollowState> {
+    const res = await api<{ data: UserFollowState }>(`/api/v1/users/${userId}/follow-state`)
+    return res.data
   }
 
   async function unfollow(body: { followedType: FollowTargetType; followedId: number }) {
@@ -141,6 +149,7 @@ export function useSocialProfileApi() {
 
   return {
     getMyProfile,
+    getUserFollowState,
     getByHandle,
     getByUserId,
     create,

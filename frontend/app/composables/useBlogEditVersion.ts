@@ -54,6 +54,8 @@ export function useBlogEditVersion(deps: Deps) {
    * 通知を 4xx（入力内容）と 5xx（サーバー）で分けるために使う（CMP-261208-0559）。
    */
   const lastErrorStatus = ref<number | undefined>(undefined)
+  /** 直近の PUT・自動保存の失敗の BE 業務エラーコード（CMS_035 など。無ければ undefined）。成功・エラー無しでは消す。 */
+  const lastErrorCode = ref<string | undefined>(undefined)
   /** 送信中または待機中の操作があるか。 */
   const busy = computed(() => inflight.value > 0)
 
@@ -92,6 +94,7 @@ export function useBlogEditVersion(deps: Deps) {
       return 'conflict'
     }
     lastErrorStatus.value = status
+    lastErrorCode.value = getApiErrorCode(err)
     return 'error'
   }
 
@@ -101,6 +104,7 @@ export function useBlogEditVersion(deps: Deps) {
 
   /** PUT・自動保存の成功応答は、保持値 + 1 に更新される（BE は常に +1 する）。 */
   function adoptSaved(res: WithAuditVersion) {
+    lastErrorCode.value = undefined
     adopt(res)
   }
 
@@ -168,5 +172,5 @@ export function useBlogEditVersion(deps: Deps) {
     })
   }
 
-  return { version, conflict, busy, lastErrorStatus, adopt, clearConflict, save, runAutoSave, patch }
+  return { version, conflict, busy, lastErrorStatus, lastErrorCode, adopt, clearConflict, save, runAutoSave, patch }
 }

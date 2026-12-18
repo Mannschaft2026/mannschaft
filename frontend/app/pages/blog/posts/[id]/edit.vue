@@ -33,6 +33,12 @@ const publicVisible = ref(true)
 const scopeType = ref<string | null>(route.query.scopeType ? String(route.query.scopeType) : null)
 const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scopeId) : null)
 const rejectionReason = ref<string | null>(null)
+// 公開範囲（CMP-261008-1704）。個人ブログの記事だけ選べる。identity は作者専用 API（edit-source）が返す名義。
+// 画面で変えた（または匿名の FOLLOWERS_ONLY を PRIVATE に倒した）ときだけ保存で送る。未送信は BE が「変更なし」と解釈する
+const visibility = ref('PRIVATE')
+const identity = ref<string | null>(null)
+const visibilityDirty = ref(false)
+const visibilityDowngraded = ref(false)
 /**
  * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
  * セルフレビュー（投稿者本人による最終確認）は個人記事の作者だけの操作（CMP-261202-1046。チーム・組織の記事は
@@ -84,10 +90,12 @@ let autoSaveTimer: ReturnType<typeof setInterval> | null = null
  * invalid は 4xx（本文の字数超過など入力内容を BE が受け付けない）。それ以外（5xx・通信失敗）は時間をおいて保存し直せば
  * 済む可能性があるので、文言を分ける。どちらも入力中の内容は画面に残っている。
  */
-const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean } | null>(null)
+const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean, code?: string } | null>(null)
 const saveFailureMessageKey = computed(() => {
   const failure = saveFailure.value
   if (!failure) return null
+  // BE の 400 CMS_035（FOLLOWERS_ONLY は実名の個人ブログだけ）は専用の文言で示す
+  if (failure.code === 'CMS_035') return 'blog.visibility.followersOnlyNotAllowed'
   if (failure.kind === 'autoSave') return failure.invalid ? 'blog.autoSave.failedInvalid' : 'blog.autoSave.failed'
   return failure.invalid ? 'blog.post.saveInvalid' : 'blog.post.saveFailed'
 })
@@ -100,7 +108,7 @@ const saveFailureMessageKey = computed(() => {
 function reportSaveFailure(kind: 'save' | 'autoSave') {
   const httpStatus = editVersion.lastErrorStatus.value
   const invalid = httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500
-  saveFailure.value = { kind, invalid }
+  saveFailure.value = { kind, invalid, code: editVersion.lastErrorCode.value }
   const serverError = httpStatus !== undefined && httpStatus >= 500
   if (kind === 'save' && !serverError && saveFailureMessageKey.value) showError($t(saveFailureMessageKey.value))
 }
@@ -158,6 +166,12 @@ const canTogglePublicVisible = computed(() => isTeamOrOrgScope.value || isAuthor
 /** セルフレビューは個人ブログだけの機能（チーム・組織の記事は BE が 409 CMS_008。CMP-261207-0832）。 */
 const canSelfReview = computed(() => isAuthor.value && !isTeamOrOrgScope.value)
 
+function onVisibilityChange(value: string) {
+  visibility.value = value
+  visibilityDirty.value = true
+  visibilityDowngraded.value = false
+}
+
 function onMediaInserted(markdownText: string) {
   body.value = body.value ? `${body.value}\n\n${markdownText}` : markdownText
 }
@@ -197,6 +211,16 @@ async function load() {
     const authorId = post.scope?.authorId
     const currentUserId = authStore.currentUser?.id
     isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
+    identity.value = post.identity ?? null
+    const normalized = normalizeLoadedBlogVisibility({
+      isPersonal: !isTeamOrOrgScope.value,
+      identity: identity.value,
+      visibility: post.meta?.visibility ?? 'PRIVATE',
+    })
+    visibility.value = normalized.visibility
+    visibilityDowngraded.value = normalized.downgraded
+    // 倒した値（PRIVATE）は保存で書き込む（AC-47）
+    visibilityDirty.value = normalized.downgraded
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
@@ -234,8 +258,11 @@ async function save(): Promise<boolean> {
       body: body.value || '.',
       excerpt: excerpt.value,
       coverImageUrl: coverImageUrl.value,
+      ...(visibilityDirty.value && !isTeamOrOrgScope.value ? { visibility: visibility.value } : {}),
     })
     if (result === 'ok') {
+      visibilityDirty.value = false
+      visibilityDowngraded.value = false
       saveFailure.value = null
       success('保存しました')
     } else if (result === 'error') {
@@ -698,6 +725,15 @@ onUnmounted(() => {
 
       <!-- プレビュー用リンク（下書きのときだけ。外部レビュワーに下書きを見せる） -->
       <BlogPreviewLinkPanel :post-id="postId" :status="status" />
+
+      <!-- 公開範囲（個人ブログのみ。FOLLOWERS_ONLY は実名のときだけ。CMP-261008-1704） -->
+      <BlogVisibilitySelect
+        :model-value="visibility"
+        :is-personal="!isTeamOrOrgScope"
+        :identity="identity"
+        :downgraded="visibilityDowngraded"
+        @update:model-value="onVisibilityChange"
+      />
 
       <div class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
         <p class="mb-2 text-sm font-medium">

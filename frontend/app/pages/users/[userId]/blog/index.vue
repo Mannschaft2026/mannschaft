@@ -66,12 +66,13 @@ onMounted(() => loadPosts())
   <div class="mx-auto max-w-4xl px-4 py-8">
     <div class="mb-6 flex items-center gap-3">
       <PageHeader :title="$t('blog.post.published')" />
+      <!-- CMP-261008-1704 フォロー／解除。解除後は一覧を取り直し、フォロワー限定記事を消す -->
+      <UserFollowButton class="ml-auto" :user-id="userId" @changed="loadPosts" />
       <!-- F02.9 お気に入りトグル（BLOG_AUTHOR） -->
       <FavoriteToggleButton
         entity-type="BLOG_AUTHOR"
         :entity-id="String(userId)"
         :entity-name="authorDisplayName"
-        class="ml-auto"
       />
     </div>
 
