@@ -102,22 +102,52 @@ public class SharedFileQuotaService {
     /**
      * ファイル登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
      *
-     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。本体は第 3 陣で実装する（設計: 0 バイト以下は
-     * 何もしない。それ以外は {@link StorageQuotaService#recordUploadWithinQuota} へ委ね、
-     * {@link StorageQuotaExceededException} を {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} に変える）。</p>
+     * <p>0 バイト以下は何もしない（容量 API を呼ばない＝ロックも取らない。従来の {@link #recordFileUpload} と同じ）。
+     * それ以外は {@link StorageQuotaService#recordUploadWithinQuota} へ委ね、容量超過を
+     * {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} に変える。</p>
+     *
+     * @param folder   対象フォルダ（スコープ判定の基準）
+     * @param fileId   INSERT 済みのファイル ID
+     * @param fileSize 登録したファイルサイズ（バイト）
+     * @param actorId  操作者ユーザー ID
      */
     public void recordFileUploadWithinQuota(SharedFolderEntity folder, Long fileId, long fileSize, Long actorId) {
-        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+        recordUploadWithinQuota(folder, REFERENCE_TYPE_FILE, fileId, fileSize, actorId);
     }
 
     /**
      * バージョン登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
      *
-     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。本体は第 3 陣で実装する。</p>
+     * <p>振る舞いは {@link #recordFileUploadWithinQuota} と同じ（参照は {@code shared_file_versions} と版の ID）。</p>
+     *
+     * @param folder    対象フォルダ（スコープ判定の基準）
+     * @param versionId INSERT 済みのバージョン ID
+     * @param fileSize  登録したファイルサイズ（バイト）
+     * @param actorId   操作者ユーザー ID
      */
     public void recordVersionUploadWithinQuota(SharedFolderEntity folder, Long versionId, long fileSize,
                                                Long actorId) {
-        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+        recordUploadWithinQuota(folder, REFERENCE_TYPE_VERSION, versionId, fileSize, actorId);
+    }
+
+    private void recordUploadWithinQuota(SharedFolderEntity folder, String referenceType, Long referenceId,
+                                         long fileSize, Long actorId) {
+        if (fileSize <= 0) {
+            return;
+        }
+        ScopeResolution scope = resolveScope(folder);
+        try {
+            storageQuotaService.recordUploadWithinQuota(
+                    scope.scopeType(), scope.scopeId(), fileSize,
+                    StorageFeatureType.FILE_SHARING,
+                    referenceType, referenceId, actorId);
+        } catch (StorageQuotaExceededException e) {
+            log.info("F05.5 ファイル共有の F13 クォータ超過（計上時）: folderId={}, scope={}/{}, reference={}/{}, "
+                            + "requested={}, used={}, included={}",
+                    folder.getId(), scope.scopeType(), scope.scopeId(), referenceType, referenceId,
+                    e.getRequestedBytes(), e.getUsedBytes(), e.getIncludedBytes());
+            throw new BusinessException(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED, e);
+        }
     }
 
     /**
