@@ -79,6 +79,21 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
     private static final String MY_DETAIL = "/api/v1/users/me/blog/posts/{id}";
     private static final String REACTIONS = "/api/v1/blog/posts/{postId}/reactions";
 
+    /**
+     * AC-12: 変更前の公開詳細（data）のキー経路。実測で採取し、変更前（86a2f30f）の BlogPostResponse と照合して固定した
+     * （差分は作者向けの identity の追加だけで、NON_NULL のため公開応答には出ない）。
+     */
+    private static final List<String> PUBLIC_DETAIL_SNAPSHOT = List.of(
+            "accessState", "audit", "audit.createdAt", "audit.publishedAt", "audit.updatedAt", "audit.version",
+            "content", "content.body", "content.coverImageUrl", "content.excerpt", "content.slug", "content.title",
+            "id", "meta", "meta.allowComments", "meta.pinned", "meta.postType", "meta.priority",
+            "meta.publicVisible", "meta.status", "meta.visibility", "scope", "scope.authorId",
+            "scope.organizationId", "scope.organizationSlug", "scope.teamId", "scope.teamSlug", "scope.userId",
+            "series", "series.seriesId", "series.seriesOrder", "stats", "stats.mitayo", "stats.mitayoCount",
+            "stats.readingTimeMinutes", "stats.viewCount", "tags");
+    /** AC-12: 変更前の公開一覧の要素のキー経路（実測で詳細と同じ）。 */
+    private static final List<String> PUBLIC_LIST_ITEM_SNAPSHOT = PUBLIC_DETAIL_SNAPSHOT;
+
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -342,9 +357,19 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
                 assertThat(node.findValue("identity")).as("公開応答に identity が無い").isNull();
                 assertThat(node.findValue("socialProfileId")).as("公開応答に socialProfileId が無い").isNull();
             }
-            assertThat(fieldNames(followerDetail.path("data")))
-                    .as("フォロワー向け詳細のキー集合は PUBLIC 記事の公開応答と同じ")
-                    .isEqualTo(fieldNames(publicDetail.path("data")));
+            // 変更前（86a2f30f、identity 追加前）の公開応答のキー経路の固定スナップショット。
+            // 公開応答の DTO（BlogPostResponse）に新しいフィールドが付けば、PUBLIC・FOLLOWERS_ONLY の両方で赤になる。
+            assertThat(keyPaths(publicDetail.path("data"), ""))
+                    .as("PUBLIC 記事の公開詳細は変更前のスナップショットと一致する")
+                    .containsExactlyInAnyOrderElementsOf(PUBLIC_DETAIL_SNAPSHOT);
+            assertThat(keyPaths(followerDetail.path("data"), ""))
+                    .as("フォロワー向け詳細も同じスナップショットと一致する")
+                    .containsExactlyInAnyOrderElementsOf(PUBLIC_DETAIL_SNAPSHOT);
+            JsonNode list = okList(f, a, 0, 20);
+            for (JsonNode item : list.path("data")) {
+                assertThat(keyPaths(item, "")).as("一覧の各要素も同じスナップショットと一致する")
+                        .containsExactlyInAnyOrderElementsOf(PUBLIC_LIST_ITEM_SNAPSHOT);
+            }
 
             JsonNode mine = objectMapper.readTree(myDetail(a, p.getId()).getResponse().getContentAsString());
             assertThat(mine.findValue("identity")).isNotNull();
@@ -741,6 +766,253 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // I. 検分の差し戻し対応（AC-8・9・10・11・13・37）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("I. コルクボード経路（AC-10 / AC-13）")
+    class Corkboard {
+
+        @Test
+        @DisplayName("AC-10: 匿名名義の FOLLOWERS_ONLY を F・N がピン留めしても、コルクボードでは閲覧不可（isAccessible=false・遷移先なし・題名を出さない）。A のピンは閲覧可。対照: F のピンした P は閲覧可")
+        void ac10_匿名名義はコルクボードでも作者のみ() throws Exception {
+            Long profile = socialProfile(a);
+            BlogPostEntity anon = anonymousPost(a, profile, Visibility.FOLLOWERS_ONLY);
+            pinBlogPost(f, p.getId());
+            pinBlogPost(f, anon.getId());
+            pinBlogPost(n, anon.getId());
+            pinBlogPost(a, anon.getId());
+            em.flush();
+
+            assertThat(pinnedAccessible(f, p.getId())).as("対照: フォロワーのピンした P は閲覧可").isTrue();
+            assertThat(pinnedAccessible(f, anon.getId())).as("F").isFalse();
+            assertThat(pinnedAccessible(n, anon.getId())).as("N").isFalse();
+            assertThat(pinnedAccessible(a, anon.getId())).as("作者 A").isTrue();
+            for (Long viewer : List.of(f, n)) {
+                String body = pinnedCards(viewer).getResponse().getContentAsString();
+                assertThat(body).doesNotContain(anon.getTitle()).doesNotContain(anon.getSlug());
+            }
+        }
+
+        @ParameterizedTest(name = "A がブロックした側={0}")
+        @ValueSource(booleans = {true, false})
+        @DisplayName("AC-13: どちら向きのブロックでも、F がピン留めした P はコルクボードで閲覧不可になる（フォロー行が残っていても同じ）")
+        void ac13_ブロック中はコルクボードでも見えない(boolean authorBlocks) throws Exception {
+            pinBlogPost(f, p.getId());
+            em.flush();
+            assertThat(pinnedAccessible(f, p.getId())).as("前提: ブロック前は閲覧可").isTrue();
+
+            em.persist(UserBlockEntity.builder()
+                    .blockerId(authorBlocks ? a : f).blockedId(authorBlocks ? f : a).build());
+            em.flush();
+
+            assertThat(countUserFollows(f, a)).as("フォロー行は残したまま").isEqualTo(1);
+            assertThat(pinnedAccessible(f, p.getId())).isFalse();
+            assertThat(pinnedCards(f).getResponse().getContentAsString()).doesNotContain(p.getTitle());
+        }
+    }
+
+    @Nested
+    @DisplayName("J. 状態別・スコープ別（AC-8 / AC-9）")
+    class StatusAndScope {
+
+        @Test
+        @DisplayName("AC-8: P が ARCHIVED のとき、F にも N にも見えず（一覧・詳細）、作者本人だけが判定上は見える")
+        void ac8_ARCHIVEDの個人記事() throws Exception {
+            BlogPostEntity archived = personalPost(a, Visibility.FOLLOWERS_ONLY, PostStatus.ARCHIVED);
+            em.flush();
+
+            for (Long viewer : List.of(f, n)) {
+                assertThat(slugs(okList(viewer, a, 0, 20))).as("viewer " + viewer).doesNotContain(archived.getSlug());
+                assertThat(status(userDetail(viewer, a, archived.getSlug()))).as("viewer " + viewer).isEqualTo(404);
+                assertThat(blogPostVisibilityResolver.canView(archived.getId(), viewer)).as("viewer " + viewer).isFalse();
+            }
+            assertThat(blogPostVisibilityResolver.canView(archived.getId(), a)).as("作者本人").isTrue();
+            assertThat(blogPostVisibilityResolver.canView(p.getId(), f)).as("対照: PUBLISHED の P は F に見える").isTrue();
+        }
+
+        @ParameterizedTest(name = "{0} × {1}")
+        @org.junit.jupiter.params.provider.MethodSource("com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT#scopeStatusMatrix")
+        @DisplayName("AC-9: チーム・組織の FOLLOWERS_ONLY は、PUBLISHED と ARCHIVED は誰にも（作者・作者のフォロワー・副管理者・SYSTEM_ADMIN）見えず、DRAFT 群は作者だけ。対照: 同じスコープの PUBLIC × PUBLISHED はフォロワーに見える")
+        void ac9_チーム組織の状態別(String scopeKind, PostStatus postStatus) throws Exception {
+            Long deputy = saveUser("deputy-" + scopeKind);
+            Long scopeId;
+            if ("TEAM".equals(scopeKind)) {
+                scopeId = TeamOrgFixtureHelper.insertTeam(em, "AC9 チーム", "fo-ac9-team-" + key);
+                MembershipTestHelper.insertMembership(em, a, ScopeType.TEAM, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, a, "ADMIN", scopeId, null);
+                MembershipTestHelper.insertMembership(em, f, ScopeType.TEAM, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", scopeId, null);
+            } else {
+                scopeId = TeamOrgFixtureHelper.insertOrganization(em, "AC9 組織", "fo-ac9-org-" + key);
+                MembershipTestHelper.insertMembership(em, a, ScopeType.ORGANIZATION, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, a, "ADMIN", null, scopeId);
+                MembershipTestHelper.insertMembership(em, f, ScopeType.ORGANIZATION, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertMembership(em, deputy, ScopeType.ORGANIZATION, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, scopeId);
+            }
+            BlogPostEntity scoped = scopedPost(a, scopeKind, scopeId, Visibility.FOLLOWERS_ONLY, postStatus);
+            BlogPostEntity control = scopedPost(a, scopeKind, scopeId, Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+
+            assertThat(blogPostVisibilityResolver.canView(control.getId(), f)).as("対照: 同じスコープの PUBLIC").isTrue();
+            boolean draftGroup = postStatus != PostStatus.PUBLISHED && postStatus != PostStatus.ARCHIVED;
+            assertThat(blogPostVisibilityResolver.canView(scoped.getId(), a)).as("作者").isEqualTo(draftGroup);
+            for (Long viewer : List.of(f, n, deputy, s)) {
+                assertThat(blogPostVisibilityResolver.canView(scoped.getId(), viewer)).as("viewer " + viewer).isFalse();
+                assertThat(blogPostVisibilityResolver.filterAccessible(List.of(scoped.getId(), control.getId()), viewer))
+                        .as("一括 viewer " + viewer).doesNotContain(scoped.getId());
+            }
+        }
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> scopeStatusMatrix() {
+        List<org.junit.jupiter.params.provider.Arguments> args = new ArrayList<>();
+        for (String scope : List.of("TEAM", "ORGANIZATION")) {
+            for (PostStatus st : List.of(PostStatus.PUBLISHED, PostStatus.DRAFT, PostStatus.UNPUBLISHED,
+                    PostStatus.ARCHIVED)) {
+                args.add(org.junit.jupiter.params.provider.Arguments.of(scope, st));
+            }
+        }
+        return args.stream();
+    }
+
+    @Nested
+    @DisplayName("K. チーム・組織記事の作成・更新・複製（AC-11）")
+    class ScopedWrites {
+
+        private Long scopeOf(String scopeKind) {
+            if ("TEAM".equals(scopeKind)) {
+                Long team = TeamOrgFixtureHelper.insertTeam(em, "AC11 チーム", "fo-ac11-team-" + key);
+                MembershipTestHelper.insertMembership(em, a, ScopeType.TEAM, team, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, a, "ADMIN", team, null);
+                em.flush();
+                return team;
+            }
+            Long org = TeamOrgFixtureHelper.insertOrganization(em, "AC11 組織", "fo-ac11-org-" + key);
+            MembershipTestHelper.insertMembership(em, a, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, a, "ADMIN", null, org);
+            em.flush();
+            return org;
+        }
+
+        private String scopeField(String scopeKind) {
+            return "TEAM".equals(scopeKind) ? "teamId" : "organizationId";
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("AC-11: チーム・組織記事を FOLLOWERS_ONLY で作成すると 400 CMS_035 で、記事は作られない（対照: PUBLIC は 201）")
+        void ac11_作成(String scopeKind) throws Exception {
+            Long scopeId = scopeOf(scopeKind);
+            MvcResult control = mockMvc.perform(post("/api/v1/blog/posts").with(user(a.toString()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of(scopeField(scopeKind), scopeId.toString(), "title", "公開", "body", "本文",
+                            "visibility", "PUBLIC")))).andReturn();
+            assertThat(control.getResponse().getStatus()).as("前提: 作成できる作者").isEqualTo(201);
+            long before = countPostsOf(a);
+
+            Outcome result = outcome(mockMvc.perform(post("/api/v1/blog/posts").with(user(a.toString()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of(scopeField(scopeKind), scopeId.toString(), "title", "限定", "body", "本文",
+                            "visibility", "FOLLOWERS_ONLY")))).andReturn());
+
+            assertThat(result.status()).isEqualTo(400);
+            assertThat(result.code()).isEqualTo("CMS_035");
+            assertThat(countPostsOf(a)).isEqualTo(before);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("AC-11: チーム・組織記事を FOLLOWERS_ONLY に更新すると 400 CMS_035 で、記事は変わらない（対照: PUBLIC のままの更新は 200）")
+        void ac11_更新(String scopeKind) throws Exception {
+            Long scopeId = scopeOf(scopeKind);
+            BlogPostEntity post = scopedPost(a, scopeKind, scopeId, Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+
+            Outcome result = outcome(mockMvc.perform(put("/api/v1/blog/posts/{id}", post.getId())
+                    .with(user(a.toString())).contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("title", "限定へ", "body", post.getBody(), "visibility", "FOLLOWERS_ONLY",
+                            "version", versionOf(post.getId()))))).andReturn());
+            assertThat(result.status()).isEqualTo(400);
+            assertThat(result.code()).isEqualTo("CMS_035");
+            assertThat(visibilityOf(post.getId())).isEqualTo("PUBLIC");
+            assertThat(titleOf(post.getId())).isEqualTo(post.getTitle());
+
+            MvcResult control = mockMvc.perform(put("/api/v1/blog/posts/{id}", post.getId())
+                    .with(user(a.toString())).contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("title", "題の変更", "body", post.getBody(), "visibility", "PUBLIC",
+                            "version", versionOf(post.getId()))))).andReturn();
+            assertThat(control.getResponse().getStatus()).as("対照: 同じ作者・同じ経路の更新は通る").isEqualTo(200);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("AC-11: 複製元がチーム・組織の FOLLOWERS_ONLY（既存行）なら複製は 400 CMS_035 で、記事は増えない（対照: PUBLIC の複製は 201）")
+        void ac11_複製(String scopeKind) throws Exception {
+            Long scopeId = scopeOf(scopeKind);
+            BlogPostEntity legacy = scopedPost(a, scopeKind, scopeId, Visibility.FOLLOWERS_ONLY, PostStatus.PUBLISHED);
+            BlogPostEntity pub = scopedPost(a, scopeKind, scopeId, Visibility.PUBLIC, PostStatus.PUBLISHED);
+            em.flush();
+            long before = countPostsOf(a);
+
+            Outcome result = outcome(mockMvc.perform(post("/api/v1/blog/posts/{id}/duplicate", legacy.getId())
+                    .with(user(a.toString()))).andReturn());
+            assertThat(result.status()).isEqualTo(400);
+            assertThat(result.code()).isEqualTo("CMS_035");
+            assertThat(countPostsOf(a)).isEqualTo(before);
+
+            MvcResult control = mockMvc.perform(post("/api/v1/blog/posts/{id}/duplicate", pub.getId())
+                    .with(user(a.toString()))).andReturn();
+            assertThat(control.getResponse().getStatus()).as("対照: 同じ作者の複製は通る").isEqualTo(201);
+        }
+    }
+
+    @Nested
+    @DisplayName("L. 照会失敗（AC-37 故障注入）")
+    class SpiFailure {
+
+        @Test
+        @DisplayName("AC-37: SPI が例外を投げると、一覧・詳細・汎用 slug は 500 になり、本文・題名・slug・件数を応答に出さない")
+        void ac37_照会失敗は500で漏らさない() throws Exception {
+            Object resolver = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(blogPostVisibilityResolver);
+            Object original = ReflectionTestUtils.getField(resolver, "followBatchService");
+            FollowBatchService failing = new FollowBatchService() {
+                @Override
+                public boolean isFollower(Long followerUserId, Long followeeUserId) {
+                    throw new IllegalStateException("故障注入: follows 照会の失敗");
+                }
+
+                @Override
+                public Set<Long> findReadableAuthorIds(Long viewerUserId, java.util.Collection<Long> authorUserIds) {
+                    throw new IllegalStateException("故障注入: follows 照会の失敗");
+                }
+            };
+            ReflectionTestUtils.setField(resolver, "followBatchService", failing);
+            try {
+                List<MvcResult> results = List.of(
+                        mockMvc.perform(get(USER_LIST, a).param("page", "0").param("size", "20")
+                                .with(user(f.toString()))).andReturn(),
+                        mockMvc.perform(get(USER_LIST, a).param("page", "0").param("size", "20")
+                                .with(user(n.toString()))).andReturn(),
+                        userDetail(f, a, p.getSlug()),
+                        genericDetail(f, p.getSlug(), a.toString()));
+                for (MvcResult result : results) {
+                    String body = result.getResponse().getContentAsString();
+                    assertThat(result.getResponse().getStatus()).as(body).isEqualTo(500);
+                    assertThat(body).doesNotContain(p.getTitle()).doesNotContain(p.getBody())
+                            .doesNotContain(p.getSlug()).doesNotContain("\"total\"").doesNotContain("totalPages")
+                            .doesNotContain("故障注入");
+                }
+            } finally {
+                ReflectionTestUtils.setField(resolver, "followBatchService", original);
+            }
+            assertThat(status(userDetail(f, a, p.getSlug()))).as("復旧後は通常どおり見える").isEqualTo(200);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパ
     // ═════════════════════════════════════════════════════════════════════
 
@@ -808,12 +1080,22 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
         return slugs;
     }
 
-    private static Set<String> fieldNames(JsonNode node) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Iterator<String> it = node.fieldNames(); it.hasNext(); ) {
-            names.add(it.next());
+    /** JSON オブジェクトのキー経路（入れ子は「親.子」、配列は要素のキーを「親[].子」）を集める。 */
+    private static Set<String> keyPaths(JsonNode node, String prefix) {
+        Set<String> paths = new java.util.TreeSet<>();
+        if (node.isObject()) {
+            for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext(); ) {
+                Map.Entry<String, JsonNode> e = it.next();
+                String path = prefix.isEmpty() ? e.getKey() : prefix + "." + e.getKey();
+                paths.add(path);
+                paths.addAll(keyPaths(e.getValue(), path));
+            }
+        } else if (node.isArray()) {
+            for (JsonNode element : node) {
+                paths.addAll(keyPaths(element, prefix + "[]"));
+            }
         }
-        return names;
+        return paths;
     }
 
     private void updateUser(String sql, Long userId) {
@@ -864,6 +1146,72 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
         em.persist(profile);
         em.flush();
         return profile.getId();
+    }
+
+    private BlogPostEntity scopedPost(Long author, String scopeKind, Long scopeId, Visibility visibility,
+                                      PostStatus status) {
+        String slug = "fo-" + UUID.randomUUID();
+        BlogPostEntity post = BlogPostEntity.builder()
+                .teamId("TEAM".equals(scopeKind) ? scopeId : null)
+                .organizationId("ORGANIZATION".equals(scopeKind) ? scopeId : null)
+                .authorId(author)
+                .title("記事 " + slug).slug(slug).body("本文 " + slug)
+                .postType(PostType.BLOG).visibility(visibility).status(status)
+                .readingTimeMinutes((short) 1)
+                .build();
+        em.persist(post);
+        return post;
+    }
+
+    private void pinBlogPost(Long owner, Long postId) {
+        com.mannschaft.app.corkboard.entity.CorkboardEntity board =
+                com.mannschaft.app.corkboard.entity.CorkboardEntity.builder()
+                        .scopeType("PERSONAL").ownerId(owner).name("マイボード " + owner).build();
+        em.persist(board);
+        em.flush();
+        em.persist(com.mannschaft.app.corkboard.entity.CorkboardCardEntity.builder()
+                .corkboardId(board.getId()).cardType("REFERENCE")
+                .referenceType("BLOG_POST").referenceId(postId)
+                .isPinned(true).pinnedAt(LocalDateTime.now()).createdBy(owner)
+                .build());
+    }
+
+    private MvcResult pinnedCards(Long viewer) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/users/me/corkboards/pinned-cards").param("limit", "50")
+                .with(user(viewer.toString()))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString()).isEqualTo(200);
+        return result;
+    }
+
+    /** ピン留め横断一覧で、postId を参照するカードの reference.isAccessible（遷移先の有無と一致することも確かめる）。 */
+    private boolean pinnedAccessible(Long viewer, Long postId) throws Exception {
+        em.flush();
+        JsonNode items = objectMapper.readTree(pinnedCards(viewer).getResponse().getContentAsString())
+                .path("data").path("items");
+        Boolean found = null;
+        for (JsonNode item : items) {
+            JsonNode ref = item.path("reference");
+            if ("BLOG_POST".equals(ref.path("type").asText()) && ref.path("id").asLong() == postId) {
+                found = ref.path("isAccessible").asBoolean();
+                assertThat(ref.path("navigateTo").isNull() || ref.path("navigateTo").isMissingNode())
+                        .as("閲覧不可なら遷移先を出さない").isEqualTo(!found);
+            }
+        }
+        assertThat(found).as("ピンしたカードが一覧にある viewer=" + viewer + " post=" + postId).isNotNull();
+        return found;
+    }
+
+    private int versionOf(Long postId) {
+        em.flush();
+        return ((Number) em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult()).intValue();
+    }
+
+    private String titleOf(Long postId) {
+        em.flush();
+        em.clear();
+        return (String) em.createNativeQuery("SELECT title FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult();
     }
 
     private BlogPostEntity personalPost(Long author, Visibility visibility, PostStatus status) {
