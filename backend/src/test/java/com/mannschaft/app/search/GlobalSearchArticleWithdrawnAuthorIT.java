@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-7: 全作者が退会者・0・null のページ、同じ退会者の重複でも 500 にならない。</li>
  *   <li>AC-8: 退会受付→取消→再退会の各時点（取消後は ID が戻る）、凍結は対象外、最終ページ・範囲外ページ。</li>
  *   <li>AC-9（一部欠損）: 退会者と有効作者が混在するページでは退会者だけ匿名化する。照会例外の伝播は
- *       {@link GlobalSearchArticleWithdrawnAuthorLookupFailureIT}。</li>
+ *       {@link GlobalSearchContributorFailureIT}（構成キーを増やさないため同居）。</li>
  *   <li>AC-10: 未ログイン（401 は現状どおり）・他テナント・SYSTEM_ADMIN の境界は従来どおりで、どの閲覧者にも旧 ID を出さない。</li>
  *   <li>AC-11: 作者の追加照会は返却ページ単位で一括（作者数に比例しない）。作者が全 null・0 のページでは users を照会しない。</li>
  * </ul>
@@ -452,6 +452,12 @@ class GlobalSearchArticleWithdrawnAuthorIT extends AbstractGlobalSearchIT {
             Long team = privateTeam("Q2-" + kw);
             Long me = viewer("q2-me");
             teamMember(me, team);
+
+            // 閲覧者のロケール・タイムゾーン解決（users の SELECT）はヒットが 1 件以上あるときの初回だけ走るため、
+            // 作者と無関係なその初回分が差に混ざらないよう、先にヒットのある検索で温めてから基準を測る
+            String warm = newKeyword();
+            teamArticle(team, null, Visibility.MEMBERS_ONLY, warm + " 温め");
+            search(me, Map.of("q", warm, "type", ARTICLE, "size", "20"));
 
             String none = newKeyword();
             long baseline = usersSelectsOf(me, none);

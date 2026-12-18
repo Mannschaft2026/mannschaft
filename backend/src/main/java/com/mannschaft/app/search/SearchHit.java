@@ -87,7 +87,10 @@ public record SearchHit(
 
     /** 作成者。 */
     @Schema(name = "SearchHitAuthor")
-    public record Author(Long id, String displayName, String avatarUrl) {
+    public record Author(
+            @Schema(nullable = true, description = "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）") Long id,
+            @Schema(nullable = true) String displayName,
+            @Schema(nullable = true) String avatarUrl) {
     }
 
     /** 所属スコープ。 */

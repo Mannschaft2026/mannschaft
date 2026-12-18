@@ -182940,7 +182940,8 @@
           },
           "createdBy": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者の場合は null"
           },
           "description": {
             "type": "string"
@@ -249921,7 +249922,8 @@
           },
           "id": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）"
           }
         }
       },
@@ -263444,7 +263446,8 @@
           },
           "editorId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "編集者のユーザー ID。退会者の場合は null"
           },
           "id": {
             "type": "integer",

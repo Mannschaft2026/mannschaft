@@ -110,7 +110,7 @@ const NuxtLinkComponent = resolveComponent('NuxtLink')
           data-testid="global-search-result-meta"
         >
           <span
-            v-if="result.author"
+            v-if="result.author?.displayName"
             class="min-w-0 max-w-full truncate"
             data-testid="global-search-result-author"
           >

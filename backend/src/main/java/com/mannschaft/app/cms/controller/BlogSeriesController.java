@@ -34,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BlogSeriesController {
 
     private final BlogSeriesService seriesService;
+    private final com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
 
 
     /**
@@ -45,8 +46,8 @@ public class BlogSeriesController {
     public ResponseEntity<ApiResponse<List<BlogSeriesResponse>>> listSeries(
             @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) Long organizationId) {
-        return ResponseEntity.ok(ApiResponse.of(
-                seriesService.listSeries(SecurityUtils.getCurrentUserId(), teamId, organizationId)));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskSeriesList(
+                seriesService.listSeries(SecurityUtils.getCurrentUserId(), teamId, organizationId))));
     }
 
     /**
@@ -71,7 +72,8 @@ public class BlogSeriesController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateSeriesRequest request) {
         return ResponseEntity.ok(
-                ApiResponse.of(seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request)));
+                ApiResponse.of(withdrawnUserIdMasker.maskSeries(
+                        seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request))));
     }
 
     /**

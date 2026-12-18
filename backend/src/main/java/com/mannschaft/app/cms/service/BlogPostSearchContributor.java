@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.repository.BlogPostKeywordSearchRepository;
 import com.mannschaft.app.cms.repository.BlogPostKeywordSearchRepository.BaseCondition;
@@ -93,6 +94,8 @@ public class BlogPostSearchContributor implements SearchContributor {
     private final OrganizationQueryService organizationQueryService;
     private final ContentGateAccessService contentGateAccessService;
     private final NameResolverService nameResolverService;
+    /** 退会者判定の窓口（users 行なし／deleted_at あり／ID 0 を退会者扱い。凍結は対象外）。 */
+    private final UserStatusLookupService userStatusLookupService;
 
     @Override
     public SearchType type() {
@@ -122,7 +125,7 @@ public class BlogPostSearchContributor implements SearchContributor {
         Set<Long> teamIds = new HashSet<>();
         Set<Long> orgIds = new HashSet<>();
         for (ScoredPost s : scored) {
-            if (s.authorId() != null) {
+            if (s.authorId() != null && s.authorId() > 0) {
                 authorIds.add(s.authorId());
             }
             if (s.teamId() != null) {
@@ -131,8 +134,12 @@ public class BlogPostSearchContributor implements SearchContributor {
                 orgIds.add(s.organizationId());
             }
         }
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
+        // 退会者（users 行なし／deleted_at あり／ID 0）の ID は返さない。ページ単位の一括照会 1 回（全 null・0 は照会しない）。
+        // 照会の例外は握りつぶさず伝播させる（種別の失敗として扱われる）。
+        Map<Long, String> displayNames = authorIds.isEmpty() ? Map.of()
+                : userStatusLookupService.findDisplayNames(authorIds);
+        Map<Long, String> avatarUrls = displayNames.isEmpty() ? Map.of()
+                : nameResolverService.resolveUserAvatarUrls(displayNames.keySet());
         Map<Long, String> teamNames = nameResolverService.resolveTeamNames(teamIds);
         Map<Long, String> orgNames = nameResolverService.resolveOrganizationNames(orgIds);
 
@@ -147,6 +154,7 @@ public class BlogPostSearchContributor implements SearchContributor {
             }
             Long authorId = s.authorId();
             SearchHit.Author author = authorId == null ? null
+                    : !displayNames.containsKey(authorId) ? new SearchHit.Author(null, null, null)
                     : new SearchHit.Author(authorId, displayNames.get(authorId), avatarUrls.get(authorId));
             Map<String, List<Integer>> highlights = new HashMap<>();
             List<Integer> range = SearchTextHighlighter.titleRange(s.title(), criteria.terms());
@@ -172,6 +180,10 @@ public class BlogPostSearchContributor implements SearchContributor {
             return null;
         }
         // スコープ指定時は集約側で所属確認済みの 1 スコープだけに絞った母集団を使う（所属外なら空になる）
+        // 退会者（旧 ID）での作者検索は件数・本体とも 0 件（count / find とも本メソッドを通るので判定が一致する）
+        if (criteria.authorId() != null && !userStatusLookupService.exists(criteria.authorId())) {
+            return null;
+        }
         SearchViewer population = viewer.narrowTo(criteria);
         List<ScopeGroup> groups = scopeGroups(population);
         boolean scoped = criteria.scopeType() != null;

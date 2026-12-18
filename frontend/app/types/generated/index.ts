@@ -59478,7 +59478,10 @@ export interface components {
         BlogSeriesResponse: {
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者の場合は null
+             */
             createdBy?: number;
             description?: string;
             /** Format: int64 */
@@ -83846,7 +83849,10 @@ export interface components {
         SearchHitAuthor: {
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）
+             */
             id?: number;
         };
         SearchHitScope: {
@@ -89079,7 +89085,10 @@ export interface components {
             changeSummary?: string;
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 編集者のユーザー ID。退会者の場合は null
+             */
             editorId?: number;
             /** Format: int64 */
             id?: number;
