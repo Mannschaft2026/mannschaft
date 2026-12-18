@@ -97247,6 +97247,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -97267,6 +97269,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -97329,6 +97333,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100403,6 +100409,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -100471,6 +100479,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100533,6 +100543,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -103867,6 +103879,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -103891,6 +103905,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106284,6 +106300,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106441,6 +106459,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106468,6 +106488,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -122149,6 +122171,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -122184,6 +122208,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -129299,6 +129325,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -129334,6 +129362,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146286,6 +146316,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146313,6 +146345,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146335,6 +146369,8 @@ export interface operations {
             /** @description 複製成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -151963,6 +151999,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -155002,6 +155040,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -159883,6 +159923,8 @@ export interface operations {
             /** @description 解除成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -159909,6 +159951,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -167645,6 +167689,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -167667,6 +167713,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -172915,6 +172963,8 @@ export interface operations {
             /** @description 取得成功（名前順） */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173445,6 +173495,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173467,6 +173519,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
