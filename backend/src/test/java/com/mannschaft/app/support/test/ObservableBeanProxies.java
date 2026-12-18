@@ -8,6 +8,9 @@ import org.mockito.Mockito;
 import org.springframework.aop.framework.Advised;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.core.Ordered;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.context.ContextConfigurationAttributes;
 import org.springframework.test.context.ContextCustomizer;
@@ -45,7 +48,17 @@ public final class ObservableBeanProxies {
     }
 
     /** 対象型の実 Bean だけを委譲 proxy で包む。 */
-    static final class WrappingPostProcessor implements BeanPostProcessor {
+    static final class WrappingPostProcessor implements BeanPostProcessor, Ordered {
+        /**
+         * 最後に走らせる。プログラムから addBeanPostProcessor した BPP は Ordered を無視して常に先頭で走るため、
+         * そのまま登録すると {@code @MockitoSpyBean}（BeanOverride の BPP）より先に実 Bean を包み、spy が proxy の
+         * さらに外側に付いて注入物が mock でなくなる。Bean 定義として登録し最低優先にして、spy 化の後に判定させる。
+         */
+        @Override
+        public int getOrder() {
+            return Ordered.LOWEST_PRECEDENCE;
+        }
+
         @Override
         public Object postProcessAfterInitialization(Object bean, String beanName) {
             if (!TARGETS.contains(bean.getClass()) || bean instanceof Advised || Mockito.mockingDetails(bean).isMock()) {
@@ -61,7 +74,8 @@ public final class ObservableBeanProxies {
     public static final class Customizer implements ContextCustomizer {
         @Override
         public void customizeContext(ConfigurableApplicationContext context, MergedContextConfiguration mergedConfig) {
-            context.getBeanFactory().addBeanPostProcessor(new WrappingPostProcessor());
+            ((BeanDefinitionRegistry) context.getBeanFactory()).registerBeanDefinition(
+                    WrappingPostProcessor.class.getName(), new RootBeanDefinition(WrappingPostProcessor.class));
         }
 
         @Override
