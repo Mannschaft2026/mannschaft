@@ -100,6 +100,27 @@ public class SharedFileQuotaService {
     }
 
     /**
+     * ファイル登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
+     *
+     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。本体は第 3 陣で実装する（設計: 0 バイト以下は
+     * 何もしない。それ以外は {@link StorageQuotaService#recordUploadWithinQuota} へ委ね、
+     * {@link StorageQuotaExceededException} を {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} に変える）。</p>
+     */
+    public void recordFileUploadWithinQuota(SharedFolderEntity folder, Long fileId, long fileSize, Long actorId) {
+        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+    }
+
+    /**
+     * バージョン登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
+     *
+     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。本体は第 3 陣で実装する。</p>
+     */
+    public void recordVersionUploadWithinQuota(SharedFolderEntity folder, Long versionId, long fileSize,
+                                               Long actorId) {
+        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+    }
+
+    /**
      * ファイル削除後の使用量減算。
      *
      * @param folder   対象フォルダ

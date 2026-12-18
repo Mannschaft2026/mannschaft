@@ -167,6 +167,32 @@ public class StorageQuotaService {
                 referenceType, referenceId, null, actorId, StorageActionType.UPLOAD);
     }
 
+    /**
+     * 契約行をロックしてから、ロック後の使用量で容量を判定し、1 ファイル分の使用量を加算する（CMP-261217-0206 S-4）。
+     *
+     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。試練（テスト先行）をコンパイルできるようにシグネチャだけを
+     * 置いている。本体は第 3 陣で実装する（設計: 判定は {@link #checkQuota} と同じ式をロック後の値で行い、超過・桁あふれは
+     * {@link StorageQuotaExceededException}、負のサイズは {@link IllegalArgumentException}）。</p>
+     */
+    @Transactional
+    public void recordUploadWithinQuota(StorageScopeType scopeType, Long scopeId,
+                                        long fileSizeBytes, StorageFeatureType featureType,
+                                        String referenceType, Long referenceId, Long actorId) {
+        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+    }
+
+    /**
+     * {@link #recordUploadWithinQuota} の UUID 主キー版（CMP-261217-0206 S-4）。
+     *
+     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。本体は第 3 陣で実装する。</p>
+     */
+    @Transactional
+    public void recordUuidUploadWithinQuota(StorageScopeType scopeType, Long scopeId,
+                                            long fileSizeBytes, StorageFeatureType featureType,
+                                            String referenceType, UUID referenceUuid, Long actorId) {
+        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+    }
+
     /** UUID主キーを持つコンテンツのアップロード使用量を記録する。 */
     @Transactional
     public void recordUuidUpload(StorageScopeType scopeType, Long scopeId,

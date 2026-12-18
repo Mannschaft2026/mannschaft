@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -51,6 +52,16 @@ public interface StorageSubscriptionRepository extends JpaRepository<StorageSubs
     Optional<StorageSubscriptionEntity> findForUpdate(
             @Param("scopeType") String scopeType,
             @Param("scopeId") Long scopeId);
+
+    /**
+     * 既定プランの契約を、同じスコープの行が既にあれば何もせずに INSERT する（CMP-261217-0206 S-2。戻り値は影響行数）。
+     *
+     * <p><b>スタブ（CMP-261217-0206 第 1 陣・試練のために置いた）</b>。第 3 陣で
+     * {@code @Modifying @Query(nativeQuery = true)} の {@code INSERT … ON DUPLICATE KEY UPDATE id = id} に置き換える。</p>
+     */
+    default int insertDefaultIfAbsent(String scopeType, Long scopeId, Long planId, LocalDateTime now) {
+        throw new UnsupportedOperationException("CMP-261217-0206 第 3 陣で実装する（試練のためのスタブ）");
+    }
 
     /**
      * 全サブスクリプションを id 昇順の<b>キーセットページング</b>で取得する

@@ -8,19 +8,22 @@ import com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRep
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -30,6 +33,10 @@ import static org.mockito.Mockito.verify;
  * デフォルトプラン未登録エラー・並行作成レース時の取り直し）を検証する。
  * 本 Bean は {@code REQUIRES_NEW} で外側 readOnly トランザクションから分離され、
  * INSERT が確実にプライマリで実行される（read-only コネクション INSERT 500 の根治）。</p>
+ *
+ * <p>CMP-261217-0206 S-2 で書き直した: 一意制約違反を捕まえて同じ取引の素の SELECT で再検索する旧実装は、
+ * REPEATABLE READ のスナップショットで相手の行が見えず、失敗した flush の後のセッションも使い続けていた（Codex 重大①）。
+ * 新しい設計は「既にあれば何もしない INSERT」→「ロックを掛けた読み取り」で取り直す。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("StorageSubscriptionProvisioningService 単体テスト")
@@ -51,28 +58,30 @@ class StorageSubscriptionProvisioningServiceTest {
     }
 
     @Test
-    @DisplayName("未存在ならデフォルトプランで INSERT して返す")
+    @DisplayName("CMP-261217-0206 S-2 未存在なら既定プランで「既にあれば何もしない INSERT」を行い、ロックを掛けた読み取りで取り直して返す（saveAndFlush は使わない）")
     void 未存在で作成() {
+        StorageSubscriptionEntity created = StorageSubscriptionEntity.builder()
+                .id(11L).scopeType("PERSONAL").scopeId(USER_ID)
+                .planId(PLAN_ID).usedBytes(0L).fileCount(0).build();
         given(subscriptionRepository.findByScopeTypeAndScopeId("PERSONAL", USER_ID))
                 .willReturn(Optional.empty());
         given(planRepository.findFirstByScopeLevelAndIsDefaultTrueAndDeletedAtIsNull("PERSONAL"))
                 .willReturn(Optional.of(defaultPersonalPlan()));
-        given(subscriptionRepository.saveAndFlush(any(StorageSubscriptionEntity.class)))
-                .willAnswer(inv -> inv.getArgument(0));
+        given(subscriptionRepository.insertDefaultIfAbsent(eq("PERSONAL"), eq(USER_ID), eq(PLAN_ID),
+                any(LocalDateTime.class))).willReturn(1);
+        given(subscriptionRepository.findForUpdate("PERSONAL", USER_ID)).willReturn(Optional.of(created));
 
         StorageSubscriptionEntity result =
                 service.getOrCreateDefault(StorageScopeType.PERSONAL, USER_ID);
 
-        ArgumentCaptor<StorageSubscriptionEntity> captor =
-                ArgumentCaptor.forClass(StorageSubscriptionEntity.class);
-        verify(subscriptionRepository).saveAndFlush(captor.capture());
-        StorageSubscriptionEntity inserted = captor.getValue();
-        assertThat(inserted.getScopeType()).isEqualTo("PERSONAL");
-        assertThat(inserted.getScopeId()).isEqualTo(USER_ID);
-        assertThat(inserted.getPlanId()).isEqualTo(PLAN_ID);
-        assertThat(inserted.getUsedBytes()).isZero();
-        assertThat(inserted.getFileCount()).isZero();
-        assertThat(result).isSameAs(inserted);
+        assertThat(result).isSameAs(created);
+        InOrder order = inOrder(subscriptionRepository);
+        order.verify(subscriptionRepository).findByScopeTypeAndScopeId("PERSONAL", USER_ID);
+        order.verify(subscriptionRepository).insertDefaultIfAbsent(eq("PERSONAL"), eq(USER_ID), eq(PLAN_ID),
+                any(LocalDateTime.class));
+        order.verify(subscriptionRepository).findForUpdate("PERSONAL", USER_ID);
+        verify(subscriptionRepository, never()).saveAndFlush(any());
+        verify(subscriptionRepository, never()).save(any());
     }
 
     @Test
@@ -89,6 +98,7 @@ class StorageSubscriptionProvisioningServiceTest {
 
         assertThat(result).isSameAs(existing);
         verify(subscriptionRepository, never()).saveAndFlush(any());
+        verify(subscriptionRepository, never()).insertDefaultIfAbsent(any(), any(), any(), any());
         verify(planRepository, never())
                 .findFirstByScopeLevelAndIsDefaultTrueAndDeletedAtIsNull(any());
     }
@@ -105,26 +115,46 @@ class StorageSubscriptionProvisioningServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode",
                         StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND);
+        verify(subscriptionRepository, never()).insertDefaultIfAbsent(any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("並行初回作成で一意制約違反なら取り直して既存を返す")
-    void 並行作成レースで取り直し() {
+    @DisplayName("CMP-261217-0206 S-2 並行初回作成で相手が先に INSERT していても例外にせず（影響 0 行）、素の SELECT で再検索せずにロックを掛けた読み取りで相手の行を返す")
+    void 並行作成レースではロックを掛けた読み取りで取り直す() {
         StorageSubscriptionEntity concurrent = StorageSubscriptionEntity.builder()
                 .id(12L).scopeType("PERSONAL").scopeId(USER_ID)
                 .planId(PLAN_ID).usedBytes(0L).fileCount(0).build();
-        // 1回目 empty（作成へ）、2回目（取り直し）で他リクエストが作成済みの行を返す
         given(subscriptionRepository.findByScopeTypeAndScopeId("PERSONAL", USER_ID))
-                .willReturn(Optional.empty())
-                .willReturn(Optional.of(concurrent));
+                .willReturn(Optional.empty());
         given(planRepository.findFirstByScopeLevelAndIsDefaultTrueAndDeletedAtIsNull("PERSONAL"))
                 .willReturn(Optional.of(defaultPersonalPlan()));
-        given(subscriptionRepository.saveAndFlush(any(StorageSubscriptionEntity.class)))
-                .willThrow(new DataIntegrityViolationException("duplicate key"));
+        // 相手が先に作っていた（ON DUPLICATE KEY UPDATE の何もしない更新で影響 0 行）
+        given(subscriptionRepository.insertDefaultIfAbsent(eq("PERSONAL"), eq(USER_ID), eq(PLAN_ID),
+                any(LocalDateTime.class))).willReturn(0);
+        given(subscriptionRepository.findForUpdate("PERSONAL", USER_ID)).willReturn(Optional.of(concurrent));
 
         StorageSubscriptionEntity result =
                 service.getOrCreateDefault(StorageScopeType.PERSONAL, USER_ID);
 
         assertThat(result).isSameAs(concurrent);
+        // REPEATABLE READ では同じ取引の素の SELECT に相手のコミットが見えないので、素の再検索は 1 回目だけ
+        verify(subscriptionRepository, times(1)).findByScopeTypeAndScopeId("PERSONAL", USER_ID);
+        verify(subscriptionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("CMP-261217-0206 S-2 INSERT の後にロックを掛けた読み取りでも行が見つからなければ SUBSCRIPTION_NOT_FOUND")
+    void 作成後も見つからなければSUBSCRIPTION_NOT_FOUND() {
+        given(subscriptionRepository.findByScopeTypeAndScopeId("PERSONAL", USER_ID))
+                .willReturn(Optional.empty());
+        given(planRepository.findFirstByScopeLevelAndIsDefaultTrueAndDeletedAtIsNull("PERSONAL"))
+                .willReturn(Optional.of(defaultPersonalPlan()));
+        given(subscriptionRepository.insertDefaultIfAbsent(eq("PERSONAL"), eq(USER_ID), eq(PLAN_ID),
+                any(LocalDateTime.class))).willReturn(1);
+        given(subscriptionRepository.findForUpdate("PERSONAL", USER_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getOrCreateDefault(StorageScopeType.PERSONAL, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND);
     }
 }
