@@ -524,8 +524,8 @@ public class BlogPostVisibilityResolver
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService
-                .isFollower(viewerUserId, row.authorUserId());
+            case FOLLOWERS_ONLY -> followContext.readableAuthorIds()
+                .contains(row.authorUserId()); // 個人記事のみ・一括照会済み（§4.6.1）
             case CUSTOM, FOLLOWERS_ONLY -> false; // 機能側で個別 override
         };
     }
@@ -557,7 +557,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
     protected final MembershipBatchQueryService membershipBatchQueryService;
     protected final VisibilityTemplateEvaluator templateEvaluator;
-    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可）
+    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可。個人記事の FOLLOWERS_ONLY を扱う Resolver は必須にする。§4.6.1）
 
     /** 機能側 Repository から実存 Projection を一括取得 (SQL 1) */
     protected abstract List<P> loadProjections(Collection<Long> ids);
@@ -647,8 +647,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService != null
-                && followBatchService.isFollower(viewerUserId, row.authorUserId());
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず PRIVATE と同じ扱い。§4.6.1
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
             case CUSTOM -> evaluateCustom(row, viewerUserId, snapshot);
         };
     }
@@ -1609,13 +1612,20 @@ public class MembershipBatchQueryService {
         return UserScopeRoleSnapshot.of(direct, parentOrgs, orgMembers);
     }
 
-    /** FOLLOWERS_ONLY 用バッチフォロー判定 */
-    public Set<Long> findFollowedUserIds(Long viewerUserId, Set<Long> targetUserIds) {
-        if (viewerUserId == null || targetUserIds.isEmpty()) return Set.of();
-        return followRepository.findFollowedTargetIds(viewerUserId, targetUserIds);
+    /** FOLLOWERS_ONLY 用バッチフォロー判定（CMP-261008-1704 で一括版に統一） */
+    public Set<Long> findReadableAuthorIds(Long viewerUserId, Collection<Long> authorUserIds) {
+        // viewer→author の USER→USER フォローあり・どちら向きのブロックも無し・両端が有効（ACTIVE かつ deleted_at IS NULL）
+        // viewer null・作者 0 件は照会せず空集合。null の作者は無視。照会はフォロー・ブロック・有効ユーザー各 1 本まで。失敗は伝播。
     }
 }
 ```
+
+#### 4.6.1 FOLLOWERS_ONLY の評価（CMP-261008-1704）
+- 対象は個人記事（`scopeType == null`）だけ。チーム・組織の記事は常に不可視で、SPI も呼ばない。
+- 作者本人（`viewer == author`）は SPI を通さず可視（PRIVATE と同じ扱い）。作者の特例は `visibleByLevel` の FOLLOWERS_ONLY 分岐にだけ置くので、課金軸などの追加軸は AND のまま維持される。
+- SPI は一括（`filterAccessible`）・単票（`decide`）とも 1 回だけ `findReadableAuthorIds` を呼ぶ。対象は「解決後の段が FOLLOWERS_ONLY・個人記事・作者あり・作者が閲覧者でない」行の作者（重複除去）。閲覧者 null・対象 0 件・SPI の Bean なしなら照会せず空集合（fail-closed）。照会の失敗は握りつぶさず伝播する。
+- 匿名名義（`social_profile_id` あり）の記事の FOLLOWERS_ONLY は、機能側の `adjustLevel` で PRIVATE に写す（作者のみ可視）。
+- 実装は `social.visibility.FollowReadabilityQueryImpl`（D-3T の読取側認可境界 `AUTHORIZATION_BOUNDARIES` の 3 件目）。
 
 `UserScopeRoleSnapshot` は値オブジェクト:
 
@@ -3742,3 +3752,4 @@ TimelinePostService    MentionDetectionService     ContentVisibilityChecker
 - v1.1 (2026-06-05): **コンテンツ可視性 `_AND_ABOVE` 統一（W0 設計統一・目標仕様確定）**。`StandardVisibility` を 9→10 値に拡張。(1) 旧 `MEMBERS_ONLY` を `SCOPE_AFFILIATED` に**改名**（名前と裏腹に SUPPORTER/GUEST 含む直接所属者全員で `SUPPORTERS_AND_ABOVE` より広いという**逆転**を解消、別軸＝直接所属であることを明確化、挙動不変）。(2) 旧 `ADMINS_ONLY` を `ADMINS_AND_ABOVE` に**改名**（挙動不変）。(3) 「メンバー以上＝応援者除外」の内輪用途のため `MEMBERS_AND_ABOVE` を**新設**。F02.6 announcement が旧 F00 `MEMBERS_ONLY` と同名なのに逆意味（応援者除外）を「F00 と同一意味論」と誤称していた問題も是正の起点とした。§5.1（enum 定義）/ §5.1.5（命名規約・別軸）/ §5.1.6（移行方式）/ §5.2（対応表）/ §15 D-2 / Q13 / 各コード例を新ラダーに整合。**コードは後続 wave で Expand→Migrate→Contract で追従**（移行ステータス注記を各所に添付）。F00.5 課題#5・F02.6 を同時是正。
 
 次フェーズ: マスター上奏 → 御裁可後に Phase A 着手（2〜3 週見込み）→ Phase B〜F へ展開（全体 6〜8 週見込み）。
+- v1.2 (2026-12-18): **FOLLOWERS_ONLY の閲覧契約を確定（CMP-261008-1704）**。§4.6 の `FollowBatchService` を一括版 `findReadableAuthorIds` に統一し、評価対象を個人記事に限定、作者本人は SPI を通さず可視、匿名名義は機能側 `adjustLevel` で PRIVATE、照会は一括・単票とも 1 回、失敗は伝播（§4.6.1）。
