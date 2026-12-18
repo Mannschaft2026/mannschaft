@@ -524,9 +524,13 @@ public class BlogPostVisibilityResolver
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followContext.readableAuthorIds()
-                .contains(row.authorUserId()); // 個人記事のみ・一括照会済み（§4.6.1）
-            case CUSTOM, FOLLOWERS_ONLY -> false; // 機能側で個別 override
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず可視、
+            // それ以外は一括照会済みの読める作者集合で判定する（§4.6.1。正本は §4.6 の共通テンプレート）
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
+            case CUSTOM -> false; // 機能側で個別 override
         };
     }
 }
