@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import PublicPostCommentItem from '~/components/public/PublicPostCommentItem.vue'
+import type { PublicPostComment } from '~/types/public'
 
 /**
  * CMP-261218-1621 PR1 試練（AC-12 コメント分）: 公開コメント 1 件の削除ボタン。
@@ -39,7 +40,10 @@ function comment(mine: boolean, extra: Record<string, unknown> = {}) {
 }
 
 async function mountItem(props: Record<string, unknown>) {
-  return mountSuspended(PublicPostCommentItem, { props })
+  // PCI-004 は旧形の authorId・currentUserId を意図的に混ぜて渡すため、コンポーネントの props 型へ寄せて渡す
+  return mountSuspended(PublicPostCommentItem, {
+    props: props as { comment: PublicPostComment; isAdmin?: boolean },
+  })
 }
 
 describe('PublicPostCommentItem.vue（mine による削除ボタン）', () => {

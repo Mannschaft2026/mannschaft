@@ -9,6 +9,8 @@ import type { PublicPostComment, SpringPage } from '~/types/public'
  * - 未ログインなら「ログインしてコメント」CTA を表示
  * - コメント一覧（PublicPostCommentItem のリスト）
  * - ページネーション
+ * - 認証状態（ログイン・ログアウト・ユーザー切替）が変わったら一覧を取り直す（CMP-261218-1621）。
+ *   各コメントの mine はサーバが「その時の閲覧者」で計算した値なので、切替前の一覧（古い mine:true）を出し続けない
  *
  * 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6 Phase 6-B
  */
@@ -35,8 +37,11 @@ const comments = ref<PublicPostComment[]>([])
 const totalPages = ref(0)
 const totalElements = ref(0)
 const loading = ref(false)
+/** 最新の取得要求の番号。認証状態の切替で古い応答（前の閲覧者の mine）が後から届いても反映しない */
+let latestRequest = 0
 
 async function loadComments(targetPage = 0) {
+  const requestId = ++latestRequest
   loading.value = true
   try {
     const result: SpringPage<PublicPostComment> = await fetchPostComments(
@@ -44,12 +49,13 @@ async function loadComments(targetPage = 0) {
       targetPage,
       PAGE_SIZE,
     )
+    if (requestId !== latestRequest) return
     comments.value = result.content
     totalPages.value = result.totalPages
     totalElements.value = result.totalElements
     page.value = targetPage
   } finally {
-    loading.value = false
+    if (requestId === latestRequest) loading.value = false
   }
 }
 
@@ -70,6 +76,12 @@ async function handleSubmitted() {
 }
 
 onMounted(() => {
+  loadComments(0)
+})
+
+// 認証状態が変わったら、前の閲覧者向けの一覧（mine）を捨てて取り直す
+watch([isAuthenticated, currentUserId], () => {
+  comments.value = []
   loadComments(0)
 })
 </script>
@@ -124,7 +136,6 @@ onMounted(() => {
           v-for="comment in comments"
           :key="comment.commentId"
           :comment="comment"
-          :current-user-id="currentUserId"
           :is-admin="isAdmin"
           @delete="handleDelete"
         />

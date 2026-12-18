@@ -117,6 +117,10 @@ class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
         markWithdrawalPending(pendingW);
         purge(purgedP);
         postId = seedPost(fixture.otherTeamId, marker + "-post");
+        // fixture の既定の表示名は「認可契約{ID}」で ID を含むため、「応答本文に生 ID を出さない」検査が表示名に反応しないよう
+        // ID を含まない表示名に差し替える（検査の意図は不変）
+        renameWithoutId(authorA, "コメント作者エー");
+        renameWithoutId(otherB, "コメント他人ビー");
         authorADisplayName = (String) em.createNativeQuery("SELECT display_name FROM users WHERE id = :id")
                 .setParameter("id", authorA).getSingleResult();
         em.flush();
@@ -483,6 +487,11 @@ class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
 
     private String bearerSysAdmin(Long userId) {
         return "Bearer " + tokens.issueAccessToken(userId, List.of("MEMBER", "SYSTEM_ADMIN"));
+    }
+
+    private void renameWithoutId(Long userId, String displayName) {
+        em.createNativeQuery("UPDATE users SET display_name = :name WHERE id = :id")
+                .setParameter("name", displayName).setParameter("id", userId).executeUpdate();
     }
 
     private void markWithdrawalPending(Long userId) {
