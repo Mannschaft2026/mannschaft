@@ -798,7 +798,8 @@ public final class PatrolEngine {
         }
         if (done.isEmpty()) {
             result.skip("TYPE_CONFUSION_2XX", SKIP_UNREAL_SCOPE);
-        } else if (done.stream().allMatch(k -> k == Kind.DENIED || k == Kind.SUCCESS)) {
+        } else if (done.contains(Kind.SUCCESS) || done.stream().allMatch(PatrolEngine::reachedAuthz)) {
+            // 2xx の違反が出たか、すべての取り違えの要求が認可に届いた
             result.checked("TYPE_CONFUSION_2XX");
         } else {
             // 取り違えの要求のどれかが認可に届かなかった（入力不正等）。2xx でないだけで、取り違えを拒否したことは確かめていない（指摘3）

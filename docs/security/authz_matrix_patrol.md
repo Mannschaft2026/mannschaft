@@ -494,7 +494,7 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 
 ## 検査を飛ばした行の数え方
 
-巡回は、URL を作れない・スコープの変数を特定できない・向きを決められない行の検査を**飛ばす**ことがある。飛ばした行は合格に数えず、不変条件ごとに「対象行／検査した行／飛ばした行と理由」を必ず出力する（集計スクリプトの「不変条件ごとの網羅」、各 shard の `coverage`・`skip` 行）。試験は「検査した行＋飛ばした行＝対象行」を確かめ、黙って省かれた行がないことを保つ。`--ledger` は 4 shard が同一実行（runid 一致）で揃っていないと失敗する。
+巡回は、URL を作れない・スコープの変数を特定できない・向きを決められない行の検査を**飛ばす**ことがある。**応答が認可に届かなかった**（入力不正の 400 等・ハンドラ未解決・機能ゲート・5xx）ときも、「2xx でない」「実在と不在が一致した」だけでは拒否・秘匿を確かめていないので検査に数えず、理由付きで飛ばす: 拒否の不変条件（`UNAUTH_2XX`・`OUTSIDER_2XX`・`CROSS_TENANT_ADMIN_2XX`・`MEMBER_ON_ADMIN_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX`・`NON_SYSADMIN_2XX`）は「拒否が期待される主体の要求が認可に届かない（検査に数えない）: <応答分類>」、`EXISTENCE_HIDING`・`CHILD_*` は「比較の両側が認可に届かず同じ応答（検査に数えない）: <応答分類>」、`TYPE_CONFUSION_2XX` は「取り違えの要求が認可に届かない（検査に数えない）: <応答分類>」（Codex 検分の指摘1・2回目の指摘3）。2xx の違反が出た主体・比較は、応答に関わらず検査に数える。飛ばした行は合格に数えず、不変条件ごとに「対象行／検査した行／飛ばした行と理由」を必ず出力する（集計スクリプトの「不変条件ごとの網羅」、各 shard の `coverage`・`skip` 行）。試験は「検査した行＋飛ばした行＝対象行」を確かめ、黙って省かれた行がないことを保つ。`--ledger` は 4 shard が同一実行（runid 一致）で揃っていないと失敗する。
 
 ## 既知の限界（第1段）
 
@@ -529,15 +529,18 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 | 同じ shard の報告の重複（旧報告の写しの混入） | ファイル名が `report-shard<N>.tsv` の形でない、または同じ shard 番号の報告が 2 本以上ある（各 shard ちょうど 1 本に限る） |
 | runid が空 | runid が空（同じ実行かを確かめられない） |
 | shard 番号の不一致 | ファイル名・ヘッダー（`runid` 行）・`end` 行の shard 番号が一致しない |
+| 台帳の再生成（`--ledger`）での不完全な報告 | 上の各 shard 1 本・runid 非空・shard 番号の一致に加え、**`end` 行の無い報告があれば書き出す前に非 0**（台帳 `ledger-shard*` の shard 欠落・runid 混在、台帳と報告の runid 違いも非 0）。直す前は `end` 行の検査より前に 0 で終わっていた（Codex 2回目の検分の指摘1） |
 | 巡回の途中失敗 | 報告の最後の `end` 行が無い（`AuthzMatrixPatrolBase#report` が書き終えた印） |
 | 件数の不一致 | ①各報告の「対象−検査＝飛ばした理由の合計」②応答の分類の区分別合計＝主体別合計③入力生成不能＝到達率の（対象−成立）の合計、未到達＝基本区分の（対象−成立）の合計、理由区分の合計＝未到達④観測の 2xx＝`observe2xx` 行 |
 | 例外台帳との不一致 | 新しい違反、台帳にあって出なかった違反、違反の重複 |
 
 試験は `scripts/authz-matrix-patrol-aggregate.test.mjs`（`node --test`。PR の `pr-light-checks.yml` の Harness 試験に載せた）。
 
+**行末**: 集計は報告・台帳・例外台帳の行末 `\r\n` と `\n` の両方を読む（Windows で書いた報告・autocrlf の写しでも、shard 番号や列の末尾に `\r` が残って赤にならない。Codex 2回目の検分の指摘2。CRLF 入力の試験つき）。あわせて巡回（`AuthzMatrixPatrolBase#report`）の台帳出力 `ledger-shard<N>.tsv` も、報告 `report-shard<N>.tsv` と同じく LF に固定した（`Files.write(List)` は Windows で CRLF になっていた）。出力を固定する理由: 生成した OS で台帳の中身（バイト列）が変わらないようにし、正本の形を 1 つにするため。集計側の CRLF 対応は、それでも写しの過程で CRLF になったものを読めるようにするための守り。
+
 ### 違反の型別件数（実測）
 
-違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 140 本すべて緑。Codex 検分の指摘4件（下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18。再生成モードは `3ea1b6d646`、台帳を合わせた後の通常モードは `0aa213176a`。違反集合は同じ）。
+違反 184 件＝例外台帳 184 行（完全一致）。要求 5384 件（shard 0〜3: 1356・1358・1461・1209）、試験 141 本すべて緑。Codex 検分の指摘（1回目 4 件・2回目 3 件。下の「検分の指摘による再実測」）を直した後の再実測（2026-12-18。1回目の修正の再生成モードは `3ea1b6d646`、2回目の修正の再生成モードは `50f2387abb`。2回目の修正では違反集合は変わらず、検査件数だけが減った）。
 
 | 不変条件 | 件数 | 直す前 |
 |---|---|---|
@@ -556,13 +559,13 @@ WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`--no-daemon`、`backend/scripts/gradl
 
 | 不変条件 | 対象 | 検査 | 未検査 | 未検査の理由（件数） |
 |---|---|---|---|---|
-| `UNAUTH_2XX` | 944 | 944 | 0 | — |
-| `OUTSIDER_2XX`・`CROSS_TENANT_ADMIN_2XX` | 各 557 | 各 557 | 0 | — |
-| `MEMBER_ON_ADMIN_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | 各 225 | 各 225 | 0 | — |
+| `UNAUTH_2XX` | 944 | 944 | 0 | —（未認証はすべてフィルタの 401 で認可に届いた） |
+| `OUTSIDER_2XX`・`CROSS_TENANT_ADMIN_2XX` | 各 557 | 各 411（直す前 各 557） | 各 146 | **拒否が期待される主体の要求が認可に届かない: 入力不正 142・5xx 4**（2回目の指摘3で新設） |
+| `MEMBER_ON_ADMIN_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX` | 各 225 | 各 146（直す前 各 225） | 各 79 | **拒否が期待される主体の要求が認可に届かない: 入力不正 79**（2回目の指摘3で新設） |
 | `NON_SYSADMIN_2XX` | 86 | 86 | 0 | — |
 | `SERVER_5XX` | 988 | 972 | 16 | 書き込みで拒否が期待される主体がなく叩かない 16 |
-| `EXISTENCE_HIDING` | 130 | 129 | 1 | スコープの変数をパス・クエリの名前から特定できない 1 |
-| `TYPE_CONFUSION_2XX` | 374 | 362 | 12 | チームと組織の両方の変数があり向きを決められない 11、スコープの変数を特定できない 1 |
+| `EXISTENCE_HIDING` | 130 | 129 | 1 | スコープの変数をパス・クエリの名前から特定できない 1（「比較の両側が認可に届かず同じ応答」は 0。規則は2回目の指摘3で入れた） |
+| `TYPE_CONFUSION_2XX` | 374 | 291（直す前 362） | 83 | **取り違えの要求が認可に届かない: 入力不正 71**（2回目の指摘3で新設）、チームと組織の両方の変数があり向きを決められない 11、スコープの変数を特定できない 1 |
 | `DEPUTY_WITHOUT_PERMISSION_2XX` | 63 | 40 | 23 | ①委譲 DEPUTY が 2xx にならず③の拒否を数えない 23 |
 | `DELEGATED_AUTHOR_PATH` | 12 | 0 | 12 | 資源未対応（作成者本人の実在資源が要る）12 |
 | `CHILD_EXISTENCE_HIDING` | 382 | 132（直す前 157） | 250 | 資源未対応 145、書き込みで比べる 2 主体が拒否の期待される主体でない 80、**比較の両側が認可に届かず同じ応答: 入力不正 24・5xx 1**（指摘1で新設） |
@@ -581,7 +584,30 @@ PR #5979 の Codex 検分で差し戻された 4 件を直した（製品コー�
 | 3（中）同じ shard の旧報告が混入しても集計が成功する | 各 shard ちょうど 1 本、runid が空でない、ファイル名・ヘッダー・`end` 行の shard 番号の一致を検証する（上の「集計の検算」） | `authz-matrix-patrol-aggregate.test.mjs` の 5 試験（旧報告の写し・同じ shard 番号の 2 本・runid が空・`end` 行の番号違い・ヘッダーの番号違い。直す前の集計ではすべて 0 で終わることを確かめた） |
 | 4（中）子資源の要否表の登録漏れを番人が検出できない | 分類台帳で資源 ID 変数を持つ行 → 要否表の逆方向の照合を足す。巡回でも要否表に無い行を「契約表未登録」として対象・未検査・`childExcluded` に出す | `PatrolContractTablesTest#子資源の要否表の登録漏れ`・`#登録漏れの検出の対照`、`PatrolPrincipalDetectionTest#指摘4_契約表未登録を集計に出す` |
 
-例外台帳の増減（175 行 → 184 行）:
+2回目の検分（差し戻し 3 件）:
+
+| 指摘 | 直し方 | 対照試験 |
+|---|---|---|
+| 1（中）台帳の再生成（`--ledger`）が、`end` 行の無い不完全な報告を受理して 0 で終わる | `--ledger` でも報告の完全性（各 shard 1 本・runid 非空・shard 番号の一致・`end` 行あり）を確かめてから書き出す | `authz-matrix-patrol-aggregate.test.mjs` の `--ledger:` 6 試験（正常・`end` 行の欠落・報告の shard 欠落・台帳の shard 欠落・runid 混在〔報告の中／台帳と報告の間〕・runid 空と重複と `end` 行の番号違い） |
+| 2（中）Windows で書いた CRLF の報告・台帳を再集計できない | 集計は `\r\n` と `\n` の両方で行を分ける。巡回の `ledger-shard` 出力も LF に固定（上の「集計の検算」の「行末」） | `CRLF:` 3 試験（集計・`--ledger`・CRLF での異常検出） |
+| 3（殿の採用・自己申告）認可に届かないまま一致・成立したものを検査済みに数える形 | スコープの存在秘匿に子資源と同じ規則を入れ、同じ類型を全不変条件で洗った（下の表） | `PatrolPrincipalDetectionTest#指摘3_認可に届かない応答は検査に数えない`（400 で止まる GET・書き込みの陽性と、本文を登録した書き込み・健全な行の対照） |
+
+指摘3で洗った不変条件ごとの結論:
+
+| 不変条件 | 結論 |
+|---|---|
+| `EXISTENCE_HIDING` | 両側が認可に届かず同じ応答なら「比較の両側が認可に届かず同じ応答」で未検査にした（実測は該当 0） |
+| `UNAUTH_2XX`・`OUTSIDER_2XX`・`CROSS_TENANT_ADMIN_2XX`・`MEMBER_ON_ADMIN_2XX`・`SUPPORTER_ON_ADMIN_2XX`・`GUEST_ON_ADMIN_2XX`・`NON_SYSADMIN_2XX` | **残っていた**。主体が 2xx でなければ応答に関わらず検査済みにしていた。その不変条件の主体のどれかが認可に届かない（入力不正・未解決・機能ゲート・5xx）なら未検査にした（2xx の違反が出た不変条件は検査済み） |
+| `TYPE_CONFUSION_2XX` | **残っていた**。取り違えの要求を叩いただけで検査済みにしていた。全要求が認可に届いたときだけ検査済みにした。あわせて書き込みの取り違えも、拒否が期待される主体と同じく正常対照の本文で叩くようにした（空の本文の 400 で止まっていた） |
+| `DEPUTY_WITHOUT_PERMISSION_2XX` | 残っていない。③は「拒否」か「2xx」のときだけ検査済みで、①が不成立なら数えない（主体隊の規則のまま） |
+| `CONTRACT_DENY_2XX`・`CONTRACT_ALLOW_DENIED` | 残っていない。期待のステータス（403・404 等）に一致したときだけ成立とし、合わなければ「入力生成不能」に積む。網羅（検査済み）には数えていない |
+| 正常対照（到達率）・観測（SUPPORTER・GUEST） | 残っていない。正常対照は 2xx のときだけ成立。観測は応答分類をそのまま記録するだけで合否に数えない |
+| `CHILD_EXISTENCE_HIDING`・`CHILD_CROSS_TENANT` | 1回目の指摘1で直し済み（判定を `reachedAuthz` に共通化した） |
+| `SERVER_5XX`・`WRITE_STATE_CHANGED` | 認可の到達を前提にしない不変条件なので対象外 |
+
+2回目の修正の再実測で、違反集合（184 件）・要求数（5384 件）は変わらず、例外台帳の増減は無い。変わったのは検査件数だけ（上の表の「直す前」）。
+
+例外台帳の増減（1回目の修正。175 行 → 184 行）:
 
 - **消した 1 行（指摘2。誤計上と分かって出なくなった）**: `GET /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents` の `CROSS_TENANT_ADMIN`・`EXISTENCE_HIDING`。`SurveyController` はサービスへ `surveyId` と利用者 ID だけを渡し、応答の差（403 SURVEY_013／404 SURVEY_001）は子資源（アンケート）の実在から来ていた。親スコープだけを不在にすると割れない。子資源軸の `CHILD_EXISTENCE_HIDING`（2 行）と `CHILD_CROSS_TENANT`（1 行）は残る。
 - **足した 10 行（指摘1。有効な本文で比べて初めて認可に届き、割れた）**: いずれも `CHILD_EXISTENCE_HIDING`（別テナント管理者・非所属の 2 行ずつ）。`PATCH /api/v1/bulletin/threads/{threadId}/priority`（実在の子=403 COMMON_002／不在の子=404 BULLETIN_002）、`PUT /api/v1/bulletin/categories/{categoryId}`（403 COMMON_002／404 BULLETIN_001）、`POST /api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions`（403 SURVEY_022／404 SURVEY_001）、`POST /api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview` と組織版（403 VISIBILITY_001／404 SCHEDULE_001）。理由列は「第2段・修正隊の実測（指摘1: …）: <応答>」。
@@ -589,7 +615,7 @@ PR #5979 の Codex 検分で差し戻された 4 件を直した（製品コー�
 
 ### 所要（AC-23）
 
-WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。検分の指摘を直した後の再実測（`0aa213176a`、`--no-daemon`、`gradle-turnstile.sh` 経由、`verification-run.mjs` の検証コピー）は、通常モード **8 分 27 秒**（140 試験すべて緑・違反 184＝台帳 184、巡回本体〔`meta millis` の 4 shard 合計〕約 123 秒）、再生成モード 10 分 15 秒（同 約 126 秒）。
+WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。検分の指摘を直した後の再実測（`--no-daemon`、`gradle-turnstile.sh` 経由、`verification-run.mjs` の検証コピー）: 1回目の修正（`0aa213176a`）は通常モード **8 分 27 秒**（140 試験すべて緑・違反 184＝台帳 184、巡回本体〔`meta millis` の 4 shard 合計〕約 123 秒）、再生成モード 10 分 15 秒（同 約 126 秒）。2回目の修正（`50f2387abb`）は再生成モード 10 分 0 秒（141 試験すべて緑）、通常モード RUN2_PLACEHOLDER。
 
 ### 残る課題
 
