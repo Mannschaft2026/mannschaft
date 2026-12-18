@@ -3,6 +3,15 @@ package com.mannschaft.app.common.featuregate;
 import com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets.Target;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -10,6 +19,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -50,8 +62,88 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
 
+    private static final long ADMIN_ID = 926_120_701L;
+    private static final String SLUG_PREFIX = "a47t0-";
+    private static Long teamId;
+    private static String teamSlug;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @PersistenceContext
+    private EntityManager em;
+
     private static RequestPostProcessor loginUser() {
-        return user("926120701").roles("USER");
+        return user(Long.toString(ADMIN_ID)).roles("USER");
+    }
+
+    /** 有効なチームとその ADMIN（正常系で 200 を確かめるため）。 */
+    @BeforeEach
+    void ensureFixture() {
+        if (teamId != null && jdbc.queryForObject("SELECT COUNT(*) FROM teams WHERE id = ?", Integer.class, teamId) > 0) {
+            return;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            teamSlug = SLUG_PREFIX + java.util.UUID.randomUUID().toString().substring(0, 8);
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "A4-7 T0 チーム", teamSlug);
+            MembershipTestHelper.insertActiveUser(em, ADMIN_ID);
+            MembershipTestHelper.insertMembership(em, ADMIN_ID, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, ADMIN_ID, "ADMIN", teamId, null);
+            seedMemberDefaultPermissions();
+        });
+    }
+
+    /** /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。 */
+    private void seedMemberDefaultPermissions() {
+        RoleSeedSupport.ensureCanonical(em, "MEMBER");
+        long memberRoleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
+                .getSingleResult()).longValue();
+        for (String name : java.util.List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
+            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                    + "VALUES (:n, :n, 'TEAM', NOW(6), NOW(6)) ON DUPLICATE KEY UPDATE updated_at = NOW(6)")
+                    .setParameter("n", name).executeUpdate();
+            long pid = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
+                    .setParameter("n", name).getSingleResult()).longValue();
+            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                    + "SELECT :r, :p, 1, NOW(6) FROM DUAL WHERE NOT EXISTS "
+                    + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
+                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            em.createNativeQuery("UPDATE role_permissions SET is_default = 1 WHERE role_id = :r AND permission_id = :p")
+                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+        }
+    }
+
+    @AfterAll
+    static void cleanupFixture(@Autowired JdbcTemplate jdbc) {
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ?", ADMIN_ID);
+        jdbc.update("DELETE FROM memberships WHERE user_id = ?", ADMIN_ID);
+        jdbc.update("DELETE FROM users WHERE id = ?", ADMIN_ID);
+        jdbc.update("DELETE FROM teams WHERE slug LIKE '" + SLUG_PREFIX + "%'");
+        teamId = null;
+    }
+
+    /** 有効なスコープと ADMIN で呼べる対象の GET（200 になる正常系）。 */
+    private static String[] successfulGets() {
+        return new String[]{
+                "/api/v1/permissions?scopeType=TEAM&scopeId=" + teamId,
+                "/api/v1/notification-type-preferences",
+                "/api/v1/admin/permission-groups?scopeType=TEAM&scopeId=" + teamId,
+                "/api/v1/admin/member-permissions?scopeType=TEAM&scopeId=" + teamId,
+                "/api/v1/teams/" + teamSlug + "/permission-groups",
+                "/api/v1/teams/" + teamSlug + "/modules",
+                "/api/v1/teams/" + teamSlug + "/modules/catalog",
+                "/api/v1/teams/" + teamSlug + "/feature-display-policies"};
+    }
+
+    private void assertSuccessWithHeader(String expectedView) throws Exception {
+        for (String path : successfulGets()) {
+            MvcResult result = mockMvc.perform(get(path).with(loginUser())).andReturn();
+            assertThat(result.getResponse().getStatus()).as("200 になる正常系: %s 本文=%s", path,
+                    result.getResponse().getContentAsString()).isEqualTo(200);
+            assertThat(result.getResponse().getHeader(HEADER)).as(path).isEqualTo(expectedView);
+            assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).as(path).contains("no-store");
+        }
     }
 
     @Test
@@ -75,24 +167,16 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("対象の GET（開放中）: 応答ヘッダ OPEN と no-store が付く")
+    @DisplayName("対象の GET（開放中）: 有効なスコープと ADMIN で 200、応答ヘッダ OPEN と no-store が付く")
     void 対象のGETは開放中にOPENを返す() throws Exception {
-        for (String path : new String[]{"/api/v1/permissions", "/api/v1/notification-type-preferences"}) {
-            MvcResult result = mockMvc.perform(get(path).with(loginUser())).andReturn();
-            assertThat(result.getResponse().getHeader(HEADER)).as(path).isEqualTo("OPEN");
-            assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).as(path).contains("no-store");
-        }
+        assertSuccessWithHeader("OPEN");
     }
 
     @Test
     @ExtendedScopeClosed
-    @DisplayName("対象の GET（閉鎖中）: 応答ヘッダ CLOSED と no-store が付く")
+    @DisplayName("対象の GET（閉鎖中）: 有効なスコープと ADMIN で 200、応答ヘッダ CLOSED と no-store が付く")
     void 対象のGETは閉鎖中にCLOSEDを返す() throws Exception {
-        for (String path : new String[]{"/api/v1/permissions", "/api/v1/notification-type-preferences"}) {
-            MvcResult result = mockMvc.perform(get(path).with(loginUser())).andReturn();
-            assertThat(result.getResponse().getHeader(HEADER)).as(path).isEqualTo("CLOSED");
-            assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).as(path).contains("no-store");
-        }
+        assertSuccessWithHeader("CLOSED");
     }
 
     @Test
