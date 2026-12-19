@@ -13,6 +13,7 @@ import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingOperationKind;
 import com.mannschaft.app.billing.BillingOperationStatus;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
+import com.mannschaft.app.billing.BillingPlanPaidRecoveryService;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -36,14 +37,19 @@ class BillingPlanUnknownOutcomeRecoveryService {
     private final BillingChangePreviewRepository previews;
     private final BillingPriceBandVersionRepository bands;
     private final BillingPlanChangeGateway gateway;
+    private final BillingPlanPaidRecoveryService paidRecovery;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     /** 根拠が不足した場合は何も書かず、検疫と pointer を維持する。Stripe変更APIは呼ばない。 */
-    boolean recover(PaymentApprovalActor actor, UUID contractId, UUID changeId) {
-        return inspect(actor, contractId, changeId, true);
+    enum RecoveryStatus { ACTION_REQUIRED, PAID, UNRESOLVED }
+    RecoveryStatus recover(PaymentApprovalActor actor, UUID contractId, UUID changeId) {
+        // 返す前に現在の権限・操作者・Customerを再確認する。
+        approval.requireOwnedAttempt(actor, contractId, changeId, null, null);
+        if (paidRecovery.recover(actor, contractId, changeId)) return RecoveryStatus.PAID;
+        return inspect(actor, contractId, changeId, true) ? RecoveryStatus.ACTION_REQUIRED : RecoveryStatus.UNRESOLVED;
     }
     /** GET は確定済みの照合情報を検査するだけでDBを変更しない。 */
     boolean verifyCurrent(PaymentApprovalActor actor, UUID contractId, UUID changeId) {
@@ -67,7 +73,7 @@ class BillingPlanUnknownOutcomeRecoveryService {
         try { expected = mapper.readValue(preview.getAmountSnapshot(), BillingPlanChangePreviewService.AmountSnapshot.class); }
         catch (JsonProcessingException | IllegalArgumentException e) { return false; }
         var observation = gateway.inspectPendingPlanChange(change.getStripeSubscriptionRef()).orElse(null);
-        if (observation == null || observation.pendingExpiresAt() == null || observation.amountDue() == null
+        if (observation == null || !observation.pending() || observation.pendingExpiresAt() == null || observation.amountDue() == null
                 || !Instant.ofEpochSecond(observation.pendingExpiresAt()).isAfter(clock.instant())
                 || !Objects.equals(observation.operationRef(), operation.getId().toString())
                 || !Objects.equals(observation.subscriptionRef(), change.getStripeSubscriptionRef())
@@ -93,6 +99,8 @@ class BillingPlanUnknownOutcomeRecoveryService {
             snapshot = mapper.writeValueAsString(Map.of("items", List.of(Map.of("price", observation.pendingPriceRef(),
                     "quantity", observation.pendingQuantity())), "expiresAt", Instant.ofEpochSecond(observation.pendingExpiresAt()).toString()));
         } catch (JsonProcessingException e) { throw new IllegalStateException("保留変更を直列化できません", e); }
+        Long observedChangeVersion = change.getVersion();
+        String observedAmountSnapshot = preview.getAmountSnapshot();
         Boolean recovered = transaction.execute(tx -> {
             // 取消側と同じ順序で operation → contract → change をロックし、外部読取後の状態を再確認する。
             var lockedOperation = entityManager.find(BillingContractOperationEntity.class, operation.getId(), LockModeType.PESSIMISTIC_WRITE);
@@ -104,9 +112,9 @@ class BillingPlanUnknownOutcomeRecoveryService {
             var currentPreview = previews.findByIdAndContractIdAndDeletedAtIsNull(attempt.getPreviewId(), contractId).orElse(null);
             var currentBand = currentPreview == null ? null : bands.findByIdAndDeletedAtIsNull(currentPreview.getToPriceBandVersionId()).orElse(null);
             if (currentPreview == null || currentBand == null
-                    || !Objects.equals(currentPreview.getAmountSnapshot(), preview.getAmountSnapshot())
+                    || !Objects.equals(currentPreview.getAmountSnapshot(), observedAmountSnapshot)
                     || !Objects.equals(currentBand.getStripePriceRef(), observation.pendingPriceRef())
-                    || !Objects.equals(lockedChange.getVersion(), change.getVersion())
+                    || !Objects.equals(lockedChange.getVersion(), observedChangeVersion)
                     || lockedOperation.getStatus() != BillingOperationStatus.RECONCILIATION_REQUIRED
                     || !Objects.equals(lockedOperation.getId(), lockedChange.getOperationId())
                     || !Objects.equals(lockedChange.getContractId(), contractId)

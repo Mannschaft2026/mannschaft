@@ -23,7 +23,7 @@ import lombok.experimental.SuperBuilder;
 @EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
-class BillingPlanApprovalAttemptEntity extends UuidV7Entity {
+public class BillingPlanApprovalAttemptEntity extends UuidV7Entity {
     @Column(name = "approval_id", nullable = false, columnDefinition = "BINARY(16)") private UUID approvalId;
     @Column(name = "preview_id", nullable = false, columnDefinition = "BINARY(16)") private UUID previewId;
     @Column(name = "contract_id", nullable = false, columnDefinition = "BINARY(16)") private UUID contractId;

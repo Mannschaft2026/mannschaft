@@ -2041,21 +2041,24 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);
             var pending = subscription.getPendingUpdate();
-            if (pending == null || pending.getExpiresAt() == null || subscription.getLatestInvoice() == null
-                    || pending.getSubscriptionItems() == null || pending.getSubscriptionItems().size() != 1) {
+            if (subscription.getLatestInvoice() == null) return java.util.Optional.empty();
+            var items = pending != null ? pending.getSubscriptionItems()
+                    : subscription.getItems() == null ? null : subscription.getItems().getData();
+            if (items == null || items.size() != 1 || (pending != null && pending.getExpiresAt() == null)) {
                 return java.util.Optional.empty();
             }
             Invoice invoice = Invoice.retrieve(subscription.getLatestInvoice(),
                     InvoiceRetrieveParams.builder().addExpand("payment_intent").build(), null);
-            var item = pending.getSubscriptionItems().get(0);
+            var item = items.get(0);
             var details = invoice.getSubscriptionDetails();
             var metadata = details == null ? null : details.getMetadata();
             var intent = invoice.getPaymentIntentObject();
-            if (item.getPrice() == null || metadata == null || intent == null) return java.util.Optional.empty();
+            if (item.getPrice() == null || metadata == null) return java.util.Optional.empty();
             return java.util.Optional.of(new PendingPlanOutcome(subscription.getId(), subscription.getCustomer(),
                     invoice.getId(), invoice.getCustomer(), invoice.getSubscription(), metadata.get("billingOperationId"),
-                    invoice.getStatus(), invoice.getBillingReason(), intent.getStatus(), invoice.getAmountDue(),
-                    invoice.getCurrency(), pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(), previewLines(invoice)));
+                    invoice.getStatus(), invoice.getBillingReason(), intent == null ? null : intent.getStatus(), invoice.getAmountDue(),
+                    invoice.getCurrency(), pending == null ? null : pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(),
+                    previewLines(invoice), pending != null));
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }

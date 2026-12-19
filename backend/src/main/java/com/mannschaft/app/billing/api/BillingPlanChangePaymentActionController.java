@@ -63,7 +63,7 @@ public class BillingPlanChangePaymentActionController {
             reason = "進行中の課金操作を照合して継続できるようにするため")
     @PostMapping("/{contractId}/changes/{changeId}/payment-action/recovery")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<Boolean>> recover(@PathVariable UUID contractId, @PathVariable UUID changeId,
+    public ResponseEntity<ApiResponse<BillingPlanUnknownOutcomeRecoveryService.RecoveryStatus>> recover(@PathVariable UUID contractId, @PathVariable UUID changeId,
                                                          HttpServletRequest servletRequest) {
         PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
         rateLimit.check(servletRequest, actor);
