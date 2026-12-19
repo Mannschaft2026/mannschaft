@@ -52,6 +52,12 @@ class MembershipResumeStripeSnapshotTest {
             assertThat(result.amountDue()).isEqualTo(1000L);
             assertThat(result.paymentMethodId()).isEqualTo("pm_1");
             assertThat(result.items()).singleElement().satisfies(i -> assertThat(i.unitAmount()).isEqualTo(1000L));
+            when(sub.getDefaultPaymentMethod()).thenReturn(null);
+            when(sub.getDefaultSource()).thenReturn("card_legacy");
+            assertThatThrownBy(() -> new StripePaymentProviderImpl().retrieveMembershipResumeSnapshot("sub_1"))
+                    .isInstanceOf(BusinessException.class);
+            when(sub.getDefaultSource()).thenReturn(null);
+            when(sub.getDefaultPaymentMethod()).thenReturn("pm_1");
             when(invoice.getAmountDue()).thenReturn(1100L);
             assertThatThrownBy(() -> new StripePaymentProviderImpl().retrieveMembershipResumeSnapshot("sub_1"))
                     .isInstanceOf(BusinessException.class);

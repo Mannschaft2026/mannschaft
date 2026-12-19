@@ -1894,6 +1894,11 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             }
             String paymentMethod = subscription.getDefaultPaymentMethod();
             if (paymentMethod == null || paymentMethod.isBlank()) {
+                // Subscription の legacy default_source が Customer 既定より優先されるため、
+                // PM として特定できない場合は見積もらず閉じる。
+                if (subscription.getDefaultSource() != null && !subscription.getDefaultSource().isBlank()) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
                 Customer customer = Customer.retrieve(subscription.getCustomer());
                 if (customer.getInvoiceSettings() != null) paymentMethod = customer.getInvoiceSettings().getDefaultPaymentMethod();
             }
