@@ -23,6 +23,7 @@ import lombok.experimental.SuperBuilder;
         @UniqueConstraint(name = "uk_bcaa_contract", columnNames = "contract_id"),
         @UniqueConstraint(name = "uk_bcaa_session", columnNames = "stripe_session_ref"),
         @UniqueConstraint(name = "uk_bcaa_intent", columnNames = "stripe_initial_intent_ref"),
+        @UniqueConstraint(name = "uk_bcaa_invoice", columnNames = "stripe_initial_invoice_ref"),
         @UniqueConstraint(name = "uk_bcaa_schedule", columnNames = "stripe_schedule_ref"),
         @UniqueConstraint(name = "uk_bcaa_subscription", columnNames = "stripe_subscription_ref")
 })
@@ -44,6 +45,7 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
     @Column(name = "next_start_at", nullable = false) private Instant nextStartAt;
     @Column(name = "stripe_session_ref", length = 255) private String stripeSessionRef;
     @Column(name = "stripe_initial_intent_ref", length = 255) private String stripeInitialIntentRef;
+    @Column(name = "stripe_initial_invoice_ref", length = 255) private String stripeInitialInvoiceRef;
     @Column(name = "stripe_payment_method_ref", length = 255) private String stripePaymentMethodRef;
     @Column(name = "stripe_schedule_ref", length = 255) private String stripeScheduleRef;
     @Column(name = "stripe_subscription_ref", length = 255) private String stripeSubscriptionRef;
@@ -62,15 +64,17 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
         updatedAt = now;
     }
 
-    void recordInitial(String eventRef, String intentRef, String paymentMethodRef, Instant now) {
+    void recordInitial(String eventRef, String intentRef, String invoiceRef, String paymentMethodRef, Instant now) {
         if ((status == BillingCheckoutAttemptStatus.INITIAL_VERIFIED
                 || status == BillingCheckoutAttemptStatus.SCHEDULE_CREATING
                 || status == BillingCheckoutAttemptStatus.SCHEDULED
                 || status == BillingCheckoutAttemptStatus.ACTIVE)
-                && intentRef.equals(stripeInitialIntentRef) && paymentMethodRef.equals(stripePaymentMethodRef)) return;
+                && intentRef.equals(stripeInitialIntentRef) && java.util.Objects.equals(invoiceRef, stripeInitialInvoiceRef)
+                && paymentMethodRef.equals(stripePaymentMethodRef)) return;
         if (status != BillingCheckoutAttemptStatus.CHECKOUT_READY) throw new IllegalStateException("初回決済の状態が一致しません");
         verifiedCheckoutEventRef = eventRef;
         stripeInitialIntentRef = intentRef;
+        stripeInitialInvoiceRef = invoiceRef;
         stripePaymentMethodRef = paymentMethodRef;
         status = BillingCheckoutAttemptStatus.INITIAL_VERIFIED;
         updatedAt = now;

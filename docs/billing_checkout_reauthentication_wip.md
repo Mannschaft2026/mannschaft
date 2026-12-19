@@ -17,3 +17,9 @@
 Stripe test mode の 2025-02-24.acacia では、payment Checkout（初回1,277 JPY）と setup Checkout（初回0円）の両方で、完了後に Customer 所有の off-session 支払手段を用いて翌月 JST 開始の Schedule を作れた。test clock 進行後はいずれも 3,300 JPY の invoice が paid となった。初回に `invoice_creation` を有効化すると支払済み invoice を発行できるが、invoice の subscription は null であり、現行の subscription 逆引きだけでは契約に紐付かない。
 
 Stripe の税込10%・1明細で初回852円の試験では invoice の税額77円・税抜775円となり、現行見積の税額78円・税抜774円と異なった。従来の税表示と正本整合を保つ方策は未決定であるため、この結果を理由に見積や税の計算を変更しない。0円 setup は invoice が発行されず、0円初回の請求書発行条件も未決定である。
+
+初回 `invoice_creation` を有効にした実 Stripe test では、税込1,277円・内税116円の1明細と契約 metadata は作成されたが、`subscription` は null である。初回 invoice 用の未接続 dispatcher は、署名検証後に DB ロックの外で Stripe invoice を全明細再取得し、試行に保存した invoice・Customer・契約・scope・金額・税と一致する場合だけ既存の投影へ渡す。invoice が Checkout 確認に先着した場合は再送が必要である。税額の不一致や未検証内容は投影しない。
+
+試験口座の webhook は `2025-07-30.basil` の `total_taxes` / line `taxes` を送ったが、既存 parser は `tax` / `tax_amounts` / `tax_rates` を読む。再取得の `2025-02-24.acacia` では税明細を確認できた。一方、実際の内税 invoice は subtotal=1,277、tax=116、total=1,277 となるため、既存投影の `subtotal - discount + tax = total` 検証は内税を二重加算して拒否する。既存投影を修正して試験するまで dispatcher は配線しない。
+
+継続 Schedule は Price だけでは税率が付かず、test invoice の税は空だった。phase に test TaxRate 10% を付けると次月は税込3,300円・税抜3,000円・税300円を確認した。ただし現行マスタには Stripe TaxRate ID の永続参照が無く、税 snapshot と実際の TaxRate の解決・一致検証は未実装である。初回0円は既存無償と同様に初回支払い・初回 invoice を作らず、翌月以降の invoice を通常投影する方針を採用する。

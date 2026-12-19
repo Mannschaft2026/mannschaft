@@ -48,7 +48,7 @@ class BillingCheckoutAttemptTransactionService {
     record VerifiedCheckoutEvidence(String eventId, String sessionId, String sessionStatus, String mode,
             String paymentStatus, String customer, String currency, Long amountTotal, String intentId,
             String intentStatus, String intentCustomer, String intentUsage, String intentCurrency, Long intentAmountReceived,
-            String paymentMethodId,
+            String invoiceId, String paymentMethodId,
             String paymentMethodCustomer) { }
     /** Stripe API から取得した Schedule。未検証の Webhook payload を直接使わない。 */
     record VerifiedScheduleEvidence(String scheduleId, String scheduleStatus, String customer, String paymentMethodId,
@@ -110,12 +110,12 @@ class BillingCheckoutAttemptTransactionService {
                     || !attempt.getCurrency().equalsIgnoreCase(e.currency())
                     || !Objects.equals(e.amountTotal(), attempt.getInitialAmount())
                     || !attempt.getCurrency().equalsIgnoreCase(e.intentCurrency())
-                    || !Objects.equals(e.intentAmountReceived(), attempt.getInitialAmount())))
+                    || !Objects.equals(e.intentAmountReceived(), attempt.getInitialAmount()) || blank(e.invoiceId())))
                 || (!paid && (!"setup".equals(e.mode()) || !"no_payment_required".equals(e.paymentStatus())
-                    || (e.amountTotal() != null && e.amountTotal() != 0L)))) {
+                    || e.invoiceId() != null || (e.amountTotal() != null && e.amountTotal() != 0L)))) {
             throw conflict();
         }
-        attempt.recordInitial(e.eventId(), e.intentId(), e.paymentMethodId(), clock.instant());
+        attempt.recordInitial(e.eventId(), e.intentId(), e.invoiceId(), e.paymentMethodId(), clock.instant());
     }
 
     @Transactional
