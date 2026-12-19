@@ -1,23 +1,39 @@
 package com.mannschaft.app.member;
 
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.dashboard.MinRole;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.stubbing.Answer;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.RequestBuilder;
-
+import com.mannschaft.app.member.dto.CopyMembersRequest;
+import com.mannschaft.app.member.dto.PublishRequest;
+import com.mannschaft.app.member.entity.MemberProfileEntity;
+import com.mannschaft.app.member.entity.TeamPageEntity;
+import com.mannschaft.app.member.service.MemberProfileService;
+import com.mannschaft.app.member.service.TeamPageService;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.stubbing.Answer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.RequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
@@ -42,6 +58,16 @@ import static org.mockito.Mockito.doAnswer;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("PR #3387 D-3T 試練 AC-9: 閲覧の判定は最新の状態を読む（latch 並行・実 DB）")
 class MemberReadAuthzFreshnessIT extends MemberTxBoundaryITSupport {
+
+    @Autowired private TeamPageService pageService;
+    @Autowired private MemberProfileService profileService;
+    @Autowired private UserRepository users;
+
+    private Long deputy;
+    private Long target;
+    private Long alternateOrg;
+    private String trigger;
+
 
     /** 期待する拒否の形。 */
     enum Denial { NOT_FOUND, FORBIDDEN, DEFAULT_SETTINGS }
@@ -238,5 +264,168 @@ class MemberReadAuthzFreshnessIT extends MemberTxBoundaryITSupport {
     @DisplayName("AC-9 ⑥: ページ取得の前に公開→下書きを確定させたら組織の非管理者は拒否される")
     void 下書き化は判定に効く(PagePath pagePath) throws Exception {
         runPageReduction(pagePath, memId, "UPDATE team_pages SET status = 'DRAFT' WHERE id = ?");
+    }
+
+    // CMP-260926-0030: 認可先読み後の再読と member 内の原子性。
+    // 既存の context・callReal を共有し、HTTP 契約は MemberOrganizationDraftAccessIT で検査する。
+    // 保存途中の SQL 失敗2件は既存原子性の characterization（初回 green が正常）。
+    /** CMP-260926-0030 の追加フィクスチャは、この8ケースの実行中だけ作成する。 */
+    private void withDraftFixture(Runnable test) {
+        try {
+            draftFixture();
+            test.run();
+        } finally {
+            cleanDraftFixture();
+        }
+    }
+
+    private void draftFixture() {
+        deputy = users.save(UserEntity.builder().email("draft-boundary-" + nonce + "@example.com")
+                .lastName("試練").firstName("副管理者").displayName("副管理者").isSearchable(true).locale("ja")
+                .timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build()).getId();
+        inNewTx(() -> {
+            MembershipTestHelper.insertMembership(em, deputy, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, orgId);
+            alternateOrg = TeamOrgFixtureHelper.insertOrganization(em, "再読の別組織", "draft-race-" + nonce);
+        });
+        target = teamPageRepository.save(TeamPageEntity.builder().organizationId(orgId).title("コピー先")
+                .slug("draft-target-" + nonce).pageType(PageType.YEARLY).status(PageStatus.PUBLISHED).build()).getId();
+    }
+
+    private void cleanDraftFixture() {
+        if (trigger != null) jdbc.execute("DROP TRIGGER " + trigger);
+        if (target != null) {
+            jdbc.update("DELETE FROM member_profiles WHERE team_page_id = ?", target);
+            jdbc.update("DELETE FROM team_pages WHERE id = ?", target);
+        }
+        if (deputy != null) {
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", deputy);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", deputy);
+            jdbc.update("DELETE FROM users WHERE id = ?", deputy);
+        }
+        if (alternateOrg != null) jdbc.update("DELETE FROM organizations WHERE id = ?", alternateOrg);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 状態変更の先読後に下書き化またはscope変更が確定したら拒否する(boolean changeScope) {
+        withDraftFixture(() -> {
+            AtomicBoolean changed = new AtomicBoolean();
+            doAnswer(inv -> {
+                Object permitted = callReal(inv);
+                if (deputy.equals(inv.getArgument(0)) && orgId.equals(inv.getArgument(1))
+                        && changed.compareAndSet(false, true)) {
+                    replacePageState(changeScope);
+                }
+                return permitted;
+            }).when(accessControlService).isAdminOrAbove(any(), any(), any());
+
+            assertThatThrownBy(() -> pageService.changeStatus(deputy, pubPageId, new PublishRequest("PUBLISHED")))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getErrorCode()).isEqualTo(MemberErrorCode.PAGE_NOT_FOUND);
+            assertThat(changed).as("初回の親読取後・保存前に別TXの変更を確定した").isTrue();
+            assertExternalChangeOnly(changeScope);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void コピー元の先読後に下書き化またはscope変更が確定したら複製しない(boolean changeScope) {
+        withDraftFixture(() -> {
+            AtomicBoolean changed = new AtomicBoolean();
+            doAnswer(inv -> {
+                Object permitted = callReal(inv);
+                if (deputy.equals(inv.getArgument(0)) && orgId.equals(inv.getArgument(1))
+                        && changed.compareAndSet(false, true)) {
+                    replacePageState(changeScope);
+                }
+                return permitted;
+            }).when(accessControlService).hasRoleOrAbove(any(), any(), any(), any());
+
+            assertThatThrownBy(() -> profileService.copyMembers(deputy, target, new CopyMembersRequest(pubPageId)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getErrorCode()).isEqualTo(MemberErrorCode.PAGE_NOT_FOUND);
+            assertThat(changed).as("コピー元の初回読取後・保存前に別TXの変更を確定した").isTrue();
+            assertThat(targetCount()).isZero();
+            assertExternalChangeOnly(changeScope);
+        });
+    }
+
+    @Test
+    void 状態変更の権限照会はmemberのTX外で行う() {
+        withDraftFixture(() -> {
+            observeAccessControlAndNameResolver();
+            pageService.changeStatus(admId, pubPageId, new PublishRequest("DRAFT"));
+            assertOutsideMemberTx(observations);
+            assertThat(jdbc.queryForObject("SELECT status FROM team_pages WHERE id = ?", String.class, pubPageId))
+                    .isEqualTo("DRAFT");
+        });
+    }
+
+    @Test
+    void コピー元と先の権限照会はmemberのTX外で行う() {
+        withDraftFixture(() -> {
+            observeAccessControlAndNameResolver();
+            profileService.copyMembers(admId, target, new CopyMembersRequest(pubPageId));
+            assertOutsideMemberTx(observations);
+            assertThat(targetCount()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void 二件目のコピー保存が失敗したら一件目も残さない() {
+        withDraftFixture(() -> {
+            profileRepository.save(MemberProfileEntity.builder().teamPageId(pubPageId)
+                    .displayName("copy-second-" + nonce).sortOrder(1).build());
+            trigger = "draft_copy_fail_" + nonce;
+            jdbc.execute("CREATE TRIGGER " + trigger + " BEFORE INSERT ON member_profiles FOR EACH ROW BEGIN "
+                    + "IF NEW.team_page_id = " + target + " AND NEW.display_name = 'copy-second-" + nonce + "' THEN "
+                    + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'draft copy rollback probe'; END IF; END");
+
+            assertThatThrownBy(() -> profileService.copyMembers(admId, target, new CopyMembersRequest(pubPageId)))
+                    .hasStackTraceContaining("draft copy rollback probe");
+            assertThat(targetCount()).as("別TXに分かれた一件目を残してはならない").isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_profiles WHERE team_page_id = ?",
+                    Long.class, pubPageId)).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void ステータス保存が失敗したら元の状態が残る() {
+        withDraftFixture(() -> {
+            trigger = "draft_status_fail_" + nonce;
+            jdbc.execute("CREATE TRIGGER " + trigger + " BEFORE UPDATE ON team_pages FOR EACH ROW BEGIN "
+                    + "IF NEW.id = " + pubPageId + " AND NEW.status = 'DRAFT' THEN "
+                    + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'draft status rollback probe'; END IF; END");
+
+            assertThatThrownBy(() -> pageService.changeStatus(admId, pubPageId, new PublishRequest("DRAFT")))
+                    .hasStackTraceContaining("draft status rollback probe");
+            assertThat(jdbc.queryForObject("SELECT status FROM team_pages WHERE id = ?", String.class, pubPageId))
+                    .isEqualTo("PUBLISHED");
+        });
+    }
+
+    private void replacePageState(boolean changeScope) {
+        // 別TXでコミットする。呼出元のmember TXと同じスナップショットを更新する試験にしない。
+        inNewTx(() -> {
+            if (changeScope) {
+                em.createQuery("UPDATE TeamPageEntity p SET p.organizationId = :org WHERE p.id = :id")
+                        .setParameter("org", alternateOrg).setParameter("id", pubPageId).executeUpdate();
+            } else {
+                em.createQuery("UPDATE TeamPageEntity p SET p.status = :status WHERE p.id = :id")
+                        .setParameter("status", PageStatus.DRAFT).setParameter("id", pubPageId).executeUpdate();
+            }
+        });
+    }
+
+    private void assertExternalChangeOnly(boolean changedScope) {
+        assertThat(jdbc.queryForObject("SELECT status FROM team_pages WHERE id = ?", String.class, pubPageId))
+                .isEqualTo(changedScope ? "PUBLISHED" : "DRAFT");
+        assertThat(jdbc.queryForObject("SELECT organization_id FROM team_pages WHERE id = ?", Long.class, pubPageId))
+                .isEqualTo(changedScope ? alternateOrg : orgId);
+    }
+
+    private long targetCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM member_profiles WHERE team_page_id = ?", Long.class, target);
     }
 }
