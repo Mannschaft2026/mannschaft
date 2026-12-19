@@ -40,6 +40,9 @@ public class MemberPaymentWebhookService {
         Long memberPaymentId = Long.parseLong(event.memberPaymentId());
         MemberPaymentEntity payment = memberPaymentRepository.findByIdForUpdate(memberPaymentId).orElse(null);
         if (payment == null) {
+            if (event.paymentDetails() != null) {
+                throw new StripeWebhookRetryableException("チーム大会費の決済行がありません");
+            }
             log.warn("支払い記録が見つかりません: memberPaymentId={}", memberPaymentId);
             return;
         }
@@ -93,6 +96,9 @@ public class MemberPaymentWebhookService {
         Long memberPaymentId = Long.parseLong(event.memberPaymentId());
         MemberPaymentEntity payment = memberPaymentRepository.findByIdForUpdate(memberPaymentId).orElse(null);
         if (payment == null) {
+            if (event.paymentDetails() != null) {
+                throw new StripeWebhookRetryableException("チーム大会費の決済行がありません");
+            }
             log.warn("支払い記録が見つかりません: memberPaymentId={}", memberPaymentId);
             return;
         }
