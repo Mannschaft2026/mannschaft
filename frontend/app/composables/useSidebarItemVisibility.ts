@@ -64,6 +64,9 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
     }).canViewHourlyRate
   }
   if (item.access === 'loyalty-operate') return !ctx.memberLensActive && ctx.loyaltyAllowed
+  // 組織で付与された予算の読取権限を確認してから共通の表示判定へ進む。
+  if (item.access === 'shift-budget-view'
+    && (ctx.scopeType !== 'organization' || ctx.memberLensActive || !ctx.can('BUDGET_VIEW'))) return false
   // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。運営でも出さない。モジュール判定は残す。
   if (item.access === 'receipt-manage') {
     if (ctx.memberLensActive) return false
