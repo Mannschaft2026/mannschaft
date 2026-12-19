@@ -431,11 +431,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
-    public CheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId) {
+    public TeamTournamentCheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId) {
         try {
             var session = Session.retrieve(sessionId);
-            return new CheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
-                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE));
+            String paymentIntentStatus = session.getPaymentIntent() == null ? null
+                    : com.stripe.model.PaymentIntent.retrieve(session.getPaymentIntent()).getStatus();
+            return new TeamTournamentCheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
+                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE),
+                    session.getStatus(), session.getPaymentStatus(), paymentIntentStatus);
         } catch (StripeException e) {
             log.error("大会チーム費 Checkout 取得失敗: sessionId={}", sessionId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);

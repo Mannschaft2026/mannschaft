@@ -107,7 +107,9 @@ public interface StripePaymentProvider {
             Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey);
 
     /** 作成済みチーム大会費 Checkout を取得する。 */
-    CheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId);
+    TeamTournamentCheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId);
+    record TeamTournamentCheckoutSessionInfo(String sessionId, String checkoutUrl, java.time.LocalDateTime expiresAt,
+                                             String sessionStatus, String paymentStatus, String paymentIntentStatus) { }
 
     /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
     CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
