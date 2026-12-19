@@ -52,6 +52,7 @@ class MemberRefundRecoveryTest {
         when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
         when(payment.getId()).thenReturn(30L);
         when(payment.getUserId()).thenReturn(8L);
+        when(payment.getPayerUserId()).thenReturn(null);
         when(payment.getPaymentMethod()).thenReturn(PaymentMethod.STRIPE);
         when(payment.getStatus()).thenReturn(PaymentStatus.PAID);
         when(payment.getCurrency()).thenReturn("JPY");
@@ -64,7 +65,7 @@ class MemberRefundRecoveryTest {
         when(attempt.getPaymentItemId()).thenReturn(20L);
         when(attempt.getStripePaymentIntentId()).thenReturn("pi_original");
         when(attempt.getStripeChargeId()).thenReturn("ch_original");
-        when(attempt.getCurrency()).thenReturn("JPY");
+        when(attempt.getCurrency()).thenReturn("jpy");
         when(attempt.getCapturedMinor()).thenReturn(3000L);
         when(attempt.getRefundedMinor()).thenReturn(0L);
         when(attempt.getAmountMinor()).thenReturn(3000L);
@@ -72,7 +73,7 @@ class MemberRefundRecoveryTest {
         String contents = String.join(":", "30", "8", "none", vault.hash("会費"), "pi_original", "ch_original",
                 "3000", "0", "none", "REVERSE_TRANSFER_UNSET", "REFUND_APPLICATION_FEE_UNSET");
         var binding = new PaymentApprovalStore.Binding("7", "old-session", "MEMBER_PAYMENT_REFUND", "ORGANIZATION:10",
-                "30", 3000, "JPY", contents, "ORIGINAL_PAYMENT_METHOD");
+                "30", 3000, "jpy", contents, "ORIGINAL_PAYMENT_METHOD");
         when(attempt.getBindingHash()).thenReturn(vault.hash(binding.toString()));
         when(stripe.retrieveRefundableCharge("pi_original")).thenReturn(new StripePaymentProvider.RefundableCharge(
                 "pi_original", "ch_original", 3000, 3000, "jpy", null));
@@ -94,7 +95,7 @@ class MemberRefundRecoveryTest {
         ArgumentCaptor<PaymentApprovalStore.ApprovalBinding> captured = ArgumentCaptor.forClass(PaymentApprovalStore.ApprovalBinding.class);
         verify(approvals).prepare(captured.capture());
         var binding = captured.getValue();
-        var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "JPY", null);
+        var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
         when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
                 7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId));
         when(reauthorizations.findByApprovalId(approvalId)).thenReturn(Optional.empty());
