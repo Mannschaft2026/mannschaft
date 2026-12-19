@@ -476,7 +476,6 @@ public class BillingContractOperationSagaService {
     <T> T recoverResume(UUID contractId, Long actorId, String requestHash, ResumeAttempt attempt,
             String customerRef, Supplier<T> reflection, Supplier<T> convergedRead) {
         return reserveTransactionTemplate.execute(tx -> {
-            BillingContractEntity contract = lockContractForUpdate(contractId);
             var operation = entityManager.find(BillingContractOperationEntity.class, attempt.operationId(),
                     LockModeType.PESSIMISTIC_WRITE);
             if (operation == null || operation.getDeletedAt() != null
@@ -490,6 +489,7 @@ public class BillingContractOperationSagaService {
             if (operation.getStatus() == BillingOperationStatus.APPLIED) {
                 return convergedRead.get();
             }
+            BillingContractEntity contract = lockContractForUpdate(contractId);
             UUID pointerOperation = pointerRepository.findById(contractId)
                     .map(ActiveBillingContractOperationPointerEntity::getOperationId).orElse(null);
             if (!BillingResumeRecoveryMatch.lockedMatches(attempt.operationId(), attempt.version(), actorId,

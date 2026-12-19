@@ -198,7 +198,10 @@ public class BillingContractCancelResumeController {
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
             if (decision.responseStatus() == null && recoverFailed != null) {
-                return ResponseEntity.ok(ApiResponse.of(recoverFailed.get()));
+                var recovered = ApiResponse.of(recoverFailed.get());
+                idempotencyService.completeRecoveredResume(decision.id(), requestHash, HttpStatus.OK.value(),
+                        writeJson(recovered));
+                return ResponseEntity.ok(recovered);
             }
             checkReplay.run();
             return replay(decision);

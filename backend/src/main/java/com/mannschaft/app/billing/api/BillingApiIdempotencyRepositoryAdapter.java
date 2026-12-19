@@ -72,6 +72,13 @@ class BillingApiIdempotencyRepositoryAdapter implements BillingApiIdempotencyRep
 
     @Override
     @Transactional
+    public int completeRecoveredResume(UUID id, String requestHash, int responseStatus,
+            String responseJson, Instant completedAt) {
+        return idempotencyJpaRepository.completeRecoveredResume(id, requestHash, responseStatus, responseJson, completedAt);
+    }
+
+    @Override
+    @Transactional
     public int failIfLeaseOwner(UUID id, String leaseOwner, Integer responseStatus,
                                 String responseJson, Instant completedAt) {
         if (id == null || leaseOwner == null) {
