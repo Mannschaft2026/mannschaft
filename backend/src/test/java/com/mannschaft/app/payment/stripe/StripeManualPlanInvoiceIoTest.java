@@ -95,7 +95,7 @@ class StripeManualPlanInvoiceIoTest {
             verify(invoice).pay(payment.capture(), key.capture());
             assertThat(payment.getValue().getPaymentMethod()).isEqualTo("pm_approved");
             assertThat(payment.getValue().getOffSession()).isFalse();
-            assertThat(payment.getValue().getPaidOutOfBand()).isFalse();
+            assertThat(payment.getValue().getPaidOutOfBand()).isNull();
             assertThat(key.getValue().getIdempotencyKey()).isEqualTo("invoice-pay");
         }
     }

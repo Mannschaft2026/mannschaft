@@ -99,7 +99,7 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
                 throw new IllegalStateException("approved invoice changed before payment");
             }
             current.pay(InvoicePayParams.builder()
-                    .setPaymentMethod(approved.paymentMethod()).setOffSession(false).setPaidOutOfBand(false)
+                    .setPaymentMethod(approved.paymentMethod()).setOffSession(false)
                     .build(), options(key));
         } catch (StripeException e) {
             throw stripeFailure(e);
