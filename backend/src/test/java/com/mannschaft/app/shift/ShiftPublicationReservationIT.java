@@ -3,6 +3,7 @@ package com.mannschaft.app.shift;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shift.dto.SlotAssignmentMoveRequest;
 import com.mannschaft.app.shift.dto.SlotAssignmentPatchRequest;
 import com.mannschaft.app.shift.dto.UpdateShiftSlotRequest;
@@ -26,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
@@ -121,6 +123,73 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(reservations.reserve(schedule, GENERATION, createAttempt())).isEqualTo(ACTIVE);
+    }
+
+    @Test
+    void reservedSlotReadUsesCommittedInputEvenWhenCallerAlreadyReadTheOldSlot() {
+        long schedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        var writer = new TransactionTemplate(transactionManager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(slotRepository.findById(slotId).orElseThrow().getStartTime())
+                    .isEqualTo(LocalTime.of(9, 0));
+            writer.executeWithoutResult(writeStatus -> {
+                scheduleRepository.findByIdForUpdate(schedule).orElseThrow();
+                slotRepository.findByIdForUpdate(slotId).orElseThrow().applyUpdate(
+                        SLOT_DATE.plusDays(1), LocalTime.of(22, 0), LocalTime.of(3, 0),
+                        null, null, ShiftAssignedUserIds.serialize(List.of(ASSIGNEE + 1)), null, true);
+            });
+
+            assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            var input = reservations.readReservedSlot(schedule, GENERATION, attempt, slotId).orElseThrow();
+            assertThat(input).isEqualTo(new ReservedSlotInput(
+                    slotId, SLOT_DATE.plusDays(1), LocalTime.of(22, 0), LocalTime.of(3, 0), true,
+                    List.of(ASSIGNEE + 1)));
+            assertThatThrownBy(() -> input.assignedUserIds().add(ASSIGNEE))
+                    .isInstanceOf(UnsupportedOperationException.class);
+        });
+    }
+
+    @Test
+    void reservedSlotReadRejectsWrongReservationAndIgnoresSlotsOutsideTheParent() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of()).getId();
+        long otherSlotId = createSlot(otherSchedule, 9, 12, List.of(ASSIGNEE)).getId();
+        long deletedSlotId = createSlot(schedule, 14, 17, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        UUID unreserved = createAttempt();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                assertThat(slotRepository.softDeleteById(deletedSlotId)).isEqualTo(1));
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, slotId).orElseThrow()
+                .assignedUserIds()).isEmpty();
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, otherSlotId)).isEmpty();
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, deletedSlotId)).isEmpty();
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION, unreserved, slotId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlot(otherSchedule, GENERATION, attempt, otherSlotId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION + 1, attempt, slotId))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void reservedSlotReadRejectsClosedReservation(Outcome outcome) {
+        long schedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        assertThat(reservations.close(schedule, GENERATION, attempt, outcome))
+                .isEqualTo(ShiftPublicationReservationApi.ReservationState.valueOf(outcome.name()));
+
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION, attempt, slotId))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @ParameterizedTest
