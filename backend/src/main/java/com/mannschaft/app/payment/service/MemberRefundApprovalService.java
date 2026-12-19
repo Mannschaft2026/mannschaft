@@ -77,17 +77,7 @@ public class MemberRefundApprovalService {
         var existing = attempts.findByApprovalId(approvalId);
         if (existing.isPresent()) {
             var attempt = existing.get();
-            if (!attempt.getMemberPaymentId().equals(paymentId) || !attempt.getPaymentItemId().equals(itemId)
-                    || !attempt.getActorUserId().equals(actor.userId())
-                    || !attempt.getSessionHash().equals(actor.sessionHash())
-                    || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
-                    || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED) throw required();
-            var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(),
-                    attempt.getStripeChargeId(), attempt.getCapturedMinor(), attempt.getRefundedMinor(),
-                    attempt.getCurrency(), null);
-            var binding = binding(scope, scopeId, actor, new Snapshot(payment, item, historical));
-            if (!attempt.getBindingHash().equals(vault.hash(binding.toString()))) throw required();
-            approvals.requireConsumed(approvalId, binding);
+            requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
             return result(attempt);
         }
         if (attempts.existsByMemberPaymentIdAndStatusNot(paymentId, MemberRefundAttemptEntity.Status.FAILED)) {
@@ -105,6 +95,37 @@ public class MemberRefundApprovalService {
                 .refundedMinor(charge.refundedMinor()).currency(charge.currency())
                 .status(MemberRefundAttemptEntity.Status.RESERVED).build());
         return result(attempt);
+    }
+
+    /** 送信時にも既存試行と権限を再評価し、同じ返金行をロックする。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MemberRefundAttemptEntity lockApprovedAttempt(Scope scope, Long scopeId, Long itemId, Long paymentId,
+                                                          UUID approvalId, PaymentApprovalActor actor) {
+        var item = authorize(scope, scopeId, itemId, actor);
+        var payment = payments.findForRefundUpdate(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        if (approvalId == null) throw required();
+        var attempt = attempts.findByApprovalId(approvalId).orElseThrow(this::required);
+        requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
+        return attempt;
+    }
+
+    private void requireExisting(Scope scope, Long scopeId, Long itemId, Long paymentId, PaymentApprovalActor actor,
+                                 PaymentItemEntity item, MemberPaymentEntity payment, MemberRefundAttemptEntity attempt) {
+        if (!attempt.getMemberPaymentId().equals(paymentId) || !attempt.getPaymentItemId().equals(itemId)
+                || !attempt.getActorUserId().equals(actor.userId())
+                || !attempt.getSessionHash().equals(actor.sessionHash())
+                || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
+                || payment.getPaymentMethod() != PaymentMethod.STRIPE || payment.getEscrowTransactionId() != null
+                || payment.getCurrency() == null || !payment.getCurrency().equalsIgnoreCase(attempt.getCurrency())
+                || (attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED && payment.getStatus() != PaymentStatus.PAID)
+                || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED) throw required();
+        var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(),
+                attempt.getStripeChargeId(), attempt.getCapturedMinor(), attempt.getRefundedMinor(),
+                attempt.getCurrency(), null);
+        var binding = binding(scope, scopeId, actor, new Snapshot(payment, item, historical));
+        if (!attempt.getBindingHash().equals(vault.hash(binding.toString()))) throw required();
+        approvals.requireConsumed(attempt.getApprovalId(), binding);
     }
 
     private PaymentItemEntity authorize(Scope scope, Long scopeId, Long itemId, PaymentApprovalActor actor) {
