@@ -1338,7 +1338,7 @@
       "idAssignment": "原本の役割に対応するIDを登録時に付与。",
       "originalContextId": "reporter",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -1351,7 +1351,7 @@
       "idAssignment": "原本の役割に対応するIDを登録時に付与。",
       "originalContextId": "systemAdmin",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -1364,7 +1364,7 @@
       "idAssignment": "原本の役割に対応するIDを登録時に付与。",
       "originalContextId": "otherAdmin",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -3294,7 +3294,7 @@
       "observedOutcome": "ホームで相談窓口を探した後、既知のプロフィールへ移動した。通報ダイアログの送信先・理由・補足を表示ラベルから見つけ、運営を選び、送信前で止めた。Escape直後はダイアログが見えており、遷移完了は未確認。",
       "originalContextId": "reporter",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -3309,7 +3309,7 @@
       "observedOutcome": "既存通報ページの人への通報タブに到達。匿名化済みの同状態の案件行が区別しにくく、詳細に空欄理由が表示されなかった。未対応案件は独立探索時に見当たらず、対応操作は通常実機で確認した。",
       "originalContextId": "systemAdmin",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -3324,7 +3324,7 @@
       "observedOutcome": "自チーム管理ハブの入口から空の受信箱へ進み、一覧GETは200。運営と別チームの一覧は403。公開プロフィールで共通所属が0件の相手について運営宛てを選べた。取消操作直後は表示が残り、遷移完了は未確認。",
       "originalContextId": "otherAdmin",
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -7919,7 +7919,7 @@
       "journeyId": "ALIC-CMP2235-S2-R2-20261220-J1",
       "personaArchetype": "運営担当者×通報受信箱の通常導線",
       "originalRunId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "sourceEvidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "originalObservationId": "anonymous-platform-reports-hard-to-distinguish",
@@ -8735,7 +8735,7 @@
     },
     "cmp2235-stage2-20261220": {
       "runId": "cmp2235-stage2-20261220",
-      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
@@ -8749,18 +8749,18 @@
       "sourceArtifactBindings": [
         {
           "personaId": "ALIC-CMP2235-S2-R1-20261220",
-          "artifactId": "resident-reporter-691002fd-1922-444a-81d0-53bab8406152.json",
-          "sha256": "f9de701bb689856f1bceb09b64ed8a706fe96ce36a2e1d846171c1094233c630"
+          "artifactId": "resident-reporter-52a46b1b-b36e-4725-9da3-7b82d6e5d51d.json",
+          "sha256": "ffcefb32674a6ac64883020861690f33477d280f4a3cb8a2c98cd751de99284d"
         },
         {
           "personaId": "ALIC-CMP2235-S2-R2-20261220",
-          "artifactId": "resident-systemAdmin-691002fd-1922-444a-81d0-53bab8406152.json",
-          "sha256": "3b9dfc0f17414faa584003d4f8149ce753e85b049f050bbba193bb01c8f85225"
+          "artifactId": "resident-systemAdmin-52a46b1b-b36e-4725-9da3-7b82d6e5d51d.json",
+          "sha256": "78fb13a5200c241e9d0315812300b12240cd5354a6661c053dcfa3ffbd444177"
         },
         {
           "personaId": "ALIC-CMP2235-S2-R3-20261220",
-          "artifactId": "resident-otherAdmin-691002fd-1922-444a-81d0-53bab8406152.json",
-          "sha256": "1f861ca06fc89bb1b627ff9e95e5025b821bf01cc826a43ed6351320b5c2ee30"
+          "artifactId": "resident-otherAdmin-52a46b1b-b36e-4725-9da3-7b82d6e5d51d.json",
+          "sha256": "fca93d4d4665d37aa5fbed94515fefa45ed2e221392e6df1f478b3e7e79c2e2f"
         }
       ]
     }
