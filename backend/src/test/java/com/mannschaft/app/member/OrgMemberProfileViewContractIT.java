@@ -490,9 +490,9 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11 V1 DRAFT: 200")
-        void AC11_V1_下書き200() throws Exception {
-            getPage(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V1 年度下書き: 所属のない SYS は404")
+        void AC11_V1_下書き404() throws Exception {
+            getPage(drAId).andExpect(status().isNotFound());
         }
 
         @Test
@@ -502,9 +502,9 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11 V2 DRAFT: 200")
-        void AC11_V2_下書き200() throws Exception {
-            listSections(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V2 年度下書き: 所属のない SYS は404")
+        void AC11_V2_下書き404() throws Exception {
+            listSections(drAId).andExpect(status().isNotFound());
         }
 
         @Test
@@ -702,11 +702,11 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-17 SYS: 全件（5件）")
-        void AC17_SYS_全件() throws Exception {
+        @DisplayName("AC-17 SYS: 年度下書きは除外し公開済み3件")
+        void AC17_SYS_公開済みのみ() throws Exception {
             setAuth(sysId);
             listPages(orgAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(5));
+                    .andExpect(jsonPath("$.data.length()").value(3));
         }
 
         @Test
