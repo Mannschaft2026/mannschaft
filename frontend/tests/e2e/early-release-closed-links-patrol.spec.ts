@@ -133,7 +133,7 @@ function fixtures(actor: { id: number }): Record<string, unknown> {
     '/api/v1/feature-flags': Object.keys(GATE_ROUTE_MAP).map(flagKey => ({ flagKey, enabled: true })),
     '/api/v1/dashboard/todos': { items: [] },
     '/api/v1/social/profiles/handle/yamada': {
-      id: 1, handle: 'yamada', displayName: '山田', avatarUrl: null, bio: null, isActive: true,
+      id: 1, userId: actor.id, handle: 'yamada', displayName: '山田', avatarUrl: null, bio: null, isActive: true,
       followerCount: 3, followingCount: 2, createdAt: '2026-01-01T00:00:00Z',
     },
     '/api/v1/teams/midori': {
