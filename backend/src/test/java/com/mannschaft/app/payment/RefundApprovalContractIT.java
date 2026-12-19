@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +62,7 @@ class RefundApprovalContractIT extends AbstractMySqlIntegrationTest {
         String token = tokens.issueAccessToken(admin, List.of("USER"));
         mvc.perform(post("/api/v1/organizations/{id}/payment-items/{itemId}/payments/{pid}/refund", org, item.getId(), payment.getId())
                         .header("Authorization", "Bearer " + token)
-                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content(unknownApproval ? "{\"transactionId\":\"" + java.util.UUID.randomUUID() + "\"}" : "{}"))
                 .andExpect(status().isConflict());
         verifyNoInteractions(stripe);

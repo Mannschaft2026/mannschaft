@@ -6,6 +6,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.RefundCreateParams;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,7 +57,8 @@ class StripeExplicitRefundTest {
                         assertThat(params.getPaymentIntent()).isEqualTo("pi_test");
                         assertThat(params.getReverseTransfer()).isNull();
                         assertThat(params.getRefundApplicationFee()).isNull();
-                        assertThat(params.getMetadata()).containsEntry("mannschaftRefundAttemptKey", "member-refund-42");
+                        assertThat(params.getMetadata()).isEqualTo(Map.of(
+                                "memberPaymentId", "42", "refundedBy", "7", "mannschaftRefundAttemptKey", "member-refund-42"));
                         assertThat(params.getAmount()).isEqualTo(825L);
                         assertThat(options.getIdempotencyKey()).isEqualTo("member-refund-42");
                         return result;
