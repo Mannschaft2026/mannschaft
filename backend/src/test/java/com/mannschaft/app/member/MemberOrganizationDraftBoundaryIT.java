@@ -52,7 +52,7 @@ class MemberOrganizationDraftBoundaryIT extends MemberTxBoundaryITSupport {
     @BeforeEach
     void draftFixture() {
         deputy = users.save(UserEntity.builder().email("draft-boundary-" + nonce + "@example.com")
-                .lastName("試練").firstName("副管理者").displayName("副管理者").locale("ja")
+                .lastName("試練").firstName("副管理者").displayName("副管理者").isSearchable(true).locale("ja")
                 .timezone("Asia/Tokyo").status(UserEntity.UserStatus.ACTIVE).build()).getId();
         inNewTx(() -> {
             MembershipTestHelper.insertMembership(em, deputy, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);

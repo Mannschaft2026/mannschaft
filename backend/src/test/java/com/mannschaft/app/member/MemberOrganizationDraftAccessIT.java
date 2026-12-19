@@ -311,7 +311,7 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
 
     private Long saveUser(String name) {
         return users.save(UserEntity.builder().email("org-draft-" + name + "-" + key + "@example.com")
-                .lastName("試練").firstName(name).displayName(name).locale("ja").timezone("Asia/Tokyo")
+                .lastName("試練").firstName(name).displayName(name).isSearchable(true).locale("ja").timezone("Asia/Tokyo")
                 .status(UserEntity.UserStatus.ACTIVE).build()).getId();
     }
 
