@@ -11,8 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Objects;
@@ -101,19 +99,10 @@ public class ShiftBudgetReservedPublicationRecord {
                     "hourly rate " + problem + ": slot=" + key.slotId() + ", user=" + key.userId());
             return new Result(Outcome.HANDED_OFF, null, input.allocationId(), input.organizationId(), problem);
         }
+        BigDecimal hours = ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime());
         var recorded = consumption.recordReservedConsumptionInCurrentTransaction(input.allocationId(),
-                key.scheduleId(), key.slotId(), key.userId(), rate, hours(slot), slot.slotDate(), key.generation());
+                key.scheduleId(), key.slotId(), key.userId(), rate, hours, slot.slotDate(), key.generation());
         return new Result(Outcome.PROCESSED, recorded, input.allocationId(), input.organizationId(), null);
-    }
-
-    private static BigDecimal hours(ReservedSlotInput slot) {
-        if (!slot.endsNextDay()) {
-            // 日跨ぎを明示する以前に保存された時間帯も従来の計算規則で扱う。
-            return ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime());
-        }
-        long minutes = Duration.between(slot.slotDate().atTime(slot.startTime()),
-                slot.slotDate().plusDays(1).atTime(slot.endTime())).toMinutes();
-        return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
     }
 
     private static Result noWrite(Outcome outcome) {
