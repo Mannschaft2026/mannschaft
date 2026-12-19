@@ -35,6 +35,7 @@ import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,8 +49,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -70,10 +74,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * MemberProfileController#listMembers / #getMember / #lookupMembers / #copyMembers、
  * TeamPageController#changeStatus の HTTP 契約を固定する。</p>
  *
- * <p>本クラスは応答と拒否時の不変性を検査する。Writer の commit・rollback・並行変更は
- * テスト全体を TX で包まない別試験で検査し、本クラスの rollback を原子性の証明に使わない。</p>
+ * <p>フィクスチャだけを TransactionTemplate でコミットし、HTTP は実 Security と実認可を TX 外で通す。
+ * 公式 PermissionGroupService の付与・撤回も個別にコミットし、次の要求への反映を検査する。
+ * Writer の commit・rollback・並行変更は内部境界試験が担う。
+ * Flyway 無効の共通構成では不足する権限カタログ・既定付与だけを所有管理して補い、
+ * 実 migration 適用の証明とは区別する。</p>
  */
-@Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260926-0030 組織下書きの明示委任と不在同値")
 class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
@@ -82,6 +88,8 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     private static final String PAGES = "/api/v1/team/pages";
     private static final String MEMBERS = "/api/v1/team/members";
 
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private UserRepository users;
@@ -109,6 +117,9 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     private Long outsider;
     private Long permissionId;
     private Long delegatedGroup;
+    private Long createdPermission;
+    private Long createdDefaultGrant;
+    private final List<Long> createdUsers = new ArrayList<>();
     private TeamPageEntity draft;
     private TeamPageEntity published;
     private Long profile;
@@ -118,6 +129,10 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void fixture() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> committedFixture());
+    }
+
+    private void committedFixture() {
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER")) {
             RoleSeedSupport.ensureCanonical(em, role);
         }
@@ -132,16 +147,7 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
         permittedMember = actor("member", "MEMBER", org);
         outsider = saveUser("outsider");
 
-        PermissionEntity permission = permissions.findByNameIn(List.of(PERMISSION)).stream().findFirst()
-                .orElseGet(() -> permissions.save(PermissionEntity.builder().name(PERMISSION)
-                        .displayName("コンテンツ管理").scope(PermissionEntity.Scope.TEAM).build()));
-        permissionId = permission.getId();
-        Long deputyRoleId = roles.findByName("DEPUTY_ADMIN").orElseThrow().getId();
-        RolePermissionEntity defaultGrant = rolePermissions.findByRoleId(deputyRoleId).stream()
-                .filter(row -> permissionId.equals(row.getPermissionId())).findFirst()
-                .orElseGet(() -> rolePermissions.save(RolePermissionEntity.builder().roleId(deputyRoleId)
-                        .permissionId(permissionId).isDefault(true).build()));
-        assertThat(defaultGrant.getIsDefault()).as("V70.017 の既定付与を消して試験を緑にしない").isTrue();
+        prepareDefaultPermissionControl();
 
         delegatedGroup = grant(delegated, org, PermissionGroupEntity.TargetRole.DEPUTY_ADMIN);
         grant(foreignPermission, otherOrg, PermissionGroupEntity.TargetRole.DEPUTY_ADMIN);
@@ -157,6 +163,58 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
                 .displayName("下書き限定の紹介").memberNumber("DRAFT-42").bio("下書き限定の略歴").build()).getId();
         em.flush();
         em.clear();
+    }
+
+    /** 不在時だけ V70.017 相当を補い、既存カタログ・既定付与の異常を上書きしない。 */
+    private void prepareDefaultPermissionControl() {
+        PermissionEntity permission = permissions.findByNameIn(List.of(PERMISSION)).stream().findFirst().orElse(null);
+        if (permission == null) {
+            permission = permissions.save(PermissionEntity.builder().name(PERMISSION)
+                    .displayName("コンテンツ管理").scope(PermissionEntity.Scope.TEAM).build());
+            createdPermission = permission.getId();
+        }
+        assertThat(permission.getName()).isEqualTo(PERMISSION);
+        assertThat(permission.getScope()).as("V70.017 のカタログ分類を変更しない").isEqualTo(PermissionEntity.Scope.TEAM);
+        permissionId = permission.getId();
+        Long deputyRoleId = roles.findByName("DEPUTY_ADMIN").orElseThrow().getId();
+        RolePermissionEntity defaultGrant = rolePermissions.findByRoleId(deputyRoleId).stream()
+                .filter(row -> permissionId.equals(row.getPermissionId())).findFirst().orElse(null);
+        if (defaultGrant == null) {
+            defaultGrant = rolePermissions.save(RolePermissionEntity.builder().roleId(deputyRoleId)
+                    .permissionId(permissionId).isDefault(true).build());
+            createdDefaultGrant = defaultGrant.getId();
+        }
+        assertThat(defaultGrant.getIsDefault()).as("V70.017 の既定付与を消して試験を緑にしない").isTrue();
+    }
+
+    @AfterEach
+    void cleanFixture() {
+        for (Long scope : new Long[] {org, otherOrg}) {
+            if (scope == null) continue;
+            jdbc.update("DELETE FROM member_profiles WHERE team_page_id IN "
+                    + "(SELECT id FROM team_pages WHERE organization_id = ?)", scope);
+            jdbc.update("DELETE FROM team_page_sections WHERE team_page_id IN "
+                    + "(SELECT id FROM team_pages WHERE organization_id = ?)", scope);
+            jdbc.update("DELETE FROM team_pages WHERE organization_id = ?", scope);
+            jdbc.update("DELETE FROM member_subtab_role_visibility WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", scope);
+            jdbc.update("DELETE FROM user_permission_groups WHERE group_id IN "
+                    + "(SELECT id FROM permission_groups WHERE organization_id = ?)", scope);
+            jdbc.update("DELETE FROM permission_group_permissions WHERE group_id IN "
+                    + "(SELECT id FROM permission_groups WHERE organization_id = ?)", scope);
+            jdbc.update("DELETE FROM permission_groups WHERE organization_id = ?", scope);
+            jdbc.update("DELETE FROM role_permission_cache_generations WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", scope);
+            jdbc.update("DELETE FROM audit_logs WHERE organization_id = ?", scope);
+        }
+        for (Long userId : createdUsers) {
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        }
+        for (Long scope : new Long[] {org, otherOrg}) {
+            if (scope != null) jdbc.update("DELETE FROM organizations WHERE id = ?", scope);
+        }
+        if (createdDefaultGrant != null) jdbc.update("DELETE FROM role_permissions WHERE id = ?", createdDefaultGrant);
+        if (createdPermission != null) jdbc.update("DELETE FROM permissions WHERE id = ?", createdPermission);
     }
 
     @ParameterizedTest
@@ -205,7 +263,6 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     @Test
     void 下書きだけの組織は空と件数ゼロになる() throws Exception {
         pages.deleteById(published.getId());
-        em.flush();
         JsonNode result = body(call(unassigned, list(0, 20)));
         assertThat(result.at("/data").size()).isZero();
         assertThat(result.at("/meta/total").asLong()).isZero();
@@ -218,7 +275,6 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
         MvcResult missing = call(unassigned, json(patch(PAGES + "/{id}/publish", Long.MAX_VALUE), Map.of("status", next)));
         assertThat(actual.getResponse().getStatus()).isEqualTo(404);
         assertThat(error(actual)).isEqualTo(error(missing));
-        em.clear();
         assertThat(pages.findById(draft.getId()).orElseThrow().getStatus()).isEqualTo(PageStatus.DRAFT);
     }
 
@@ -244,12 +300,16 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     @Test
     void 権限の撤回と再付与は次の要求から反映される() throws Exception {
         assertThat(call(delegated, request(ReadPath.PAGE, false)).getResponse().getStatus()).isEqualTo(200);
+        long before = permissionGeneration();
         permissionGroups.assignUserPermissionGroups(delegated, org, ORGANIZATION,
                 new UserPermissionGroupAssignRequest(List.of()), admin);
+        long revoked = permissionGeneration();
+        assertThat(revoked).as("公式サービスの撤回と世代更新がコミット済み").isGreaterThan(before);
         assertThat(call(delegated, request(ReadPath.PAGE, false)).getResponse().getStatus()).isEqualTo(404);
         assertThat(body(call(delegated, list(0, 20))).at("/meta/total").asLong()).isEqualTo(1);
         permissionGroups.assignUserPermissionGroups(delegated, org, ORGANIZATION,
                 new UserPermissionGroupAssignRequest(List.of(delegatedGroup)), admin);
+        assertThat(permissionGeneration()).as("再付与の世代更新も別要求から見える").isGreaterThan(revoked);
         assertThat(call(delegated, request(ReadPath.PAGE, false)).getResponse().getStatus()).isEqualTo(200);
         assertThat(body(call(delegated, list(0, 20))).at("/meta/total").asLong()).isEqualTo(2);
     }
@@ -261,6 +321,11 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
                 Map.of("sourcePageId", draft.getId())));
         assertThat(same.getResponse().getStatus()).isEqualTo(400);
         assertThat(body(same).at("/error/code").asText()).isEqualTo("MEMBER_011");
+    }
+
+    private long permissionGeneration() {
+        return jdbc.queryForObject("SELECT COALESCE(MAX(generation), 0) FROM role_permission_cache_generations "
+                + "WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", Long.class, org);
     }
 
     private MockHttpServletRequestBuilder request(ReadPath path, boolean missing) {
@@ -312,9 +377,11 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long saveUser(String name) {
-        return users.save(UserEntity.builder().email("org-draft-" + name + "-" + key + "@example.com")
+        Long userId = users.save(UserEntity.builder().email("org-draft-" + name + "-" + key + "@example.com")
                 .lastName("試練").firstName(name).displayName(name).isSearchable(true).locale("ja").timezone("Asia/Tokyo")
                 .status(UserEntity.UserStatus.ACTIVE).build()).getId();
+        createdUsers.add(userId);
+        return userId;
     }
 
     private Long grant(Long actor, Long scope, PermissionGroupEntity.TargetRole targetRole) {
