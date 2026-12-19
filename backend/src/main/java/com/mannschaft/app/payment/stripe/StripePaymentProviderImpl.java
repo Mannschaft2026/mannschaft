@@ -420,7 +420,9 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             var params = SessionCreateParams.builder().setMode(SessionCreateParams.Mode.PAYMENT)
                     .setCustomer(stripeCustomerId).setSuccessUrl(successUrl).setCancelUrl(cancelUrl)
                     .addLineItem(SessionCreateParams.LineItem.builder().setPrice(stripePriceId).setQuantity(1L).build())
-                    .putMetadata("memberPaymentId", memberPaymentId.toString()).build();
+                    .setClientReferenceId(idempotencyKey)
+                    .putMetadata("memberPaymentId", memberPaymentId.toString())
+                    .putMetadata("tournamentTeamFee", "1").build();
             var session = Session.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
             return new CheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
                     Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE));
@@ -781,7 +783,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (metadata != null) {
                 memberPaymentId = metadata.get("memberPaymentId");
                 notificationCreditPurchaseId = notificationCreditPurchaseId(metadata);
-                if (notificationCreditPurchaseId != null) {
+                if (notificationCreditPurchaseId != null || "1".equals(metadata.get("tournamentTeamFee"))) {
                     paymentDetails = new WebhookPaymentDetails(session.getCustomer(), session.getCurrency(),
                             session.getAmountTotal(), session.getPaymentStatus(), session.getMode(),
                             session.getClientReferenceId());
