@@ -43,6 +43,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -228,7 +229,7 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(404);
         assertThat(body(result).at("/error/code").asText()).isEqualTo("MEMBER_001");
         assertThat(profiles.findByTeamPageIdOrderBySortOrder(published.getId(),
-                org.springframework.data.domain.PageRequest.of(0, 20)).getContent()).isEmpty();
+                PageRequest.of(0, 20)).getContent()).isEmpty();
     }
 
     @Test
