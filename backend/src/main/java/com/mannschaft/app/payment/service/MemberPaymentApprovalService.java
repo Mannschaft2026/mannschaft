@@ -173,6 +173,15 @@ public class MemberPaymentApprovalService {
         if (!"PONG".equalsIgnoreCase(pong)) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
+    /** まとめ払いは、同じ正本の明細を親取引へ取り込む。 */
+    public record BatchLine(Prepared prepared, PaymentApprovalStore.Binding binding,
+                            ApprovedChargeSnapshot snapshot, boolean donation) { }
+
+    public BatchLine quoteBatchLine(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride) {
+        Quote q = quote(itemId, beneficiary, actor, recoveryOverride, null);
+        return new BatchLine(q.prepared(), q.binding(), q.snapshot(), q.donation());
+    }
+
     private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
         return quote(itemId, beneficiary, actor, null, null);
     }
