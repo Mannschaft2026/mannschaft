@@ -176,22 +176,15 @@ public class BillingPlanChangeService {
                     // 見積り時と同じ基準日時で按分させる（利用者が承認した額で請求する）。
                     prepared.prorationAt()));
         } catch (RuntimeException e) {
-            // AC-46: Stripe 呼び出し失敗は change も FAILED にする（operation/pointer とは別 tx でよい。
-            // 同一 tx を要求するのは webhook 確定側の AC-37〜41 のみ）。
-            BillingContractChangeEntity[] failedHolder = new BillingContractChangeEntity[1];
-            newTransactionTemplate.executeWithoutResult(tx -> {
-                BillingContractChangeEntity failed = changeRepository
-                        .findByIdAndDeletedAtIsNull(prepared.changeId())
-                        .orElseThrow(() -> new IllegalStateException(
-                                "change が見つからない: " + prepared.changeId()));
-                failed.setStatus(BillingContractChangeStatus.FAILED);
-                changeRepository.save(failed);
-                failedHolder[0] = failed;
-            });
-            sagaService.failAndRelease(prepared.operationId(), "STRIPE_CALL_FAILED");
-            // AC-138: Stripe 呼び出し自体の失敗も記録する（成功だけを監査しない・PR6a AC-66 と同方針）。
-            audit(AuditEventType.BILLING_PLAN_CHANGE_FAILED, actorId, prepared.contract(), failedHolder[0],
-                    "STRIPE_CALL_FAILED");
+            // 通信失敗は Stripe で変更済みかを確定できない。FAILED にして pointer を解放すると
+            // 新しい操作で二重に請求され得るため、同じ operation と pointer を検疫へ残す。
+            try {
+                sagaService.quarantine(prepared.operationId(), "PLAN_CHANGE_OUTCOME_UNKNOWN");
+            } catch (RuntimeException quarantineFailure) {
+                e.addSuppressed(quarantineFailure);
+            }
+            audit(AuditEventType.BILLING_PLAN_CHANGE_FAILED, actorId, prepared.contract(), prepared.change(),
+                    "STRIPE_OUTCOME_UNKNOWN");
             throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
         }
 

@@ -152,6 +152,23 @@ class BillingContractOperationRecoveryPlanChangeIT extends AbstractMySqlIntegrat
         }
     }
 
+    @Test
+    @DisplayName("応答喪失で変更先の証跡がない場合は、未適用と断定して解放しない")
+    void unknownStripeOutcomeKeepsPointerUntilEvidence() {
+        Fixture fixture = givenStalePlanChange(STALE_MINUTES,
+                BillingContractChangeStatus.PENDING_PAYMENT, false, false);
+        transactionTemplate.executeWithoutResult(tx -> {
+            BillingContractChangeEntity change = changeRepository.findById(fixture.changeId).orElseThrow();
+            change.setPendingUpdateTargetSnapshot(null);
+            change.setPendingUpdateExpiresAt(null);
+            changeRepository.saveAndFlush(change);
+        });
+        givenStripeTrace(fixture, false, false);
+        recoveryService.recoverStaleOperations();
+        assertThat(reloadOperation(fixture.operationId).getStatus()).isEqualTo(BillingOperationStatus.CALLING_STRIPE);
+        assertThat(pointerCount(fixture.contractId)).isEqualTo(1);
+    }
+
     // ================================================================
     // AC-88c: Stripe を参照できなかった周は見送る（検疫しない）
     // ================================================================
