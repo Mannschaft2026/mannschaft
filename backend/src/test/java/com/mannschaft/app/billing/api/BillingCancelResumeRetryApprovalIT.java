@@ -4,8 +4,11 @@ import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
 import com.mannschaft.app.billing.BillingContractOperationRepository;
+import com.mannschaft.app.billing.BillingOperationStatus;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingResumeEvidence;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,4 +73,35 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
                 .andExpect(status().is4xxClientError());
         assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(calls);
     }
+    @Test void 同じ承認の再送では証拠が一致した場合だけ契約に反映する() throws Exception {
+        when(billingPaymentGateway.revertCancelAtPeriodEnd(eq(SUB), any(UUID.class)))
+                .thenThrow(new IllegalStateException("response lost"));
+        String key = newKey();
+        String body = "{\"version\":0,\"transactionId\":\"" + UUID.randomUUID()
+                + "\",\"approvalContext\":\"confirmed\"}";
+        var request = delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body);
+
+        mockMvc.perform(request).andExpect(status().isBadGateway());
+        UUID operationId = pointers.findById(contractId).orElseThrow().getOperationId();
+        String customer = reloadContract(contractId).getPspCustomerRef();
+        long periodEnd = end.atZone(clock.getZone()).toEpochSecond();
+        when(billingPaymentGateway.readResumeEvidence(SUB, customer, operationId))
+                .thenReturn(Optional.of(new BillingResumeEvidence(SUB, customer, UUID.randomUUID(), periodEnd)),
+                        Optional.of(new BillingResumeEvidence(SUB, customer, operationId, periodEnd)));
+
+        mockMvc.perform(request).andExpect(status().isConflict());
+        assertThat(reloadContract(contractId).getCancelledAt()).isNotNull();
+        assertThat(pointers.findById(contractId)).isPresent();
+
+        mockMvc.perform(request).andExpect(status().isOk());
+        assertThat(reloadContract(contractId).getCancelledAt()).isNull();
+        assertThat(pointers.findById(contractId)).isEmpty();
+        assertThat(operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow().getStatus())
+                .isEqualTo(BillingOperationStatus.APPLIED);
+        mockMvc.perform(request).andExpect(status().isOk());
+        assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(1);
+        assertThat(stripeCallsFor("readResumeEvidence", SUB)).isEqualTo(2);
+    }
+
 }

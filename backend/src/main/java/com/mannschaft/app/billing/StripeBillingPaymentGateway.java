@@ -239,6 +239,12 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
         return epochSec == null ? null : Instant.ofEpochSecond(epochSec);
     }
     @Override
+    public java.util.Optional<StripePaymentProvider.BillingResumeEvidence> readResumeEvidence(
+            String subscriptionRef, String customerRef, UUID operationId) {
+        return stripePaymentProvider.readBillingResumeEvidence(subscriptionRef, customerRef, operationId);
+    }
+
+    @Override
     public StripePaymentProvider.CancelResumeQuote previewCancelResume(String subscriptionRef, String customerRef) {
         return stripePaymentProvider.previewCancelResume(subscriptionRef, customerRef);
     }

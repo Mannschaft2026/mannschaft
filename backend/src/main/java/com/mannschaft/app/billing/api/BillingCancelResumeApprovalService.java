@@ -60,9 +60,14 @@ public class BillingCancelResumeApprovalService {
 
     void consume(PaymentApprovalActor actor, UUID contractId, long version, String key, UUID id, String context) {
         if (id == null) throw required();
+        approvals.consume(id, requireCurrentQuote(actor, contractId, version, key, context));
+    }
+
+    ActionBinding requireCurrentQuote(PaymentApprovalActor actor, UUID contractId, long version, String key,
+            String context) {
         ActionBinding supplied = bindingForRequest(actor, contractId, key, context);
         if (!supplied.equals(resolve(actor, contractId, version, key).binding())) throw required();
-        approvals.consume(id, supplied);
+        return supplied;
     }
 
     void requireConsumed(PaymentApprovalActor actor, UUID contractId, String key, UUID id, String context) {

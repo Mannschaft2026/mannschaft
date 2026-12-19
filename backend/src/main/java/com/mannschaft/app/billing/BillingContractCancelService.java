@@ -150,10 +150,11 @@ public class BillingContractCancelService {
      * @return 撤回後の見え方
      */
     public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId) {
-        return resumeCancel(contractId, expectedVersion, actorUserId, null);
+        return resumeCancel(contractId, expectedVersion, actorUserId, null, () -> {});
     }
 
-    public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId, String requestHash) {
+    public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId, String requestHash,
+            Runnable validateBeforeSend) {
         BillingContractEntity contract = loadPaidContract(contractId);
         requireNoActiveHandover(contractId);
         if (contract.getCancelledAt() == null) {
@@ -171,6 +172,13 @@ public class BillingContractCancelService {
         // ここでも判定に使うのは【変更前】の値であり、弾く場合 Stripe の変更系は呼ばれない。
         LocalDateTime gateEndAt = resolvePeriodEndOrRelease(reservation, contract);
 
+        try {
+            validateBeforeSend.run();
+        } catch (RuntimeException e) {
+            sagaService.cancelAndRelease(reservation.operationId(), "RESUME_APPROVAL_CHANGED");
+            throw e;
+        }
+
         Instant appliedPeriodEnd = callStripeResumeOrQuarantine(reservation, () ->
                 billingPaymentGateway.revertCancelAtPeriodEnd(
                         contract.getPspSubscriptionRef(), reservation.operationId()));
@@ -180,6 +188,40 @@ public class BillingContractCancelService {
         return sagaService.applyAndFinalize(reservation.operationId(),
                 () -> applyResume(contractId, endAt),
                 () -> viewOf(contractId));
+    }
+
+    public boolean hasResumeAttempt(UUID contractId, Long actorId, String requestHash) {
+        return sagaService.findResumeAttempt(contractId, actorId, requestHash).isPresent();
+    }
+
+    public CancelView recoverResume(UUID contractId, Long actorId, String requestHash, Runnable reauthorize) {
+        var attempt = sagaService.findResumeAttempt(contractId, actorId, requestHash)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+        if (attempt.status() == BillingOperationStatus.APPLIED) {
+            return viewOf(contractId);
+        }
+        if (attempt.status() != BillingOperationStatus.RECONCILIATION_REQUIRED) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        var contract = loadPaidContract(contractId);
+        requireNoActiveHandover(contractId);
+        String customerRef = contract.getPspCustomerRef();
+        if (!java.util.Objects.equals(attempt.subscriptionRef(), contract.getPspSubscriptionRef())) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        var evidence = billingPaymentGateway.readResumeEvidence(attempt.subscriptionRef(), customerRef,
+                attempt.operationId()).filter(found -> java.util.Objects.equals(found.customerId(), customerRef)
+                        && BillingResumeRecoveryMatch.matches(actorId, requestHash, attempt.operationId(),
+                                attempt.subscriptionRef(), actorId, requestHash, found.operationId(),
+                                found.subscriptionId(), false, found.periodEnd()))
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+        LocalDateTime endAt = LocalDateTime.ofInstant(Instant.ofEpochSecond(evidence.periodEnd()), clock.getZone());
+        if (!endAt.isAfter(LocalDateTime.now(clock))) {
+            throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
+        }
+        reauthorize.run();
+        return sagaService.recoverResume(contractId, actorId, requestHash, attempt, customerRef,
+                () -> applyResume(contractId, endAt), () -> viewOf(contractId));
     }
 
     // ================================================================

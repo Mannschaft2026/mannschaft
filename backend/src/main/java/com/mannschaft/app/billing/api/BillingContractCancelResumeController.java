@@ -108,7 +108,7 @@ public class BillingContractCancelResumeController {
         Long actorId = SecurityUtils.getCurrentUserId();
         CancelAuthorization authorization = authorizeAndMeter(actorId, contractId);
         return idempotent(authorization, actorId, METHOD_CANCEL, contractId, idempotencyKey, request,
-                () -> cancelApplicationService.cancel(actorId, contractId, request.version()), () -> {});
+                () -> cancelApplicationService.cancel(actorId, contractId, request.version()), () -> {}, null);
     }
 
     /**
@@ -139,13 +139,23 @@ public class BillingContractCancelResumeController {
         String reservationHash = requestHash(actorId, METHOD_RESUME, String.format(CANCEL_PATH_FORMAT, contractId),
                 java.util.List.of(request, actor.sessionHash(), idempotencyKey));
         resumeApproval.requireMatchingReservation(actor, contractId, reservationHash);
+        Runnable checkConsumed = () -> resumeApproval.requireConsumed(actor, contractId, idempotencyKey,
+                request.transactionId(), request.approvalContext());
+        Supplier<BillingContractCancelResponse> recover = () -> {
+            checkConsumed.run();
+            return cancelApplicationService.recoverResume(actorId, contractId, reservationHash);
+        };
         return idempotent(authorization, actorId, METHOD_RESUME, contractId, idempotencyKey, request,
                 () -> {
+                    if (cancelApplicationService.hasResumeAttempt(actorId, contractId, reservationHash)) {
+                        return recover.get();
+                    }
                     resumeApproval.consume(actor, contractId, request.version(), idempotencyKey,
                             request.transactionId(), request.approvalContext());
-                    return cancelApplicationService.resume(actorId, contractId, request.version(), reservationHash);
-                }, () -> resumeApproval.requireConsumed(actor, contractId, idempotencyKey,
-                        request.transactionId(), request.approvalContext()));
+                    return cancelApplicationService.resume(actorId, contractId, request.version(), reservationHash,
+                            () -> resumeApproval.requireCurrentQuote(actor, contractId, request.version(),
+                                    idempotencyKey, request.approvalContext()));
+                }, checkConsumed, recover);
     }
 
     // ============================================================
@@ -170,7 +180,8 @@ public class BillingContractCancelResumeController {
     private ResponseEntity<ApiResponse<BillingContractCancelResponse>> idempotent(
             CancelAuthorization authorization,
             Long actorId, String method, UUID contractId, String idempotencyKey,
-            Object request, Supplier<BillingContractCancelResponse> action, Runnable checkReplay) {
+            Object request, Supplier<BillingContractCancelResponse> action, Runnable checkReplay,
+            Supplier<BillingContractCancelResponse> recoverFailed) {
 
         // 認可済みであることの証。null で呼べばここで落ちる（順序を人手の規律に委ねない）。
         if (authorization == null) {
@@ -186,6 +197,9 @@ public class BillingContractCancelResumeController {
             throw new BillingIdempotencyProcessingException(decision.retryAfterSeconds());
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
+            if (decision.responseStatus() == null && recoverFailed != null) {
+                return ResponseEntity.ok(ApiResponse.of(recoverFailed.get()));
+            }
             checkReplay.run();
             return replay(decision);
         }

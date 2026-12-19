@@ -458,6 +458,55 @@ public class BillingContractOperationSagaService {
         }
     }
 
+    record ResumeAttempt(UUID operationId, Long version, BillingOperationStatus status, String subscriptionRef) { }
+
+    Optional<ResumeAttempt> findResumeAttempt(UUID contractId, Long actorId, String requestHash) {
+        if (actorId == null || requestHash == null || requestHash.isBlank() || EMPTY_REQUEST_HASH.equals(requestHash)) {
+            return Optional.empty();
+        }
+        var matches = operationRepository.findByContractIdAndKindAndCreatedByAndRequestHashAndDeletedAtIsNull(
+                contractId, BillingOperationKind.RESUME, actorId, requestHash);
+        if (matches.size() > 1) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        return matches.stream().findFirst().map(operation -> new ResumeAttempt(
+                operation.getId(), operation.getVersion(), operation.getStatus(), operation.getStripeSubscriptionRef()));
+    }
+
+    <T> T recoverResume(UUID contractId, Long actorId, String requestHash, ResumeAttempt attempt,
+            String customerRef, Supplier<T> reflection, Supplier<T> convergedRead) {
+        return reserveTransactionTemplate.execute(tx -> {
+            BillingContractEntity contract = lockContractForUpdate(contractId);
+            var operation = entityManager.find(BillingContractOperationEntity.class, attempt.operationId(),
+                    LockModeType.PESSIMISTIC_WRITE);
+            if (operation == null || operation.getDeletedAt() != null
+                    || operation.getKind() != BillingOperationKind.RESUME
+                    || operation.getActorKind() != BillingOperationActorKind.USER
+                    || !Objects.equals(operation.getContractId(), contractId)
+                    || !Objects.equals(operation.getCreatedBy(), actorId)
+                    || !Objects.equals(operation.getRequestHash(), requestHash)) {
+                throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+            }
+            if (operation.getStatus() == BillingOperationStatus.APPLIED) {
+                return convergedRead.get();
+            }
+            UUID pointerOperation = pointerRepository.findById(contractId)
+                    .map(ActiveBillingContractOperationPointerEntity::getOperationId).orElse(null);
+            if (!BillingResumeRecoveryMatch.lockedMatches(attempt.operationId(), attempt.version(), actorId,
+                    requestHash, pointerOperation, operation.getVersion(), operation.getCreatedBy(),
+                    operation.getRequestHash(), operation.getStatus())
+                    || !Objects.equals(customerRef, contract.getPspCustomerRef())
+                    || !Objects.equals(attempt.subscriptionRef(), contract.getPspSubscriptionRef())
+                    || contract.getCancelledAt() == null
+                    || (contract.getStatus() != ContractStatus.ACTIVE && contract.getStatus() != ContractStatus.PAST_DUE)) {
+                throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+            }
+            T applied = reflection.get();
+            transitionInCurrentTransaction(operation.getId(), BillingOperationStatus.APPLIED, null, true);
+            return applied;
+        });
+    }
+
     /**
      * Stripe 失敗時: operation を {@link BillingOperationStatus#FAILED} へ CAS し、
      * 同一トランザクションで pointer を DELETE する（AC-6/AC-7）。
