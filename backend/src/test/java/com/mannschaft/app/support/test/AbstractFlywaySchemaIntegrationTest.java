@@ -3,6 +3,7 @@ package com.mannschaft.app.support.test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -24,6 +25,9 @@ import java.util.Map;
  * docs/conventions/backend/31-ci-shard-weighting.md 参照）。派生クラスで properties や
  * {@code @MockitoBean} を足すと別構成キーになるので、足さないこと。</p>
  *
+ * <p>実 JDBC の観測・保持が要る並行試験は {@link SwitchableSqlObservation} で接続を観測する（Hikari を常に薄い委譲で包み、
+ * 観測者を入れない間は素通し）。専用の {@code @Import} を足さないこと。</p>
+ *
  * <p>機能フラグ {@code feature.shift-budget.enabled} は test プロファイルの yml で true。
  * {@code --log_bin_trust_function_creators=1} は Flyway の TRIGGER 作成権限のために必要。</p>
  */
@@ -32,6 +36,7 @@ import java.util.Map;
         "spring.jpa.hibernate.ddl-auto=none"
 })
 @AutoConfigureMockMvc
+@Import(SwitchableSqlObservation.Configuration.class)
 @ActiveProfiles("test")
 @Testcontainers
 @EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
