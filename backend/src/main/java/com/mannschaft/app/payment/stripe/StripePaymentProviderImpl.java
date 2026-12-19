@@ -95,12 +95,23 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     @Override
     public String createProduct(String name, Long paymentItemId) {
+        return createProductInternal(name, paymentItemId, null);
+    }
+
+    @Override
+    public String createProduct(String name, Long paymentItemId, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
+        return createProductInternal(name, paymentItemId, idempotencyKey);
+    }
+
+    private String createProductInternal(String name, Long paymentItemId, String idempotencyKey) {
         try {
             ProductCreateParams params = ProductCreateParams.builder()
                     .setName(name)
                     .putMetadata("paymentItemId", paymentItemId.toString())
                     .build();
-            Product product = Product.create(params);
+            Product product = idempotencyKey == null ? Product.create(params)
+                    : Product.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
             log.info("Stripe Product 作成: id={}, name={}, paymentItemId={}", product.getId(), name, paymentItemId);
             return product.getId();
         } catch (StripeException e) {
@@ -136,6 +147,18 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     @Override
     public String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                        com.mannschaft.app.payment.BillingInterval billingInterval) {
+        return createRecurringPriceInternal(stripeProductId, amount, currency, billingInterval, null);
+    }
+
+    @Override
+    public String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
+                                       com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
+        return createRecurringPriceInternal(stripeProductId, amount, currency, billingInterval, idempotencyKey);
+    }
+
+    private String createRecurringPriceInternal(String stripeProductId, BigDecimal amount, String currency,
+                                                com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey) {
         try {
             long unitAmount = isZeroDecimalCurrency(currency)
                     ? amount.longValue()
@@ -154,7 +177,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .setInterval(interval)
                             .build())
                     .build();
-            Price price = Price.create(params);
+            Price price = idempotencyKey == null ? Price.create(params)
+                    : Price.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
             log.info("Stripe 継続課金 Price 作成: id={}, productId={}, amount={}, currency={}, interval={}",
                     price.getId(), stripeProductId, amount, currency, billingInterval);
             return price.getId();

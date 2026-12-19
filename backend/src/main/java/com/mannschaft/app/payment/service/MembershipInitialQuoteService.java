@@ -1,0 +1,99 @@
+package com.mannschaft.app.payment.service;
+
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.payment.BillingInterval;
+import com.mannschaft.app.payment.FeeBreakdown;
+import com.mannschaft.app.payment.FeePolicy;
+import com.mannschaft.app.payment.FeePolicyResolver;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.payment.MembershipSubscriptionStatus;
+import com.mannschaft.app.payment.PaymentErrorCode;
+import com.mannschaft.app.payment.PaymentFeeCalculator;
+import com.mannschaft.app.payment.PaymentItemType;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
+import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
+import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
+import com.mannschaft.app.payment.escrow.EscrowSourceKind;
+import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
+import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
+import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
+import com.mannschaft.app.payment.repository.StripeCustomerRepository;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/** 初回と次回の両方に使うサーバー正本。顧客・価格を新規作成しない。 */
+@Service
+@RequiredArgsConstructor
+public class MembershipInitialQuoteService {
+    private final PaymentItemAccessFacade access;
+    private final PaymentItemService items;
+    private final MembershipSubscriptionRepository subscriptions;
+    private final ConnectAccountRepository accounts;
+    private final StripeCustomerRepository customers;
+    private final FeePolicyResolver policies;
+    private final PaymentFeeCalculator calculator;
+    private final FeeRecoveryBalanceRepository balances;
+    private final StripePaymentProvider stripe;
+
+    public record Quote(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, String itemName,
+                        ScopeKind scopeKind, Long scopeId, Long organizationId, String customerId,
+                        String paymentMethodId, String productId, String oneTimePriceId,
+                        BillingInterval interval, long nextChargeAt, FeeBreakdown fee,
+                        FeePolicy policy, ApprovedChargeSnapshot charge) { }
+
+    public Quote resolve(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, Long fixedNextChargeAt) {
+        return resolve(itemId, beneficiaryId, payerId, anchorDay, fixedNextChargeAt, false);
+    }
+
+    public Quote resolve(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, Long fixedNextChargeAt, boolean retry) {
+        access.requireSubscriptionPurchase(itemId, payerId, beneficiaryId);
+        var item = items.findByIdOrThrow(itemId);
+        if (!Boolean.TRUE.equals(item.getIsRecurring())) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING);
+        if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
+                || item.getAmount() == null || item.getAmount().signum() <= 0) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
+        long face = item.getAmount().longValueExact();
+        if (!retry && subscriptions.existsByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndDeletedAtIsNull(
+                beneficiaryId, itemId, List.of(MembershipSubscriptionStatus.PENDING, MembershipSubscriptionStatus.ACTIVE, MembershipSubscriptionStatus.PAST_DUE))) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+        }
+        ScopeKind scope = item.getTeamId() == null ? ScopeKind.ORG : ScopeKind.TEAM;
+        Long scopeId = item.getTeamId() == null ? item.getOrganizationId() : item.getTeamId();
+        if (scopeId == null) throw new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY);
+        var account = accounts.findByScopeKindAndScopeIdAndDeletedAtIsNull(scope, scopeId)
+                .filter(a -> Boolean.TRUE.equals(a.getPayoutsEnabled()) && a.getStripeAccountId() != null)
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
+        var customer = customers.findByUserId(payerId)
+                .filter(c -> c.getStripeCustomerId() != null && c.getDefaultPaymentMethod() != null
+                        && !c.getDefaultPaymentMethod().isBlank())
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED));
+        if (item.getStripePriceId() != null) {
+            var price = stripe.retrievePrice(item.getStripePriceId());
+            if (price == null || price.unitAmount() == null || price.unitAmount().compareTo(item.getAmount()) != 0
+                    || !"JPY".equalsIgnoreCase(price.currency()) || !java.util.Objects.equals(price.productId(), item.getStripeProductId())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
+            }
+        }
+        var policy = policies.resolve(EscrowSourceKind.MEMBERSHIP, null);
+        var fee = calculator.calculate(face, policy);
+        long outstanding = balances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(account.getId(), "jpy")
+                .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L);
+        long recovery = FeeRecoveryCalculator.recoveryToApply(outstanding, fee.chargeAmount(), fee.applicationFeeAmount());
+        var charge = new ApprovedChargeSnapshot(fee.chargeAmount(), "JPY", account.getId(), account.getStripeAccountId(),
+                customer.getDefaultPaymentMethod(), true, fee.applicationFeeAmount(), policy, recovery);
+        var interval = item.getBillingInterval() != null ? item.getBillingInterval()
+                : item.getType() == PaymentItemType.ANNUAL_FEE ? BillingInterval.YEARLY : BillingInterval.MONTHLY;
+        long next = fixedNextChargeAt != null ? fixedNextChargeAt : (interval == BillingInterval.YEARLY
+                ? LocalDateTime.now().plusYears(1) : LocalDateTime.now().plusMonths(1))
+                .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toEpochSecond();
+        if (next <= java.time.Instant.now().getEpochSecond()) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
+        return new Quote(itemId, beneficiaryId, payerId, anchorDay, item.getName(), scope, scopeId,
+                item.getOrganizationId(), customer.getStripeCustomerId(), customer.getDefaultPaymentMethod(),
+                item.getStripeProductId(), item.getStripePriceId(), interval, next, fee, policy, charge);
+    }
+}

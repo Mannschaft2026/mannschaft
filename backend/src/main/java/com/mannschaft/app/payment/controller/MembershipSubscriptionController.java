@@ -1,6 +1,12 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.payment.service.MembershipInitialApprovalService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
@@ -58,6 +64,12 @@ public class MembershipSubscriptionController {
     /** CMP-261203-2043: 期末解約（意図先行の 3 段）のオーケストレータ。 */
     private final MembershipUserCancelService membershipUserCancelService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
+    private MembershipInitialApprovalService membershipInitialApprovalService;
+    @Autowired
+    void setMembershipInitialApprovalService(MembershipInitialApprovalService service) {
+        this.membershipInitialApprovalService = service;
+    }
+
 
     /**
      * 継続課金に加入する（案b・初回単発 charge＋次サイクル Subscription・設計書 02 §4.1）。
@@ -85,15 +97,12 @@ public class MembershipSubscriptionController {
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> subscribe(
             @PathVariable Long itemId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
-            @Valid @RequestBody SubscribeRequest request) {
+            @Valid @RequestBody SubscribeRequest request, HttpServletRequest httpRequest) {
 
-        Long payerUserId = SecurityUtils.getCurrentUserId();
-        String idempotencyKey = idempotencyKeyHeader != null ? idempotencyKeyHeader
-                : request.getIdempotencyKey() != null ? request.getIdempotencyKey()
-                : UUID.randomUUID().toString();
-
-        MembershipSubscriptionResponse response = paymentItemAccessFacade.subscribe(
-                itemId, payerUserId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), idempotencyKey);
+        var actor = PaymentApprovalActor.require(httpRequest);
+        if (request.getTransactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        MembershipSubscriptionResponse response = membershipInitialApprovalService.execute(
+                itemId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), actor, request.getTransactionId());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

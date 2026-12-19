@@ -22,6 +22,7 @@ public interface StripePaymentProvider {
      * @return Stripe Product ID（prod_xxxxxxxxxx）
      */
     String createProduct(String name, Long paymentItemId);
+    String createProduct(String name, Long paymentItemId, String idempotencyKey);
 
     /**
      * Stripe Price を作成する。
@@ -47,6 +48,8 @@ public interface StripePaymentProvider {
      */
     String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                 com.mannschaft.app.payment.BillingInterval billingInterval);
+    String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
+                                com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey);
 
     /**
      * Stripe Price をアーカイブ（非アクティブ化）する。

@@ -119,6 +119,19 @@ public class MembershipSubscriptionService {
     private final MembershipPayerWithdrawalCancellationRepository payerWithdrawalCancellationRepository;
     /** 柱③-B PR-3: 退会申請の現在状態（auth ドメインへは Service 経由でのみ触れる）。 */
     private final WithdrawalStateQueryService withdrawalStateQueryService;
+    private MembershipApprovalAttemptStore initialAttempts;
+    private com.mannschaft.app.payment.escrow.EscrowTransactionRepository initialEscrows;
+    private org.springframework.context.ApplicationEventPublisher initialEvents;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setInitialApprovalDependencies(MembershipApprovalAttemptStore attempts,
+            com.mannschaft.app.payment.escrow.EscrowTransactionRepository escrows,
+            org.springframework.context.ApplicationEventPublisher events) {
+        this.initialAttempts = attempts;
+        this.initialEscrows = escrows;
+        this.initialEvents = events;
+    }
+
 
     /**
      * 柱③-B PR-3: 退会取消で「取り消すべき予約が残っているかもしれない」作業行の状態
@@ -405,6 +418,91 @@ public class MembershipSubscriptionService {
                     idempotencyKey, e);
             throw e;
         }
+    }
+
+    public MembershipSubscriptionEntity findApprovedInitialReplay(UUID id, MembershipInitialQuoteService.Quote quote) {
+        var found = membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED));
+        if (!java.util.Objects.equals(found.getPaymentItemId(), quote.itemId())
+                || !java.util.Objects.equals(found.getBeneficiaryUserId(), quote.beneficiaryId())
+                || !java.util.Objects.equals(found.getPayerUserId(), quote.payerId())) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        return found;
+    }
+
+    /** 永続化済みの同一加入意図だけを起票し、外部応答喪失後も同じキーで回収する。 */
+    @Transactional
+    public MembershipSubscriptionEntity subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
+        initialAttempts.lockStarted(attemptId);
+        var item = paymentItemRepository.findByIdForUpdate(quote.itemId())
+                .orElseThrow(() -> new BusinessException(com.mannschaft.app.payment.PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
+        if (!Boolean.TRUE.equals(item.getIsActive()) || !Boolean.TRUE.equals(item.getIsRecurring())
+                || !"JPY".equalsIgnoreCase(item.getCurrency()) || item.getAmount() == null
+                || item.getAmount().longValueExact() != quote.fee().faceAmount()
+                || !java.util.Objects.equals(item.getName(), quote.itemName())
+                || !java.util.Objects.equals(item.getStripeProductId(), quote.productId())
+                || !java.util.Objects.equals(item.getStripePriceId(), quote.oneTimePriceId())
+                || !java.util.Objects.equals(item.getOrganizationId(), quote.organizationId())
+                || (item.getTeamId() != null && (quote.scopeKind() != ScopeKind.TEAM
+                        || !java.util.Objects.equals(item.getTeamId(), quote.scopeId())))
+                || (item.getTeamId() == null && (quote.scopeKind() != ScopeKind.ORG
+                        || !java.util.Objects.equals(item.getOrganizationId(), quote.scopeId())))
+                || resolveBillingInterval(item) != quote.interval()) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        PayerRelationship relationship = paymentAuthorizationService.authorizePayment(
+                quote.payerId(), quote.beneficiaryId(), quote.itemId(), false);
+        var command = new MembershipChargeCommand(quote.fee().faceAmount(), quote.charge().payeeConnectAccountId(),
+                quote.customerId(), quote.payerId(), quote.itemId(), quote.organizationId(),
+                "membership-initial-" + attemptId, null, quote.paymentMethodId(), true, quote.beneficiaryId(),
+                java.util.Map.of(), quote.charge());
+        MembershipChargeResult result;
+        try { result = connectChargeService.charge(command); }
+        catch (StripePaymentProvider.OffSessionConfirmationException e) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_OFF_SESSION_AUTHENTICATION_REQUIRED, e);
+        }
+        String productId = quote.productId() == null
+                ? stripePaymentProvider.createProduct(quote.itemName(), quote.itemId(), "membership-product-" + attemptId)
+                : quote.productId();
+        String feePrice = stripePaymentProvider.createRecurringPrice(productId,
+                BigDecimal.valueOf(quote.fee().faceAmount()), "JPY", quote.interval(), "membership-fee-price-" + attemptId);
+        String surcharge = quote.fee().payerFee() == 0 ? null : stripePaymentProvider.createRecurringPrice(productId,
+                BigDecimal.valueOf(quote.fee().payerFee()), "JPY", quote.interval(), "membership-surcharge-price-" + attemptId);
+        var priceIds = surcharge == null ? List.of(feePrice) : List.of(feePrice, surcharge);
+        var stripeSub = stripePaymentProvider.createSubscription(quote.customerId(), priceIds, quote.paymentMethodId(),
+                quote.charge().stripeAccountId(), safeApplicationFeePercent(quote.fee()), quote.nextChargeAt(),
+                "membership-subscription-" + attemptId);
+        var existing = membershipSubscriptionRepository.findByStripeSubscriptionIdAndDeletedAtIsNull(stripeSub.subscriptionId());
+        if (existing.isPresent()) {
+            var found = existing.get();
+            if (!java.util.Objects.equals(found.getPaymentItemId(), quote.itemId())
+                    || !java.util.Objects.equals(found.getBeneficiaryUserId(), quote.beneficiaryId())
+                    || !java.util.Objects.equals(found.getPayerUserId(), quote.payerId())) {
+                throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+            }
+            return found;
+        }
+        MembershipSubscriptionEntity subscription = MembershipSubscriptionEntity.builder()
+                .organizationId(quote.organizationId()).paymentItemId(quote.itemId())
+                .beneficiaryUserId(quote.beneficiaryId()).payerUserId(quote.payerId())
+                .scopeKind(quote.scopeKind()).scopeId(quote.scopeId())
+                .payeeConnectAccountId(quote.charge().payeeConnectAccountId()).stripeCustomerId(quote.customerId())
+                .billingInterval(quote.interval()).billingAnchorDay(quote.anchorDay())
+                .status(MembershipSubscriptionStatus.PENDING).feePolicyKey(quote.policy().policyKey())
+                .faceAmount(Math.toIntExact(quote.fee().faceAmount())).currency("JPY").cancelAtPeriodEnd(false).build();
+        subscription.linkStripeIds(stripeSub.subscriptionId(), quote.customerId());
+        subscription.linkRecurringPrices(feePrice, surcharge);
+        subscription = membershipSubscriptionRepository.save(subscription);
+        memberPaymentService.recordSubscriptionInitialChargePending(quote.beneficiaryId(), quote.itemId(),
+                BigDecimal.valueOf(quote.fee().faceAmount()), "JPY", quote.payerId(), relationship,
+                result.escrowTransactionId(), subscription.getId());
+        // CAPTURED が先着済みなら、業務行の commit 後に既存の冪等リスナを再駆動する。
+        initialEscrows.findByIdForUpdate(result.escrowTransactionId())
+                .filter(e -> e.getStatus() == com.mannschaft.app.payment.escrow.EscrowStatus.CAPTURED)
+                .ifPresent(e -> initialEvents.publishEvent(new com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent(
+                        result.escrowTransactionId(), EscrowSourceKind.MEMBERSHIP)));
+        return subscription;
     }
 
     /**

@@ -117,6 +117,11 @@ public class PaymentItemAccessFacade {
         return memberPaymentService.createConnectCheckout(itemId, beneficiaryUserId, payerUserId, idempotencyKey);
     }
 
+    /** 継続加入の確認画面と実行で同じ購入権原を再評価する。 */
+    public void requireSubscriptionPurchase(Long itemId, Long payerUserId, Long beneficiaryUserId) {
+        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
+    }
+
     /**
      * 継続課金に加入する（払い手の権原 → 受益者適格 → 加入）。
      *
