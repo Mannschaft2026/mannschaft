@@ -3,12 +3,12 @@ package com.mannschaft.app.shiftbudget.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,6 +20,7 @@ import org.hibernate.query.NativeQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** 公開世代の予算操作を試行ごとに記録し、再配送・中止・予約解放を判定する。 */
 @Service
@@ -48,6 +49,9 @@ public class ShiftBudgetPublicationOperationJournal {
 
     /** 個人を識別しない公開実行全体の結果。 */
     public enum Completion { SUCCEEDED, STALE, HANDED_OFF }
+
+    /** 遅延行と公開実行を同じTXで確定した結果。 */
+    public enum DeferralAcknowledgement { ACKNOWLEDGED, NOT_READY, LEASE_OR_TARGET_LOST }
 
     /** 公開世代に対する一つの業務実行。他の親・世代と実行IDを共有しない。 */
     public record ExecutionKey(UUID executionId, long scheduleId, long generation) {
@@ -148,7 +152,7 @@ public class ShiftBudgetPublicationOperationJournal {
         }
         if (key.kind() == Kind.SLOT) {
             Optional<List<Long>> planned = planFor(execution);
-            if (planned.isPresent() && Collections.binarySearch(planned.orElseThrow(), key.slotId()) < 0) {
+            if (planned.isPresent() && !planned.orElseThrow().contains(key.slotId())) {
                 throw new IllegalArgumentException("公開実行で確定した対象外の勤務枠です");
             }
         }
@@ -181,11 +185,11 @@ public class ShiftBudgetPublicationOperationJournal {
         return findExecution(key, false).map(row -> completionFor(key, row));
     }
 
-    /** 清掃の有効試行が得た勤務枠IDを一度だけ確定し、以後の試行にも最初の対象を返す。 */
+    /** 清掃の有効試行が勤務日・開始時刻順で取得した最初の対象を、以後の試行にも返す。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<Long> freezePlannedSlots(ExecutionKey key, UUID cleanupAttemptId, List<Long> slotIds) {
-        List<Long> proposed = List.copyOf(slotIds).stream().distinct().sorted().toList();
-        if (!proposed.isEmpty() && proposed.getFirst() <= 0) {
+        List<Long> proposed = List.copyOf(slotIds).stream().distinct().toList();
+        if (proposed.stream().anyMatch(slotId -> slotId <= 0)) {
             throw new IllegalArgumentException("公開実行の対象勤務枠IDが不正です");
         }
         Tuple execution = lockOrRegisterExecution(key);
@@ -250,6 +254,55 @@ public class ShiftBudgetPublicationOperationJournal {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean tryFinishExecution(ExecutionKey key, Completion completion) {
+        return finishExecutionInCurrentTransaction(key, completion);
+    }
+
+    /**
+     * 公開実行を終端にし、同じ公開世代に束縛された遅延行を解決する。
+     * 実行、未解放試行の検査、遅延行の順でロックし、リースまたは束縛を失っていれば終端更新も取り消す。
+     * 世代失効時の遅延行は、新たな公開世代に束縛し直すためこの経路では解決しない。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public DeferralAcknowledgement tryFinishAndAcknowledgeDeferral(
+            ExecutionKey key, Completion completion, UUID deferralId, String claimedBy,
+            ShiftBudgetDeferralState deferralState) {
+        Objects.requireNonNull(deferralId);
+        Objects.requireNonNull(claimedBy);
+        if ((completion != Completion.SUCCEEDED && completion != Completion.HANDED_OFF)
+                || (deferralState != ShiftBudgetDeferralState.REPLAYED
+                    && deferralState != ShiftBudgetDeferralState.REDEFERRED)) {
+            throw new IllegalArgumentException("遅延行を解決できる公開実行・遅延行の終端ではありません");
+        }
+        if (!finishExecutionInCurrentTransaction(key, completion)) {
+            return DeferralAcknowledgement.NOT_READY;
+        }
+        // NOW() は文の開始時刻を返すため、先に行ロックを取得して待機中のリース失効を見落とさない。
+        boolean deferralExists = exists("""
+                SELECT 1 FROM shift_budget_record_deferrals WHERE id = UUID_TO_BIN(?1) FOR UPDATE
+                """, deferralId.toString());
+        if (!deferralExists || !acknowledgeBoundDeferral(key, deferralId, claimedBy, deferralState)) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return DeferralAcknowledgement.LEASE_OR_TARGET_LOST;
+        }
+        return DeferralAcknowledgement.ACKNOWLEDGED;
+    }
+
+    private boolean acknowledgeBoundDeferral(ExecutionKey key, UUID deferralId, String claimedBy,
+                                             ShiftBudgetDeferralState deferralState) {
+        return mutate("""
+                UPDATE shift_budget_record_deferrals d
+                JOIN shift_budget_publication_deferral_targets t ON t.deferral_id = d.id
+                   SET d.state = ?1, d.claimed_by = NULL, d.lease_until = NULL, d.resolved_at = NOW(6)
+                 WHERE d.id = UUID_TO_BIN(?2)
+                   AND d.shift_id = ?3 AND t.shift_schedule_id = ?3 AND t.publication_generation = ?4
+                   AND t.execution_id = UUID_TO_BIN(?5)
+                   AND CAST(d.claimed_by AS BINARY) = CAST(?6 AS BINARY)
+                   AND d.lease_until >= NOW(6) AND d.state = 'PENDING'
+                """, deferralState.name(), deferralId.toString(), key.scheduleId(), key.generation(),
+                key.executionId().toString(), claimedBy) == 1;
+    }
+
+    private boolean finishExecutionInCurrentTransaction(ExecutionKey key, Completion completion) {
         Objects.requireNonNull(completion);
         Tuple execution = lockOrRegisterExecution(key);
         Completion previous = completionFor(key, execution);
@@ -302,14 +355,12 @@ public class ShiftBudgetPublicationOperationJournal {
         if (!items.isArray()) {
             throw new IllegalStateException("公開実行の対象勤務枠が配列ではありません");
         }
-        List<Long> ids = new ArrayList<>();
-        long previous = 0;
+        var ids = new LinkedHashSet<Long>();
         for (JsonNode item : items) {
-            if (!item.isIntegralNumber() || !item.canConvertToLong() || item.longValue() <= previous) {
-                throw new IllegalStateException("公開実行の対象勤務枠が正数の昇順ではありません");
+            if (!item.isIntegralNumber() || !item.canConvertToLong() || item.longValue() <= 0
+                    || !ids.add(item.longValue())) {
+                throw new IllegalStateException("公開実行の対象勤務枠に不正または重複したIDがあります");
             }
-            previous = item.longValue();
-            ids.add(previous);
         }
         return Optional.of(List.copyOf(ids));
     }

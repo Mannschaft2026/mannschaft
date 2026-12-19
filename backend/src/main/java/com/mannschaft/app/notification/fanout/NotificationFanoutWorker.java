@@ -168,6 +168,10 @@ public class NotificationFanoutWorker {
      * 一方、シャード分割・配信の失敗は一過性（DB 一時障害等）でありうるため従来どおりリトライ→上限超で DEAD_LETTER。</p>
      */
     public void processOne(NotificationFanoutJob job) {
+        if (NotificationFanoutJobService.isBudgetNotice(job.getNotificationType())) {
+            processBudgetNotice(job);
+            return;
+        }
         boolean moduleEventNotice = "MODULE_EVENT_NOTICE".equals(job.getNotificationType());
         if (moduleEventNotice) {
             if (!jobService.tryMarkModuleEventRunning(job.getId())) return;
@@ -274,6 +278,36 @@ public class NotificationFanoutWorker {
             } else {
                 jobService.recordFailure(job.getId(), ex.getClass().getSimpleName() + ": " + ex.getMessage(), MAX_RETRY);
             }
+        }
+    }
+
+    private void processBudgetNotice(NotificationFanoutJob job) {
+        if (!jobService.tryMarkBudgetNoticeRunning(job.getId())) {
+            return;
+        }
+        long cursor = job.getCursorSubjectId();
+        try {
+            var source = recipientSourceRegistry.resolve(job.getScopeType());
+            if (source.isEmpty()) {
+                jobService.recordBudgetNoticeFailure(job.getId(), "未登録の fan-out scope_type: " + job.getScopeType(),
+                        MAX_RETRY, true);
+                return;
+            }
+            var messages = loadMessages(job.getId());
+            while (true) {
+                var page = source.orElseThrow().nextPage(new FanoutPageRequest(
+                        job.getScopeRef(), cursor, CHUNK_SIZE, false, job.getShardIndex(), job.getShardCount()));
+                var result = bulkFanoutService.commitAndDispatchBudgetChunk(job.getId(), cursor, toRows(page, messages));
+                if (result.finished()) {
+                    return;
+                }
+                cursor = result.cursor();
+            }
+        } catch (Exception ex) {
+            log.warn("予算通知の fan-out に失敗: jobId={} scopeType={} cursor={}",
+                    job.getId(), job.getScopeType(), cursor, ex);
+            jobService.recordBudgetNoticeFailure(job.getId(), ex.getClass().getSimpleName() + ": " + ex.getMessage(),
+                    MAX_RETRY, false);
         }
     }
 

@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 14
+- テーブル数: 15
 - ビュー数: 8
 
 ## ER 図
@@ -72,6 +72,11 @@ erDiagram
         binary id PK
         bigint shift_schedule_id "ID参照"
     }
+    shift_budget_publication_deferral_targets {
+        binary deferral_id PK
+        bigint shift_schedule_id "ID参照"
+        binary execution_id UK
+    }
     shift_budget_publication_executions {
         binary execution_id PK
         bigint shift_schedule_id "ID参照"
@@ -108,6 +113,7 @@ erDiagram
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
     shift_schedules ||..o{ shift_budget_publication_audit_receipts : "ID参照(FKなし) shift_schedule_id"
+    shift_schedules ||..o{ shift_budget_publication_deferral_targets : "ID参照(FKなし) shift_schedule_id"
     shift_schedules ||..o{ shift_budget_publication_executions : "ID参照(FKなし) shift_schedule_id"
     shift_schedules ||..o{ shift_budget_publication_operations : "ID参照(FKなし) shift_schedule_id"
     users ||..o{ shift_budget_publication_operations : "ID参照(FKなし) user_id"
@@ -152,6 +158,8 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `notifications_archive` | `actor_id` | 参照先テーブルを特定できない |
 | `report_actions_archive` | `report_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_audit_receipts` | `execution_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_deferral_targets` | `deferral_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_deferral_targets` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_executions` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `slot_id` | 参照先テーブルを特定できない |
@@ -369,6 +377,15 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `execution_id` | `binary(16)` | NO | （なし） |  |
 | `event_type` | `varchar(100)` | NO | （なし） |  |
 | `organization_key` | `varchar(22)` | NO | （なし） |  |
+
+### `shift_budget_publication_deferral_targets`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `deferral_id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
 
 ### `shift_budget_publication_executions`
 

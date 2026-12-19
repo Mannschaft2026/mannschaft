@@ -3,7 +3,10 @@ package com.mannschaft.app.shiftbudget;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.budget.entity.BudgetConfigEntity;
+import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
+import com.mannschaft.app.shift.api.ShiftPublicationBudgetRateApi;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -11,8 +14,11 @@ import com.mannschaft.app.shift.service.ShiftScheduleService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationAllocationResolver;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCompletionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationEffects;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationExecutionService;
@@ -21,6 +27,7 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJou
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup.OrganizationSelection;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Input;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Outcome;
@@ -79,6 +86,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private static final long ACTOR = 94733L;
     private static final BigDecimal AMOUNT = new BigDecimal("800.00");
     private static final String CANCELLATION_AUDIT = "SHIFT_BUDGET_CONSUMPTION_CANCELLED";
+    private static final String RECORD_AUDIT = "SHIFT_BUDGET_CONSUMPTION_RECORDED";
+    private static final String RATE_NOTICE = "SHIFT_BUDGET_HOURLY_RATE_MISSING";
 
     @Autowired private TransactionTemplate tx;
     @Autowired private JdbcTemplate jdbc;
@@ -97,7 +106,12 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetFailedEventService failedEvents;
     @Autowired private ObjectMapper mapper;
     @Autowired private ShiftBudgetPublicationEffects effects;
+    @Autowired private ShiftBudgetPublicationCompletionService completionService;
     @Autowired private ShiftBudgetPublicationExecutionService executionService;
+    @Autowired private BudgetConfigRepository budgetConfigs;
+    @Autowired private ShiftBudgetFeatureService feature;
+    @Autowired private ShiftBudgetRateQueryRepository rateQueries;
+    @Autowired private ShiftPublicationBudgetRateApi hourlyRateApi;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -106,7 +120,6 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private long allocationId;
     private long consumptionId;
     private long slotId;
-    private boolean ownJournalSchema;
     private Long ratedUser;
     private Long unratedUser;
 
@@ -125,10 +138,6 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 jdbc.execute("DROP TABLE shift_publication_reservations");
             }
             apply("db/migration/V290.20261208044200__create_shift_publication_reservations.sql");
-        }
-        ownJournalSchema = !tableExists("shift_budget_publication_operations");
-        if (ownJournalSchema) {
-            apply("db/migration/V304.20261208044533__create_shift_budget_publication_operations.sql");
         }
         String nonce = UUID.randomUUID().toString().substring(0, 15);
         tx.executeWithoutResult(status -> {
@@ -159,14 +168,29 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                     organizationId, scheduleId);
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_consumptions WHERE shift_id = ?", scheduleId);
+            jdbc.update("DELETE FROM budget_threshold_alerts WHERE allocation_id = ?", allocationId);
+            jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type IN (?, ?)", teamId,
+                    "BUDGET_THRESHOLD_ALERT_TRIGGERED", "WORKFLOW_NOT_CONFIGURED");
             jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocationId);
             jdbc.update("DELETE FROM shift_hourly_rates WHERE team_id = ?", teamId);
+            jdbc.update("DELETE FROM budget_configs WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", organizationId);
             jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ? AND organization_id = ?", teamId,
                     organizationId);
             if (tableExists("shift_budget_publication_audit_receipts")) {
                 jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", scheduleId);
-                jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type = ?", teamId, CANCELLATION_AUDIT);
+                jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type IN (?, ?, ?)",
+                        teamId, CANCELLATION_AUDIT, RECORD_AUDIT, RATE_NOTICE);
             }
+            jdbc.update("""
+                    DELETE FROM notification_fanout_job_messages WHERE job_id IN (
+                        SELECT id FROM notification_fanout_jobs WHERE notification_type = ?
+                            AND source_id = ? AND organization_id = ?
+                    )
+                    """, RATE_NOTICE, scheduleId, organizationId);
+            jdbc.update("""
+                    DELETE FROM notification_fanout_jobs WHERE notification_type = ?
+                        AND source_id = ? AND organization_id = ?
+                    """, RATE_NOTICE, scheduleId, organizationId);
             jdbc.update("DELETE FROM shift_slots WHERE schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", scheduleId);
             jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
@@ -174,9 +198,6 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         }
         if (ratedUser != null && unratedUser != null) {
             jdbc.update("DELETE FROM users WHERE id IN (?, ?)", ratedUser, unratedUser);
-        }
-        if (ownJournalSchema) {
-            apply("db/rollback/V304.20261208044533_rollback.sql");
         }
     }
 
@@ -577,11 +598,12 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 positive, new SlotRate(secondUser, null), new SlotRate(thirdUser, BigDecimal.ZERO)));
         var interruptedFailureService = mock(ShiftBudgetFailedEventService.class);
         doAnswer(call -> {
-            failedEvents.recordFailureInCurrentTransaction(call.getArgument(0), call.getArgument(1),
-                    call.getArgument(2), call.getArgument(3), call.getArgument(4));
+            failedEvents.recordPublicationRateFailureInCurrentTransaction(
+                    call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3),
+                    call.getArgument(4), call.getArgument(5), call.getArgument(6), call.getArgument(7));
             throw new IllegalStateException("勤務枠の予算確定前に停止");
-        }).when(interruptedFailureService).recordFailureInCurrentTransaction(anyLong(), any(), anyLong(),
-                anyMap(), anyString());
+        }).when(interruptedFailureService).recordPublicationRateFailureInCurrentTransaction(
+                any(), anyLong(), anyLong(), anyLong(), any(), anyLong(), anyLong(), any());
         var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper);
         assertThatThrownBy(() -> interrupted.executeSlot(key, teamId, (date, users) -> Optional.of(rates)))
                 .isInstanceOf(IllegalStateException.class).hasMessage("勤務枠の予算確定前に停止");
@@ -635,7 +657,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ACTOR + 1)).getId());
         var first = reservedCleanup.executePlanned(key, plannedSlots -> {
             assertThat(plannedSlots).extracting(input -> input.slotId()).containsExactly(slotId);
-            return Set.of(organizationId);
+            return new OrganizationSelection(Set.of(organizationId), false);
         });
         assertThat(first.cleanup().cancellation().cancelled()).isOne();
         assertThat(first.slotIds()).containsExactly(slotId);
@@ -648,6 +670,43 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 teamId, (date, users) -> Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void thresholdReplayUsesFirstCleanupAndSlotAmountsAfterBalanceChanges() {
+        jdbc.update("""
+                UPDATE shift_budget_allocations SET allocated_amount = 2000.00, consumed_amount = 2500.00
+                WHERE id = ?
+                """, allocationId);
+        var key = new ExecutionKey(UUID.randomUUID(), scheduleId, GENERATION);
+        assertThat(reservedCleanup.executePlanned(key, slots -> new OrganizationSelection(Set.of(organizationId), false))
+                .cleanup()
+                .cancellation().cancelled()).isOne();
+        assertThat(amount()).isEqualByComparingTo("1700.00");
+        var savedCleanup = effects.readCommitted(key).cleanupThresholdAmounts();
+        assertThat(savedCleanup).containsOnlyKeys(allocationId);
+        assertThat(savedCleanup.get(allocationId)).containsOnlyKeys(80);
+        assertThat(savedCleanup.get(allocationId).get(80)).isEqualByComparingTo("1700.00");
+
+        var slotKey = OperationKey.slot(key.executionId(), scheduleId, GENERATION, slotId);
+        var recorded = reservedRecord.executeSlot(slotKey, teamId, (date, assignees) ->
+                Optional.of(new SlotInput(allocationId, organizationId,
+                        List.of(new SlotRate(ACTOR, new BigDecimal("100.00"))))));
+        assertThat(recorded.firstThresholdAmounts()).containsOnlyKeys(80, 100, 120);
+        assertThat(amount()).isEqualByComparingTo("2500.00");
+
+        jdbc.update("UPDATE shift_budget_allocations SET consumed_amount = 100.00 WHERE id = ?", allocationId);
+        effects.triggerThresholdAlerts(key);
+        effects.triggerThresholdAlerts(key);
+        var savedAlerts = jdbc.query("""
+                SELECT threshold_percent, consumed_amount_at_trigger FROM budget_threshold_alerts
+                WHERE allocation_id = ? ORDER BY threshold_percent
+                """, (row, index) -> Map.entry(row.getInt(1), row.getBigDecimal(2)), allocationId);
+        assertThat(savedAlerts).containsExactly(
+                Map.entry(80, new BigDecimal("1700")),
+                Map.entry(100, new BigDecimal("2500")),
+                Map.entry(120, new BigDecimal("2500")));
+        assertThat(amount()).isEqualByComparingTo("100.00");
     }
 
     @Test
@@ -687,7 +746,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, unratedUser)).getId());
         var event = publicationRequest();
         var key = new ExecutionKey(event.executionId(), scheduleId, GENERATION);
-        assertThat(reservedCleanup.executePlanned(key, slots -> Set.of(organizationId)).slotIds())
+        assertThat(reservedCleanup.executePlanned(key, slots -> new OrganizationSelection(Set.of(organizationId), false))
+                .slotIds())
                 .containsExactly(slotId, otherSlot);
         var first = reservedRecord.executeSlot(OperationKey.slot(event.executionId(), scheduleId, GENERATION, slotId),
                 teamId, (date, users) -> Optional.of(new SlotInput(allocationId, organizationId,
@@ -702,12 +762,137 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         assertThat(usersRecordedInCurrentGeneration()).containsExactly(ratedUser);
         assertThat(cancellationAuditCount()).isOne();
         assertThat(coordinator.findExecutionCompletion(key)).isEmpty();
-        assertThat(coordinator.tryFinishExecution(key, Completion.STALE)).isTrue();
+        assertThat(completionService.complete(event)).isEqualTo(Completion.STALE);
+        assertThat(auditMetadata(RECORD_AUDIT)).hasSize(1);
         var sealed = executionService.execute(event);
         assertThat(sealed.progress()).isEqualTo(Progress.SEALED);
         assertThat(sealed.committed().completion()).contains(Completion.STALE);
         assertThat(sealed.committed().slots()).isEmpty();
         assertThat(cancellationAuditCount()).isOne();
+    }
+
+    @Test
+    void completionValidatesRateGroupsBeforeAuditAndQueuesOneNoticeForDistinctUsers() throws Exception {
+        enableFlowFixture();
+        jdbc.update("UPDATE shift_budget_allocations SET allocated_amount = 1200 WHERE id = ?", allocationId);
+        replaceAssignments(ratedUser, unratedUser);
+        long secondSlot = tx.execute(status -> slots.save(
+                ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, unratedUser)).getId());
+        var event = publicationRequest();
+        var key = new ExecutionKey(event.executionId(), scheduleId, GENERATION);
+        assertThat(executionService.execute(event).progress()).isEqualTo(Progress.READY);
+
+        jdbc.update("""
+                UPDATE shift_budget_failed_events SET payload = JSON_SET(payload, '$.reason', 'NON_POSITIVE')
+                WHERE organization_id = ? AND source_id = ? AND JSON_EXTRACT(payload, '$.slot_id') = ?
+                """, organizationId, scheduleId, secondSlot);
+        assertThatThrownBy(() -> completionService.complete(event)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("時給不備");
+        assertThat(coordinator.findExecutionCompletion(key)).isEmpty();
+        assertThat(fanoutNoticeCount()).isZero();
+        assertThat(auditMetadata(RECORD_AUDIT)).isEmpty();
+        assertThat(jdbc.queryForList("SELECT threshold_percent FROM budget_threshold_alerts WHERE allocation_id = ?",
+                Integer.class, allocationId)).isEmpty();
+
+        jdbc.update("""
+                UPDATE shift_budget_failed_events SET payload = JSON_SET(payload, '$.reason', 'MISSING')
+                WHERE organization_id = ? AND source_id = ? AND JSON_EXTRACT(payload, '$.slot_id') = ?
+                """, organizationId, scheduleId, secondSlot);
+        replaceAssignments(ratedUser);
+        assertThat(completionService.complete(event)).isEqualTo(Completion.HANDED_OFF);
+        assertThat(completionService.complete(event)).isEqualTo(Completion.HANDED_OFF);
+        assertThat(coordinator.findExecutionCompletion(key)).contains(Completion.HANDED_OFF);
+        assertThat(fanoutNoticeCount()).isOne();
+        assertThat(cancellationAuditCount()).isOne();
+        assertThat(jdbc.queryForList("SELECT threshold_percent FROM budget_threshold_alerts WHERE allocation_id = ?",
+                Integer.class, allocationId)).containsExactly(80);
+
+        var recorded = mapper.readTree(auditMetadata(RECORD_AUDIT).getFirst());
+        assertThat(recorded.path("recorded_count").asInt()).isEqualTo(1);
+        assertThat(recorded.path("skipped_count").asInt()).isEqualTo(2);
+        assertThat(recorded.path("missing_hourly_rate_count").asInt()).isEqualTo(1);
+        var missing = mapper.readTree(auditMetadata(RATE_NOTICE).getFirst());
+        assertThat(missing.path("missing_count").asInt()).isEqualTo(1);
+        assertThat(missing.path("missing_user_ids").get(0).asLong()).isEqualTo(unratedUser);
+        assertThat(auditMetadata(RATE_NOTICE)).hasSize(1);
+    }
+
+    @Test
+    void completionAuditsUnresolvedUnassignedSlotOnceAtTeamScope() throws Exception {
+        enableFlowFixture();
+        replaceAssignments();
+        jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ? AND organization_id = ?",
+                teamId, organizationId);
+        jdbc.update("DELETE FROM shift_budget_consumptions WHERE id = ?", consumptionId);
+        jdbc.update("UPDATE shift_budget_allocations SET consumed_amount = 0 WHERE id = ?", allocationId);
+        var event = publicationRequest();
+        assertThat(completionService.complete(event)).isEqualTo(Completion.SUCCEEDED);
+        assertThat(completionService.complete(event)).isEqualTo(Completion.SUCCEEDED);
+        assertThat(auditMetadata(RECORD_AUDIT)).hasSize(1);
+        assertThat(mapper.readTree(auditMetadata(RECORD_AUDIT).getFirst()).path("skipped_count").asInt()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM audit_logs WHERE team_id = ? AND event_type = ? AND organization_id IS NULL
+                """, Long.class, teamId, RECORD_AUDIT)).isOne();
+        assertThat(fanoutNoticeCount()).isZero();
+    }
+
+    @Test
+    void allKnownOrganizationsDisabledSuppressesUnresolvedSlotsEvenAfterFlagChangesBeforeReplay() {
+        enableFlowFixture();
+        replaceAssignments(ratedUser);
+        jdbc.update("UPDATE shift_budget_allocations SET period_end = ? WHERE id = ?", SLOT_DATE, allocationId);
+        long unresolvedSlot = tx.execute(status -> slots.save(
+                ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ratedUser).toBuilder()
+                        .slotDate(SLOT_DATE.plusDays(1)).build()).getId());
+        assertThat(ShiftBudgetPublicationAllocationResolver.resolve(allocations, teamId, SLOT_DATE))
+                .hasValueSatisfying(allocation -> assertThat(allocation.getId()).isEqualTo(allocationId));
+        assertThat(ShiftBudgetPublicationAllocationResolver.resolve(allocations, teamId, SLOT_DATE.plusDays(1)))
+                .isEmpty();
+        budgetConfigs.save(BudgetConfigEntity.builder().scopeType("ORGANIZATION")
+                .scopeId(organizationId).shiftBudgetEnabled(false).build());
+        var event = publicationRequest();
+        var key = new ExecutionKey(event.executionId(), scheduleId, GENERATION);
+        var interruptedEffects = mock(ShiftBudgetPublicationEffects.class);
+        doAnswer(call -> { throw new IllegalStateException("清掃確定後・勤務枠計上前に停止"); })
+                .when(interruptedEffects).recordCancellationAudits(event);
+        var interrupted = new ShiftBudgetPublicationExecutionService(coordinator, reservedCleanup, reservedRecord,
+                interruptedEffects, budget, allocations, rateQueries, feature, hourlyRateApi);
+
+        assertThatThrownBy(() -> interrupted.execute(event)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("清掃確定後・勤務枠計上前に停止");
+        assertThat(effects.readCommitted(key).slots()).isEmpty();
+        var plan = reservedCleanup.executePlanned(key, ignored -> {
+            throw new AssertionError("確定済み清掃の機能判定を取り直した");
+        });
+        assertThat(plan.allKnownOrganizationsDisabled()).isTrue();
+        assertThat(plan.slotIds()).containsExactly(slotId, unresolvedSlot);
+
+        jdbc.update("UPDATE budget_configs SET shift_budget_enabled = TRUE WHERE scope_type = 'ORGANIZATION' AND scope_id = ?",
+                organizationId);
+        assertThat(feature.isEnabled(organizationId)).isTrue();
+        var resumed = executionService.execute(event);
+        assertThat(resumed.progress()).isEqualTo(Progress.READY);
+        assertThat(resumed.committed().slots()).hasSize(2)
+                .allSatisfy(slot -> assertThat(slot.result().outcome()).isEqualTo(Outcome.FEATURE_DISABLED));
+        assertThat(completionService.complete(event)).isEqualTo(Completion.SUCCEEDED);
+        assertThat(completionService.complete(event)).isEqualTo(Completion.SUCCEEDED);
+        assertThat(auditMetadata(RECORD_AUDIT)).isEmpty();
+        assertThat(fanoutNoticeCount()).isZero();
+        assertThat(failureReasons()).isEmpty();
+        assertThat(usersRecordedInCurrentGeneration()).isEmpty();
+        assertUnchanged();
+    }
+
+    private List<String> auditMetadata(String eventType) {
+        return jdbc.queryForList("SELECT metadata FROM audit_logs WHERE team_id = ? AND event_type = ?",
+                String.class, teamId, eventType);
+    }
+
+    private long fanoutNoticeCount() {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notification_fanout_jobs WHERE notification_type = ?
+                    AND source_id = ? AND organization_id = ? AND scope_type = 'ORG_BUDGET_ADMINS' AND scope_ref = ?
+                """, Long.class, RATE_NOTICE, scheduleId, organizationId, Long.toString(organizationId));
     }
 
     private void enableFlowFixture() {

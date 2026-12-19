@@ -11,9 +11,12 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationEffects.Comm
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionAlreadyFinishedException;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup.DeferralOrganizationSelection;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup.OrganizationSelection;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Outcome;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotInput;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotRate;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotSelection;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -45,22 +48,34 @@ public class ShiftBudgetPublicationExecutionService {
     public record Result(Progress progress, CommittedResults committed) {}
 
     public Result execute(ShiftBudgetPublicationRequestedEvent event) {
+        return execute(event, false);
+    }
+
+    Result executeDeferral(ShiftBudgetPublicationRequestedEvent event) {
+        return execute(event, true);
+    }
+
+    private Result execute(ShiftBudgetPublicationRequestedEvent event, boolean deferralReplay) {
         var key = new ExecutionKey(event.executionId(), event.scheduleId(), event.publicationGenerationId());
         if (coordinator.findExecutionCompletion(key).isPresent()) {
             return result(key, Progress.SEALED);
         }
         try {
             currentPublication(event);
-            var planned = cleanup.executePlanned(key, slots -> enabledOrganizations(event, slots));
+            var planned = deferralReplay
+                    ? cleanup.executePlannedDeferral(key, slots -> selectDeferralOrganizations(event, slots)).planned()
+                    : cleanup.executePlanned(key, slots -> selectOrganizations(event, slots));
             // 先に確定した取消は、その後の公開状態や計上の成否にかかわらず引き継ぐ。
             effects.recordCancellationAudits(event);
             if (!planned.cleanup().accepted()) {
                 return stale(event, key);
             }
             for (long slotId : planned.slotIds()) {
-                var slot = record.executeSlot(
+                var slot = record.executeClassifiedSlot(
                         OperationKey.slot(key.executionId(), key.scheduleId(), key.generation(), slotId),
-                        event.teamId(), (date, users) -> recordInput(event.teamId(), date, users));
+                        event.teamId(), (date, users) -> planned.allKnownOrganizationsDisabled()
+                                ? new SlotSelection(Outcome.FEATURE_DISABLED, null)
+                                : recordInput(event.teamId(), date, users));
                 if (slot.outcome() == Outcome.PUBLICATION_UNAVAILABLE) {
                     return stale(event, key);
                 }
@@ -71,26 +86,52 @@ public class ShiftBudgetPublicationExecutionService {
         }
     }
 
-    private Set<Long> enabledOrganizations(ShiftBudgetPublicationRequestedEvent event, List<ReservedSlotInput> slots) {
+    private OrganizationSelection selectOrganizations(ShiftBudgetPublicationRequestedEvent event,
+                                                      List<ReservedSlotInput> slots) {
         Set<Long> organizations = new TreeSet<>(
                 consumption.findOlderPlannedOrganizationIds(event.scheduleId(), event.publicationGenerationId()));
+        organizations.addAll(slotOrganizations(event.teamId(), slots));
+        boolean hasKnownOrganizations = !organizations.isEmpty();
+        organizations.removeIf(organizationId -> !feature.isEnabled(organizationId));
+        return new OrganizationSelection(organizations, hasKnownOrganizations && organizations.isEmpty());
+    }
+
+    private DeferralOrganizationSelection selectDeferralOrganizations(ShiftBudgetPublicationRequestedEvent event,
+                                                                     List<ReservedSlotInput> slots) {
+        Set<Long> plannedOrganizations = slotOrganizations(event.teamId(), slots);
+        Set<Long> enabled = new TreeSet<>(consumption.findLiveConsumptionOrganizationIds(event.scheduleId()));
+        enabled.addAll(plannedOrganizations);
+        enabled.removeIf(organizationId -> !feature.isEnabled(organizationId));
+        return new DeferralOrganizationSelection(plannedOrganizations, enabled);
+    }
+
+    private Set<Long> slotOrganizations(long teamId, List<ReservedSlotInput> slots) {
+        Set<Long> organizations = new TreeSet<>();
         var byDate = new HashMap<LocalDate, Optional<ShiftBudgetAllocationEntity>>();
         for (ReservedSlotInput slot : slots) {
-            byDate.computeIfAbsent(slot.slotDate(), date -> allocation(event.teamId(), date))
+            byDate.computeIfAbsent(slot.slotDate(), date -> allocation(teamId, date))
                     .ifPresent(allocation -> organizations.add(allocation.getOrganizationId()));
         }
-        organizations.removeIf(organizationId -> !feature.isEnabled(organizationId));
         return organizations;
     }
 
-    private Optional<SlotInput> recordInput(long teamId, LocalDate date, List<Long> assigned) {
-        return allocation(teamId, date).filter(allocation -> feature.isEnabled(allocation.getOrganizationId()))
-                .map(allocation -> {
-                    var rates = hourlyRates.findEffectiveRates(teamId, date, assigned);
-                    List<SlotRate> inputs = assigned.stream()
-                            .map(userId -> new SlotRate(userId, rates.get(userId))).toList();
-                    return new SlotInput(allocation.getId(), allocation.getOrganizationId(), inputs);
-                });
+    private SlotSelection recordInput(long teamId, LocalDate date, List<Long> assigned) {
+        var resolved = allocation(teamId, date);
+        if (resolved.isEmpty()) {
+            return new SlotSelection(Outcome.UNRESOLVED_ALLOCATION, null);
+        }
+        ShiftBudgetAllocationEntity allocation = resolved.orElseThrow();
+        if (!feature.isEnabled(allocation.getOrganizationId())) {
+            return new SlotSelection(Outcome.FEATURE_DISABLED, null);
+        }
+        if (assigned.isEmpty()) {
+            return new SlotSelection(Outcome.USER_UNASSIGNED, null);
+        }
+        var rates = hourlyRates.findEffectiveRates(teamId, date, assigned);
+        List<SlotRate> inputs = assigned.stream()
+                .map(userId -> new SlotRate(userId, rates.get(userId))).toList();
+        var input = new SlotInput(allocation.getId(), allocation.getOrganizationId(), inputs);
+        return new SlotSelection(Outcome.PROCESSED, input);
     }
 
     private Optional<ShiftBudgetAllocationEntity> allocation(long teamId, LocalDate date) {

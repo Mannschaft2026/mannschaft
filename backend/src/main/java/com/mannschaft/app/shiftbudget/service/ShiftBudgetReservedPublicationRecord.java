@@ -46,6 +46,8 @@ public class ShiftBudgetReservedPublicationRecord {
         SLOT_UNAVAILABLE,
         USER_UNASSIGNED,
         NO_BUDGET_INPUT,
+        UNRESOLVED_ALLOCATION,
+        FEATURE_DISABLED,
         PUBLICATION_UNAVAILABLE
     }
 
@@ -76,6 +78,20 @@ public class ShiftBudgetReservedPublicationRecord {
                 throw new IllegalArgumentException("公開消化の計上先が不正です");
             }
             rates = List.copyOf(rates);
+        }
+    }
+
+    /** 計上先の解決結果。計上しない理由も予約中に確定し、後で割当を参照し直さない。 */
+    record SlotSelection(Outcome outcome, SlotInput input) {
+        SlotSelection {
+            boolean valid = switch (outcome) {
+                case PROCESSED -> input != null;
+                case USER_UNASSIGNED, NO_BUDGET_INPUT, UNRESOLVED_ALLOCATION, FEATURE_DISABLED -> input == null;
+                default -> false;
+            };
+            if (!valid) {
+                throw new IllegalArgumentException("勤務枠の計上選択結果が不正です");
+            }
         }
     }
 
@@ -122,11 +138,20 @@ public class ShiftBudgetReservedPublicationRecord {
      */
     public SlotResult executeSlot(OperationKey key, long teamId,
                                   BiFunction<LocalDate, List<Long>, Optional<SlotInput>> resolveInput) {
+        Objects.requireNonNull(resolveInput, "resolveInput");
+        return executeClassifiedSlot(key, teamId, (date, assigned) -> assigned.isEmpty()
+                ? new SlotSelection(Outcome.USER_UNASSIGNED, null)
+                : resolveInput.apply(date, assigned).map(input -> new SlotSelection(Outcome.PROCESSED, input))
+                        .orElseGet(() -> new SlotSelection(Outcome.NO_BUDGET_INPUT, null)));
+    }
+
+    SlotResult executeClassifiedSlot(OperationKey key, long teamId,
+                                     BiFunction<LocalDate, List<Long>, SlotSelection> select) {
         if (teamId <= 0) {
             throw new IllegalArgumentException("公開消化のチームIDが不正です");
         }
-        Objects.requireNonNull(resolveInput, "resolveInput");
-        var result = coordinator.executeSlot(key, slot -> prepareSlot(key, teamId, slot, resolveInput));
+        Objects.requireNonNull(select, "select");
+        var result = coordinator.executeSlot(key, slot -> prepareSlot(key, teamId, slot, select));
         return switch (result.status()) {
             case COMMITTED -> readSlotResult(result.result());
             case UNAVAILABLE -> noSlotWrite(Outcome.PUBLICATION_UNAVAILABLE);
@@ -135,23 +160,20 @@ public class ShiftBudgetReservedPublicationRecord {
     }
 
     private Supplier<JsonNode> prepareSlot(OperationKey key, long teamId, Optional<ReservedSlotInput> reserved,
-                                           BiFunction<LocalDate, List<Long>, Optional<SlotInput>> resolveInput) {
+                                           BiFunction<LocalDate, List<Long>, SlotSelection> select) {
         if (reserved.isEmpty()) {
             return () -> storeSlot(noSlotWrite(Outcome.SLOT_UNAVAILABLE));
         }
         ReservedSlotInput slot = reserved.get();
         List<Long> assigned = List.copyOf(new LinkedHashSet<>(slot.assignedUserIds()));
-        if (assigned.isEmpty()) {
-            return () -> storeSlot(noSlotWrite(Outcome.USER_UNASSIGNED));
-        }
         if (assigned.stream().anyMatch(userId -> userId <= 0)) {
             throw new IllegalStateException("勤務枠の割当担当者が不正です");
         }
-        var resolved = resolveInput.apply(slot.slotDate(), assigned);
-        if (resolved.isEmpty()) {
-            return () -> storeSlot(noSlotWrite(Outcome.NO_BUDGET_INPUT));
+        SlotSelection selection = select.apply(slot.slotDate(), assigned);
+        if (selection.input() == null) {
+            return () -> storeSlot(noSlotWrite(selection.outcome()));
         }
-        SlotInput input = resolved.get();
+        SlotInput input = selection.input();
         Map<Long, SlotRate> ratesByUser = new HashMap<>();
         for (SlotRate rate : input.rates()) {
             if (ratesByUser.putIfAbsent(rate.userId(), rate) != null) {
@@ -184,7 +206,8 @@ public class ShiftBudgetReservedPublicationRecord {
                         slot.slotDate(), key.generation(), eligible);
         for (SlotRate rate : rejected) {
             RateProblem problem = rate.hourlyRate() == null ? RateProblem.MISSING : RateProblem.NON_POSITIVE;
-            recordRateFailure(key, teamId, slot, rate.userId(), input.allocationId(), input.organizationId(), problem);
+            failedEvents.recordPublicationRateFailureInCurrentTransaction(key.execution(), teamId, key.slotId(),
+                    rate.userId(), slot.slotDate(), input.allocationId(), input.organizationId(), problem);
             problems.merge(problem, 1, Integer::sum);
         }
         Outcome outcome = problems.isEmpty() ? Outcome.PROCESSED : Outcome.HANDED_OFF;

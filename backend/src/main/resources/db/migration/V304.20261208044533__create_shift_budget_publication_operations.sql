@@ -20,6 +20,19 @@ CREATE TABLE shift_budget_publication_executions (
     )
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
+-- 締め待ちの回収で同じ公開世代・実行を再開するため、遅延記録ごとの対象を保持する。
+CREATE TABLE shift_budget_publication_deferral_targets (
+    deferral_id BINARY(16) NOT NULL,
+    shift_schedule_id BIGINT UNSIGNED NOT NULL,
+    publication_generation BIGINT NOT NULL,
+    execution_id BINARY(16) NOT NULL,
+    PRIMARY KEY (deferral_id),
+    CONSTRAINT uq_shift_budget_publication_deferral_execution UNIQUE (execution_id),
+    CONSTRAINT ck_shift_budget_publication_deferral_target CHECK (
+        shift_schedule_id > 0 AND publication_generation >= 0
+    )
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
 -- 公開世代の消化・清掃について試行と確定結果を保持し、予約解放を再開できるようにする。
 CREATE TABLE shift_budget_publication_operations (
     id BINARY(16) NOT NULL,
@@ -52,3 +65,17 @@ CREATE TABLE shift_budget_publication_operations (
         OR (state = 'ABORTED' AND result IS NULL)
     )
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- Hibernate共有試験が適用する公開台帳DDLはここまで
+-- 公開時の閾値通知・ワークフロー引継ぎを既存の履歴と区別する。
+ALTER TABLE budget_threshold_alerts
+    ADD COLUMN publication_owned BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN publication_shift_schedule_id BIGINT UNSIGNED NULL,
+    ADD COLUMN publication_generation BIGINT NULL,
+    ADD COLUMN publication_workflow_template_id BIGINT UNSIGNED NULL,
+    ADD CONSTRAINT ck_budget_threshold_publication_context CHECK (
+        (publication_owned = FALSE AND publication_shift_schedule_id IS NULL AND publication_generation IS NULL
+            AND publication_workflow_template_id IS NULL)
+        OR (publication_owned = TRUE AND publication_shift_schedule_id IS NOT NULL AND publication_shift_schedule_id > 0
+            AND publication_generation IS NOT NULL AND publication_generation >= 0)
+    );

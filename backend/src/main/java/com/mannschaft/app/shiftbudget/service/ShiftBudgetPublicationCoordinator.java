@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
@@ -93,12 +94,19 @@ public class ShiftBudgetPublicationCoordinator {
     /** 清掃と同じ有効予約で取得した対象勤務枠を凍結し、その対象だけで清掃入力を準備する。 */
     Result executePlannedCleanup(ExecutionKey execution, Function<List<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
         Objects.requireNonNull(prepareWrite, "prepareWrite");
+        return executePlannedCleanup(execution, (planned, current) -> prepareWrite.apply(planned));
+    }
+
+    /** 締め待ち回収の整合取消には、凍結した記録対象に加えて予約で保護した現在の全割当を渡す。 */
+    Result executePlannedCleanup(ExecutionKey execution,
+                                 BiFunction<List<ReservedSlotInput>, List<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
+        Objects.requireNonNull(prepareWrite, "prepareWrite");
         OperationKey key = OperationKey.cleanup(execution.executionId(), execution.scheduleId(), execution.generation());
         return executePrepared(key, attemptId -> {
             List<ReservedSlotInput> current = shift.readReservedSlots(key.scheduleId(), key.generation(), attemptId);
             Set<Long> planned = Set.copyOf(journal.freezePlannedSlots(execution, attemptId,
                     current.stream().map(ReservedSlotInput::slotId).toList()));
-            return prepareWrite.apply(current.stream().filter(slot -> planned.contains(slot.slotId())).toList());
+            return prepareWrite.apply(current.stream().filter(slot -> planned.contains(slot.slotId())).toList(), current);
         });
     }
 

@@ -1,8 +1,14 @@
 package com.mannschaft.app.notification.service;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
+import com.mannschaft.app.notification.api.ShiftBudgetHourlyRateMissingNoticeApi;
+import com.mannschaft.app.notification.api.ShiftBudgetThresholdNoticeApi;
 import com.mannschaft.app.notification.entity.NotificationEntity;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJob;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJobRepository;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJobStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -14,10 +20,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 通知 fan-out 抜本改修 P1: 受信者チャンクを<b>バルク INSERT ＋ チャンクコミット</b>で作成し、
@@ -66,13 +75,16 @@ public class NotificationBulkFanoutService {
 
     private final JdbcTemplate jdbcTemplate;
     private final NotificationDispatchService dispatchService;
+    private final NotificationFanoutJobRepository fanoutJobs;
     private final TransactionTemplate chunkTxTemplate;
 
     public NotificationBulkFanoutService(JdbcTemplate jdbcTemplate,
                                          NotificationDispatchService dispatchService,
-                                         PlatformTransactionManager transactionManager) {
+                                         PlatformTransactionManager transactionManager,
+                                         NotificationFanoutJobRepository fanoutJobs) {
         this.jdbcTemplate = jdbcTemplate;
         this.dispatchService = dispatchService;
+        this.fanoutJobs = fanoutJobs;
         // 1 チャンク＝独立トランザクション。呼び出し側の tx 文脈に依存せず必ず自前でコミットする。
         this.chunkTxTemplate = new TransactionTemplate(transactionManager);
         this.chunkTxTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -150,9 +162,86 @@ public class NotificationBulkFanoutService {
         if (rows == null || rows.isEmpty()) {
             return;
         }
+        List<NotificationEntity> seeds = notificationSeeds(rows, notificationType, priority, sourceType, sourceId,
+                scopeType, scopeId, actionUrl, actorId, organizationId);
+        List<Long> generatedIds = chunkTxTemplate.execute(status -> bulkInsertReturningIds(seeds));
+        dispatchService.dispatchBatch(attachGeneratedIds(seeds, generatedIds));
+    }
+
+    /** 予算通知専用。通知行と再開カーソルを一緒に確定してから、採番済みの通知だけを配信へ渡す。 */
+    public BudgetChunkProgress commitAndDispatchBudgetChunk(UUID jobId, long expectedCursor,
+                                                           List<RecipientMessage> rows) {
+        BudgetChunkCommit result = Objects.requireNonNull(
+                chunkTxTemplate.execute(status -> commitBudgetChunk(jobId, expectedCursor, rows)));
+        if (!result.notifications().isEmpty()) {
+            dispatchService.dispatchBatch(result.notifications());
+        }
+        return result.progress();
+    }
+
+    private BudgetChunkCommit commitBudgetChunk(UUID jobId, long expectedCursor, List<RecipientMessage> rows) {
+        var job = fanoutJobs.findByIdForUpdate(jobId).orElseThrow();
+        validateBudgetJob(job);
+        long storedCursor = job.getCursorSubjectId();
+        if (job.getStatus() != NotificationFanoutJobStatus.RUNNING) {
+            return new BudgetChunkCommit(new BudgetChunkProgress(storedCursor, true), List.of());
+        }
+        if (expectedCursor != storedCursor) {
+            // 確定結果の喪失・並行実行で古いページが来た場合は、DB上の位置から受信者を引き直す。
+            return new BudgetChunkCommit(new BudgetChunkProgress(storedCursor, false), List.of());
+        }
+        if (rows.isEmpty()) {
+            job.setStatus(NotificationFanoutJobStatus.DONE);
+            job.setUpdatedAt(LocalDateTime.ofInstant(Instant.now(), UserZoneLocalDateTimeParser.SERVER_ZONE));
+            return new BudgetChunkCommit(new BudgetChunkProgress(storedCursor, true), List.of());
+        }
+
+        long nextCursor = storedCursor;
+        for (RecipientMessage row : rows) {
+            if (row.userId() == null || row.userId() <= nextCursor) {
+                throw new IllegalArgumentException("予算通知の受信者IDは再開位置以降の昇順で指定してください");
+            }
+            nextCursor = row.userId();
+        }
+        List<NotificationEntity> seeds = notificationSeeds(rows, job.getNotificationType(), job.getPriority(),
+                job.getSourceType(), job.getSourceId(), NotificationScopeType.ORGANIZATION, job.getOrganizationId(),
+                job.getActionUrl(), job.getActorId(), job.getOrganizationId());
+        List<Long> ids = bulkInsertReturningIds(seeds);
+        if (ids.size() != seeds.size() || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new IllegalStateException("予算通知の行と採番IDが一致しません");
+        }
+        job.setCursorSubjectId(nextCursor);
+        job.setInsertedCount(job.getInsertedCount() + ids.size());
+        job.setUpdatedAt(LocalDateTime.ofInstant(Instant.now(), UserZoneLocalDateTimeParser.SERVER_ZONE));
+        return new BudgetChunkCommit(new BudgetChunkProgress(nextCursor, false), attachGeneratedIds(seeds, ids));
+    }
+
+    private static void validateBudgetJob(NotificationFanoutJob job) {
+        boolean validScope = switch (job.getNotificationType()) {
+            case ShiftBudgetThresholdNoticeApi.NOTIFICATION_TYPE ->
+                    ShiftBudgetThresholdNoticeApi.RECIPIENT_SCOPE.equals(job.getScopeType())
+                            && Long.parseLong(job.getScopeRef()) > 0;
+            case ShiftBudgetHourlyRateMissingNoticeApi.NOTIFICATION_TYPE ->
+                    ShiftBudgetHourlyRateMissingNoticeApi.RECIPIENT_SCOPE.equals(job.getScopeType())
+                            && Objects.toString(job.getOrganizationId()).equals(job.getScopeRef());
+            default -> false;
+        };
+        if (!validScope || job.getOrganizationId() == null || job.getOrganizationId() <= 0
+                || job.getShardCount() != 1 || job.getShardIndex() != 0) {
+            throw new IllegalArgumentException("予算通知の種別・スコープ・シャードが一致しません");
+        }
+    }
+
+    public record BudgetChunkProgress(long cursor, boolean finished) {}
+
+    private record BudgetChunkCommit(BudgetChunkProgress progress, List<NotificationEntity> notifications) {}
+
+    private List<NotificationEntity> notificationSeeds(List<RecipientMessage> rows, String notificationType,
+                                                       NotificationPriority priority, String sourceType, Long sourceId,
+                                                       NotificationScopeType scopeType, Long scopeId,
+                                                       String actionUrl, Long actorId, Long organizationId) {
         LocalDateTime now = LocalDateTime.now();
         NotificationPriority effectivePriority = priority == null ? NotificationPriority.NORMAL : priority;
-
         // INSERT 値の素材となる通知（id は未採番＝null）。バルク INSERT 後に DB 採番 id を戻す。
         List<NotificationEntity> seeds = new ArrayList<>(rows.size());
         for (RecipientMessage row : rows) {
@@ -174,16 +263,7 @@ public class NotificationBulkFanoutService {
                     .build());
         }
 
-        // --- チャンク単位バルク INSERT（1 文で複数行・1 トランザクション）＋生成キー取得 ---
-        List<Long> generatedIds = chunkTxTemplate.execute(status -> bulkInsertReturningIds(seeds));
-
-        // --- 採番 id を配信エンティティへ戻す（リアルタイム配信ペイロードに DB 採番 id を載せる）---
-        // WebSocket/Push クライアントは id が数値であることを前提にフレームを取り込むため、
-        // id 欠落のまま配信すると DB 行は正しく作られていてもリアルタイム配信だけが無効化される。
-        List<NotificationEntity> toDispatch = attachGeneratedIds(seeds, generatedIds);
-
-        // --- 専用プールで一括配信（@Async・N+1 消滅済みチャンク配信）---
-        dispatchService.dispatchBatch(toDispatch);
+        return seeds;
     }
 
     /**

@@ -24,23 +24,22 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -55,25 +54,39 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Autowired EntityManager entityManager;
     @Autowired EntityManagerFactory entityManagerFactory;
 
+    private final List<UUID> executionIds = new ArrayList<>();
+
     @BeforeAll
-    static void createJournal(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
-        new ResourceDatabasePopulator(new ClassPathResource(
-                "db/migration/V304.20261208044533__create_shift_budget_publication_operations.sql")).execute(dataSource);
+    static void createWriteProbe(@Autowired JdbcTemplate jdbc) {
         jdbc.execute("CREATE TABLE it_sb_publication_write (id VARCHAR(36) PRIMARY KEY, amount BIGINT NOT NULL)");
     }
 
     @AfterAll
-    static void dropJournal(@Autowired DataSource dataSource, @Autowired JdbcTemplate jdbc) {
+    static void dropWriteProbe(@Autowired JdbcTemplate jdbc) {
         jdbc.execute("DROP TABLE it_sb_publication_write");
-        new ResourceDatabasePopulator(new ClassPathResource(
-                "db/rollback/V304.20261208044533_rollback.sql")).execute(dataSource);
+    }
+
+    @AfterEach
+    void deleteOwnedExecutions() {
+        for (UUID executionId : executionIds) {
+            jdbc.update("DELETE FROM shift_budget_publication_operations WHERE execution_id = UUID_TO_BIN(?)",
+                    executionId.toString());
+            jdbc.update("DELETE FROM shift_budget_publication_executions WHERE execution_id = UUID_TO_BIN(?)",
+                    executionId.toString());
+        }
+    }
+
+    private UUID createExecutionId() {
+        UUID executionId = UuidV7.generate();
+        executionIds.add(executionId);
+        return executionId;
     }
 
     @Test
     void 月次締めと同じHibernate統計で台帳のロック読取と更新を数える() {
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         boolean wasEnabled = statistics.isStatisticsEnabled();
-        var key = OperationKey.cleanup(UuidV7.generate(), 112, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 112, 1);
         UUID id = UuidV7.generate();
         var result = JsonNodeFactory.instance.objectNode();
         result.putArray("項目").add("予算").add(7);
@@ -105,8 +118,8 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void erasesOnlyReleasedOperationsOfTheWithdrawnUserInFinishedExecutions() {
-        var finished = new ExecutionKey(UuidV7.generate(), 118, 2);
-        var open = new ExecutionKey(UuidV7.generate(), 119, 2);
+        var finished = new ExecutionKey(createExecutionId(), 118, 2);
+        var open = new ExecutionKey(createExecutionId(), 119, 2);
         long withdrawn = 381;
         long other = 382;
         completeAndRelease(OperationKey.cleanup(finished.executionId(), finished.scheduleId(), finished.generation()));
@@ -158,14 +171,14 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void plannedSlotsStayFixedAndCannotSealWithMissingOrAbortedResults() {
-        var key = new ExecutionKey(UuidV7.generate(), 122, 3);
+        var key = new ExecutionKey(createExecutionId(), 122, 3);
         var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
         UUID cleanupId = journal.begin(cleanup, UuidV7.generate()).id();
         assertThat(journal.readPlannedSlots(key)).isEmpty();
         assertThatIllegalStateException().isThrownBy(() -> journal.freezePlannedSlots(key, cleanupId, List.of(10L)));
         journal.markGranted(cleanupId);
-        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(11L, 10L, 10L))).containsExactly(10L, 11L);
-        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(10L, 12L))).containsExactly(10L, 11L);
+        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(11L, 10L, 10L))).containsExactly(11L, 10L);
+        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(10L, 12L))).containsExactly(11L, 10L);
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> journal.freezePlannedSlots(key, cleanupId, List.of(-1L)));
         tx().executeWithoutResult(status -> journal.completeInCurrentTransaction(cleanupId,
@@ -191,12 +204,12 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isFalse();
         journal.markReleased(lastId);
         assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isTrue();
-        assertThat(journal.readPlannedSlots(key)).contains(List.of(10L, 11L));
+        assertThat(journal.readPlannedSlots(key)).contains(List.of(11L, 10L));
     }
 
     @Test
     void emptyPlanStillRequiresCleanupToCommitBeforeSuccess() {
-        var key = new ExecutionKey(UuidV7.generate(), 123, 3);
+        var key = new ExecutionKey(createExecutionId(), 123, 3);
         var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
         UUID abandoned = journal.begin(cleanup, UuidV7.generate()).id();
         journal.markGranted(abandoned);
@@ -217,7 +230,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void stalePlanCanLeaveUnstartedTargetsButCannotCloseWithAnUnreleasedAttempt() {
-        var key = new ExecutionKey(UuidV7.generate(), 124, 3);
+        var key = new ExecutionKey(createExecutionId(), 124, 3);
         var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
         UUID attempt = journal.begin(cleanup, UuidV7.generate()).id();
         journal.markGranted(attempt);
@@ -230,7 +243,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void completionIsIdempotentAndCannotBeReplacedByAnotherScopeOrOutcome() {
-        var execution = new ExecutionKey(UuidV7.generate(), 121, 5);
+        var execution = new ExecutionKey(createExecutionId(), 121, 5);
 
         assertThat(journal.tryFinishExecution(execution, Completion.STALE)).isTrue();
         assertThat(journal.tryFinishExecution(execution, Completion.STALE)).isTrue();
@@ -245,7 +258,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void startingAnOperationAndFinishingTheSameExecutionCannotBothWin() throws Exception {
-        var execution = new ExecutionKey(UuidV7.generate(), 122, 5);
+        var execution = new ExecutionKey(createExecutionId(), 122, 5);
         var operation = OperationKey.cleanup(execution.executionId(), execution.scheduleId(), execution.generation());
         UUID attemptId = UuidV7.generate();
         var start = new CountDownLatch(1);
@@ -284,7 +297,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void requiresDurableCleanupAndReplaysCommittedResultWithoutReapplyingBudgetWrite() {
-        UUID execution = UuidV7.generate();
+        UUID execution = createExecutionId();
         UUID cleanup = UuidV7.generate();
         UUID record = UuidV7.generate();
         var recordKey = OperationKey.record(execution, 101, 0, 201, 301);
@@ -314,13 +327,13 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         assertThat(writes(record)).isOne();
 
         // 同世代の締め解除後に別の永続実行IDで再処理できる。
-        var replay = OperationKey.cleanup(UuidV7.generate(), 101, 0);
+        var replay = OperationKey.cleanup(createExecutionId(), 101, 0);
         assertThat(journal.begin(replay, UuidV7.generate()).state()).isEqualTo(PENDING);
     }
 
     @Test
     void abortedAttemptCannotWriteAfterAnotherAttemptAcquiresTheSameKey() {
-        var key = OperationKey.cleanup(UuidV7.generate(), 102, 5);
+        var key = OperationKey.cleanup(createExecutionId(), 102, 5);
         UUID stale = UuidV7.generate();
         UUID current = UuidV7.generate();
         journal.begin(key, stale);
@@ -344,7 +357,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void rollsBackWriteAndJournalTogetherWhenTheOwnerTransactionFails() {
-        var key = OperationKey.cleanup(UuidV7.generate(), 103, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 103, 1);
         UUID attempt = UuidV7.generate();
         journal.begin(key, attempt);
         journal.markGranted(attempt);
@@ -366,7 +379,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
 
     @Test
     void concurrentRequestsCanOnlyOpenOneLiveAttemptPerOperation() throws Exception {
-        var key = OperationKey.cleanup(UuidV7.generate(), 104, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 104, 1);
         UUID first = UuidV7.generate();
         UUID second = UuidV7.generate();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -379,9 +392,9 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Test
     void findsOldestOpenAttemptsUpToCutoffAndRecordsAnAbortBeforeRelease() {
         Instant cutoff = recoveryCutoff();
-        var oldGrantedKey = OperationKey.cleanup(UuidV7.generate(), 106, 1);
-        var duePendingKey = OperationKey.cleanup(UuidV7.generate(), 107, 1);
-        var freshPendingKey = OperationKey.cleanup(UuidV7.generate(), 108, 1);
+        var oldGrantedKey = OperationKey.cleanup(createExecutionId(), 106, 1);
+        var duePendingKey = OperationKey.cleanup(createExecutionId(), 107, 1);
+        var freshPendingKey = OperationKey.cleanup(createExecutionId(), 108, 1);
         UUID oldGranted = UuidV7.generate();
         UUID duePending = UuidV7.generate();
         UUID freshPending = UuidV7.generate();
@@ -418,7 +431,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         UUID newer = UUID.fromString("00000000-0000-7000-8000-0000000000" + sessionKey + "2");
         var candidates = List.of(older, firstAtCutoff, secondAtCutoff, newer);
         for (UUID id : candidates) {
-            journal.begin(OperationKey.cleanup(UuidV7.generate(), 111, 1), id);
+            journal.begin(OperationKey.cleanup(createExecutionId(), 111, 1), id);
         }
         setTouchedAt(older, cutoff.minusNanos(1_000));
         setTouchedAt(firstAtCutoff, cutoff);
@@ -463,7 +476,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Test
     void abortIfStaleDoesNotAbortAfterTheCandidateAcquiresItsGrant() {
         Instant cutoff = recoveryCutoff();
-        var key = OperationKey.cleanup(UuidV7.generate(), 109, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 109, 1);
         UUID attempt = UuidV7.generate();
         journal.begin(key, attempt);
         setTouchedAt(attempt, cutoff);
@@ -478,7 +491,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Test
     void duplicateBeginAndGrantDoNotKeepAnAbandonedAttemptAlive() {
         Instant cutoff = recoveryCutoff();
-        var key = OperationKey.cleanup(UuidV7.generate(), 110, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 110, 1);
         UUID attempt = UuidV7.generate();
         journal.begin(key, attempt);
         setTouchedAt(attempt, cutoff);
@@ -495,7 +508,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     @Test
     void abortIfStaleReReadsTheCommittedOutcomeWhileTheBudgetMutationHoldsTheAttempt() throws Exception {
         Instant cutoff = recoveryCutoff();
-        var key = OperationKey.cleanup(UuidV7.generate(), 105, 1);
+        var key = OperationKey.cleanup(createExecutionId(), 105, 1);
         UUID attempt = UuidV7.generate();
         journal.begin(key, attempt);
         journal.markGranted(attempt);

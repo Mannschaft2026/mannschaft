@@ -621,6 +621,43 @@ public class ShiftBudgetConsumptionService {
                 Set.of(), null, List.of());
     }
 
+    /** シフト所有の有効な予約で読み取った勤務枠と担当者の組。 */
+    public record ReservedAssignee(long slotId, long userId) {}
+
+    /**
+     * 公開中の締め待ち回収の整合取消を、予約で保護した現在の全割当を使って行う。
+     * 予算行の取消、締め後の訂正依頼、遅延と呼び出し側の確定結果を同じ所有 TX で確定する。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CancelOutcome cancelReservedDeferralInCurrentTransaction(
+            long shiftScheduleId, long reservedGeneration, Set<Long> enabledOrganizationIds,
+            Set<ReservedAssignee> currentAssignees) {
+        if (shiftScheduleId <= 0 || reservedGeneration < 0) {
+            throw new IllegalArgumentException("予約済みのシフト親または公開世代が不正です");
+        }
+        Set<Long> organizations = Set.copyOf(enabledOrganizationIds);
+        if (organizations.isEmpty()) {
+            return CancelOutcome.none();
+        }
+        Set<String> currentPairs = new HashSet<>();
+        for (ReservedAssignee assignee : Set.copyOf(currentAssignees)) {
+            currentPairs.add(assignee.slotId() + ":" + assignee.userId());
+        }
+        var locked = lockCancellationRows(shiftScheduleId);
+        if (locked.isEmpty()) {
+            return CancelOutcome.none();
+        }
+        List<FailureNote> notes = new ArrayList<>();
+        var scope = new CancelScope(reservedGeneration, null, organizations);
+        var outcome = cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
+                currentPairs, null, notes);
+        for (FailureNote note : notes) {
+            failedEventService.recordFailureInCurrentTransaction(note.organizationId(),
+                    ShiftBudgetFailedEventType.MONTHLY_CLOSE, note.allocationId(), note.payload(), note.message());
+        }
+        return outcome;
+    }
+
     /** 取消の本体。掃除の不受理は null を返す。 */
     private CancelOutcome runCancel(Long shiftScheduleId, CancelScope scope) {
         ShiftBudgetLockSetChangedException last = null;
@@ -786,22 +823,36 @@ public class ShiftBudgetConsumptionService {
                 .map(ShiftBudgetConsumptionRepository.PlannedCancellationRow::getOrganizationId).distinct().toList();
     }
 
+    /** 締め待ち回収の整合取消前に、生存する消化の組織の機能状態を解決するための入力を返す。 */
+    public List<Long> findLiveConsumptionOrganizationIds(long shiftScheduleId) {
+        return consumptionRepository.findLiveAllocationRowsByShiftId(shiftScheduleId).stream()
+                .map(ShiftBudgetConsumptionRepository.PlannedAllocationRow::getOrganizationId)
+                .filter(Objects::nonNull).distinct().toList();
+    }
+
     private record FailureNote(Long organizationId, Long allocationId, String operation, Long slotId, Long userId, Long shiftId) {
+        Map<String, Object> payload() {
+            Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("operation", operation);
+            payload.put("allocation_id", allocationId);
+            payload.put("shift_schedule_id", shiftId);
+            payload.put("slot_id", slotId);
+            payload.put("user_id", userId);
+            return payload;
+        }
+
+        String message() {
+            return operation + ": 締め後の取消は訂正の CANCEL で対応してください（slot=" + slotId
+                    + ", user=" + userId + "）";
+        }
     }
 
     /** TX の外で失敗イベントを残す（取消 TX のロールバックで消えず、リトライで重複しない）。 */
     private void recordNotes(List<FailureNote> notes) {
         for (FailureNote n : notes) {
             try {
-                Map<String, Object> payload = new java.util.LinkedHashMap<>();
-                payload.put("operation", n.operation());
-                payload.put("allocation_id", n.allocationId());
-                payload.put("shift_schedule_id", n.shiftId());
-                payload.put("slot_id", n.slotId());
-                payload.put("user_id", n.userId());
                 failedEventService.recordFailure(n.organizationId(), ShiftBudgetFailedEventType.MONTHLY_CLOSE, n.allocationId(),
-                        payload, n.operation() + ": 締め後の取消は訂正の CANCEL で対応してください（slot=" + n.slotId()
-                                + ", user=" + n.userId() + "）");
+                        n.payload(), n.message());
             } catch (Exception e) {
                 log.error("F08.7 取消: 失敗イベントの記録に失敗: {}", n, e);
             }

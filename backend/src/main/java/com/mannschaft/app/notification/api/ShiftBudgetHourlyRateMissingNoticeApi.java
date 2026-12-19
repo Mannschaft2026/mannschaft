@@ -20,7 +20,7 @@ public class ShiftBudgetHourlyRateMissingNoticeApi {
 
     public static final String RECIPIENT_SCOPE = "ORG_BUDGET_ADMINS";
 
-    private static final String NOTIFICATION_TYPE = "SHIFT_BUDGET_HOURLY_RATE_MISSING";
+    public static final String NOTIFICATION_TYPE = "SHIFT_BUDGET_HOURLY_RATE_MISSING";
 
     private final NotificationOutboxIngestService outboxIngestService;
 
