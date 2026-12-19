@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -78,8 +80,8 @@ public class PayableDuesController {
     @Operation(summary = "後見まとめ払い 一括チェックアウト")
     public ResponseEntity<ApiResponse<BulkCheckoutResponse>> bulkCheckout(
             @Valid @RequestBody BulkCheckoutRequest req) {
-        BulkCheckoutResponse response =
-                paymentItemAccessFacade.bulkCheckout(SecurityUtils.getCurrentUserId(), req);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        // 一式の取引承認と明細単位の再送記録が揃うまで旧入口を閉じる。
+        // 承認なしで個別決済を起票してはならない。
+        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 }
