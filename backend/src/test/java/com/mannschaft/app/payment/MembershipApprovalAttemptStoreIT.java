@@ -48,13 +48,13 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
         var active = new MembershipApprovalAttemptStore.Attempt(activeId, UUID.randomUUID(), "SUBSCRIBE", 99997L,
                 99999L, 2002L, "d".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(active);
-        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 6 MINUTE WHERE id IN (?, ?)", id.toString(), activeId.toString());
+        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 6 MINUTE WHERE id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))", id.toString(), activeId.toString());
         assertThat(store.findByApproval(approval)).isEmpty();
         var next = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 99998L,
                 99999L, 2002L, "c".repeat(64), "snapshot", "PREPARED", null, null);
         store.prepare(next);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = ?", Integer.class, id.toString())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = ?", Integer.class, activeId.toString())).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", Integer.class, id.toString())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", Integer.class, activeId.toString())).isOne();
     }
 
     @Test void 二つの加入見積から実行できるのは一件だけ() {
@@ -76,7 +76,7 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
                 88882L, 2002L, "a".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(attempt);
         assertThat(store.withinRetryWindow(id)).isTrue();
-        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 13 HOUR WHERE id = ?", id.toString());
+        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 13 HOUR WHERE id = UUID_TO_BIN(?)", id.toString());
         assertThat(store.withinRetryWindow(id)).isFalse();
         var replacement = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 88881L,
                 88882L, 2002L, "b".repeat(64), "snapshot", "RESERVED", null, null);

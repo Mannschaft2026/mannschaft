@@ -1,6 +1,6 @@
 -- 承認消費と Stripe 起票の間を復旧する。未終端の同一受益者・項目は一件だけ。
 CREATE TABLE membership_approval_attempts (
-    id CHAR(36) NOT NULL,
+    id BINARY(16) NOT NULL,
     approval_id CHAR(36) NOT NULL,
     operation VARCHAR(16) NOT NULL,
     item_id BIGINT NOT NULL,

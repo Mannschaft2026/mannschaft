@@ -41,14 +41,14 @@ public class MembershipApprovalAttemptStore {
         }
         jdbc.update("INSERT INTO membership_approval_attempts "
                         + "(id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, snapshot, stage) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "VALUES (UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?, ?, ?)",
                 attempt.id().toString(), attempt.approvalId().toString(), attempt.operation(), attempt.itemId(),
                 attempt.beneficiaryId(), attempt.actorId(), attempt.tokenHash(), attempt.snapshot(), attempt.stage());
     }
 
     @Transactional(readOnly = true)
     public Optional<Attempt> findByApproval(UUID approvalId) {
-        return jdbc.query("SELECT id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, "
+        return jdbc.query("SELECT BIN_TO_UUID(id) AS id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, "
                         + "snapshot, stage, initial_charge_id, subscription_id FROM membership_approval_attempts WHERE approval_id = ? "
                         + "AND (stage <> 'PREPARED' OR created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 5 MINUTE)",
                 (rs, row) -> new Attempt(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("approval_id")),
@@ -60,7 +60,7 @@ public class MembershipApprovalAttemptStore {
     /** Stripe起票から業務行の確定まで同じ意図の同時実行を直列化する。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockStarted(UUID id) {
-        var stages = jdbc.queryForList("SELECT stage FROM membership_approval_attempts WHERE id = ? FOR UPDATE",
+        var stages = jdbc.queryForList("SELECT stage FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?) FOR UPDATE",
                 String.class, id.toString());
         if (stages.size() != 1 || !"STARTED".equals(stages.get(0))) {
             throw new IllegalStateException("加入の実行意図が一致しません");
@@ -70,7 +70,7 @@ public class MembershipApprovalAttemptStore {
     /** Stripe 側の冪等キー保持期間を越える可能性があるときは自動再送しない。 */
     @Transactional(readOnly = true)
     public boolean withinRetryWindow(UUID id) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = ? "
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?) "
                 + "AND created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 12 HOUR", Integer.class, id.toString());
         return n != null && n == 1;
     }
@@ -91,7 +91,7 @@ public class MembershipApprovalAttemptStore {
         if (!allowed) throw new IllegalArgumentException("invalid membership attempt transition");
         return jdbc.update("UPDATE membership_approval_attempts SET stage = ?, "
                         + "initial_charge_id = COALESCE(?, initial_charge_id), subscription_id = COALESCE(?, subscription_id) "
-                        + "WHERE id = ? AND stage = ?",
+                        + "WHERE id = UUID_TO_BIN(?) AND stage = ?",
                 next, initialChargeId, subscriptionId, id.toString(), expected) == 1;
     }
 }

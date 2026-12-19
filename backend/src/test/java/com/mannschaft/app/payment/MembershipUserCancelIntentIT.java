@@ -229,7 +229,7 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
         } finally {
             dropFailTrigger();
-            jdbcTemplate.update("DELETE FROM membership_approval_attempts WHERE id = ?", attemptId.toString());
+            jdbcTemplate.update("DELETE FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", attemptId.toString());
         }
     }
 
