@@ -20,6 +20,30 @@ import java.util.Optional;
  */
 public interface FollowRepository extends JpaRepository<FollowEntity, Long> {
 
+    /** 型の絞り込みをseek/limit前に適用する、ユーザー発のフォロー中一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followerType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followerId = :userId
+              AND (:usersOnly = false OR f.followedType = com.mannschaft.app.social.FollowerType.USER)
+              AND (:createdAt IS NULL OR f.createdAt < :createdAt OR (f.createdAt = :createdAt AND f.id < :id))
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowingPage(@Param("userId") Long userId, @Param("usersOnly") boolean usersOnly,
+            @Param("createdAt") java.time.LocalDateTime createdAt, @Param("id") Long id, Pageable pageable);
+
+    /** 型の絞り込みをseek/limit前に適用する、ユーザー宛のフォロワー一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followedType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followedId = :userId
+              AND (:usersOnly = false OR f.followerType = com.mannschaft.app.social.FollowerType.USER)
+              AND (:createdAt IS NULL OR f.createdAt < :createdAt OR (f.createdAt = :createdAt AND f.id < :id))
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowersPage(@Param("userId") Long userId, @Param("usersOnly") boolean usersOnly,
+            @Param("createdAt") java.time.LocalDateTime createdAt, @Param("id") Long id, Pageable pageable);
+
     String COUNT_PENDING_TEAM_FOLLOWS = """
             SELECT COUNT(f) FROM FollowEntity f
             WHERE f.followerType = com.mannschaft.app.social.FollowerType.TEAM

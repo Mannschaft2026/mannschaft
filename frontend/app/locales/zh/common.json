@@ -258,6 +258,8 @@
     "supporterCount": "支持者数",
     "following": "关注中",
     "followers": "粉丝",
+    "followTargetUnavailable": "无法访问的关注对象",
+    "followRemoved": "已取消关注",
     "followListVisibility": "关注列表可见性",
     "visibilityPublic": "公开",
     "visibilityFriendsOnly": "仅互相关注",

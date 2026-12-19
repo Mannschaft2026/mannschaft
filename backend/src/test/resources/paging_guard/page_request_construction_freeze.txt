@@ -297,11 +297,7 @@ com.mannschaft.app.social.controller.TeamFriendIncomingFollowController#listInco
 com.mannschaft.app.social.controller.TeamFriendPendingFollowController#listPendingFollows×1
 com.mannschaft.app.social.controller.TeamFriendsController#listFriends×1
 com.mannschaft.app.social.service.FollowService#getFollowedTeams×1
-com.mannschaft.app.social.service.FollowService#getFollowers×1
-com.mannschaft.app.social.service.FollowService#getFollowing×1
 com.mannschaft.app.social.service.FollowService#getTeamFollowers×1
-com.mannschaft.app.social.service.FollowService#getUserFollowers×1
-com.mannschaft.app.social.service.FollowService#getUserFollowing×1
 com.mannschaft.app.social.service.TeamFriendQueryService#listFriends×1
 com.mannschaft.app.succession.controller.SuccessionCovenantController#listOrgCovenants×1
 com.mannschaft.app.survey.controller.SurveyController#listSurveys×1

@@ -1,7 +1,6 @@
 import type {
   SocialProfile,
   CreateSocialProfileRequest,
-  FollowRecord,
   FollowCheckResponse,
   FollowTargetType,
   FollowListVisibility,
@@ -10,6 +9,7 @@ import type {
 import type { components } from '~/types/generated'
 
 type ProfileResponse = components['schemas']['ProfileResponse']
+type FollowPage = components['schemas']['CursorPagedResponseFollowListResponse']
 /** ユーザーへのフォロー状態（BE FollowStateResponse。生成型が正準）。 */
 export type UserFollowState = components['schemas']['FollowStateResponse']
 
@@ -80,7 +80,7 @@ export function useSocialProfileApi() {
     return res.data
   }
 
-  async function unfollow(body: { followedType: FollowTargetType; followedId: number }) {
+  async function unfollow(body: { followedType: string; followedId: number }) {
     // BE の DELETE /api/v1/social/follows は followedType・followedId を @RequestParam（クエリ）で受ける
     const query = new URLSearchParams({ followedType: body.followedType, followedId: String(body.followedId) })
     await api(`${FOLLOWS}?${query.toString()}`, { method: 'DELETE' })
@@ -91,10 +91,10 @@ export function useSocialProfileApi() {
     if (params?.cursor) query.set('cursor', params.cursor)
     if (params?.size) query.set('size', String(params.size))
     const qs = query.toString()
-    const res = await api<{ data: FollowRecord[]; meta: { nextCursor: string | null } }>(
+    const res = await api<FollowPage>(
       `${FOLLOWS}/following${qs ? `?${qs}` : ''}`,
     )
-    return res
+    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function listFollowers(params?: { cursor?: string; size?: number }) {
@@ -102,10 +102,10 @@ export function useSocialProfileApi() {
     if (params?.cursor) query.set('cursor', params.cursor)
     if (params?.size) query.set('size', String(params.size))
     const qs = query.toString()
-    const res = await api<{ data: FollowRecord[]; meta: { nextCursor: string | null } }>(
+    const res = await api<FollowPage>(
       `${FOLLOWS}/followers${qs ? `?${qs}` : ''}`,
     )
-    return res
+    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function checkFollow(followedType: FollowTargetType, followedId: number) {
@@ -132,10 +132,10 @@ export function useSocialProfileApi() {
     if (params?.cursor) query.set('cursor', params.cursor)
     if (params?.size) query.set('size', String(params.size))
     const qs = query.toString()
-    const res = await api<{ data: FollowRecord[]; meta: { nextCursor: string | null } }>(
+    const res = await api<FollowPage>(
       `/api/v1/users/${userId}/following${qs ? `?${qs}` : ''}`,
     )
-    return res
+    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function getUserFollowers(userId: number, params?: { cursor?: string; size?: number }) {
@@ -143,10 +143,10 @@ export function useSocialProfileApi() {
     if (params?.cursor) query.set('cursor', params.cursor)
     if (params?.size) query.set('size', String(params.size))
     const qs = query.toString()
-    const res = await api<{ data: FollowRecord[]; meta: { nextCursor: string | null } }>(
+    const res = await api<FollowPage>(
       `/api/v1/users/${userId}/followers${qs ? `?${qs}` : ''}`,
     )
-    return res
+    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   return {

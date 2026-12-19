@@ -163,29 +163,7 @@ public class FollowService {
         log.info("ブロック成立によるフォロー解除: a={}, b={}, deleted={}", a, b, deleted);
     }
 
-    /**
-     * フォロー一覧（自分がフォローしている対象）を取得する。
-     *
-     * @param userId ユーザーID
-     * @param size   取得件数
-     * @return フォロー一覧
-     */
-    public List<FollowResponse> getFollowing(Long userId, int size, boolean usersOnly) {
-        int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowing(userId, usersOnly, PageRequest.of(0, followSize)));
-    }
 
-    /**
-     * フォロワー一覧（自分をフォローしている対象）を取得する。
-     *
-     * @param userId ユーザーID
-     * @param size   取得件数
-     * @return フォロワー一覧
-     */
-    public List<FollowResponse> getFollowers(Long userId, int size, boolean usersOnly) {
-        int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, userId, usersOnly, PageRequest.of(0, followSize)));
-    }
 
     /** 指定利用者がフォローしている対象の ID を種別で絞り込む。 */
     public List<Long> listFollowedIds(Long userId, FollowerType followedType) {
@@ -254,33 +232,7 @@ public class FollowService {
         throw new BusinessException(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC);
     }
 
-    /**
-     * 他ユーザーのフォロー中一覧を取得する（公開設定チェック付き）。
-     *
-     * @param targetUserId 対象ユーザーID
-     * @param requesterId  閲覧者のユーザーID
-     * @param size         取得件数
-     * @return フォロー中一覧
-     */
-    public List<FollowResponse> getUserFollowing(Long targetUserId, Long requesterId, int size) {
-        checkFollowListAccess(targetUserId, requesterId);
-        int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowing(targetUserId, false, PageRequest.of(0, followSize)));
-    }
 
-    /**
-     * 他ユーザーのフォロワー一覧を取得する（公開設定チェック付き）。
-     *
-     * @param targetUserId 対象ユーザーID
-     * @param requesterId  閲覧者のユーザーID
-     * @param size         取得件数
-     * @return フォロワー一覧
-     */
-    public List<FollowResponse> getUserFollowers(Long targetUserId, Long requesterId, int size) {
-        checkFollowListAccess(targetUserId, requesterId);
-        int followSize = size > 0 ? size : DEFAULT_FOLLOW_SIZE;
-        return socialMapper.toFollowResponseList(findFollowers(FollowerType.USER, targetUserId, false, PageRequest.of(0, followSize)));
-    }
 
     /**
      * ユーザーがフォローしているチーム一覧を取得する。
@@ -334,19 +286,6 @@ public class FollowService {
                 .orElseThrow(() -> new BusinessException(SocialErrorCode.FOLLOW_USER_NOT_FOUND));
         user.updateFollowListVisibility(visibility);
         userRepository.save(user);
-    }
-
-    /**
-     * 自分または対象ユーザーがフォローしている関係を取得する。{@code usersOnly} が true（呼び出し側が閉鎖中に渡す）なら
-     * フォロー対象の種別が USER のものだけを DB 側で絞る。取得後に除くと 1 ページの件数が size に満たなくなるため。
-     */
-    private List<FollowEntity> findFollowing(Long followerUserId, boolean usersOnly, Pageable pageable) {
-        if (usersOnly) {
-            return followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
-                    FollowerType.USER, followerUserId, FollowerType.USER, pageable);
-        }
-        return followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                FollowerType.USER, followerUserId, pageable);
     }
 
     /**

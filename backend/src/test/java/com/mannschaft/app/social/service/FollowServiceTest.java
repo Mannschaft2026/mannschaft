@@ -210,35 +210,6 @@ class FollowServiceTest {
         }
     }
 
-    // ========================================
-    // getFollowing / getFollowers
-    // ========================================
-    @Nested
-    @DisplayName("getFollowing")
-    class GetFollowing {
-
-        @Test
-        @DisplayName("正常系: フォロー一覧を取得できる")
-        void フォロー一覧を取得できる() {
-            // given
-            List<FollowEntity> follows = List.of(FollowEntity.builder()
-                    .followerType(FollowerType.USER).followerId(USER_ID)
-                    .followedType(FollowerType.USER).followedId(FOLLOWED_ID).build());
-            List<FollowResponse> expected = List.of(
-                    new FollowResponse(1L, "USER", USER_ID, "USER", FOLLOWED_ID, LocalDateTime.now()));
-
-            given(followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), any(PageRequest.class))).willReturn(follows);
-            given(socialMapper.toFollowResponseList(follows)).willReturn(expected);
-
-            // when
-            List<FollowResponse> result = followService.getFollowing(USER_ID, 10, false);
-
-            // then
-            assertThat(result).hasSize(1);
-        }
-    }
-
     @Test
     @DisplayName("通知先の取得は呼び出し元の1万件上限と利用者フォローの新着順を保つ")
     void 通知先の取得は内部走査上限と利用者フォローの順序を保つ() {
@@ -282,33 +253,7 @@ class FollowServiceTest {
     @DisplayName("閉鎖中の取得（種別を DB 側で絞る）")
     class WhileClosed {
 
-        @Test
-        @DisplayName("getFollowing: usersOnly=true なら followedType=USER で取得する（取得後の除外はしない）")
-        void getFollowing_閉鎖中はユーザー宛てだけ取得() {
-            given(followRepository.findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any())).willReturn(List.of());
-            given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
 
-            followService.getFollowing(USER_ID, 20, true);
-
-            verify(followRepository).findByFollowerTypeAndFollowerIdAndFollowedTypeOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any());
-            verify(followRepository, org.mockito.Mockito.never())
-                    .findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("getFollowers: usersOnly=true なら followerType=USER で取得する")
-        void getFollowers_閉鎖中はユーザー発だけ取得() {
-            given(followRepository.findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any())).willReturn(List.of());
-            given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
-
-            followService.getFollowers(USER_ID, 20, true);
-
-            verify(followRepository).findByFollowedTypeAndFollowedIdAndFollowerTypeOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), eq(FollowerType.USER), any());
-        }
 
         @Test
         @DisplayName("getTeamFollowers: teamsOnly=true なら followerType=TEAM（チーム間フレンド）だけ取得する")
@@ -323,18 +268,6 @@ class FollowServiceTest {
                     eq(FollowerType.TEAM), eq(7L), eq(FollowerType.TEAM), any());
         }
 
-        @Test
-        @DisplayName("開放中は従来の種別を絞らないクエリのまま（回帰）")
-        void 開放中は従来どおり() {
-            given(followRepository.findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), any())).willReturn(List.of());
-            given(socialMapper.toFollowResponseList(List.of())).willReturn(List.of());
-
-            followService.getFollowing(USER_ID, 20, false);
-
-            verify(followRepository).findByFollowerTypeAndFollowerIdOrderByCreatedAtDesc(
-                    eq(FollowerType.USER), eq(USER_ID), any());
-        }
     }
 
     // ========================================
@@ -375,7 +308,7 @@ class FollowServiceTest {
             follows(USER_ID, TARGET_ID, true);
             follows(TARGET_ID, USER_ID, false);
 
-            assertThatThrownBy(() -> followService.getUserFollowers(TARGET_ID, USER_ID, 20))
+            assertThatThrownBy(() -> followService.checkFollowListAccess(TARGET_ID, USER_ID))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC));
         }
@@ -386,7 +319,7 @@ class FollowServiceTest {
             targetVisibility(com.mannschaft.app.social.FollowListVisibility.FRIENDS_ONLY);
             follows(USER_ID, TARGET_ID, false);
 
-            assertThatThrownBy(() -> followService.getUserFollowing(TARGET_ID, USER_ID, 20))
+            assertThatThrownBy(() -> followService.checkFollowListAccess(TARGET_ID, USER_ID))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(SocialErrorCode.FOLLOW_LIST_NOT_PUBLIC));
         }

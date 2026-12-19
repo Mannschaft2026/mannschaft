@@ -258,6 +258,8 @@
     "supporterCount": "서포터 수",
     "following": "팔로잉",
     "followers": "팔로워",
+    "followTargetUnavailable": "이용할 수 없는 계정",
+    "followRemoved": "팔로우를 취소했습니다",
     "followListVisibility": "팔로우 목록 공개 설정",
     "visibilityPublic": "전체 공개",
     "visibilityFriendsOnly": "맞팔 전용",
