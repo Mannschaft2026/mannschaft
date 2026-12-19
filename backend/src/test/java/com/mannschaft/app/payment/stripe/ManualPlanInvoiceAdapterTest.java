@@ -17,7 +17,7 @@ class ManualPlanInvoiceAdapterTest {
         var adapter = new ManualPlanInvoiceAdapter(io);
         adapter.execute(terms);
         verify(io).addLine("in_test", terms, line, 0, "plan-invoice:op:line:0");
-        verify(io).pay("in_test", "pm", "plan-invoice:op:pay");
+        verify(io).pay("in_test", terms, "plan-invoice:op:pay");
     }
 
     @Test void 確定後の一部明細欠落は支払いを発生させない() {
@@ -28,6 +28,6 @@ class ManualPlanInvoiceAdapterTest {
         when(io.finalizeInvoice("in_test", "plan-invoice:op:finalize"))
                 .thenReturn(new ApprovedPlanInvoiceVerifier.Finalized("open", false, terms));
         assertThatThrownBy(() -> new ManualPlanInvoiceAdapter(io).execute(terms)).isInstanceOf(IllegalStateException.class);
-        verify(io, never()).pay(anyString(), anyString(), anyString());
+        verify(io, never()).pay(anyString(), any(ApprovedPlanInvoiceVerifier.Terms.class), anyString());
     }
 }

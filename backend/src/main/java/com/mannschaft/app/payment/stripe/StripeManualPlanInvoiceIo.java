@@ -1,0 +1,168 @@
+package com.mannschaft.app.payment.stripe;
+
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.PaymentErrorCode;
+import com.stripe.exception.StripeException;
+import com.stripe.model.Customer;
+import com.stripe.model.Invoice;
+import com.stripe.model.InvoiceItem;
+import com.stripe.model.InvoiceLineItem;
+import com.stripe.net.RequestOptions;
+import com.stripe.param.InvoiceCreateParams;
+import com.stripe.param.InvoiceFinalizeInvoiceParams;
+import com.stripe.param.InvoiceItemCreateParams;
+import com.stripe.param.InvoicePayParams;
+import com.stripe.param.common.EmptyParam;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+
+/** 承認済み差額の手動Invoice。永続試行と入金・切替を照合する呼出元で使用する。 */
+final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.StripeIo {
+    static final String OPERATION = "billingOperationId";
+    static final String CONTRACT = "billingContractId";
+    static final String SUBSCRIPTION = "billingApprovedSubscriptionId";
+    private static final String LINE_INDEX = "billingApprovedLineIndex";
+
+    @Override
+    public String createDraft(ApprovedPlanInvoiceVerifier.Terms terms, String key) {
+        var request = InvoiceCreateParams.builder()
+                .setCustomer(terms.customer())
+                .setCurrency(terms.currency())
+                .setDefaultPaymentMethod(terms.paymentMethod())
+                .setAutoAdvance(false)
+                .setCollectionMethod(InvoiceCreateParams.CollectionMethod.CHARGE_AUTOMATICALLY)
+                .setPendingInvoiceItemsBehavior(InvoiceCreateParams.PendingInvoiceItemsBehavior.EXCLUDE)
+                .setAutomaticTax(InvoiceCreateParams.AutomaticTax.builder().setEnabled(false).build())
+                .setDiscounts(EmptyParam.EMPTY)
+                .setPaymentSettings(InvoiceCreateParams.PaymentSettings.builder()
+                        .addPaymentMethodType(InvoiceCreateParams.PaymentSettings.PaymentMethodType.CARD)
+                        .build())
+                .putMetadata(OPERATION, terms.operation())
+                .putMetadata(CONTRACT, terms.contract())
+                .putMetadata(SUBSCRIPTION, terms.subscription())
+                .build();
+        try {
+            return Invoice.create(request, options(key)).getId();
+        } catch (StripeException e) {
+            throw stripeFailure(e);
+        }
+    }
+
+    @Override
+    public void addLine(String invoiceId, ApprovedPlanInvoiceVerifier.Terms terms,
+            ApprovedPlanInvoiceVerifier.Line line, int index, String key) {
+        var request = InvoiceItemCreateParams.builder().setInvoice(invoiceId).setCustomer(terms.customer())
+                .setCurrency(line.currency()).setAmount(line.gross()).setDescription(line.description())
+                .setDiscountable(!line.discounts().isEmpty())
+                .putMetadata(LINE_INDEX, Integer.toString(index));
+        line.taxes().forEach(tax -> request.addTaxRate(tax.rateId()));
+        line.discounts().forEach(discount -> request.addDiscount(InvoiceItemCreateParams.Discount.builder()
+                .setDiscount(discount.discountId()).build()));
+        try {
+            InvoiceItem.create(request.build(), options(key));
+        } catch (StripeException e) {
+            throw stripeFailure(e);
+        }
+    }
+
+    @Override
+    public ApprovedPlanInvoiceVerifier.Finalized finalizeInvoice(String invoiceId, String key) {
+        try {
+            Invoice current = Invoice.retrieve(invoiceId);
+            requireInvoice(current, invoiceId);
+            if ("draft".equals(current.getStatus())) {
+                Customer customer = Customer.retrieve(current.getCustomer());
+                if (customer == null || !Objects.equals(customer.getId(), current.getCustomer())
+                        || !Objects.equals(customer.getBalance(), 0L) || Boolean.TRUE.equals(customer.getDeleted())) {
+                    throw new IllegalStateException("invoice customer balance is not eligible");
+                }
+                current = current.finalizeInvoice(
+                        InvoiceFinalizeInvoiceParams.builder().setAutoAdvance(false).build(), options(key));
+            }
+            return readFinalized(current, invoiceId);
+        } catch (StripeException e) {
+            throw stripeFailure(e);
+        }
+    }
+
+    @Override
+    public void pay(String invoiceId, ApprovedPlanInvoiceVerifier.Terms approved, String key) {
+        try {
+            Invoice current = Invoice.retrieve(invoiceId);
+            if (!ApprovedPlanInvoiceVerifier.matches(approved, readFinalized(current, invoiceId))) {
+                throw new IllegalStateException("approved invoice changed before payment");
+            }
+            current.pay(InvoicePayParams.builder()
+                    .setPaymentMethod(approved.paymentMethod()).setOffSession(false).setPaidOutOfBand(false)
+                    .build(), options(key));
+        } catch (StripeException e) {
+            throw stripeFailure(e);
+        }
+    }
+
+    private ApprovedPlanInvoiceVerifier.Finalized readFinalized(Invoice invoice, String invoiceId) {
+        requireInvoice(invoice, invoiceId);
+        if (!"open".equals(invoice.getStatus()) || invoice.getLines() == null
+                || !Objects.equals(invoice.getAmountPaid(), 0L)
+                || !Objects.equals(invoice.getAmountDue(), invoice.getTotal())
+                || !Objects.equals(invoice.getAmountRemaining(), invoice.getTotal())
+                || !Objects.equals(invoice.getStartingBalance(), 0L)
+                || !"manual".equals(invoice.getBillingReason()) || invoice.getSubscription() != null
+                || invoice.getTotalTaxAmounts() == null || invoice.getMetadata() == null) {
+            throw new IllegalStateException("manual invoice is not payable");
+        }
+        var metadata = invoice.getMetadata();
+        long tax = invoice.getTotalTaxAmounts().stream().mapToLong(amount -> amount.getAmount()).sum();
+        var indexed = new ArrayList<IndexedLine>();
+        for (var line : invoice.getLines().autoPagingIterable()) {
+            var lineMetadata = line.getMetadata();
+            String index = lineMetadata == null ? null : lineMetadata.get(LINE_INDEX);
+            if (index == null || !index.matches("[0-9]{1,4}")) {
+                throw new IllegalStateException("unapproved manual invoice line");
+            }
+            indexed.add(new IndexedLine(Integer.parseInt(index), readLine(line)));
+        }
+        indexed.sort(Comparator.comparingInt(IndexedLine::index));
+        for (int index = 0; index < indexed.size(); index++) {
+            if (indexed.get(index).index() != index) throw new IllegalStateException("manual invoice line sequence changed");
+        }
+        var terms = new ApprovedPlanInvoiceVerifier.Terms(metadata.get(OPERATION), metadata.get(CONTRACT),
+                invoice.getCustomer(), metadata.get(SUBSCRIPTION), invoice.getDefaultPaymentMethod(),
+                invoice.getCurrency(), invoice.getTotal(), invoice.getTotalExcludingTax(), tax,
+                indexed.stream().map(IndexedLine::line).toList());
+        return new ApprovedPlanInvoiceVerifier.Finalized(invoice.getStatus(), true, terms);
+    }
+
+    private ApprovedPlanInvoiceVerifier.Line readLine(InvoiceLineItem line) {
+        List<ApprovedPlanInvoiceVerifier.Tax> taxes = line.getTaxAmounts() == null ? List.of()
+                : line.getTaxAmounts().stream()
+                        .map(tax -> new ApprovedPlanInvoiceVerifier.Tax(tax.getTaxRate(), tax.getAmount())).toList();
+        List<ApprovedPlanInvoiceVerifier.Discount> discounts = line.getDiscountAmounts() == null ? List.of()
+                : line.getDiscountAmounts().stream().map(discount ->
+                        new ApprovedPlanInvoiceVerifier.Discount(discount.getDiscount(), discount.getAmount())).toList();
+        long tax = taxes.stream().mapToLong(ApprovedPlanInvoiceVerifier.Tax::amount).sum();
+        return new ApprovedPlanInvoiceVerifier.Line(line.getDescription(), line.getAmount(), line.getAmountExcludingTax(),
+                tax, line.getCurrency(), taxes, discounts);
+    }
+
+    private void requireInvoice(Invoice invoice, String invoiceId) {
+        if (invoice == null || !Objects.equals(invoice.getId(), invoiceId)
+                || !Boolean.FALSE.equals(invoice.getAutoAdvance())
+                || !"charge_automatically".equals(invoice.getCollectionMethod())) {
+            throw new IllegalStateException("unexpected Stripe invoice");
+        }
+    }
+
+    private RequestOptions options(String key) {
+        return RequestOptions.builder().setIdempotencyKey(key).build();
+    }
+
+    private BusinessException stripeFailure(StripeException error) {
+        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, error);
+    }
+
+    private record IndexedLine(int index, ApprovedPlanInvoiceVerifier.Line line) { }
+}

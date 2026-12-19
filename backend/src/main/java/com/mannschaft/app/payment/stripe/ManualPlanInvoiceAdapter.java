@@ -7,7 +7,7 @@ final class ManualPlanInvoiceAdapter {
         void addLine(String invoiceId, ApprovedPlanInvoiceVerifier.Terms terms,
                      ApprovedPlanInvoiceVerifier.Line line, int index, String key);
         ApprovedPlanInvoiceVerifier.Finalized finalizeInvoice(String invoiceId, String key);
-        void pay(String invoiceId, String paymentMethod, String key);
+        void pay(String invoiceId, ApprovedPlanInvoiceVerifier.Terms terms, String key);
     }
     private final StripeIo stripe;
     ManualPlanInvoiceAdapter(StripeIo stripe) { this.stripe = java.util.Objects.requireNonNull(stripe); }
@@ -22,6 +22,6 @@ final class ManualPlanInvoiceAdapter {
         }
         var observed = stripe.finalizeInvoice(invoice, prefix + "finalize");
         if (!ApprovedPlanInvoiceVerifier.matches(terms, observed)) throw new IllegalStateException("finalized invoice mismatch");
-        stripe.pay(invoice, terms.paymentMethod(), prefix + "pay");
+        stripe.pay(invoice, terms, prefix + "pay");
     }
 }
