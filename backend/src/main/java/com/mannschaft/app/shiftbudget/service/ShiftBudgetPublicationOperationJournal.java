@@ -6,8 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
@@ -120,7 +118,7 @@ public class ShiftBudgetPublicationOperationJournal {
     }
 
     public record Attempt(
-            OperationKey key, UUID id, State state, JsonNode result, LocalDateTime releasedAt, Instant touchedAt) {}
+            OperationKey key, UUID id, State state, JsonNode result, Instant releasedAt, Instant touchedAt) {}
 
     /**
      * 同じ試行IDの再読では中止済みの試行もそのまま返す。異なる試行IDでは、業務キーを占有する
@@ -527,11 +525,10 @@ public class ShiftBudgetPublicationOperationJournal {
                 row.get("user_id", Long.class));
         String json = row.get("result", String.class);
         Long released = row.get("released_micros", Long.class);
-        var releasedUtc = released == null ? null
-                : LocalDateTime.ofInstant(Instant.EPOCH.plus(released, ChronoUnit.MICROS), ZoneOffset.UTC);
+        Instant releasedAt = released == null ? null : Instant.EPOCH.plus(released, ChronoUnit.MICROS);
         return new Attempt(key, UUID.fromString(row.get("attempt_id", String.class)),
                 State.valueOf(row.get("state", String.class)), json == null ? null : deserialize(json),
-                releasedUtc, Instant.EPOCH.plus(row.get("touched_micros", Long.class), ChronoUnit.MICROS));
+                releasedAt, Instant.EPOCH.plus(row.get("touched_micros", Long.class), ChronoUnit.MICROS));
     }
 
     private String serialize(JsonNode result) {

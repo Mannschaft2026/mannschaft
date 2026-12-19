@@ -377,7 +377,7 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
                               FROM shift_budget_publication_operations WHERE id = UUID_TO_BIN(?)
                             """, Long.class, older.toString());
                     assertThat(released.releasedAt()).isEqualTo(
-                            LocalDateTime.ofInstant(Instant.EPOCH.plus(releaseMicros, ChronoUnit.MICROS), ZoneOffset.UTC));
+                            Instant.EPOCH.plus(releaseMicros, ChronoUnit.MICROS));
                 } finally {
                     jdbc.update("SET SESSION time_zone = ?", originalZone);
                 }
