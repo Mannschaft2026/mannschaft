@@ -106,6 +106,7 @@
       "close": "Schließen"
     },
     "manage": {
+      "portal": {"title": "Abrechnungsdaten verwalten", "description": "Verwalte gespeicherte Zahlungsmethoden, Rechnungsdaten und den Rechnungsverlauf in Stripe.", "action": "Abrechnungsdaten öffnen", "failed": "Die Abrechnungsdaten konnten nicht geöffnet werden."},
       "title": "Abrechnung & Planverwaltung",
       "personalTitle": "Abrechnung & Planverwaltung",
       "teamTitle": "Abrechnung & Planverwaltung des Teams",

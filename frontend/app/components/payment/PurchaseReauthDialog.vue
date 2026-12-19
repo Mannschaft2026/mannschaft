@@ -2,9 +2,9 @@
 import { parseApiError } from '~/utils/apiError'
 interface Props {
   open: boolean
-  organization: string
+  organization?: string
   item: string
-  amount: string
+  amount?: string
   paymentMethod?: string
   passkeyAvailable: boolean
   emailAvailable: boolean
@@ -80,13 +80,14 @@ function cancel() {
 <template>
   <Dialog :visible="open" :header="t('payment.purchaseReauth.title')" modal  :closable="!completed" :close-on-escape="!completed" @update:visible="value => { if (!value) cancel() }">
     <dl>
-      <dt>{{ t('payment.purchaseReauth.organization') }}</dt><dd>{{ organization }}</dd>
+      <template v-if="organization"><dt>{{ t('payment.purchaseReauth.organization') }}</dt><dd>{{ organization }}</dd></template>
       <dt>{{ t('payment.purchaseReauth.item') }}</dt><dd>{{ item }}</dd>
-      <dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd>
+      <template v-if="amount"><dt>{{ t('payment.purchaseReauth.amount') }}</dt><dd>{{ amount }}</dd></template>
       <template v-if="paymentMethod">
         <dt>{{ t('payment.purchaseReauth.paymentMethod') }}</dt><dd>{{ paymentMethod }}</dd>
       </template>
     </dl>
+    <slot />
     <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>
     <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="run(authenticatePasskey, authenticated)">{{ t('payment.purchaseReauth.passkey') }}</button>
     <button v-if="emailAvailable && !emailUnavailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
