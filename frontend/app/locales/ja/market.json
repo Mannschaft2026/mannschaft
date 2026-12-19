@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency}（最小通貨単位）",
+      "noAmount": "与信取消（返金額なし）",
+      "noOp": "返金・取消は完了済み",
+      "summary": "元取引: {source}、元の支払手段への返金先: {payer}、手数料負担: {mode}、精算額: {settlement}",
+      "unitHint": "入力する金額は {currency} の最小通貨単位です。"
+    },
     "title": "市（いち）",
     "listing": {
       "label": "札",

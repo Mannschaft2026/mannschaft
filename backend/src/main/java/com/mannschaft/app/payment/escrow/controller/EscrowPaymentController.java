@@ -138,7 +138,7 @@ public class EscrowPaymentController {
         return new ReceivedEscrowResponse(
                 r.escrowId(), r.sourceKind(), r.sourceId(), r.sourceParticipantId(),
                 r.captureMode(), r.status(), r.faceAmount(), r.chargeAmount(),
-                r.applicationFeeAmount(), r.refundedAmount(), r.createdAt());
+                r.applicationFeeAmount(), r.refundedAmount(), r.currency(), r.createdAt());
     }
 
     private RecruitmentPaymentResponse toResponse(EscrowQueryService.PaymentView view) {

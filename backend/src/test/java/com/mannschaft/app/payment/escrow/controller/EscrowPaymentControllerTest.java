@@ -146,7 +146,7 @@ class EscrowPaymentControllerTest {
     void receivedList_userSelf_returnsPagedCamelCase() throws Exception {
         EscrowQueryService.ReceivedEscrow row = new EscrowQueryService.ReceivedEscrow(
                 ESCROW_ID, EscrowSourceKind.RECRUITMENT, 100L, 200L, EscrowCaptureMode.MANUAL,
-                EscrowStatus.CAPTURED, 10_000L, 10_250L, 500L, 0L,
+                EscrowStatus.CAPTURED, 10_000L, 10_250L, 500L, 0L, "JPY",
                 LocalDateTime.of(2026, 6, 11, 12, 0, 0));
         // 引数個数を Controller の呼び出し（scopeKind, scopeId, status, actorUserId, pageable の 5 個）に一致させる。
         given(escrowQueryService.listReceivedEscrows(
@@ -182,7 +182,7 @@ class EscrowPaymentControllerTest {
     void receivedList_teamAdmin_withStatusFilter() throws Exception {
         EscrowQueryService.ReceivedEscrow row = new EscrowQueryService.ReceivedEscrow(
                 ESCROW_ID, EscrowSourceKind.RECRUITMENT, 100L, 200L, EscrowCaptureMode.MANUAL,
-                EscrowStatus.PARTIALLY_REFUNDED, 10_000L, 10_250L, 500L, 4_000L,
+                EscrowStatus.PARTIALLY_REFUNDED, 10_000L, 10_250L, 500L, 4_000L, "JPY",
                 LocalDateTime.of(2026, 6, 11, 12, 0, 0));
         given(escrowQueryService.listReceivedEscrows(
                 eq(ScopeKind.TEAM), eq(55L), eq(EscrowStatus.PARTIALLY_REFUNDED), eq(PAYER_USER_ID), any()))

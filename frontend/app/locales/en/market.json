@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency} (minor units)",
+      "noAmount": "Authorization cancellation (no refund amount)",
+      "noOp": "Refund or cancellation already completed",
+      "summary": "Original transaction: {source}; refund to the original payment method of {payer}; fee bearer: {mode}; settlement: {settlement}",
+      "unitHint": "Enter the amount in the smallest unit of {currency}."
+    },
     "title": "Ichi (Marketplace)",
     "listing": {
       "label": "Listing",

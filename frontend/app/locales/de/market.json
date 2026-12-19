@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency} (kleinste Währungseinheiten)",
+      "noAmount": "Autorisierung aufheben (kein Erstattungsbetrag)",
+      "noOp": "Erstattung oder Stornierung bereits abgeschlossen",
+      "summary": "Ursprünglicher Vorgang: {source}; Erstattung an das ursprüngliche Zahlungsmittel von {payer}; Gebühren trägt: {mode}; Abrechnungsbetrag: {settlement}",
+      "unitHint": "Betrag in der kleinsten Einheit von {currency} eingeben."
+    },
     "title": "Ichi (Marktplatz)",
     "listing": {
       "label": "Aushang",

@@ -137,7 +137,7 @@ public class EscrowQueryService {
                 .reduce(PaymentMoney.zero(escrow.getCurrency()), PaymentMoney::add);
         return new ReceivedEscrow(escrow.getId(), escrow.getSourceKind(), escrow.getSourceId(),
                 escrow.getSourceParticipantId(), escrow.getCaptureMode(), escrow.getStatus(), escrow.getFaceAmount(),
-                escrow.getAmount(), escrow.getApplicationFeeAmount(), refundedAmount.minorUnits(), escrow.getCreatedAt());
+                escrow.getAmount(), escrow.getApplicationFeeAmount(), refundedAmount.minorUnits(), escrow.getCurrency(), escrow.getCreatedAt());
     }
 
     /**
@@ -164,5 +164,5 @@ public class EscrowQueryService {
     public record ReceivedEscrow(UUID escrowId, EscrowSourceKind sourceKind, Long sourceId,
                                  Long sourceParticipantId, EscrowCaptureMode captureMode, EscrowStatus status,
                                  long faceAmount, long chargeAmount, long applicationFeeAmount,
-                                 long refundedAmount, LocalDateTime createdAt) {}
+                                 long refundedAmount, String currency, LocalDateTime createdAt) {}
 }

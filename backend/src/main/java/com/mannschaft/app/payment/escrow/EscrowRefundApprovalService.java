@@ -33,7 +33,8 @@ public class EscrowRefundApprovalService {
     public record LockedAttempt(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote) { }
     public record Prepared(UUID transactionId, UUID escrowId, String operation, String currency,
                            FeeBearer feeBearer, Long settlementAmount, Long stripeRefundAmount, Long residualBefore,
-                           String payerName, String payeeName, boolean explicitTransferReversal,
+                           String payerName, String payeeName, EscrowSourceKind sourceKind, Long sourceId,
+                           Long sourceParticipantId, boolean explicitTransferReversal,
                            boolean reverseTransfer, boolean refundApplicationFee) { }
 
     @Transactional(readOnly = true)
@@ -45,7 +46,8 @@ public class EscrowRefundApprovalService {
         return new Prepared(id, escrowId, quote.operation(), quote.currency(), quote.feeBearer(),
                 quote.settlementAmount(), quote.stripeRefundAmount(), quote.residualBefore(),
                 scopeName(quote.payerScopeKind(), quote.payerScopeId()), scopeName(quote.payeeScopeKind(), quote.payeeScopeId()),
-                quote.explicitTransferReversal(), quote.reverseTransfer(), quote.refundApplicationFee());
+                quote.sourceKind(), quote.sourceId(), quote.sourceParticipantId(), quote.explicitTransferReversal(),
+                quote.reverseTransfer(), quote.refundApplicationFee());
     }
 
     @Transactional(readOnly = true)

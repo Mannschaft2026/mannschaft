@@ -66,9 +66,7 @@ const feeAmount = computed(() =>
 )
 
 function formatAmount(amount: number, currency: string): string {
-  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency })
-  const digits = formatter.resolvedOptions().maximumFractionDigits
-  return formatter.format(amount / 10 ** digits)
+  return t('market.refundApproval.minorUnits', { amount: amount.toLocaleString(), currency })
 }
 
 function teardownElement() {

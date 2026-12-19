@@ -93,6 +93,7 @@ export interface MarketRefundRequest {
   feeBearer?: FeeBearer | null
   reason?: string | null
   reasonDetail?: string | null
+  transactionId?: string
 }
 
 /**
@@ -123,6 +124,7 @@ export interface ReceivedEscrowResponse {
   chargeAmount: number
   applicationFeeAmount: number
   refundedAmount: number
+  currency: string
   createdAt: string
 }
 

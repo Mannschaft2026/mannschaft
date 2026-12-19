@@ -20,6 +20,7 @@ import InputNumber from 'primevue/inputnumber'
 import Textarea from 'primevue/textarea'
 import RadioButton from 'primevue/radiobutton'
 import type { FeeBearer, MarketRefundResponse } from '~/types/marketPayment'
+import { parseApiError } from '~/utils/apiError'
 
 interface Props {
   /** ダイアログ表示状態（v-model:visible）。 */
@@ -28,6 +29,8 @@ interface Props {
   escrowId: string
   /** 返金可能な上限額（額面ベース・任意。指定時は一部金額の上限に使う）。 */
   maxAmount?: number | null
+  /** 取引通貨。入力値はこの通貨の最小単位。 */
+  currency: string
 }
 
 const props = defineProps<Props>()
@@ -38,7 +41,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const marketPaymentApi = useMarketPaymentApi()
+const approval = useEscrowRefundApproval()
+const reauthOpen = ref(false)
+const approvalVerified = ref(false)
+let generation = 0
 
 const feeBearer = ref<FeeBearer>('PAYER')
 /** 'full'=全額 / 'partial'=一部。 */
@@ -66,7 +72,12 @@ function reset() {
   reason.value = ''
   reasonDetail.value = ''
   errorMessage.value = null
+  submitting.value = false
   showPayeeConfirm.value = false
+  reauthOpen.value = false
+  approvalVerified.value = false
+  approval.clear()
+  generation++
 }
 
 function close() {
@@ -77,7 +88,7 @@ function close() {
 function validate(): boolean {
   errorMessage.value = null
   if (amountMode.value === 'partial') {
-    if (!partialAmount.value || partialAmount.value <= 0) {
+    if (!partialAmount.value || !Number.isSafeInteger(partialAmount.value) || partialAmount.value <= 0) {
       errorMessage.value = t('market.payment.refund.amountRequired')
       return false
     }
@@ -98,7 +109,38 @@ function onSubmitClick() {
     showPayeeConfirm.value = true
     return
   }
-  void doRefund()
+  if (approvalVerified.value) void doRefund()
+  else void prepareApproval()
+}
+
+async function prepareApproval() {
+  if (submitting.value) return
+  submitting.value = true
+  errorMessage.value = null
+  showPayeeConfirm.value = false
+  const current = ++generation
+  try {
+    await approval.prepare(props.escrowId, {
+      amount: amountMode.value === 'partial' ? partialAmount.value : null,
+      feeBearer: feeBearer.value,
+      reason: reason.value.trim() || null,
+      reasonDetail: reasonDetail.value.trim() || null,
+    })
+    if (current !== generation || !props.visible) return
+    const preparedCurrency = approval.prepared.value?.currency
+    if (preparedCurrency && preparedCurrency.toUpperCase() !== props.currency.toUpperCase()) throw new Error('refund_currency_changed')
+    reauthOpen.value = true
+  } catch (e: unknown) {
+    if (current === generation) errorMessage.value = e instanceof Error ? e.message : t('market.payment.refund.failed')
+  } finally {
+    if (current === generation) submitting.value = false
+  }
+}
+
+async function approved() {
+  reauthOpen.value = false
+  approvalVerified.value = true
+  await doRefund()
 }
 
 async function doRefund() {
@@ -108,21 +150,20 @@ async function doRefund() {
   submitting.value = true
   errorMessage.value = null
   showPayeeConfirm.value = false
+  const current = generation
   try {
-    const res = await marketPaymentApi.refund(props.escrowId, {
-      amount: amountMode.value === 'partial' ? partialAmount.value : null,
-      feeBearer: feeBearer.value,
-      reason: reason.value.trim() || null,
-      reasonDetail: reasonDetail.value.trim() || null,
-    })
+    const res = await approval.execute()
+    if (current !== generation || !props.visible) return
     emit('refunded', res.data)
     reset()
     close()
   } catch (e: unknown) {
+    if (current !== generation || !props.visible) return
+    if (parseApiError(e).code === 'PAYMENT_APPROVAL_001') approvalVerified.value = false
     errorMessage.value
       = e instanceof Error ? e.message : t('market.payment.refund.failed')
   } finally {
-    submitting.value = false
+    if (current === generation) submitting.value = false
   }
 }
 
@@ -132,9 +173,42 @@ watch(
   (v) => {
     if (v) {
       reset()
+    } else {
+      generation++
+      submitting.value = false
+      reauthOpen.value = false
+      approval.clear()
     }
   },
 )
+watch([feeBearer, amountMode, partialAmount, reason, reasonDetail], () => {
+  generation++
+  approvalVerified.value = false
+  reauthOpen.value = false
+  submitting.value = false
+  approval.clear()
+}, { flush: 'sync' })
+
+function amountLabel(amount: number | null, currency: string | null): string {
+  if (amount == null || !currency) return t('market.refundApproval.noAmount')
+  return t('market.refundApproval.minorUnits', { amount: amount.toLocaleString(), currency })
+}
+const approvalSummary = computed(() => {
+  const p = approval.prepared.value
+  if (!p) return ''
+  return t('market.refundApproval.summary', {
+    payer: p.payerName,
+    source: `${p.sourceKind} #${p.sourceId}${p.sourceParticipantId == null ? '' : ` / #${p.sourceParticipantId}`}`,
+    mode: t(`market.payment.refund.feeBearer.${p.feeBearer}`),
+    settlement: p.operation === 'NO_OP' ? t('market.refundApproval.noOp') : amountLabel(p.settlementAmount, p.currency),
+  })
+})
+const approvalAmount = computed(() => {
+  const p = approval.prepared.value
+  if (!p) return ''
+  if (p.operation === 'NO_OP') return t('market.refundApproval.noOp')
+  return amountLabel(p.stripeRefundAmount, p.currency)
+})
 </script>
 
 <template>
@@ -187,11 +261,12 @@ watch(
           <InputNumber
             v-model="partialAmount"
             class="w-full"
-            mode="currency"
-            currency="JPY"
+            mode="decimal"
+            :max-fraction-digits="0"
             :min="1"
             :max="maxAmount ?? undefined"
           />
+          <p class="text-xs text-surface-500">{{ t('market.refundApproval.unitHint', { currency }) }}</p>
         </div>
         <p class="text-xs text-surface-500 mt-1">
           {{ t('market.payment.breakdown.refundFeeConditionalNote') }}
@@ -251,8 +326,22 @@ watch(
       <Button
         :label="t('market.payment.refund.submit')"
         :loading="submitting"
-        @click="doRefund"
+        @click="approvalVerified ? doRefund() : prepareApproval()"
       />
     </template>
   </Dialog>
+  <PurchaseReauthDialog
+    v-if="approval.prepared.value"
+    :open="reauthOpen"
+    :organization="approval.prepared.value.payeeName"
+    :item="approvalSummary"
+    :amount="approvalAmount"
+    :passkey-available="approval.passkeyAvailable.value"
+    :email-available="true"
+    :authenticate-passkey="approval.authenticatePasskey"
+    :send-email-code="approval.sendEmailCode"
+    :authenticate-email="approval.authenticateEmail"
+    @cancel="reauthOpen = false"
+    @authenticated="approved"
+  />
 </template>
