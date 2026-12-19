@@ -73,6 +73,20 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
         updatedAt = LocalDateTime.now();
     }
 
+    /** Stripe 正本で同じ返金が確定した場合のみ、試行を確定する。 */
+    public void markSucceeded() {
+        if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
+        status = Status.SUCCEEDED;
+        updatedAt = LocalDateTime.now();
+    }
+
+    /** Stripe 正本で失敗・取消が確定した場合だけ新しい返金試行を許す。 */
+    public void markFailed() {
+        if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
+        status = Status.FAILED;
+        updatedAt = LocalDateTime.now();
+    }
+
     /** Stripe の受付結果は pending を確定済みとしない。 */
     public void recordSubmitted(String refundId) {
         if (status != Status.SENDING || refundId == null || refundId.isBlank()) {

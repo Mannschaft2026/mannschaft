@@ -131,8 +131,9 @@ public class MemberRefundApprovalService {
                 || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
                 || payment.getPaymentMethod() != PaymentMethod.STRIPE
                 || payment.getCurrency() == null || !payment.getCurrency().equalsIgnoreCase(attempt.getCurrency())
-                || ((attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED
-                    || attempt.getStatus() == MemberRefundAttemptEntity.Status.SENDING) && payment.getStatus() != PaymentStatus.PAID)
+                || (attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED && payment.getStatus() != PaymentStatus.PAID)
+                || (attempt.getStatus() == MemberRefundAttemptEntity.Status.SENDING
+                    && payment.getStatus() != PaymentStatus.PAID && payment.getStatus() != PaymentStatus.REFUNDED)
                 || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED) throw required();
         var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(),
                 attempt.getStripeChargeId(), attempt.getCapturedMinor(), attempt.getRefundedMinor(),
