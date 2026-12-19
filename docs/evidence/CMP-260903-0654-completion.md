@@ -8,9 +8,9 @@
 |---|---|---|
 | AC-1 一覧・作成の未公開境界、DRAFT受付禁止 | `ShiftChangeRequestFacade#create/list` と設計 §3.7.1。一般非viewerは不在同値404、viewerでもDRAFT作成は409。本人既存依頼があっても一覧は404 | `ShiftUnpublishedReadConcealmentContractIT` AC-1〜7・9（6状態・null含む主体別表、本文/Content-Type一致、拒否時DB不変）。#5700実機の下書きフォーム非表示・受付中201、#5869参照440件 |
 | AC-2 本人例外と非本人の詳細・審査・取下げ | `ShiftChangeRequestFacade#get/review/withdraw`、設計 §3.7.2。本人詳細200/OPEN取下げ204、非viewerの他人には404 SHIFT_030 | 同ContractIT AC-10・11、`ShiftChangeRequestReviewAndRequesterContractIT`。#5869取下げ48件（未公開は不在IDと応答全体一致） |
-| AC-3 権限境界と公開側の非回帰 | 設計 §3.7.1/2。SUPPORTERは操作別の従来403を維持、越境404、未認証401。切替ONのDEPUTYは閲覧だけ広がる。ADMIN一覧/詳細200。公開側非本人取下げ403、追加読取は未公開経路のみ | 同ContractIT AC-1〜7・11対照・12〜14、`ShiftTxFacadeRaceAndQueryIT` AC-18c。#5869実機のマトリクス・MySQL general_log |
+| AC-3 権限境界と公開側の非回帰 | 設計 §3.7.1/2。SUPPORTERは操作別の従来403を維持、越境404。未認証401の実測は既存実機の取下げ4対象だけ（一覧・詳細・審査の未認証境界は確認していない）。切替ONのDEPUTYは閲覧だけ広がる。ADMIN一覧/詳細200。公開側非本人取下げ403、追加読取は未公開経路のみ | 同ContractIT AC-1〜7・11対照・12〜14、`ShiftTxFacadeRaceAndQueryIT` AC-18c。#5869実機のマトリクス・MySQL general_log。未認証の根拠は [既存実機](CMP-261216-1415-real.md) の取下げ表（COLLECTING・DRAFT戻し・未公開ARCHIVED・不在ID） |
 | AC-4 実機・独立探索 | 実BE・Nuxt dev・専用実DB、2026-12-16 merge `6ab89915` | [実機](CMP-261216-1415-real.md)：取下げ48件、参照440件、1440/375pxの画面。 [探索](CMP-261216-1415-exploratory.md)：3ペルソナ。#5869に起因する確定不備0件。正式検分は同実機報告の経緯と#5869、先行分は#5700検証報告 |
 
-CI 49730274381で上記契約IT（shard 2）・競合/SQL IT（shard 6）が成功し、全8shardとArchUnitが成功したことは [既存完了証拠](CMP-261216-1415.json) に記録済みである。同JSONの軽量検査・Drift成功記録と既存証拠リンクは変更しない。
+CI 49730274381の上記契約IT（shard 2）・関連Facade単体（shard 3）・競合/SQL IT（shard 6）の対象classとArchUnitの成功は [既存完了証拠](CMP-261216-1415.json) に記録済みである。GitHub APIでも当runのsuccess・head一致を確認した。同JSONの軽量検査・Drift成功記録と既存証拠リンクは変更しない。
 
 制限：画面からの承認・却下の確定は元の実機報告で未実施（審査ダイアログ表示まで）。本件は可視性方針とAPI境界の完了同期であり、新たな審査業務全体の完了を申告しない。本人が不可視親の既存依頼へ画面から到達できない導線は CMP-261122-1437（本人一覧）・CMP-261123-2343（通知リンク）へ残す。本人例外で親詳細や他人の割当を新規許可しない。探索で確認された既存不備は元報告の既存行・新規起票に残り、stageのpassedを全機能・全画面無欠とは扱わない。元報告の生データ・スクリーンショットはリポジトリ未収録であり、今回再現実行による追証は追加していない。
