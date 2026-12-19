@@ -4,15 +4,16 @@ import com.mannschaft.app.budget.entity.BudgetConfigEntity;
 import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.ShiftPeriodType;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
-import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -52,6 +53,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -300,7 +302,9 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         Fixture f = seedPublishedShift(false);
         Long allocX = seedAllocation(orgX, teamT);
 
-        publishInTx(new ShiftPublishedEvent(f.scheduleId, teamT, sysAdminId, LocalDateTime.now()));
+        long generation = scheduleRepository.findById(f.scheduleId()).orElseThrow().getPublicationGeneration();
+        publishInTx(new ShiftBudgetPublicationRequestedEvent(
+                UuidV7.generate(), f.scheduleId(), teamT, generation, sysAdminId, Instant.now()));
 
         await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(consumptionCount(allocX))

@@ -16,6 +16,8 @@ erDiagram
         bigint allocation_id FK
         bigint workflow_request_id "ID参照"
         bigint acknowledged_by "ID参照"
+        bigint publication_shift_schedule_id "ID参照"
+        bigint publication_workflow_template_id "ID参照"
     }
     shift_budget_allocations {
         bigint id PK
@@ -68,13 +70,17 @@ erDiagram
     budget_categories
     organizations
     projects
+    shift_schedules
     teams
     todos
     users
     workflow_requests
+    workflow_templates
     shift_budget_allocations ||--o{ budget_threshold_alerts : "allocation_id"
+    shift_schedules |o..o{ budget_threshold_alerts : "ID参照(FKなし) publication_shift_schedule_id"
     users |o..o{ budget_threshold_alerts : "ID参照(FKなし) acknowledged_by"
     workflow_requests |o..o{ budget_threshold_alerts : "ID参照(FKなし) workflow_request_id"
+    workflow_templates |o..o{ budget_threshold_alerts : "ID参照(FKなし) publication_workflow_template_id"
     budget_categories ||..o{ shift_budget_allocations : "ID参照(FKなし) budget_category_id"
     organizations ||..o{ shift_budget_allocations : "ID参照(FKなし) organization_id"
     projects |o..o{ shift_budget_allocations : "ID参照(FKなし) project_id"
@@ -133,6 +139,10 @@ erDiagram
 | `acknowledged_by` | `bigint unsigned` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `publication_owned` | `tinyint(1)` | NO | `0` |  |
+| `publication_shift_schedule_id` | `bigint unsigned` | YES | NULL |  |
+| `publication_generation` | `bigint` | YES | NULL |  |
+| `publication_workflow_template_id` | `bigint unsigned` | YES | NULL |  |
 
 ### `shift_budget_allocations`
 

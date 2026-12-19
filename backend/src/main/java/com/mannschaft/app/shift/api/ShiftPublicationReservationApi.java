@@ -41,6 +41,16 @@ public class ShiftPublicationReservationApi {
         return reservations.readReservedSlot(scheduleId, generation, attemptId, slotId);
     }
 
+    /**
+     * 有効な同一試行が保護している勤務枠を、勤務日・開始時刻・枠IDの順に自領TXから返す。
+     *
+     * @return 未削除の枠がない場合は空の一覧
+     * @throws IllegalStateException 対象の公開世代に一致する有効予約がない場合
+     */
+    public List<ReservedSlotInput> readReservedSlots(Long scheduleId, long generation, UUID attemptId) {
+        return reservations.readReservedSlots(scheduleId, generation, attemptId);
+    }
+
     /** 呼び出し側が自領で永続化した終端状態を渡す。 */
     public ReservationState close(Long scheduleId, long generation, UUID attemptId, Outcome outcome) {
         return reservations.close(scheduleId, generation, attemptId, outcome);
