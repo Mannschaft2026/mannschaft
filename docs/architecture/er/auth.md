@@ -430,9 +430,11 @@ erDiagram
 | [parking](parking.md) | `registered_vehicles` | `user_id` | ID参照 | `users` |
 | [parking](parking.md) | `stripe_connect_accounts` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `content_payment_gates` | `created_by` | ID参照 | `users` |
+| [payment](payment.md) | `escrow_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `recorded_by` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_payer_withdrawal_cancellations` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_subscriptions` | `beneficiary_user_id` | ID参照 | `users` |
