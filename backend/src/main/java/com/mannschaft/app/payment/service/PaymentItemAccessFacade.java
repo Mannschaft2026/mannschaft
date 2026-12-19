@@ -122,6 +122,14 @@ public class PaymentItemAccessFacade {
         requirePurchasable(itemId, beneficiaryUserId, payerUserId);
     }
 
+    public ConnectCheckoutResponse createApprovedConnectCheckout(Long itemId, Long beneficiaryUserId,
+            Long payerUserId, String idempotencyKey,
+            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot) {
+        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
+        return memberPaymentService.createApprovedConnectCheckout(itemId, beneficiaryUserId, payerUserId,
+                idempotencyKey, snapshot);
+    }
+
     /**
      * 継続課金に加入する（払い手の権原 → 受益者適格 → 加入）。
      *
@@ -265,7 +273,7 @@ public class PaymentItemAccessFacade {
      * 権原は項目を参照しないため、403 は項目の存否に依存しない。委譲先のサービスも権原検証を再実行する
      * （二重防御・権原はキャッシュしない）。
      */
-    private void requirePurchasable(Long itemId, Long beneficiaryUserId, Long payerUserId) {
+    public void requirePurchasable(Long itemId, Long beneficiaryUserId, Long payerUserId) {
         paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(itemId);
         eligibilityGate.requireBeneficiaryEligible(beneficiaryUserId, item.getTeamId(), item.getOrganizationId());

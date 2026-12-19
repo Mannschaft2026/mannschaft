@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { PayableDueItem } from '~/types/payment'
+import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 /**
  * F08.9 P2: 後見まとめ払いページ。
@@ -37,13 +39,61 @@ const selected = ref<Set<SelectionKey>>(new Set())
 /** バルクチェックアウト状態 */
 const processing = ref(false)
 const showResult = ref(false)
-const showConfirm = ref(false)
 const activeCheckout = ref<{ item: PayableDueItem; clientSecret: string; memberPaymentId: number } | null>(null)
 const pendingQueue = ref<PayableDueItem[]>([])
 const runItems = ref<PayableDueItem[]>([])
 type RunStatus = 'PAID' | 'REFLECTING' | 'FAILED' | 'UNPROCESSED'
 const runStatuses = ref<Record<string, RunStatus>>({})
 const paymentError = ref<string | null>(null)
+const prepared = ref<Awaited<ReturnType<typeof paymentApi.prepareCheckoutApproval>>['data'] | null>(null)
+const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+function approvalTransaction() {
+  if (!prepared.value) throw new Error('approval_not_prepared')
+  return { beneficiaryUserId: prepared.value.beneficiaryUserId, transactionId: prepared.value.transactionId }
+}
+async function authenticatePasskey() {
+  const p = prepared.value
+  if (!p) return false
+  const begin = (await paymentApi.checkoutApprovalStep<WebAuthnReauthenticateBeginResponse>(p.itemId, 'passkey/begin', approvalTransaction())).data
+  if (prepared.value !== p) return false
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required',
+    allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || prepared.value !== p) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await paymentApi.checkoutApprovalStep(p.itemId, 'passkey/complete', { ...approvalTransaction(), assertion: {
+    credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
+    clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
+    signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
+  } })
+  return prepared.value === p
+}
+async function sendEmailCode() {
+  const p = prepared.value
+  if (!p) throw new Error('approval_not_prepared')
+  await paymentApi.checkoutApprovalStep(p.itemId, 'email/send', approvalTransaction())
+}
+async function authenticateEmail(code: string) {
+  const p = prepared.value
+  if (!p) return false
+  await paymentApi.checkoutApprovalStep(p.itemId, 'email/verify', { ...approvalTransaction(), code })
+  return prepared.value === p
+}
+function finishApproval() {
+  const p = prepared.value
+  if (!p) return
+  const selectedItem = items.value.find(item => item.paymentItemId === p.itemId && item.beneficiaryUserId === p.beneficiaryUserId)
+  if (!selectedItem) { prepared.value = null; return }
+  runItems.value = [selectedItem]
+  pendingQueue.value = [selectedItem]
+  runStatuses.value = { [makeKey(p.beneficiaryUserId, p.itemId)]: 'UNPROCESSED' }
+  paymentError.value = null
+  persistBatch()
+  void processNext()
+}
+
 
 const BATCH_STORAGE_KEY = 'cmp011:payment:batch'
 const CURRENT_STORAGE_KEY = 'cmp011:payment:current'
@@ -107,18 +157,20 @@ function selectedItems(): PayableDueItem[] {
     return items.value.find((item) => item.beneficiaryUserId === beneficiary && item.paymentItemId === itemId)
   }).filter((item): item is PayableDueItem => Boolean(item))
 }
-function openCheckoutConfirmation() {
-  if (selectedCount.value > 0) showConfirm.value = true
-}
-function confirmCheckout() {
-  showConfirm.value = false
-  runItems.value = selectedItems()
-  pendingQueue.value = [...runItems.value]
-  runStatuses.value = Object.fromEntries(runItems.value.map(item =>
-    [makeKey(item.beneficiaryUserId, item.paymentItemId), 'UNPROCESSED']))
-  paymentError.value = null
-  persistBatch()
-  void processNext()
+async function confirmCheckout() {
+  const chosen = selectedItems()
+  if (chosen.length !== 1) {
+    notification.error(t('payment.guardianBulkPayment.paymentError'))
+    return
+  }
+  const item = chosen[0]!
+  try {
+    const result = await paymentApi.prepareCheckoutApproval(item.paymentItemId, item.beneficiaryUserId)
+    if (selectedItems().length !== 1 || !selected.value.has(makeKey(item.beneficiaryUserId, item.paymentItemId))) return
+    prepared.value = result.data
+  } catch {
+    notification.error(t('payment.guardianBulkPayment.paymentError'))
+  }
 }
 
 async function stopRun(message: string) {
@@ -143,7 +195,13 @@ async function processNext() {
   processing.value = true
   const key = makeKey(next.beneficiaryUserId, next.paymentItemId)
   try {
-    const res = await paymentApi.createConnectCheckout(next.paymentItemId, next.beneficiaryUserId, getIdempotencyKey(next))
+    const approval = prepared.value
+    if (!approval || approval.itemId !== next.paymentItemId || approval.beneficiaryUserId !== next.beneficiaryUserId) {
+      throw new Error('approval_not_prepared')
+    }
+    const res = await paymentApi.createConnectCheckout(next.paymentItemId, next.beneficiaryUserId,
+      getIdempotencyKey(next), approval.transactionId)
+    prepared.value = null
     if (!res.data.clientSecret) {
       replaceRunStatus(key, 'FAILED')
       await stopRun(t('payment.guardianBulkPayment.paymentError'))
@@ -340,7 +398,7 @@ const totalAmount = computed(() => {
 
 async function handleBulkCheckout() {
   if (selectedCount.value === 0) return
-  openCheckoutConfirmation()
+  await confirmCheckout()
 }
 
 // ── 結果表示ユーティリティ ────────────────────────────────────
@@ -568,22 +626,19 @@ onMounted(async () => {
       </div>
     </template>
 
-    <Dialog v-model:visible="showConfirm" modal :header="$t('payment.guardianBulkPayment.confirmTitle')" :style="{ width: '30rem' }">
-      <p>{{ $t('payment.guardianBulkPayment.confirmCount', { count: selectedCount }) }}</p>
-      <ul class="my-3 list-disc pl-5">
-        <li v-for="item in selectedItems()" :key="`${item.beneficiaryUserId}:${item.paymentItemId}`">
-          {{ item.beneficiaryDisplayName ?? item.beneficiaryUserId }} —
-          {{ item.scopeName ?? $t('payment.guardianBulkPayment.unknownRecipient') }} —
-          {{ item.itemName }} (¥{{ item.totalCharge.toLocaleString() }})
-        </li>
-      </ul>
-      <p>{{ $t('payment.guardianBulkPayment.confirmTotal', { amount: totalAmount.toLocaleString() }) }}</p>
-      <p class="mt-2 text-sm text-surface-500">{{ $t('payment.guardianBulkPayment.confirmDisclosure') }}</p>
-      <template #footer>
-        <Button :label="$t('common.cancel')" severity="secondary" @click="showConfirm = false" />
-        <Button :label="$t('payment.guardianBulkPayment.confirmStart')" @click="confirmCheckout" />
-      </template>
-    </Dialog>
+    <PurchaseReauthDialog
+      :open="Boolean(prepared)"
+      :organization="prepared?.recipient ?? ''"
+      :item="prepared ? `${prepared.itemName} — ${prepared.beneficiaryUserId}` : ''"
+      :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"
+      :passkey-available="passkeyAvailable"
+      :email-available="true"
+      :authenticate-passkey="authenticatePasskey"
+      :send-email-code="sendEmailCode"
+      :authenticate-email="authenticateEmail"
+      @cancel="prepared = null"
+      @authenticated="finishApproval"
+    />
 
     <Dialog :visible="Boolean(activeCheckout)" modal :closable="false" :header="$t('payment.guardianBulkPayment.paymentTitle')" :style="{ width: '32rem' }">
       <p v-if="activeCheckout" class="mb-3">{{ activeCheckout.item.itemName }} — {{ activeCheckout.item.beneficiaryDisplayName ?? activeCheckout.item.beneficiaryUserId }}</p>

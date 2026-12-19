@@ -3,7 +3,6 @@ package com.mannschaft.app.payment.dto;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
 
 /**
  * F08.9 P1 Wave5: 会費 Connect 即時チェックアウトリクエスト（設計書 F08.9 02 §1.1）。
@@ -16,7 +15,6 @@ import lombok.AllArgsConstructor;
  */
 @Getter
 @NoArgsConstructor
-@AllArgsConstructor
 public class MembershipCheckoutRequest {
 
     /**
@@ -32,5 +30,7 @@ public class MembershipCheckoutRequest {
      */
     @NotNull
     private Long beneficiaryUserId;
+
+    private java.util.UUID approvalId;
 
 }

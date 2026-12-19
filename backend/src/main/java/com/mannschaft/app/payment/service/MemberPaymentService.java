@@ -387,6 +387,13 @@ public class MemberPaymentService {
     @Transactional
     public ConnectCheckoutResponse createConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
                                                          Long payerUserId, String idempotencyKey) {
+        return createApprovedConnectCheckout(paymentItemId, beneficiaryUserId, payerUserId, idempotencyKey, null);
+    }
+
+    @Transactional
+    public ConnectCheckoutResponse createApprovedConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
+            Long payerUserId, String idempotencyKey,
+            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot) {
         PaymentItemEntity paymentItem = paymentItemService.findByIdOrThrow(paymentItemId);
 
         // 1-2. 払い手分離の権原検証（P1 では SELF のみ通過・他は 403）。manualRecordByAdmin=false（Connect 即時決済）。
@@ -420,8 +427,7 @@ public class MemberPaymentService {
                 payerUserId,
                 paymentItemId,
                 paymentItem.getOrganizationId(),
-                idempotencyKey,
-                beneficiaryUserId);
+                idempotencyKey, null, null, false, beneficiaryUserId, java.util.Map.of(), snapshot);
 
         var replay = connectChargeService.findExistingMembershipCharge(chargeCommand);
         MembershipChargeResult chargeResult = replay.isPresent()

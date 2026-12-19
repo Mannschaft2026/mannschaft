@@ -70,6 +70,11 @@ class PaymentCheckoutControllerTest {
     @Mock
     private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
 
+    @Mock
+    private com.mannschaft.app.payment.service.MemberPaymentApprovalService approvalService;
+    @Mock
+    private com.mannschaft.app.auth.service.PaymentApprovalRateLimit approvalRateLimit;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -79,7 +84,7 @@ class PaymentCheckoutControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        PaymentCheckoutController controller = new PaymentCheckoutController(memberPaymentService, paymentItemAccessFacade);
+        PaymentCheckoutController controller = new PaymentCheckoutController(memberPaymentService, paymentItemAccessFacade, approvalService, approvalRateLimit);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
