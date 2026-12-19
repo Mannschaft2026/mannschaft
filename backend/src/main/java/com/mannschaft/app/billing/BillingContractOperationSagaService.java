@@ -82,6 +82,9 @@ public class BillingContractOperationSagaService {
      */
     private final TransactionTemplate reserveTransactionTemplate;
 
+    /** Webhook の読み取り時点の永続化コンテキストから分離し、回収時に新しい状態をロックする。 */
+    private final TransactionTemplate resumeRecoveryTransactionTemplate;
+
     /**
      * 一括 UPDATE は {@code @PreUpdate} を経由しないため {@code updated_at} を明示的に渡す必要がある。
      * その時刻の出所（テストでも固定できる注入 Clock）。{@code updated_at} は「起きた瞬間」であり
@@ -108,6 +111,9 @@ public class BillingContractOperationSagaService {
         this.reserveTransactionTemplate = new TransactionTemplate(transactionManager);
         this.reserveTransactionTemplate.setIsolationLevel(
                 TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.resumeRecoveryTransactionTemplate = new TransactionTemplate(transactionManager);
+        this.resumeRecoveryTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.resumeRecoveryTransactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     /**
@@ -475,7 +481,7 @@ public class BillingContractOperationSagaService {
 
     <T> T recoverResume(UUID contractId, Long actorId, String requestHash, ResumeAttempt attempt,
             String customerRef, Supplier<T> reflection, Supplier<T> convergedRead) {
-        return reserveTransactionTemplate.execute(tx -> {
+        return resumeRecoveryTransactionTemplate.execute(tx -> {
             var operation = entityManager.find(BillingContractOperationEntity.class, attempt.operationId(),
                     LockModeType.PESSIMISTIC_WRITE);
             if (operation == null || operation.getDeletedAt() != null

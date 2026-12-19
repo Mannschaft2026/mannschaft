@@ -540,6 +540,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             currentPeriodEndEpochSec = invoice.getPeriodEnd();
         } else if (stripeObject instanceof Subscription subscription) {
             subscriptionId = subscription.getId();
+            customerId = subscription.getCustomer();
             currentPeriodEndEpochSec = subscription.getCurrentPeriodEnd();
             // PR6b-1 AC-40: pending_update_expired 等は invoice を経由せずに change を解決する必要が
             // あるため、subscription 側の metadata.billingOperationId をここで直接読む。

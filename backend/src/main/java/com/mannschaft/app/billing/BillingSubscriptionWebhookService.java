@@ -444,7 +444,9 @@ public class BillingSubscriptionWebhookService {
      */
     private boolean handleSubscriptionUpdatedForRecovery(
             BillingSubscriptionWebhookEventInfo event, String subscriptionId) {
-        if (!operationRecoveryService.recoverBySubscriptionRef(subscriptionId)) {
+        if (!operationRecoveryService.recoverQuarantinedResumeFromWebhook(subscriptionId, event.billingOperationId(),
+                event.customerId(), event.currentPeriodEndEpochSec())
+                && !operationRecoveryService.recoverBySubscriptionRef(subscriptionId)) {
             return false;
         }
         return runGated(event, () -> WebhookProcessStatus.PROCESSED);

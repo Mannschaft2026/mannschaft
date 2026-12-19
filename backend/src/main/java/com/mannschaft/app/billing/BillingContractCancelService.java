@@ -200,17 +200,33 @@ public class BillingContractCancelService {
         if (attempt.status() == BillingOperationStatus.APPLIED) {
             return viewOf(contractId);
         }
+        return recoverQuarantinedResume(contractId, actorId, requestHash, attempt, null, null, reauthorize);
+    }
+
+    CancelView recoverQuarantinedResumeFromWebhook(BillingContractOperationEntity operation,
+                                                   String eventCustomer, Long eventPeriodEnd) {
+        var attempt = new BillingContractOperationSagaService.ResumeAttempt(operation.getId(),
+                operation.getVersion(), operation.getStatus(), operation.getStripeSubscriptionRef());
+        return recoverQuarantinedResume(operation.getContractId(), operation.getCreatedBy(), operation.getRequestHash(),
+                attempt, eventCustomer, eventPeriodEnd, () -> {});
+    }
+
+    private CancelView recoverQuarantinedResume(UUID contractId, Long actorId, String requestHash,
+            BillingContractOperationSagaService.ResumeAttempt attempt, String eventCustomer, Long eventPeriodEnd,
+            Runnable reauthorize) {
         if (attempt.status() != BillingOperationStatus.RECONCILIATION_REQUIRED) {
             throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
         }
         var contract = loadPaidContract(contractId);
         requireNoActiveHandover(contractId);
         String customerRef = contract.getPspCustomerRef();
-        if (!java.util.Objects.equals(attempt.subscriptionRef(), contract.getPspSubscriptionRef())) {
+        if (!java.util.Objects.equals(attempt.subscriptionRef(), contract.getPspSubscriptionRef())
+                || (eventCustomer != null && !eventCustomer.equals(customerRef))) {
             throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
         }
         var evidence = billingPaymentGateway.readResumeEvidence(attempt.subscriptionRef(), customerRef,
                 attempt.operationId()).filter(found -> java.util.Objects.equals(found.customerId(), customerRef)
+                        && (eventPeriodEnd == null || eventPeriodEnd.equals(found.periodEnd()))
                         && BillingResumeRecoveryMatch.matches(actorId, requestHash, attempt.operationId(),
                                 attempt.subscriptionRef(), actorId, requestHash, found.operationId(),
                                 found.subscriptionId(), false, found.periodEnd()))
@@ -221,7 +237,13 @@ public class BillingContractCancelService {
         }
         reauthorize.run();
         return sagaService.recoverResume(contractId, actorId, requestHash, attempt, customerRef,
-                () -> applyResume(contractId, endAt), () -> viewOf(contractId));
+                () -> {
+                    requireNoActiveHandover(contractId);
+                    if (!endAt.isAfter(LocalDateTime.now(clock))) {
+                        throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
+                    }
+                    return applyResume(contractId, endAt);
+                }, () -> viewOf(contractId));
     }
 
     // ================================================================

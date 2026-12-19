@@ -5,6 +5,8 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
 import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingOperationStatus;
+import com.mannschaft.app.billing.api.dto.BillingResumeRequest;
+import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingResumeEvidence;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -15,14 +17,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Stripe の結果が不明な撤回を、別操作として再実行しない。 */
@@ -33,6 +39,7 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
     @Autowired ActiveBillingContractOperationPointerRepository pointers;
     @Autowired BillingContractOperationRepository operations;
     @MockitoBean BillingCancelResumeApprovalService approval;
+    @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
     private long userId;
     private UUID contractId;
     private String token;
@@ -105,6 +112,57 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
         assertThat(body(replayed)).isEqualTo(body(recovered));
         assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(1);
         assertThat(stripeCallsFor("readResumeEvidence", SUB)).isEqualTo(2);
+    }
+
+    @Test void 署名済みWebhookは元の撤回とStripeの証拠が一致するときだけ確定する() throws Exception {
+        when(billingPaymentGateway.revertCancelAtPeriodEnd(eq(SUB), any(UUID.class)))
+                .thenThrow(new IllegalStateException("response lost"));
+        var request = delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", newKey()).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new BillingResumeRequest(0L, UUID.randomUUID(), "confirmed")));
+        mockMvc.perform(request).andExpect(status().isBadGateway());
+
+        UUID operationId = pointers.findById(contractId).orElseThrow().getOperationId();
+        String customer = reloadContract(contractId).getPspCustomerRef();
+        long periodEnd = end.atZone(clock.getZone()).toEpochSecond();
+        clearInvocations(approval);
+        when(billingPaymentGateway.readResumeEvidence(SUB, customer, operationId))
+                .thenReturn(Optional.of(new BillingResumeEvidence(SUB, customer, operationId, periodEnd + 1)),
+                        Optional.of(new BillingResumeEvidence(SUB, customer, operationId, periodEnd)));
+
+        postSubscriptionUpdated(UUID.randomUUID(), customer, periodEnd);
+        postSubscriptionUpdated(operationId, "cus_other", periodEnd);
+        assertThat(stripeCallsFor("readResumeEvidence", SUB)).isZero();
+        postSubscriptionUpdated(operationId, customer, periodEnd);
+        assertThat(reloadContract(contractId).getCancelledAt()).isNotNull();
+        assertThat(pointers.findById(contractId)).isPresent();
+
+        postSubscriptionUpdated(operationId, customer, periodEnd);
+        postSubscriptionUpdated(operationId, customer, periodEnd);
+        var recovered = reloadContract(contractId);
+        assertThat(recovered.getCancelledAt()).isNull();
+        assertThat(recovered.getCurrentPeriodEnd()).isEqualTo(end);
+        assertThat(recovered.getVersion()).isEqualTo(1L);
+        assertThat(pointers.findById(contractId)).isEmpty();
+        assertThat(operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow().getStatus())
+                .isEqualTo(BillingOperationStatus.APPLIED);
+        assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(1);
+        assertThat(stripeCallsFor("readResumeEvidence", SUB)).isEqualTo(2);
+        verifyNoInteractions(approval);
+    }
+
+    private void postSubscriptionUpdated(UUID operationId, String customer, long periodEnd) throws Exception {
+        String object = """
+                {"id":"%s","object":"subscription","customer":"%s","status":"active",
+                 "cancel_at_period_end":false,"current_period_end":%d,"metadata":{"billingOperationId":"%s"}}
+                """.formatted(SUB, customer, periodEnd, operationId);
+        String payload = StripeWebhookPayloadFixture.event("evt_resume_recovery_" + UUID.randomUUID(),
+                "customer.subscription.updated", object);
+        mockMvc.perform(post("/api/v1/webhooks/stripe")
+                        .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
     }
 
 }
