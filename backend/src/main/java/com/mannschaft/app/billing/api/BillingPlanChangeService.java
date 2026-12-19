@@ -198,6 +198,8 @@ public class BillingPlanChangeService {
         return refreshed != null && refreshed.currency() != null && terms.currency().equalsIgnoreCase(refreshed.currency())
                 && terms.initialAmount() == refreshed.amountDueNow()
                 && terms.amountExcludingTax() == refreshed.amountExcludingTax() && terms.taxAmount() == refreshed.taxAmount()
+                && java.util.Objects.equals(terms.invoiceTaxName(), refreshed.taxName())
+                && java.util.Objects.equals(terms.invoiceTaxRate(), refreshed.taxRateBasisPoints())
                 && java.util.Objects.equals(terms.stripePeriodStart(), refreshed.periodStart())
                 && java.util.Objects.equals(terms.stripePeriodEnd(), refreshed.periodEnd())
                 && java.util.Objects.equals(terms.prorationAt(), refreshed.prorationAt())
