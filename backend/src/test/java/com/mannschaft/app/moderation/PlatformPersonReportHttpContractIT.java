@@ -800,19 +800,20 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    /** 保持側接続の専用gate行、共有案件、同案件の履歴への待機辺を照合する。 */
+    /** 保持側接続の専用gate行、共有案件、同案件の履歴への待機辺を照合する。 退会のactor検索・OR条件検索は二次索引でも待機するため、物理索引名では絞らない。 */
     private long awaitWaitingConnection(long blockingConnection, String... tables) {
         var parameters = new ArrayList<Object>();
         parameters.add(blockingConnection);
         parameters.addAll(List.of(tables));
         String tableSlots = String.join(",", java.util.Collections.nCopies(tables.length, "?"));
         var waitingConnection = new AtomicLong();
-        await().atMost(Duration.ofSeconds(30))
-                .until(
-                        () -> {
-                            var connections =
-                                    jdbc.queryForList(
-                                            """
+        try {
+            await().atMost(Duration.ofSeconds(30))
+                    .until(
+                            () -> {
+                                var connections =
+                                        jdbc.queryForList(
+                                                """
 SELECT requesting.PROCESSLIST_ID
 FROM performance_schema.data_lock_waits w
 JOIN performance_schema.threads blocking ON blocking.THREAD_ID=w.BLOCKING_THREAD_ID
@@ -820,15 +821,40 @@ JOIN performance_schema.threads requesting ON requesting.THREAD_ID=w.REQUESTING_
 JOIN performance_schema.data_locks b
   ON b.ENGINE=w.ENGINE AND b.ENGINE_LOCK_ID=w.BLOCKING_ENGINE_LOCK_ID
 WHERE blocking.PROCESSLIST_ID=? AND b.OBJECT_SCHEMA=DATABASE()
-  AND b.OBJECT_NAME IN (%s) AND b.INDEX_NAME='PRIMARY' AND b.LOCK_TYPE='RECORD'
+  AND b.OBJECT_NAME IN (%s) AND b.LOCK_TYPE='RECORD'
 """
-                                                    .formatted(tableSlots),
-                                            Long.class,
-                                            parameters.toArray());
-                            if (connections.isEmpty()) return false;
-                            waitingConnection.set(connections.get(0));
-                            return true;
-                        });
+                                                        .formatted(tableSlots),
+                                                Long.class,
+                                                parameters.toArray());
+                                if (connections.isEmpty()) return false;
+                                waitingConnection.set(connections.get(0));
+                                return true;
+                            });
+        } catch (org.awaitility.core.ConditionTimeoutException failure) {
+            // SQL本文・行値を採らず、未成立時の実際の待機先だけを記録する。
+            var waits =
+                    jdbc.queryForList(
+                            """
+SELECT blocking.PROCESSLIST_ID AS blocking_connection,
+       requesting.PROCESSLIST_ID AS waiting_connection,
+       b.OBJECT_NAME AS table_name, b.INDEX_NAME AS index_name,
+       b.LOCK_TYPE AS lock_type, b.LOCK_MODE AS lock_mode
+FROM performance_schema.data_lock_waits w
+JOIN performance_schema.threads blocking ON blocking.THREAD_ID=w.BLOCKING_THREAD_ID
+JOIN performance_schema.threads requesting ON requesting.THREAD_ID=w.REQUESTING_THREAD_ID
+JOIN performance_schema.data_locks b
+  ON b.ENGINE=w.ENGINE AND b.ENGINE_LOCK_ID=w.BLOCKING_ENGINE_LOCK_ID
+WHERE b.OBJECT_SCHEMA=DATABASE()
+""");
+            throw new AssertionError(
+                    "Expected record wait on connection "
+                            + blockingConnection
+                            + " in "
+                            + List.of(tables)
+                            + "; observed wait edges="
+                            + waits,
+                    failure);
+        }
         return waitingConnection.get();
     }
 
