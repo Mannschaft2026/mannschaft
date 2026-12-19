@@ -106,6 +106,13 @@
       "close": "Close"
     },
     "manage": {
+      "handover": {
+        "title": "Billing transfer",
+        "action": "Take over billing",
+        "accepted": "The billing transfer was accepted.",
+        "paymentMethodRequired": "Add a payment method and try again.",
+        "failed": "The billing transfer could not be completed."
+      },
       "portal": {"title": "Manage billing information", "description": "Manage saved payment methods, billing information and invoice history in Stripe.", "action": "Open billing information", "failed": "Could not open billing information."},
       "title": "Billing & plan management",
       "personalTitle": "Billing & plan management",

@@ -106,6 +106,13 @@
       "close": "关闭"
     },
     "manage": {
+      "handover": {
+        "title": "账单负责人交接",
+        "action": "接手账单",
+        "accepted": "账单交接已受理。",
+        "paymentMethodRequired": "请添加付款方式后重试。",
+        "failed": "无法完成账单交接。"
+      },
       "portal": {"title": "管理账单信息", "description": "在 Stripe 中管理已保存的付款方式、账单信息和发票历史。", "action": "打开账单信息", "failed": "无法打开账单信息。"},
       "title": "计费与套餐管理",
       "personalTitle": "计费与套餐管理",

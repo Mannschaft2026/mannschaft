@@ -106,6 +106,13 @@
       "close": "Schließen"
     },
     "manage": {
+      "handover": {
+        "title": "Übergabe der Abrechnung",
+        "action": "Abrechnung übernehmen",
+        "accepted": "Die Übergabe wurde angenommen.",
+        "paymentMethodRequired": "Fügen Sie eine Zahlungsmethode hinzu und versuchen Sie es erneut.",
+        "failed": "Die Abrechnung konnte nicht übergeben werden."
+      },
       "portal": {"title": "Abrechnungsdaten verwalten", "description": "Verwalte gespeicherte Zahlungsmethoden, Rechnungsdaten und den Rechnungsverlauf in Stripe.", "action": "Abrechnungsdaten öffnen", "failed": "Die Abrechnungsdaten konnten nicht geöffnet werden."},
       "title": "Abrechnung & Planverwaltung",
       "personalTitle": "Abrechnung & Planverwaltung",

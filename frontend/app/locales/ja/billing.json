@@ -106,6 +106,13 @@
       "close": "閉じる"
     },
     "manage": {
+      "handover": {
+        "title": "請求担当の引継ぎ",
+        "action": "請求担当を引き継ぐ",
+        "accepted": "引継ぎを受け付けました。",
+        "paymentMethodRequired": "支払い方法を登録してから引継ぎをやり直してください。",
+        "failed": "請求担当の引継ぎに失敗しました。"
+      },
       "portal": {"title": "請求情報の管理", "description": "Stripe で登録済みの支払方法、請求先情報、請求書履歴を管理します。", "action": "請求情報を開く", "failed": "請求情報を開けませんでした。"},
       "title": "課金・プラン管理",
       "personalTitle": "課金・プラン管理",

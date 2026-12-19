@@ -106,6 +106,13 @@
       "close": "닫기"
     },
     "manage": {
+      "handover": {
+        "title": "청구 담당 인수",
+        "action": "청구 담당 인수하기",
+        "accepted": "청구 담당 인수가 접수되었습니다.",
+        "paymentMethodRequired": "결제 수단을 등록한 뒤 다시 시도하세요.",
+        "failed": "청구 담당을 인수하지 못했습니다."
+      },
       "portal": {"title": "청구 정보 관리", "description": "Stripe에서 저장된 결제 수단, 청구 정보와 청구서 내역을 관리합니다.", "action": "청구 정보 열기", "failed": "청구 정보를 열 수 없습니다."},
       "title": "결제·요금제 관리",
       "personalTitle": "결제·요금제 관리",

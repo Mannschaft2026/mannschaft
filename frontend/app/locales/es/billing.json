@@ -106,6 +106,13 @@
       "close": "Cerrar"
     },
     "manage": {
+      "handover": {
+        "title": "Transferencia de la facturación",
+        "action": "Asumir la facturación",
+        "accepted": "Se ha aceptado la transferencia.",
+        "paymentMethodRequired": "Añade un método de pago y vuelve a intentarlo.",
+        "failed": "No se pudo transferir la facturación."
+      },
       "portal": {"title": "Gestionar información de facturación", "description": "Gestiona los métodos de pago guardados, los datos de facturación y el historial de facturas en Stripe.", "action": "Abrir información de facturación", "failed": "No se pudo abrir la información de facturación."},
       "title": "Facturación y gestión de planes",
       "personalTitle": "Facturación y gestión de planes",

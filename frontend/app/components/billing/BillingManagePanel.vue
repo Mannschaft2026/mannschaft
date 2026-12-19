@@ -18,6 +18,7 @@ import type {
   BillingScopeKind,
 } from '~/composables/useBillingApi'
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
+import BillingPayerHandoverAcceptance from '~/components/billing/BillingPayerHandoverAcceptance.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -44,6 +45,11 @@ const props = defineProps<{
 }>()
 
 const { t, locale } = useI18n()
+const route = useRoute()
+const handoverRequestId = computed(() => {
+  const value = route.query.payerHandoverRequestId
+  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null
+})
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
@@ -937,6 +943,10 @@ defineExpose({ load })
         </p>
       </SectionCard>
 
+      <BillingPayerHandoverAcceptance
+        v-if="canManage && scopeKind !== 'USER' && portalScopeId && handoverRequestId"
+        :scope-kind="scopeKind" :scope-id="portalScopeId" :request-id="handoverRequestId"
+      />
       <SectionCard v-if="canManage && portalScopeId" :title="t('billing.manage.portal.title')">
         <p class="text-sm">{{ t('billing.manage.portal.description') }}</p>
         <Button :label="t('billing.manage.portal.action')" :disabled="portalBusy" data-testid="billing-open-portal" @click="preparePortal" />
