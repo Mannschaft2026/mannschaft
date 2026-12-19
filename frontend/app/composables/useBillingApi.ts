@@ -416,9 +416,10 @@ export function useBillingApi() {
    * 枠内でのみ使うこと（AC-135）。返る clientSecret は保存せず、その場で
    * `useStripeSetup.confirmPaymentAction` へ渡して捨てる。</p>
    */
-  async function getPlanChangePaymentAction(contractId: string, changeId: string) {
+  async function getPlanChangePaymentAction(contractId: string, changeId: string, approvalId?: string) {
     return api<{ data: BillingPaymentActionResponse }>(
       `/api/v1/me/billing/contracts/${contractId}/changes/${changeId}/payment-action`,
+      approvalId ? { headers: { 'X-Payment-Approval': approvalId } } : undefined,
     )
   }
 

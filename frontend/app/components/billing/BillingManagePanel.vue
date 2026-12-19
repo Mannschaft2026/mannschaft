@@ -279,10 +279,9 @@ interface PlanChangeApprovalLine {
   periodEnd?: number | null
 }
 
-interface PlanChangeApprovalQuote {
+interface PlanChangeApprovalTerms {
   transactionId: string
   contractId: string
-  previewId: string
   fromPlan: string
   toPlan: string
   amount: number
@@ -294,10 +293,20 @@ interface PlanChangeApprovalQuote {
   nextLines: PlanChangeApprovalLine[]
 }
 
+interface PlanChangeApprovalQuote extends PlanChangeApprovalTerms {
+  previewId: string
+}
+
+interface PlanChangeResumeQuote extends PlanChangeApprovalTerms {
+  changeId: string
+}
+
 const planChangeApproval = ref<PlanChangeApprovalQuote | null>(null)
 const planChangeAuthorized = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeResume = ref<PlanChangeResumeQuote | null>(null)
+const displayedPlanChangeApproval = computed(() => planChangeApproval.value ?? planChangeResume.value)
 const planChangeApprovalBreakdown = computed(() => {
-  const quote = planChangeApproval.value
+  const quote = displayedPlanChangeApproval.value
   if (!quote) return []
   return [
     { key: 'current', label: t('billing.manage.planChange.amountDueNow'), lines: quote.lines },
@@ -309,10 +318,29 @@ const planChangeApprovalFlow = usePaymentApprovalChallenges(
   () => ({ previewId: planChangePreview.value?.previewId }),
   'transactionId',
 )
+const planChangeResumeFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${planChangeTarget.value?.contractId}/changes/${pendingPaymentChangeId()}/payment-action/approvals`,
+  () => ({}),
+  'transactionId',
+)
+const displayedPlanChangeFlow = computed(() => planChangeResume.value ? planChangeResumeFlow : planChangeApprovalFlow)
 
 function resetPlanChangeApproval() {
   planChangeApproval.value = null
   planChangeAuthorized.value = null
+  planChangeResume.value = null
+}
+
+function dismissPlanChangeApproval() {
+  planChangeApproval.value = null
+  planChangeResume.value = null
+}
+
+function validPlanChangeTerms(data: PlanChangeApprovalTerms) {
+  return !!data.transactionId && Number.isSafeInteger(data.amount) && data.amount >= 0
+    && Number.isSafeInteger(data.nextAmount) && data.nextAmount >= 0 && data.currency === 'JPY'
+    && Array.isArray(data.lines) && Array.isArray(data.nextLines)
+    && [...data.lines, ...data.nextLines].every(line => Number.isSafeInteger(line.amount) && line.currency === data.currency)
 }
 
 function planChangeAmount(amount: number, currency: string) {
@@ -527,11 +555,7 @@ async function preparePlanChangeApproval() {
     const { data } = await planChangeApprovalFlow.prepare<PlanChangeApprovalQuote>()
     if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
       || preview.previewId !== planChangePreview.value?.previewId) return
-    if (data.contractId !== contractId || data.previewId !== preview.previewId
-      || !data.transactionId || !Number.isSafeInteger(data.amount) || data.amount < 0
-      || !Number.isSafeInteger(data.nextAmount) || data.nextAmount < 0 || data.currency !== 'JPY'
-      || !Array.isArray(data.lines) || !Array.isArray(data.nextLines)
-      || [...data.lines, ...data.nextLines].some(line => !Number.isSafeInteger(line.amount) || line.currency !== data.currency)) {
+    if (data.contractId !== contractId || data.previewId !== preview.previewId || !validPlanChangeTerms(data)) {
       planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
       return
     }
@@ -546,6 +570,14 @@ async function preparePlanChangeApproval() {
 }
 
 async function confirmPlanChangeApproval() {
+  const resume = planChangeResume.value
+  if (resume) {
+    planChangeResume.value = null
+    if (resume.contractId === planChangeTarget.value?.contractId && resume.changeId === pendingPaymentChangeId()) {
+      await runPaymentAction(resume.transactionId)
+    }
+    return
+  }
   const selection = planChangeApproval.value
   if (!selection) return
   planChangeApproval.value = null
@@ -635,16 +667,20 @@ async function afterPlanChangeAccepted(status: NonNullable<BillingContractChange
  * clientSecret はこのローカル変数の中だけで生き、`handleNextAction` へ渡した後は捨てる。
  * ログ・URL・browser storage・DOM へ一切書かない（AC-55〜59）。
  */
-async function runPaymentAction() {
+function pendingPaymentChangeId() {
+  return planChangeId.value ?? planChangePending.value?.changeId ?? null
+}
+
+async function runPaymentAction(approvalId?: string) {
   const contractId = planChangeTarget.value?.contractId
   // AC-71: ページ再読込・別端末では `planChangeId`（このセッションで実行した時だけ入る ref）が
   // null なので、BE 投影の `pendingChange.changeId` から再開する。ここを ref だけに頼ると
   // 「支払いを再開する」が無言で何もしない no-op になる（Codex 再検分 P1）。
-  const changeId = planChangeId.value ?? planChangePending.value?.changeId ?? null
+  const changeId = pendingPaymentChangeId()
   if (!contractId || !changeId) return
 
   try {
-    const res = await billingApi.getPlanChangePaymentAction(contractId, changeId)
+    const res = await billingApi.getPlanChangePaymentAction(contractId, changeId, approvalId)
     const clientSecret = res.data.paymentAction?.clientSecret
     if (!clientSecret) {
       // 生成型では paymentAction/clientSecret とも optional。欠けたまま Stripe SDK へ渡さず、
@@ -672,6 +708,23 @@ async function runPaymentAction() {
     await pollPlanChangeStatus()
   }
   catch (err) {
+    if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') {
+      try {
+        const { data } = await planChangeResumeFlow.prepare<PlanChangeResumeQuote>()
+        if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
+          || changeId !== pendingPaymentChangeId()) return
+        if (data.contractId !== contractId || data.changeId !== changeId || !validPlanChangeTerms(data)) {
+          throw new Error('billing plan change resume response did not match the pending change')
+        }
+        planChangeResume.value = data
+        return
+      }
+      catch (resumeError) {
+        handleApiError(resumeError, 'billing.manage.planChange.paymentAction')
+        await refreshPlanChangeTarget()
+        return
+      }
+    }
     planChangeError.value = 'PLAN_CHANGE_FAILED'
     handleApiError(err, 'billing.manage.planChange.paymentAction')
     await refreshPlanChangeTarget()
@@ -904,27 +957,27 @@ defineExpose({ load })
     />
 
     <PurchaseReauthDialog
-      v-if="planChangeApproval"
+      v-if="displayedPlanChangeApproval"
       :open="true"
-      :item="planChangeApproval.toPlan"
-      :amount="planChangeAmount(planChangeApproval.amount, planChangeApproval.currency)"
-      :passkey-available="planChangeApprovalFlow.passkeyAvailable.value"
+      :item="displayedPlanChangeApproval.toPlan"
+      :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"
+      :passkey-available="displayedPlanChangeFlow.passkeyAvailable.value"
       :email-available="true"
-      :authenticate-passkey="() => planChangeApprovalFlow.passkey(planChangeApproval!.transactionId)"
-      :send-email-code="() => planChangeApprovalFlow.sendEmail(planChangeApproval!.transactionId)"
-      :authenticate-email="(code) => planChangeApprovalFlow.verifyEmail(planChangeApproval!.transactionId, code)"
-      @cancel="planChangeApproval = null"
+      :authenticate-passkey="() => displayedPlanChangeFlow.passkey(displayedPlanChangeApproval!.transactionId)"
+      :send-email-code="() => displayedPlanChangeFlow.sendEmail(displayedPlanChangeApproval!.transactionId)"
+      :authenticate-email="(code) => displayedPlanChangeFlow.verifyEmail(displayedPlanChangeApproval!.transactionId, code)"
+      @cancel="dismissPlanChangeApproval"
       @authenticated="confirmPlanChangeApproval"
     >
       <section v-for="group in planChangeApprovalBreakdown" :key="group.key" class="mt-3 text-sm">
         <h3 class="font-medium">{{ group.label }}</h3>
         <p v-if="group.key === 'next'">
-          {{ formatDate(planChangeApproval.nextAt) }} · {{ planChangeAmount(planChangeApproval.nextAmount, planChangeApproval.currency) }}
+          {{ formatDate(displayedPlanChangeApproval.nextAt) }} · {{ planChangeAmount(displayedPlanChangeApproval.nextAmount, displayedPlanChangeApproval.currency) }}
         </p>
         <ul v-if="group.lines.length" class="grid gap-2">
           <li v-for="(line, index) in group.lines" :key="index">
             <div class="flex justify-between gap-4">
-              <span>{{ line.description || planChangeApproval.toPlan }}</span>
+              <span>{{ line.description || displayedPlanChangeApproval.toPlan }}</span>
               <span>{{ planChangeAmount(line.amount, line.currency) }}</span>
             </div>
             <div v-if="line.periodStart && line.periodEnd" class="text-surface-500">
