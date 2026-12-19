@@ -102,6 +102,9 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
+    /** チーム大会費を直接受領する、現在のStripeプラットフォーム口座ID。 */
+    String retrieveTeamTournamentPlatformAccountId();
+
     /** チーム大会費専用: 承認済み試行の同じキーで Checkout を作成する。 */
     CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
             Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey);

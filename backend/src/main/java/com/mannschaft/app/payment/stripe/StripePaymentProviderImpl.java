@@ -414,6 +414,15 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public String retrieveTeamTournamentPlatformAccountId() {
+        try { return com.stripe.model.Account.retrieve().getId(); }
+        catch (StripeException e) {
+            log.error("大会チーム費のプラットフォーム口座取得失敗", e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
     public CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
             Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey) {
         try {
