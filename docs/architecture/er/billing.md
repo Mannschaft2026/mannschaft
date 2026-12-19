@@ -259,6 +259,7 @@ erDiagram
 | `billing_customers` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_invoices` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `checkout_approval_id` | 参照先テーブルを特定できない |
+| `billing_payer_handover_requests` | `cleanup_revert_approval_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `new_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `old_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `open_old_contract_id` | 参照先テーブルを特定できない |
@@ -620,6 +621,10 @@ erDiagram
 | `checkout_approval_session` | `varchar(128)` | YES | NULL |  |
 | `checkout_approval_terms_hash` | `char(64)` | YES | NULL |  |
 | `checkout_first_reserved_at` | `timestamp(6)` | YES | NULL |  |
+| `cleanup_revert_approval_id` | `binary(16)` | YES | NULL |  |
+| `cleanup_revert_subscription_ref` | `varchar(255)` | YES | NULL |  |
+| `cleanup_revert_customer_ref` | `varchar(255)` | YES | NULL |  |
+| `cleanup_revert_quote_hash` | `varchar(64)` | YES | NULL |  |
 
 ### `billing_plan_approval_attempts`
 
