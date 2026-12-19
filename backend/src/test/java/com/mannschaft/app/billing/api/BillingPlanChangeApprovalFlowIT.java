@@ -26,6 +26,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.testcontainers.containers.GenericContainer;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
@@ -40,6 +41,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     @Autowired AuthTokenService tokens;
     @Autowired BillingPlanApprovalService approval;
+    @Autowired BillingPlanChangeService manualChange;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.mannschaft.app.payment.stripe.StripePaymentProvider manualStripe;
     @Autowired BillingPlanContinuationApprovalService continuation;
     @Autowired PaymentApprovalStore store;
     private static GenericContainer<?> valkey;
@@ -95,6 +99,10 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     }
     @AfterEach void teardown() {
         transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(
+                "DELETE FROM billing_plan_compensation_attempts WHERE operation_id IN "
+                + "(SELECT LOWER(BIN_TO_UUID(id)) FROM billing_contract_operations WHERE created_by = :actor)")
+                .setParameter("actor", userId).executeUpdate());
+        transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(
                 "DELETE FROM billing_plan_approval_attempts WHERE actor_id = :id").setParameter("id", userId).executeUpdate());
         cleanupScope();
     }
@@ -123,6 +131,31 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"previewId\":\"" + previewId + "\",\"version\":" + contractVersion()
                         + ",\"transactionId\":\"" + transactionId + "\"}"));
+    }
+    @Test void 手動請求の承認予約と単発送信は旧契約と同じ試行を保持する() throws Exception {
+        UUID previewId = preview();
+        UUID approvalId = approve(previewId);
+        var actor = new PaymentApprovalActor(userId, SessionHashUtil.hash(tokens.parseAccessToken(jwt).getId()));
+        var request = new com.mannschaft.app.billing.api.dto.BillingPlanChangeRequest(previewId, contractVersion(), approvalId);
+        when(manualStripe.prepareManualPlanInvoice(any())).thenReturn(
+                new com.mannschaft.app.payment.stripe.StripePaymentProvider.PreparedManualPlanInvoice("in_manual_test_"+userId, "pi_manual_test_"+userId));
+        var result = manualChange.changeWithManualInvoice(userId, contractId, request, newKey(), "{}", actor);
+        assertThat(result.status()).isEqualTo(com.mannschaft.app.billing.BillingContractChangeStatus.PENDING_PAYMENT);
+        var change = changesOf().get(0);
+        assertThat(change.getStripeInvoiceRef()).isEqualTo("in_manual_test_"+userId);
+        assertThat(change.getId()).isEqualTo(result.changeId());
+        assertThat(billingContractRepository.findById(contractId).orElseThrow().getPlanKey()).isEqualTo("BASIC");
+        assertThat(approval.requireApprovedDetails(result.changeId()).paymentMethod()).isEqualTo("pm_approved");
+        var terms=org.mockito.ArgumentCaptor.forClass(com.mannschaft.app.payment.stripe.StripePaymentProvider.ManualPlanInvoiceTerms.class);
+        org.mockito.Mockito.verify(manualStripe,org.mockito.Mockito.times(1)).prepareManualPlanInvoice(terms.capture());
+        assertThat(terms.getValue().amount()).isEqualTo(777L);
+        assertThat(terms.getValue().paymentMethodRef()).isEqualTo("pm_approved");
+        org.mockito.Mockito.verify(manualStripe,org.mockito.Mockito.times(1)).payManualPlanInvoice(any(),any());
+        org.mockito.Mockito.verify(planChangeGateway,org.mockito.Mockito.never()).applyPlanChange(any());
+        assertThatThrownBy(() -> manualChange.changeWithManualInvoice(userId, contractId, request, newKey(), "{}", actor))
+                .isInstanceOf(RuntimeException.class);
+        org.mockito.Mockito.verify(manualStripe,org.mockito.Mockito.times(1)).prepareManualPlanInvoice(any());
+        org.mockito.Mockito.verify(manualStripe,org.mockito.Mockito.times(1)).payManualPlanInvoice(any(),any());
     }
     @Test void 指定カードの請求経路が未完成なら承認済みでもStripe更新を実行しない() throws Exception {
         UUID previewId = preview();
