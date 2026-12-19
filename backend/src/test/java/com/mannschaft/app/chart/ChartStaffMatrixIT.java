@@ -58,6 +58,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * null・省略は担当者なしとして常に通る（裁可 1）。</p>
  *
  * <p>更新は送られた staffUserId が null でなければ、変えていなくても毎回検証する（マスター裁定 2026-12-15）。</p>
+ *
+ * <p>CMP-261216-1048: 担当スタッフの権限（SERVE_AS_STAFF）をチームの MEMBER 向け権限グループで持つ在籍中の MEMBER も
+ * 担当者になれる。権限の行（対象ロール・論理削除・他チーム・組織・SUPPORTER）を役割として総当たりに加える。
+ * 権限カタログは {@code ddl-auto=create} で空なので、権限の行はテストで投入する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -67,6 +71,7 @@ class ChartStaffMatrixIT extends AbstractMySqlIntegrationTest {
 
     private static final Long MISSING_USER_ID = 999_999_999L;
     private static final String CHIEF = "CHARTMX 主訴";
+    private static final String SERVE_AS_STAFF = "SERVE_AS_STAFF";
 
     /** 担当者候補の役割。 */
     enum Role {
@@ -95,7 +100,23 @@ class ChartStaffMatrixIT extends AbstractMySqlIntegrationTest {
         /** チーム B の ADMIN */
         TEAM_B_ADMIN(true, false),
         /** 他テナント T のチームの ADMIN */
-        TENANT_T_ADMIN(true, false);
+        TENANT_T_ADMIN(true, false),
+        /** チーム A の MEMBER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        MEMBER_WITH_STAFF_GROUP(true, true),
+        /** チーム A の MEMBER＋A の MEMBER 向けグループ 2 つ（どちらも SERVE_AS_STAFF を含む。候補には 1 回だけ出る） */
+        MEMBER_WITH_TWO_STAFF_GROUPS(true, true),
+        /** チーム A の MEMBER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含まない） */
+        MEMBER_WITH_GROUP_WITHOUT_STAFF(true, false),
+        /** チーム A の MEMBER＋A の DEPUTY_ADMIN 向けグループ（SERVE_AS_STAFF を含む。降格後に残った割当） */
+        MEMBER_WITH_DEPUTY_TARGET_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋論理削除済みの A の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        MEMBER_WITH_DELETED_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋チーム B の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        MEMBER_WITH_TEAM_B_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋組織 O の MEMBER 向けグループ（SERVE_AS_STAFF を含む。組織のグループは数えない） */
+        MEMBER_WITH_ORG_STAFF_GROUP(true, false),
+        /** チーム A の SUPPORTER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        SUPPORTER_WITH_STAFF_GROUP(true, false);
 
         final boolean hasMembership;
         final boolean eligibleRole;
@@ -271,6 +292,40 @@ class ChartStaffMatrixIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("CMP-261216-1048 AC1-6: 担当スタッフの権限だけの MEMBER・権限なしの DEPUTY_ADMIN・他チームの ADMIN は、カルテの候補・一覧・作成・更新・コピーが 403 で行が変わらない")
+    void serveAsStaffDoesNotGrantChartManagement() throws Exception {
+        Map<String, Long> callers = new LinkedHashMap<>();
+        callers.put("SERVE_AS_STAFF だけを持つ MEMBER",
+                createSubject(Role.MEMBER_WITH_STAFF_GROUP, State.ACTIVE, "chartmx-op-staff-member"));
+        callers.put("権限なしの DEPUTY_ADMIN",
+                createSubject(Role.DEPUTY_WITHOUT_MANAGE_CHARTS, State.ACTIVE, "chartmx-op-deputy-none"));
+        callers.put("他チーム（B）の ADMIN", createSubject(Role.TEAM_B_ADMIN, State.ACTIVE, "chartmx-op-team-b-direct"));
+        Long existing = persistChart(operator);
+        em.flush();
+        em.clear();
+        for (Map.Entry<String, Long> caller : callers.entrySet()) {
+            String label = caller.getKey();
+            // 担当者に自分（候補になりうる人）を入れても、管理の権限は増えない
+            Long self = caller.getValue();
+            setAuth(self);
+            long before = chartCount();
+            List<MvcResult> results = List.of(
+                    mockMvc.perform(candidatesRequest()).andReturn(),
+                    mockMvc.perform(get("/api/v1/teams/{teamId}/charts", teamA)).andReturn(),
+                    mockMvc.perform(create(self)).andReturn(),
+                    mockMvc.perform(update(existing, self, true)).andReturn(),
+                    mockMvc.perform(copy(existing, self)).andReturn());
+            List<String> paths = List.of("候補", "一覧", "作成", "更新", "コピー");
+            for (int i = 0; i < results.size(); i++) {
+                assertThat(results.get(i).getResponse().getStatus()).as("%s %s: %s", label, paths.get(i),
+                        body(results.get(i))).isEqualTo(403);
+            }
+            assertThat(chartCount()).as("%s: 行が増えない", label).isEqualTo(before);
+            assertUnchanged(existing, operator, label + " 更新");
+        }
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // セルの検査
     // ═════════════════════════════════════════════════════════════════════
@@ -409,6 +464,41 @@ class ChartStaffMatrixIT extends AbstractMySqlIntegrationTest {
                 MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamT, RoleKind.MEMBER);
                 MembershipTestHelper.insertUserRole(em, id, "ADMIN", teamT, null);
                 membershipScopeId = teamT;
+            }
+            case MEMBER_WITH_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_TWO_STAFF_GROUPS -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF, "MANAGE_FILES");
+            }
+            case MEMBER_WITH_GROUP_WITHOUT_STAFF -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", "MANAGE_FILES");
+            }
+            case MEMBER_WITH_DEPUTY_TARGET_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "DEPUTY_ADMIN", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_DELETED_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                Long groupId = MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
+                em.createNativeQuery("UPDATE permission_groups SET deleted_at = NOW() WHERE id = :gid")
+                        .setParameter("gid", groupId).executeUpdate();
+            }
+            case MEMBER_WITH_TEAM_B_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamB, null, "MEMBER", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_ORG_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, null, orgO, "MEMBER", SERVE_AS_STAFF);
+            }
+            case SUPPORTER_WITH_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.SUPPORTER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
             }
             default -> throw new IllegalStateException(role.name());
         }
