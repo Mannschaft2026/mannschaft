@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.escrow;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ConnectAccountEntity;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -26,6 +28,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,6 +48,8 @@ class EscrowRefundApprovalContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private TransactionTemplate transactions;
     @Autowired private EscrowTransactionRepository escrows;
     @Autowired private ConnectAccountRepository accounts;
+    @Autowired private ConnectChargeService charges;
+    @Autowired private EscrowRefundApprovalService approvals;
     @MockitoBean private StripePaymentProvider stripe;
     @PersistenceContext private EntityManager em;
     private Long orgId;
@@ -52,6 +58,29 @@ class EscrowRefundApprovalContractIT extends AbstractMySqlIntegrationTest {
     private UUID accountId;
     private String email;
     private String orgName;
+
+    @Test
+    void 返金見積りの準備を既存トランザクションから起動できない() {
+        var actor = new PaymentApprovalActor(adminId, "session");
+        var request = new EscrowRefundApprovalService.Request(300L, FeeBearer.PAYER, null, null);
+
+        assertThatThrownBy(() -> transactions.execute(status -> approvals.prepare(escrowId, request, actor)))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(stripe);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PAYER", "PAYEE"})
+    void 返金見積りは権限を確認しStripeに接続せず取得できる(String mode) {
+        var bearer = FeeBearer.valueOf(mode);
+
+        var quote = charges.previewRefundWithoutTransfer(escrowId, 300L, bearer, adminId);
+
+        assertThat(quote.payeeScopeId()).isEqualTo(orgId);
+        assertThat(quote.feeBearer()).isEqualTo(bearer);
+        assertThat(quote.settlementAmount()).isEqualTo(300L);
+        verifyNoInteractions(stripe);
+    }
 
     @BeforeEach
     void seed() {

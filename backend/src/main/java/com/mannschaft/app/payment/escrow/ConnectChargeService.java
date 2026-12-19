@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.FeeBreakdown;
 import com.mannschaft.app.payment.FeePolicy;
 import com.mannschaft.app.payment.FeePolicyResolver;
@@ -783,21 +784,17 @@ public class ConnectChargeService {
      * 返金承認のため、既存返金方式が送る額・フラグを副作用なく確定する。
      * 実行時は行ロックの下で同じ内容を再計算し、変化した場合は承認を使わない。
      */
-    @Transactional(readOnly = true)
     public RefundQuote previewRefund(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
-        var escrow = escrowTransactionRepository.findById(escrowId)
-                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
-        authorizePayeeAdmin(escrow, actorUserId);
-        return verifyRefundTransfer(quoteRefund(escrow, amountMinor, feeBearer), null);
+        return verifyRefundTransfer(previewRefundWithoutTransfer(escrowId, amountMinor, feeBearer, actorUserId), null);
     }
 
     /** 承認済み見積との照合に用いる DB 読取。Stripe には接続しない。 */
-    @Transactional(readOnly = true)
     public RefundQuote previewRefundWithoutTransfer(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var escrow = escrowTransactionRepository.findById(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
-        authorizePayeeAdmin(escrow, actorUserId);
-        return quoteRefund(escrow, amountMinor, feeBearer);
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, payee, amountMinor, feeBearer);
     }
 
     /** 承認済み試行の実行直前に同じエスクロー行をロックして再評価する。 */
@@ -805,14 +802,12 @@ public class ConnectChargeService {
     public RefundQuote previewRefundForUpdate(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
         var escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
-        authorizePayeeAdmin(escrow, actorUserId);
-        return quoteRefund(escrow, amountMinor, feeBearer);
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, payee, amountMinor, feeBearer);
     }
 
-    private RefundQuote quoteRefund(EscrowTransactionEntity escrow, Long amountMinor, FeeBearer feeBearer) {
+    private RefundQuote quoteRefund(EscrowTransactionEntity escrow, ConnectAccountEntity payee, Long amountMinor, FeeBearer feeBearer) {
         FeeBearer bearer = feeBearer == null ? FeeBearer.PAYER : feeBearer;
-        ConnectAccountEntity payee = connectAccountRepository.findById(escrow.getPayeeConnectAccountId())
-                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
         if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
             return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
                     escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
@@ -834,7 +829,8 @@ public class ConnectChargeService {
             throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
         }
         long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
-        long residual = transferAmount - sumRefundedTransferAmount(escrow.getId());
+        var existingRefunds = refundRepository.findByEscrowTransactionId(escrow.getId());
+        long residual = transferAmount - sumRefundedTransferAmount(existingRefunds);
         if (residual <= 0L) throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
         long requested = amountMinor == null ? residual : amountMinor;
         if (requested <= 0L || requested > residual) throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
@@ -845,7 +841,7 @@ public class ConnectChargeService {
                 bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND", escrow.getPayerScopeKind(),
                 escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
                 escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
-                payee.getStripeAccountId(), refundRepository.findByEscrowTransactionId(escrow.getId()).size() + 1, null);
+                payee.getStripeAccountId(), existingRefunds.size() + 1, null);
     }
 
     /** nullable 金額は未課金の与信取消・終端 no-op を示し、架空の0円返金と区別する。 */
@@ -902,10 +898,10 @@ public class ConnectChargeService {
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
         // 認可/IDOR: 受取側 scope（payee の TEAM/ORG）の ADMIN のみ。無関係 scope は 404 秘匿（03 §3/§4）。
-        authorizePayeeAdmin(escrow, actorUserId);
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
 
         // 承認時と実行時で同じ計算を使う。エスクロー行ロック下で残額を再評価する。
-        RefundQuote quote = quoteRefund(escrow, amountMinor, feeBearer);
+        RefundQuote quote = quoteRefund(escrow, payee, amountMinor, feeBearer);
         if (approvedQuote != null && !approvedQuote.withTransferId(null).equals(quote)) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
@@ -1749,7 +1745,11 @@ public class ConnectChargeService {
 
     /** 既返金累計（支払者へ戻した額＝transferAmount ベース）を集計する。FAILED は除外する（不成立は残額を消費しない）。 */
     private long sumRefundedTransferAmount(UUID escrowId) {
-        return refundRepository.findByEscrowTransactionId(escrowId).stream()
+        return sumRefundedTransferAmount(refundRepository.findByEscrowTransactionId(escrowId));
+    }
+
+    private long sumRefundedTransferAmount(List<RefundEntity> refunds) {
+        return refunds.stream()
                 .filter(r -> r.getStatus() != RefundStatus.FAILED)
                 .mapToLong(RefundEntity::getAmount)
                 .sum();
@@ -1767,7 +1767,7 @@ public class ConnectChargeService {
      * 呼ぶメソッドは違うが判定結果は「当該 scope の ADMIN、または {@link #PERMISSION_MANAGE_PAYMENT} を
      * 個別付与された DEPUTY_ADMIN」で一致する。理由と根拠は {@link #PERMISSION_MANAGE_PAYMENT} の javadoc を参照。</p>
      */
-    private void authorizePayeeAdmin(EscrowTransactionEntity escrow, Long actorUserId) {
+    private ConnectAccountEntity authorizePayeeAdmin(EscrowTransactionEntity escrow, Long actorUserId) {
         ConnectAccountEntity payee = connectAccountRepository.findById(escrow.getPayeeConnectAccountId())
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
@@ -1791,6 +1791,7 @@ public class ConnectChargeService {
             }
             throw new BusinessException(ConnectPaymentErrorCode.PAYMENT_FORBIDDEN, e);
         }
+        return payee;
     }
 
     /**

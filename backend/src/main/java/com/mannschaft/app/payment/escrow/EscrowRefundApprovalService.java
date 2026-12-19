@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
@@ -37,8 +38,8 @@ public class EscrowRefundApprovalService {
                            Long sourceParticipantId, boolean explicitTransferReversal,
                            boolean reverseTransfer, boolean refundApplicationFee) { }
 
-    @Transactional(readOnly = true)
     public Prepared prepare(UUID escrowId, Request request, PaymentApprovalActor actor) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var normalized = normalize(request);
         var quote = charges.previewRefund(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId());
         UUID id = approvals.prepare(binding(quote, normalized, actor));
@@ -50,9 +51,9 @@ public class EscrowRefundApprovalService {
                 quote.reverseTransfer(), quote.refundApplicationFee());
     }
 
-    @Transactional(readOnly = true)
     public PaymentApprovalStore.ApprovalBinding currentBinding(UUID escrowId, UUID approvalId, Request request,
                                                                 PaymentApprovalActor actor) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var normalized = normalize(request);
         var draft = quotes.require(approvalId, actor, escrowId);
         var quote = charges.previewRefundWithoutTransfer(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
