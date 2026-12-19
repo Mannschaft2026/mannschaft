@@ -72,7 +72,7 @@
 | `securityincident` | 1 | 1 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `service` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `shift` | 12 | 12 | 0 | 4 | 4 | 15 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
-| `shiftbudget` | 9 | 9 | 0 | 4 | 4 | 6 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
+| `shiftbudget` | 9 | 9 | 0 | 5 | 5 | 6 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
 | `signage` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `skill` | 4 | 4 | 0 | 2 | 2 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `succession` | 4 | 4 | 0 | 2 | 2 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SUCCESSION_PROXY_ENABLED` → `succession-proxy` |
@@ -85,7 +85,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（67 パッケージ）** | **503** | **503** | **0** | **93** | **93** | **156** | **33** | |
+| **合計（67 パッケージ）** | **503** | **503** | **0** | **94** | **94** | **156** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -312,7 +312,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 |---|---:|---|
 | 範囲外パッケージ数 | 67 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
 | (a) 範囲外 `@RestController` ファイル数 | 503 | クラス単位 `@RequireFeature` 済 503、メソッド単位のみ 0、未付与 0 |
-| (b) 範囲外 `@Scheduled` メソッド数 | 93 | `@BackgroundFeaturePolicy` 済 93（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 31（ALWAYS。[一覧](background-keep-running.txt)） |
+| (b) 範囲外 `@Scheduled` メソッド数 | 94 | `@BackgroundFeaturePolicy` 済 94（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 32（ALWAYS。[一覧](background-keep-running.txt)） |
 | (c) 範囲外 EventListener 数 | 156 | |
 | (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 54 は除く。手動判定 4、照合不能 0 |
 | (e) 範囲外ページディレクトリ | 19 | 判定保留 12 は件数に含めない。範囲内ページ 26 |
