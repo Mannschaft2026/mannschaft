@@ -234,6 +234,8 @@ ARCHIVED のシフト表を PUBLISHED に戻せる。`POST /api/v1/shifts/schedu
 
 **作成資格（CMP-261021-0647）**: 個別指名・全体募集とも、`status == PUBLISHED` かつ現在の割当正本 `shift_slots.assigned_user_ids` に申請者本人を含む枠だけを受け付ける。ADMIN / DEPUTY_ADMIN / SYSTEM_ADMINも同じ業務資格を満たす必要がある。複数人の担当枠は本人を含めば対象、未割当（SQL NULL / `[]` / JSON `null`）は対象外である。公開履歴のあるARCHIVEDも作成不可、PUBLISHEDの判定には`publishedAt`を要求しない。
 
+**未公開シフト表の枠（CMP-260903-0701）**: Facade はスコープ認可の前に、1 回だけ解決した枠→シフト表の scope で未公開（DRAFT・公開を経ない ARCHIVED・status null）を見て、閲覧権限（canView）の無い人には不在の枠と同一の 404 `SHIFT_002` を返す（変更依頼の作成と同じ。業務TXへ入らない）。閲覧権限のある人は下記の業務TXで 409 `SHIFT_012`。是正前に作れた既存の交代申請の扱いは [05 §3.7.4](05_unpublished_visibility.md) のとおり。
+
 Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403）の後、業務TXで親スケジュール行をロックし、枠を現在読取して資格を確認する。非PUBLISHEDは409 `SHIFT_012`、本人外・未割当は403 `SHIFT_019`。親ロック待ち中の枠削除も404 `SHIFT_002`とし、拒否時は申請を保存しない。状態・割当の変更と作成を直列化し、古いsnapshotの資格で申請を作らない。
 
 **未決重複の防止（CMP-261021-0649）**: 資格確認後、同じ枠・申請者の`PENDING` / `ACCEPTED`を最大1行の非ロック照会で確認し、存在すれば409 `SHIFT_013`で保存を拒否する。宛先・配列順・理由・SPECIFIC/TEMPLATE由来/OPEN_CALLの違いでは回避できず、別の現在担当者の依頼は共存できる。terminal（`APPROVED` / `REJECTED` / `CANCELLED`）だけなら現在の資格に従って新規作成できる。既存重複行の削除・取消・修復は行わない。
