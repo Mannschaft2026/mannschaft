@@ -1046,6 +1046,16 @@ public interface StripePaymentProvider {
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
 
+    /** 応答喪失後の同一operationと未決済invoiceを、変更を起こさず読み取る。 */
+    default java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
+        return java.util.Optional.empty();
+    }
+    record PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                              String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                              String invoiceStatus, String billingReason, String paymentIntentStatus,
+                              Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines) {}
+
     /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
     PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
 
@@ -1140,7 +1150,14 @@ public interface StripePaymentProvider {
      * @param clientSecret      PaymentIntent の client secret
      * @param expiresAtEpochSec 追加認証の期限（{@code pending_update.expires_at}・null 可）
      */
-    record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {}
+    record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
+            Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+            String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+            java.util.List<InvoicePreviewLine> lines) {
+        public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {
+            this(type, clientSecret, expiresAtEpochSec, null, null, null, null, null, null, null, null, null);
+        }
+    }
 
     /**
      * Stripe Subscription 実物のスナップショット（設計書 §3.6.1・§3.2）。

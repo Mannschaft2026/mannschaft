@@ -24,6 +24,10 @@ import java.util.UUID;
  */
 public interface BillingPlanChangeGateway {
 
+    /** 結果不明時の参照。実装されない場合は回収せず検疫を維持する。 */
+    default java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome>
+            inspectPendingPlanChange(String subscriptionRef) { return java.util.Optional.empty(); }
+
     /** 対象 invoice の読み取り。照合不能時は取消サービスがポインタを維持する。 */
     com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot inspectCancellation(
             String subscriptionRef, String invoiceRef);
@@ -96,7 +100,13 @@ public interface BillingPlanChangeGateway {
      * @param clientSecret Stripe の client secret（都度取得・保存禁止）
      * @param expiresAt    追加認証の期限
      */
-    record PaymentAction(String type, String clientSecret, Instant expiresAt) {
+    record PaymentAction(String type, String clientSecret, Instant expiresAt,
+                         Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+                         String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+                         java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+        public PaymentAction(String type, String clientSecret, Instant expiresAt) {
+            this(type, clientSecret, expiresAt, null, null, null, null, null, null, null, null, null);
+        }
     }
 
     /**

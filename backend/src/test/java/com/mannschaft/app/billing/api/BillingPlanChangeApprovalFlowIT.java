@@ -7,6 +7,7 @@ import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 /** 実 Security・MySQL・Valkey と Stripe 境界スタブで、承認済み試行の収束を検査する。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -128,11 +130,25 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     @Test void 別トークンは同じ請求の再確認後だけ既存3DSを再取得できる() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);
-        stubStripeApply("in_plan_continuation_test", "open", true);
+        when(planChangeGateway.applyPlanChange(any())).thenReturn(new BillingPlanChangeGateway.PlanChangeApplyResult(
+                "in_plan_continuation_test", "open", true, Instant.now(clock).plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                "{\"items\":[]}", null));
         var result = execute(previewId, transactionId, newKey()).andExpect(status().isAccepted()).andReturn();
         UUID changeId = UUID.fromString(body(result).path("data").path("changeId").asText());
+        var storedChange = changesOf().get(0);
+        Instant start = Instant.parse("2026-12-01T00:00:00Z");
+        Instant end = Instant.parse("2026-12-31T00:00:00Z");
+        var line = new InvoicePreviewLine("jpy", 777L, 707L, 1L, start.getEpochSecond(), end.getEpochSecond(),
+                true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade");
+        var outcome = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_plan_continuation_test",
+                "cus_pr6b1_" + userId, subscriptionRef, storedChange.getOperationId().toString(), "open",
+                "subscription_update", "requires_action", 777L, "jpy", storedChange.getPendingUpdateExpiresAt().getEpochSecond(),
+                TO_STRIPE_PRICE_REF, 1L, List.of(line));
+        when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(outcome));
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
-                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900))));
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
+                        outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
         jwt = tokens.issueAccessToken(userId, List.of("USER"));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + changeId + "/payment-action";
         mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().is4xxClientError());
@@ -146,11 +162,63 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
                 .andExpect(status().isOk());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+        // Stripe側PaymentIntentが承認額と食い違う場合、clientSecretは返さない。
+        when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
+                        778L, outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().is4xxClientError()).andExpect(jsonPath("$.data.paymentAction.clientSecret").doesNotExist());
         actualRedis.delete(actualRedis.keys("mannschaft:payment-approval:*"));
         mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
                 .andExpect(status().is4xxClientError());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }
+    @Test void 応答喪失後は同一operationと請求明細を照合して3DSを回収する() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        when(planChangeGateway.applyPlanChange(any())).thenThrow(new RuntimeException("simulated timeout"));
+        execute(previewId, transactionId, newKey()).andExpect(status().is5xxServerError());
+        var change = changesOf().get(0);
+        long expires = Instant.now(clock).plusSeconds(3600).getEpochSecond();
+        Instant start = Instant.parse("2026-12-01T00:00:00Z");
+        Instant end = Instant.parse("2026-12-31T00:00:00Z");
+        var line = new InvoicePreviewLine("jpy", 777L, 707L, 1L, start.getEpochSecond(), end.getEpochSecond(),
+                true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade");
+        var outcome = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_recovered",
+                "cus_pr6b1_" + userId, subscriptionRef, change.getOperationId().toString(), "open",
+                "subscription_update", "requires_action", 777L, "jpy", expires, TO_STRIPE_PRICE_REF, 1L, List.of(line));
+        when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(outcome));
+        when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
+                        outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
+        String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
+        mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(true));
+        mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().isOk());
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+        assertThat(changesOf()).hasSize(1);
+    }
+
+    @Test void 応答喪失後の別operationは回収しない() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        when(planChangeGateway.applyPlanChange(any())).thenThrow(new RuntimeException("simulated timeout"));
+        execute(previewId, transactionId, newKey()).andExpect(status().is5xxServerError());
+        var change = changesOf().get(0);
+        var wrong = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_wrong",
+                "cus_pr6b1_" + userId, subscriptionRef, UUID.randomUUID().toString(), "open", "subscription_update",
+                "requires_action", 777L, "jpy", Instant.now(clock).plusSeconds(3600).getEpochSecond(),
+                TO_STRIPE_PRICE_REF, 1L, List.of());
+        when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(wrong));
+        String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
+        mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(false));
+        mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().is4xxClientError());
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+    }
+
     @Test void Stripe再見積りが変われば予約も起票もしない() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);

@@ -76,11 +76,12 @@ public class BillingPaymentActionService {
      * @return 応答本文と発行した cookie の材料
      */
     public Result retrieve(long actorId, UUID contractId, UUID changeId) {
-        return retrieve(actorId, contractId, changeId, null, null, null);
+        return retrieve(actorId, contractId, changeId, null, null, null, null);
     }
 
     Result retrieve(long actorId, UUID contractId, UUID changeId, UUID expectedCustomerId,
-                    String expectedCustomerRef, String approvedInvoice) {
+                    String expectedCustomerRef, String approvedInvoice,
+                    BillingPlanContinuationApprovalService.Resolved expected) {
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
 
@@ -119,6 +120,23 @@ public class BillingPaymentActionService {
         BillingPlanChangeGateway.PaymentAction action = planChangeGateway
                 .retrievePaymentAction(change.getStripeSubscriptionRef(), change.getStripeInvoiceRef())
                 .orElseThrow(BillingPaymentActionService::conflict);
+        if (expected != null) {
+            var terms = expected.amount();
+            var context = expected.context();
+            if (action.intentAmount() == null || action.invoiceAmount() == null
+                    || action.intentCurrency() == null || action.invoiceCurrency() == null
+                    || action.intentAmount() != terms.stripeAmountDueNow()
+                    || action.invoiceAmount() != terms.stripeAmountDueNow()
+                    || !terms.currency().equalsIgnoreCase(action.intentCurrency())
+                    || !terms.currency().equalsIgnoreCase(action.invoiceCurrency())
+                    || !java.util.Objects.equals(context.customerRef(), action.customerRef())
+                    || !java.util.Objects.equals(context.subscriptionRef(), action.subscriptionRef())
+                    || !java.util.Objects.equals(context.invoiceRef(), action.invoiceRef())
+                    || !java.util.Objects.equals(context.operationId().toString(), action.operationRef())
+                    || !java.util.Objects.equals(terms.lines(), action.lines())) {
+                throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+            }
+        }
 
         Instant now = clock.instant();
         Instant capped = now.plus(COOKIE_MAX_LIFETIME);

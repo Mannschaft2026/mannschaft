@@ -1,6 +1,9 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.billing.api.dto.BillingPaymentActionResponse;
 import com.mannschaft.app.billing.api.dto.BillingPaymentActionResponse.PaymentActionDto;
@@ -18,6 +21,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -51,6 +55,20 @@ public class BillingPlanChangePaymentActionController {
     private final BillingPaymentActionService paymentActionService;
     private final BillingPlanApprovalService planApproval;
     private final BillingPlanContinuationApprovalService continuation;
+    private final BillingPlanUnknownOutcomeRecoveryService outcomeRecovery;
+    private final PaymentApprovalRateLimit rateLimit;
+
+    /** Stripeの実物だけを照合し、結果不明の同一試行に3DS情報を回収する。 */
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "進行中の課金操作を照合して継続できるようにするため")
+    @PostMapping("/{contractId}/changes/{changeId}/payment-action/recovery")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<Boolean>> recover(@PathVariable UUID contractId, @PathVariable UUID changeId,
+                                                         HttpServletRequest servletRequest) {
+        PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
+        rateLimit.check(servletRequest, actor);
+        return ResponseEntity.ok(ApiResponse.of(outcomeRecovery.recover(actor, contractId, changeId)));
+    }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人の進行中プラン変更の3DS追加認証を取得可能にするため。Gate状態にかかわらず到達させる")
@@ -70,8 +88,13 @@ public class BillingPlanChangePaymentActionController {
         if (!java.util.Objects.equals(attempt.getSessionHash(), actor.sessionHash())) {
             approvedInvoice = continuation.requireApproved(actor, contractId, changeId, continuationId).invoiceRef();
         }
+        rateLimit.check(servletRequest, actor);
+        if (!outcomeRecovery.verifyCurrent(actor, contractId, changeId)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        var expected = continuation.resolve(actor, contractId, changeId);
         BillingPaymentActionService.Result result = paymentActionService.retrieve(actorId, contractId, changeId,
-                attempt.getBillingCustomerId(), attempt.getStripeCustomerRef(), approvedInvoice);
+                attempt.getBillingCustomerId(), attempt.getStripeCustomerRef(), approvedInvoice, expected);
 
         ResponseCookie cookie = BillingReturnController.paymentActionCookie(
                 result.cookieToken(), Duration.ofSeconds(result.cookieMaxAgeSeconds()));
