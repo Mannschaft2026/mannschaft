@@ -131,6 +131,7 @@
       "cancelReservationTitle": "해지를 예약하시겠습니까?",
       "cancelReservationBody": "{endDate}까지 이용할 수 있습니다. {nextBillingDate} 이후에는 청구되지 않습니다.",
       "resumeCancelCta": "해지 예약 취소",
+      "resumePaymentNotice": "이 작업으로 즉시 청구되지 않습니다. 다음 청구 시점에 설정된 기본 결제 수단을 사용합니다.",
       "resumeSuccess": "해지 예약을 취소했습니다. 계속 이용하실 수 있습니다",
       "sourceBadge": {
         "plan": "플랜",

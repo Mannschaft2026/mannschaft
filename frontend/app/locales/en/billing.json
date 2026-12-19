@@ -131,6 +131,7 @@
       "cancelReservationTitle": "Schedule cancellation?",
       "cancelReservationBody": "You can keep using it until {endDate}. You will not be billed from {nextBillingDate} onward.",
       "resumeCancelCta": "Undo scheduled cancellation",
+      "resumePaymentNotice": "This action does not charge you now. The default payment method at the next billing date will be used.",
       "resumeSuccess": "Cancellation withdrawn. You can keep using the service",
       "sourceBadge": {
         "plan": "Plan",

@@ -131,6 +131,7 @@
       "cancelReservationTitle": "解約を予約しますか？",
       "cancelReservationBody": "{endDate}まで利用できます。{nextBillingDate}以降は請求されません。",
       "resumeCancelCta": "解約予約を取り消す",
+      "resumePaymentNotice": "今回の操作では直ちに請求されません。次回請求には、その時点で設定されている既定の支払方法を使います。",
       "resumeSuccess": "解約予約を取り消しました。引き続きご利用いただけます",
       "sourceBadge": {
         "plan": "プラン",

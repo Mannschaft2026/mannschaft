@@ -887,6 +887,7 @@ defineExpose({ load })
       :authenticate-email="code => resumeFlow.verifyEmail(resumePrepared!.transactionId, code)"
       @cancel="clearResumeApproval" @authenticated="confirmResumeApproval"
     >
+      <p>{{ t('billing.manage.resumePaymentNotice') }}</p>
       <p>{{ t('payment.membership.subscription.nextBilling') }}: {{ formatDate(reservationTarget?.currentPeriodEnd) }}</p>
       <p>{{ t('billing.manage.planChange.amountExclTax') }}: {{ resumeMoney(resumePrepared.quote.amountExcludingTax, resumePrepared.quote.currency) }}</p>
       <p>{{ t('billing.manage.planChange.taxAmount') }}: {{ resumeMoney(resumePrepared.quote.taxAmount, resumePrepared.quote.currency) }}</p>

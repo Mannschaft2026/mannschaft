@@ -131,6 +131,7 @@
       "cancelReservationTitle": "Kündigung vormerken?",
       "cancelReservationBody": "Sie können den Tarif bis {endDate} nutzen. Ab {nextBillingDate} wird nichts mehr berechnet.",
       "resumeCancelCta": "Vorgemerkte Kündigung zurücknehmen",
+      "resumePaymentNotice": "Diese Aktion löst keine sofortige Zahlung aus. Bei der nächsten Abrechnung wird die dann hinterlegte Standardzahlungsmethode verwendet.",
       "resumeSuccess": "Die vorgemerkte Kündigung wurde zurückgenommen. Sie können den Dienst weiter nutzen",
       "sourceBadge": {
         "plan": "Tarif",
