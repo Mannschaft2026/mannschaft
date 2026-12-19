@@ -1862,9 +1862,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             Invoice preview = Invoice.createPreview(params);
             InvoicePreviewInfo info = new InvoicePreviewInfo(
                     preview.getCurrency(),
-                    preview.getAmountDue() != null ? preview.getAmountDue() : preview.getTotal(),
-                    preview.getTotalExcludingTax() != null
-                            ? preview.getTotalExcludingTax() : preview.getSubtotalExcludingTax(),
+                    preview.getAmountDue(),
+                    preview.getTotalExcludingTax(),
                     previewTaxAmount(preview),
                     previewTaxDisplayName(preview),
                     previewTaxPercentage(preview),
@@ -2115,12 +2114,13 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         if (preview.getTax() != null) {
             return preview.getTax();
         }
-        if (preview.getTotalTaxAmounts() == null || preview.getTotalTaxAmounts().isEmpty()) {
+        if (preview.getTotalTaxAmounts() == null) {
             return null;
         }
         long sum = 0L;
         for (Invoice.TotalTaxAmount amount : preview.getTotalTaxAmounts()) {
-            sum += amount.getAmount() == null ? 0L : amount.getAmount();
+            if (amount.getAmount() == null) return null;
+            sum += amount.getAmount();
         }
         return sum;
     }
