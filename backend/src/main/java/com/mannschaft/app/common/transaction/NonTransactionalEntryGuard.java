@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.transaction;
 
+import org.springframework.modulith.NamedInterface;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -9,6 +10,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * {@link IllegalStateException} を投げる。ログ・監査・失敗記録より前に置き、TX 内から呼ばれたときの副作用を0にする。</p>
  *
  */
+@NamedInterface("transaction-boundary")
 public final class NonTransactionalEntryGuard {
 
     private NonTransactionalEntryGuard() {

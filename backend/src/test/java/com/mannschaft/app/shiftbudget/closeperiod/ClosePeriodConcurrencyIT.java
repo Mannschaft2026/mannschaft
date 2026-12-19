@@ -36,7 +36,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -783,7 +782,7 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         UUID execution = UUID.randomUUID();
         tx.executeWithoutResult(t -> events.publish(
                 new ShiftBudgetPublicationRequestedEvent(execution, s[0], teamId, 0L, adminId, Instant.now())));
-        await().atMost(45, TimeUnit.SECONDS).untilAsserted(() -> {
+        org.awaitility.Awaitility.await().atMost(45, TimeUnit.SECONDS).untilAsserted(() -> {
             assertThat(jdbc.queryForList("""
                     SELECT terminal_outcome FROM shift_budget_publication_executions
                     WHERE execution_id = UUID_TO_BIN(?) AND shift_schedule_id = ? AND publication_generation = 0
