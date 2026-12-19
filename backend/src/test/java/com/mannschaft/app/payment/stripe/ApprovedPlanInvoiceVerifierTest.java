@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ApprovedPlanInvoiceVerifierTest {
     @Test void 確定請求は契約と操作とカードと全明細が一致した場合だけ支払える() {
-        var line = new ApprovedPlanInvoiceVerifier.Line("基本", 1200L, 1100L, 100L, "jpy");
+        var line = new ApprovedPlanInvoiceVerifier.Line("基本", 1200L, 1100L, 100L, "jpy", List.of(new ApprovedPlanInvoiceVerifier.Tax("txr", 100L)), List.of());
         var expected = new ApprovedPlanInvoiceVerifier.Terms("op", "contract", "cus", "sub", "pm", "jpy", 1200L, 1100L, 100L, List.of(line));
         var good = new ApprovedPlanInvoiceVerifier.Finalized("open", true, expected);
         assertThat(ApprovedPlanInvoiceVerifier.matches(expected, good)).isTrue();

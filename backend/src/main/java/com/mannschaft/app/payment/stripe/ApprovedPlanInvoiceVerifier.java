@@ -6,7 +6,12 @@ import java.util.Objects;
 /** 支払前の判定。Stripe の確定済み invoice と全ページの明細を呼出側が取得する。 */
 final class ApprovedPlanInvoiceVerifier {
     private ApprovedPlanInvoiceVerifier() { }
-    record Line(String description, long gross, long net, long tax, String currency) { }
+    record Tax(String rateId, long amount) { }
+    record Discount(String discountId, long amount) { }
+    record Line(String description, long gross, long net, long tax, String currency,
+                List<Tax> taxes, List<Discount> discounts) {
+        Line { taxes = taxes == null ? null : List.copyOf(taxes); discounts = discounts == null ? null : List.copyOf(discounts); }
+    }
     record Terms(String operation, String contract, String customer, String subscription, String paymentMethod,
                  String currency, long gross, long net, long tax, List<Line> lines) {
         Terms { lines = lines == null ? null : List.copyOf(lines); }
@@ -22,6 +27,11 @@ final class ApprovedPlanInvoiceVerifier {
                 || expected.customer() == null || expected.customer().isBlank()
                 || expected.subscription() == null || expected.subscription().isBlank()
                 || expected.paymentMethod() == null || expected.paymentMethod().isBlank()) return false;
+        if (expected.lines().stream().anyMatch(line -> line.currency() == null
+                || !expected.currency().equalsIgnoreCase(line.currency()) || line.taxes() == null || line.discounts() == null
+                || line.taxes().stream().anyMatch(t -> t.rateId() == null || t.rateId().isBlank())
+                || line.discounts().stream().anyMatch(d -> d.discountId() == null || d.discountId().isBlank())
+                || line.taxes().stream().mapToLong(Tax::amount).sum() != line.tax())) return false;
         return Objects.equals(expected, observed.terms());
     }
 }

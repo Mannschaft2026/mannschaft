@@ -9,7 +9,7 @@ import static org.mockito.Mockito.*;
 class ManualPlanInvoiceAdapterTest {
     @Test void 確定後の全照合が一致する時だけ指定カードで支払う() {
         var io = mock(ManualPlanInvoiceAdapter.StripeIo.class);
-        var line = new ApprovedPlanInvoiceVerifier.Line("fee", 1200L, 1100L, 100L, "jpy");
+        var line = new ApprovedPlanInvoiceVerifier.Line("fee", 1200L, 1100L, 100L, "jpy", List.of(new ApprovedPlanInvoiceVerifier.Tax("txr", 100L)), List.of());
         var terms = new ApprovedPlanInvoiceVerifier.Terms("op", "contract", "cus", "sub", "pm", "jpy", 1200L, 1100L, 100L, List.of(line));
         when(io.createDraft(terms, "plan-invoice:op:create")).thenReturn("in_test");
         when(io.finalizeInvoice("in_test", "plan-invoice:op:finalize"))
@@ -22,7 +22,7 @@ class ManualPlanInvoiceAdapterTest {
 
     @Test void 確定後の一部明細欠落は支払いを発生させない() {
         var io = mock(ManualPlanInvoiceAdapter.StripeIo.class);
-        var line = new ApprovedPlanInvoiceVerifier.Line("fee", 1200L, 1100L, 100L, "jpy");
+        var line = new ApprovedPlanInvoiceVerifier.Line("fee", 1200L, 1100L, 100L, "jpy", List.of(new ApprovedPlanInvoiceVerifier.Tax("txr", 100L)), List.of());
         var terms = new ApprovedPlanInvoiceVerifier.Terms("op", "contract", "cus", "sub", "pm", "jpy", 1200L, 1100L, 100L, List.of(line));
         when(io.createDraft(terms, "plan-invoice:op:create")).thenReturn("in_test");
         when(io.finalizeInvoice("in_test", "plan-invoice:op:finalize"))
