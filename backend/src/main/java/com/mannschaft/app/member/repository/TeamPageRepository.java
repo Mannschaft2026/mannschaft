@@ -29,7 +29,7 @@ public interface TeamPageRepository extends JpaRepository<TeamPageEntity, Long> 
 
     /** 年度ページの下書きを除外して組織ページを取得する。件数も同じ条件で算出する。 */
     @Query("SELECT p FROM TeamPageEntity p WHERE p.organizationId = :organizationId "
-            + "AND NOT (p.pageType = :pageType AND p.status = :status) ORDER BY p.sortOrder")
+            + "AND NOT (p.pageType = :pageType AND p.status = :status) ORDER BY p.sortOrder, p.id")
     Page<TeamPageEntity> findOrganizationPagesExcludingTypeAndStatus(
             @Param("organizationId") Long organizationId, @Param("pageType") PageType pageType,
             @Param("status") PageStatus status, Pageable pageable);
