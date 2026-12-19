@@ -6,6 +6,7 @@ import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -112,8 +113,14 @@ public class PaymentMethodService implements SavedPaymentIdentityLock {
 
     /** 承認済みカード登録で、応答喪失時も同じ Stripe Customer 作成に収束させる。 */
     @Transactional
-    StripeCustomerEntity getOrCreateApprovedCustomer(Long userId) {
-        return getOrCreateStripeCustomer(userId, "membership-card-customer-" + userId);
+    StripeCustomerEntity getOrCreateApprovedCustomer(Long userId, Optional<String> email) {
+        return stripeCustomerRepository.findByUserId(userId).orElseGet(() -> {
+            String address = email.orElseThrow(() ->
+                    new BusinessException(PaymentErrorCode.STRIPE_CUSTOMER_TARGET_USER_WITHDRAWN));
+            String customerId = stripePaymentProvider.createApprovedMembershipCustomer(
+                    address, userId, "membership-card-customer-" + userId);
+            return saveStripeCustomer(userId, customerId);
+        });
     }
 
     /**
@@ -163,22 +170,19 @@ public class PaymentMethodService implements SavedPaymentIdentityLock {
      * このメール解決処理は通らない（get-or-create の get 経路）。</p>
      */
     private StripeCustomerEntity getOrCreateStripeCustomer(Long userId) {
-        return getOrCreateStripeCustomer(userId, null);
-    }
-
-    private StripeCustomerEntity getOrCreateStripeCustomer(Long userId, String idempotencyKey) {
         return stripeCustomerRepository.findByUserId(userId)
                 .orElseGet(() -> {
                     String email = membershipSubscriptionService.resolveEmailForStripeCustomer(userId)
                             .orElseThrow(() -> new BusinessException(
                                     PaymentErrorCode.STRIPE_CUSTOMER_TARGET_USER_WITHDRAWN));
-                    String customerId = idempotencyKey == null
-                            ? stripePaymentProvider.createCustomer(email, userId)
-                            : stripePaymentProvider.createApprovedMembershipCustomer(email, userId, idempotencyKey);
-                    return stripeCustomerRepository.save(StripeCustomerEntity.builder()
-                            .userId(userId)
-                            .stripeCustomerId(customerId)
-                            .build());
+                    return saveStripeCustomer(userId, stripePaymentProvider.createCustomer(email, userId));
                 });
+    }
+
+    private StripeCustomerEntity saveStripeCustomer(Long userId, String stripeCustomerId) {
+        return stripeCustomerRepository.save(StripeCustomerEntity.builder()
+                .userId(userId)
+                .stripeCustomerId(stripeCustomerId)
+                .build());
     }
 }

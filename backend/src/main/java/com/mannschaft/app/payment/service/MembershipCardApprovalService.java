@@ -2,12 +2,12 @@ package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.UserOperationErrorCode;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
 import com.mannschaft.app.auth.service.UserEligibilityQueryService;
 import com.mannschaft.app.auth.service.UserOperationGuard;
-import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.entity.MembershipCardSetupEntity;
@@ -20,7 +20,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -39,7 +41,7 @@ public class MembershipCardApprovalService {
     private final PaymentMethodService paymentMethods;
     private final StripePaymentProvider stripe;
     private final UserEligibilityQueryService eligibility;
-    private final UserRowLockService users;
+    private final BillingUserQueryService billingUsers;
     private final UserOperationGuard activeUser;
     private final Clock clock;
     private final TransactionTemplate transaction;
@@ -47,7 +49,7 @@ public class MembershipCardApprovalService {
     public MembershipCardApprovalService(PaymentApprovalService approvals, StripeCustomerRepository customers,
                                          MembershipCardSetupRepository setups, PaymentMethodService paymentMethods,
                                          StripePaymentProvider stripe, UserEligibilityQueryService eligibility,
-                                         UserRowLockService users, UserOperationGuard activeUser,
+                                         BillingUserQueryService billingUsers, UserOperationGuard activeUser,
                                          @Qualifier("wallClock") Clock clock,
                                          PlatformTransactionManager transactionManager) {
         this.approvals = approvals;
@@ -56,7 +58,7 @@ public class MembershipCardApprovalService {
         this.paymentMethods = paymentMethods;
         this.stripe = stripe;
         this.eligibility = eligibility;
-        this.users = users;
+        this.billingUsers = billingUsers;
         this.activeUser = activeUser;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -75,13 +77,16 @@ public class MembershipCardApprovalService {
 
     /** 承認と試行を先に確定し、外部応答や確定処理が失敗しても元試行のキーで再送する。 */
     public SetupIntentInfo start(PaymentApprovalActor actor, UUID approvalId) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (approvalId == null) throw approvalRequired();
-        transaction.executeWithoutResult(status -> reserve(actor, approvalId));
-        return transaction.execute(status -> issue(actor, approvalId));
+        return withActiveUser(actor, () -> {
+            Optional<String> email = billingUsers.resolveEmailForStripeCustomer(actor.userId());
+            transaction.executeWithoutResult(status -> reserve(actor, approvalId));
+            return transaction.execute(status -> issue(actor, approvalId, email));
+        });
     }
 
     private void reserve(PaymentApprovalActor actor, UUID approvalId) {
-        requireActive(actor);
         setups.deleteExpiredForUser(actor.userId(), clock.instant());
         var existing = setups.lockByApprovalId(approvalId, actor.userId());
         if (existing.isPresent()) {
@@ -96,8 +101,7 @@ public class MembershipCardApprovalService {
                 customerId, defaultMethod, clock.instant().plus(SETUP_LIFETIME)));
     }
 
-    private SetupIntentInfo issue(PaymentApprovalActor actor, UUID approvalId) {
-        requireActive(actor);
+    private SetupIntentInfo issue(PaymentApprovalActor actor, UUID approvalId, Optional<String> email) {
         MembershipCardSetupEntity setup = setups.lockByApprovalId(approvalId, actor.userId())
                 .orElseThrow(this::approvalRequired);
         requireSameSession(actor, setup);
@@ -112,7 +116,7 @@ public class MembershipCardApprovalService {
                 || !Objects.equals(setup.getPreviousPaymentMethodId(), defaultMethod(existingCustomer))) {
             throw approvalRequired();
         }
-        StripeCustomerEntity customer = paymentMethods.getOrCreateApprovedCustomer(actor.userId());
+        StripeCustomerEntity customer = paymentMethods.getOrCreateApprovedCustomer(actor.userId(), email);
         SetupIntentInfo response = stripe.createApprovedMembershipSetupIntent(customer.getStripeCustomerId(),
                 "membership-card-" + approvalId);
         if (setup.getSetupIntentId() != null && !setup.getSetupIntentId().equals(response.setupIntentId())) {
@@ -120,10 +124,6 @@ public class MembershipCardApprovalService {
         }
         setup.recordSetup(customer, response.setupIntentId());
         return response;
-    }
-
-    private void requireActive(PaymentApprovalActor actor) {
-        if (users.lock(actor.userId()) != UserRowLockService.UserState.ACTIVE) throw approvalRequired();
     }
 
     private void requireSameSession(PaymentApprovalActor actor, MembershipCardSetupEntity setup) {
@@ -150,10 +150,14 @@ public class MembershipCardApprovalService {
     public String confirm(PaymentApprovalActor actor, String setupIntentId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (setupIntentId == null || setupIntentId.isBlank()) throw approvalRequired();
+        return withActiveUser(actor,
+                () -> transaction.execute(status -> confirmInPaymentTransaction(actor, setupIntentId)));
+    }
+
+    private <T> T withActiveUser(PaymentApprovalActor actor, Supplier<T> action) {
         try {
             // auth は決済側の独立した更新が確定するまで、退会と共通の users 行ロックを保持する。
-            return activeUser.withActiveUser(actor.userId(),
-                    () -> transaction.execute(status -> confirmInPaymentTransaction(actor, setupIntentId)));
+            return activeUser.withActiveUser(actor.userId(), action);
         } catch (BusinessException failure) {
             if (failure.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) throw approvalRequired();
             throw failure;

@@ -13,6 +13,8 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -60,8 +62,9 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
-    @Test
-    void resumesSetupWithTheSameProviderKeyAfterAResponseFailure() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void resumesSetupWithTheSameProviderKeyAfterAResponseFailure(boolean hasCustomer) throws Exception {
         try (var valkey = new GenericContainer<>("valkey/valkey:8-alpine").withExposedPorts(6379)) {
             valkey.start();
             var connection = new LettuceConnectionFactory(valkey.getHost(), valkey.getMappedPort(6379));
@@ -70,8 +73,13 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
                 useRealValkey(new StringRedisTemplate(connection));
                 long user = createUser();
                 try {
-                    customers.saveAndFlush(StripeCustomerEntity.builder()
-                            .userId(user).stripeCustomerId(CUSTOMER).build());
+                    String customerKey = "membership-card-customer-" + user;
+                    if (hasCustomer) {
+                        customers.saveAndFlush(StripeCustomerEntity.builder()
+                                .userId(user).stripeCustomerId(CUSTOMER).build());
+                    } else {
+                        when(stripe.createApprovedMembershipCustomer(EMAIL, user, customerKey)).thenReturn(CUSTOMER);
+                    }
                     String token = accessTokens.issueAccessToken(user, List.of("USER"));
                     String jti = accessTokens.parseAccessToken(token).getId();
                     var actor = new PaymentApprovalActor(user, SessionHashUtil.hash(jti));
@@ -95,6 +103,7 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
                             .andExpect(jsonPath("$.data.setupIntentId").value("seti_membership_retry"));
 
                     verify(stripe, times(2)).createApprovedMembershipSetupIntent(CUSTOMER, key);
+                    verify(stripe, times(hasCustomer ? 0 : 2)).createApprovedMembershipCustomer(EMAIL, user, customerKey);
                     assertThat(jdbc.queryForObject(
                             "SELECT COUNT(*) FROM membership_card_setups WHERE user_id = ? AND setup_intent_id = ?",
                             Long.class, user, "seti_membership_retry")).isEqualTo(1L);
