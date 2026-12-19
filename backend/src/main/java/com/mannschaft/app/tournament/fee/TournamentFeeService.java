@@ -152,6 +152,30 @@ public class TournamentFeeService {
     // 支払い導線（自チーム ADMIN/DEPUTY_ADMIN）
     // ========================================================================
 
+    /** 自チームの代表資格と、大会・主催者・支払項目の対応を確認する。 */
+    public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
+                                      UUID feeId, Long teamId, Long paymentItemId, String feeTitle,
+                                      java.math.BigDecimal amount, String currency, String stripePriceId) { }
+
+    public TeamApprovalContext resolveTeamApprovalContext(Long organizationId, Long tournamentId, UUID feeId,
+                                                          Long teamId, Long userId) {
+        TournamentEntity tournament = findTournamentInOrgOrThrow(organizationId, tournamentId);
+        TournamentFeeEntity fee = findFeeInScopeOrThrow(feeId, organizationId, tournamentId);
+        requireTeamRepresentative(userId, teamId);
+        requireTeamIsTarget(fee, teamId);
+        PaymentItemEntity item = requireOrganizationPaymentItem(fee.getPaymentItemId(), organizationId);
+        if (item.getTeamId() != null || !Boolean.TRUE.equals(item.getIsActive())
+                || item.getStripePriceId() == null || item.getStripePriceId().isBlank()
+                || item.getAmount() == null || item.getAmount().signum() <= 0
+                || !"JPY".equalsIgnoreCase(item.getCurrency())) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        try { item.getAmount().longValueExact(); }
+        catch (ArithmeticException ex) { throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED); }
+        return new TeamApprovalContext(organizationId, tournamentId, tournament.getName(), feeId, teamId,
+                item.getId(), fee.getTitle(), item.getAmount(), item.getCurrency(), item.getStripePriceId());
+    }
+
     /**
      * 自チーム分の参加費を Stripe Checkout で支払う（自チーム ADMIN/DEPUTY_ADMIN のみ）。
      *
