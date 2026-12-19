@@ -18,4 +18,15 @@ final class BillingResumeRecoveryMatch {
                 && Objects.equals(reservedSubscription, observedSubscription)
                 && Boolean.FALSE.equals(cancelAtPeriodEnd) && periodEnd != null && periodEnd > 0;
     }
+    /** Stripe 読取後の同一予約は MySQL ロック下で再照合する。 */
+    static boolean lockedMatches(UUID expectedOperation, Long observedVersion, Long actor, String requestHash,
+                                 UUID pointerOperation, Long lockedVersion, Long lockedActor, String lockedHash,
+                                 BillingOperationStatus status) {
+        return expectedOperation != null && observedVersion != null && actor != null && requestHash != null
+                && !requestHash.isBlank() && !requestHash.equals("0".repeat(64))
+                && Objects.equals(expectedOperation, pointerOperation) && Objects.equals(observedVersion, lockedVersion)
+                && Objects.equals(actor, lockedActor) && Objects.equals(requestHash, lockedHash)
+                && status == BillingOperationStatus.RECONCILIATION_REQUIRED;
+    }
+
 }
