@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 実 Security・MySQL・Valkey と Stripe 境界スタブで、承認済み試行の収束を検査する。 */
@@ -36,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     @Autowired AuthTokenService tokens;
     @Autowired BillingPlanApprovalService approval;
+    @Autowired BillingPlanContinuationApprovalService continuation;
     @Autowired PaymentApprovalStore store;
     private static GenericContainer<?> valkey;
     private static LettuceConnectionFactory connection;
@@ -122,6 +124,32 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         execute(previewId, transactionId, key).andExpect(status().isAccepted());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
         assertThat(changesOf()).hasSize(1);
+    }
+    @Test void 別トークンは同じ請求の再確認後だけ既存3DSを再取得できる() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        stubStripeApply("in_plan_continuation_test", "open", true);
+        var result = execute(previewId, transactionId, newKey()).andExpect(status().isAccepted()).andReturn();
+        UUID changeId = UUID.fromString(body(result).path("data").path("changeId").asText());
+        when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900))));
+        jwt = tokens.issueAccessToken(userId, List.of("USER"));
+        String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + changeId + "/payment-action";
+        mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().is4xxClientError());
+        var prepared = mockMvc.perform(post(action + "/approvals/prepare").header("Authorization", auth()))
+                .andExpect(status().isOk()).andReturn();
+        UUID confirmation = UUID.fromString(body(prepared).path("data").path("transactionId").asText());
+        var actor = new PaymentApprovalActor(userId, SessionHashUtil.hash(tokens.parseAccessToken(jwt).getId()));
+        assertThat(store.verify(confirmation.toString(), continuation.resolve(actor, contractId, changeId).binding())).isTrue();
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().isOk());
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+        actualRedis.delete(actualRedis.keys("mannschaft:payment-approval:*"));
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().is4xxClientError());
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }
     @Test void Stripe再見積りが変われば予約も起票もしない() throws Exception {
         UUID previewId = preview();

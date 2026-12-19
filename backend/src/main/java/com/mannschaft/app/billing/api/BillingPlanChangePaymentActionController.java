@@ -20,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
@@ -49,6 +50,7 @@ public class BillingPlanChangePaymentActionController {
 
     private final BillingPaymentActionService paymentActionService;
     private final BillingPlanApprovalService planApproval;
+    private final BillingPlanContinuationApprovalService continuation;
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人の進行中プラン変更の3DS追加認証を取得可能にするため。Gate状態にかかわらず到達させる")
@@ -58,11 +60,18 @@ public class BillingPlanChangePaymentActionController {
             description = "change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。"
                     + "DB には保存しない。")
     public ResponseEntity<ApiResponse<BillingPaymentActionResponse>> paymentAction(
-            @PathVariable UUID contractId, @PathVariable UUID changeId, HttpServletRequest servletRequest) {
+            @PathVariable UUID contractId, @PathVariable UUID changeId,
+            @RequestHeader(value = "X-Payment-Approval", required = false) UUID continuationId,
+            HttpServletRequest servletRequest) {
         long actorId = SecurityUtils.getCurrentUserId();
         PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
-        planApproval.requireAttempt(actor, contractId, changeId, null, null);
-        BillingPaymentActionService.Result result = paymentActionService.retrieve(actorId, contractId, changeId);
+        var attempt = planApproval.requireOwnedAttempt(actor, contractId, changeId, null, null);
+        String approvedInvoice = null;
+        if (!java.util.Objects.equals(attempt.getSessionHash(), actor.sessionHash())) {
+            approvedInvoice = continuation.requireApproved(actor, contractId, changeId, continuationId).invoiceRef();
+        }
+        BillingPaymentActionService.Result result = paymentActionService.retrieve(actorId, contractId, changeId,
+                attempt.getBillingCustomerId(), attempt.getStripeCustomerRef(), approvedInvoice);
 
         ResponseCookie cookie = BillingReturnController.paymentActionCookie(
                 result.cookieToken(), Duration.ofSeconds(result.cookieMaxAgeSeconds()));
