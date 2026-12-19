@@ -113,6 +113,27 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         verifyNoInteractions(billingPaymentGateway);
     }
 
+    @Test
+    void 本人確認のない手動差し戻しで旧契約の継続課金を有効にしない() throws Exception {
+        EntitlementScopeKind kind = EntitlementScopeKind.TEAM;
+        grantAdmin(owner, kind, SCOPE_A);
+        grantAdmin(candidate, kind, SCOPE_A);
+        em.flush();
+        var prepared = prepareManualHandover(kind);
+        String token = tokens.issueAccessToken(owner, List.of("USER"));
+
+        mvc.perform(post(path(kind, SCOPE_A, prepared.handoverId()))
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"target\":\"FAILED\",\"revertOldCancelSchedule\":true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+
+        em.clear();
+        assertThat(requests.findById(prepared.handoverId()).orElseThrow().getStatus())
+                .isEqualTo(PayerHandoverStatus.MANUAL_INTERVENTION);
+        verifyNoInteractions(billingPaymentGateway);
+    }
+
     private void verifyBoundary(EntitlementScopeKind kind) throws Exception {
         grantAdmin(owner, kind, SCOPE_A);
         grantAdmin(candidate, kind, SCOPE_A);
@@ -120,23 +141,8 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         ScopeType scopeType = kind == EntitlementScopeKind.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION;
         MembershipTestHelper.insertMembership(em, unprivileged, scopeType, SCOPE_A, RoleKind.MEMBER);
         em.flush();
-        String oldSubscriptionRef = "sub_resume_old_" + UUID.randomUUID();
-        String newSubscriptionRef = "sub_resume_new_" + UUID.randomUUID();
-        UUID contractId = createContract(kind, oldSubscriptionRef);
-        UUID handoverId = service.requestHandover(kind, SCOPE_A, contractId, owner).handoverRequestId();
-        when(billingPaymentGateway.hasUsablePaymentMethod(candidate)).thenReturn(true);
-        when(billingPaymentGateway.findHandoverSubscriptionRef(candidate, handoverId)).thenReturn(Optional.empty());
-        when(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                eq(candidate), eq(3800), anyString(), any(UUID.class), eq(contractId),
-                eq(handoverId), any(Instant.class), anyString(), anyString()))
-                .thenReturn(new CheckoutSessionInfo("cs_resume_authz", "https://checkout.stripe.test/resume"));
-        var accepted = service.acceptHandover(kind, SCOPE_A, handoverId, candidate);
-        assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-        service.onHandoverCheckoutCompleted(handoverId, newSubscriptionRef);
-        assertThat(handoverTxService.markManualIntervention(handoverId)).isTrue();
-        em.flush();
-        em.clear();
-        clearInvocations(billingPaymentGateway);
+        var prepared = prepareManualHandover(kind);
+        UUID handoverId = prepared.handoverId();
 
         mvc.perform(post(path(kind, SCOPE_A, handoverId)).with(user(Long.toString(unprivileged)))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -156,10 +162,32 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         em.clear();
         var resumed = requests.findById(handoverId).orElseThrow();
         assertThat(resumed.getStatus()).isEqualTo(PayerHandoverStatus.SWITCHING);
-        assertThat(resumed.getNewContractId()).isEqualTo(accepted.newContractId());
-        assertThat(resumed.getPspNewSubscriptionRef()).isEqualTo(newSubscriptionRef);
+        assertThat(resumed.getNewContractId()).isEqualTo(prepared.newContractId());
+        assertThat(resumed.getPspNewSubscriptionRef()).isEqualTo(prepared.newSubscriptionRef());
         verifyNoInteractions(billingPaymentGateway);
     }
+
+    private ManualHandover prepareManualHandover(EntitlementScopeKind kind) {
+        UUID contractId = createContract(kind, "sub_resume_old_" + UUID.randomUUID());
+        UUID handoverId = service.requestHandover(kind, SCOPE_A, contractId, owner).handoverRequestId();
+        when(billingPaymentGateway.hasUsablePaymentMethod(candidate)).thenReturn(true);
+        when(billingPaymentGateway.findHandoverSubscriptionRef(candidate, handoverId)).thenReturn(Optional.empty());
+        when(billingPaymentGateway.createHandoverSubscriptionCheckout(
+                eq(candidate), eq(3800), anyString(), any(UUID.class), eq(contractId),
+                eq(handoverId), any(Instant.class), anyString(), anyString()))
+                .thenReturn(new CheckoutSessionInfo("cs_resume_authz", "https://checkout.stripe.test/resume"));
+        var accepted = service.acceptHandover(kind, SCOPE_A, handoverId, candidate);
+        assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
+        String newSubscriptionRef = "sub_resume_new_" + UUID.randomUUID();
+        service.onHandoverCheckoutCompleted(handoverId, newSubscriptionRef);
+        assertThat(handoverTxService.markManualIntervention(handoverId)).isTrue();
+        em.flush();
+        em.clear();
+        clearInvocations(billingPaymentGateway);
+        return new ManualHandover(handoverId, accepted.newContractId(), newSubscriptionRef);
+    }
+
+    private record ManualHandover(UUID handoverId, UUID newContractId, String newSubscriptionRef) { }
 
     private UUID createContract(EntitlementScopeKind kind, String subscriptionRef) {
         return contracts.saveAndFlush(BillingContractEntity.builder()
