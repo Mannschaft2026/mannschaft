@@ -12,5 +12,6 @@ public record RecruitmentPaymentResponse(
         long faceAmount,
         long chargeAmount,
         long applicationFeeAmount,
+        String currency,
         boolean confirmationRequired) {
 }

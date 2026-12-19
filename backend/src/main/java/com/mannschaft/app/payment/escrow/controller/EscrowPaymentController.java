@@ -149,6 +149,7 @@ public class EscrowPaymentController {
                 view.faceAmount(),
                 view.chargeAmount(),
                 view.applicationFeeAmount(),
+                view.currency(),
                 view.confirmationRequired());
     }
 }

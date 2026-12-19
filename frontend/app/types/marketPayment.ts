@@ -172,5 +172,6 @@ export interface RecruitmentPaymentResponse {
   faceAmount: number
   chargeAmount: number
   applicationFeeAmount: number
+  currency: string
   confirmationRequired: boolean
 }

@@ -144,17 +144,17 @@ public class EscrowQueryService {
      * 支払者・受取側管理者向けの照会結果。金額は最小通貨単位で、通常照会では clientSecret を返さない。
      */
     public record PaymentView(UUID escrowId, EscrowStatus status, String clientSecret,
-                              long faceAmount, long chargeAmount, long applicationFeeAmount, boolean confirmationRequired) {
+                              long faceAmount, long chargeAmount, long applicationFeeAmount, String currency, boolean confirmationRequired) {
         static PaymentView forPayer(EscrowTransactionEntity escrow) {
             return new PaymentView(escrow.getId(), escrow.getStatus(), null, escrow.getFaceAmount(),
-                    escrow.getAmount(), escrow.getApplicationFeeAmount(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), escrow.getCurrency(),
                     escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
                     || (escrow.getStatus() == EscrowStatus.AUTHORIZED && escrow.getCaptureMode() == EscrowCaptureMode.AUTOMATIC));
         }
 
         static PaymentView forPayee(EscrowTransactionEntity escrow) {
             return new PaymentView(escrow.getId(), escrow.getStatus(), null, escrow.getFaceAmount(),
-                    escrow.getAmount(), escrow.getApplicationFeeAmount(), false);
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), escrow.getCurrency(), false);
         }
     }
 

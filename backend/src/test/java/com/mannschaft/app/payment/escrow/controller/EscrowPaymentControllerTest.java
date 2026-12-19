@@ -90,7 +90,7 @@ class EscrowPaymentControllerTest {
                 eq(EscrowSourceKind.RECRUITMENT), eq(100L), eq(200L), eq(PAYER_USER_ID)))
                 .willReturn(new EscrowQueryService.PaymentView(
                         ESCROW_ID, EscrowStatus.PENDING_CONFIRMATION, null,
-                        10_000L, 10_250L, 500L, true));
+                        10_000L, 10_250L, 500L, "JPY", true));
 
         mockMvc.perform(get("/api/v1/payment/escrow/recruitment/100/200/payment-intent"))
                 .andExpect(status().isOk())
@@ -112,7 +112,7 @@ class EscrowPaymentControllerTest {
         given(escrowQueryService.getEscrowView(eq(ESCROW_ID), eq(PAYER_USER_ID)))
                 .willReturn(new EscrowQueryService.PaymentView(
                         ESCROW_ID, EscrowStatus.PENDING_CONFIRMATION, null,
-                        10_000L, 10_250L, 500L, false));
+                        10_000L, 10_250L, 500L, "JPY", false));
 
         mockMvc.perform(get("/api/v1/payment/escrow/" + ESCROW_ID))
                 .andExpect(status().isOk())

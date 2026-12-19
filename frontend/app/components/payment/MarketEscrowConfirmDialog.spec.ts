@@ -38,6 +38,7 @@ function paymentView(status: string, clientSecret: string | null) {
       faceAmount: 1000,
       chargeAmount: 1025,
       applicationFeeAmount: 50,
+      currency: 'JPY',
       confirmationRequired: status === 'PENDING_CONFIRMATION',
     },
   }

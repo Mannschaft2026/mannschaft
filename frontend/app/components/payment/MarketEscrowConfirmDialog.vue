@@ -65,8 +65,10 @@ const feeAmount = computed(() =>
   view.value ? Math.max(0, view.value.chargeAmount - view.value.faceAmount) : 0,
 )
 
-function yen(amount: number): string {
-  return `¥${amount.toLocaleString()}`
+function formatAmount(amount: number, currency: string): string {
+  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency })
+  const digits = formatter.resolvedOptions().maximumFractionDigits
+  return formatter.format(amount / 10 ** digits)
 }
 
 function teardownElement() {
@@ -291,17 +293,17 @@ function extractHttpStatus(e: unknown): number | null {
             <dt class="text-surface-600">
               {{ t('market.payment.breakdown.faceAmountLabel') }}
             </dt>
-            <dd>{{ yen(view.faceAmount) }}</dd>
+            <dd>{{ formatAmount(view.faceAmount, view.currency) }}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-surface-600">
               {{ t('market.payment.breakdown.feeLabel') }}
             </dt>
-            <dd>{{ yen(feeAmount) }}</dd>
+            <dd>{{ formatAmount(feeAmount, view.currency) }}</dd>
           </div>
           <div class="mt-1 flex justify-between border-t border-surface-200 pt-1 font-semibold">
             <dt>{{ t('market.payment.breakdown.totalLabel') }}</dt>
-            <dd>{{ yen(view.chargeAmount) }}</dd>
+            <dd>{{ formatAmount(view.chargeAmount, view.currency) }}</dd>
           </div>
         </dl>
         <p class="mt-2 text-xs text-surface-500">
@@ -394,7 +396,7 @@ function extractHttpStatus(e: unknown): number | null {
     :open="reauthOpen"
     :organization="approval.prepared.value.payeeName"
     :item="approval.prepared.value.listingTitle"
-    :amount="`${approval.prepared.value.amount.toLocaleString()} ${approval.prepared.value.currency}`"
+    :amount="formatAmount(approval.prepared.value.amount, approval.prepared.value.currency)"
     :passkey-available="approval.passkeyAvailable.value"
     :email-available="true"
     :authenticate-passkey="approval.authenticatePasskey"
