@@ -156,14 +156,24 @@ export interface HourlyRateConsumption {
   amount: number
 }
 
-/** ユーザー別の合計と記録時給別内訳。BUDGET_ADMIN 保有時のみ返る。 */
+/** 利用者1名の勤務日・通貨別の消化内訳。 */
+export interface WorkDateConsumption {
+  work_date: string
+  currency: string
+  hours: number
+  amount: number
+}
+
+/** 予算閲覧権限で取得できる利用者別の消化内訳。 */
 export interface UserConsumption {
   user_id: number
   /** 内訳の通貨。内訳に複数の通貨が混在するときは null（異なる通貨の和に通貨を付けない） */
   currency: string | null
   amount: number
   hours: number
-  rate_breakdown: HourlyRateConsumption[]
+  work_date_breakdown?: WorkDateConsumption[]
+  /** 記録時給別の内訳は BUDGET_ADMIN 保有時のみ返る。 */
+  rate_breakdown?: HourlyRateConsumption[]
 }
 
 /**
