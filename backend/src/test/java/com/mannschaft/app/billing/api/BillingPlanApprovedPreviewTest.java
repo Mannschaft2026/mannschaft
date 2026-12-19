@@ -18,7 +18,7 @@ class BillingPlanApprovedPreviewTest {
                 now.getEpochSecond(), end.getEpochSecond(), true, "subscription", "price_new", "Upgrade");
         UUID id = UUID.randomUUID();
         var approved = new BillingPlanApprovalService.Details(id, id, 1L, "BASIC", "FULL", id, id,
-                "price_new", 1200L, 3300L, 777L, "JPY", 707L, 70L, now, end, List.of(line),
+                "price_new", 1200L, 3300L, 777L, "JPY", 707L, 70L, null, null, now, end, List.of(line),
                 "{}", id, now, end, now, 1, 42L, id, "cus_example", "sub_example");
         var same = new PlanChangeQuote("jpy", 777L, 707L, 70L, null, null, now, end, now, List.of(line));
         var changedAmount = new PlanChangeQuote("jpy", 778L, 708L, 70L, null, null, now, end, now, List.of(line));

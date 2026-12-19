@@ -42,7 +42,8 @@ class BillingPlanApprovalService {
 
     record Details(UUID contractId, UUID previewId, long contractVersion, String fromPlan, String toPlan,
                    UUID fromBand, UUID toBand, String stripePrice, long fromAmount, long nextAmount,
-                   long initialAmount, String currency, long amountExcludingTax, long taxAmount, Instant stripePeriodStart, Instant stripePeriodEnd,
+                   long initialAmount, String currency, long amountExcludingTax, long taxAmount, String invoiceTaxName, Integer invoiceTaxRate,
+                   Instant stripePeriodStart, Instant stripePeriodEnd,
                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
                    String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
                    Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription) { }
@@ -103,7 +104,7 @@ class BillingPlanApprovalService {
         var details = new Details(contractId, previewId, preview.getContractVersion(), contract.getPlanKey(), preview.getProductKey(),
                 from.getId(), to.getId(), to.getStripePriceRef(), amount.fromAmountIncludingTax(), amount.toAmountIncludingTax(),
                 amount.stripeAmountDueNow(), currency, amount.amountExcludingTax(), amount.taxAmount(),
-                amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(),
+                amount.invoiceTaxName(), amount.invoiceTaxRate(), amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(),
                 preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
                 preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef());
