@@ -59,11 +59,22 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
         assertThat(store.reserve(r)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
         assertThat(store.reserve(r)).isEqualTo(BillingPlanCompensationStore.ReservationResult.REPLAY);
         assertThat(store.readReservation(id)).isEqualTo(r);
+        assertThat(r.createKey()).isEqualTo("plan-invoice:"+id+":create");
+        assertThat(r.finalizeKey()).isEqualTo("plan-invoice:"+id+":finalize");
+        assertThat(r.payKey()).isEqualTo("plan-invoice:"+id+":pay");
+        assertThat(store.existsForOperation(UUID.fromString(id))).isTrue();
+        assertThat(store.existsForOperation(UUID.randomUUID())).isFalse();
+        assertThat(store.findOwnedInvoice("in_"+id, r.customer(), "pi_"+id)).isEmpty();
         var changed = new BillingPlanCompensationStore.Reservation(id, r.approvalId(), id, r.customer(), r.subscription(), "pm_other", 777, "JPY", r.priceSnapshotHash());
         assertThat(store.reserve(changed)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
         assertThat(store.bindFinalized(changed, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
         assertThat(store.bindFinalized(r, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
         assertThat(store.bindFinalized(r, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.REPLAY);
+        assertThat(store.findOwnedInvoice("in_"+id, r.customer(), "pi_"+id))
+                .contains(new BillingPlanCompensationStore.OwnedInvoice(UUID.fromString(id), "WAITING_PAYMENT"));
+        assertThat(store.findOwnedInvoice("in_"+id, "cus_other", "pi_"+id)).isEmpty();
+        assertThat(store.findOwnedInvoice("in_"+id, r.customer(), "pi_other")).isEmpty();
+        assertThat(store.findOwnedInvoice("IN_"+id, r.customer(), "pi_"+id)).isEmpty();
         assertThat(store.bindFinalized(r, "in_other", "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
     }
     private BillingPlanCompensationStore.Reservation reservation(String id) {

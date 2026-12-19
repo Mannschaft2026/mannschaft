@@ -8,6 +8,27 @@ final class BillingPlanCompensationStore {
     BillingPlanCompensationStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     record Snapshot(String state, String paidEvent, String switchKey, String refundKey, String refundRef) { }
+    record OwnedInvoice(java.util.UUID operationId, String state) { }
+
+    /** 予約段階から旧回収と旧 webhook の対象外にする。状態に依存しない。 */
+    boolean existsForOperation(java.util.UUID operationId) {
+        java.util.Objects.requireNonNull(operationId, "operationId");
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM billing_plan_compensation_attempts WHERE operation_id=?",
+                Integer.class, operationId.toString());
+        return count != null && count > 0;
+    }
+
+    /** 署名検証後に同一の invoice、Customer、PI が揃ったときだけ所有先を返す。 */
+    java.util.Optional<OwnedInvoice> findOwnedInvoice(String invoice, String customer, String intent) {
+        requireRef(invoice); requireRef(customer); requireRef(intent);
+        var rows = jdbc.query("""
+                SELECT operation_id, state FROM billing_plan_compensation_attempts
+                WHERE BINARY invoice_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY intent_ref=BINARY ?
+                """, (rs, row) -> new OwnedInvoice(java.util.UUID.fromString(rs.getString(1)), rs.getString(2)),
+                invoice, customer, intent);
+        if (rows.size() > 1) throw new IllegalStateException("ambiguous invoice ownership");
+        return rows.stream().findFirst();
+    }
     Snapshot read(String id) {
         return jdbc.queryForObject("SELECT state, paid_event_ref, switch_key, refund_key, refund_ref FROM billing_plan_compensation_attempts WHERE operation_id=?",
                 (rs, row) -> new Snapshot(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)), id);
@@ -24,9 +45,9 @@ final class BillingPlanCompensationStore {
                 throw new IllegalArgumentException("invalid approved terms");
             }
         }
-        String createKey() { return "billing-plan-" + operationId + "-create"; }
-        String finalizeKey() { return "billing-plan-" + operationId + "-finalize"; }
-        String payKey() { return "billing-plan-" + operationId + "-pay"; }
+        String createKey() { return "plan-invoice:" + operationId + ":create"; }
+        String finalizeKey() { return "plan-invoice:" + operationId + ":finalize"; }
+        String payKey() { return "plan-invoice:" + operationId + ":pay"; }
     }
     enum ReservationResult { CREATED, REPLAY, CONFLICT }
 
