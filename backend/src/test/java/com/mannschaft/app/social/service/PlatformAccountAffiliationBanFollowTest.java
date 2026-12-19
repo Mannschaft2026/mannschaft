@@ -50,6 +50,8 @@ class PlatformAccountAffiliationBanFollowTest {
     @Mock FollowRepository followRepository;
     @Mock SocialMapper socialMapper;
     @Mock UserRoleRepository userRoleRepository;
+    @Mock com.mannschaft.app.auth.service.UserRowLockService userRowLockService;
+    @Mock com.mannschaft.app.user.service.UserBlockQueryService userBlockQueryService;
     @InjectMocks FollowService service;
 
     @AfterEach
@@ -86,6 +88,10 @@ class PlatformAccountAffiliationBanFollowTest {
         given(userRoleRepository.existsPlatformAdminRoleByUserId(PLATFORM_USER_ID)).willReturn(1L);
         given(userRoleRepository.existsPlatformAdminRoleByUserId(GENERAL_USER_ID)).willReturn(0L);
         given(followRepository.save(any(FollowEntity.class))).willAnswer(inv -> inv.getArgument(0));
+        // CMP-261008-1704: USER 宛てフォローは両端の users 行をロックしてから判定する
+        given(userRowLockService.lockAll(GENERAL_USER_ID, TARGET_ID)).willReturn(java.util.Map.of(
+                GENERAL_USER_ID, com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE,
+                TARGET_ID, com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE));
 
         authenticateAs(PLATFORM_USER_ID);
         assertThatThrownBy(() -> controller.follow(new FollowRequest("USER", TARGET_ID)))

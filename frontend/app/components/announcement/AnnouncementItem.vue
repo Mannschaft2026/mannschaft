@@ -18,6 +18,9 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const router = useRouter()
 const { isRouteAvailable } = useRouteAvailability()
+// 広告のメニュー（通報・広告設定）と通報モーダルは範囲外（先行リリース A4-5 T2 / Q4）。
+// 配信済みの広告お知らせの本文と「広告」ラベルは閉鎖中も出し、メニューとモーダルだけ隠す（閉鎖・未取得・取得失敗も同じ）。
+const scopeOpen = useExtendedScopeOpen()
 const { formatDate, fromNow } = useDatetime()
 
 /** ソース種別アイコン（PrimeIcons）のマップ */
@@ -177,7 +180,7 @@ function handleClick(event: MouseEvent | KeyboardEvent) {
     </div>
 
     <!-- F09.17: 広告アクションメニュー -->
-    <div v-if="isAd" class="flex-shrink-0">
+    <div v-if="isAd && scopeOpen" class="flex-shrink-0">
       <Button
         icon="pi pi-ellipsis-v"
         text
@@ -230,7 +233,7 @@ function handleClick(event: MouseEvent | KeyboardEvent) {
 
     <!-- F09.17: 通報モーダル（広告フィードのみマウント） -->
     <AdReportModal
-      v-if="isAd && reportCampaignId"
+      v-if="isAd && scopeOpen && reportCampaignId"
       v-model:visible="reportModalVisible"
       :campaign-id="reportCampaignId"
       @click.stop

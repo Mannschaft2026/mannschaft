@@ -12,6 +12,7 @@ definePageMeta({ key: route => route.path })
 
 const route = useRoute()
 const { t } = useI18n()
+const { formatDateTime } = useDatetime()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
 const authStore = useAuthStore()
@@ -170,19 +171,19 @@ onMounted(() => load())
         <div class="text-xs text-gray-500">
           {{ t('recruitment.field.startAt') }}
         </div>
-        <div>{{ listing.startAt }}</div>
+        <div>{{ formatDateTime(listing.startAt) || '—' }}</div>
       </div>
       <div>
         <div class="text-xs text-gray-500">
           {{ t('recruitment.field.endAt') }}
         </div>
-        <div>{{ listing.endAt }}</div>
+        <div>{{ formatDateTime(listing.endAt) || '—' }}</div>
       </div>
       <div>
         <div class="text-xs text-gray-500">
           {{ t('recruitment.field.applicationDeadline') }}
         </div>
-        <div>{{ listing.applicationDeadline }}</div>
+        <div>{{ formatDateTime(listing.applicationDeadline) || '—' }}</div>
       </div>
       <div>
         <div class="text-xs text-gray-500">

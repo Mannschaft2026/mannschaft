@@ -1,5 +1,6 @@
 {
   "file_sharing": {
+    "teamPageTitle": "File sharing",
     "visibility": {
       "label": "Minimum visible role",
       "help": "Set the minimum role that can view or download this folder/file. If unset, all members can view it.",
@@ -102,6 +103,19 @@
       "downloadButton": "Download",
       "viewOnly": "This file is view-only and cannot be downloaded.",
       "footer": "This is a public link issued by the file sharing feature."
+    },
+    "browser": {
+      "root": "Root",
+      "createFolder": "Create folder",
+      "folderNamePlaceholder": "Folder name",
+      "empty": "No files",
+      "fileCount": "{count} files",
+      "loadFailed": "Failed to load the folder",
+      "downloadFailed": "Failed to download",
+      "fileDeleted": "File deleted",
+      "deleteFailed": "Failed to delete",
+      "folderCreated": "Folder created",
+      "createFailed": "Failed to create"
     }
   }
 }

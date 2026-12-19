@@ -35,7 +35,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -65,6 +68,7 @@ public class ShiftSlotService {
     private final ShiftSlotRepository slotRepository;
     private final ShiftPositionRepository positionRepository;
     private final ShiftScheduleRepository scheduleRepository;
+    private final ShiftPublicationReservationService publicationReservations;
     /** 手動割当の操作履歴（誰がいつ割り当て・解除したか）を記録するための履歴表。 */
     private final ShiftAssignmentRepository assignmentRepository;
     private final ShiftRequestRepository requestRepository;
@@ -132,7 +136,11 @@ public class ShiftSlotService {
         }
         List<ShiftSlotEntity> entities = slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(scheduleId);
         final boolean maskAssignments = masked;
-        return entities.stream().map(e -> applyMask(toSlotResponse(e), maskAssignments)).toList();
+        // ポジション名は枠ごとに引かず一括取得する（CMP-261005-2105 AC-20。枠数に比例した SELECT を出さない）
+        Map<Long, String> positionNames = loadPositionNames(entities, schedule.getTeamId());
+        return entities.stream()
+                .map(e -> applyMask(toSlotResponse(e, positionNames), maskAssignments))
+                .toList();
     }
 
     /**
@@ -144,10 +152,11 @@ public class ShiftSlotService {
      */
     @Transactional
     public ShiftSlotResponse createSlot(Long scheduleId, CreateShiftSlotRequest req) {
-        lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 枠時刻の検証（設計 F03.5 §11.2.5・単一の検証点）。
         ShiftSlotTimeValidator.validateTimeRange(
                 req.getStartTime(), req.getEndTime(), req.endsNextDayOrFalse());
+        requirePositionsInTeam(parent.getTeamId(), java.util.Collections.singletonList(req.getPositionId()));
         ShiftSlotEntity entity = ShiftSlotEntity.builder()
                 .scheduleId(scheduleId)
                 .slotDate(req.getSlotDate())
@@ -161,7 +170,7 @@ public class ShiftSlotService {
 
         entity = slotRepository.save(entity);
         log.info("シフト枠作成: id={}, scheduleId={}", entity.getId(), scheduleId);
-        return toSlotResponse(entity);
+        return toSlotResponse(entity, parent.getTeamId());
     }
 
     /**
@@ -173,10 +182,12 @@ public class ShiftSlotService {
      */
     @Transactional
     public List<ShiftSlotResponse> bulkCreateSlots(Long scheduleId, BulkCreateShiftSlotRequest req) {
-        lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 一括作成も単体作成と同じ検証点を通す（1 件でも不正ならトランザクションごと拒否）。
         req.getSlots().forEach(slotReq -> ShiftSlotTimeValidator.validateTimeRange(
                 slotReq.getStartTime(), slotReq.getEndTime(), slotReq.endsNextDayOrFalse()));
+        requirePositionsInTeam(parent.getTeamId(),
+                req.getSlots().stream().map(CreateShiftSlotRequest::getPositionId).toList());
         List<ShiftSlotEntity> entities = req.getSlots().stream()
                 .map(slotReq -> (ShiftSlotEntity) ShiftSlotEntity.builder()
                         .scheduleId(scheduleId)
@@ -192,7 +203,8 @@ public class ShiftSlotService {
 
         entities = slotRepository.saveAll(entities);
         log.info("シフト枠一括作成: scheduleId={}, count={}", scheduleId, entities.size());
-        return entities.stream().map(this::toSlotResponse).toList();
+        Map<Long, String> positionNames = loadPositionNames(entities, parent.getTeamId());
+        return entities.stream().map(e -> toSlotResponse(e, positionNames)).toList();
     }
 
     /**
@@ -234,6 +246,9 @@ public class ShiftSlotService {
                     req.getEndsNextDay() != null ? req.getEndsNextDay() : entity.isEndsNextDay());
         }
 
+        // ポジションの変更はスケジュールの所属チームのものに限る（他チームのポジション ID は存在しない ID と同じ 404）
+        requirePositionsInTeam(parent.getTeamId(), java.util.Collections.singletonList(req.getPositionId()));
+
         // 履歴記録のため更新前の割当を控える（CMP-260908-2117）。親・枠のロック取得後の現在値。
         List<Long> before = deserializeUserIds(entity.getAssignedUserIds());
         if (req.getAssignedUserIds() != null) {
@@ -245,7 +260,7 @@ public class ShiftSlotService {
         //  - 割当を置換するとき: 新しく入る人
         //  - 日付・時刻・日跨ぎを変えるとき: 変更後に枠にいる全員（もともといる人も、変更後の時刻で）
         //  - note だけの更新・既存の重なりが残る人だけの置換は判定しない（既存の重なりを理由に止めない）
-        requireNoOverlapAfterUpdate(entity, req, before);
+        guardUpdatedSlotInputs(entity, req, before);
 
         if (req.getSlotDate() != null && !req.getSlotDate().equals(entity.getSlotDate())) {
             if (!Boolean.TRUE.equals(req.getMoveRequestsConfirmed())
@@ -279,7 +294,7 @@ public class ShiftSlotService {
         publishAssignmentRemoved(parent, slotId, before, afterUpdate, userId);
         publishAssignmentAdded(parent, slotId, before, afterUpdate, userId);
         log.info("シフト枠更新: id={}", slotId);
-        return toSlotResponse(entity);
+        return toSlotResponse(entity, parent.getTeamId());
     }
 
     /**
@@ -338,6 +353,9 @@ public class ShiftSlotService {
         // 判定は書き込みより前。重なれば 409 SHIFT_042 で何も保存しない。
         List<Long> addedUserIds = currentUserIds.stream().filter(id -> !before.contains(id)).toList();
         requireNoOverlap(entity, addedUserIds, List.of());
+        if (!currentUserIds.equals(before)) {
+            publicationReservations.requireNoActiveReservationForSlotMutation(parent.getId());
+        }
 
         // managed entity を直接ミューテート（toBuilder().build() 行重複バグ回避）。
         entity.updateAssignedUserIds(serializeUserIds(currentUserIds));
@@ -353,7 +371,7 @@ public class ShiftSlotService {
                 request.addUserIds() != null ? request.addUserIds().size() : 0,
                 request.removeUserIds() != null ? request.removeUserIds().size() : 0);
         // warnings は応答の互換のため項目を残すが、重なりは 409 で拒否するので常に空（CMP-261125-2115 AC-20）。
-        return toSlotResponse(entity).toBuilder().warnings(List.of()).build();
+        return toSlotResponse(entity, parent.getTeamId()).toBuilder().warnings(List.of()).build();
     }
 
     /**
@@ -382,6 +400,7 @@ public class ShiftSlotService {
         // 同じシフト表の時間が重なる枠に受諾者がいれば拒否する（部分重なりも。CMP-261125-2115 AC-16）。
         // 交代は承認時にだけ判定する。交代依頼・枠・履歴のどれも変えずに 409 を返す。
         requireNoOverlap(slot, List.of(accepterId), List.of());
+        publicationReservations.requireNoActiveReservationForSlotMutation(slot.getScheduleId());
 
         List<Long> after = new ArrayList<>(before);
         after.set(requesterIndex, accepterId);
@@ -427,11 +446,11 @@ public class ShiftSlotService {
     }
 
     /**
-     * 枠更新（E3/E4）の重なり判定。変更後の日付・時刻・日跨ぎで判定する。呼び出しは {@code applyUpdate} の前。
+     * 枠の入力が変わるときは公開予約を照合し、変更後の日付・時刻・日跨ぎで重なりを判定する。
      *
      * @param before 更新前（親・枠のロック後の現在値）の割当
      */
-    private void requireNoOverlapAfterUpdate(ShiftSlotEntity entity, UpdateShiftSlotRequest req, List<Long> before) {
+    private void guardUpdatedSlotInputs(ShiftSlotEntity entity, UpdateShiftSlotRequest req, List<Long> before) {
         java.time.LocalDate date = req.getSlotDate() != null ? req.getSlotDate() : entity.getSlotDate();
         java.time.LocalTime start = req.getStartTime() != null ? req.getStartTime() : entity.getStartTime();
         java.time.LocalTime end = req.getEndTime() != null ? req.getEndTime() : entity.getEndTime();
@@ -441,6 +460,9 @@ public class ShiftSlotService {
                 || !end.equals(entity.getEndTime())
                 || endsNextDay != entity.isEndsNextDay();
         List<Long> after = req.getAssignedUserIds() != null ? req.getAssignedUserIds() : before;
+        if (timeChanged || !after.equals(before)) {
+            publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
+        }
 
         List<Long> toCheck;
         if (timeChanged) {
@@ -562,6 +584,7 @@ public class ShiftSlotService {
         }
         // 時間が重なる枠への移動は 409 で拒否する（書き換え前に判定する）。移動元は外す当人なので突き合わせない。
         requireNoOverlap(target, List.of(movingUserId), List.of(source.getId()));
+        publicationReservations.requireNoActiveReservationForSlotMutation(scheduleId);
 
         List<Long> sourceAfter = new ArrayList<>(sourceBefore);
         sourceAfter.remove(movingUserId);
@@ -584,8 +607,8 @@ public class ShiftSlotService {
                 scheduleId, sourceSlotId, targetSlotId, movingUserId);
         // warnings は応答の互換のため項目を残すが、重なりは 409 で拒否するので常に空（CMP-261125-2115 AC-20）。
         return new SlotAssignmentMoveResponse(
-                toSlotResponse(source),
-                toSlotResponse(target).toBuilder().warnings(List.of()).build());
+                toSlotResponse(source, parent.getTeamId()),
+                toSlotResponse(target, parent.getTeamId()).toBuilder().warnings(List.of()).build());
     }
 
     /**
@@ -597,6 +620,7 @@ public class ShiftSlotService {
     public void deleteSlot(Long slotId) {
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
         lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
         // 枠で削除日時を一度だけ確定し、配下の希望・割当へ同じDB値をコピーする。
         if (slotRepository.softDeleteById(slotId) != 1) {
             throw new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
@@ -651,15 +675,56 @@ public class ShiftSlotService {
     }
 
     /**
-     * エンティティをレスポンスDTOに変換する。
+     * 枠群が参照するポジション名を、スケジュールの所属チームを条件に 1 クエリで取得する。
+     * 参照欠損・他チームのポジションはマップに含まれない（他チームのポジション名を返さない）。
      */
-    private ShiftSlotResponse toSlotResponse(ShiftSlotEntity entity) {
-        String positionName = null;
-        if (entity.getPositionId() != null) {
-            positionName = positionRepository.findById(entity.getPositionId())
-                    .map(ShiftPositionEntity::getName)
-                    .orElse(null);
+    private Map<Long, String> loadPositionNames(List<ShiftSlotEntity> entities, Long teamId) {
+        List<Long> positionIds = entities.stream()
+                .map(ShiftSlotEntity::getPositionId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (positionIds.isEmpty()) {
+            return Map.of();
         }
+        Map<Long, String> names = new HashMap<>();
+        positionRepository.findByIdInAndTeamId(positionIds, teamId).forEach(p -> names.put(p.getId(), p.getName()));
+        return names;
+    }
+
+    /**
+     * 書き込みで指定されたポジションがすべてスケジュールの所属チームのものか検証する（null は未設定として許す）。
+     * 他チームのポジション・存在しない ID は区別せず 404 SHIFT_004 で拒否する。
+     */
+    private void requirePositionsInTeam(Long teamId, java.util.Collection<Long> positionIds) {
+        java.util.Set<Long> ids = positionIds.stream().filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        if (ids.isEmpty()) {
+            return;
+        }
+        if (positionRepository.findByIdInAndTeamId(ids, teamId).size() != ids.size()) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        }
+    }
+
+    /**
+     * エンティティをレスポンスDTOに変換する（単体取得・更新系。ポジション名はチームを条件に 1 件ぶんだけ引く）。
+     */
+    private ShiftSlotResponse toSlotResponse(ShiftSlotEntity entity, Long teamId) {
+        Map<Long, String> positionNames = new HashMap<>();
+        if (entity.getPositionId() != null) {
+            positionRepository.findByIdAndTeamId(entity.getPositionId(), teamId)
+                    .map(ShiftPositionEntity::getName)
+                    .ifPresent(name -> positionNames.put(entity.getPositionId(), name));
+        }
+        return toSlotResponse(entity, positionNames);
+    }
+
+    /**
+     * エンティティをレスポンスDTOに変換する（ポジション名は呼び出し側が一括取得したマップから引く）。
+     */
+    private ShiftSlotResponse toSlotResponse(ShiftSlotEntity entity, Map<Long, String> positionNames) {
+        String positionName = entity.getPositionId() == null ? null : positionNames.get(entity.getPositionId());
 
         return ShiftSlotResponse.builder()
                 .id(entity.getId())

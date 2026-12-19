@@ -3,6 +3,8 @@ package com.mannschaft.app.schedule.authz;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ReadRequestContext;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.schedule.ScheduleKeepErrorCode;
@@ -62,6 +64,8 @@ public class ScheduleKeepAccessGuard {
     private final ScheduleKeepRepository scheduleKeepRepository;
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールを MEMBER 以上と扱わない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 当該スコープでキープを扱えるか（閲覧・作成の入口）を検証する。
@@ -90,6 +94,15 @@ public class ScheduleKeepAccessGuard {
         boolean allowed = accessControlService.hasRoleOrAbove(
                 viewerUserId, scope.id(), scope.type().membershipScopeType(), REQUIRED_ROLE_MEMBER);
         if (!allowed) {
+            throw notFound();
+        }
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: hasRoleOrAbove は user_roles のロールも数えるため、非公開チームでは
+        // 在籍を失ってロールだけが残った元管理者にもチームのキープ一覧（他の人のキープ・作成者名）を返していた。読み取りの要求には
+        // 親チーム上限（区分 (b)。docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を AND し、越える人は同じ 404 に畳む。
+        // 書き込み（作成・並べ替え）の判定は本戦役前と同一（F00 §20.5.1）。個々のキープの参照は Resolver（requireViewable）が上限を課す。
+        if (scope.type() == ScheduleKeepScopeType.TEAM && ReadRequestContext.isReadRequest()
+                && scopeContentAccessGate.isBeyondTeamContentCap(
+                        viewerUserId, scope.id(), scope.type().membershipScopeType())) {
             throw notFound();
         }
     }

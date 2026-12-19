@@ -115,6 +115,12 @@ export default defineConfig({
         '**/real/action-memo-team-post-split.spec.ts',
         // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する
         '**/real/cmp260902-1017-receipt-void.real.spec.ts',
+        // 専用設定 playwright-cmp261201-2347-closure.config.ts でのみ実行（閉鎖キー・機能別キー・公開 FAQ・公開設定を管理 API で
+        // 切り替えるため、BE を共有する他 spec と並べない）
+        '**/real/cmp-261201-2347-route-closure.real.spec.ts',
+        '**/real/cmp-261201-2347-closed-links.real.spec.ts',
+        // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
+        '**/real/cmp-261217-2357-*.real.spec.ts',
       ],
       dependencies: ['setup-real-user'],
     },

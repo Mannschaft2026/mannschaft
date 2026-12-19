@@ -1,5 +1,6 @@
 {
   "file_sharing": {
+    "teamPageTitle": "文件共享",
     "visibility": {
       "label": "最低可见角色",
       "help": "设置可以查看或下载此文件夹/文件的最低角色。未指定时，所有成员均可查看。",
@@ -102,6 +103,19 @@
       "downloadButton": "下载",
       "viewOnly": "此文件仅可查看，无法下载。",
       "footer": "此链接是由文件共享功能签发的公开链接。"
+    },
+    "browser": {
+      "root": "根目录",
+      "createFolder": "创建文件夹",
+      "folderNamePlaceholder": "文件夹名称",
+      "empty": "没有文件",
+      "fileCount": "{count} 个文件",
+      "loadFailed": "加载文件夹失败",
+      "downloadFailed": "下载失败",
+      "fileDeleted": "文件已删除",
+      "deleteFailed": "删除失败",
+      "folderCreated": "文件夹已创建",
+      "createFailed": "创建失败"
     }
   }
 }

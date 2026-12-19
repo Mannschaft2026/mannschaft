@@ -68,6 +68,8 @@ const confirmDialog = useConfirm()
 // 非 pinned 3 件目の直後に 1 枠だけ差し込む。ANNOUNCEMENT 広告カード（isAdvertisement）の
 // 直前直後は避け、該当時は次のアイテム後ろへ繰り下げる（設計 §8.3）。
 const spotlightApi = useSpotlightApi()
+// 広告枠は範囲外（先行リリース A4-5 T2）。閉鎖・未取得・取得失敗では描かず、取得もしない（fail-closed）。
+const scopeOpen = useExtendedScopeOpen()
 const spotlightItems = ref<SpotlightItem[]>([])
 /** 掲載面の取得中フラグ（ロード中は差込位置に固定スケルトンを確保して CLS を防ぐ）。 */
 const spotlightLoading = ref(true)
@@ -75,6 +77,11 @@ const spotlightLoading = ref(true)
 const spotlightInfeedItem = computed(() => spotlightItems.value[0])
 
 async function loadSpotlight() {
+  if (!scopeOpen.value) {
+    spotlightItems.value = []
+    spotlightLoading.value = false
+    return
+  }
   spotlightLoading.value = true
   try {
     // scopeId には数値のチーム ID が必要。フィード項目の scopeId が数値のチーム ID（BE の Long）。
@@ -171,6 +178,11 @@ watch(() => [preview.state.value, preview.item.value] as const, async ([state, t
   catch (reason) {
     handleApiError(reason)
   }
+})
+
+// 閉鎖状態が後から開放と確定したとき（未取得→開）に、フィード取得済みなら広告枠を取りに行く
+watch(scopeOpen, (open) => {
+  if (open && feed.value.length > 0) void loadSpotlight()
 })
 
 async function loadPage(): Promise<void> {
@@ -327,7 +339,7 @@ function onDeleteConfirm(id: number) {
                 <!-- CLS 防止: 取得中は 96px 固定スケルトンで枠を確保し、解決後に slot へ差し替える。 -->
                 <!-- 取得完了かつ候補なし（item 無し）のときのみ枠を畳む。 -->
                 <div
-                  v-if="idx === spotlightInsertIndex - 1 && (spotlightLoading || spotlightInfeedItem)"
+                  v-if="scopeOpen && idx === spotlightInsertIndex - 1 && (spotlightLoading || spotlightInfeedItem)"
                   class="spotlight-infeed py-2"
                   data-testid="spotlight-infeed"
                   :style="spotlightInfeedStyle"

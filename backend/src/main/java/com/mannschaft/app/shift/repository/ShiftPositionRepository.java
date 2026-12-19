@@ -3,6 +3,7 @@ package com.mannschaft.app.shift.repository;
 import com.mannschaft.app.shift.entity.ShiftPositionEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +26,11 @@ public interface ShiftPositionRepository extends JpaRepository<ShiftPositionEnti
      * チームIDとIDでポジションを取得する。
      */
     Optional<ShiftPositionEntity> findByIdAndTeamId(Long id, Long teamId);
+
+    /**
+     * チームに属するポジションだけを ID 群でまとめて取得する（他チームのポジションは返さない）。
+     */
+    List<ShiftPositionEntity> findByIdInAndTeamId(Collection<Long> ids, Long teamId);
 
     /**
      * チームIDとポジション名でポジションを検索する（重複チェック用）。

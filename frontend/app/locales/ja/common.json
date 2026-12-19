@@ -267,7 +267,9 @@
     "noFollowers": "フォロワーはいません",
     "loadMore": "もっと見る",
     "unfollow": "フォロー解除",
-    "advanced_settings": "詳細設定"
+    "advanced_settings": "詳細設定",
+    "follow": "フォロー",
+    "followFailed": "フォロー操作に失敗しました。時間をおいて再度お試しください"
   },
   "dialog": {
     "confirm_delete": "本当に削除しますか？この操作は取り消せません。",
@@ -503,6 +505,14 @@
     "load_error": "年間行事計画の取得に失敗しました",
     "copy_error": "コピーに失敗しました",
     "copy_success": "前年度の行事をコピーしました"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}、{name}さん",
+    "defaultUserName": "ユーザー"
+  },
+  "teamChat": {
+    "pageTitle": "チャット",
+    "selectChannel": "チャンネルを選択してください"
   },
   "greeting": {
     "earlyMorning": "おはようございます",
@@ -1034,6 +1044,20 @@
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
       "success": "記事を複製しました。新しい下書きを開きます",
       "failed": "記事の複製に失敗しました"
+    },
+    "visibility": {
+      "label": "公開範囲",
+      "option": {
+        "PUBLIC": "全体に公開",
+        "FOLLOWERS_ONLY": "フォロワーのみ",
+        "PRIVATE": "自分だけ(非公開)",
+        "MEMBERS_ONLY": "メンバーのみ",
+        "OTHER": "その他(現在の設定を維持)"
+      },
+      "downgradedNotice": "この記事は匿名名義のため、フォロワー限定にはできません。公開範囲を「自分だけ(非公開)」に変更しました。保存すると反映されます。",
+      "followersOnlyRealNameOnly": "「フォロワーのみ」は、実名で書く個人ブログの記事だけ選べます。",
+      "followersOnlyNotAllowed": "「フォロワーのみ」は、実名の個人ブログ記事だけ選べます。公開範囲を変更してください。",
+      "lockedWhileBusy": "保存・公開の処理が終わるまで、公開範囲は変更できません。"
     }
   },
   "todo": {
@@ -2497,6 +2521,7 @@
       "noParticipants": "参加者は登録されていません",
       "attachments": "添付ファイル",
       "attachment": "添付ファイル {id}",
+      "attachmentUnavailable": "閲覧できない添付ファイル",
       "sourceSchedule": "元の予定",
       "openSchedule": "予定を開く",
       "scheduleUnavailable": "元の予定は閲覧できません",
@@ -3118,6 +3143,7 @@
     "roleChangeFailed": "ロール変更に失敗しました",
     "removed": "メンバーを除外しました",
     "removeFailed": "メンバー除外に失敗しました",
+    "removeAria": "{name}をメンバーから除外",
     "remove": {
       "confirmTitle": "メンバーの除外",
       "confirmMessage": "{name} をメンバーから除外しますか？"
@@ -3411,6 +3437,7 @@
       "CLUB": "クラブ・サークル",
       "CLINIC": "クリニック",
       "CLASS": "クラス",
+      "SCHOOL": "学校",
       "COMMUNITY": "コミュニティ",
       "COMPANY": "企業",
       "FAMILY": "家族",

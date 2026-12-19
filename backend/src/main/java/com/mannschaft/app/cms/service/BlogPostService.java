@@ -17,8 +17,6 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.RevisionResponse;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
@@ -70,11 +68,11 @@ import java.util.stream.Collectors;
  * <p>記事 CRUD・公開制御を担当する。リファクタリング第10弾で次のサブサービスへ責務分離した:
  * <ul>
  *   <li>{@link BlogPostRevisionService} — リビジョン履歴の取得/復元/保存</li>
- *   <li>{@link BlogPostShareService} — 共有・プレビュートークン</li>
+ *   <li>{@link BlogPostShareService} — プレビュートークン（旧共有は CMP-261216-1649 で撤去）</li>
  * </ul>
  *
  * <p>本クラスは Controller から呼ばれる public シグネチャを完全維持し、
- * リビジョン・共有系のメソッドは委譲先サブサービスへそのまま転送する。
+ * リビジョン・プレビュートークン系のメソッドは委譲先サブサービスへそのまま転送する。
  */
 @Slf4j
 @Service
@@ -90,6 +88,8 @@ public class BlogPostService {
 
     private final BlogMediaAclService mediaAclService;
     private final BlogMediaCopyService mediaCopyService;
+    /** 掲載元の個人記事の削除で写し・申請を連動させる（CMP-261207-0834。削除と同じ取引）。 */
+    private final BlogPublicationCascadeService publicationCascadeService;
     private final BlogRanchPublicationCapture ranchPublicationCapture;
 
     private final BlogPostRepository postRepository;
@@ -287,7 +287,21 @@ public class BlogPostService {
     public BlogPostResponse getMyPostById(Long postId, Long userId) {
         BlogPostEntity entity = postRepository.findByIdAndAuthorIdAndDeletedAtIsNull(postId, userId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-        return cmsMapper.toBlogPostResponse(entity);
+        return cmsMapper.toBlogPostResponse(entity).toBuilder()
+                .identity(entity.getSocialProfileId() != null ? "SOCIAL_PROFILE" : "REAL_NAME")
+                .build();
+    }
+
+    /**
+     * FOLLOWERS_ONLY を選べるのは実名の個人ブログ記事だけ（CMP-261008-1704 §2.1・AC-11）。
+     * チーム・組織の記事と、匿名名義（social_profile_id あり）の記事は 400。
+     */
+    private static void assertFollowersOnlyAllowed(Visibility visibility, Long teamId, Long organizationId,
+                                                   Long socialProfileId) {
+        if (visibility == Visibility.FOLLOWERS_ONLY
+                && (teamId != null || organizationId != null || socialProfileId != null)) {
+            throw new BusinessException(CmsErrorCode.FOLLOWERS_ONLY_NOT_ALLOWED);
+        }
     }
 
     /**
@@ -398,6 +412,8 @@ public class BlogPostService {
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
                 : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
 
+        assertFollowersOnlyAllowed(visibility, resolvedTeamId, resolvedOrgId, request.getSocialProfileId());
+
         // チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
         // （掲載申請モデル。CMP-261207-0832。MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN・SUPPORTER・非所属・
         // SYSTEM_ADMIN 単独は 403。部員は個人ブログに書いて掲載申請する）。判定は書込の門と同じ。
@@ -505,6 +521,11 @@ public class BlogPostService {
 
         Visibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
+        if (request.getVisibility() != null) {
+            // 明示された visibility を検証する（未送信なら現在値を維持するので対象外）
+            assertFollowersOnlyAllowed(visibility, entity.getTeamId(), entity.getOrganizationId(),
+                    entity.getSocialProfileId());
+        }
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : entity.getPriority();
         // 自分自身は除外して判定する。DB 照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと
@@ -583,7 +604,22 @@ public class BlogPostService {
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         entity.softDelete();
         postRepository.save(entity);
+        cascadeIfPublicationSource(List.of(entity));
         log.info("記事削除: postId={}", id);
+    }
+
+    /**
+     * 論理削除した記事のうち掲載元になりうる個人記事について、掲載の連動（写しの取り下げ・申請の取消・固定の解除）を
+     * 同じ取引で行う（CMP-261207-0834。AC-56a〜56e・57）。チーム・組織の記事・写しは対象外。
+     */
+    private void cascadeIfPublicationSource(List<BlogPostEntity> deletedPosts) {
+        List<Long> sources = deletedPosts.stream()
+                .filter(BlogPublicationRequestTxService::isPersonalPost)
+                .map(BlogPostEntity::getId)
+                .toList();
+        if (!sources.isEmpty()) {
+            publicationCascadeService.onSourcePostsDeleted(sources);
+        }
     }
 
     /**
@@ -601,6 +637,8 @@ public class BlogPostService {
     public BlogPostResponse duplicatePost(Long id, Long userId) {
         BlogPostEntity original = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, original, userId);
+        assertFollowersOnlyAllowed(original.getVisibility(), original.getTeamId(), original.getOrganizationId(),
+                original.getSocialProfileId());
         String newSlug = uniqueSlug(original.getTeamId(), original.getOrganizationId(), original.getUserId(),
                 generateSlug(original.getTitle() + "-copy"));
         short readingTime = calculateReadingTime(original.getBody());
@@ -731,22 +769,33 @@ public class BlogPostService {
         }
 
         List<Long> skippedIds = new ArrayList<>();
+        List<BlogPostEntity> deleted = new ArrayList<>();
         int processedCount = 0;
         // 一括操作は全件を同一の基準時刻で判定する（処理中に時刻が跨いで挙動が割れないように）。
         LocalDateTime baseTime = LocalDateTime.now();
 
+        // 1 巡目: 全件の門を先に通す（どれかで 403・409 になれば、どの記事も変えずに全体を中断する）
+        Map<Long, BlogPostEntity> targets = new java.util.LinkedHashMap<>();
         for (Long id : request.getIds()) {
             BlogPostEntity entity = request.getRanchCaptureContext()!=null ? postRepository.findForPublicationUpdate(id).orElse(null) : postRepository.findById(id).orElse(null);
             if (entity == null) {
-                skippedIds.add(id);
                 continue;
             }
             // 認可根治戦役 Wave3-B7: 一括操作は対象記事ごとに所有者/スコープADMINを検証する。
             // 閲覧できるが書込できない記事が1件でも含まれる場合は即座に403で全体を中断する
             // （fail-closed。部分適用による越境操作の既成事実化を防ぐ）。
             // CMP-261125-2033: 書込できず閲覧もできない記事は、存在オラクル対策として不存在 ID と同じく skip する。
-            if (!BlogPostViewAccessGuard.writableOrSkipHidden(
+            // CMP-261207-0834: 書込できる者が写しを含めると 409 CMS_008 で全体を中断する（AC-46a）。
+            if (BlogPostViewAccessGuard.writableOrSkipHidden(
                     contentVisibilityChecker, accessControlService, entity, userId)) {
+                targets.put(id, entity);
+            }
+        }
+
+        // 2 巡目: 門を通った記事だけを処理する（不存在・閲覧できない記事は skipped）
+        for (Long id : request.getIds()) {
+            BlogPostEntity entity = targets.get(id);
+            if (entity == null) {
                 skippedIds.add(id);
                 continue;
             }
@@ -764,6 +813,7 @@ public class BlogPostService {
                 case "DELETE" -> {
                     entity.softDelete();
                     postRepository.save(entity);
+                    deleted.add(entity);
                     processedCount++;
                 }
                 case "PUBLISH" -> {
@@ -792,6 +842,8 @@ public class BlogPostService {
             }
         }
 
+        // 掲載元の個人記事の削除の連動は、全件の削除を終えてから 1 回でまとめて行う（記事の件数に比例させない）
+        cascadeIfPublicationSource(deleted);
         log.info("一括操作: action={}, processed={}, skipped={}", request.getAction(), processedCount, skippedIds.size());
         return new BulkActionResponse(processedCount, skippedIds, request.getAction());
     }
@@ -828,22 +880,6 @@ public class BlogPostService {
     }
 
     /**
-     * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
-        return shareService.sharePost(postId, userId, request);
-    }
-
-    /**
-     * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public void revokeShare(Long postId, Long shareId, Long userId) {
-        shareService.revokeShare(postId, shareId, userId);
-    }
-
-    /**
      * セルフレビュー結果を処理する。
      */
     @Transactional
@@ -861,6 +897,10 @@ public class BlogPostService {
         BlogPostEntity saved = postRepository.save(entity);
         // flush して、応答の audit.version を加算後の値にする
         postRepository.flush();
+        if (saved.getDeletedAt() != null) {
+            // self-review の DELETE（牧場 native 経路を含む）。掲載元の個人記事なら写し・申請を連動させる
+            cascadeIfPublicationSource(List.of(saved));
+        }
         log.info("セルフレビュー: postId={}, action={}", postId, request.getAction());
         return cmsMapper.toBlogPostResponse(saved);
     }
@@ -892,6 +932,8 @@ public class BlogPostService {
         // 書けない人は、閲覧できれば 403 PUBLIC_011、閲覧できなければ存在オラクル対策として不存在と同一の 404 CMS_001。
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, post, requestUserId,
                 canWriteViaGate(post, requestUserId), PublicViewErrorCode.PUBLIC_011);
+        // 写しは公開ページ表示の切替もできない（CMP-261207-0834。書込の門を通った後に封鎖する）
+        BlogPostViewAccessGuard.assertNotPublicationCopy(post);
         post.updatePublicVisible(publicVisible);
         BlogPostEntity saved = postRepository.save(post);
         // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる）
@@ -970,7 +1012,16 @@ public class BlogPostService {
         }
         String resolvedBody = blogBodyMediaResolver.resolveBody(
                 content.body(), scope.scopeType(), scope.scopeId(), entity.getId());
-        if (resolvedBody == null || resolvedBody.equals(content.body())) {
+        if (resolvedBody == null) {
+            resolvedBody = content.body();
+        }
+        // カバー画像も本文と同じ関門で署名する（CMP-261207-0834 AC-79。写しのカバーは掲載先へ複製したキー）
+        String resolvedCover = blogBodyMediaResolver.resolveCoverImage(
+                content.coverImageUrl(), scope.scopeType(), scope.scopeId(), entity.getId());
+        if (resolvedCover == null) {
+            resolvedCover = content.coverImageUrl();
+        }
+        if (resolvedBody.equals(content.body()) && java.util.Objects.equals(resolvedCover, content.coverImageUrl())) {
             return dto;
         }
         BlogPostResponse.BlogPostContentDto resolved = new BlogPostResponse.BlogPostContentDto(
@@ -978,7 +1029,7 @@ public class BlogPostService {
                 content.slug(),
                 resolvedBody,
                 content.excerpt(),
-                content.coverImageUrl());
+                resolvedCover);
         return dto.toBuilder().content(resolved).build();
     }
 

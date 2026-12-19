@@ -1,7 +1,7 @@
 # 認可の機械巡回試験（authz matrix patrol）
 
 > 戦役: CMP-261216-0851「認可の根治 第一陣」
-> 入力: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（先行リリース範囲内の全 API 624 行の5区分。説明は [`authz_scope_in_classification.md`](authz_scope_in_classification.md)）
+> 入力: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（先行リリース範囲内の全 API 988 行の5区分。説明は [`authz_scope_in_classification.md`](authz_scope_in_classification.md)）
 > 区分の定義: 絵図隊の `docs/security/authz_entry_contract_map.md` §1（PR #5860）。**本書は分類台帳（PR #5862）と上記の定義が main に入っていることを前提にする。**
 
 ## 目的
@@ -151,6 +151,10 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 書き込み巡回で行数が変わったテーブルは `error_reports` だけで、5xx 応答時に例外ハンドラが記録する副作用のため無視リストに載せた（5xx 自体は `SERVER_5XX` で数える）。
 
 これらは「要確認」であり、製品の欠陥か分類台帳の誤りかは断定していない。存在秘匿の破れの多くは「実在すれば 403、不在なら 404」の割れ方で、設計判断（存在を隠さない）かもしれない。
+
+## 再実測（2026-12-17、分類台帳 988 行。陣 A4-5 T1）
+
+戦役 CMP-261201-2347 陣 A4-5 T1 で画面→API 抽出を是正し、範囲内に 373 行が新たに出た（10 行は誤抽出として消えた）。再生成モードで巡回し直し、例外台帳を作り直した（既存の行の理由は引き継いだ）。巡回した行 988、要求 3535 件（書き込み 1897 件）。新しく出た違反 31 件はすべて新しい行のもので、内訳は `EXISTENCE_HIDING`（他テナント管理者、slug・公開 ID で引く GET）25 件、`SERVER_5XX` 3 件（`GET /api/v1/bulletin/reactions` の 3 主体）、`CROSS_TENANT_ADMIN_2XX`・`OUTSIDER_2XX`・`TYPE_CONFUSION_2XX` 各 1 件（`POST /api/v1/organizations/{orgId}/announcements/read-all`）。理由は「初回実測（要確認）」のままで、直すのは後続の戦役。
 
 ## 検査を飛ばした行の数え方
 

@@ -19,6 +19,7 @@ const {
   ready: permissionsReady,
   forbidden: permissionsForbidden,
   canView,
+  canRecordDaily,
   loadPermissions,
 } = useAttendancePermissions(teamSlug)
 
@@ -150,6 +151,7 @@ onGateOk(loadPage)
           <TransitionAlertBanner
             :alerts="alerts"
             :team-id="teamSlug"
+            :can-resolve="permissionsReady && canRecordDaily"
             @resolved="onResolved"
           />
         </div>

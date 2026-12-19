@@ -104,7 +104,11 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
     private static final List<String> EXISTING_DOMAINS = List.of(
             "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing", "ranch", "diagnosis",
             // member は歴代紹介の紐付けだけを解除する。詳細は TeamMemberProfilePurgeRetentionIT で検証。
-            "effortrecord", "moduleevent", "member");
+            "effortrecord", "moduleevent", "member",
+            // CMP-261217-1530: 本名スナップショットの匿名化（検証は各 *AuthorSnapshotPurgeIT）
+            "publicview", "event",
+            // CMP-261008-1704 高1: USER フォロー行の両方向削除（検証は UserFollow 系の purge 試験）
+            "social");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(
             TABLES.stream().filter(table -> !table.equals("dashboard_scope_tab_order")),
             Stream.of("user_action_memo_settings", "action_memo_tags", "point_card_user_settings",
