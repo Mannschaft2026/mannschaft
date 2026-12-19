@@ -254,10 +254,12 @@ async function finalizeCurrentPayment(item: PayableDueItem, memberPaymentId: num
   const key = makeKey(item.beneficiaryUserId, item.paymentItemId)
   const deadline = Date.now() + 10_000
   let paid = false
+  let terminal = false
   while (Date.now() < deadline) {
     const res = await paymentApi.getConnectCheckoutStatus(item.paymentItemId, memberPaymentId)
     paid = res.data.status === 'PAID'
-    if (paid) break
+    terminal = res.data.status === 'CANCELLED' || res.data.status === 'REFUNDED'
+    if (paid || terminal) break
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
   if (paid) {
@@ -273,6 +275,19 @@ async function finalizeCurrentPayment(item: PayableDueItem, memberPaymentId: num
     activeCheckout.value = null
     persistBatch()
     await processNext()
+  } else if (terminal) {
+    replaceRunStatus(key, 'FAILED')
+    approvedCheckout.value = null
+    pendingQueue.value = []
+    activeCheckout.value = null
+    processing.value = false
+    sessionStorage.removeItem(APPROVED_STORAGE_KEY)
+    sessionStorage.removeItem(BATCH_STORAGE_KEY)
+    sessionStorage.removeItem(CURRENT_STORAGE_KEY)
+    sessionStorage.removeItem(RUN_STORAGE_KEY)
+    paymentError.value = t('payment.guardianBulkPayment.paymentError')
+    await loadItems()
+    showResult.value = true
   } else {
     replaceRunStatus(key, 'REFLECTING')
     await stopRun(t('payment.guardianBulkPayment.webhookPending'))
