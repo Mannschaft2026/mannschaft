@@ -123,8 +123,8 @@ public class MemberRefundApprovalService {
 
     /** 送信時にも既存試行と権限を再評価し、同じ返金行をロックする。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public MemberRefundAttemptEntity lockApprovedAttempt(Scope scope, Long scopeId, Long itemId, Long paymentId,
-                                                          UUID approvalId, PaymentApprovalActor actor) {
+    MemberRefundAttemptEntity lockApprovedAttempt(Scope scope, Long scopeId, Long itemId, Long paymentId,
+                                                   UUID approvalId, PaymentApprovalActor actor) {
         var item = authorize(scope, scopeId, itemId, actor);
         var payment = lockPaymentAndEscrow(paymentId, itemId);
         if (approvalId == null) throw required();
