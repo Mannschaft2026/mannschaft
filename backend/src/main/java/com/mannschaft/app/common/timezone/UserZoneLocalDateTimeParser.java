@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.timezone;
 
+import org.springframework.modulith.NamedInterface;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -86,6 +87,7 @@ import java.time.format.DateTimeParseException;
  * 実測値は {@code LocalDateTimeTimezoneDeserializerTest} の
  * 「DST_gap_存在しない時刻は前送りされる」「DST_overlap_早い方のオフセットが採用される」で固定している。</p>
  */
+@NamedInterface("wall-clock-boundary")
 public final class UserZoneLocalDateTimeParser {
 
     /**

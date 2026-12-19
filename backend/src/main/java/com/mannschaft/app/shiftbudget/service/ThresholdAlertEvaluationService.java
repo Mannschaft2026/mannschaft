@@ -103,34 +103,31 @@ public class ThresholdAlertEvaluationService {
 
         BigDecimal allocated = allocation.getAllocatedAmount();
         BigDecimal consumed = allocation.getConsumedAmount();
+        for (int threshold : reachedThresholds(allocated, consumed)) {
+            fireAlertIfNotExists(allocation, threshold, consumed);
+        }
+    }
+
+    /** 現在の予算額・消化額が満たす閾値を発火順で返す。 */
+    static List<Integer> reachedThresholds(BigDecimal allocated, BigDecimal consumed) {
         if (allocated == null || allocated.signum() == 0) {
             // 予算ゼロ円の境界ケース: 設計書 §11 では即 100% 超過判定とするが、
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
             // （割当0+消化>0 は理論上ありえる：その場合は 100/120% 発火相当と扱う）
-            if (consumed != null && consumed.signum() > 0) {
-                triggerForZeroBudget(allocation, consumed);
-            }
-            return;
+            return consumed != null && consumed.signum() > 0 ? List.of(100, 120) : List.of();
         }
 
         // 消化率を 4 桁小数で算出（BigDecimal で厳密計算）
         BigDecimal rate = consumed.divide(allocated, 4, RoundingMode.HALF_UP);
         BigDecimal percent = rate.multiply(BigDecimal.valueOf(100));
 
+        List<Integer> reached = new ArrayList<>(THRESHOLDS.length);
         for (int threshold : THRESHOLDS) {
             if (percent.compareTo(BigDecimal.valueOf(threshold)) >= 0) {
-                fireAlertIfNotExists(allocation, threshold, consumed);
+                reached.add(threshold);
             }
         }
-    }
-
-    /**
-     * 予算 0 円で消化発生したケースの特殊処理（設計書 §11 境界ケース）。
-     */
-    private void triggerForZeroBudget(ShiftBudgetAllocationEntity allocation, BigDecimal consumed) {
-        // 100% / 120% 相当として扱う
-        fireAlertIfNotExists(allocation, 100, consumed);
-        fireAlertIfNotExists(allocation, 120, consumed);
+        return reached;
     }
 
     /**
