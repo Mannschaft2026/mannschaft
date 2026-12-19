@@ -133,7 +133,7 @@ async function load() {
         = e instanceof Error ? e.message : t('market.payment.confirm.loadFailed')
     }
   } finally {
-    loading.value = false
+    if (generation === approvalGeneration) loading.value = false
   }
 }
 
@@ -150,7 +150,7 @@ async function startApproval() {
   } catch (e: unknown) {
     errorMessage.value = e instanceof Error ? e.message : t('market.payment.confirm.loadFailed')
   } finally {
-    loading.value = false
+    if (generation === approvalGeneration) loading.value = false
   }
 }
 
@@ -244,6 +244,7 @@ watch(
       void load()
     } else {
       approvalGeneration++
+      loading.value = false
       approval.prepared.value = null
       approvalVerified.value = false
       awaitingWebhook.value = false
