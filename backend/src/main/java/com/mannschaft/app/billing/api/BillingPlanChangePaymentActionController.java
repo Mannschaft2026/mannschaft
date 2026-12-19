@@ -62,6 +62,7 @@ public class BillingPlanChangePaymentActionController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "進行中の課金操作を照合して継続できるようにするため")
     @PostMapping("/{contractId}/changes/{changeId}/payment-action/recovery")
+    @Operation(operationId = "recoverApprovedBillingPlanPaymentAction")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<BillingPlanUnknownOutcomeRecoveryService.RecoveryStatus>> recover(@PathVariable UUID contractId, @PathVariable UUID changeId,
                                                          HttpServletRequest servletRequest) {

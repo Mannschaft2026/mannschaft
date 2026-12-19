@@ -80,6 +80,7 @@ public class PaymentCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/checkout/approvals/prepare")
+    @Operation(operationId = "prepareMemberFeeApproval")
     public ResponseEntity<?> prepareApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                               HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(itemId, body.beneficiaryUserId(), limitedActor(request))));
@@ -87,6 +88,7 @@ public class PaymentCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/checkout/approvals/passkey/begin")
+    @Operation(operationId = "beginMemberFeeApprovalPasskey")
     public ResponseEntity<?> beginApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                             HttpServletRequest request) {
         return ResponseEntity.ok(approvalService.begin(itemId, body.beneficiaryUserId(), limitedActor(request), body.transactionId()));
@@ -94,6 +96,7 @@ public class PaymentCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/checkout/approvals/passkey/complete")
+    @Operation(operationId = "completeMemberFeeApprovalPasskey")
     public ResponseEntity<?> completeApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                                HttpServletRequest request) {
         var actor = limitedActor(request);
@@ -104,6 +107,7 @@ public class PaymentCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/checkout/approvals/email/send")
+    @Operation(operationId = "sendMemberFeeApprovalEmailCode")
     public ResponseEntity<?> sendApprovalEmail(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                                 HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(itemId, body.beneficiaryUserId(),
@@ -112,6 +116,7 @@ public class PaymentCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/checkout/approvals/email/verify")
+    @Operation(operationId = "verifyMemberFeeApprovalEmailCode")
     public ResponseEntity<?> verifyApprovalEmail(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                                   HttpServletRequest request) {
         var actor = limitedActor(request);

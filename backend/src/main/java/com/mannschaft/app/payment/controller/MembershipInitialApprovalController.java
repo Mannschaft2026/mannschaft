@@ -9,6 +9,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.service.MembershipInitialApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -43,25 +44,30 @@ public class MembershipInitialApprovalController {
         return actor;
     }
     @AuthorizedInService @PostMapping("/prepare")
+    @Operation(operationId = "prepareMembershipInitialApproval")
     public ApiResponse<MembershipInitialApprovalService.Prepared> prepare(@PathVariable Long itemId,
             @Valid @RequestBody Prepare body, HttpServletRequest request) {
         return ApiResponse.of(service.prepare(itemId, body.beneficiaryUserId(), body.billingAnchorDay(), actor(request)));
     }
     @AuthorizedInService @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginMembershipInitialApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable Long itemId,
             @Valid @RequestBody Challenge body, HttpServletRequest request) {
         return service.begin(itemId, body.beneficiaryUserId(), body.billingAnchorDay(), actor(request), body.transactionId());
     }
     @AuthorizedInService @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeMembershipInitialApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable Long itemId, @Valid @RequestBody Passkey body, HttpServletRequest request) {
         service.complete(itemId, body.beneficiaryUserId(), body.billingAnchorDay(), actor(request), body.transactionId(), body.assertion());
         return ApiResponse.of("success");
     }
     @AuthorizedInService @PostMapping("/email/send")
+    @Operation(operationId = "sendMembershipInitialApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable Long itemId, @Valid @RequestBody Challenge body, HttpServletRequest request) {
         return ApiResponse.of(service.send(itemId, body.beneficiaryUserId(), body.billingAnchorDay(), actor(request), body.transactionId()));
     }
     @AuthorizedInService @PostMapping("/email/verify")
+    @Operation(operationId = "verifyMembershipInitialApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable Long itemId, @Valid @RequestBody Email body, HttpServletRequest request) {
         service.verify(itemId, body.beneficiaryUserId(), body.billingAnchorDay(), actor(request), body.transactionId(), body.code());
         return ApiResponse.of("success");

@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -34,18 +35,21 @@ public class TournamentTeamFeeApprovalController {
     }
     @AuthorizedInService
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareTournamentTeamFeeApproval")
     public ResponseEntity<?> prepare(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvals.prepare(orgId, tournamentId, feeId, teamId, actor(request))));
     }
     @AuthorizedInService
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginTournamentTeamFeeApprovalPasskey")
     public ResponseEntity<?> begin(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody Request body, HttpServletRequest request) {
         return ResponseEntity.ok(approvals.begin(orgId, tournamentId, feeId, teamId, actor(request), body.transactionId()));
     }
     @AuthorizedInService
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeTournamentTeamFeeApprovalPasskey")
     public ResponseEntity<?> complete(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody Request body, HttpServletRequest request) {
         var actor = actor(request);
@@ -55,12 +59,14 @@ public class TournamentTeamFeeApprovalController {
     }
     @AuthorizedInService
     @PostMapping("/email/send")
+    @Operation(operationId = "sendTournamentTeamFeeApprovalEmailCode")
     public ResponseEntity<?> send(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody Request body, HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvals.sendEmail(orgId, tournamentId, feeId, teamId, actor(request), body.transactionId())));
     }
     @AuthorizedInService
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyTournamentTeamFeeApprovalEmailCode")
     public ResponseEntity<?> verify(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody Request body, HttpServletRequest request) {
         var actor = actor(request);

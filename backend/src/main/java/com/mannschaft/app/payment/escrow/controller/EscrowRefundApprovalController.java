@@ -13,6 +13,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.escrow.EscrowRefundApprovalService;
 import com.mannschaft.app.payment.escrow.dto.RefundRequest;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -52,6 +53,7 @@ public class EscrowRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareEscrowRefundApproval")
     public ApiResponse<EscrowRefundApprovalService.Prepared> prepare(@PathVariable UUID id,
             @RequestBody @Valid RefundRequest request, HttpServletRequest httpRequest) {
         var actor = actor(httpRequest);
@@ -60,6 +62,7 @@ public class EscrowRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginEscrowRefundApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID id,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
         var actor = actor(request);
@@ -68,6 +71,7 @@ public class EscrowRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeEscrowRefundApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID id, @RequestBody @Valid Passkey body, HttpServletRequest request) {
         var actor = actor(request);
         approvals.completePasskey(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor), body.assertion());
@@ -76,6 +80,7 @@ public class EscrowRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/email/send")
+    @Operation(operationId = "sendEscrowRefundApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID id, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
         var actor = actor(request);
@@ -84,6 +89,7 @@ public class EscrowRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyEscrowRefundApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID id, @RequestBody @Valid Email body, HttpServletRequest request) {
         var actor = actor(request);
         approvals.verifyEmail(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor), body.code());

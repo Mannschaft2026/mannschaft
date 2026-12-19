@@ -10,6 +10,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -46,12 +47,14 @@ public class BillingPlanApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存課金契約の変更に必要な本人確認をゲート状態にかかわらず行うため")
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareBillingPlanChangeApproval")
     public ApiResponse<BillingPlanApprovalService.Prepared> prepare(@PathVariable UUID contractId,
             @Valid @RequestBody Preview input, HttpServletRequest request) {
         return ApiResponse.of(plan.prepare(actor(request), contractId, input.previewId()));
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存課金契約の変更に必要な本人確認をゲート状態にかかわらず行うため")
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginBillingPlanChangeApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID contractId,
             @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
@@ -59,6 +62,7 @@ public class BillingPlanApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存課金契約の変更に必要な本人確認をゲート状態にかかわらず行うため")
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeBillingPlanChangeApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID contractId, @Valid @RequestBody Passkey input, HttpServletRequest request) {
         var actor = actor(request);
         approvals.completePasskey(input.transactionId(), plan.resolve(actor, contractId, input.previewId()).binding(), input.assertion());
@@ -66,12 +70,14 @@ public class BillingPlanApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存課金契約の変更に必要な本人確認をゲート状態にかかわらず行うため")
     @PostMapping("/email/send")
+    @Operation(operationId = "sendBillingPlanChangeApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID contractId, @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
         return ApiResponse.of(approvals.sendEmail(input.transactionId(), plan.resolve(actor, contractId, input.previewId()).binding()));
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存課金契約の変更に必要な本人確認をゲート状態にかかわらず行うため")
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyBillingPlanChangeApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID contractId, @Valid @RequestBody Email input, HttpServletRequest request) {
         var actor = actor(request);
         approvals.verifyEmail(input.transactionId(), plan.resolve(actor, contractId, input.previewId()).binding(), input.code());

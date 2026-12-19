@@ -45,7 +45,7 @@ public class PaymentMethodController {
 
     @SelfScopedEndpoint(SELF_SCOPE)
     @PostMapping("/setup-intent/approvals/prepare")
-    @Operation(summary = "カード登録の本人確認を準備する")
+    @Operation(operationId = "prepareMembershipCardSetupApproval", summary = "カード登録の本人確認を準備する")
     public ApiResponse<Prepared> prepare(HttpServletRequest request) {
         PaymentApprovalActor actor = approvalActor(request);
         return ApiResponse.of(new Prepared(approvals.prepare(cards.binding(actor))));
@@ -53,7 +53,7 @@ public class PaymentMethodController {
 
     @SelfScopedEndpoint(SELF_SCOPE)
     @PostMapping("/setup-intent/approvals/passkey/begin")
-    @Operation(summary = "カード登録のパスキー確認を開始する")
+    @Operation(operationId = "beginMembershipCardSetupApprovalPasskey", summary = "カード登録のパスキー確認を開始する")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> beginPasskey(
             HttpServletRequest request, @Valid @RequestBody ApprovalId body) {
         PaymentApprovalActor actor = approvalActor(request);
@@ -62,7 +62,7 @@ public class PaymentMethodController {
 
     @SelfScopedEndpoint(SELF_SCOPE)
     @PostMapping("/setup-intent/approvals/passkey/complete")
-    @Operation(summary = "カード登録のパスキー確認を完了する")
+    @Operation(operationId = "completeMembershipCardSetupApprovalPasskey", summary = "カード登録のパスキー確認を完了する")
     public ApiResponse<String> completePasskey(HttpServletRequest request, @Valid @RequestBody Passkey body) {
         PaymentApprovalActor actor = approvalActor(request);
         approvals.completePasskey(body.approvalId(), cards.binding(actor), body.assertion());
@@ -71,7 +71,7 @@ public class PaymentMethodController {
 
     @SelfScopedEndpoint(SELF_SCOPE)
     @PostMapping("/setup-intent/approvals/email/send")
-    @Operation(summary = "カード登録の確認コードを登録メールに送る")
+    @Operation(operationId = "sendMembershipCardSetupApprovalEmailCode", summary = "カード登録の確認コードを登録メールに送る")
     public ApiResponse<MfaEmailSendResponse> sendEmail(
             HttpServletRequest request, @Valid @RequestBody ApprovalId body) {
         PaymentApprovalActor actor = approvalActor(request);
@@ -80,7 +80,7 @@ public class PaymentMethodController {
 
     @SelfScopedEndpoint(SELF_SCOPE)
     @PostMapping("/setup-intent/approvals/email/verify")
-    @Operation(summary = "カード登録の確認コードを照合する")
+    @Operation(operationId = "verifyMembershipCardSetupApprovalEmailCode", summary = "カード登録の確認コードを照合する")
     public ApiResponse<String> verifyEmail(HttpServletRequest request, @Valid @RequestBody EmailCode body) {
         PaymentApprovalActor actor = approvalActor(request);
         approvals.verifyEmail(body.approvalId(), cards.binding(actor), body.code());

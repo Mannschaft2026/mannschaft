@@ -9,6 +9,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.service.MembershipResumeApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -42,18 +43,21 @@ public class MembershipResumeApprovalController {
 
     @AuthorizedInService
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareMembershipResumeApproval")
     public ApiResponse<MembershipResumeApprovalService.Prepared> prepare(@PathVariable UUID id, HttpServletRequest request) {
         return ApiResponse.of(service.prepare(id, actor(request)));
     }
 
     @AuthorizedInService
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginMembershipResumeApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID id, @Valid @RequestBody ApprovalRequest body, HttpServletRequest request) {
         return service.begin(id, actor(request), body.transactionId());
     }
 
     @AuthorizedInService
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeMembershipResumeApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID id, @Valid @RequestBody PasskeyRequest body, HttpServletRequest request) {
         service.complete(id, actor(request), body.transactionId(), body.assertion());
         return ApiResponse.of("success");
@@ -61,12 +65,14 @@ public class MembershipResumeApprovalController {
 
     @AuthorizedInService
     @PostMapping("/email/send")
+    @Operation(operationId = "sendMembershipResumeApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID id, @Valid @RequestBody ApprovalRequest body, HttpServletRequest request) {
         return ApiResponse.of(service.send(id, actor(request), body.transactionId()));
     }
 
     @AuthorizedInService
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyMembershipResumeApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID id, @Valid @RequestBody EmailRequest body, HttpServletRequest request) {
         service.verify(id, actor(request), body.transactionId(), body.code());
         return ApiResponse.of("success");

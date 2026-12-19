@@ -10,6 +10,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -43,12 +44,14 @@ public class BillingPlanContinuationApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "進行中の課金に戻る本人確認を常時行うため")
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareBillingPlanPaymentContinuationApproval")
     public ApiResponse<BillingPlanContinuationApprovalService.Prepared> prepare(@PathVariable UUID contractId,
             @PathVariable UUID changeId, HttpServletRequest request) {
         return ApiResponse.of(continuation.prepare(actor(request), contractId, changeId));
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "進行中の課金に戻る本人確認を常時行うため")
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginBillingPlanPaymentContinuationApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID contractId, @PathVariable UUID changeId,
             @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
@@ -56,6 +59,7 @@ public class BillingPlanContinuationApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "進行中の課金に戻る本人確認を常時行うため")
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeBillingPlanPaymentContinuationApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID contractId, @PathVariable UUID changeId,
             @Valid @RequestBody Passkey input, HttpServletRequest request) {
         var actor = actor(request);
@@ -64,6 +68,7 @@ public class BillingPlanContinuationApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "進行中の課金に戻る本人確認を常時行うため")
     @PostMapping("/email/send")
+    @Operation(operationId = "sendBillingPlanPaymentContinuationApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID contractId, @PathVariable UUID changeId,
             @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
@@ -71,6 +76,7 @@ public class BillingPlanContinuationApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "進行中の課金に戻る本人確認を常時行うため")
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyBillingPlanPaymentContinuationApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID contractId, @PathVariable UUID changeId,
             @Valid @RequestBody Email input, HttpServletRequest request) {
         var actor = actor(request);

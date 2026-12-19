@@ -60,16 +60,19 @@ public class TournamentFeeCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/{feeId}/checkout/approvals/prepare")
+    @Operation(operationId = "prepareTournamentMemberFeeApproval")
     public ResponseEntity<?> prepare(@PathVariable UUID feeId, HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(feeId, actor(request))));
     }
     @AuthorizedInService
     @PostMapping("/{feeId}/checkout/approvals/passkey/begin")
+    @Operation(operationId = "beginTournamentMemberFeeApprovalPasskey")
     public ResponseEntity<?> begin(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
         return ResponseEntity.ok(approvalService.begin(feeId, actor(request), body.transactionId()));
     }
     @AuthorizedInService
     @PostMapping("/{feeId}/checkout/approvals/passkey/complete")
+    @Operation(operationId = "completeTournamentMemberFeeApprovalPasskey")
     public ResponseEntity<?> complete(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
         var actor = actor(request);
         if (body.assertion() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -78,11 +81,13 @@ public class TournamentFeeCheckoutController {
     }
     @AuthorizedInService
     @PostMapping("/{feeId}/checkout/approvals/email/send")
+    @Operation(operationId = "sendTournamentMemberFeeApprovalEmailCode")
     public ResponseEntity<?> sendEmail(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(feeId, actor(request), body.transactionId())));
     }
     @AuthorizedInService
     @PostMapping("/{feeId}/checkout/approvals/email/verify")
+    @Operation(operationId = "verifyTournamentMemberFeeApprovalEmailCode")
     public ResponseEntity<?> verifyEmail(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
         var actor = actor(request);
         if (body.code() == null || body.code().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

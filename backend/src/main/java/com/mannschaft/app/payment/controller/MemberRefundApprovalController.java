@@ -14,6 +14,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.dto.MemberRefundExecutionResponse;
 import com.mannschaft.app.payment.service.MemberRefundApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -57,6 +58,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareMemberRefundApproval")
     public ApiResponse<MemberRefundApprovalService.Prepared> prepare(@PathVariable String scopeType,
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId, HttpServletRequest request) {
         var actor = actor(request);
@@ -65,6 +67,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/recovery/prepare")
+    @Operation(operationId = "prepareMemberRefundRecoveryApproval")
     public ApiResponse<MemberRefundApprovalService.Prepared> prepareRecovery(@PathVariable String scopeType,
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
             @RequestBody @Valid Recovery body, HttpServletRequest request) {
@@ -74,6 +77,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/recovery/complete")
+    @Operation(operationId = "completeMemberRefundRecovery")
     public ApiResponse<MemberRefundExecutionResponse> recover(@PathVariable String scopeType,
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
@@ -84,6 +88,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginMemberRefundApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable String scopeType,
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
@@ -93,6 +98,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeMemberRefundApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Passkey body,
             HttpServletRequest request) {
@@ -103,6 +109,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/email/send")
+    @Operation(operationId = "sendMemberRefundApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
@@ -112,6 +119,7 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyMemberRefundApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Email body,
             HttpServletRequest request) {

@@ -13,6 +13,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -42,6 +43,7 @@ class BillingHandoverAcceptanceApprovalController {
     record Email(@NotNull UUID transactionId, @NotBlank String code) { }
 
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareBillingHandoverAcceptanceApproval")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     public ApiResponse<BillingHandoverAcceptanceApprovalService.Prepared> prepare(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -50,6 +52,7 @@ class BillingHandoverAcceptanceApprovalController {
     }
 
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginBillingHandoverAcceptanceApprovalPasskey")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -58,6 +61,7 @@ class BillingHandoverAcceptanceApprovalController {
     }
 
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeBillingHandoverAcceptanceApprovalPasskey")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     public ApiResponse<String> complete(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -67,6 +71,7 @@ class BillingHandoverAcceptanceApprovalController {
     }
 
     @PostMapping("/email/send")
+    @Operation(operationId = "sendBillingHandoverAcceptanceApprovalEmailCode")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     public ApiResponse<MfaEmailSendResponse> send(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -75,6 +80,7 @@ class BillingHandoverAcceptanceApprovalController {
     }
 
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyBillingHandoverAcceptanceApprovalEmailCode")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     public ApiResponse<String> verify(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,

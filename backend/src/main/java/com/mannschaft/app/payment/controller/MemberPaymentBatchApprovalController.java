@@ -6,6 +6,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -33,18 +34,21 @@ public class MemberPaymentBatchApprovalController {
     }
     @AuthorizedInService
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareMemberPaymentBatchApproval")
     public ResponseEntity<?> prepare(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                      HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvals.prepare(body, actor(request))));
     }
     @AuthorizedInService
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginMemberPaymentBatchApprovalPasskey")
     public ResponseEntity<?> begin(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                    HttpServletRequest request) {
         return ResponseEntity.ok(approvals.begin(body, actor(request)));
     }
     @AuthorizedInService
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeMemberPaymentBatchApprovalPasskey")
     public ResponseEntity<?> complete(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                       HttpServletRequest request) {
         var actor = actor(request);
@@ -54,12 +58,14 @@ public class MemberPaymentBatchApprovalController {
     }
     @AuthorizedInService
     @PostMapping("/email/send")
+    @Operation(operationId = "sendMemberPaymentBatchApprovalEmailCode")
     public ResponseEntity<?> send(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                    HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(approvals.sendEmail(body, actor(request))));
     }
     @AuthorizedInService
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyMemberPaymentBatchApprovalEmailCode")
     public ResponseEntity<?> verify(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                     HttpServletRequest request) {
         var actor = actor(request);

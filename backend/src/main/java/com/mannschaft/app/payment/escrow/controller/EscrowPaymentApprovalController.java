@@ -10,6 +10,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.escrow.EscrowPaymentApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -46,12 +47,14 @@ public class EscrowPaymentApprovalController {
     }
 
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareEscrowPaymentApproval")
     public ApiResponse<EscrowPaymentApprovalService.Prepared> prepare(@PathVariable UUID id, HttpServletRequest request) {
         var actor = actor(request);
         return ApiResponse.of(escrow.prepare(id, actor.userId(), actor.sessionHash()));
     }
 
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginEscrowPaymentApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID id,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
         var actor = actor(request);
@@ -59,6 +62,7 @@ public class EscrowPaymentApprovalController {
     }
 
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeEscrowPaymentApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID id, @RequestBody @Valid Passkey body,
             HttpServletRequest request) {
         var actor = actor(request);
@@ -67,6 +71,7 @@ public class EscrowPaymentApprovalController {
     }
 
     @PostMapping("/email/send")
+    @Operation(operationId = "sendEscrowPaymentApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID id, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
         var actor = actor(request);
@@ -74,6 +79,7 @@ public class EscrowPaymentApprovalController {
     }
 
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyEscrowPaymentApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID id, @RequestBody @Valid Email body, HttpServletRequest request) {
         var actor = actor(request);
         approvals.verifyEmail(body.transactionId(), escrow.currentBinding(id, actor.userId(), actor.sessionHash()), body.code());
@@ -81,6 +87,7 @@ public class EscrowPaymentApprovalController {
     }
 
     @PostMapping("/payment-intent")
+    @Operation(operationId = "readApprovedEscrowPaymentIntent")
     public ApiResponse<PaymentIntent> paymentIntent(@PathVariable UUID id, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
         var actor = PaymentApprovalActor.require(request);

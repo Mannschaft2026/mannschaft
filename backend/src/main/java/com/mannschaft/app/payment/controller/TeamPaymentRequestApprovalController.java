@@ -10,6 +10,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.service.PaymentRequestApprovalService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -47,18 +48,21 @@ public class TeamPaymentRequestApprovalController {
         return details.confirmationDetails(teamId, id, actor.userId(), actor.sessionHash()).binding();
     }
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareTeamPaymentRequestApproval")
     public ApiResponse<PaymentRequestApprovalService.Prepared> prepare(@PathVariable Long teamId, @PathVariable UUID id,
                                                                        HttpServletRequest request) {
         var actor = actor(request, teamId);
         return ApiResponse.of(details.prepare(teamId, id, actor.userId(), actor.sessionHash()));
     }
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginTeamPaymentRequestApprovalPasskey")
     public Object begin(@PathVariable Long teamId, @PathVariable UUID id, @Valid @RequestBody ApprovalRequest body,
                         HttpServletRequest request) {
         var actor = actor(request, teamId);
         return approvals.beginPasskey(body.transactionId(), binding(teamId, id, actor));
     }
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeTeamPaymentRequestApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable Long teamId, @PathVariable UUID id,
                                         @Valid @RequestBody PasskeyRequest body, HttpServletRequest request) {
         var actor = actor(request, teamId);
@@ -66,12 +70,14 @@ public class TeamPaymentRequestApprovalController {
         return ApiResponse.of("OK");
     }
     @PostMapping("/email/send")
+    @Operation(operationId = "sendTeamPaymentRequestApprovalEmailCode")
     public Object send(@PathVariable Long teamId, @PathVariable UUID id, @Valid @RequestBody ApprovalRequest body,
                        HttpServletRequest request) {
         var actor = actor(request, teamId);
         return ApiResponse.of(approvals.sendEmail(body.transactionId(), binding(teamId, id, actor)));
     }
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyTeamPaymentRequestApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable Long teamId, @PathVariable UUID id,
                                       @Valid @RequestBody EmailRequest body, HttpServletRequest request) {
         var actor = actor(request, teamId);

@@ -6,6 +6,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchApprovalService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchCheckoutService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -27,6 +28,7 @@ public class MemberPaymentBatchCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/open")
+    @Operation(operationId = "openApprovedMemberPaymentBatchCheckout")
     public ResponseEntity<?> open(@Valid @RequestBody MemberPaymentBatchApprovalService.Request body,
                                   HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(checkout.open(body, PaymentApprovalActor.require(request))));
@@ -34,6 +36,7 @@ public class MemberPaymentBatchCheckoutController {
 
     @AuthorizedInService
     @PostMapping("/lines/{lineId}")
+    @Operation(operationId = "checkoutApprovedMemberPaymentBatchLine")
     public ResponseEntity<?> checkoutLine(@PathVariable UUID lineId,
             @Valid @RequestBody MemberPaymentBatchApprovalService.Request body, HttpServletRequest request) {
         return ResponseEntity.ok(ApiResponse.of(checkout.checkoutLine(body, lineId, PaymentApprovalActor.require(request))));

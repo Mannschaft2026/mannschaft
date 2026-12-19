@@ -78,7 +78,7 @@ public class TournamentFeeController {
 
     @AuthorizedInService
     @GetMapping("/teams/{teamId}")
-    @Operation(summary = "自チームに適用される大会参加費一覧")
+    @Operation(operationId = "listTournamentFeesForTeam", summary = "自チームに適用される大会参加費一覧")
     public ResponseEntity<ApiResponse<List<TournamentFeeResponse>>> listForTeam(
             @PathVariable Long orgId, @PathVariable Long tournamentId, @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(teamAccess.listFeesForTeam(orgId, tournamentId, teamId,
@@ -97,7 +97,7 @@ public class TournamentFeeController {
 
     @AuthorizedInService
     @PostMapping("/{feeId}/teams/{teamId}/checkout/status")
-    @Operation(summary = "自分が開始したチーム大会費の支払状態")
+    @Operation(operationId = "readTournamentTeamFeeCheckoutStatus", summary = "自分が開始したチーム大会費の支払状態")
     public ResponseEntity<?> checkoutStatus(@PathVariable Long orgId, @PathVariable Long tournamentId,
             @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody TeamCheckoutRequest body,
             HttpServletRequest request) {

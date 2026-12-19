@@ -9,6 +9,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -46,17 +47,20 @@ public class BillingPortalApprovalController {
     }
 
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareBillingPortalApproval")
     public ApiResponse<BillingPortalApprovalService.Prepared> prepare(@Valid @RequestBody Scope input, HttpServletRequest request) {
         return ApiResponse.of(portal.prepare(actor(request), input.scopeKind(), input.scopeId()));
     }
 
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginBillingPortalApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
         return approvals.beginPasskey(input.transactionId(), portal.resolve(actor, input.scopeKind(), input.scopeId()).binding());
     }
 
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeBillingPortalApprovalPasskey")
     public ApiResponse<String> complete(@Valid @RequestBody Passkey input, HttpServletRequest request) {
         var actor = actor(request);
         approvals.completePasskey(input.transactionId(), portal.resolve(actor, input.scopeKind(), input.scopeId()).binding(), input.assertion());
@@ -64,12 +68,14 @@ public class BillingPortalApprovalController {
     }
 
     @PostMapping("/email/send")
+    @Operation(operationId = "sendBillingPortalApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@Valid @RequestBody Transaction input, HttpServletRequest request) {
         var actor = actor(request);
         return ApiResponse.of(approvals.sendEmail(input.transactionId(), portal.resolve(actor, input.scopeKind(), input.scopeId()).binding()));
     }
 
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyBillingPortalApprovalEmailCode")
     public ApiResponse<String> verify(@Valid @RequestBody Email input, HttpServletRequest request) {
         var actor = actor(request);
         approvals.verifyEmail(input.transactionId(), portal.resolve(actor, input.scopeKind(), input.scopeId()).binding(), input.code());
