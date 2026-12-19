@@ -2,6 +2,7 @@ package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.member.MemberMapper;
+import com.mannschaft.app.member.PageStatus;
 import com.mannschaft.app.member.dto.BulkCreateMemberRequest;
 import com.mannschaft.app.member.dto.CopyMembersRequest;
 import com.mannschaft.app.member.dto.CopyMembersResponse;
@@ -19,6 +20,8 @@ import jakarta.persistence.LockModeType;
 import com.mannschaft.app.member.repository.TeamPageRepository;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -336,10 +339,11 @@ class MemberProfileServiceTest {
             verify(pageService, never()).checkPageMembershipOrNotFound(ACTOR, page);
         }
 
-        @Test
-        @DisplayName("AC-09(V4): ページ判定（閲覧）が 404(MEMBER_001) を投げたらそのまま伝わる")
-        void AC09_V4_ページ判定の404が伝わる() {
-            TeamPageEntity page = orgPage(500L);
+        @ParameterizedTest
+        @EnumSource(PageStatus.class)
+        @DisplayName("AC-09(V4): 組織DRAFTは入力profile不在の003、公開済みは従来の001を返す")
+        void AC09_V4_ページ状態に応じた404が伝わる(PageStatus status) {
+            TeamPageEntity page = orgPage(500L).toBuilder().status(status).build();
             MemberProfileEntity entity = MemberProfileEntity.builder()
                     .teamPageId(10L).displayName("表示太郎").isVisible(true).build();
             given(profileRepository.findById(1L)).willReturn(Optional.of(entity));
@@ -348,7 +352,7 @@ class MemberProfileServiceTest {
                     .when(pageService).checkPageViewableOrNotFound(ACTOR, page);
 
             assertThatThrownBy(() -> service.getProfile(ACTOR, 1L))
-                    .satisfies(ex -> assertCode(ex, "MEMBER_001"));
+                    .satisfies(ex -> assertCode(ex, status == PageStatus.DRAFT ? "MEMBER_003" : "MEMBER_001"));
             verify(memberMapper, never()).toMemberProfileResponse(any());
         }
 

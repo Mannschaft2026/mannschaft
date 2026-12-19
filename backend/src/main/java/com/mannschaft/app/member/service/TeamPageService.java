@@ -74,8 +74,8 @@ public class TeamPageService {
      * <p>CMP-260919-1140 Phase 1: 組織スコープは「紹介」サブタブの外側の門
      * （{@link MemberSubtabVisibilityService#assertViewable}）で判定する。既定値（MEMBER）は
      * 従来の {@code checkMembership} と等価。チームスコープは Phase 1 対象外のため従来どおり
-     * {@code checkMembership} を維持する。下書き（DRAFT）ページは ADMIN 以外には一覧に出さない
-     * （内側の扉。設計書 §5 合成ルール）。</p>
+     * {@code checkMembership} を維持する。組織の下書きは ADMIN または MANAGE_CONTENT を明示委任された
+     * DEPUTY_ADMIN に限って一覧に出す（内側の扉。設計書 §5 合成ルール）。</p>
      *
      * <p>検分修正（P1）: サブタブが PUBLIC 設定でも、それは「サブタブという入口」の可視性に過ぎず、
      * ページ個別の {@code visibility}（{@link PageVisibility#MEMBERS_ONLY}）までは緩めない（AND 条件。
