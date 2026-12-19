@@ -168,7 +168,9 @@ public class PayableDuesService {
         Long scopeId = req.getScope().getId();
         String scopeName = nameResolverService.resolveScopeName(scopeType, scopeId);
 
-        int faceAmount = item.getAmount() != null ? item.getAmount().intValue() : 0;
+        int faceAmount;
+        try { faceAmount = item.getAmount() != null ? item.getAmount().intValueExact() : 0; }
+        catch (ArithmeticException ex) { throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED); }
         int payerSurcharge = 0;
         int totalCharge = faceAmount;
         if (faceAmount > 0 && "JPY".equalsIgnoreCase(item.getCurrency())) {
