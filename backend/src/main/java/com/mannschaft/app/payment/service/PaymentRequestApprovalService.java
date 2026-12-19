@@ -5,9 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.FeePolicyResolver;
 import com.mannschaft.app.payment.PaymentFeeCalculator;
@@ -29,7 +29,6 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** チーム宛請求の認可済み内容を共通本人確認の束縛に変換する。 */
 @Service
@@ -39,7 +38,7 @@ public class PaymentRequestApprovalService {
     private final PaymentRequestPaymentAttemptRepository attempts;
     private final ConnectAccountRepository accounts;
     private final NameResolverService names;
-    private final AccessControlService access;
+    private final ScopeContentAccessGate access;
     private final FeePolicyResolver policies;
     private final PaymentFeeCalculator calculator;
     private final FeeRecoveryBalanceRepository recoveryBalances;
@@ -51,21 +50,16 @@ public class PaymentRequestApprovalService {
     public record Prepared(UUID transactionId, String title, String payeeName, long faceAmount,
                            long payerFee, long amount, String currency) { }
 
-    @Transactional(readOnly = true)
-    public Details details(Long teamId, UUID id, Long userId, String session, boolean retry) {
-        return details(loadRequest(id), teamId, id, userId, session, retry);
-    }
-
     private PaymentRequestEntity loadRequest(UUID id) {
         return requests.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
     }
 
-    private Details details(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session, boolean retry) {
+    Details details(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session, boolean retry) {
         if (request.getPayerScopeKind() != ScopeKind.TEAM || !teamId.equals(request.getPayerScopeId())) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         }
-        try { access.checkAdminOrAbove(userId, teamId, "TEAM"); }
+        try { access.checkAdminOrAboveForWrite(userId, teamId, "TEAM"); }
         catch (BusinessException e) { throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM, e); }
         if (!"JPY".equals(request.getCurrency()) || request.getFaceAmount() == null || request.getFaceAmount() <= 0) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);

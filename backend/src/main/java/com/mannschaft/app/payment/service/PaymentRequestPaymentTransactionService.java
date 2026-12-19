@@ -1,6 +1,6 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -50,7 +50,7 @@ public class PaymentRequestPaymentTransactionService {
     private final PaymentRequestPaymentAttemptRepository attemptRepository;
     private final PaymentRequestResumeGrantRepository resumeGrants;
     private final ConnectAccountRepository connectAccountRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate access;
     private final PaymentRequestApprovalService approvalDetails;
     private final PaymentApprovalService approvals;
     private final ObjectMapper mapper;
@@ -63,7 +63,7 @@ public class PaymentRequestPaymentTransactionService {
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
         requirePayerTeamAndAdmin(request, teamId, actorUserId);
 
-        var details = approvalDetails.details(teamId, requestId, actorUserId, session, true);
+        var details = approvalDetails.details(request, teamId, requestId, actorUserId, session, true);
         String bindingHash = sha256(details.identity());
         String clientKeyHash = sha256(clientKey);
         Optional<PaymentRequestPaymentAttemptEntity> existing =
@@ -219,7 +219,7 @@ public class PaymentRequestPaymentTransactionService {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         }
         try {
-            accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
+            access.checkAdminOrAboveForWrite(actorUserId, teamId, "TEAM");
         } catch (BusinessException e) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM, e);
         }

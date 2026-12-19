@@ -1,6 +1,6 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
@@ -56,7 +56,7 @@ class PaymentRequestPaymentTransactionServiceTest {
     private ConnectAccountRepository connectAccountRepository;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate access;
 
     @Mock
     private PaymentRequestEntity request;
@@ -69,7 +69,7 @@ class PaymentRequestPaymentTransactionServiceTest {
         var snapshot = new ApprovedChargeSnapshot(3075L, "JPY", PAYEE_ID, "acct_123", null, false, 150L, FeePolicy.defaultPolicy(), 0L);
         var binding = new PaymentApprovalStore.Binding("7", "session", "TEAM_PAYMENT_REQUEST", "2", REQUEST_ID.toString(), 3075L, "JPY", "contents", "STRIPE_ELEMENT_ONE_TIME");
         var details = new PaymentRequestApprovalService.Details(binding, snapshot, "title", "payee", 3000L, 75L, "identity");
-        org.mockito.Mockito.lenient().when(approvalDetails.details(2L, REQUEST_ID, 7L, "session", true)).thenReturn(details);
+        org.mockito.Mockito.lenient().when(approvalDetails.details(request, 2L, REQUEST_ID, 7L, "session", true)).thenReturn(details);
         String fingerprint = "identity";
         byte[] bytes = java.security.MessageDigest.getInstance("SHA-256").digest(fingerprint.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String hash = java.util.HexFormat.of().formatHex(bytes);
@@ -197,6 +197,6 @@ class PaymentRequestPaymentTransactionServiceTest {
                 attemptRepository,
                 resumeGrants,
                 connectAccountRepository,
-                accessControlService, approvalDetails, approvals, mapper, java.time.Clock.systemUTC());
+                access, approvalDetails, approvals, mapper, java.time.Clock.systemUTC());
     }
 }

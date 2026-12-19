@@ -288,6 +288,14 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 決済などの書き込み操作に対する当該スコープの管理権限を照会する。
+     * 既存の管理権限判定を使用し、コンテンツの閲覧範囲は適用しない。
+     */
+    public void checkAdminOrAboveForWrite(Long userId, Long scopeId, String scopeType) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+    }
+
+    /**
      * 当該スコープの ADMIN / DEPUTY_ADMIN か（{@link AccessControlService#isAdminOrAbove} への委譲。判定は同一）。
      * 下書きを見せる管理権限の照会用（CMP-261126-2258）。
      */
