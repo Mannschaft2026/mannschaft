@@ -323,7 +323,7 @@ test('PR-03 作成: DRAFT の開始日時がずれず、同一開始日時の予
     writeState({ productKey: PRODUCT_KEY, scopeKind: SCOPE_KIND })
 
     await gotoAndSettle(page, '/system-admin/price-revisions')
-    // 後続の activate で即時適用（ACTIVE）まで届かせるため、近い未来（12分後）にする
+    // PR-07 が失敗しても後続で開始前に確定できるよう、準備・確定に必要な余裕を取る。
     const effective = jstLocalAfterMinutes(12)
     await fillCreateDialog(page, effective)
     await shot(page, testInfo, 'create-dialog-filled')
@@ -402,7 +402,7 @@ test('PR-07 取り消し: DRAFT を確認ダイアログ経由で取り消すと
 
     // 予約枠が空いた → 同じ商品で新しく作れる（この B を provision/activate に使う）
     await gotoAndSettle(page, '/system-admin/price-revisions')
-    const effective = jstLocalAfterMinutes(3)
+    const effective = jstLocalAfterMinutes(8)
     await fillCreateDialog(page, effective)
     const res2 = await submitCreate(page)
     const body2 = await res2.text()
@@ -469,21 +469,19 @@ test('PR-04 provision: 詳細画面から provision し READY（Stripe Price/Pro
 // ===========================================================================
 // PR-05 activate
 // ===========================================================================
-test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる', async ({ browser }, testInfo) => {
-  test.setTimeout(1_200_000)
+test('PR-05 activate: 開始前に確認ダイアログを経て SCHEDULED になる', async ({ browser }, testInfo) => {
   const state = readState()
   expect(state.revisionBId).toBeTruthy()
   expect(state.revisionBStatus, 'PR-04 で READY になっている').toBe('READY')
   const id = state.revisionBId!
-  // 即時適用（ACTIVE）で下流へ届かせるため、適用開始日時を過ぎるまで待つ
-  const waitMs = jstLocalToEpoch(state.revisionBEffectiveLocal!) - Date.now() + 5_000
-  if (waitMs > 0) await new Promise((r) => setTimeout(r, Math.min(waitMs, 900_000)))
+  const effectiveAt = jstLocalToEpoch(state.revisionBEffectiveLocal!)
   const { context, page } = await newLoggedInPage(browser, ADMIN)
   try {
     await gotoAndSettle(page, `/system-admin/price-revisions/${id}`)
     await page.getByRole('button', { name: 'activate-price-revision', exact: true }).click()
     await expect(page.getByText('この価格改定を適用しますか？', { exact: false })).toBeVisible()
     await shot(page, testInfo, 'activate-confirm')
+    expect(Date.now(), '予約の確定操作は適用開始前に行う').toBeLessThan(effectiveAt)
     const [res] = await Promise.all([
       page.waitForResponse((r) => r.url() === `${PR_API}/${id}/activate`, { timeout: 60_000 }),
       acceptConfirm(page),
@@ -491,9 +489,8 @@ test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる'
     const body = await res.text()
     await note(testInfo, 'POST activate', { status: res.status(), body })
     expect(res.status()).toBe(200)
-    await expect.poll(() => detailStatus(page)).toMatch(/^(SCHEDULED|ACTIVE)$/)
-    const status = await detailStatus(page)
-    writeState({ revisionBStatus: status, leftovers: [{ id, status }] })
+    await expect.poll(() => detailStatus(page)).toBe('SCHEDULED')
+    writeState({ revisionBStatus: 'SCHEDULED', leftovers: [{ id, status: 'SCHEDULED' }] })
     await expect(page.getByRole('button', { name: 'reconcile-provision-price-revision', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'cancel-price-revision', exact: true }), 'SCHEDULED/ACTIVE は取り消し不可').toHaveCount(0)
     await shot(page, testInfo, 'after-activate')
@@ -514,36 +511,30 @@ test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる'
 // 「期待どおりの失敗」として success 扱いになり、回帰を検出できなかった。
 // → 既知の欠陥に依存しない検証は PR-06a（通常テスト）に残し、既知の欠陥に直接・必然的に
 //   依存する検証だけを PR-06b（test.fail、CMP-260930-1931）に切り出す。
-test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタログ API・画面が壊れずに応答する', async ({ browser }, testInfo) => {
+test('PR-06a 下流: 開始時刻後にカタログが新価格を返し、Billing Center が表示される', async ({ browser }, testInfo) => {
+  test.setTimeout(900_000)
   const state = readState()
   expect(state.revisionBId, 'PR-07 で作った改定 B の ID').toBeTruthy()
+  expect(state.revisionBStatus, 'PR-05 で改定 B を開始前に確定済み').toBe('SCHEDULED')
   const id = state.revisionBId!
 
-  // Codex 再検分 P2-1（4巡目）: PR-05 は SCHEDULED/ACTIVE のどちらも正常として state に保存する
-  // （即時適用の判定タイミング次第で SCHEDULED のまま保存されることがある）が、SCHEDULED→ACTIVE の
-  // 昇格は BillingPriceSelector.selectNow() → BillingPricePromotionService.promoteDue()（遅延昇格）
-  // を通る「販売価格の参照」でしか起きない（backend/src/main/java/com/mannschaft/app/billing/
-  // BillingPriceSelector.java:27）。system-admin の詳細 GET は状態を読むだけで selectNow を呼ばないため
-  // （PriceRevisionActivationService.java:28,93 のコメントの通り、詳細 GET・activate は promoteDue を
-  // 一切呼ばない設計）、これだけをポーリングしても昇格せず必ずタイムアウトする。
-  // selectNow を実際に呼ぶ経路は、未認証の公開カタログ GET /api/v1/public/billing/plans
-  // （backend/src/main/java/com/mannschaft/app/billing/api/BillingPublicCatalogController.java:35 →
-  // BillingPublicCatalogQueryService.java:104）のみ（副作用は価格版ステータスの遷移だけで、
-  // 課金・契約の確定は一切行わない読み取り専用 API）。ポーリングの各回でこの参照を発火してから
-  // 実際の状態を GET する。
+  // 確定済みの予約を、開始時刻後の公開カタログ読取で遅延昇格させる。
+  // 開始前に公開カタログを連打せず、先に時刻境界を待つ。
+  const waitMs = jstLocalToEpoch(state.revisionBEffectiveLocal!) - Date.now() + 5_000
+  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs))
   {
     const { context: adminContext, page: adminPage } = await newLoggedInPage(browser, ADMIN)
     try {
       await expect
         .poll(
           async () => {
-            // 遅延昇格の唯一のトリガー（副作用: 価格版ステータス遷移のみ。課金・契約の確定はしない）
-            await adminPage.request.get(`${BE}/api/v1/public/billing/plans?scopeKind=${SCOPE_KIND}`)
+            const catalog = await adminPage.request.get(`${BE}/api/v1/public/billing/plans?scopeKind=${SCOPE_KIND}`)
+            expect(catalog.status(), '公開カタログを取得できる').toBe(200)
             const res = await adminPage.request.get(`${PR_API}/${id}`)
             const json = (await res.json()) as { data: { status: string } }
             return json.data.status
           },
-          { message: '改定 B が ACTIVE になるまで待つ（PR-05 は SCHEDULED/ACTIVE いずれも正常として保存する。ACTIVE への昇格は公開カタログ GET の遅延昇格でのみ起きる）', timeout: 120_000 },
+          { message: '公開カタログ参照後に改定 B が ACTIVE になる', timeout: 120_000, intervals: [1_000] },
         )
         .toBe('ACTIVE')
     } finally {
@@ -553,8 +544,7 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
 
   const { context, page } = await newLoggedInPage(browser, USER)
   try {
-    // カタログ API 自体は 200 で応答し、対象プラン・対象バンドが存在すること
-    // （価格の値は既知の欠陥のため PR-06b の検証範囲。ここでは存在のみを主張する）
+    // テナント用カタログの対象プラン・人数帯で切替後の価格を確認する。
     const catalog = await page.request.get(`${BE}/api/v1/billing/plans`)
     const catalogJson = (await catalog.json()) as { data: { plans: { planKey: string; priceBands: { scopeKind: string; bandNo: number; monthlyPriceJpy: number | null }[] }[] } }
     const targetPlan = catalogJson.data.plans.find((p) => p.planKey === PRODUCT_KEY)
