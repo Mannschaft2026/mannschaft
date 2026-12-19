@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 26
+- テーブル数: 27
 - ビュー数: 0
 
 ## ER 図
@@ -106,6 +106,14 @@ erDiagram
         bigint old_payer_user_id "ID参照"
         bigint new_payer_user_id "ID参照"
         binary open_old_contract_id UK
+        binary checkout_approval_id UK
+    }
+    billing_plan_approval_attempts {
+        binary id PK
+        binary approval_id UK
+        binary preview_id UK
+        binary change_id UK
+        binary billing_customer_id "ID参照"
     }
     billing_price_band_versions {
         binary id PK
@@ -203,6 +211,7 @@ erDiagram
     organizations |o..o{ billing_invoices : "ID参照(FKなし) organization_id"
     users |o..o{ billing_payer_handover_requests : "ID参照(FKなし) new_payer_user_id"
     users ||..o{ billing_payer_handover_requests : "ID参照(FKなし) old_payer_user_id"
+    billing_customers ||..o{ billing_plan_approval_attempts : "ID参照(FKなし) billing_customer_id"
     billing_price_versions ||--o{ billing_price_band_versions : "price_version_id, product_kind, product_key, scope_kind"
     users |o..o{ billing_price_band_versions : "ID参照(FKなし) created_by"
     organizations |o..o{ billing_price_versions : "ID参照(FKなし) organization_id"
@@ -249,10 +258,16 @@ erDiagram
 | `billing_contracts` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_customers` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_invoices` | `scope_id` | 参照先テーブルを特定できない |
+| `billing_payer_handover_requests` | `checkout_approval_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `new_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `old_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `open_old_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `scope_id` | 参照先テーブルを特定できない |
+| `billing_plan_approval_attempts` | `actor_id` | 参照先テーブルを特定できない |
+| `billing_plan_approval_attempts` | `approval_id` | 参照先テーブルを特定できない |
+| `billing_plan_approval_attempts` | `change_id` | 参照先テーブルを特定できない |
+| `billing_plan_approval_attempts` | `contract_id` | 参照先テーブルを特定できない |
+| `billing_plan_approval_attempts` | `preview_id` | 参照先テーブルを特定できない |
 | `billing_quotes` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_quotes` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_return_state_nonces` | `actor_id` | 参照先テーブルを特定できない |
@@ -601,6 +616,25 @@ erDiagram
 | `cleanup_renotify` | `tinyint(1)` | YES | NULL | PR-4: 失敗確定後に AC-20 の再要求・再通知を行うか。RESUME→FAILED（引継自体を諦める判断）では false。NULL は既定（再通知する） |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `checkout_approval_id` | `binary(16)` | YES | NULL |  |
+| `checkout_approval_session` | `varchar(128)` | YES | NULL |  |
+| `checkout_approval_terms_hash` | `char(64)` | YES | NULL |  |
+| `checkout_first_reserved_at` | `timestamp(6)` | YES | NULL |  |
+
+### `billing_plan_approval_attempts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `binary(16)` | NO | （なし） |  |
+| `preview_id` | `binary(16)` | NO | （なし） |  |
+| `contract_id` | `binary(16)` | NO | （なし） |  |
+| `change_id` | `binary(16)` | NO | （なし） |  |
+| `billing_customer_id` | `binary(16)` | NO | （なし） |  |
+| `stripe_customer_ref` | `varchar(255)` | NO | （なし） |  |
+| `actor_id` | `bigint` | NO | （なし） |  |
+| `session_hash` | `char(64)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `billing_price_band_versions`
 

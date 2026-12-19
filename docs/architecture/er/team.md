@@ -214,6 +214,7 @@ erDiagram
 | [tournament](tournament.md) | `tournament_participants` | `team_id` | ID参照 | `teams` |
 | [tournament](tournament.md) | `tournament_promotion_records` | `team_id` | ID参照 | `teams` |
 | [tournament](tournament.md) | `tournament_submission_requirement_target` | `team_id` | ID参照 | `teams` |
+| [tournament](tournament.md) | `tournament_team_fee_approval_attempts` | `team_id` | ID参照 | `teams` |
 | [village](village.md) | `village_match_recruit_applications` | `applicant_team_id` | ID参照 | `teams` |
 | [village](village.md) | `village_match_recruits` | `posted_by_team_id` | ID参照 | `teams` |
 
