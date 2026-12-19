@@ -22,7 +22,9 @@
 
 ```powershell
 # Windows: 候補の番号を設定した環境変数で確認する
-$verificationPorts = @([int]$env:VERIFICATION_BE_PORT, [int]$env:VERIFICATION_FE_PORT)
+if (-not $env:VERIFICATION_BE_PORT -or -not $env:VERIFICATION_FE_PORT) { throw "候補のBE・FEポート番号を設定する" }
+try { $verificationPorts = @([int]$env:VERIFICATION_BE_PORT, [int]$env:VERIFICATION_FE_PORT) } catch { throw "候補のBE・FEポート番号は整数で設定する" }
+if ($verificationPorts[0] -eq $verificationPorts[1] -or $verificationPorts.Where({ $_ -lt 1 -or $_ -gt 65535 -or $_ -in @(8080, 3000, 8082) }).Count -gt 0) { throw "異なる有効なポート組を選び、保護ポートは除外する" }
 Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in $verificationPorts } |
   Select-Object LocalAddress, LocalPort, OwningProcess
 # listener があれば該当 PID の所有者・開始時刻・用途を確認し、別の空きポートを選ぶ
