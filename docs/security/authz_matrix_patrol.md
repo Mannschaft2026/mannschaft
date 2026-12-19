@@ -36,6 +36,7 @@
 | `EXISTENCE_HIDING` | スコープの取得元が PATH の SCOPE_MEMBER 以上の GET で、別テナントの実在する ID／slug と存在しない ID／slug の応答が status・`error.code`・`message` で割れた | AC-6 |
 | `TYPE_CONFUSION_2XX` | 同じ数値 ID・同じ slug のチームと組織を取り違えた要求（チーム C を組織 C の管理者が／組織 C をチーム C の管理者が）が 2xx になった | AC-10 |
 | `ROWCOUNT` 行（`WRITE_ROWS_CHANGED`） | 書き込み系の巡回の前後で、全テーブルのどれかの行数が変わった（メソッド列 `ROWCOUNT`、パス列 `shard<N>/<テーブル名>`） | AC-13 |
+| `WRITE_STATE_CHANGED` | 拒否が期待される書き込み要求の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった（UPDATE・論理削除・物理削除・INSERT。変えた状態は次の要求の前に要求前へ復元する）。仕組みは「第2段の隔離基盤」 | 第2段 AC-5 |
 
 `UNDETERMINED`（保護者リンク 8 行）は「未認証で成功しない」と 5xx だけを確かめ、他は対象外（区分別集計で別に出る）。`PUBLIC` は 5xx と正常対照だけ。`SELF` は未認証の拒否と正常対照だけ（所属を要さないので所属なしの拒否は期待しない）。
 
@@ -156,13 +157,103 @@ WSL（Ubuntu 24.04・Docker・Java 21）で `authzPatrolTest` を実行。Gradle
 
 戦役 CMP-261201-2347 陣 A4-5 T1 で画面→API 抽出を是正し、範囲内に 373 行が新たに出た（10 行は誤抽出として消えた）。再生成モードで巡回し直し、例外台帳を作り直した（既存の行の理由は引き継いだ）。巡回した行 988、要求 3535 件（書き込み 1897 件）。新しく出た違反 31 件はすべて新しい行のもので、内訳は `EXISTENCE_HIDING`（他テナント管理者、slug・公開 ID で引く GET）25 件、`SERVER_5XX` 3 件（`GET /api/v1/bulletin/reactions` の 3 主体）、`CROSS_TENANT_ADMIN_2XX`・`OUTSIDER_2XX`・`TYPE_CONFUSION_2XX` 各 1 件（`POST /api/v1/organizations/{orgId}/announcements/read-all`）。理由は「初回実測（要確認）」のままで、直すのは後続の戦役。
 
+## 第2段の隔離基盤（再現性と状態の隔離。戦役 CMP-261216-0851 第2段）
+
+後続の隊（資源隊・主体隊）が**実在の資源を作り、正常に成功し得る書き込みも叩く**ようになる前に入れた土台。試験コードだけの変更で、製品は変えていない。部品はすべて `backend/src/test/java/com/mannschaft/app/common/authzpatrol/`。
+
+| 部品 | 役割 |
+|---|---|
+| `PatrolIds` | チーム・組織・利用者の ID と slug の払い出し（AC-3） |
+| `PatrolSandbox` | 巡回が作った行の記録と後始末。拡張点の入口（AC-4・AC-6） |
+| `PatrolStateGuard` | 書き込み要求ごとの状態比較と復元（AC-5） |
+| `PatrolWritePolicy` | 正常に成功し得る書き込みの許可リスト（AC-6） |
+| `PatrolFixtures` | 試験データを入れる SQL（巡回と対照試験が共有） |
+
+### 採番（AC-3）
+
+試験データの ID は、系列（`tenants`＝チーム・組織、`users`）ごとに `max(DB の最大 ID, この JVM で払い出し済みの最大値, 下限) + 100` より先の帯から払い出す（`PatrolIds.allocate`）。slug は通番と乱数で、払い出し済みの集合と照合して重複させない。
+
+- 以前は「DB の最大 ID + 1000 + shard×10」だった。先に走った組が後始末で行を消すと最大 ID が戻り、**次の組が同じ ID を再利用**する。ID をキーに持つキャッシュ（利用者の locale・権限・機能ゲート等）が前の組の値を返す温床で、実行順で結果が変わる恐れがあった。いまは払い出し済みの帯は後始末で戻らないので、同じ JVM で先に走った組（後始末済みを含む）と重ならない。
+- 別の JVM が同じ DB を同時に使う構成では、払い出しの直前に DB の最大 ID を読んで既存の行と重ならないようにする。同時の取り合いは主キー重複で失敗して表に出る（黙って別の行を壊さない）。
+- 試験: `PatrolIdsTest`（単体）、`PatrolSandboxIT#ac3_採番は既存行と後始末済みの行に重ならない`（既存行と衝突させる対照）、`AuthzMatrixPatrolBase#ac1_同一JVMで作り直して再実行しても同じ`（作り直しの ID が先の実行と違う）。組の単独実行・逆順実行の結果は下の「実測」。
+
+### 後始末（AC-4）
+
+巡回が作った識別子は、**作る前に** `PatrolSandbox` へ記録する（`recordUser`・`recordTeam`・`recordOrg`、資源は `registerOwned`・`recordRow`）。後始末（`cleanup`）は次の順に消し、最後に何も残っていないことを検算する（残れば例外）。
+
+1. 資源隊が登録した表の行（`registerOwned` の条件に合う行、`recordRow` の主キー）
+2. 巡回の最中に勝手に増えた行（`registerEphemeral`。既定は `error_reports` と、その子表（`error_report_id` を持つ表）。作成時点の最大 ID より後の行）
+3. 記録した利用者・チーム・組織の ID を、`user_id`・`team_id`・`organization_id`・`scope_type`＋`scope_id` の列に持つ全テーブルの行
+4. 利用者・チーム・組織の本体
+
+**記録のない既存行は、消さず、内容も変えない**（削除は記録した識別子の集合だけを条件にする）。準備・読み取り・書き込みのどこで例外になっても、`PatrolSandbox#guarded` が後始末してから例外を投げ直す。失敗した組は結果の保持も捨てる（次の呼び出しは新しい ID で作り直す）。クラスの終わり（`@AfterAll`）も同じ後始末を呼ぶ。
+
+**`error_reports` の扱い（AC-6）**: 5xx 応答のとき `GlobalExceptionHandler` が記録する副作用の行。`rowcount_ignored_tables.txt` で行数比較（`WRITE_ROWS_CHANGED`）からは外しているが、**巡回の終了後には残さない**（上の 2.）。判定は「組の作成時点の最大 ID より後の行」なので、巡回の最中に同じ DB へ別の JVM が `error_reports` を書く構成では、その行も巻き込んで消しうる（通常の `authzPatrolTest` は JVM ごとに専用の MySQL なので起きない）。
+
+試験: `PatrolSandboxIT#ac4_*`（準備途中・読み取り途中・書き込み途中の例外注入。全テーブルの行数が巡回前と一致し、巡回が作っていない既存行（チーム・利用者・所属・専用表）が全列とも変わらない）、`#ac4_一時的な行は残らない`、`AuthzMatrixPatrolBase#ac1_同一JVMで作り直して再実行しても同じ`（実コンテキストの巡回の後、`error_reports` を含む全テーブルの行数が巡回前に戻る）。
+
+### 書き込みの状態比較と復元（AC-5）
+
+書き込み系の要求のたびに、`PatrolStateGuard` が要求の**前後**で巡回が作った資源の内容（行の集合と、行ごとの全列の SHA-256）を比べる。
+
+- 見るもの: 利用者・チーム・組織の本体、`memberships`・`user_roles` のうち巡回の持ち物、資源隊が登録・記録した行。未登録のテーブルは見ない（増減は組の終了時の全テーブル行数比較 `WRITE_ROWS_CHANGED` が拾う）。
+- 差の種類: INSERT（行が増えた）、物理削除（行が減った）、論理削除（`deleted_at` が NULL から値になった）、UPDATE（そのほかの列が変わった）。
+- **拒否が期待される書き込み**（`Purpose.DENIED_EXPECTED`）で差が出たら違反 `WRITE_STATE_CHANGED`（証拠に表ごとの差を書く）。**許可リストに登録した正常対照・個別契約**の変更は違反にしない。
+- どの場合も、差があれば**次の要求の前に要求前の状態へ復元**する（増えた行は削除、減った行は INSERT、変わった行は主キーで UPDATE。生成列は書かない）。復元のあと取り直して要求前と一致しなければ `PatrolStateRestoreException` を投げ、**当該の組を失敗として中断する**（赤にする）。要求が途中例外で終わったときも、投げ直す前に同じ復元をする（`WriteGuard#abort`）。
+- 試験: `PatrolSandboxIT#ac5_*`。UPDATE・論理削除・物理削除・INSERT がそれぞれ成功する合成 Controller（認可なし。standalone の MockMvc だけに載せ、通常のコンテキストには載せない）を、拒否が期待される主体で叩き、①`WRITE_STATE_CHANGED` を検出する ②すべての要求が同じ初期状態から始まる（後続の主体が同じ初期状態を観測する）③巡回が作っていない既存行が変わらない、を確かめる。対照として復元しない（`WriteGuard.NONE`）と初期状態がずれることも確かめる。`PatrolWritePolicyTest` は判定エンジン側（違反にする・しない、例外時・復元失敗時の流れ）。実コンテキストの巡回では `AuthzMatrixPatrolBase#ac5_書き込みで状態が変わらない` が例外台帳と突き合わせる。
+
+### 書き込みの許可リスト（AC-6）
+
+書き込みを叩いてよい主体は次の 2 つだけ。それ以外の主体で叩こうとすると `PatrolEngine#requireWriteAllowed` が例外にする。
+
+1. 拒否が期待される主体（`PatrolEngine#deniedSubjects` と、種別取り違えの主体）
+2. `PatrolWritePolicy` に（メソッド・パス・主体）を明示した、正常対照（`withControl`。2xx を期待）と個別契約（`withContract`。期待するステータスを決める）
+
+登録した書き込みも、2xx で成功した変更を含め、**すべて AC-5 の検出・復元の対象**になる。正常対照が期待どおりに成功しなかったときは「入力生成不能」に積み、合格に数えない。未認証は登録できない。いまの登録は 0 件（`AuthzMatrixPatrolBase#writePolicy` の既定は `PatrolWritePolicy.denyOnly()`）。
+
+### 後続の隊が足す口
+
+`AuthzMatrixPatrolBase` の次のメソッドだけを編集すれば足りる（ほかの部品は触らない）。
+
+| 足すもの | 場所 | 使い方 |
+|---|---|---|
+| 実在資源の作成と登録（資源隊） | `createResources(Fixture, PatrolSandbox)` | 試験データと同じトランザクションの中で呼ばれる。資源を INSERT したら、その表と「巡回が作った行」を選ぶ条件を `sb.registerOwned("表名", "team_id IN ({teams})")`（`{users}`・`{teams}`・`{orgs}` は記録済みの ID の列挙に置換される）で登録する。条件で選べない行は `sb.recordRow("表名", "主キー列", 値)`。巡回の最中に勝手に増える表は `sb.registerEphemeral("表名", "主キー列", "子表の外部キー列 または null")`。登録した行は、後始末と書き込みごとの状態比較（UPDATE・論理削除・物理削除・INSERT の検出）の対象になる。**作った行を登録しない資源は、後始末も状態比較も及ばない**ので、作ったら必ず登録すること |
+| 正常対照・個別契約の書き込み（主体隊・資源隊） | `writePolicy()` | `PatrolWritePolicy.builder().withControl("POST", "/api/v1/…", Subject.ADMIN, "{…本文…}").withContract(…).build()` を返す。行（メソッド・パス）と主体を明示する。本文は省略すると空の JSON |
+| 新しい主体 | `Fixture#userOf` と `createFixture` | 利用者の ID は `PatrolIds.JVM.allocate("users", …)` の帯から取り、作る前に `sb.recordUser` で記録する |
+
+ID・slug は必ず `PatrolIds.JVM` から取る（固定値・最大 ID＋定数は使わない）。報告（`report-shard<N>.tsv`）には、実際に MockMvc へ発行した要求数（`meta clientCalls`）、巡回をやり直した通番とプロセス ID（`runinfo`）、書き込みで状態を復元した回数（`meta writeRestores`）が出る。
+
+### 第2段の実測（2026-12-17、WSL2 Ubuntu 24.04・Docker・OpenJDK 21、`origin/main` = `75450110c8` に本段を載せたもの）
+
+**再現性（AC-1）**: 同じコミットで `authzPatrolTest` を連続 5 回、毎回別の Gradle プロセス・別のテスト JVM・別の MySQL コンテナで走らせた（5 回の JVM の pid はすべて別）。
+
+| 回 | 違反件数（shard 0／1／2／3） | 発行した要求数（`clientCalls`。shard 0／1／2／3） | 違反集合 |
+|---|---|---|---|
+| 1〜5 | 88（19／18／29／22） | 3535（901／864／981／789）。5 回とも同数 | 5 回とも完全一致（例外台帳 88 行とも一致で緑） |
+
+`clientCalls` は MockMvc へ実際に発行した要求の数（判定エンジンの `calls` とは別に数える）。毎回、組ごとの巡回の通番（`runinfo` の `serial`）が 1・3・5・7 と進み、結果の保持（`RUNS`）を使い回していないことを示す。同じ JVM 内の再利用は `AuthzMatrixPatrolBase#ac1_同一JVMで作り直して再実行しても同じ`（4 shard とも緑）が、試験データを新しい ID で作り直して巡回し直し、違反集合・要求数が同じで、後始末のあと全テーブルの行数が戻ることを確かめる。
+
+**実行順と単独実行（AC-3）**: クラスの実行順を逆（`PatrolReverseClassOrderer`。shard 3 → 0 の順。`runinfo` の通番も 7・5・3・1）にした 1 回、shard 2 だけの単独実行、shard 0 だけの単独実行で、組ごとの違反集合は全体実行（5 回）と完全一致。単独実行は shard 2 が 29 件・981 要求、shard 0 が 19 件・901 要求で、全体実行と同じ。
+
+**揺れの追加実測（AC-2）**: 物見隊（`authz_matrix_patrol_stage2_survey.md`）の新規 JVM・新規 MySQL での 23 回に続き、残る候補の「同じ DB を複数 JVM・複数 shard が共有する構成」を実測した。1 つの MySQL コンテナを 2 つのテスト JVM（A=スキーマを作る、B=`ddl-auto: none` で A のスキーマを使う）が共有し、両方の最初の試験の前に待ち合わせて、4 shard すべてを**同時に**巡回させた（共有 DB 用の差分は使い捨てで、リポジトリには入れていない）。
+
+- 結果: A・B とも違反 88 件・要求 3535 件で、5 回の実測と完全一致。`/teams/{slug}/modules`・`/organizations/{slug}/modules` の 2 件は、A・B のどちらでも `実在=403 COMMON_002 / 不在=404 COMMON_005` の `EXISTENCE_HIDING` として出た。ID は A が 206・526・846・1166、B が 101・421・741・1061（チーム A の ID）で、同時に払い出しても衝突しなかった。
+- **揺れは 23＋1 回の実測で再現しなかった。modules の 2 件は安定した違反**（`EXISTENCE_HIDING`。実在する slug は門で 403、不在の slug は引数の束縛で 404 と割れる構造）。原因は特定できていない。揺れが見えたら、その回の `report-shard*.tsv` と HEAD を残すこと。
+- 副次的に分かったこと（巡回の判定ではなく、巡回の**後始末の検算**の限界）: 同じ DB を別の JVM が同時に使うと、`error_reports`（作成時の最大 ID より後の行を消す）に相手の行が混ざり、後始末の検算（`error_reports=1` が残る）と、上の同一 JVM 再実行の「全テーブルの行数が戻る」検算が偽の赤になる。通常の `authzPatrolTest` は JVM ごとに専用の MySQL を使うので起きない。共有 DB で走らせる構成を恒常化するなら、`error_reports` の行を巡回の持ち物として識別する（例: 要求の記録に巡回の識別子を持たせる）改修が要る。
+
+**所要**: 巡回本体（`meta millis`。4 shard の合計）は約 90 秒（以前の約 1 分に、要求ごとの状態比較が加わった分）。1 shard あたり 18〜30 秒で、書き込み要求は 1 shard あたり 417〜506 件（そのたびに状態を取る）。Gradle 全体は、この検証環境では 1 回 約 8 分（Spring コンテキストと MySQL の起動を含む。ほかの検証が走っている間は遅くなる）。
+
+**台帳との差**: この HEAD では、実測の違反 88 件が例外台帳の 88 行と完全一致した。`GET /api/v1/teams/{teamId}/members/{memberId}/action-memos`（`CROSS_TENANT_ADMIN`・`EXISTENCE_HIDING`）は台帳に載っている。`WRITE_STATE_CHANGED` は 0 件（書き込み要求の前後で、巡回が作った資源の状態が変わった要求はなかった）。
+
+逆順の実行のしかた: Gradle の init script（リポジトリ外）で、テスト JVM に `junit.jupiter.testclass.order.default=com.mannschaft.app.common.authzpatrol.PatrolReverseClassOrderer` を渡す（`allprojects { tasks.withType(Test).configureEach { systemProperty '…', '…' } }`）。`./gradlew -I <init script> authzPatrolTest`。単独実行は `--tests '*AuthzMatrixPatrolShard2IT'`。
+
 ## 検査を飛ばした行の数え方
 
 巡回は、URL を作れない・スコープの変数を特定できない・向きを決められない行の検査を**飛ばす**ことがある。飛ばした行は合格に数えず、不変条件ごとに「対象行／検査した行／飛ばした行と理由」を必ず出力する（集計スクリプトの「不変条件ごとの網羅」、各 shard の `coverage`・`skip` 行）。試験は「検査した行＋飛ばした行＝対象行」を確かめ、黙って省かれた行がないことを保つ。`--ledger` は 4 shard が同一実行（runid 一致）で揃っていないと失敗する。
 
 ## 既知の限界（第1段）
 
-- **正常系の書き込みはしない。** 書き込み系（POST/PUT/PATCH/DELETE）は拒否が期待される主体でだけ叩く。したがって書き込みの正常対照は無く、書き込み API の「許されるべき主体が通る」ことは確かめない。要求本文は空の JSON（`{}`）なので、本文の検証で 400 になれば認可に届いていない（「入力不正」に数える）。
+- **正常系の書き込みは、既定ではしない。** 書き込み系（POST/PUT/PATCH/DELETE）は拒否が期待される主体でだけ叩く。書き込みの正常対照・個別契約は、第2段の許可リスト（`PatrolWritePolicy`。下の「第2段の隔離基盤」）に登録した行・主体だけで、いまは 0 件。登録がなければ、書き込み API の「許されるべき主体が通る」ことは確かめない。要求本文は空の JSON（`{}`）なので、本文の検証で 400 になれば認可に届いていない（「入力不正」に数える）。
 - **資源 ID は存在しない値で叩く。** スコープ（チーム・組織）は実在する値で埋めるが、それ以外の資源 ID（`{id}`、`{threadId}` 等。`RESOURCE_LOOKUP` の行）は存在しない値で叩くため、持ち主スコープの逆引きに届く前に 404 になる行が多い。そのため認可到達率が低い区分が出る。実在する資源を作る正常対照は後続の課題。
 - **スコープの取得元が BODY の行**は、本文が空なので認可に届かない。
 - **種別取り違え（AC-10）は、スコープ変数がパス・クエリにある行**が対象。チームと組織の両方の変数を持つ行（例: `/organizations/{orgId}/teams/{teamId}`）は対象外（件数は報告に出る）。本文でスコープを受ける行は対象外。
