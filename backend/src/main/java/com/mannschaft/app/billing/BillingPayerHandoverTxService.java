@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.service.PaymentMethodService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -55,6 +57,7 @@ public class BillingPayerHandoverTxService {
     private final Clock clock;
     private final PaymentApprovalService approvals;
     private final PaymentMethodService paymentMethods;
+    private final SecretTokenVault approvalContents;
 
     // ============================================================
     // 承諾（AC-11 / AC-12 / AC-16）
@@ -136,11 +139,13 @@ public class BillingPayerHandoverTxService {
     private AcceptanceTerms acceptanceTerms(BillingContractEntity contract, UUID handoverRequestId) {
         requirePeriodEndHeadroom(contract, handoverRequestId);
         Integer price = contract.getPriceJpySnapshot();
-        if (price == null || price <= 0) {
+        Instant firstChargeAt = toInstant(contract.getCurrentPeriodEnd());
+        // Stripe Checkout が要求する試用期間終了までの猶予も確認する。
+        if (price == null || price <= 0 || firstChargeAt.isBefore(clock.instant().plus(Duration.ofHours(48)))) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
         }
         return new AcceptanceTerms(contract.getId(), contract.getPspSubscriptionRef(), buildDisplayName(contract),
-                price, toInstant(contract.getCurrentPeriodEnd()));
+                price, firstChargeAt);
     }
 
     public record AcceptanceTerms(UUID oldContractId, String oldSubscriptionRef, String productName,
@@ -258,6 +263,10 @@ public class BillingPayerHandoverTxService {
         // 次の承諾者が別 ADMIN でも正しい payer で契約を作り直せるよう、承諾者と新契約の紐付けを外す。
         handover.setNewPayerUserId(null);
         handover.setNewContractId(null);
+        handover.setCheckoutApprovalId(null);
+        handover.setCheckoutApprovalSession(null);
+        handover.setCheckoutApprovalTermsHash(null);
+        handover.setCheckoutFirstReservedAt(null);
         handoverRequestRepository.save(handover);
 
         if (newContractId != null) {
@@ -422,13 +431,19 @@ public class BillingPayerHandoverTxService {
                     .build();
             newContractId = billingContractRepository.save(newContract).getId();
             handover.setNewContractId(newContractId);
+            if (approval != null) handover.setCheckoutFirstReservedAt(now);
+        }
+        if (approval != null) {
+            handover.setCheckoutApprovalId(approval.approvalId());
+            handover.setCheckoutApprovalSession(approval.binding().session());
+            handover.setCheckoutApprovalTermsHash(approvalContents.hash(approval.binding().contents()));
         }
         handoverRequestRepository.save(handover);
 
         return new AcceptTransition(handover.getId(), newContractId, operatorUserId,
                 oldContract.getId(), oldContract.getPriceJpySnapshot(),
                 buildDisplayName(oldContract), toInstant(oldContract.getCurrentPeriodEnd()),
-                handover.getPspNewSubscriptionRef());
+                handover.getPspNewSubscriptionRef(), handover.getCheckoutFirstReservedAt());
     }
 
     private void requireApproval(BillingPayerHandoverRequestEntity handover, BillingContractEntity contract,
@@ -437,10 +452,17 @@ public class BillingPayerHandoverTxService {
         if (!operatorUserId.toString().equals(approval.binding().user())
                 || !handover.getId().toString().equals(approval.binding().purchaseKey())
                 || !approval.terms().equals(acceptanceTerms(contract, handover.getId()))
+                || (handover.getCheckoutApprovalTermsHash() != null
+                    && !approvalContents.matches(approval.binding().contents(), handover.getCheckoutApprovalTermsHash()))
                 || !Objects.equals(approval.payer(), paymentMethods.lockSavedPaymentIdentity(operatorUserId).orElse(null))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
-        approvals.consume(approval.approvalId(), approval.binding());
+        if (approval.approvalId().equals(handover.getCheckoutApprovalId())
+                && approval.binding().session().equals(handover.getCheckoutApprovalSession())) {
+            approvals.requireConsumed(approval.approvalId(), approval.binding());
+        } else {
+            approvals.consume(approval.approvalId(), approval.binding());
+        }
     }
 
     /**
@@ -1303,7 +1325,13 @@ public class BillingPayerHandoverTxService {
     /** {@code ACCEPTED} 遷移の結果（{@link #transitionToAccepted}）。 */
     public record AcceptTransition(
             UUID handoverRequestId, UUID newContractId, Long newPayerUserId, UUID oldContractId,
-            Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef) {
+            Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef,
+            Instant checkoutFirstReservedAt) {
+        public AcceptTransition(UUID handoverRequestId, UUID newContractId, Long newPayerUserId, UUID oldContractId,
+                Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef) {
+            this(handoverRequestId, newContractId, newPayerUserId, oldContractId, priceJpy, displayName,
+                    oldPeriodEnd, existingNewSubscriptionRef, null);
+        }
     }
 
     /** 引継確定（{@code checkout.session.completed}）の結果（{@link #markSwitching}）。 */

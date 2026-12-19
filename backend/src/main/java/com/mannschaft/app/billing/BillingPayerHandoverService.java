@@ -497,6 +497,11 @@ public class BillingPayerHandoverService {
             return new HandoverAcceptResult(handoverRequestId, PayerHandoverStatus.ACCEPTED,
                     accepted.newContractId(), null);
         }
+        // Stripe の冪等キーが失効し得る試行は再起票せず、既存の照合に委ねる。
+        if (approval != null && (accepted.checkoutFirstReservedAt() == null
+                || !accepted.checkoutFirstReservedAt().plus(Duration.ofHours(23)).isAfter(clock.instant()))) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ACCEPTABLE);
+        }
 
         // (iii) DB も List も空のときだけ新規作成する。
         if (accepted.priceJpy() == null) {

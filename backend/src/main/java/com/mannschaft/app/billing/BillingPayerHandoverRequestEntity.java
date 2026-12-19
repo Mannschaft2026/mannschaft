@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -36,7 +37,8 @@ import java.util.UUID;
  * <p>設計書: {@code docs/architecture/billing_payer_handover_design.md} §4.2</p>
  */
 @Entity
-@Table(name = "billing_payer_handover_requests")
+@Table(name = "billing_payer_handover_requests", uniqueConstraints =
+        @UniqueConstraint(name = "uk_handover_checkout_approval", columnNames = "checkout_approval_id"))
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -87,6 +89,18 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
 
     @Column(name = "accepted_at")
     private Instant acceptedAt;
+
+    @Column(name = "checkout_approval_id", columnDefinition = "BINARY(16)")
+    private UUID checkoutApprovalId;
+
+    @Column(name = "checkout_approval_session", length = 128)
+    private String checkoutApprovalSession;
+
+    @Column(name = "checkout_approval_terms_hash", columnDefinition = "CHAR(64)")
+    private String checkoutApprovalTermsHash;
+
+    @Column(name = "checkout_first_reserved_at")
+    private Instant checkoutFirstReservedAt;
 
     @Column(name = "completed_at")
     private Instant completedAt;
