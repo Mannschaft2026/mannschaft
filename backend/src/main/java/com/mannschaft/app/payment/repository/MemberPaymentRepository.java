@@ -111,6 +111,11 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     List<MemberPaymentEntity> findValidPaidPayments(@Param("userId") Long userId,
                                                     @Param("paymentItemId") Long paymentItemId);
 
+    /** Checkout Webhook と同じ支払いの状態変更を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.id = :id")
+    Optional<MemberPaymentEntity> findByIdForUpdate(@Param("id") Long id);
+
     /**
      * Stripe Checkout Session ID で支払い記録を取得する（ロック付き）。
      */

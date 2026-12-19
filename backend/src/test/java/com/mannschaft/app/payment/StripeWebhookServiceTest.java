@@ -84,7 +84,7 @@ class StripeWebhookServiceTest {
 
             MemberPaymentEntity payment = MemberPaymentEntity.builder()
                     .userId(1L).paymentItemId(1L).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findById(1L)).willReturn(Optional.of(payment));
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
 
             service.handleWebhook("payload", "sig");
 
