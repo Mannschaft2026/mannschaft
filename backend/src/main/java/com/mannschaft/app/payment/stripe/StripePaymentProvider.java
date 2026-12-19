@@ -102,6 +102,13 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
+    /** チーム大会費専用: 承認済み試行の同じキーで Checkout を作成する。 */
+    CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
+            Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey);
+
+    /** 作成済みチーム大会費 Checkout を取得する。 */
+    CheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId);
+
     /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
     CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,

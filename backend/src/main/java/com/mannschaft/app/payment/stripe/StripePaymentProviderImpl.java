@@ -414,6 +414,35 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
+            Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey) {
+        try {
+            var params = SessionCreateParams.builder().setMode(SessionCreateParams.Mode.PAYMENT)
+                    .setCustomer(stripeCustomerId).setSuccessUrl(successUrl).setCancelUrl(cancelUrl)
+                    .addLineItem(SessionCreateParams.LineItem.builder().setPrice(stripePriceId).setQuantity(1L).build())
+                    .putMetadata("memberPaymentId", memberPaymentId.toString()).build();
+            var session = Session.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new CheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
+                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE));
+        } catch (StripeException e) {
+            log.error("大会チーム費 Checkout 作成失敗: paymentId={}", memberPaymentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
+    public CheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId) {
+        try {
+            var session = Session.retrieve(sessionId);
+            return new CheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
+                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE));
+        } catch (StripeException e) {
+            log.error("大会チーム費 Checkout 取得失敗: sessionId={}", sessionId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
     public CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy,
                                                                        String stripeCustomerId,
                                                                        Long notificationCreditPurchaseId,
