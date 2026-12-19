@@ -74,3 +74,18 @@ for (const [name, Page, following] of [['following', FollowingPage, true], ['fol
     })
   })
 }
+
+describe('following解除後の再取得', () => {
+  it('相手側のIDで解除し初回取得をし直して成功0件を表示する', async () => {
+    mocks.list.mockResolvedValueOnce({ data: [row(1, true)], meta: { nextCursor: null } })
+      .mockResolvedValueOnce({ data: [], meta: { nextCursor: null } })
+    const wrapper = mount(FollowingPage, { global: { stubs, mocks: { $t: (key: string) => key } } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'label.unfollow')!.trigger('click')
+    await flushPromises()
+    expect(mocks.unfollow).toHaveBeenCalledWith({ followedType: 'USER', followedId: 101 })
+    expect(mocks.list.mock.calls).toEqual([[{ size: 20 }], [{ size: 20 }]])
+    expect(wrapper.findAll('a')).toHaveLength(0)
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(true)
+  })
+})
