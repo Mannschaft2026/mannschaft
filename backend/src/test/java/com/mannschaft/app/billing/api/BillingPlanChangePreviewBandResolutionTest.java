@@ -10,6 +10,7 @@ import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -86,7 +87,8 @@ class BillingPlanChangePreviewBandResolutionTest {
         pricePromotionService = mock(BillingPricePromotionService.class);
         service = new BillingPlanChangePreviewService(
                 contractRepository, previewRepository,
-                new BillingCurrentBandResolver(priceVersionRepository, bandRepository),
+                new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                        new BillingPriceSnapshotReader(priceVersionRepository, bandRepository)),
                 pricePromotionService, accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
                 Clock.fixed(NOW, ZONE));
 

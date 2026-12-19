@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
@@ -94,7 +95,8 @@ class BillingCurrentBandResolverSimultaneousPromotionTest {
         assertThat(revisionB.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
 
         BillingCurrentBandResolver resolver =
-                new BillingCurrentBandResolver(priceVersionRepository, bandRepository);
+                new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                        new BillingPriceSnapshotReader(priceVersionRepository, bandRepository));
 
         var atTwenty = resolver.resolveCurrentBand(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 20, BOUNDARY);

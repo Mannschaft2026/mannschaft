@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -47,7 +48,8 @@ class BillingCurrentBandResolverBoundaryTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository);
+        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                new BillingPriceSnapshotReader(priceVersionRepository, bandRepository));
         revision = revision();
         flatBand = band(1, 1, 20, 1_100L);
         midBand = band(2, 21, 50, 2_200L);

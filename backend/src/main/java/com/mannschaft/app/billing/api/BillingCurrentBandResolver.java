@@ -4,7 +4,6 @@ import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import com.mannschaft.app.billing.BillingPriceSnapshotReader;
-import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
 import com.mannschaft.app.billing.BillingProductKind;
@@ -34,6 +33,7 @@ public class BillingCurrentBandResolver {
 
     private final BillingPriceVersionRepository priceVersionRepository;
     private final BillingPriceBandVersionRepository bandRepository;
+    private final BillingPriceSnapshotReader priceSnapshotReader;
 
     /**
      * 「いま販売中の band」を現行 revision 配下・指定人数レンジから解決する。
@@ -59,19 +59,10 @@ public class BillingCurrentBandResolver {
     public Optional<BillingPriceBandVersionEntity> resolveCurrentBand(
             BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
             int memberCount, Instant now) {
-        List<BillingPriceVersionEntity> candidates = priceVersionRepository.findEffectiveCandidates(
-                productKind, productKey, scopeKind,
-                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), now);
-        if (candidates.size() != 1) {
-            return Optional.empty();
-        }
-        BillingPriceVersionEntity revision = candidates.getFirst();
-        List<BillingPriceBandVersionEntity> bands =
-                bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId());
-        if (!BillingPriceSnapshotReader.bandsMatch(revision, bands)) {
-            return Optional.empty();
-        }
-        return bands.stream().filter(band -> coversMemberCount(band, memberCount)).findFirst();
+        return priceSnapshotReader.readEffective(productKind, productKey, scopeKind, now)
+                .flatMap(candidate -> candidate.bands().stream()
+                        .filter(band -> coversMemberCount(band, memberCount))
+                        .findFirst());
     }
 
     /** 昇格後の見積りと既存契約の旧fallbackでは、従来どおり現行ACTIVE版を指定する。 */
