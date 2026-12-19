@@ -40,7 +40,7 @@ watch(() => [props.targetType, props.targetKey, extendedScopeOpen.value], () => 
 watch(visible, value => { if (!value) { ++request; ++submission; busy.value = false } })
 async function submit() {
   const scope = options.value.find(o => `${o.scopeType}:${o.scopeId}` === selected.value)
-  if (!extendedScopeOpen.value || scopeState.value !== 'ready' || !destination.value || (destination.value === 'SCOPE' && !scope) || !reason.value || description.value.length > 1000 || busy.value) return
+  if (!extendedScopeOpen.value || (scopeState.value !== 'ready' && destination.value !== 'PLATFORM') || !destination.value || (destination.value === 'SCOPE' && !scope) || !reason.value || description.value.length > 1000 || busy.value) return
   const id = ++submission
   busy.value = true; message.value = ''
   try {
@@ -64,8 +64,8 @@ async function submit() {
       <p v-if="message" data-testid="person-report-status" role="status">{{ message }}</p>
       <p v-if="scopeState === 'loading'" role="status">{{ $t('adminConsole.personReports.loading') }}</p>
       <div v-else-if="scopeState === 'error'" role="alert">{{ $t('adminConsole.personReports.error') }} <button @click="load(page)">{{ $t('adminConsole.personReports.retry') }}</button></div>
-      <template v-else>
-        <p v-if="options.length === 0">{{ $t('adminConsole.personReports.emptyScopes') }}</p>
+      <template v-if="scopeState !== 'loading'">
+        <p v-if="scopeState === 'ready' && options.length === 0">{{ $t('adminConsole.personReports.emptyScopes') }}</p>
         <label>{{ $t('adminConsole.personReports.destination') }} <select v-model="destination" data-testid="person-report-destination"><option value="">—</option><option value="PLATFORM" data-testid="person-report-platform-option">{{ $t('adminConsole.personReports.platform') }}</option><option v-if="options.length" value="SCOPE">{{ $t('adminConsole.personReports.scope') }}</option></select></label>
         <template v-if="destination === 'SCOPE'"><label>{{ $t('adminConsole.personReports.scope') }} <select v-model="selected" data-testid="person-report-scope"><option value="">—</option><option v-for="o in options" :key="`${o.scopeType}:${o.scopeId}`" :value="`${o.scopeType}:${o.scopeId}`">{{ o.name }} ({{ $t(`adminConsole.personReports.scopeTypes.${o.scopeType}`) }})</option></select></label></template>
         <div v-if="totalPages > 1"><button :aria-label="$t('adminConsole.personReports.previous')" :disabled="page <= 0" @click="load(page - 1)">‹</button> {{ page + 1 }} / {{ totalPages }} <button :aria-label="$t('adminConsole.personReports.next')" :disabled="page + 1 >= totalPages" @click="load(page + 1)">›</button></div>
