@@ -167,7 +167,7 @@ public class BillingContractCancelService {
         // ここでも判定に使うのは【変更前】の値であり、弾く場合 Stripe の変更系は呼ばれない。
         LocalDateTime gateEndAt = resolvePeriodEndOrRelease(reservation, contract);
 
-        Instant appliedPeriodEnd = callStripeOrFail(reservation, () ->
+        Instant appliedPeriodEnd = callStripeResumeOrQuarantine(reservation, () ->
                 billingPaymentGateway.revertCancelAtPeriodEnd(
                         contract.getPspSubscriptionRef(), reservation.operationId()));
 
@@ -335,6 +335,21 @@ public class BillingContractCancelService {
         } catch (RuntimeException e) {
             // AC-6 / AC-35: FAILED へ CAS し同一トランザクションで pointer を解放する（利用者はやり直せる）。
             sagaService.failAndRelease(reservation.operationId(), ERROR_STRIPE_CALL_FAILED);
+            throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
+        }
+    }
+
+    /** 撤回送信後の通信障害は Stripe 側の結果が不明なので、予約を解放しない。 */
+    private Instant callStripeResumeOrQuarantine(OperationReservation reservation, Supplier<Instant> stripeCall) {
+        sagaService.markCallingStripe(reservation.operationId());
+        try {
+            return stripeCall.get();
+        } catch (RuntimeException e) {
+            try {
+                sagaService.quarantine(reservation.operationId(), "RESUME_OUTCOME_UNKNOWN");
+            } catch (RuntimeException quarantineFailure) {
+                e.addSuppressed(quarantineFailure);
+            }
             throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
         }
     }
