@@ -7,6 +7,10 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.payment.PayerRelationship;
 import com.mannschaft.app.payment.PaymentItemType;
+import com.mannschaft.app.payment.PaymentFeeCalculator;
+import com.mannschaft.app.payment.FeePolicy;
+import com.mannschaft.app.payment.FeePolicyResolver;
+import com.mannschaft.app.payment.escrow.EscrowSourceKind;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
@@ -54,6 +58,8 @@ public class PayableDuesService {
     private final MemberPaymentService memberPaymentService;
     private final GuardianshipSwitchService guardianshipSwitchService;
     private final NameResolverService nameResolverService;
+    private final FeePolicyResolver feePolicyResolver;
+    private final PaymentFeeCalculator paymentFeeCalculator;
 
     /**
      * 払い手が払える受益者（本人＋後見下の子）の未払い会費一覧を返す（設計書 02 §1.2）。
@@ -66,10 +72,11 @@ public class PayableDuesService {
      */
     public PayableDuesResponse getPayableDues(Long payerUserId) {
         List<Long> beneficiaryIds = collectBeneficiaryIds(payerUserId);
+        FeePolicy feePolicy = feePolicyResolver.resolve(EscrowSourceKind.MEMBERSHIP, null);
 
         List<PayableDueItem> items = new ArrayList<>();
         for (Long beneficiaryId : beneficiaryIds) {
-            items.addAll(buildItemsForBeneficiary(payerUserId, beneficiaryId));
+            items.addAll(buildItemsForBeneficiary(payerUserId, beneficiaryId, feePolicy));
         }
         return new PayableDuesResponse(items);
     }
@@ -125,7 +132,7 @@ public class PayableDuesService {
      * 各項目について払い手の権原を {@link PaymentAuthorizationService#authorizePayment} で評価する。
      * 権原が成立しない（403）項目はスキップする（IDOR 防止・他人の子は権原がなければ列挙されない）。</p>
      */
-    private List<PayableDueItem> buildItemsForBeneficiary(Long payerUserId, Long beneficiaryId) {
+    private List<PayableDueItem> buildItemsForBeneficiary(Long payerUserId, Long beneficiaryId, FeePolicy feePolicy) {
         List<PayableDueItem> items = new ArrayList<>();
         List<PaymentRequirementResponse> requirements =
                 paymentRequirementService.getPaymentRequirements(beneficiaryId);
@@ -144,7 +151,7 @@ public class PayableDuesService {
                 continue;
             }
 
-            items.add(toPayableDueItem(beneficiaryId, beneficiaryName, req, relationship));
+            items.add(toPayableDueItem(beneficiaryId, beneficiaryName, req, relationship, feePolicy));
         }
         return items;
     }
@@ -154,7 +161,7 @@ public class PayableDuesService {
      * 念のため有効 PAID を再確認して整合性情報（paidBy/paidAt）も埋められるようにする。
      */
     private PayableDueItem toPayableDueItem(Long beneficiaryId, String beneficiaryName,
-                                            PaymentRequirementResponse req, PayerRelationship relationship) {
+                                            PaymentRequirementResponse req, PayerRelationship relationship, FeePolicy feePolicy) {
         PaymentRequirementResponse.PaymentItemRequirement item = req.getPaymentItem();
         Long paymentItemId = item.getId();
         String scopeType = req.getScope().getType();
@@ -162,8 +169,13 @@ public class PayableDuesService {
         String scopeName = nameResolverService.resolveScopeName(scopeType, scopeId);
 
         int faceAmount = item.getAmount() != null ? item.getAmount().intValue() : 0;
-        int payerSurcharge = 0; // 現状は払い手手数料を会費額に上乗せしない（将来 fee policy 連動）。
-        int totalCharge = faceAmount + payerSurcharge;
+        int payerSurcharge = 0;
+        int totalCharge = faceAmount;
+        if (faceAmount > 0 && "JPY".equalsIgnoreCase(item.getCurrency())) {
+            var fee = paymentFeeCalculator.calculate(faceAmount, feePolicy);
+            payerSurcharge = Math.toIntExact(fee.payerFee());
+            totalCharge = Math.toIntExact(fee.chargeAmount());
+        }
 
         String kind = resolveKind(item.getType());
 

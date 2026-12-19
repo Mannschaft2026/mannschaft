@@ -56,6 +56,7 @@ class PayableDuesControllerTest {
     @Mock
     private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
 
+    @Mock private com.mannschaft.app.payment.service.MemberPaymentBatchCheckoutService batchCheckout;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -65,7 +66,7 @@ class PayableDuesControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        PayableDuesController controller = new PayableDuesController(payableDuesService, paymentItemAccessFacade);
+        PayableDuesController controller = new PayableDuesController(payableDuesService, paymentItemAccessFacade, batchCheckout);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

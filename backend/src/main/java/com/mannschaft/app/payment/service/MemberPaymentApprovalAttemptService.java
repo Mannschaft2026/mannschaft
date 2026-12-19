@@ -117,6 +117,34 @@ public class MemberPaymentApprovalAttemptService {
         }
     }
 
+    /** 送信前に放棄した明細だけ、同一親承認・同一利用者で再予約する。 */
+    public void reopen(UUID id, Long itemId, Long beneficiary, PaymentApprovalActor actor, String clientKey,
+                       PaymentApprovalStore.Binding binding, boolean donation) {
+        try {
+            transaction.executeWithoutResult(status -> {
+                var found = jdbc.query("SELECT * FROM member_payment_approval_attempts WHERE approval_id = ? FOR UPDATE",
+                        attemptMapper, id.toString());
+                if (found.isEmpty() || !"ABANDONED".equals(found.get(0).state())) {
+                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                }
+                requireSame(found.get(0), id, itemId, beneficiary, actor, clientKey, binding);
+                String obligation = donation ? null : beneficiary + ":" + itemId;
+                if (obligation != null) {
+                    releaseFinishedObligation(obligation, itemId, beneficiary);
+                    if (payments.existsValidPaidPayment(beneficiary, itemId)
+                            || payments.existsByUserIdAndPaymentItemIdAndStatus(beneficiary, itemId, PaymentStatus.PENDING)) {
+                        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                    }
+                }
+                jdbc.update("UPDATE member_payment_approval_attempts SET active_obligation = ?, "
+                        + "attempt_state = 'RESERVED', created_at = CURRENT_TIMESTAMP(6) WHERE approval_id = ?",
+                        obligation, id.toString());
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
+
     /** 現在の認可確認後、保存済み本人・セッション・クライアントキー・承認内容をすべて照合する。 */
     public void requireSame(Attempt attempt, UUID id, Long itemId, Long beneficiary, PaymentApprovalActor actor,
                             String clientKey, PaymentApprovalStore.Binding current) {

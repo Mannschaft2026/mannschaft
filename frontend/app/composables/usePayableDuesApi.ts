@@ -2,7 +2,17 @@ import type {
   PayableDuesResponse,
   BulkCheckoutRequest,
   BulkCheckoutResponse,
+  ConnectCheckoutResponse,
 } from '~/types/payment'
+
+export interface BatchSelection { beneficiaryUserId: number; paymentItemId: number }
+export interface BatchPreparedItem {
+  itemId: number; itemName: string; beneficiaryUserId: number; beneficiaryName: string
+  recipient: string; faceAmount: number; payerFee: number; amount: number; currency: string
+}
+export interface BatchPrepared { transactionId: string; items: BatchPreparedItem[]; amount: number; currency: string }
+export interface BatchOpenLine { lineId: string; beneficiaryUserId: number; paymentItemId: number; memberPaymentId: number | null }
+export interface BatchOpen { transactionId: string; lines: BatchOpenLine[] }
 
 /**
  * F08.9 P2: 後見まとめ払い API の型付きラッパー。
@@ -34,5 +44,21 @@ export function usePayableDuesApi() {
     })
   }
 
-  return { getPayableDues, bulkCheckout }
+  async function prepareBatch(items: BatchSelection[]) {
+    return api<{ data: BatchPrepared }>('/api/v1/me/payable-dues/batch/approvals/prepare', { method: 'POST', body: { items } })
+  }
+  async function batchApprovalStep<T>(step: string, body: Record<string, unknown>) {
+    return api<{ data: T }>(`/api/v1/me/payable-dues/batch/approvals/${step}`, { method: 'POST', body })
+  }
+  async function openBatch(items: BatchSelection[], transactionId: string) {
+    return api<{ data: BatchOpen }>('/api/v1/me/payable-dues/batch/checkout/open', {
+      method: 'POST', body: { items, transactionId },
+    })
+  }
+  async function checkoutBatchLine(items: BatchSelection[], transactionId: string, lineId: string) {
+    return api<{ data: ConnectCheckoutResponse }>(`/api/v1/me/payable-dues/batch/checkout/lines/${lineId}`, {
+      method: 'POST', body: { items, transactionId },
+    })
+  }
+  return { getPayableDues, bulkCheckout, prepareBatch, batchApprovalStep, openBatch, checkoutBatchLine }
 }

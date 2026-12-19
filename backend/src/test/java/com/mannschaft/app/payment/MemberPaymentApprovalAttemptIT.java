@@ -137,6 +137,21 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void 送信前に放棄した明細は同じ親取引と本人だけ再予約できる() {
+        UUID id = UUID.randomUUID();
+        attempts.reserve(id, 100003L, 100002L, actor, "batch-key", binding, snapshot, false);
+        attempts.abandonReserved(id, actor, "batch-key");
+        assertThatThrownBy(() -> attempts.reopen(id, 100003L, 100002L,
+                new PaymentApprovalActor(actor.userId(), "other-session"), "batch-key", binding, false))
+                .isInstanceOf(BusinessException.class);
+        attempts.reopen(id, 100003L, 100002L, actor, "batch-key", binding, false);
+        assertThat(attempts.find(id).state()).isEqualTo("RESERVED");
+        attempts.startSending(id, attempt -> { });
+        assertThatThrownBy(() -> attempts.reopen(id, 100003L, 100002L, actor, "batch-key", binding, false))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
     void 送信前検証で失敗すれば送信状態にしない() {
         UUID id = UUID.randomUUID();
         attempts.reserve(id, 100003L, 100002L, actor, "key", binding, snapshot, false);

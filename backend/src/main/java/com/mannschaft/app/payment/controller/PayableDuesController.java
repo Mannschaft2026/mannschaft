@@ -3,6 +3,14 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
+import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
+import com.mannschaft.app.payment.service.MemberPaymentBatchApprovalService;
+import com.mannschaft.app.payment.service.MemberPaymentBatchCheckoutService;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -44,6 +52,7 @@ public class PayableDuesController {
 
     private final PayableDuesService payableDuesService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
+    private final MemberPaymentBatchCheckoutService batchCheckout;
 
     /**
      * 払える未払い会費一覧（本人＋後見下の子）を取得する。
@@ -79,9 +88,31 @@ public class PayableDuesController {
     @PostMapping("/payable-dues/bulk-checkout")
     @Operation(summary = "後見まとめ払い 一括チェックアウト")
     public ResponseEntity<ApiResponse<BulkCheckoutResponse>> bulkCheckout(
-            @Valid @RequestBody BulkCheckoutRequest req) {
-        // 一式の取引承認と明細単位の再送記録が揃うまで旧入口を閉じる。
-        // 承認なしで個別決済を起票してはならない。
-        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            @Valid @RequestBody BulkCheckoutRequest req, HttpServletRequest servletRequest) {
+        if (req.approvalId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        var actor = PaymentApprovalActor.require(servletRequest);
+        var selected = req.paymentItemIds().stream().map(id ->
+                new MemberPaymentBatchApprovalService.Selection(req.beneficiaryUserId(), id)).toList();
+        var cart = new MemberPaymentBatchApprovalService.Request(selected, req.approvalId(), null, null);
+        var opened = batchCheckout.open(cart, actor);
+        var results = new ArrayList<BulkCheckoutResultItem>();
+        for (var line : opened.lines()) {
+            if (line.memberPaymentId() != null) {
+                results.add(BulkCheckoutResultItem.checkedOut(line.paymentItemId()));
+                continue;
+            }
+            try {
+                batchCheckout.checkoutLine(cart, line.lineId(), actor);
+                results.add(BulkCheckoutResultItem.checkedOut(line.paymentItemId()));
+            } catch (BusinessException ex) {
+                String reason = ex.getErrorCode() == MembershipBillingErrorCode.MEMBERSHIP_ALREADY_PAID ? "ALREADY_PAID"
+                        : ex.getErrorCode() == MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED ? "NOT_AUTHORIZED"
+                        : ex.getErrorCode() == ConnectPaymentErrorCode.ONBOARDING_NOT_READY ? "CONNECT_NOT_READY" : "ERROR";
+                results.add(BulkCheckoutResultItem.skipped(line.paymentItemId(), reason));
+            }
+        }
+        // 既存APIは呼び出し順で結果を返す。
+        var byId = results.stream().collect(java.util.stream.Collectors.toMap(BulkCheckoutResultItem::paymentItemId, r -> r));
+        return ResponseEntity.ok(ApiResponse.of(new BulkCheckoutResponse(req.paymentItemIds().stream().map(byId::get).toList())));
     }
 }

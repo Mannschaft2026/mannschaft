@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PayableDueItem } from '~/types/payment'
 import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
+import type { BatchPrepared, BatchSelection } from '~/composables/usePayableDuesApi'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 /**
@@ -45,19 +46,18 @@ const runItems = ref<PayableDueItem[]>([])
 type RunStatus = 'PAID' | 'REFLECTING' | 'FAILED' | 'UNPROCESSED'
 const runStatuses = ref<Record<string, RunStatus>>({})
 const paymentError = ref<string | null>(null)
-type PreparedCheckout = Awaited<ReturnType<typeof paymentApi.prepareCheckoutApproval>>['data']
-const prepared = ref<PreparedCheckout | null>(null)
-const approvedCheckout = ref<PreparedCheckout | null>(null)
+const prepared = ref<BatchPrepared | null>(null)
+const approvedCheckout = ref<BatchPrepared | null>(null)
 const APPROVED_STORAGE_KEY = 'cmp261215:payment:approved'
 const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
 function approvalTransaction() {
   if (!prepared.value) throw new Error('approval_not_prepared')
-  return { beneficiaryUserId: prepared.value.beneficiaryUserId, transactionId: prepared.value.transactionId }
+  return { items: batchSelections(prepared.value), transactionId: prepared.value.transactionId }
 }
 async function authenticatePasskey() {
   const p = prepared.value
   if (!p) return false
-  const begin = (await paymentApi.checkoutApprovalStep<WebAuthnReauthenticateBeginResponse>(p.itemId, 'passkey/begin', approvalTransaction())).data
+  const begin = (await payableDuesApi.batchApprovalStep<WebAuthnReauthenticateBeginResponse>('passkey/begin', approvalTransaction())).data
   if (prepared.value !== p) return false
   const credential = await navigator.credentials.get({ publicKey: {
     challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
@@ -66,7 +66,7 @@ async function authenticatePasskey() {
   } }) as PublicKeyCredential | null
   if (!credential || prepared.value !== p) return false
   const assertion = credential.response as AuthenticatorAssertionResponse
-  await paymentApi.checkoutApprovalStep(p.itemId, 'passkey/complete', { ...approvalTransaction(), assertion: {
+  await payableDuesApi.batchApprovalStep('passkey/complete', { ...approvalTransaction(), assertion: {
     credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
     clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
     signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
@@ -76,22 +76,27 @@ async function authenticatePasskey() {
 async function sendEmailCode() {
   const p = prepared.value
   if (!p) throw new Error('approval_not_prepared')
-  await paymentApi.checkoutApprovalStep(p.itemId, 'email/send', approvalTransaction())
+  await payableDuesApi.batchApprovalStep('email/send', approvalTransaction())
 }
 async function authenticateEmail(code: string) {
   const p = prepared.value
   if (!p) return false
-  await paymentApi.checkoutApprovalStep(p.itemId, 'email/verify', { ...approvalTransaction(), code })
+  await payableDuesApi.batchApprovalStep('email/verify', { ...approvalTransaction(), code })
   return prepared.value === p
+}
+function batchSelections(p: BatchPrepared): BatchSelection[] {
+  return p.items.map(item => ({ beneficiaryUserId: item.beneficiaryUserId, paymentItemId: item.itemId }))
 }
 function finishApproval() {
   const p = prepared.value
   if (!p) return
-  const selectedItem = items.value.find(item => item.paymentItemId === p.itemId && item.beneficiaryUserId === p.beneficiaryUserId)
-  if (!selectedItem) { prepared.value = null; return }
-  runItems.value = [selectedItem]
-  pendingQueue.value = [selectedItem]
-  runStatuses.value = { [makeKey(p.beneficiaryUserId, p.itemId)]: 'UNPROCESSED' }
+  const chosen = p.items.map(approved => items.value.find(item => item.paymentItemId === approved.itemId
+    && item.beneficiaryUserId === approved.beneficiaryUserId))
+  if (chosen.some(item => !item)) { prepared.value = null; return }
+  runItems.value = chosen as PayableDueItem[]
+  pendingQueue.value = [...runItems.value]
+  runStatuses.value = Object.fromEntries(runItems.value.map(item =>
+    [makeKey(item.beneficiaryUserId, item.paymentItemId), 'UNPROCESSED']))
   paymentError.value = null
   approvedCheckout.value = p
   prepared.value = null
@@ -100,9 +105,9 @@ function finishApproval() {
   void processNext()
 }
 
-
 const BATCH_STORAGE_KEY = 'cmp011:payment:batch'
 const CURRENT_STORAGE_KEY = 'cmp011:payment:current'
+const RUN_STORAGE_KEY = 'cmp261215:payment:run'
 interface StoredCurrentCheckout {
   selectionKey: SelectionKey
   memberPaymentId: number
@@ -117,20 +122,11 @@ const paymentReturnUrl = computed(() => {
 function idempotencyStorageKey(item: PayableDueItem) {
   return `cmp011:payment:${item.beneficiaryUserId}:${item.paymentItemId}`
 }
-function getIdempotencyKey(item: PayableDueItem): string {
-  const key = idempotencyStorageKey(item)
-  const existing = sessionStorage.getItem(key)
-  if (existing) return existing
-  const value = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`
-  sessionStorage.setItem(key, value)
-  return value
-}
 
 function persistBatch() {
   sessionStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(pendingQueue.value.map(item =>
     makeKey(item.beneficiaryUserId, item.paymentItemId))))
+  sessionStorage.setItem(RUN_STORAGE_KEY, JSON.stringify(runItems.value))
 }
 
 function restoreBatchKeys(): SelectionKey[] {
@@ -165,14 +161,19 @@ function selectedItems(): PayableDueItem[] {
 }
 async function confirmCheckout() {
   const chosen = selectedItems()
-  if (chosen.length !== 1) {
-    notification.error(t('payment.guardianBulkPayment.paymentError'))
-    return
-  }
-  const item = chosen[0]!
+  if (chosen.length === 0) return
+  const selection = chosen.map(item => ({ beneficiaryUserId: item.beneficiaryUserId, paymentItemId: item.paymentItemId }))
   try {
-    const result = await paymentApi.prepareCheckoutApproval(item.paymentItemId, item.beneficiaryUserId)
-    if (selectedItems().length !== 1 || !selected.value.has(makeKey(item.beneficiaryUserId, item.paymentItemId))) return
+    const result = await payableDuesApi.prepareBatch(selection)
+    const expected = new Set(selection.map(item => makeKey(item.beneficiaryUserId, item.paymentItemId)))
+    const received = result.data.items.map(item => makeKey(item.beneficiaryUserId, item.itemId))
+    if (received.length !== expected.size || received.some(key => !expected.has(key) || !selected.value.has(key))) return
+    const valid = result.data.currency === 'JPY' && Number.isSafeInteger(result.data.amount) && result.data.amount > 0
+      && result.data.items.every(item => item.currency === 'JPY' && Number.isSafeInteger(item.amount)
+        && Number.isSafeInteger(item.faceAmount) && Number.isSafeInteger(item.payerFee)
+        && item.amount === item.faceAmount + item.payerFee)
+      && result.data.items.reduce((sum, item) => sum + item.amount, 0) === result.data.amount
+    if (!valid) throw new Error('invalid_batch_snapshot')
     prepared.value = result.data
   } catch {
     notification.error(t('payment.guardianBulkPayment.paymentError'))
@@ -193,6 +194,7 @@ async function processNext() {
   if (!next) {
     sessionStorage.removeItem(BATCH_STORAGE_KEY)
     sessionStorage.removeItem(CURRENT_STORAGE_KEY)
+    sessionStorage.removeItem(RUN_STORAGE_KEY)
     processing.value = false
     await loadItems()
     showResult.value = true
@@ -202,11 +204,13 @@ async function processNext() {
   const key = makeKey(next.beneficiaryUserId, next.paymentItemId)
   try {
     const approval = approvedCheckout.value
-    if (!approval || approval.itemId !== next.paymentItemId || approval.beneficiaryUserId !== next.beneficiaryUserId) {
-      throw new Error('approval_not_prepared')
-    }
-    const res = await paymentApi.createConnectCheckout(next.paymentItemId, next.beneficiaryUserId,
-      getIdempotencyKey(next), approval.transactionId)
+    if (!approval) throw new Error('approval_not_prepared')
+    const selection = batchSelections(approval)
+    const opened = await payableDuesApi.openBatch(selection, approval.transactionId)
+    const line = opened.data.lines.find(item => item.paymentItemId === next.paymentItemId
+      && item.beneficiaryUserId === next.beneficiaryUserId)
+    if (!line) throw new Error('approved_line_not_found')
+    const res = await payableDuesApi.checkoutBatchLine(selection, approval.transactionId, line.lineId)
     if (!res.data.clientSecret) {
       replaceRunStatus(key, 'FAILED')
       await stopRun(t('payment.guardianBulkPayment.paymentError'))
@@ -225,18 +229,6 @@ async function processNext() {
     }
   } catch (error) {
     replaceRunStatus(key, 'FAILED')
-    // PAYMENT_001（受益者非適格・項目不在）はその項目固有の拒否。一括全体は止めず、
-    // その項目だけ失敗（対象外）として残りの項目を続行する。
-    if (errorCodeOf(error) === 'PAYMENT_001') {
-      approvedCheckout.value = null
-      sessionStorage.removeItem(APPROVED_STORAGE_KEY)
-      paymentError.value = t('payment.guardianBulkPayment.itemUnavailable')
-      pendingQueue.value = pendingQueue.value.filter(due => makeKey(due.beneficiaryUserId, due.paymentItemId) !== key)
-      persistBatch()
-      await processNext()
-      return
-    }
-    // それ以外（MEMBERSHIP_BILLING_001 権原なしを含む）は従来どおり一括を停止する。
     await stopRun(mapCheckoutError(error))
   }
 }
@@ -269,12 +261,14 @@ async function finalizeCurrentPayment(item: PayableDueItem, memberPaymentId: num
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
   if (paid) {
-    approvedCheckout.value = null
-    sessionStorage.removeItem(APPROVED_STORAGE_KEY)
     replaceRunStatus(key, 'PAID')
     sessionStorage.removeItem(idempotencyStorageKey(item))
     selected.value = new Set([...selected.value].filter(selectedKey => selectedKey !== key))
     pendingQueue.value = pendingQueue.value.filter(due => makeKey(due.beneficiaryUserId, due.paymentItemId) !== key)
+    if (pendingQueue.value.length === 0) {
+      approvedCheckout.value = null
+      sessionStorage.removeItem(APPROVED_STORAGE_KEY)
+    }
     sessionStorage.removeItem(CURRENT_STORAGE_KEY)
     activeCheckout.value = null
     persistBatch()
@@ -431,22 +425,52 @@ function resultSeverity(status: RunStatus): 'success' | 'warn' | 'danger' | 'sec
 
 function restoreBatchItems(): SelectionKey[] {
   const storedKeys = restoreBatchKeys()
-  runItems.value = storedKeys.map(key => {
+  let saved: PayableDueItem[] = []
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(RUN_STORAGE_KEY) ?? '[]')
+    if (Array.isArray(raw)) saved = raw as PayableDueItem[]
+  } catch { sessionStorage.removeItem(RUN_STORAGE_KEY) }
+  const approvedKeys = new Set((approvedCheckout.value?.items ?? []).map(item =>
+    makeKey(item.beneficiaryUserId, item.itemId)))
+  runItems.value = saved.filter(item => item && approvedKeys.has(makeKey(item.beneficiaryUserId, item.paymentItemId)))
+  for (const key of storedKeys) {
+    if (runItems.value.some(item => makeKey(item.beneficiaryUserId, item.paymentItemId) === key)) continue
     const [beneficiaryUserId, paymentItemId] = key.split(':').map(Number)
-    return items.value.find(item => item.beneficiaryUserId === beneficiaryUserId
-      && item.paymentItemId === paymentItemId)
-  }).filter((item): item is PayableDueItem => Boolean(item))
-  runStatuses.value = Object.fromEntries(runItems.value.map(item => [
-    makeKey(item.beneficiaryUserId, item.paymentItemId),
-    item.alreadyPaid ? 'PAID' : 'UNPROCESSED',
-  ]))
-  for (const item of runItems.value.filter(item => item.alreadyPaid)) {
-    sessionStorage.removeItem(idempotencyStorageKey(item))
+    const current = items.value.find(item => item.beneficiaryUserId === beneficiaryUserId && item.paymentItemId === paymentItemId)
+    if (current && approvedKeys.has(key)) runItems.value.push(current)
   }
-  pendingQueue.value = runItems.value.filter(item => !item.alreadyPaid)
-  selected.value = new Set(pendingQueue.value.map(item =>
-    makeKey(item.beneficiaryUserId, item.paymentItemId)))
+  runStatuses.value = Object.fromEntries(runItems.value.map(item => [
+    makeKey(item.beneficiaryUserId, item.paymentItemId), 'UNPROCESSED',
+  ]))
+  pendingQueue.value = runItems.value.filter(item => storedKeys.includes(makeKey(item.beneficiaryUserId, item.paymentItemId)))
+  selected.value = new Set(pendingQueue.value.map(item => makeKey(item.beneficiaryUserId, item.paymentItemId)))
   return storedKeys
+}
+
+async function synchronizeBatchResults() {
+  const approval = approvedCheckout.value
+  if (!approval) return
+  const opened = await payableDuesApi.openBatch(batchSelections(approval), approval.transactionId)
+  for (const line of opened.data.lines) {
+    const key = makeKey(line.beneficiaryUserId, line.paymentItemId)
+    const item = runItems.value.find(candidate => makeKey(candidate.beneficiaryUserId, candidate.paymentItemId) === key)
+    if (!item) continue
+    if (!line.memberPaymentId) {
+      if (!pendingQueue.value.some(candidate => makeKey(candidate.beneficiaryUserId, candidate.paymentItemId) === key)) {
+        pendingQueue.value.push(item)
+      }
+      continue
+    }
+    const result = await paymentApi.getConnectCheckoutStatus(line.paymentItemId, line.memberPaymentId)
+    if (result.data.status === 'PAID') {
+      replaceRunStatus(key, 'PAID')
+      pendingQueue.value = pendingQueue.value.filter(candidate => makeKey(candidate.beneficiaryUserId, candidate.paymentItemId) !== key)
+    } else if (!pendingQueue.value.some(candidate => makeKey(candidate.beneficiaryUserId, candidate.paymentItemId) === key)) {
+      pendingQueue.value.push(item)
+      replaceRunStatus(key, 'REFLECTING')
+    }
+  }
+  persistBatch()
 }
 
 async function handlePaymentRedirectReturn() {
@@ -464,6 +488,8 @@ async function handlePaymentRedirectReturn() {
   }
 
   restoreBatchItems()
+  try { await synchronizeBatchResults() }
+  catch { await stopRun(t('payment.guardianBulkPayment.paymentError')); return }
 
   const storedCurrent = restoreCurrentCheckout()
   if (!storedCurrent?.item || !storedCurrent.memberPaymentId) {
@@ -490,8 +516,8 @@ async function handlePaymentRedirectReturn() {
 onMounted(async () => {
   await loadItems()
   try {
-    const saved = JSON.parse(sessionStorage.getItem(APPROVED_STORAGE_KEY) ?? 'null') as PreparedCheckout | null
-    if (saved && typeof saved.transactionId === 'string') approvedCheckout.value = saved
+    const saved = JSON.parse(sessionStorage.getItem(APPROVED_STORAGE_KEY) ?? 'null') as BatchPrepared | null
+    if (saved && typeof saved.transactionId === 'string' && Array.isArray(saved.items)) approvedCheckout.value = saved
   } catch {
     sessionStorage.removeItem(APPROVED_STORAGE_KEY)
   }
@@ -499,14 +525,15 @@ onMounted(async () => {
     await handlePaymentRedirectReturn()
     return
   }
-  if (restoreBatchKeys().length > 0) {
+  if (restoreBatchKeys().length > 0 || approvedCheckout.value) {
     restoreBatchItems()
-    if (approvedCheckout.value && (pendingQueue.value.length !== 1
-        || pendingQueue.value[0]?.paymentItemId !== approvedCheckout.value.itemId
-        || pendingQueue.value[0]?.beneficiaryUserId !== approvedCheckout.value.beneficiaryUserId)) {
+    if (approvedCheckout.value && pendingQueue.value.some(pending => !approvedCheckout.value?.items.some(
+        item => item.itemId === pending.paymentItemId && item.beneficiaryUserId === pending.beneficiaryUserId))) {
       approvedCheckout.value = null
       sessionStorage.removeItem(APPROVED_STORAGE_KEY)
     }
+    try { await synchronizeBatchResults() }
+    catch { await stopRun(t('payment.guardianBulkPayment.paymentError')); return }
     const storedCurrent = restoreCurrentCheckout()
     if (storedCurrent?.item && storedCurrent.memberPaymentId
       && !runItems.value.some(item => makeKey(item.beneficiaryUserId, item.paymentItemId) === storedCurrent.selectionKey)) {
@@ -519,6 +546,11 @@ onMounted(async () => {
     if (pendingQueue.value.length > 0 && approvedCheckout.value) await processNext()
     else {
       sessionStorage.removeItem(BATCH_STORAGE_KEY)
+      if (runItems.value.length > 0 && runItems.value.every(item => resultStatus(item) === 'PAID')) {
+        approvedCheckout.value = null
+        sessionStorage.removeItem(APPROVED_STORAGE_KEY)
+        sessionStorage.removeItem(RUN_STORAGE_KEY)
+      }
       showResult.value = true
     }
   }
@@ -653,8 +685,8 @@ onMounted(async () => {
 
     <PurchaseReauthDialog
       :open="Boolean(prepared)"
-      :organization="prepared?.recipient ?? ''"
-      :item="prepared ? `${prepared.itemName} — ${prepared.beneficiaryName}` : ''"
+      :organization="prepared ? [...new Set(prepared.items.map(item => item.recipient))].join('、') : ''"
+      :item="prepared ? prepared.items.map(item => `${item.beneficiaryName} — ${item.recipient} — ${item.itemName} (${item.faceAmount} + ${item.payerFee} = ${item.amount} ${item.currency})`).join(' / ') : ''"
       :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"
       :passkey-available="passkeyAvailable"
       :email-available="true"
@@ -712,7 +744,7 @@ onMounted(async () => {
         </p>
       </div>
       <template #footer>
-        <Button v-if="approvedCheckout && pendingQueue.length === 1"
+        <Button v-if="approvedCheckout && pendingQueue.length > 0"
           :label="$t('payment.membership.subscribe.retry')"
           @click="showResult = false; processNext()" />
         <Button
