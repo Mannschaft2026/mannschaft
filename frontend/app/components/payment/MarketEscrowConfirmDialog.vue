@@ -1,27 +1,5 @@
 <script setup lang="ts">
-/**
- * F22.1 市の謝礼決済: 応募者（支払者本人）のカード与信確認ダイアログ。
- *
- * 設計（02 §1 行#8 / 04 §3.1・マスター裁可の7日失効表示）:
- *   応募者（支払者本人）が申込後に、謝礼エスクローの clientSecret＋手数料内訳を取得し、
- *   Stripe.js（PaymentElement + confirmPayment / manual capture）でカード与信を確認する。
- *
- * BE 配線（recon 済み・実在 EP）:
- *   - GET /api/v1/payment/escrow/recruitment/{listingId}/{participantId}/payment-intent
- *     → RecruitmentPaymentResponse { clientSecret, escrowTransactionId, status,
- *        faceAmount, chargeAmount, applicationFeeAmount }（camelCase・円整数）
- *
- * status 出し分け:
- *   - PENDING_CONFIRMATION: clientSecret あり → PaymentElement で confirm（与信）。
- *   - AUTHORIZED:            manual capture の確認済み状態、または automatic capture の confirm 待ち。
- *                            後者は clientSecret ありなので PaymentElement を表示する。
- *   - DEFERRED:              7日超 fallback（いまは与信せず完了時に即時払い）。
- *   - HELD:                  受取側 onboarding 未完了（PI 未作成）。
- *   - 404（escrow 未準備・成立リスナ @Async 遅延）: リトライ案内。
- *
- * 与信は約7日で失効するため、確認画面に「7日以内に最終認証が必要」を明示する（マスター裁可）。
- * 既存 useStripeSetup（mountPaymentElement / confirmPayment）と useMarketPaymentApi を再利用する。
- */
+/** 募集謝礼の確定内容を承認し、既存 PaymentIntent の確認を進める。 */
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import type { StripeElements, Stripe } from '@stripe/stripe-js'

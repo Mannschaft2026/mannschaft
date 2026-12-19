@@ -42,7 +42,7 @@ import java.util.UUID;
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/escrow")
-@Tag(name = "謝礼決済 確認/照会", description = "F22.1 札主の決済確認（clientSecret）・エスクロー状態照会")
+@Tag(name = "謝礼決済 確認/照会", description = "F22.1 札主の決済確認・エスクロー状態照会")
 @RequiredArgsConstructor
 public class EscrowPaymentController {
 
@@ -52,7 +52,7 @@ public class EscrowPaymentController {
     /**
      * 札主の決済確認ビューを取得する（謝礼・設計書 02 §1 行#8）。
      *
-     * <p>札主（支払者本人）が、該当応募の謝礼エスクローの {@code clientSecret}＋手数料内訳＋状態を取得する。
+     * <p>札主（支払者本人）が、該当応募の謝礼エスクローの手数料内訳と状態を取得する。
      * {@code clientSecret} は常に null。受取側 ADMIN は状態/金額のみ、
      * 無関係者は 404 秘匿。</p>
      *

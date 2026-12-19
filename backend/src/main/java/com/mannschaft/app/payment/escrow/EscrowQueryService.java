@@ -78,8 +78,7 @@ public class EscrowQueryService {
                 && actorUserId != null && actorUserId.equals(escrow.getPayerScopeId());
         if (isPayer) {
             // 決済を実行できる情報は承認済みの専用 API のみ返す。
-            String clientSecret = null;
-            return PaymentView.forPayer(escrow, clientSecret);
+            return PaymentView.forPayer(escrow);
         }
         authorizePayeeAdminForView(escrow, actorUserId);
         return PaymentView.forPayee(escrow);
@@ -146,8 +145,8 @@ public class EscrowQueryService {
      */
     public record PaymentView(UUID escrowId, EscrowStatus status, String clientSecret,
                               long faceAmount, long chargeAmount, long applicationFeeAmount, boolean confirmationRequired) {
-        static PaymentView forPayer(EscrowTransactionEntity escrow, String clientSecret) {
-            return new PaymentView(escrow.getId(), escrow.getStatus(), clientSecret, escrow.getFaceAmount(),
+        static PaymentView forPayer(EscrowTransactionEntity escrow) {
+            return new PaymentView(escrow.getId(), escrow.getStatus(), null, escrow.getFaceAmount(),
                     escrow.getAmount(), escrow.getApplicationFeeAmount(),
                     escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
                     || (escrow.getStatus() == EscrowStatus.AUTHORIZED && escrow.getCaptureMode() == EscrowCaptureMode.AUTOMATIC));
