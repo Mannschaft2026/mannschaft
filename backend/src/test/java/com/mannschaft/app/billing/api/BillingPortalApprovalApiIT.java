@@ -1,6 +1,6 @@
 package com.mannschaft.app.billing.api;
 
-import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
@@ -19,8 +19,6 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import java.util.Map;
 import java.util.List;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,14 +34,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Portal の実 HTTP 認可境界。Stripe への gateway のみを置換する。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
-    private static final long ACTOR = 760_101L;
+    private Long actorId;
     private static final String PATH = "/api/v1/me/billing/portal-sessions";
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -51,6 +48,7 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
     @Autowired BillingPortalApprovalService portal;
     @Autowired PaymentApprovalService approvals;
     @Autowired PaymentApprovalStore store;
+    @Autowired AuthTokenService tokens;
     private static GenericContainer<?> valkey;
     private static LettuceConnectionFactory connection;
     private static StringRedisTemplate realRedis;
@@ -74,14 +72,25 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void seed() {
-        jdbc.update("DELETE FROM billing_customers WHERE scope_kind='USER' AND scope_id=?", ACTOR);
+        String email = "billing-portal-approval-" + UUID.randomUUID() + "@example.com";
+        jdbc.update("""
+                INSERT INTO users (email, last_name, first_name, display_name, status,
+                    is_searchable, handle_searchable, contact_approval_required,
+                    online_visibility, dm_receive_from, encryption_key_version,
+                    locale, timezone, reporting_restricted, follow_list_visibility,
+                    care_notification_enabled, offline_only, created_at, updated_at)
+                VALUES (?, '本人', '確認', '本人 確認', 'ACTIVE',
+                    1, 1, 1, 'NOBODY', 'ANYONE', 1,
+                    'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())
+                """, email);
+        actorId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
         UUID id = UUID.randomUUID();
         byte[] bytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
         jdbc.update("""
                 INSERT INTO billing_customers (id, scope_kind, scope_id, psp_customer_ref, status,
                     provision_attempts, version, created_at, updated_at)
                 VALUES (?, 'USER', ?, 'cus_portal_approval_test', 'ACTIVE', 0, 0, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
-                """, bytes, ACTOR);
+                """, bytes, actorId);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -90,48 +99,43 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
         doAnswer(invocation -> {
             Object[] raw = invocation.getRawArguments();
             return realRedis.execute((RedisScript) raw[0], (List<String>) raw[1], (Object[]) raw[2]);
-        }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any());
+        }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(
-            String jti, String key, UUID transactionId) {
-        var auth = new UsernamePasswordAuthenticationToken(String.valueOf(ACTOR), null, List.of());
-        auth.setDetails(Map.of("jti", jti));
-        return post(PATH).with(authentication(auth))
-                .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(ACTOR, jti, 9999999999L))
-                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"scopeKind\":\"USER\",\"scopeId\":" + ACTOR + ",\"transactionId\":\"" + transactionId + "\"}");
+            String token, String key, UUID transactionId) {
+        String body = "{\"scopeKind\":\"USER\",\"scopeId\":" + actorId
+                + (transactionId == null ? "}" : ",\"transactionId\":\"" + transactionId + "\"}");
+        return post(PATH).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test
     void 承認済みの同一試行だけを再利用しセッションとCustomer変更と失効を拒否する() throws Exception {
         useRealValkey();
-        var actor = new PaymentApprovalActor(ACTOR, SessionHashUtil.hash("portal-test-jti"));
-        var binding = portal.resolve(actor, EntitlementScopeKind.USER, ACTOR).binding();
+        String token = tokens.issueAccessToken(actorId, List.of("USER"));
+        String secondToken = tokens.issueAccessToken(actorId, List.of("USER"));
+        var actor = new PaymentApprovalActor(actorId, SessionHashUtil.hash(tokens.parseAccessToken(token).getId()));
+        var binding = portal.resolve(actor, EntitlementScopeKind.USER, actorId).binding();
         UUID id = approvals.prepare(binding);
         org.assertj.core.api.Assertions.assertThat(store.verify(id.toString(), binding)).isTrue();
         String key = UUID.randomUUID().toString();
         when(stripe.createSession(any())).thenReturn(new BillingCustomerPortalResult("https://billing.stripe.com/session/test", Instant.now()));
-        mvc.perform(request("portal-test-jti", key, id)).andExpect(status().isCreated());
-        mvc.perform(request("portal-test-jti", key, id)).andExpect(status().isCreated());
-        mvc.perform(request("another-jti", key, id)).andExpect(status().is4xxClientError());
-        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_changed' WHERE scope_kind='USER' AND scope_id=?", ACTOR);
-        mvc.perform(request("portal-test-jti", key, id)).andExpect(status().is4xxClientError());
-        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_portal_approval_test' WHERE scope_kind='USER' AND scope_id=?", ACTOR);
+        mvc.perform(request(token, key, id)).andExpect(status().isCreated());
+        mvc.perform(request(token, key, id)).andExpect(status().isCreated());
+        mvc.perform(request(secondToken, key, id)).andExpect(status().is4xxClientError());
+        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_changed' WHERE scope_kind='USER' AND scope_id=?", actorId);
+        mvc.perform(request(token, key, id)).andExpect(status().is4xxClientError());
+        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_portal_approval_test' WHERE scope_kind='USER' AND scope_id=?", actorId);
         realRedis.delete(realRedis.keys("mannschaft:payment-approval:*"));
-        mvc.perform(request("portal-test-jti", key, id)).andExpect(status().is4xxClientError());
+        mvc.perform(request(token, key, id)).andExpect(status().is4xxClientError());
         verify(stripe, times(1)).createSession(any());
     }
 
     @Test
     void 未確認の承認IDではStripeを呼ばない() throws Exception {
-        var auth = new UsernamePasswordAuthenticationToken(String.valueOf(ACTOR), null, List.of());
-        auth.setDetails(Map.of("jti", "portal-test-jti"));
-        mvc.perform(post(PATH).with(authentication(auth))
-                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(ACTOR, "portal-test-jti", 9999999999L))
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"scopeKind\":\"USER\",\"scopeId\":" + ACTOR + ",\"transactionId\":\"" + UUID.randomUUID() + "\"}"))
+        String token = tokens.issueAccessToken(actorId, List.of("USER"));
+        mvc.perform(request(token, UUID.randomUUID().toString(), UUID.randomUUID()))
                 .andExpect(status().is4xxClientError());
         verifyNoInteractions(stripe);
     }
@@ -139,13 +143,8 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
     @Test
     void 承認なしの直接発行は拒否しStripeを呼ばない() throws Exception {
         when(stripe.createSession(any())).thenReturn(new BillingCustomerPortalResult("https://example.test/portal", Instant.now()));
-        var auth = new UsernamePasswordAuthenticationToken(String.valueOf(ACTOR), null, List.of());
-        auth.setDetails(Map.of("jti", "portal-test-jti"));
-        mvc.perform(post(PATH).with(authentication(auth))
-                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(ACTOR, "portal-test-jti", 9999999999L))
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"scopeKind\":\"USER\",\"scopeId\":" + ACTOR + "}"))
+        String token = tokens.issueAccessToken(actorId, List.of("USER"));
+        mvc.perform(request(token, UUID.randomUUID().toString(), null))
                 .andExpect(status().is4xxClientError());
         verifyNoInteractions(stripe);
     }
