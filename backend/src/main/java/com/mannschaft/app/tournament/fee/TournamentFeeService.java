@@ -172,6 +172,7 @@ public class TournamentFeeService {
     /** 自チームの代表資格と、大会・主催者・支払項目の対応を確認する。 */
     public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
                                       UUID feeId, Long teamId, String teamSlug, Long paymentItemId, String feeTitle,
+                                      Long divisionId, TournamentFeeTargetScope targetScope, java.time.LocalDateTime paymentDue,
                                       java.math.BigDecimal amount, String currency, String stripePriceId) { }
 
     public TeamApprovalContext resolveTeamApprovalContext(Long organizationId, Long tournamentId, UUID feeId,
@@ -192,7 +193,8 @@ public class TournamentFeeService {
         String teamSlug = names.resolveTeamSlugs(List.of(teamId)).get(teamId);
         if (teamSlug == null || teamSlug.isBlank()) throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         return new TeamApprovalContext(organizationId, tournamentId, tournament.getName(), feeId, teamId, teamSlug,
-                item.getId(), fee.getTitle(), item.getAmount(), item.getCurrency(), item.getStripePriceId());
+                item.getId(), fee.getTitle(), fee.getDivisionId(), fee.getTargetScope(), fee.getPaymentDue(),
+                item.getAmount(), item.getCurrency(), item.getStripePriceId());
     }
 
     /**
