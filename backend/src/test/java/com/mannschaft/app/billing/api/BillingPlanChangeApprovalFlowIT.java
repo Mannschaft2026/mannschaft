@@ -42,6 +42,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     @Autowired AuthTokenService tokens;
     @Autowired BillingPlanApprovalService approval;
     @Autowired BillingPlanChangeService manualChange;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.mannschaft.app.payment.stripe.StripePaymentProvider manualStripe;
     @Autowired BillingPlanContinuationApprovalService continuation;
@@ -144,6 +145,9 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         var change = changesOf().get(0);
         assertThat(change.getStripeInvoiceRef()).isEqualTo("in_manual_test_"+userId);
         assertThat(change.getId()).isEqualTo(result.changeId());
+        assertThat(operationRepository.findById(change.getOperationId()).orElseThrow().isManualPlanInvoice()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT state FROM billing_plan_compensation_attempts WHERE operation_id=?",
+                String.class, change.getOperationId().toString())).isEqualTo("PAY_CALLING");
         assertThat(billingContractRepository.findById(contractId).orElseThrow().getPlanKey()).isEqualTo("BASIC");
         assertThat(approval.requireApprovedDetails(result.changeId()).paymentMethod()).isEqualTo("pm_approved");
         var terms=org.mockito.ArgumentCaptor.forClass(com.mannschaft.app.payment.stripe.StripePaymentProvider.ManualPlanInvoiceTerms.class);
