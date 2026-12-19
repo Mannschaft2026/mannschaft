@@ -497,6 +497,11 @@ public class BillingContractOperationRecoveryService {
             // 対応する change 行が読めない／Stripe 実物が無い。材料が無いので待つ（凍結させない）。
             return Optional.empty();
         }
+        // 呼び出し応答を失った窓では、更新要求が遅れて Stripe に到着することもある。
+        // この operation の証跡と対象スナップショットを確認できなければ、未変更を失敗と断定しない。
+        if (!trace.traceMatches() || change.getPendingUpdateTargetSnapshot() == null) {
+            return Optional.empty();
+        }
         if (isPendingUpdateAlive(change, trace)) {
             return Optional.empty();
         }
