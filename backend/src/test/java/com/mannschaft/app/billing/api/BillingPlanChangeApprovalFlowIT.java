@@ -195,10 +195,35 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                         outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(true));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("ACTION_REQUIRED"));
         mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().isOk());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
         assertThat(changesOf()).hasSize(1);
+    }
+
+    @Test void 応答喪失後の支払済みinvoiceを同じoperationへ反映する() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        when(planChangeGateway.applyPlanChange(any())).thenThrow(new RuntimeException("simulated timeout"));
+        execute(previewId, transactionId, newKey()).andExpect(status().is5xxServerError());
+        var change = changesOf().get(0);
+        Instant start = Instant.parse("2026-12-01T00:00:00Z");
+        Instant end = Instant.parse("2026-12-31T00:00:00Z");
+        var line = new InvoicePreviewLine("jpy", 777L, 707L, 1L, start.getEpochSecond(), end.getEpochSecond(),
+                true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade");
+        var paid = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_paid_recovery",
+                "cus_pr6b1_" + userId, subscriptionRef, change.getOperationId().toString(), "paid",
+                "subscription_update", "succeeded", 777L, "jpy", null, TO_STRIPE_PRICE_REF, 1L, List.of(line), false);
+        when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(paid));
+        String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
+        mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("PAID"));
+        mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("PAID"));
+        assertThat(changesOf()).hasSize(1);
+        assertThat(changesOf().get(0).getStatus()).isEqualTo(com.mannschaft.app.billing.BillingContractChangeStatus.APPLIED);
+        assertThat(billingContractRepository.findById(contractId).orElseThrow().getPlanKey()).isEqualTo(TO_PLAN_KEY);
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }
 
     @Test void 応答喪失後の別operationは回収しない() throws Exception {
@@ -214,7 +239,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(wrong));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(false));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("UNRESOLVED"));
         mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().is4xxClientError());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }

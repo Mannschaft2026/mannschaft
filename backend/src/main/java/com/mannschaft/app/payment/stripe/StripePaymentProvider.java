@@ -1044,7 +1044,17 @@ public interface StripePaymentProvider {
                               String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
                               String invoiceStatus, String billingReason, String paymentIntentStatus,
                               Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
-                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines) {}
+                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending) {
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, true);
+        }
+    }
 
     /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
     PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
