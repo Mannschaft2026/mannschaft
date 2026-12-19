@@ -45,7 +45,8 @@ public class BillingCheckoutApprovalService {
                            Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax,
                            Instant periodStart, Instant periodEnd, Instant prorationAt, Long contractVersion,
                            String requestHash, Instant expiresAt, long version) { }
-    record Resolved(BillingQuoteSnapshot quote, PaymentApprovalStore.ApprovalBinding binding) { }
+    record Resolved(BillingQuoteSnapshot quote, BillingCheckoutCustomer customer,
+                    PaymentApprovalStore.ApprovalBinding binding) { }
 
     public Prepared prepare(long userId, String session, UUID quoteId) {
         Resolved resolved = resolve(userId, session, quoteId);
@@ -122,7 +123,7 @@ public class BillingCheckoutApprovalService {
                             scope, quoteId.toString(), "JPY", content, "STRIPE_CHECKOUT")
                     : new PaymentApprovalStore.Binding(Long.toString(userId), session, "BILLING_CHECKOUT", scope,
                             quoteId.toString(), q.initialTotal().amountIncludingTax(), "JPY", content, "STRIPE_CHECKOUT");
-            return new Resolved(q, binding);
+            return new Resolved(q, customer, binding);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("課金承認内容を作成できません", e);
         }

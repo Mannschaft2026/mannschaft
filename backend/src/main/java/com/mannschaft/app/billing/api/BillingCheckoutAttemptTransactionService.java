@@ -1,0 +1,171 @@
+package com.mannschaft.app.billing.api;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.billing.EntitlementErrorCode;
+import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.ScopeMemberCountService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.UuidV7;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Checkout 用の耐久予約と状態遷移。外部 Stripe I/O は transaction に入れない。
+ * 現時点では Webhook dispatcher と Checkout 起票へ接続しない WIP。
+ */
+@Service
+@RequiredArgsConstructor
+class BillingCheckoutAttemptTransactionService {
+    private final BillingQuoteJpaRepository quoteRows;
+    private final BillingQuoteRepository quotes;
+    private final BillingCheckoutAttemptRepository attempts;
+    private final BillingCheckoutApprovalService approvalDetails;
+    private final PaymentApprovalService approvals;
+    private final BillingCheckoutContractRepository contracts;
+    private final BillingCheckoutAccessGuard guard;
+    private final BillingCheckoutCustomerRepository customers;
+    private final BillingCheckoutPriceRepository prices;
+    private final ScopeMemberCountService memberCount;
+    private final ObjectMapper mapper;
+    @Qualifier("wallClock") private final Clock clock;
+
+    record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
+    private record QuoteSnapshot(UUID quoteId, long actorId, String scopeKind, long scopeId, UUID customerId,
+            String stripeCustomer, String productKind, String productKey, UUID priceBandVersionId, String stripePrice,
+            Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax, Instant periodStart,
+            Instant periodEnd, Instant prorationAt, Long contractVersion, String requestHash, Instant expiresAt) { }
+
+    /** 検証済み署名と Stripe の Session/Intent/PaymentMethod 再取得に基づく内部値。HTTP 入力として公開しない。 */
+    record VerifiedCheckoutEvidence(String eventId, String sessionId, String sessionStatus, String mode,
+            String paymentStatus, String customer, String currency, Long amountTotal, String intentId,
+            String intentStatus, String intentCustomer, String intentUsage, String intentCurrency, Long intentAmountReceived,
+            String paymentMethodId,
+            String paymentMethodCustomer) { }
+    /** Stripe API から取得した Schedule。未検証の Webhook payload を直接使わない。 */
+    record VerifiedScheduleEvidence(String scheduleId, String scheduleStatus, String customer, String paymentMethodId,
+                                    String priceId, boolean priceActive, String priceCurrency,
+                                    Long priceAmount, String priceInterval, Instant startAt) { }
+
+    @Transactional
+    Reservation reserve(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey) {
+        if (session == null || session.isBlank() || quoteId == null || approvalId == null
+                || !approvalId.toString().equals(idempotencyKey)) throw required();
+        // 同じ quote の新規作成・再送を直列化。unique も DB で保証する。
+        quoteRows.findByIdForUpdate(quoteId).orElseThrow(this::required);
+        var existing = attempts.findByQuoteId(quoteId);
+        if (existing.isPresent()) {
+            var attempt = existing.get();
+            requireOwner(attempt, actorId, session, approvalId);
+            verifyCurrentQuoteForReplay(attempt, actorId);
+            return new Reservation(attempt.getId(), attempt.getContractId(), attempt.getStatus(), true);
+        }
+        var resolved = approvalDetails.resolve(actorId, session, quoteId);
+        BillingQuoteSnapshot q = resolved.quote();
+        // Valkey の消費と DB commit は別資源。以後 DB が失敗したら再承認する。
+        approvals.consume(approvalId, resolved.binding());
+        UUID contractId = contracts.reservePendingContract(q, actorId);
+        Instant now = clock.instant();
+        if (quotes.consumeIfUnchanged(quoteId, actorId, q.version(), now) != 1) throw required();
+        var attempt = BillingCheckoutAttemptEntity.builder().quoteId(quoteId).approvalId(approvalId)
+                .contractId(contractId).actorId(actorId).sessionHash(session)
+                .quoteSnapshot(snapshotJson(q, resolved.customer()))
+                .stripeCustomerRef(resolved.customer().stripeCustomerRef()).stripePriceRef(q.stripePriceRef())
+                .initialAmount(q.initialTotal().amountIncludingTax()).monthlyAmount(q.nextMonthlyTotal().amountIncludingTax())
+                .currency(q.initialTotal().currency()).nextStartAt(q.periodEnd())
+                .status(BillingCheckoutAttemptStatus.RESERVED).createdAt(now).updatedAt(now).build();
+        attempt.setId(UuidV7.generate());
+        attempts.saveAndFlush(attempt);
+        return new Reservation(attempt.getId(), contractId, attempt.getStatus(), false);
+    }
+
+    @Transactional
+    void attachCheckout(UUID attemptId, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) throw conflict();
+        var attempt = lock(attemptId);
+        attempt.attachSession(sessionId, clock.instant());
+        contracts.attachStripeSession(attempt.getContractId(), sessionId);
+    }
+
+    @Transactional
+    void acceptVerifiedCheckout(UUID attemptId, VerifiedCheckoutEvidence e) {
+        var attempt = lock(attemptId);
+        boolean paid = attempt.getInitialAmount() > 0;
+        if (e == null || blank(e.eventId()) || blank(e.intentId()) || blank(e.paymentMethodId())
+                || !Objects.equals(e.sessionId(), attempt.getStripeSessionRef())
+                || !"complete".equals(e.sessionStatus())
+                || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
+                || !Objects.equals(e.intentCustomer(), attempt.getStripeCustomerRef())
+                || !Objects.equals(e.paymentMethodCustomer(), attempt.getStripeCustomerRef())
+                || !"succeeded".equals(e.intentStatus()) || !"off_session".equals(e.intentUsage())
+                || (paid && (!"payment".equals(e.mode()) || !"paid".equals(e.paymentStatus())
+                    || !attempt.getCurrency().equalsIgnoreCase(e.currency())
+                    || !Objects.equals(e.amountTotal(), attempt.getInitialAmount())
+                    || !attempt.getCurrency().equalsIgnoreCase(e.intentCurrency())
+                    || !Objects.equals(e.intentAmountReceived(), attempt.getInitialAmount())))
+                || (!paid && (!"setup".equals(e.mode()) || !"no_payment_required".equals(e.paymentStatus())
+                    || (e.amountTotal() != null && e.amountTotal() != 0L)))) {
+            throw conflict();
+        }
+        attempt.recordInitial(e.eventId(), e.intentId(), e.paymentMethodId(), clock.instant());
+    }
+
+    @Transactional
+    void markScheduleCreating(UUID attemptId) {
+        lock(attemptId).markScheduleCreating(clock.instant());
+    }
+
+    @Transactional
+    void acceptVerifiedSchedule(UUID attemptId, VerifiedScheduleEvidence e) {
+        var attempt = lock(attemptId);
+        if (e == null || blank(e.scheduleId()) || !("not_started".equals(e.scheduleStatus()) || "active".equals(e.scheduleStatus()))
+                || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
+                || !Objects.equals(e.paymentMethodId(), attempt.getStripePaymentMethodRef())
+                || !Objects.equals(e.priceId(), attempt.getStripePriceRef()) || !e.priceActive()
+                || !attempt.getCurrency().equalsIgnoreCase(e.priceCurrency())
+                || !Objects.equals(e.priceAmount(), attempt.getMonthlyAmount()) || !"month".equals(e.priceInterval())
+                || !Objects.equals(e.startAt(), attempt.getNextStartAt())) throw conflict();
+        attempt.attachSchedule(e.scheduleId(), clock.instant());
+    }
+
+    private void verifyCurrentQuoteForReplay(BillingCheckoutAttemptEntity attempt, long actorId) {
+        BillingQuoteSnapshot q = quotes.findById(attempt.getQuoteId())
+                .filter(found -> found.actorId() == actorId).orElseThrow(this::required);
+        guard.check(actorId, q.scopeKind(), q.scopeId());
+        BillingCheckoutCustomer customer = customers.findScopeOwnedActive(q.scopeKind(), q.scopeId(), q.billingCustomerId())
+                .filter(c -> "ACTIVE".equals(c.status())).orElseThrow(this::required);
+        if (!prices.isExistingSellablePrice(q.priceBandVersionId(), q.stripePriceRef())
+                || (q.scopeKind() != EntitlementScopeKind.USER && (q.memberCount() == null
+                    || q.memberCount() != memberCount.countActiveMembers(q.scopeKind(), q.scopeId())))
+                || !jsonEquals(attempt.getQuoteSnapshot(), snapshotJson(q, customer))) throw required();
+    }
+
+    private void requireOwner(BillingCheckoutAttemptEntity attempt, long actorId, String session, UUID approvalId) {
+        if (!Objects.equals(attempt.getActorId(), actorId) || !Objects.equals(attempt.getSessionHash(), session)
+                || !Objects.equals(attempt.getApprovalId(), approvalId)) throw required();
+    }
+    private String snapshotJson(BillingQuoteSnapshot q, BillingCheckoutCustomer c) {
+        try {
+            return mapper.writeValueAsString(new QuoteSnapshot(q.quoteId(), q.actorId(), q.scopeKind().name(), q.scopeId(),
+                    q.billingCustomerId(), c.stripeCustomerRef(), q.productKind().name(), q.productKey(),
+                    q.priceBandVersionId(), q.stripePriceRef(), q.memberCount(), q.initialTotal(), q.nextMonthlyTotal(),
+                    q.taxSnapshot(), q.periodStart(), q.periodEnd(), q.prorationAt(), q.contractVersion(), q.requestHash(), q.expiresAt()));
+        } catch (JsonProcessingException e) { throw new IllegalStateException("見積の保存に失敗しました", e); }
+    }
+    private boolean jsonEquals(String a, String b) {
+        try { return mapper.readTree(a).equals(mapper.readTree(b)); }
+        catch (JsonProcessingException e) { throw new IllegalStateException("見積の復元に失敗しました", e); }
+    }
+    private BillingCheckoutAttemptEntity lock(UUID id) { return attempts.findByIdForUpdate(id).orElseThrow(this::required); }
+    private boolean blank(String value) { return value == null || value.isBlank(); }
+    private BusinessException required() { return new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
+    private BusinessException conflict() { return new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT); }
+}
