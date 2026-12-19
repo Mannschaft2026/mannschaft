@@ -1,9 +1,11 @@
 package com.mannschaft.app.billing;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.api.BillingManualPlanSettlementEntry;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +46,27 @@ class BillingManualPlanInvoiceWebhookServiceTest {
         assertThat(service.handlePaidIfOwned(signedPayload, "signature")).isTrue();
         verify(store).recordPaid(operation.toString(), "evt_paid", "contract-test", "cus_test", "sub_test",
                 "in_test", "pi_test", "pm_test", 1100, "JPY");
+    }
+
+    @Test
+    void 入金の再送で切替状態が未確定なら確定せず再送を要求する() {
+        var settlement = mock(BillingManualPlanSettlementEntry.class);
+        ReflectionTestUtils.setField(service, "settlement", settlement);
+        when(provider.constructInvoiceEvent(signedPayload, "signature")).thenReturn(event("manual", null));
+        when(operations.isManualPlanInvoice(operation)).thenReturn(true);
+        when(store.findOwnedInvoice("in_test", "cus_test", "pi_test"))
+                .thenReturn(Optional.of(new BillingPlanCompensationStore.OwnedInvoice(operation, "SWITCH_UNKNOWN")));
+        when(provider.retrieveCapturedCardPayment("pi_test")).thenReturn(Optional.of(
+                new StripePaymentProvider.CapturedCardPayment("pi_test", "in_test", "cus_test", "pm_test", 1100, "jpy")));
+        when(store.recordedPaidMatches(operation.toString(), "evt_paid", "contract-test", "cus_test", "sub_test",
+                "in_test", "pi_test", "pm_test", 1100, "JPY")).thenReturn(true);
+        when(settlement.reconcile(operation, "in_test", "pi_test")).thenReturn(
+                BillingManualPlanInvoiceSettlementService.Result.AWAITING_RESULT,
+                BillingManualPlanInvoiceSettlementService.Result.APPLIED);
+
+        assertThatThrownBy(() -> service.handlePaidIfOwned(signedPayload, "signature"))
+                .isInstanceOf(StripeWebhookRetryableException.class);
+        assertThat(service.handlePaidIfOwned(signedPayload, "signature")).isTrue();
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.mannschaft.app.billing;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.api.BillingManualPlanSettlementEntry;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.PaymentErrorCode;
@@ -22,6 +23,8 @@ public class BillingManualPlanInvoiceWebhookService {
     private final BillingPlanCompensationStore store;
     private final BillingPlanPaidEvidence evidence;
     private final ObjectMapper json;
+    @Autowired
+    private BillingManualPlanSettlementEntry settlement;
 
     @Autowired
     public BillingManualPlanInvoiceWebhookService(StripePaymentProvider provider,
@@ -72,6 +75,18 @@ public class BillingManualPlanInvoiceWebhookService {
             }
         } catch (BusinessException e) {
             throw new StripeWebhookRetryableException("独立した差額請求の入金を確認できません", e);
+        }
+        if (settlement != null) {
+            try {
+                if (settlement.reconcile(operationId, event.invoiceId(), event.paymentIntentId())
+                        == BillingManualPlanInvoiceSettlementService.Result.AWAITING_RESULT) {
+                    throw new StripeWebhookRetryableException("入金済みのプラン変更のStripe状態を確認中です");
+                }
+            } catch (StripeWebhookRetryableException retryable) {
+                throw retryable;
+            } catch (RuntimeException failure) {
+                throw new StripeWebhookRetryableException("入金済みのプラン変更を反映できません", failure);
+            }
         }
         return true;
     }
