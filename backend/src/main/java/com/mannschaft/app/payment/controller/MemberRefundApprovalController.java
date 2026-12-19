@@ -67,7 +67,7 @@ public class MemberRefundApprovalController {
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
         var actor = actor(request);
-        return approvals.beginPasskey(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, actor));
+        return approvals.beginPasskey(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
@@ -76,7 +76,7 @@ public class MemberRefundApprovalController {
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Passkey body,
             HttpServletRequest request) {
         var actor = actor(request);
-        approvals.completePasskey(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, actor), body.assertion());
+        approvals.completePasskey(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor), body.assertion());
         return ApiResponse.of("success");
     }
 
@@ -86,7 +86,7 @@ public class MemberRefundApprovalController {
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
         var actor = actor(request);
-        return ApiResponse.of(approvals.sendEmail(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, actor)));
+        return ApiResponse.of(approvals.sendEmail(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor)));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
@@ -95,7 +95,7 @@ public class MemberRefundApprovalController {
             @PathVariable Long itemId, @PathVariable Long paymentId, @RequestBody @Valid Email body,
             HttpServletRequest request) {
         var actor = actor(request);
-        approvals.verifyEmail(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, actor), body.code());
+        approvals.verifyEmail(body.transactionId(), refunds.currentBinding(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor), body.code());
         return ApiResponse.of("success");
     }
 }
