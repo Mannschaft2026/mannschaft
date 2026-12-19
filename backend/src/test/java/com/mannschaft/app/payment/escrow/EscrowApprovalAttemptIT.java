@@ -52,7 +52,6 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
         LettuceConnectionFactory approvalConnection(GenericContainer<?> approvalValkey) {
             var factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(
                     approvalValkey.getHost(), approvalValkey.getFirstMappedPort()));
-            factory.afterPropertiesSet();
             return factory;
         }
         @Bean @Primary
