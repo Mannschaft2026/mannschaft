@@ -94,12 +94,15 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
         assertThat(reloadContract(contractId).getCancelledAt()).isNotNull();
         assertThat(pointers.findById(contractId)).isPresent();
 
-        mockMvc.perform(request).andExpect(status().isOk());
+        var recovered = mockMvc.perform(request).andExpect(status().isOk()).andReturn();
         assertThat(reloadContract(contractId).getCancelledAt()).isNull();
         assertThat(pointers.findById(contractId)).isEmpty();
         assertThat(operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow().getStatus())
                 .isEqualTo(BillingOperationStatus.APPLIED);
-        mockMvc.perform(request).andExpect(status().isOk());
+        cancel(userId, contractId, reloadContract(contractId).getVersion(), newKey()).andExpect(status().isOk());
+        assertThat(reloadContract(contractId).getCancelledAt()).isNotNull();
+        var replayed = mockMvc.perform(request).andExpect(status().isOk()).andReturn();
+        assertThat(body(replayed)).isEqualTo(body(recovered));
         assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(1);
         assertThat(stripeCallsFor("readResumeEvidence", SUB)).isEqualTo(2);
     }

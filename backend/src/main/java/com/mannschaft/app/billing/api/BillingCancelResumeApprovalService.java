@@ -70,11 +70,6 @@ public class BillingCancelResumeApprovalService {
         return supplied;
     }
 
-    void requireConsumed(PaymentApprovalActor actor, UUID contractId, String key, UUID id, String context) {
-        if (id == null) throw required();
-        approvals.requireConsumed(id, bindingForRequest(actor, contractId, key, context));
-    }
-
     void requireMatchingReservation(PaymentApprovalActor actor, UUID contractId, String requestHash) {
         var pointer = pointers.findById(contractId).orElse(null);
         if (pointer == null) return;
