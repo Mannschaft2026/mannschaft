@@ -2,6 +2,8 @@ package com.mannschaft.app.billing.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.BillingChangePreviewEntity;
@@ -68,6 +70,8 @@ public class BillingPlanChangeService {
     private final BillingPlanChangeGateway planChangeGateway;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final BillingPlanApprovalService approval;
+    private final PaymentApprovalService approvals;
     /** AC-136/AC-138: change の作成・同期失敗を監査する（PR6a {@code BILLING_CANCEL_*} と同型）。 */
     private final AuditLogService auditLogService;
 
@@ -86,6 +90,7 @@ public class BillingPlanChangeService {
             ObjectMapper objectMapper,
             Clock clock,
             AuditLogService auditLogService,
+            BillingPlanApprovalService approval, PaymentApprovalService approvals,
             PlatformTransactionManager transactionManager) {
         this.changePreviewRepository = changePreviewRepository;
         this.changeRepository = changeRepository;
@@ -98,6 +103,8 @@ public class BillingPlanChangeService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.auditLogService = auditLogService;
+        this.approval = approval;
+        this.approvals = approvals;
         this.newTransactionTemplate = new TransactionTemplate(transactionManager);
         this.newTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -124,16 +131,21 @@ public class BillingPlanChangeService {
 
     public BillingContractChangeResponse change(
             long actorId, UUID contractId, BillingPlanChangeRequest request,
-            String idempotencyKey, String requestBody) {
+            String idempotencyKey, String requestBody, PaymentApprovalActor paymentActor) {
+        if (paymentActor == null || request.transactionId() == null) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        // 外部の Customer 接続処理より前にも、承認対象の正本と現在の権限を確認する。
+        approval.resolve(paymentActor, contractId, request.previewId());
 
         PreparationAttempt firstAttempt = newTransactionTemplate.execute(
-                tx -> prepare(actorId, contractId, request, requestBody, null, true));
+                tx -> prepare(actorId, contractId, request, requestBody, null, true, paymentActor));
         Prepared prepared;
         if (firstAttempt.customerToPrepare() != null) {
             // 事前検証の tx を閉じてから顧客を解決し、次の tx で認可と preview を再検証する。
             PreparedCustomerLink customerLink = sagaService.prepareCustomerLink(firstAttempt.customerToPrepare());
             prepared = newTransactionTemplate.execute(
-                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false).reservation());
+                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false, paymentActor).reservation());
         } else {
             prepared = firstAttempt.reservation();
         }
@@ -205,7 +217,7 @@ public class BillingPlanChangeService {
 
     private PreparationAttempt prepare(long actorId, UUID contractId, BillingPlanChangeRequest request,
                                        String requestBody, PreparedCustomerLink customerLink,
-                                       boolean canPrepareCustomerOutsideTransaction) {
+                                       boolean canPrepareCustomerOutsideTransaction, PaymentApprovalActor paymentActor) {
         BillingChangePreviewEntity preview = changePreviewRepository
                 .findByIdAndContractIdAndDeletedAtIsNull(request.previewId(), contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
@@ -269,6 +281,10 @@ public class BillingPlanChangeService {
                                 contract.getOrganizationId(), contract.getPspCustomerRef()));
         }
 
+        // 購入内容を現状態から再構成し、変更予約・Stripe より前に単回消費する。
+        var approved = approval.resolve(paymentActor, contractId, request.previewId());
+        approvals.consume(request.transactionId(), approved.binding());
+
         // AC-7/AC-8: 一回消費の CAS（実 DB の並行実行に対する唯一の防波堤）。
         int updated = changePreviewRepository.consumeIfValid(preview.getId(), now, preview.getVersion());
         if (updated == 0) {
@@ -301,7 +317,8 @@ public class BillingPlanChangeService {
                 .version(0L)
                 .createdBy(actorId)
                 .build();
-        changeRepository.save(change);
+        changeRepository.saveAndFlush(change);
+        approval.record(paymentActor, request.transactionId(), preview.getId(), contractId, change.getId(), approved.details());
 
         // 見積り時に Stripe へ渡した按分基準日時をそのまま持ち回る（再計算しない）。
         Prepared prepared = new Prepared(reservation.operationId(), change.getId(), contract, change, toBand,
