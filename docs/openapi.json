@@ -33740,6 +33740,288 @@
         }
       }
     },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "summary": "引継ぎ失敗時の旧契約継続を確認する",
+        "description": "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。",
+        "operationId": "prepare",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "complete",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "begin",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "verify",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/prepare": {
       "post": {
         "tags": [
@@ -53717,7 +53999,7 @@
           "チーム確認通知"
         ],
         "summary": "確認通知送信",
-        "operationId": "send",
+        "operationId": "send_1",
         "parameters": [
           {
             "name": "teamId",
@@ -55063,6 +55345,15 @@
             "name": "handoverRequestId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -66856,7 +67147,7 @@
           "PDF Signature Verify"
         ],
         "summary": "PDF の内部署名トークンを検証する",
-        "operationId": "verify",
+        "operationId": "verify_1",
         "requestBody": {
           "content": {
             "application/json": {
@@ -71509,6 +71800,15 @@
             "name": "handoverRequestId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -81460,7 +81760,7 @@
           "組織確認通知"
         ],
         "summary": "確認通知送信（組織）",
-        "operationId": "send_1",
+        "operationId": "send_2",
         "parameters": [
           {
             "name": "orgId",
@@ -83664,7 +83964,7 @@
           "QR会員証"
         ],
         "summary": "QRスキャン認証",
-        "operationId": "verify_1",
+        "operationId": "verify_2",
         "requestBody": {
           "content": {
             "application/json": {
@@ -84672,7 +84972,7 @@
         "tags": [
           "recall-session-controller"
         ],
-        "operationId": "complete",
+        "operationId": "complete_1",
         "parameters": [
           {
             "name": "sessionId",
@@ -88054,7 +88354,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BillingCancelRequest"
+                "$ref": "#/components/schemas/BillingResumeRequest"
               }
             }
           },
@@ -88067,6 +88367,211 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingContractCancelResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "prepare_1",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Prepare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "complete_2",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "begin_1",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "verify_3",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "send_3",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -103425,7 +103930,7 @@
           "居住者管理（チーム）"
         ],
         "summary": "居住者確認",
-        "operationId": "verify_2",
+        "operationId": "verify_4",
         "parameters": [
           {
             "name": "teamId",
@@ -104996,7 +105501,7 @@
           "チーム来場者予約"
         ],
         "summary": "チーム来場者予約完了",
-        "operationId": "complete_1",
+        "operationId": "complete_3",
         "parameters": [
           {
             "name": "teamId",
@@ -113187,7 +113692,7 @@
           "組織来場者予約"
         ],
         "summary": "組織来場者予約完了",
-        "operationId": "complete_2",
+        "operationId": "complete_4",
         "parameters": [
           {
             "name": "organizationId",
@@ -115472,7 +115977,7 @@
           "居住者管理（組織）"
         ],
         "summary": "居住者確認",
-        "operationId": "verify_3",
+        "operationId": "verify_5",
         "parameters": [
           {
             "name": "orgId",
@@ -115678,7 +116183,7 @@
           "協会請求（協会視点）"
         ],
         "summary": "協会請求の配信（SENT・通知一斉送信）",
-        "operationId": "send_2",
+        "operationId": "send_4",
         "parameters": [
           {
             "name": "orgId",
@@ -270257,6 +270762,27 @@
             "format": "int32"
           }
         }
+      },
+      "BillingResumeRequest": {
+        "type": "object",
+        "properties": {
+          "approvalContext": {
+            "type": "string",
+            "maxLength": 30000,
+            "minLength": 0
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseEffortDeleteResponse": {
         "type": "object",

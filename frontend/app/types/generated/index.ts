@@ -6947,6 +6947,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 引継ぎ失敗時の旧契約継続を確認する
+         * @description 今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。
+         */
+        post: operations["prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/prepare": {
         parameters: {
             query?: never;
@@ -12636,7 +12720,7 @@ export interface paths {
         get: operations["list_32"];
         put?: never;
         /** 確認通知送信 */
-        post: operations["send"];
+        post: operations["send_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17160,7 +17244,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** PDF の内部署名トークンを検証する */
-        post: operations["verify"];
+        post: operations["verify_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21323,7 +21407,7 @@ export interface paths {
         get: operations["list_69"];
         put?: never;
         /** 確認通知送信（組織） */
-        post: operations["send_1"];
+        post: operations["send_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22123,7 +22207,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** QRスキャン認証 */
-        post: operations["verify_1"];
+        post: operations["verify_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22500,7 +22584,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["complete"];
+        post: operations["complete_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23891,6 +23975,86 @@ export interface paths {
          * @description 期末を跨ぐ前に限り、cancel_at_period_end を解除して契約を継続させる。Idempotency-Key 必須。
          */
         delete: operations["resume_6"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepare_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["begin_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify_3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_3"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -29201,7 +29365,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 居住者確認 */
-        patch: operations["verify_2"];
+        patch: operations["verify_4"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/residents/{id}/move-out": {
@@ -29621,7 +29785,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム来場者予約完了 */
-        patch: operations["complete_1"];
+        patch: operations["complete_3"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/visitor-reservations/{id}/check-in": {
@@ -32264,7 +32428,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織来場者予約完了 */
-        patch: operations["complete_2"];
+        patch: operations["complete_4"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/visitor-reservations/{id}/check-in": {
@@ -32874,7 +33038,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 居住者確認 */
-        patch: operations["verify_3"];
+        patch: operations["verify_5"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/residents/{id}/move-out": {
@@ -32933,7 +33097,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 協会請求の配信（SENT・通知一斉送信） */
-        patch: operations["send_2"];
+        patch: operations["send_4"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/payment-requests/{id}/cancel": {
@@ -91530,6 +91694,13 @@ export interface components {
             /** Format: int32 */
             skippedCount?: number;
         };
+        BillingResumeRequest: {
+            approvalContext?: string;
+            /** Format: uuid */
+            transactionId?: string;
+            /** Format: int64 */
+            version: number;
+        };
         ApiResponseEffortDeleteResponse: {
             data?: components["schemas"]["EffortDeleteResponse"];
         };
@@ -110398,6 +110569,142 @@ export interface operations {
             };
         };
     };
+    prepare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Passkey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Email"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
     prepareBillingHandoverAcceptanceApproval: {
         parameters: {
             query?: never;
@@ -122206,7 +122513,7 @@ export interface operations {
             };
         };
     };
-    send: {
+    send_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -122980,7 +123287,9 @@ export interface operations {
     resumeForTeam: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Payment-Approval"?: string;
+            };
             path: {
                 teamId: number;
                 handoverRequestId: string;
@@ -130522,7 +130831,7 @@ export interface operations {
             };
         };
     };
-    verify: {
+    verify_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -133368,7 +133677,9 @@ export interface operations {
     resumeForOrganization: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Payment-Approval"?: string;
+            };
             path: {
                 organizationId: number;
                 handoverRequestId: string;
@@ -138827,7 +139138,7 @@ export interface operations {
             };
         };
     };
-    send_1: {
+    send_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -140161,7 +140472,7 @@ export interface operations {
             };
         };
     };
-    verify_1: {
+    verify_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -140841,7 +141152,7 @@ export interface operations {
             };
         };
     };
-    complete: {
+    complete_1: {
         parameters: {
             query?: never;
             header: {
@@ -143129,7 +143440,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BillingCancelRequest"];
+                "application/json": components["schemas"]["BillingResumeRequest"];
             };
         };
         responses: {
@@ -143140,6 +143451,136 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseBillingContractCancelResponse"];
+                };
+            };
+        };
+    };
+    prepare_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Prepare"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    complete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Passkey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    begin_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transaction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verify_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Email"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    send_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transaction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };
@@ -152871,7 +153312,7 @@ export interface operations {
             };
         };
     };
-    verify_2: {
+    verify_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -153753,7 +154194,7 @@ export interface operations {
             };
         };
     };
-    complete_1: {
+    complete_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -158889,7 +159330,7 @@ export interface operations {
             };
         };
     };
-    complete_2: {
+    complete_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -160120,7 +160561,7 @@ export interface operations {
             };
         };
     };
-    verify_3: {
+    verify_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -160237,7 +160678,7 @@ export interface operations {
             };
         };
     };
-    send_2: {
+    send_4: {
         parameters: {
             query?: never;
             header?: never;
