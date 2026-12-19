@@ -801,6 +801,8 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     }
 
     /** 保持側接続の専用gate行、共有案件、同案件の履歴への待機辺を照合する。 退会のactor検索・OR条件検索は二次索引でも待機するため、物理索引名では絞らない。 */
+    // THREAD_ID経由ではトリガーを含む履歴待機が自己辺に見えたため、既存の
+    // ConcurrentOnEventと同様にENGINE_TRANSACTION_IDから実TX所有接続へ結ぶ。
     private long awaitWaitingConnection(long blockingConnection, String... tables) {
         var parameters = new ArrayList<Object>();
         parameters.add(blockingConnection);
@@ -814,14 +816,16 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                                 var connections =
                                         jdbc.queryForList(
                                                 """
-SELECT requesting.PROCESSLIST_ID
+SELECT requesting.trx_mysql_thread_id
 FROM performance_schema.data_lock_waits w
-JOIN performance_schema.threads blocking ON blocking.THREAD_ID=w.BLOCKING_THREAD_ID
-JOIN performance_schema.threads requesting ON requesting.THREAD_ID=w.REQUESTING_THREAD_ID
+JOIN information_schema.INNODB_TRX blocking ON blocking.trx_id=w.BLOCKING_ENGINE_TRANSACTION_ID
+JOIN information_schema.INNODB_TRX requesting ON requesting.trx_id=w.REQUESTING_ENGINE_TRANSACTION_ID
 JOIN performance_schema.data_locks b
   ON b.ENGINE=w.ENGINE AND b.ENGINE_LOCK_ID=w.BLOCKING_ENGINE_LOCK_ID
-WHERE blocking.PROCESSLIST_ID=? AND b.OBJECT_SCHEMA=DATABASE()
+WHERE blocking.trx_mysql_thread_id=? AND b.OBJECT_SCHEMA=DATABASE()
   AND b.OBJECT_NAME IN (%s) AND b.LOCK_TYPE='RECORD'
+  AND requesting.trx_state='LOCK WAIT'
+  AND blocking.trx_id<>requesting.trx_id
 """
                                                         .formatted(tableSlots),
                                                 Long.class,
@@ -835,13 +839,17 @@ WHERE blocking.PROCESSLIST_ID=? AND b.OBJECT_SCHEMA=DATABASE()
             var waits =
                     jdbc.queryForList(
                             """
-SELECT blocking.PROCESSLIST_ID AS blocking_connection,
-       requesting.PROCESSLIST_ID AS waiting_connection,
+SELECT blocking.trx_mysql_thread_id AS blocking_connection,
+       requesting.trx_mysql_thread_id AS waiting_connection,
+       w.BLOCKING_ENGINE_TRANSACTION_ID AS blocking_tx,
+       w.REQUESTING_ENGINE_TRANSACTION_ID AS waiting_tx,
+       w.BLOCKING_THREAD_ID AS blocking_event_thread,
+       w.REQUESTING_THREAD_ID AS waiting_event_thread,
        b.OBJECT_NAME AS table_name, b.INDEX_NAME AS index_name,
        b.LOCK_TYPE AS lock_type, b.LOCK_MODE AS lock_mode
 FROM performance_schema.data_lock_waits w
-JOIN performance_schema.threads blocking ON blocking.THREAD_ID=w.BLOCKING_THREAD_ID
-JOIN performance_schema.threads requesting ON requesting.THREAD_ID=w.REQUESTING_THREAD_ID
+JOIN information_schema.INNODB_TRX blocking ON blocking.trx_id=w.BLOCKING_ENGINE_TRANSACTION_ID
+JOIN information_schema.INNODB_TRX requesting ON requesting.trx_id=w.REQUESTING_ENGINE_TRANSACTION_ID
 JOIN performance_schema.data_locks b
   ON b.ENGINE=w.ENGINE AND b.ENGINE_LOCK_ID=w.BLOCKING_ENGINE_LOCK_ID
 WHERE b.OBJECT_SCHEMA=DATABASE()
