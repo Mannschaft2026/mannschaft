@@ -384,14 +384,12 @@ class BillingLegacyPlanPromotionIT extends AbstractMySqlIntegrationTest {
             return result;
         }
 
-        @Around("execution(* com.mannschaft.app.billing.BillingPriceVersionRepository.countEffectiveCandidates(..))")
+        @Around("execution(* com.mannschaft.app.billing.BillingPriceVersionRepository.countStartedScheduled(..))")
         Object observeScalarProbe(ProceedingJoinPoint invocation) throws Throwable {
             Object result = invocation.proceed();
             RaceObservation state = current;
             Object[] args = invocation.getArgs();
-            if (state != null && state.matches(args) && args.length >= 4
-                    && args[3] instanceof java.util.Collection<?> statuses
-                    && statuses.contains(BillingPriceVersionStatus.SCHEDULED) && result instanceof Number count) {
+            if (state != null && state.matches(args) && result instanceof Number count) {
                 state.scalarProbes.put(state.lane.get(), new ScalarProbeObservation(count.longValue(),
                         entityManager.unwrap(org.hibernate.Session.class).getStatistics().getEntityCount(),
                         TransactionSynchronizationManager.isActualTransactionActive(),

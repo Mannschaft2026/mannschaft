@@ -79,7 +79,7 @@ public class BillingPriceReconcileStateWriter {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ReconcilePlan begin(UUID id, long lockVersion, Instant staleBefore) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findRevisionForUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (!Objects.equals(revision.getLockVersion(), lockVersion)) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);
@@ -115,7 +115,7 @@ public class BillingPriceReconcileStateWriter {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PriceRevisionResponse complete(UUID id, long expectedLockVersion, List<ReconcileOutcome> outcomes,
             Long actorId) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findRevisionForUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (!Objects.equals(revision.getLockVersion(), expectedLockVersion)) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);

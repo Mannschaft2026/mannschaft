@@ -366,6 +366,8 @@ mannschaft:
   # （鍵が無いまま署名してしまうことは無い）。鍵ローテーション時は新鍵を末尾に足し、
   # 旧鍵は active: false のまま残して検証だけ継続させる。
   billing:
+    # Enable only after all price writers and readers have been upgraded.
+    multiple-future-reservations-enabled: false
     return-state:
       signing-keys:
         - kid: ${MANNSCHAFT_BILLING_RETURN_SIGNING_KID:v1}

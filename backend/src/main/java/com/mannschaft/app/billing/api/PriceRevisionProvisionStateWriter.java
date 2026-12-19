@@ -92,7 +92,7 @@ public class PriceRevisionProvisionStateWriter {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ProvisionPlan begin(UUID id, long lockVersion, BillingPriceVersionStatus requiredRevisionStatus,
             Set<BillingPriceVersionStatus> targetBandStatuses) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findRevisionForUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
 
         if (revision.getLockVersion() == null || revision.getLockVersion() != lockVersion) {
@@ -134,7 +134,7 @@ public class PriceRevisionProvisionStateWriter {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PriceRevisionResponse complete(UUID id, long expectedLockVersion, List<BandOutcome> outcomes,
             Long actorId, AuditEventType auditEventType) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findRevisionForUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (revision.getLockVersion() == null || revision.getLockVersion() != expectedLockVersion) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);
