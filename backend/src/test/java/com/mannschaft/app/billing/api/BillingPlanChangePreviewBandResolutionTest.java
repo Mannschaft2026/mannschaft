@@ -13,6 +13,7 @@ import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
@@ -65,6 +66,7 @@ class BillingPlanChangePreviewBandResolutionTest {
     private BillingAccessGuard accessGuard;
     private ScopeMemberCountService memberCountService;
     private BillingPlanChangeGateway planChangeGateway;
+    private BillingPricePromotionService pricePromotionService;
     private BillingPlanChangePreviewService service;
 
     private BillingPriceVersionEntity currentFullRevision;
@@ -81,10 +83,11 @@ class BillingPlanChangePreviewBandResolutionTest {
         accessGuard = mock(BillingAccessGuard.class);
         memberCountService = mock(ScopeMemberCountService.class);
         planChangeGateway = mock(BillingPlanChangeGateway.class);
+        pricePromotionService = mock(BillingPricePromotionService.class);
         service = new BillingPlanChangePreviewService(
                 contractRepository, previewRepository,
                 new BillingCurrentBandResolver(priceVersionRepository, bandRepository),
-                accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
+                pricePromotionService, accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
                 Clock.fixed(NOW, ZONE));
 
         currentBasicRevision = revision("BASIC");
@@ -118,7 +121,7 @@ class BillingPlanChangePreviewBandResolutionTest {
         // 現行 revision の解決結果は「最新1本」。band を直接横断検索していたら stale が混ざる。
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
                 .willReturn(List.of(currentFullRevision, staleRevision));
         givenBands(staleRevision, staleBand);
 
@@ -128,6 +131,23 @@ class BillingPlanChangePreviewBandResolutionTest {
         assertThat(saved.getToPriceBandVersionId()).isEqualTo(currentFullBand.getId());
         assertThat(saved.getFromPriceBandVersionId()).isEqualTo(currentBasicBand.getId());
         assertThat(saved.getMemberCount()).isEqualTo(1);
+    }
+
+    @Test
+    void promotesDueTargetBeforeResolvingFirstPreview() {
+        currentFullRevision.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        currentFullBand.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        given(pricePromotionService.promoteDue(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, NOW)).willAnswer(ignored -> {
+                    currentFullRevision.setStatus(BillingPriceVersionStatus.ACTIVE);
+                    currentFullBand.setStatus(BillingPriceVersionStatus.ACTIVE);
+                    return true;
+                });
+
+        service.preview(ACTOR_ID, CONTRACT_ID, request("FULL"), "{}");
+
+        assertThat(currentFullBand.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
+        assertThat(savedPreview().getToPriceBandVersionId()).isEqualTo(currentFullBand.getId());
     }
 
     @Test
@@ -214,6 +234,10 @@ class BillingPlanChangePreviewBandResolutionTest {
     }
 
     private void givenActiveRevision(String productKey, BillingPriceVersionEntity revision) {
+        given(priceVersionRepository.findEffectiveCandidates(
+                BillingProductKind.PLAN, productKey, EntitlementScopeKind.USER,
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
+                .willReturn(List.of(revision));
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, productKey, EntitlementScopeKind.USER,
                 List.of(BillingPriceVersionStatus.ACTIVE), NOW))

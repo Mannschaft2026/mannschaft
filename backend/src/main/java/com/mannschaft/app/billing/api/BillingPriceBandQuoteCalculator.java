@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
@@ -50,6 +51,7 @@ class BillingPriceBandQuoteCalculator implements BillingQuoteCalculator {
     private static final String CUSTOMER_ACTIVE = "ACTIVE";
 
     private final BillingPriceBandVersionRepository priceBandVersionRepository;
+    private final BillingPricePromotionService pricePromotionService;
     private final BillingCustomerJpaRepository customerJpaRepository;
     private final ScopeMemberCountService scopeMemberCountService;
 
@@ -60,6 +62,7 @@ class BillingPriceBandQuoteCalculator implements BillingQuoteCalculator {
         long scopeId = request.scopeId();
 
         int memberCount = scopeMemberCountService.countActiveMembers(scopeKind, scopeId);
+        pricePromotionService.promoteDue(productKind, request.productKey(), scopeKind, now);
         BillingPriceBandVersionEntity band = priceBandVersionRepository.findEffectiveCandidates(
                         productKind, request.productKey(), scopeKind, SELLABLE, now, memberCount)
                 .stream()

@@ -17,8 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Billing Center PR6b-1 残務③: 「いま販売中の band」を <b>現行 revision（＝最新の ACTIVE な
- * price_version）だけ</b>から解決する読み方の唯一の実装。
+ * Billing Center PR6b-1 残務③: 「いま販売中の band」を <b>現行 revision（販売期間内の価格改定版）だけ</b>から解決する読み方の唯一の実装。
  *
  * <p><b>由来</b>: 元々 {@link BillingPlanChangePreviewService} に private メソッドとして
  * 存在していた band 解決ロジックをここへ抽出した（見積り確定の唯一の正）。FE の
@@ -36,7 +35,8 @@ public class BillingCurrentBandResolver {
     private final BillingPriceBandVersionRepository bandRepository;
 
     /**
-     * 「いま販売中の band」を現行 revision 配下・指定人数レンジ・ACTIVE から解決する。
+     * 「いま販売中の band」を現行 revision 配下・指定人数レンジから解決する。
+     * 読み取り専用の候補一覧でも切替時刻を守れるよう、期間内の SCHEDULED を含める。
      *
      * <p><b>なぜ band を直接横断検索しないか</b>: 同じ商品・スコープに ACTIVE な band が複数世代
      * 残っていると、band を直接引く検索は bandNo が同値のとき順序が定まらず、<b>どの世代の値段で
@@ -58,9 +58,15 @@ public class BillingCurrentBandResolver {
     public Optional<BillingPriceBandVersionEntity> resolveCurrentBand(
             BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
             int memberCount, Instant now) {
+        return resolveBand(productKind, productKey, scopeKind, memberCount, now,
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED));
+    }
+
+    private Optional<BillingPriceBandVersionEntity> resolveBand(
+            BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
+            int memberCount, Instant now, List<BillingPriceVersionStatus> statuses) {
         Optional<BillingPriceVersionEntity> revision = priceVersionRepository.findEffectiveCandidates(
-                        productKind, productKey, scopeKind,
-                        List.of(BillingPriceVersionStatus.ACTIVE), now)
+                        productKind, productKey, scopeKind, statuses, now)
                 .stream().findFirst();
         if (revision.isEmpty()) {
             return Optional.empty();
@@ -68,7 +74,7 @@ public class BillingCurrentBandResolver {
 
         return bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.get().getId())
                 .stream()
-                .filter(band -> band.getStatus() == BillingPriceVersionStatus.ACTIVE)
+                .filter(band -> band.getStatus() == revision.get().getStatus())
                 .filter(band -> isEffectiveAt(band, now))
                 .filter(band -> coversMemberCount(band, memberCount))
                 .findFirst();
@@ -77,7 +83,7 @@ public class BillingCurrentBandResolver {
     /**
      * 契約が現在課金されている band を解決する（AC-19 と同じ読み方）。
      * {@code price_band_version_id} が保存済みならそれを直接引き、NULL の既存契約は
-     * {@link #resolveCurrentBand} へフォールバックする。
+     * 従来どおり ACTIVE な価格から解決する。
      */
     @Transactional(readOnly = true)
     public Optional<BillingPriceBandVersionEntity> resolveContractBand(
@@ -85,8 +91,9 @@ public class BillingCurrentBandResolver {
         if (contract.getPriceBandVersionId() != null) {
             return bandRepository.findByIdAndDeletedAtIsNull(contract.getPriceBandVersionId());
         }
-        return resolveCurrentBand(
-                BillingProductKind.PLAN, contract.getPlanKey(), contract.getScopeKind(), memberCount, now);
+        return resolveBand(
+                BillingProductKind.PLAN, contract.getPlanKey(), contract.getScopeKind(), memberCount, now,
+                List.of(BillingPriceVersionStatus.ACTIVE));
     }
 
     private static boolean isEffectiveAt(BillingPriceBandVersionEntity band, Instant at) {

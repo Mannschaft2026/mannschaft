@@ -75,7 +75,7 @@ class BillingCurrentBandResolverExistingContractTest {
     void nextQuoteSelectsNewBandAfterBoundaryCrossing() {
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
                 .willReturn(List.of(revision));
         given(bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId()))
                 .willReturn(List.of(oldBand, newBandForIncreasedCount));

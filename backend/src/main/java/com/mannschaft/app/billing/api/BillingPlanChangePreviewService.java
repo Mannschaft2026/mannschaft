@@ -9,6 +9,7 @@ import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
+import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.ScopeMemberCountService;
@@ -54,6 +55,7 @@ public class BillingPlanChangePreviewService {
     private final BillingContractRepository billingContractRepository;
     private final BillingChangePreviewRepository changePreviewRepository;
     private final BillingCurrentBandResolver currentBandResolver;
+    private final BillingPricePromotionService pricePromotionService;
     private final BillingAccessGuard billingAccessGuard;
     private final ScopeMemberCountService scopeMemberCountService;
     private final BillingPlanChangeGateway planChangeGateway;
@@ -158,6 +160,7 @@ public class BillingPlanChangePreviewService {
     /** AC-20a/b/c: target band が不在・非ACTIVE・Stripe Price ref 無しはいずれも 409。 */
     private BillingPriceBandVersionEntity resolveToBand(
             String toProductKey, BillingContractEntity contract, int memberCount, Instant now) {
+        pricePromotionService.promoteDue(BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), now);
         BillingPriceBandVersionEntity band = currentBandResolver.resolveCurrentBand(
                         BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), memberCount, now)
                 .orElseThrow(() -> conflict(Reason.CHANGE_CONFLICT, null));

@@ -55,7 +55,7 @@ class BillingCurrentBandResolverBoundaryTest {
 
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
                 .willReturn(List.of(revision));
         given(bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId()))
                 .willReturn(List.of(flatBand, midBand, topBand));
@@ -91,6 +91,20 @@ class BillingCurrentBandResolverBoundaryTest {
         assertThat(resolver.resolveCurrentBand(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 51, NOW))
                 .get().isEqualTo(topBand);
+    }
+
+    @Test
+    void resolvesDueReservationOnFirstReadWithoutPromotingIt() {
+        revision.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        revision.setEffectiveFrom(NOW);
+        flatBand.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        flatBand.setEffectiveFrom(NOW);
+
+        assertThat(resolver.resolveCurrentBand(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 20, NOW))
+                .contains(flatBand);
+        assertThat(revision.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+        assertThat(flatBand.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
     }
 
     private static BillingPriceVersionEntity revision() {
