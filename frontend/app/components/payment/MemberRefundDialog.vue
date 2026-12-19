@@ -73,6 +73,7 @@ watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.
   </Dialog>
   <PurchaseReauthDialog
     v-if="approval.prepared.value"
+    :key="approval.prepared.value.transactionId"
     :open="reauthOpen"
     :organization="approval.prepared.value.scopeName"
     :item="`${t(props.recovery ? 'payment.refundApproval.recoveryRecipient' : 'payment.refundApproval.recipient', { item: approval.prepared.value.itemName, recipient: approval.prepared.value.recipientName })} — ${t('payment.refundApproval.fee')}`"
