@@ -11,6 +11,12 @@ import {
   toDisplay,
 } from './helpers/price-revision-ui'
 
+test.beforeAll(() => {
+  if (test.info().config.metadata.cmp2609302356Dedicated !== true) {
+    throw new Error('playwright-cmp-260930-2356.config.ts の専用設定で実行してください')
+  }
+})
+
 /**
  * CMP-260930-2356 AC-07。専用設定 playwright-cmp-260930-2356.config.ts を使用する。
  * 合成DBの PLAN BASIC / TEAM・JP_STANDARD_10 を使う。

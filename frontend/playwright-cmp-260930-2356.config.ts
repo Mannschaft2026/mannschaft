@@ -22,6 +22,7 @@ dedicatedLoopback('API_BASE_URL', '8080')
 export default defineConfig({
   testDir: './tests/e2e/real',
   testMatch: 'cmp-260930-2356-price-reservations.real.spec.ts',
+  metadata: { cmp2609302356Dedicated: true },
   workers: 1,
   retries: 0,
   reporter: [['list']],
