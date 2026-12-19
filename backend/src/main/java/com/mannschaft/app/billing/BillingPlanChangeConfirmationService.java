@@ -268,23 +268,7 @@ public class BillingPlanChangeConfirmationService {
             BillingContractChangeEntity locked = changeRepository
                     .findByOperationIdAndDeletedAtIsNull(operationId)
                     .orElseThrow(() -> new IllegalStateException("change が見つからない: " + operationId));
-            locked.setStripeInvoiceRef(invoiceRef);
-            locked.setStatus(BillingContractChangeStatus.APPLIED);
-            // AC-41: ここで明示的に flush し、uk_bcc_invoice の一意制約違反を
-            // pointer 解放より前・このトランザクションの中で検出する（早期発見・巻き戻り確定）。
-            changeRepository.saveAndFlush(locked);
-
-            BillingContractEntity contract = contractRepository
-                    .findByIdAndDeletedAtIsNull(locked.getContractId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "contract が見つからない: " + locked.getContractId()));
-            contract.setPlanKey(locked.getToPlanKey());
-            contract.setPriceBandVersionId(locked.getToPriceBandVersionId());
-            contract.setPriceJpySnapshot(locked.getToAmountIncludingTax().intValue());
-            contractRepository.save(contract);
-            if (cancellationService != null) {
-                cancellationService.paid(locked);
-            }
+            applyPaidChange(locked, invoiceRef);
             return Boolean.TRUE;
         }, () -> Boolean.FALSE);
         // AC-137: 確定（invoice.paid）が commit された後に監査する（IN_FLIGHT だったときだけ
@@ -292,6 +276,72 @@ public class BillingPlanChangeConfirmationService {
         if (Boolean.TRUE.equals(applied)) {
             audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null);
         }
+    }
+
+    /**
+     * 指定カードの手動請求専用。呼出元は Stripe の同一切替成功を陽性確認する。
+     * 支払証跡・同一試行・切替 CAS を saga tx2 で照合し、契約反映と一緒に確定する。
+     */
+    boolean confirmManualPaid(UUID operationId, String invoiceRef, String intentRef, String switchKey,
+                              BillingPlanCompensationStore attempts) {
+        java.util.Objects.requireNonNull(operationId, "operationId");
+        java.util.Objects.requireNonNull(attempts, "attempts");
+        if (invoiceRef == null || invoiceRef.isBlank() || intentRef == null || intentRef.isBlank()
+                || switchKey == null || switchKey.isBlank() || !sagaService.isManualPlanInvoice(operationId)) {
+            throw new IllegalStateException("手動請求の確定条件が不足しています");
+        }
+        Boolean applied = sagaService.applyAndFinalize(operationId, () -> {
+            if (!attempts.existsForOperation(operationId) || !sagaService.isManualPlanInvoice(operationId)) {
+                throw new IllegalStateException("手動請求の試行がありません");
+            }
+            var reservation = attempts.readReservation(operationId.toString());
+            var evidence = attempts.read(operationId.toString());
+            if (reservation == null || evidence == null || evidence.paidEvent() == null || evidence.paidEvent().isBlank()
+                    || !("SWITCH_CALLING".equals(evidence.state()) || "SWITCH_UNKNOWN".equals(evidence.state()))
+                    || !switchKey.equals(evidence.switchKey())) {
+                throw new IllegalStateException("署名済み入金または切替試行の証跡が不足しています");
+            }
+            attempts.findOwnedInvoice(invoiceRef, reservation.customer(), intentRef)
+                    .filter(x -> operationId.equals(x.operationId()))
+                    .orElseThrow(() -> new IllegalStateException("請求と支払試行が一致しません"));
+            var locked = changeRepository.findByOperationIdAndDeletedAtIsNull(operationId)
+                    .orElseThrow(() -> new IllegalStateException("change が見つかりません"));
+            if (!IN_FLIGHT.contains(locked.getStatus()) || !reservation.contract().equals(locked.getContractId().toString())
+                    || !reservation.subscription().equals(locked.getStripeSubscriptionRef())
+                    || (locked.getStripeInvoiceRef() != null && !invoiceRef.equals(locked.getStripeInvoiceRef()))) {
+                throw new IllegalStateException("契約変更と支払試行が一致しません");
+            }
+            var contract = contractRepository.findByIdAndDeletedAtIsNull(locked.getContractId())
+                    .orElseThrow(() -> new IllegalStateException("contract が見つかりません"));
+            if (!reservation.customer().equals(contract.getPspCustomerRef())
+                    || !reservation.subscription().equals(contract.getPspSubscriptionRef())) {
+                throw new IllegalStateException("契約と支払試行が一致しません");
+            }
+            applyPaidChange(locked, invoiceRef);
+            if (!attempts.switchApplied(operationId.toString(), switchKey)) {
+                throw new IllegalStateException("切替結果の確定に失敗しました");
+            }
+            return Boolean.TRUE;
+        }, () -> Boolean.FALSE);
+        if (Boolean.TRUE.equals(applied)) {
+            changeRepository.findByOperationIdAndDeletedAtIsNull(operationId)
+                    .ifPresent(change -> audit(AuditEventType.BILLING_PLAN_CHANGE_APPLIED, change, null));
+            return true;
+        }
+        return false;
+    }
+
+    private void applyPaidChange(BillingContractChangeEntity locked, String invoiceRef) {
+        locked.setStripeInvoiceRef(invoiceRef);
+        locked.setStatus(BillingContractChangeStatus.APPLIED);
+        changeRepository.saveAndFlush(locked);
+        BillingContractEntity contract = contractRepository.findByIdAndDeletedAtIsNull(locked.getContractId())
+                .orElseThrow(() -> new IllegalStateException("contract が見つかりません: " + locked.getContractId()));
+        contract.setPlanKey(locked.getToPlanKey());
+        contract.setPriceBandVersionId(locked.getToPriceBandVersionId());
+        contract.setPriceJpySnapshot(locked.getToAmountIncludingTax().intValue());
+        contractRepository.save(contract);
+        if (cancellationService != null) cancellationService.paid(locked);
     }
 
     /**

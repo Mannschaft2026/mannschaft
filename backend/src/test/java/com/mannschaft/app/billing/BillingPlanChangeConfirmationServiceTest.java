@@ -70,6 +70,56 @@ class BillingPlanChangeConfirmationServiceTest {
         });
     }
 
+    @Test
+    void 手動請求は署名済み同一試行と切替CASを同じsaga処理で確定する() {
+        UUID contractId = UUID.randomUUID();
+        var change = changeFixture(contractId, BillingContractChangeStatus.PENDING_PAYMENT);
+        UUID operation = change.getOperationId();
+        var contract = contractFixture(contractId);
+        contract.setPspCustomerRef("cus_manual"); contract.setPspSubscriptionRef("sub_pr6b1_test");
+        var attempts = mock(BillingPlanCompensationStore.class);
+        var reservation = new BillingPlanCompensationStore.Reservation(operation.toString(), UUID.randomUUID().toString(),
+                contractId.toString(), "cus_manual", "sub_pr6b1_test", "pm_manual", 777L, "JPY", "a".repeat(64));
+        given(sagaService.isManualPlanInvoice(operation)).willReturn(true);
+        given(attempts.existsForOperation(operation)).willReturn(true);
+        given(attempts.readReservation(operation.toString())).willReturn(reservation);
+        given(attempts.read(operation.toString())).willReturn(new BillingPlanCompensationStore.Snapshot("SWITCH_CALLING", "evt_signed", "switch_key", null, null));
+        given(attempts.findOwnedInvoice("in_manual", "cus_manual", "pi_manual"))
+                .willReturn(Optional.of(new BillingPlanCompensationStore.OwnedInvoice(operation, "SWITCH_CALLING")));
+        given(changeRepository.findByOperationIdAndDeletedAtIsNull(operation)).willReturn(Optional.of(change));
+        given(contractRepository.findByIdAndDeletedAtIsNull(contractId)).willReturn(Optional.of(contract));
+        given(attempts.switchApplied(operation.toString(), "switch_key")).willReturn(true);
+        assertThat(service.confirmManualPaid(operation, "in_manual", "pi_manual", "switch_key", attempts)).isTrue();
+        assertThat(contract.getPlanKey()).isEqualTo("FULL");
+        verify(attempts).switchApplied(operation.toString(), "switch_key");
+        verify(sagaService).applyAndFinalize(eq(operation), any(), any());
+    }
+
+    @Test
+    void 手動請求の署名証跡欠落またはCAS不成立は例外で反映を閉じる() {
+        UUID contractId = UUID.randomUUID();
+        var change = changeFixture(contractId, BillingContractChangeStatus.PENDING_PAYMENT);
+        UUID operation = change.getOperationId(); var attempts = mock(BillingPlanCompensationStore.class);
+        var contract = contractFixture(contractId);
+        contract.setPspCustomerRef("cus_manual"); contract.setPspSubscriptionRef("sub_pr6b1_test");
+        var reservation = new BillingPlanCompensationStore.Reservation(operation.toString(), UUID.randomUUID().toString(),
+                contractId.toString(), "cus_manual", "sub_pr6b1_test", "pm_manual", 777L, "JPY", "a".repeat(64));
+        given(sagaService.isManualPlanInvoice(operation)).willReturn(true);
+        given(attempts.existsForOperation(operation)).willReturn(true);
+        given(attempts.readReservation(operation.toString())).willReturn(reservation);
+        given(attempts.read(operation.toString())).willReturn(new BillingPlanCompensationStore.Snapshot("SWITCH_CALLING", null, "switch_key", null, null));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.confirmManualPaid(operation, "in_manual", "pi_manual", "switch_key", attempts)).isInstanceOf(IllegalStateException.class);
+        verify(contractRepository, never()).save(any());
+        given(attempts.read(operation.toString())).willReturn(new BillingPlanCompensationStore.Snapshot("SWITCH_CALLING", "evt_signed", "switch_key", null, null));
+        given(attempts.findOwnedInvoice("in_manual", "cus_manual", "pi_manual"))
+                .willReturn(Optional.of(new BillingPlanCompensationStore.OwnedInvoice(operation, "SWITCH_CALLING")));
+        given(changeRepository.findByOperationIdAndDeletedAtIsNull(operation)).willReturn(Optional.of(change));
+        given(contractRepository.findByIdAndDeletedAtIsNull(contractId)).willReturn(Optional.of(contract));
+        given(attempts.switchApplied(operation.toString(), "switch_key")).willReturn(false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.confirmManualPaid(operation, "in_manual", "pi_manual", "switch_key", attempts)).isInstanceOf(IllegalStateException.class);
+        // rollback は実 saga / DB の transaction が担う（この試練の saga は mock）。
+    }
+
     // ═════════ AC-137: change の確定（invoice.paid）が監査イベントとして記録される ═════════
 
     @Test
