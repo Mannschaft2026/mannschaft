@@ -120377,6 +120377,14 @@
               "format": "int32",
               "default": 20
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -120385,7 +120393,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -120395,7 +120403,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -120429,6 +120437,14 @@
               "format": "int32",
               "default": 20
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -120437,7 +120453,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -120447,7 +120463,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -135976,6 +135992,14 @@
               "format": "int32",
               "default": 20
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -135984,7 +136008,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -136009,6 +136033,14 @@
               "format": "int32",
               "default": 20
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -136017,7 +136049,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                  "$ref": "#/components/schemas/CursorPagedResponseFollowListResponse"
                 }
               }
             }
@@ -234311,16 +234343,82 @@
           }
         }
       },
-      "ApiResponseListFollowResponse": {
+      "CursorPagedResponseFollowListResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FollowResponse"
+              "$ref": "#/components/schemas/FollowListResponse"
             }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
           }
         }
+      },
+      "FollowListResponse": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "followedId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followedType": {
+            "type": "string"
+          },
+          "followerId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "followerType": {
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "avatarUrl",
+          "createdAt",
+          "displayName",
+          "followedId",
+          "followedType",
+          "followerId",
+          "followerType",
+          "handle",
+          "id",
+          "slug"
+        ]
       },
       "ApiResponseFollowStateResponse": {
         "type": "object",
@@ -234956,6 +235054,17 @@
           },
           "userAgent": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponseListFollowResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FollowResponse"
+            }
           }
         }
       },
