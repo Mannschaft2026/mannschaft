@@ -200,8 +200,8 @@ public class BillingPlanChangeService {
                 && terms.amountExcludingTax() == refreshed.amountExcludingTax() && terms.taxAmount() == refreshed.taxAmount()
                 && java.util.Objects.equals(terms.invoiceTaxName(), refreshed.taxName())
                 && java.util.Objects.equals(terms.invoiceTaxRate(), refreshed.taxRateBasisPoints())
-                && java.util.Objects.equals(terms.stripePeriodStart(), refreshed.periodStart())
-                && java.util.Objects.equals(terms.stripePeriodEnd(), refreshed.periodEnd())
+                // Stripe の preview invoice 最上位 period_end は照会時刻で変わるため、
+                // 不変の明細別 period を lines の等価比較で照合する。
                 && java.util.Objects.equals(terms.prorationAt(), refreshed.prorationAt())
                 && java.util.Objects.equals(terms.lines(), refreshed.lines())
                 && java.util.Objects.equals(terms.nextInvoice(), refreshed.nextInvoice());
