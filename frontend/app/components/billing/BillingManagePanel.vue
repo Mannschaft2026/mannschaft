@@ -271,6 +271,14 @@ const planChangeDialogOpen = ref(false)
 const planChangePlans = ref<{ planKey: string; displayNameKey?: string }[]>([])
 const planChangeTargetPlanKey = ref('')
 const planChangePreview = ref<PlanChangePreviewView | null>(null)
+interface PlanChangeApprovalLine {
+  amount: number
+  currency: string
+  description?: string | null
+  periodStart?: number | null
+  periodEnd?: number | null
+}
+
 interface PlanChangeApprovalQuote {
   transactionId: string
   contractId: string
@@ -282,17 +290,20 @@ interface PlanChangeApprovalQuote {
   nextAmount: number
   nextAt: string
   expiresAt: string
-  lines?: Array<{
-    amount: number
-    currency: string
-    description?: string | null
-    periodStart?: number | null
-    periodEnd?: number | null
-  }>
+  lines: PlanChangeApprovalLine[]
+  nextLines: PlanChangeApprovalLine[]
 }
 
 const planChangeApproval = ref<PlanChangeApprovalQuote | null>(null)
 const planChangeAuthorized = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeApprovalBreakdown = computed(() => {
+  const quote = planChangeApproval.value
+  if (!quote) return []
+  return [
+    { key: 'current', label: t('billing.manage.planChange.amountDueNow'), lines: quote.lines },
+    { key: 'next', label: t('payment.membership.subscription.nextBilling'), lines: quote.nextLines },
+  ]
+})
 const planChangeApprovalFlow = usePaymentApprovalChallenges(
   () => `/api/v1/me/billing/contracts/${planChangeTarget.value?.contractId}/changes/approvals`,
   () => ({ previewId: planChangePreview.value?.previewId }),
@@ -518,7 +529,9 @@ async function preparePlanChangeApproval() {
       || preview.previewId !== planChangePreview.value?.previewId) return
     if (data.contractId !== contractId || data.previewId !== preview.previewId
       || !data.transactionId || !Number.isSafeInteger(data.amount) || data.amount < 0
-      || !Number.isSafeInteger(data.nextAmount) || data.nextAmount < 0 || data.currency !== 'JPY') {
+      || !Number.isSafeInteger(data.nextAmount) || data.nextAmount < 0 || data.currency !== 'JPY'
+      || !Array.isArray(data.lines) || !Array.isArray(data.nextLines)
+      || [...data.lines, ...data.nextLines].some(line => !Number.isSafeInteger(line.amount) || line.currency !== data.currency)) {
       planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
       return
     }
@@ -903,21 +916,23 @@ defineExpose({ load })
       @cancel="planChangeApproval = null"
       @authenticated="confirmPlanChangeApproval"
     >
-      <dl>
-        <dt>{{ t('payment.membership.subscription.nextBilling') }}</dt>
-        <dd>{{ formatDate(planChangeApproval.nextAt) }} · {{ planChangeAmount(planChangeApproval.nextAmount, planChangeApproval.currency) }}</dd>
-      </dl>
-      <ul v-if="planChangeApproval.lines?.length" class="mt-3 grid gap-2 text-sm">
-        <li v-for="(line, index) in planChangeApproval.lines" :key="index">
-          <div class="flex justify-between gap-4">
-            <span>{{ line.description || planChangeApproval.toPlan }}</span>
-            <span>{{ planChangeAmount(line.amount, line.currency) }}</span>
-          </div>
-          <div v-if="line.periodStart && line.periodEnd" class="text-surface-500">
-            {{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}
-          </div>
-        </li>
-      </ul>
+      <section v-for="group in planChangeApprovalBreakdown" :key="group.key" class="mt-3 text-sm">
+        <h3 class="font-medium">{{ group.label }}</h3>
+        <p v-if="group.key === 'next'">
+          {{ formatDate(planChangeApproval.nextAt) }} · {{ planChangeAmount(planChangeApproval.nextAmount, planChangeApproval.currency) }}
+        </p>
+        <ul v-if="group.lines.length" class="grid gap-2">
+          <li v-for="(line, index) in group.lines" :key="index">
+            <div class="flex justify-between gap-4">
+              <span>{{ line.description || planChangeApproval.toPlan }}</span>
+              <span>{{ planChangeAmount(line.amount, line.currency) }}</span>
+            </div>
+            <div v-if="line.periodStart && line.periodEnd" class="text-surface-500">
+              {{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}
+            </div>
+          </li>
+        </ul>
+      </section>
     </PurchaseReauthDialog>
 
     <!-- プラン変更確認ダイアログ（Billing Center PR6b-1・AC-125〜132） -->
