@@ -1091,6 +1091,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `shift_budget_consumptions` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `shift_budget_closing_day_changes` | `actor_user_id` | 保持 | 会計設定の変更履歴（締め日の変更者・理由を追記専用で残す監査記録。会計・契約・決済記録に準ずる保存） |
 | `shift_budget_monthly_close_events` | `actor_user_id` | 保持 | 会計締めの実施記録（締めを起動した利用者。仕訳の根拠として保存。会計・契約・決済記録に準ずる） |
+| `shift_budget_publication_operations` | `user_id` | 強消去 | CMP-261203-1416 の裁可。退会30日後の強消去では、公開実行と個別試行の永続終端、予約解放、再配送で再計上しないことを確認できた操作行を消去する。個人IDを持たない公開実行の終端記録は再計上を防ぐため残す。候補には条件付き消去と終端後の再実行拒否を実装済み。切替前に公開実行の終端確定、退会者の新規試行の受付停止、退会リスナーと手動再試行を本接続し、安全条件未達の間は退会処理をPENDINGに保つ。 |
 | `shift_hourly_rates` | `user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `shift_overlap_assignment_purges` | `user_id` | 保持 | 一回きりの移行（CMP-261125-2115 重なり割当の削除）の運用記録。外した（枠, 人）と件数・復元の手がかりで、`shift_assignments` と同じ業務記録の扱い。氏名・連絡先等は持たず、本人の物理削除後の `user_id` は誰も指さない（退会時に消さず残す） |
 | `shift_requests` | `user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |

@@ -1,5 +1,7 @@
 package com.mannschaft.app.common.backgroundgate;
 
+import org.springframework.modulith.NamedInterface;
+
 /**
  * Gate 基盤工事④-A: バックグラウンド入口（バッチ・イベントリスナー）の「停止時挙動」。
  *
@@ -9,6 +11,7 @@ package com.mannschaft.app.common.backgroundgate;
  *
  * <p>試練の骨格。実際の分岐は出陣で {@link BackgroundFeaturePolicyAspect} に実装する。</p>
  */
+@NamedInterface("background-feature-policy")
 public enum BackgroundFeatureMode {
 
     /**

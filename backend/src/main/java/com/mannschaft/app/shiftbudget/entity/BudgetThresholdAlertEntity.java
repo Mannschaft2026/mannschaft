@@ -78,6 +78,20 @@ public class BudgetThresholdAlertEntity extends BaseEntity {
     @Column(name = "workflow_request_id")
     private Long workflowRequestId;
 
+    /** 公開処理が通知とワークフローの引継ぎを再開できる閾値行。 */
+    @Column(name = "publication_owned", nullable = false)
+    private boolean publicationOwned;
+
+    @Column(name = "publication_shift_schedule_id")
+    private Long publicationScheduleId;
+
+    @Column(name = "publication_generation")
+    private Long publicationGeneration;
+
+    /** 発火時点で設定されていたワークフロー。未設定も確定結果として保存する。 */
+    @Column(name = "publication_workflow_template_id")
+    private Long publicationWorkflowTemplateId;
+
     /** 予算管理者が確認応答した時刻。NULL = 未承認 */
     @Column(name = "acknowledged_at")
     private LocalDateTime acknowledgedAt;

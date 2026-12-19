@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.fanout;
 
+import org.springframework.modulith.NamedInterface;
+
 import com.mannschaft.app.common.i18n.DeliveryLocales;
 
 /**
@@ -25,6 +27,7 @@ import com.mannschaft.app.common.i18n.DeliveryLocales;
  * @param userId 受信者の user_id
  * @param locale 配信ロケール（{@link DeliveryLocales#TAGS} のいずれかへ正規化済み）
  */
+@NamedInterface("fanout-recipients")
 public record FanoutRecipient(long userId, String locale) {
 
     public FanoutRecipient {
