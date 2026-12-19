@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +28,7 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
     private static final String SUB = "sub_resume_retry_test";
     @Autowired AuthTokenService tokens;
     @Autowired ActiveBillingContractOperationPointerRepository pointers;
+    @Autowired BillingContractOperationRepository operations;
     @MockitoBean BillingCancelResumeApprovalService approval;
     private long userId;
     private UUID contractId;
@@ -53,8 +55,18 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
         long calls = stripeCallsFor("revertCancelAtPeriodEnd", SUB);
         assertThat(calls).as("初回は実際にStripe変更を試みる").isEqualTo(1);
         assertThat(pointers.findById(contractId)).as("結果不明の間は既存予約を保持する").isPresent();
-        mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+        var pointer = pointers.findById(contractId).orElseThrow();
+        var operation = operations.findByIdAndDeletedAtIsNull(pointer.getOperationId()).orElseThrow();
+        assertThat(operation.getRequestHash()).as("承認・署名済みセッション・同一試行を予約へ束縛する")
+                .isNotEqualTo("0".repeat(64)).isNotBlank();
+        String otherToken = tokens.issueAccessToken(userId, List.of("USER"));
+        mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + otherToken)
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is4xxClientError());
+        String otherBody = "{\"version\":0,\"transactionId\":\"" + UUID.randomUUID()
+                + "\",\"approvalContext\":\"confirmed\"}";
+        mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(otherBody))
                 .andExpect(status().is4xxClientError());
         assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(calls);
     }
