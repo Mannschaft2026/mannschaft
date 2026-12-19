@@ -32,6 +32,9 @@ public class BillingCheckoutApprovalService {
     private final BillingPriceBandVersionRepository bands;
     private final ScopeMemberCountService memberCount;
     private final PaymentApprovalService approvals;
+    private final BillingQuoteJpaRepository quoteRows;
+    private final BillingApprovedCheckoutStripeGateway stripeGateway;
+    private final BillingCheckoutTaxRateBindingService taxBinding;
     private final ObjectMapper mapper;
     @Qualifier("wallClock") private final Clock clock;
 
@@ -42,14 +45,25 @@ public class BillingCheckoutApprovalService {
                            Instant prorationAt, UUID priceBandVersionId, Instant expiresAt, String interval) { }
     private record Content(UUID quoteId, String scopeKind, long scopeId, String productKind, String productKey,
                            UUID customerId, String stripeCustomer, UUID priceBandId, String stripePrice,
-                           Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax,
+                           Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax, String stripeTaxRate,
                            Instant periodStart, Instant periodEnd, Instant prorationAt, Long contractVersion,
                            String requestHash, Instant expiresAt, long version) { }
     record Resolved(BillingQuoteSnapshot quote, BillingCheckoutCustomer customer,
                     PaymentApprovalStore.ApprovalBinding binding) { }
 
     public Prepared prepare(long userId, String session, UUID quoteId) {
-        Resolved resolved = resolve(userId, session, quoteId);
+        Resolved preliminary = resolve(userId, session, quoteId, false);
+        try {
+            BillingMoney money = preliminary.quote().nextMonthlyTotal();
+            if (money.taxRateBasisPoints() == null || money.taxRateBasisPoints() <= 0) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            String taxRate = stripeGateway.resolveUniqueTaxRate(money.taxName(), money.taxRateBasisPoints());
+            taxBinding.bind(quoteId, userId, preliminary.quote().version(), taxRate);
+        } catch (com.stripe.exception.StripeException e) {
+            throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
+        }
+        Resolved resolved = resolve(userId, session, quoteId, true);
         BillingQuoteSnapshot q = resolved.quote();
         UUID transactionId = approvals.prepare(resolved.binding());
         return new Prepared(transactionId, quoteId, q.scopeKind(), q.scopeId(), q.productKind().name(), q.productKey(),
@@ -58,10 +72,20 @@ public class BillingCheckoutApprovalService {
     }
 
     Resolved resolve(long userId, String session, UUID quoteId) {
+        return resolve(userId, session, quoteId, true);
+    }
+
+    private Resolved resolve(long userId, String session, UUID quoteId, boolean requireTaxRate) {
         Instant now = clock.instant();
         BillingQuoteSnapshot q = quotes.findById(quoteId).filter(found -> found.actorId() == userId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.QUOTE_EXPIRED));
         guard.check(userId, q.scopeKind(), q.scopeId());
+        var row = quoteRows.findByIdAndDeletedAtIsNull(quoteId)
+                .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
+        if (!java.util.Objects.equals(row.getActorId(), userId) || !java.util.Objects.equals(row.getVersion(), q.version())
+                || (requireTaxRate && (row.getStripeTaxRateRef() == null || row.getStripeTaxRateRef().isBlank()))) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         var zone = UserZoneLocalDateTimeParser.SERVER_ZONE;
         LocalDate day = LocalDate.ofInstant(now, zone);
         Instant start = day.withDayOfMonth(1).atStartOfDay(zone).toInstant();
@@ -115,7 +139,7 @@ public class BillingCheckoutApprovalService {
             String content = mapper.writeValueAsString(new Content(q.quoteId(), q.scopeKind().name(), q.scopeId(),
                     q.productKind().name(), q.productKey(), customer.id(), customer.stripeCustomerRef(),
                     q.priceBandVersionId(), band.getStripePriceRef(), q.memberCount(), q.initialTotal(),
-                    q.nextMonthlyTotal(), q.taxSnapshot(), q.periodStart(), q.periodEnd(), q.prorationAt(),
+                    q.nextMonthlyTotal(), q.taxSnapshot(), row.getStripeTaxRateRef(), q.periodStart(), q.periodEnd(), q.prorationAt(),
                     q.contractVersion(), q.requestHash(), q.expiresAt(), q.version()));
             String scope = q.scopeKind().name() + ":" + q.scopeId();
             PaymentApprovalStore.ApprovalBinding binding = q.initialTotal().amountIncludingTax() == 0

@@ -41,7 +41,7 @@ class BillingCheckoutAttemptTransactionService {
     record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
     private record QuoteSnapshot(UUID quoteId, long actorId, String scopeKind, long scopeId, UUID customerId,
             String stripeCustomer, String productKind, String productKey, UUID priceBandVersionId, String stripePrice,
-            Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax, Instant periodStart,
+            Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax, String stripeTaxRate, Instant periodStart,
             Instant periodEnd, Instant prorationAt, Long contractVersion, String requestHash, Instant expiresAt) { }
 
     /** 検証済み署名と Stripe の Session/Intent/PaymentMethod 再取得に基づく内部値。HTTP 入力として公開しない。 */
@@ -154,10 +154,12 @@ class BillingCheckoutAttemptTransactionService {
     }
     private String snapshotJson(BillingQuoteSnapshot q, BillingCheckoutCustomer c) {
         try {
+            String taxRate = quoteRows.findByIdAndDeletedAtIsNull(q.quoteId())
+                    .map(BillingQuoteEntity::getStripeTaxRateRef).filter(value -> !value.isBlank()).orElseThrow(this::required);
             return mapper.writeValueAsString(new QuoteSnapshot(q.quoteId(), q.actorId(), q.scopeKind().name(), q.scopeId(),
                     q.billingCustomerId(), c.stripeCustomerRef(), q.productKind().name(), q.productKey(),
                     q.priceBandVersionId(), q.stripePriceRef(), q.memberCount(), q.initialTotal(), q.nextMonthlyTotal(),
-                    q.taxSnapshot(), q.periodStart(), q.periodEnd(), q.prorationAt(), q.contractVersion(), q.requestHash(), q.expiresAt()));
+                    q.taxSnapshot(), taxRate, q.periodStart(), q.periodEnd(), q.prorationAt(), q.contractVersion(), q.requestHash(), q.expiresAt()));
         } catch (JsonProcessingException e) { throw new IllegalStateException("見積の保存に失敗しました", e); }
     }
     private boolean jsonEquals(String a, String b) {
