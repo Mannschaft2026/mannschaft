@@ -809,7 +809,7 @@ public class ConnectChargeService {
                     null, null, null, false, false, false, "NO_OP", escrow.getPayerScopeKind(),
                     escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
                     escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
-                    payee.getStripeAccountId(), null);
+                    payee.getStripeAccountId(), null, null);
         }
         if (escrow.getStatus() == EscrowStatus.DEFERRED || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
                 || escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
@@ -818,7 +818,7 @@ public class ConnectChargeService {
                     null, null, null, false, false, false, "CANCEL_AUTHORIZATION", escrow.getPayerScopeKind(),
                     escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
                     escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
-                    payee.getStripeAccountId(), null);
+                    payee.getStripeAccountId(), null, null);
         }
         if (escrow.getStripePaymentIntentId() == null) {
             throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
@@ -829,13 +829,19 @@ public class ConnectChargeService {
         long requested = amountMinor == null ? residual : amountMinor;
         if (requested <= 0L || requested > residual) throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
         long stripeAmount = bearer == FeeBearer.PAYEE ? grossRefundForPayee(escrow, requested, residual) : requested;
+        String transferId = bearer == FeeBearer.PAYER
+                ? stripePaymentProvider.resolveTransferIdFromPaymentIntent(escrow.getStripePaymentIntentId()) : null;
+        if (bearer == FeeBearer.PAYER && (transferId == null || transferId.isBlank())) {
+            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
+        }
         return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
                 escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
                 requested, stripeAmount, residual, bearer == FeeBearer.PAYER,
                 bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND", escrow.getPayerScopeKind(),
                 escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
                 escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
-                payee.getStripeAccountId(), refundRepository.findByEscrowTransactionId(escrow.getId()).size() + 1);
+                payee.getStripeAccountId(), refundRepository.findByEscrowTransactionId(escrow.getId()).size() + 1,
+                transferId);
     }
 
     /** nullable 金額は未課金の与信取消・終端 no-op を示し、架空の0円返金と区別する。 */
@@ -846,7 +852,7 @@ public class ConnectChargeService {
                               ScopeKind payerScopeKind, Long payerScopeId, EscrowSourceKind sourceKind,
                               Long sourceId, Long sourceParticipantId, Long chargeAmount, Long applicationFeeAmount,
                               ScopeKind payeeScopeKind, Long payeeScopeId, String payeeStripeAccountId,
-                              Integer refundSequence) { }
+                              Integer refundSequence, String transferId) { }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
@@ -907,13 +913,7 @@ public class ConnectChargeService {
             // ── モードA＝支払者負担（decouple 方式・比例 reverse の取りこぼし回避・02 §6.1）──
             // (1) 受取側送金から R を明示的に巻き戻す（先に実行。失敗時は支払者返金へ進まず Mannschaft の持ち出しも防ぐ）。
             //     送金 ID は PaymentIntent → latest_charge → charge.transfer で解決する（capture 時に作られた tr_xxx）。
-            String transferId = stripePaymentProvider.resolveTransferIdFromPaymentIntent(escrow.getStripePaymentIntentId());
-            if (transferId == null) {
-                // capture 済みなのに送金が解決できないのは整合性異常。症状を隠さず 409 で拒否する。
-                log.warn("CAPTURED だが Transfer 未解決（異常）。返金不能: escrowId={}, piId={}",
-                        escrowId, escrow.getStripePaymentIntentId());
-                throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
-            }
+            String transferId = quote.transferId();
             stripePaymentProvider.reverseTransfer(transferId, refundAmount, "reversal-" + escrowId + "-" + seq);
 
             // (2) 支払者へ R を返金（reverse_transfer=false: 比例 reverse を使わず明示巻き戻しで Mannschaft±0 を担保。

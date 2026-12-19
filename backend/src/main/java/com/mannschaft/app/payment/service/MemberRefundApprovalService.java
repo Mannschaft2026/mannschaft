@@ -140,7 +140,7 @@ public class MemberRefundApprovalService {
         if (escrowId != null) {
             var escrow = escrows.findByIdForUpdate(escrowId).orElseThrow(this::required);
             if (!Objects.equals(initial.getStripePaymentIntentId(), escrow.getStripePaymentIntentId())
-                    || escrowRefundAttempts.existsByEscrowIdAndStatus(escrowId, EscrowRefundAttempt.Status.RESERVED)) throw required();
+                    || !escrowRefundAttempts.findCurrentForUpdate(escrowId, EscrowRefundAttempt.Status.RESERVED).isEmpty()) throw required();
         }
         var locked = payments.findForRefundUpdate(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));

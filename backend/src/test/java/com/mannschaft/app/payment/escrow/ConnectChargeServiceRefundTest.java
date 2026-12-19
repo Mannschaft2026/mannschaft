@@ -103,6 +103,7 @@ class ConnectChargeServiceRefundTest {
         givenPayeeResolves();
         given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
         given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
         var payer = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
         assertThat(payer.settlementAmount()).isEqualTo(100L);
         assertThat(payer.stripeRefundAmount()).isEqualTo(100L);
@@ -115,7 +116,8 @@ class ConnectChargeServiceRefundTest {
         assertThat(payee.explicitTransferReversal()).isFalse();
         assertThat(payee.reverseTransfer()).isTrue();
         assertThat(payee.refundApplicationFee()).isTrue();
-        org.mockito.Mockito.verifyNoInteractions(stripePaymentProvider);
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString());
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
     }
 
     @Test
