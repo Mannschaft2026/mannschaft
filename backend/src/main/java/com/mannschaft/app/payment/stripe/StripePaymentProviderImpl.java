@@ -2323,4 +2323,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 invoice.getTotalExcludingTax(), tax, invoice.getPeriodStart(), invoice.getPeriodEnd(), lines);
     }
 
+    @Override
+    public java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId) {
+        try {
+            return new BillingResumeEvidenceReader(Subscription::retrieve).read(subscriptionId, customerId, operationId);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
 }

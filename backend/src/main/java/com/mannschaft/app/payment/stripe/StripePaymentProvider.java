@@ -1273,4 +1273,9 @@ public interface StripePaymentProvider {
                              Long amountExcludingTax, Long taxAmount, Long periodStart, Long periodEnd,
                              java.util.List<CancelResumeLine> lines) { }
 
+    /** 既存 RESUME 操作の撤回済み証拠。Stripe への変更は行わない。 */
+    java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId);
+    record BillingResumeEvidence(String subscriptionId, String customerId, java.util.UUID operationId, long periodEnd) { }
+
 }
