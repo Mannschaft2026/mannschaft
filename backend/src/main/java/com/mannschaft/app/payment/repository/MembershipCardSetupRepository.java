@@ -12,7 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface MembershipCardSetupRepository extends JpaRepository<MembershipCardSetupEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT s FROM MembershipCardSetupEntity s WHERE s.approvalId = :approvalId AND s.userId = :userId")
+    @Query("SELECT s FROM MembershipCardSetupEntity s WHERE s.id = :approvalId AND s.userId = :userId")
     Optional<MembershipCardSetupEntity> lockByApprovalId(UUID approvalId, Long userId);
 
     @Modifying

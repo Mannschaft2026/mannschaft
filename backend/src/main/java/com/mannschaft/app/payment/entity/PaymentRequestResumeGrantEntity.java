@@ -1,8 +1,9 @@
 package com.mannschaft.app.payment.entity;
 
+import com.mannschaft.app.common.entity.UuidV7Entity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.util.UUID;
@@ -14,11 +15,10 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "payment_request_resume_grants", uniqueConstraints =
         @UniqueConstraint(name = "uk_pr_resume_attempt_key", columnNames = {"attempt_id", "client_key_hash"}))
+@AttributeOverride(name = "id", column = @Column(name = "approval_id", columnDefinition = "BINARY(16)"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class PaymentRequestResumeGrantEntity {
-    @Id
-    private UUID approvalId;
+public class PaymentRequestResumeGrantEntity extends UuidV7Entity {
     @Column(name = "attempt_id", nullable = false)
     private UUID attemptId;
     @Column(nullable = false, length = 128)
@@ -27,9 +27,13 @@ public class PaymentRequestResumeGrantEntity {
     private String clientKeyHash;
 
     public PaymentRequestResumeGrantEntity(UUID approvalId, UUID attemptId, String sessionHash, String clientKeyHash) {
-        this.approvalId = approvalId;
+        setId(approvalId);
         this.attemptId = attemptId;
         this.sessionHash = sessionHash;
         this.clientKeyHash = clientKeyHash;
+    }
+
+    public UUID getApprovalId() {
+        return getId();
     }
 }

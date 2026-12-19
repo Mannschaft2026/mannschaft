@@ -1,8 +1,8 @@
 package com.mannschaft.app.payment.entity;
 
+import com.mannschaft.app.common.entity.UuidV7CharEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.sql.Timestamp;
@@ -13,8 +13,7 @@ import java.sql.Timestamp;
         @UniqueConstraint(name = "uk_membership_attempt_approval", columnNames = "approval_id"),
         @UniqueConstraint(name = "uk_membership_attempt_active", columnNames = {"operation", "item_id", "beneficiary_id", "active_slot"})
 })
-public class MembershipApprovalAttemptEntity {
-    @Id @Column(columnDefinition = "CHAR(36)") private String id;
+public class MembershipApprovalAttemptEntity extends UuidV7CharEntity {
     @Column(name = "approval_id", nullable = false, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(nullable = false, length = 16) private String operation;
     @Column(name = "item_id", nullable = false) private Long itemId;
