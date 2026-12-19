@@ -330,4 +330,8 @@ public interface BillingPaymentGateway {
             return pendingSetupIntentId != null && !pendingSetupIntentId.isBlank();
         }
     }
+    /** 解約撤回後の次回請求と実効支払手段。内容が不明な場合は例外で停止する。 */
+    com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewCancelResume(
+            String subscriptionRef, String customerRef);
+
 }

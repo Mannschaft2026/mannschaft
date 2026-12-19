@@ -1,0 +1,50 @@
+package com.mannschaft.app.billing.api;
+
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
+import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingPaymentGateway;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/** 承認内容は認可済み契約と Stripe の実見積からサーバーで確定する。 */
+@Service
+@RequiredArgsConstructor
+public class BillingCancelResumeApprovalService {
+    private final BillingContractCancelApplicationService cancel;
+    private final BillingContractRepository contracts;
+    private final BillingPaymentGateway gateway;
+    private final PaymentApprovalService approvals;
+
+    record Resolved(ActionBinding binding, CancelResumeQuote quote) { }
+    record Prepared(UUID transactionId, Long version, CancelResumeQuote quote) { }
+
+    Resolved resolve(PaymentApprovalActor actor, UUID contractId, long version, String key) {
+        var scope = cancel.authorize(actor.userId(), contractId);
+        var contract = contracts.findByIdAndDeletedAtIsNull(contractId).orElseThrow(this::required);
+        if (key == null || key.isBlank() || key.length() > 36 || contract.getVersion() == null
+                || contract.getVersion() != version || contract.getCancelledAt() == null
+                || contract.getPspCustomerRef() == null || contract.getPspSubscriptionRef() == null) {
+            throw required();
+        }
+        var quote = gateway.previewCancelResume(contract.getPspSubscriptionRef(), contract.getPspCustomerRef());
+        if (quote == null) throw required();
+        String scopeName = scope.scopeKind().name() + ":" + scope.scopeId();
+        String details = contractId + "\n" + version + "\n" + contract.getCancelledAt() + "\n"
+                + contract.getCurrentPeriodEnd() + "\n" + quote;
+        return new Resolved(new ActionBinding(actor.userId().toString(), actor.sessionHash(),
+                "BILLING_CANCEL_RESUME", scopeName, key, details), quote);
+    }
+
+    Prepared prepare(PaymentApprovalActor actor, UUID contractId, long version, String key) {
+        var resolved = resolve(actor, contractId, version, key);
+        return new Prepared(approvals.prepare(resolved.binding()), version, resolved.quote());
+    }
+
+    private BusinessException required() { return new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
+}

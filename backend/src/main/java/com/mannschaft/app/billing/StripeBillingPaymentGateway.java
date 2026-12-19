@@ -238,4 +238,9 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     private Instant toInstant(Long epochSec) {
         return epochSec == null ? null : Instant.ofEpochSecond(epochSec);
     }
+    @Override
+    public StripePaymentProvider.CancelResumeQuote previewCancelResume(String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.previewCancelResume(subscriptionRef, customerRef);
+    }
+
 }
