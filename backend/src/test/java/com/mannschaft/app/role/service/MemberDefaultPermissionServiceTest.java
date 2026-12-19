@@ -12,6 +12,7 @@ import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.RolePermissionRepository;
 import com.mannschaft.app.role.repository.TeamRolePermissionRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,8 @@ class MemberDefaultPermissionServiceTest {
     @Mock private TeamRolePermissionRepository teamRolePermissionRepository;
     @Mock private RolePermissionCacheGenerationService cacheGenerationService;
     @Mock private AccessControlService accessControlService;
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。本試験は開放状態（3 件の完全指定）を明示する。閉鎖中は S5b の IT が扱う。 */
+    @Mock private ExtendedScopeView extendedScopeView;
     @InjectMocks private MemberDefaultPermissionService service;
 
     private RoleEntity memberRole;
@@ -47,6 +50,8 @@ class MemberDefaultPermissionServiceTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(extendedScopeView.isClosed()).thenReturn(false);
+        lenient().when(extendedScopeView.current()).thenReturn(ExtendedScopeView.Mode.OPEN);
         memberRole = RoleEntity.builder().id(10L).name("MEMBER").priority(4).build();
         permissions = List.of(
                 permission(1L, "MANAGE_SCHEDULES"),

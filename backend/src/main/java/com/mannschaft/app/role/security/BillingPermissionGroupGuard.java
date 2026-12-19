@@ -5,8 +5,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.role.entity.PermissionEntity;
-import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
-import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
 import com.mannschaft.app.role.repository.PermissionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -48,7 +46,6 @@ public class BillingPermissionGroupGuard {
 
     private final AccessControlService accessControlService;
     private final PermissionRepository permissionRepository;
-    private final PermissionGroupPermissionRepository groupPermissionRepository;
     private final AuditLogService auditLogService;
 
     public enum Operation {
@@ -92,6 +89,9 @@ public class BillingPermissionGroupGuard {
      * 現在値又は置換後の割当に課金権限グループがあれば、ADMIN から同一 scope の
      * DEPUTY_ADMIN への操作だけを許可する。
      *
+     * <p>引数は割当の変更前後の<b>権限 ID</b>（呼び出し側がグループの権限をまとめて取得済みのものを渡す。
+     * ここで改めてグループごとに検索しない。ロック保持中の N+1 を避けるため）。</p>
+     *
      * @return 課金権限を含む保護対象操作なら true
      */
     public boolean authorizeAssignment(
@@ -99,11 +99,10 @@ public class BillingPermissionGroupGuard {
             Long recipientUserId,
             Long scopeId,
             String scopeType,
-            Collection<Long> oldGroupIds,
-            Collection<Long> newGroupIds) {
-        List<Long> oldPermissionIds = permissionIdsOfGroups(oldGroupIds);
-        List<Long> newPermissionIds = permissionIdsOfGroups(newGroupIds);
-        List<Long> permissionIds = Stream.concat(oldPermissionIds.stream(), newPermissionIds.stream())
+            Collection<Long> oldPermissionIds,
+            Collection<Long> newPermissionIds) {
+        List<Long> permissionIds = Stream.concat(safe(oldPermissionIds).stream(), safe(newPermissionIds).stream())
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
         if (!containsBillingPermission(permissionIds)) {
@@ -120,17 +119,6 @@ public class BillingPermissionGroupGuard {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         return true;
-    }
-
-    private List<Long> permissionIdsOfGroups(Collection<Long> groupIds) {
-        return safe(groupIds).stream()
-                .filter(Objects::nonNull)
-                .distinct()
-                .flatMap(groupId -> groupPermissionRepository.findByGroupId(groupId).stream())
-                .map(PermissionGroupPermissionEntity::getPermissionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
     }
 
     public void recordSuccess(

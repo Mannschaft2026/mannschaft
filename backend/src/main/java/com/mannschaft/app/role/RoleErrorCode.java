@@ -96,7 +96,13 @@ public enum RoleErrorCode implements ErrorCode {
     /**
      * CMP-261107-1833 PR3: 仮発行した招待の有効化に失敗した。保留は PENDING で、次の参照で EXPIRED になり再依頼できる。→ 500。
      */
-    ROLE_019("ROLE_019", "招待の有効化に失敗しました", Severity.ERROR);
+    ROLE_019("ROLE_019", "招待の有効化に失敗しました", Severity.ERROR),
+
+    /**
+     * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、権限グループが保存済みの範囲外の権限を要求から外して更新しようとした。→ 409・DB 不変。
+     * 黙って再合成して 200 を返すと、外せたと誤認したまま開放後も権限が残るため拒否する。外すのは開放後に行う。
+     */
+    ROLE_020("ROLE_020", "現在提供していない機能の権限は、いまはグループから外せません", Severity.WARN);
 
     private final String code;
     private final String message;

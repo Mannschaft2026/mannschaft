@@ -243,6 +243,8 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_016", HttpStatus.NOT_FOUND),
             Map.entry("ROLE_017", HttpStatus.CONFLICT),
             Map.entry("ROLE_018", HttpStatus.CONFLICT),
+            // 陣 A4-7 T3a: 閉鎖中に保存済みの範囲外の権限を権限グループから外そうとした（DB 不変）→ 409
+            Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
