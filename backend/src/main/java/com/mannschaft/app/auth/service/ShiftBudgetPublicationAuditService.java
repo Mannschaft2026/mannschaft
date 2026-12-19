@@ -15,7 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ShiftBudgetPublicationAuditService {
     private static final Set<String> EVENT_TYPES = Set.of(
-            "SHIFT_BUDGET_CONSUMPTION_RECORDED", "SHIFT_BUDGET_CONSUMPTION_CANCELLED");
+            "SHIFT_BUDGET_CONSUMPTION_RECORDED", "SHIFT_BUDGET_CONSUMPTION_CANCELLED",
+            "SHIFT_BUDGET_HOURLY_RATE_MISSING", "BUDGET_THRESHOLD_ALERT_TRIGGERED",
+            "WORKFLOW_NOT_CONFIGURED", "WORKFLOW_STARTED_FROM_BUDGET");
     private final JdbcTemplate jdbc;
     private final AuditLogRepository audits;
 

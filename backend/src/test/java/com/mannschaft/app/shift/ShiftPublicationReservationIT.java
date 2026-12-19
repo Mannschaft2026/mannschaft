@@ -437,8 +437,62 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
                 failure -> assertThat(failure.getErrorCode()).isEqualTo(OPTIMISTIC_LOCK_CONFLICT));
     }
 
+    @Test
+    void readsOnlyLiveReservedSlotsInBusinessTimeOrderWithSlotIdAsTieBreaker() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        var later = createSlot(schedule, 9, 12, List.of(ASSIGNEE));
+        var earlierDay = createSlot(schedule, SLOT_DATE.minusDays(1), 18, 20, List.of(ASSIGNEE));
+        var firstTie = createSlot(schedule, 6, 8, List.of(ASSIGNEE, ASSIGNEE + 1));
+        var secondTie = createSlot(schedule, 6, 8, List.of());
+        var deleted = createSlot(schedule, 10, 12, List.of(ASSIGNEE));
+        createSlot(otherSchedule, 5, 6, List.of(ASSIGNEE));
+        slotService.deleteSlot(deleted.getId());
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        ReservationTimes before = reservationTimes(attempt);
+
+        List<ReservedSlotInput> result = reservations.readReservedSlots(schedule, GENERATION, attempt);
+
+        assertThat(result).extracting(ReservedSlotInput::slotId).containsExactly(
+                earlierDay.getId(), firstTie.getId(), secondTie.getId(), later.getId());
+        assertThat(result.get(1)).isEqualTo(new ReservedSlotInput(firstTie.getId(), SLOT_DATE,
+                LocalTime.of(6, 0), LocalTime.of(8, 0), false, List.of(ASSIGNEE, ASSIGNEE + 1)));
+        assertThat(result.get(2).assignedUserIds()).isEmpty();
+        assertThat(reservations.readReservedSlots(schedule, GENERATION, attempt)).isEqualTo(result);
+        assertThat(reservationTimes(attempt)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("""
+                SELECT state FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
+                """, String.class, attempt.toString())).isEqualTo("ACTIVE");
+        assertThat(slotRepository.findById(firstTie.getId()).orElseThrow().getVersion())
+                .isEqualTo(firstTie.getVersion());
+    }
+
+    @Test
+    void emptyValidReservationIsDifferentFromAnotherParentGenerationOrTerminalAttempt() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        assertThat(reservations.readReservedSlots(schedule, GENERATION, attempt)).isEmpty();
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION, createAttempt()))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlots(otherSchedule, GENERATION, attempt))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION + 1, attempt))
+                .isInstanceOf(IllegalStateException.class);
+        reservations.close(schedule, GENERATION, attempt, ABORTED);
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION, attempt))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private ShiftSlotEntity createSlot(long schedule, int startHour, int endHour, List<Long> assigned) {
-        ShiftSlotEntity slot = slotRepository.save(ShiftSlotEntity.builder().scheduleId(schedule).slotDate(SLOT_DATE)
+        return createSlot(schedule, SLOT_DATE, startHour, endHour, assigned);
+    }
+
+    private ShiftSlotEntity createSlot(long schedule, LocalDate date, int startHour, int endHour, List<Long> assigned) {
+        ShiftSlotEntity slot = slotRepository.save(ShiftSlotEntity.builder().scheduleId(schedule).slotDate(date)
                 .startTime(LocalTime.of(startHour, 0)).endTime(LocalTime.of(endHour, 0)).requiredCount(2)
                 .assignedUserIds(ShiftAssignedUserIds.serialize(assigned)).build());
         slots.add(slot.getId());

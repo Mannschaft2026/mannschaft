@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.fanout;
 
+import org.springframework.modulith.NamedInterface;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,6 +14,7 @@ import java.util.List;
  * {@code BigInteger} への mismap 対策や null locale の扱いが実装ごとにズレるため、ここへ集約する。
  * locale の正規化そのものは {@link FanoutRecipient} のコンパクトコンストラクタが必ず行う。</p>
  */
+@NamedInterface("fanout-recipients")
 public final class FanoutRecipientRowMapper {
 
     private FanoutRecipientRowMapper() {

@@ -707,7 +707,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * また {@link com.mannschaft.app.role.entity.PermissionGroupEntity} の {@code @SQLRestriction}
      * は native クエリに効かないため、{@code pg.deleted_at IS NULL} を SQL 側で明示する。</p>
      */
-    @Query(value =
+    @Query(value = ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL, nativeQuery = true)
+    List<Long> findUserIdsByOrganizationIdAndPermissionName(
+            @Param("organizationId") Long organizationId,
+            @Param("permissionName") String permissionName);
+
+    String ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL =
             "SELECT DISTINCT cand.user_id FROM ( " +
             "  SELECT ur.user_id AS user_id, ur.role_id AS role_id FROM user_roles ur " +
             "    WHERE ur.organization_id = :organizationId " +
@@ -786,11 +791,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) " +
             "        AND p2.name = :permissionName " +
             "    ) " +
-            "  )",
-            nativeQuery = true)
-    List<Long> findUserIdsByOrganizationIdAndPermissionName(
-            @Param("organizationId") Long organizationId,
-            @Param("permissionName") String permissionName);
+            "  )";
 
     /**
      * 指定ユーザーが指定組織で「DEPUTY_ADMIN ロールを持ち、かつ指定 Permission を保有している」かを判定する
@@ -1164,14 +1165,16 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p><b>注意</b>: メソッド名は {@code Admin} だが DEPUTY_ADMIN も含む。ADMIN のみが必要な場合は
      * {@link #findUserIdsByOrganizationIdAndRoleName} を使うこと。</p>
      */
-    @Query(value = "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+    @Query(value = ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL, nativeQuery = true)
+    List<Long> findAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+
+    String ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
             "JOIN roles r ON r.id = ur.role_id " +
             "JOIN users u ON u.id = ur.user_id " +
             "WHERE ur.organization_id = :organizationId " +
             "AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') " +
-            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
-            nativeQuery = true)
-    List<Long> findAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
     /**
      * 複数チームに所属する ADMIN または DEPUTY_ADMIN の userId 一覧を返す（通知一斉送信用）。
@@ -3364,6 +3367,20 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     List<Object[]> findOrganizationAdminUserIdsKeyset(
             @Param("organizationId") long organizationId,
+            @Param("cursor") long cursor,
+            @Param("limit") int limit);
+
+    /**
+     * 時給未設定通知の宛先を user_id 昇順で返す。既存の組織管理者と予算管理権限の判定を共有する。
+     */
+    @Query(value = "SELECT CAST(u.id AS SIGNED) AS uid, u.locale AS locale FROM (" +
+            ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL + " AND ur.user_id > :cursor UNION " +
+            ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL + " AND cand.user_id > :cursor " +
+            ") recipients JOIN users u ON u.id = recipients.user_id ORDER BY uid ASC LIMIT :limit",
+            nativeQuery = true)
+    List<Object[]> findOrganizationBudgetAdminUserIdsKeyset(
+            @Param("organizationId") long organizationId,
+            @Param("permissionName") String permissionName,
             @Param("cursor") long cursor,
             @Param("limit") int limit);
 

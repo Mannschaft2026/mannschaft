@@ -165,7 +165,7 @@ class AuthServiceMfaCompletionTest {
                 .isCloseTo(LocalDateTime.now().plusSeconds(REFRESH_SECONDS), within(60, ChronoUnit.SECONDS));
         verify(newDeviceDetectionService).publishIfNewDeviceBeforeTokenSave(
                 eq(USER_ID), eq(IP), eq("h-" + UA), any(), eq("ja"));
-        verify(authSessionService).enforceMaxActiveSessions(USER_ID);
+        verify(authSessionService).enforceMaxActiveSessions(eq(USER_ID), any());
         assertThat(u.getLastLoginAt()).as("last_login_at を更新").isNotNull();
     }
 
@@ -199,7 +199,7 @@ class AuthServiceMfaCompletionTest {
                 .isCloseTo(LocalDateTime.now().plusSeconds(REFRESH_SECONDS), within(60, ChronoUnit.SECONDS));
         verify(newDeviceDetectionService).publishIfNewDeviceBeforeTokenSave(
                 eq(USER_ID), eq(IP), eq("h-" + UA), any(), eq("ja"));
-        verify(authSessionService).enforceMaxActiveSessions(USER_ID);
+        verify(authSessionService).enforceMaxActiveSessions(eq(USER_ID), any());
         verify(authTokenService).issueAccessToken(USER_ID, List.of("MEMBER"), false);
 
         List<LoginSuccessEvent> events = loginSuccessEvents();

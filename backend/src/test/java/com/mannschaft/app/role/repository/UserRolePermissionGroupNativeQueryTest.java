@@ -4,6 +4,8 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
+import com.mannschaft.app.notification.fanout.FanoutPageRequest;
+import com.mannschaft.app.notification.fanout.FanoutRecipient;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.entity.PermissionGroupEntity;
@@ -12,6 +14,7 @@ import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.RolePermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.role.fanout.OrganizationBudgetAdminsFanoutRecipientSource;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -80,6 +83,9 @@ class UserRolePermissionGroupNativeQueryTest extends AbstractMySqlIntegrationTes
 
     @Autowired
     private UserRoleRepository userRoleRepository;
+
+    @Autowired
+    private OrganizationBudgetAdminsFanoutRecipientSource budgetAdminRecipients;
 
     // ---------------------------------------------------------------------
     // 永続化ヘルパー
@@ -307,6 +313,60 @@ class UserRolePermissionGroupNativeQueryTest extends AbstractMySqlIntegrationTes
      * <p>現状はいずれも {@code SQLSyntaxErrorException: Unknown column ...} を根本原因とする
      * 例外で失敗する。実 DB で走らせない限り検出できないため、モックは用いない。</p>
      */
+    @Test
+    @DisplayName("時給未設定通知は従来の管理者と予算管理権限保有者の和集合を重複なくページングする")
+    void budgetAdminRecipientKeysetUsesExistingEligibility() {
+        Long orgId = persistOrganization(null);
+        Long otherOrgId = persistOrganization(null);
+        Long permissionId = persistPermission("BUDGET_ADMIN");
+
+        Long admin = persistActiveUser();
+        grantOrgRole(admin, orgId, "ADMIN", 2);
+        Long deputyWithPermission = deputyAdminWithGroupPermissionInOrg(orgId, permissionId);
+        Long deputyWithoutMembership = persistActiveUser();
+        em.persist(UserRoleEntity.builder()
+                .userId(deputyWithoutMembership)
+                .roleId(persistRoleIfNeeded("DEPUTY_ADMIN", 3))
+                .organizationId(orgId)
+                .build());
+
+        Long eligibleMember = persistActiveUser();
+        Long formerMember = persistActiveUser();
+        Long frozenMember = persistUserEntity(UserEntity.UserStatus.FROZEN).getId();
+        persistRoleIfNeeded("MEMBER", 4);
+        addMembership(eligibleMember, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER, null);
+        addMembership(formerMember, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER, LocalDateTime.now());
+        addMembership(frozenMember, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER, null);
+        PermissionGroupEntity group = PermissionGroupEntity.builder()
+                .organizationId(orgId)
+                .targetRole(PermissionGroupEntity.TargetRole.MEMBER)
+                .name("予算管理宛先テスト")
+                .build();
+        em.persist(group);
+        em.flush();
+        addPermissionToGroup(group.getId(), permissionId);
+        assignGroupToUser(eligibleMember, group.getId());
+        assignGroupToUser(formerMember, group.getId());
+        assignGroupToUser(frozenMember, group.getId());
+
+        Long otherOrgDeputy = deputyAdminWithGroupPermissionInOrg(otherOrgId, permissionId);
+        flushClear();
+
+        assertThat(userRoleRepository.findUserIdsByOrganizationIdAndPermissionName(orgId, "BUDGET_ADMIN"))
+                .contains(deputyWithPermission, eligibleMember)
+                .doesNotContain(deputyWithoutMembership, formerMember, frozenMember, otherOrgDeputy);
+
+        var first = budgetAdminRecipients.nextPage(new FanoutPageRequest(orgId.toString(), 0, 2, false, 0, 1));
+        assertThat(first).containsExactly(new FanoutRecipient(admin, "ja"),
+                new FanoutRecipient(deputyWithPermission, "ja"));
+        var second = budgetAdminRecipients.nextPage(new FanoutPageRequest(
+                orgId.toString(), deputyWithPermission, 2, false, 0, 1));
+        assertThat(second).containsExactly(new FanoutRecipient(deputyWithoutMembership, "ja"),
+                new FanoutRecipient(eligibleMember, "ja"));
+        assertThat(budgetAdminRecipients.nextPage(new FanoutPageRequest(
+                orgId.toString(), eligibleMember, 2, false, 0, 1))).isEmpty();
+    }
+
     @Test
     @DisplayName("AC-1: 権限グループ経由の native クエリ3本が実DBで例外なく実行できる")
     void ac1_3本のnativeクエリが実DBで例外なく実行できる() {

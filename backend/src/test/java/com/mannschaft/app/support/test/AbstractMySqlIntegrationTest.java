@@ -1,8 +1,14 @@
 package com.mannschaft.app.support.test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -95,6 +101,30 @@ public abstract class AbstractMySqlIntegrationTest {
         if (isDockerAvailable()) {
             MYSQL.start();
             grantProcessToAppUser();
+            installPublicationJournalSchema();
+        }
+    }
+
+    /** Flyway無効のコンテナに非JPAの公開台帳だけを一度作る。閾値通知はHibernateが作る。 */
+    private static void installPublicationJournalSchema() {
+        var migration = new ClassPathResource(
+                "db/migration/V304.20261208044533__create_shift_budget_publication_operations.sql");
+        try {
+            String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+            int boundary = sql.indexOf("-- Hibernate共有試験が適用する公開台帳DDLはここまで");
+            String journalDdl = boundary >= 0 ? sql.substring(0, boundary) : sql;
+            if (journalDdl.contains("ALTER TABLE")) {
+                throw new IllegalStateException("共有試験の公開台帳DDLにエンティティ既存表の変更が混入しました");
+            }
+            var dataSource = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+            var ddl = new ByteArrayResource(journalDdl.getBytes(StandardCharsets.UTF_8), migration.getDescription());
+            var auditReceipts = new ClassPathResource(
+                    "db/migration/V291.20261208040000__create_shift_budget_publication_audit_receipts.sql");
+            var populator = new ResourceDatabasePopulator(auditReceipts, ddl);
+            populator.setSqlScriptEncoding(StandardCharsets.UTF_8.name());
+            populator.execute(dataSource);
+        } catch (IOException failure) {
+            throw new IllegalStateException("共有試験の公開台帳DDLを取得できません", failure);
         }
     }
 
