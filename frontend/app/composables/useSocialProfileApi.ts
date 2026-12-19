@@ -97,7 +97,7 @@ export function useSocialProfileApi() {
     const res = await api<FollowPage>(
       `${FOLLOWS}/following${qs ? `?${qs}` : ''}`,
     )
-    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
+    return { ...res, data: res.data ?? [], meta: { ...res.meta, nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function listFollowers(params?: { cursor?: string; size?: number }) {
@@ -108,7 +108,7 @@ export function useSocialProfileApi() {
     const res = await api<FollowPage>(
       `${FOLLOWS}/followers${qs ? `?${qs}` : ''}`,
     )
-    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
+    return { ...res, data: res.data ?? [], meta: { ...res.meta, nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function checkFollow(followedType: FollowTargetType, followedId: number) {
@@ -138,7 +138,7 @@ export function useSocialProfileApi() {
     const res = await api<FollowPage>(
       `/api/v1/users/${userId}/following${qs ? `?${qs}` : ''}`,
     )
-    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
+    return { ...res, data: res.data ?? [], meta: { ...res.meta, nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   async function getUserFollowers(userId: number, params?: { cursor?: string; size?: number }) {
@@ -149,7 +149,7 @@ export function useSocialProfileApi() {
     const res = await api<FollowPage>(
       `/api/v1/users/${userId}/followers${qs ? `?${qs}` : ''}`,
     )
-    return { data: res.data ?? [], meta: { nextCursor: res.meta?.nextCursor ?? null } }
+    return { ...res, data: res.data ?? [], meta: { ...res.meta, nextCursor: res.meta?.nextCursor ?? null } }
   }
 
   return {

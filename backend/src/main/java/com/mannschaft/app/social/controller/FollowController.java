@@ -91,7 +91,7 @@ public class FollowController {
     @Operation(summary = "フォロー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @SelfScopedEndpoint("UserFollowListReader#getFollowing の検索条件が (FollowerType.USER, "
-            + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:98-103）")
+            + "SecurityUtils.getCurrentUserId()) のみに束縛される。FollowPageQueryService はこの認証IDで followerId を固定する")
     public ResponseEntity<CursorPagedResponse<FollowListResponse>> getFollowing(
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String cursor) {
@@ -105,7 +105,7 @@ public class FollowController {
     @Operation(summary = "フォロワー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @SelfScopedEndpoint("UserFollowListReader#getFollowers の検索条件が (FollowedType.USER, "
-            + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:112-117）")
+            + "SecurityUtils.getCurrentUserId()) のみに束縛される。FollowPageQueryService はこの認証IDで followedId を固定する")
     public ResponseEntity<CursorPagedResponse<FollowListResponse>> getFollowers(
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String cursor) {
@@ -134,7 +134,7 @@ public class FollowController {
      *
      * <p>種別による判定はここ一箇所に集約する。閉鎖中は対象種別が TEAM・ORGANIZATION の
      * フォロー・解除・状態確認を {@code FEATURE_GATE_001}（403）で拒否する。一覧（following / followers）と
-     * フォロー数からの TEAM・ORGANIZATION の除外は {@code FollowService} が DB 側で種別を絞って行う（取得後に除くと
+     * フォロー数からの TEAM・ORGANIZATION の除外は {@code FollowPageQueryService} が DB 側で種別を絞って行う（取得後に除くと
      * 1 ページの件数が size に満たなくなるため）。
      * 個人→ユーザーのフォロー（ソーシャルプロフィール）は範囲内なので閉じない。チーム間フレンドの相互フォローは
      * {@code TeamFriendsController} 経由で別経路のため巻き込まない。</p>

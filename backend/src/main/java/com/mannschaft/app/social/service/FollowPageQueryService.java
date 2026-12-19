@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -24,14 +25,20 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class FollowPageQueryService {
+    private static final int DEFAULT_SIZE = 20;
+    private static final int MAX_CURSOR_LENGTH = 512;
+    private static final int MYSQL_MIN_YEAR = 1000;
+    private static final int MYSQL_MAX_YEAR = 9999;
+    private static final int NANOS_PER_MICROSECOND = 1000;
     private static final ObjectMapper MAPPER = new ObjectMapper()
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     private final FollowRepository followRepository;
     private final SocialMapper socialMapper;
 
     public CursorPagedResponse<FollowResponse> list(Long userId, boolean following, boolean usersOnly,
             int size, int maximum, String cursor) {
-        int limit = size <= 0 ? 20 : Math.min(size, maximum);
+        int limit = size <= 0 ? DEFAULT_SIZE : Math.min(size, maximum);
         Position position = decode(cursor);
         // 公開上限+1を内部取得上限として明示し、共通既定100で再制限しない。
         var pageable = PageRequests.of(0, limit + 1, limit + 1);
@@ -48,7 +55,7 @@ public class FollowPageQueryService {
     private Position decode(String cursor) {
         if (cursor == null) return new Position(null, null);
         try {
-            if (cursor.isEmpty() || cursor.length() > 512 || !cursor.matches("[A-Za-z0-9_-]+")) {
+            if (cursor.isEmpty() || cursor.length() > MAX_CURSOR_LENGTH || !cursor.matches("[A-Za-z0-9_-]+")) {
                 throw new IllegalArgumentException();
             }
             JsonNode node = MAPPER.readTree(Base64.getUrlDecoder().decode(cursor));
@@ -59,7 +66,8 @@ public class FollowPageQueryService {
                 throw new IllegalArgumentException();
             }
             LocalDateTime at = LocalDateTime.parse(node.get("createdAt").textValue());
-            if (at.getYear() < 1000 || at.getYear() > 9999 || at.getNano() % 1000 != 0) {
+            if (at.getYear() < MYSQL_MIN_YEAR || at.getYear() > MYSQL_MAX_YEAR
+                    || at.getNano() % NANOS_PER_MICROSECOND != 0) {
                 throw new IllegalArgumentException();
             }
             return new Position(at, node.get("id").longValue());

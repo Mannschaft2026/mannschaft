@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class UserFollowListReader {
+    private static final int SELF_MAX_SIZE = 100;
+    private static final int OTHER_MAX_SIZE = 50;
     private final FollowService followService;
     private final ExtendedScopeGate extendedScopeGate;
     private final FollowPageQueryService followPageQueryService;
@@ -29,23 +31,23 @@ public class UserFollowListReader {
     private final OrganizationQueryService organizationQueryService;
 
     public CursorPagedResponse<FollowListResponse> getFollowing(Long userId, int size, String cursor) {
-        return read(userId, true, size, 100, cursor);
+        return read(userId, true, size, SELF_MAX_SIZE, cursor);
     }
 
     public CursorPagedResponse<FollowListResponse> getFollowers(Long userId, int size, String cursor) {
-        return read(userId, false, size, 100, cursor);
+        return read(userId, false, size, SELF_MAX_SIZE, cursor);
     }
 
     public CursorPagedResponse<FollowListResponse> getUserFollowing(Long targetUserId, Long requesterId,
             int size, String cursor) {
         followService.checkFollowListAccess(targetUserId, requesterId);
-        return read(targetUserId, true, size, 50, cursor);
+        return read(targetUserId, true, size, OTHER_MAX_SIZE, cursor);
     }
 
     public CursorPagedResponse<FollowListResponse> getUserFollowers(Long targetUserId, Long requesterId,
             int size, String cursor) {
         followService.checkFollowListAccess(targetUserId, requesterId);
-        return read(targetUserId, false, size, 50, cursor);
+        return read(targetUserId, false, size, OTHER_MAX_SIZE, cursor);
     }
 
     private CursorPagedResponse<FollowListResponse> read(Long userId, boolean following, int size,

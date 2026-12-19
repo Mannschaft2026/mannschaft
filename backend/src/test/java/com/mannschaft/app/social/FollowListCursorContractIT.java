@@ -154,7 +154,10 @@ class FollowListCursorContractIT extends AbstractMySqlIntegrationTest {
                 "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":0}",
                 "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":\"1\"}",
                 "{\"createdAt\":\"0999-01-01T00:00:00\",\"id\":1}",
-                "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":9223372036854775808}")) {
+                "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":9223372036854775808}",
+                "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":1,\"id\":2}",
+                "{\"createdAt\":\"2026-11-20T12:00:00.123456789\",\"id\":1}",
+                "{\"createdAt\":\"2026-11-20T12:00:00\",\"id\":1} []")) {
             cursors.add(Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8)));
         }
         for (String cursor : cursors) {
