@@ -18,6 +18,7 @@ import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,8 +114,30 @@ class PaymentRequestApprovalRetryRealValkeyIT {
     }
 
     @Test
-    void 本人のメール承認で一度だけ起票し同一試行を再取得して別トークンを拒否する() throws Exception {
+    void 本人が別トークンから再承認しても元の起票を一度だけ回復する() throws Exception {
         String path = "/api/v1/teams/" + fixture.teamId + "/payment-requests/" + requestId;
+        String approval = approveByEmail(path, token);
+        String payBody = mapper.writeValueAsString(java.util.Map.of("approvalId", approval));
+        // 最初の応答は通信断で届かなかったものとして破棄し、同じキーで再送する。
+        pay(path, token, "retry-contract", payBody).andExpect(status().isOk());
+        pay(path, token, "retry-contract", payBody)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientSecret").value("pi_approval_retry_secret"));
+
+        String otherToken = tokens.issueAccessToken(fixture.user(Actor.ADMIN), List.of("USER"));
+        pay(path, otherToken, "retry-contract", payBody).andExpect(status().isConflict());
+        String otherApproval = approveByEmail(path, otherToken);
+        String resumedBody = mapper.writeValueAsString(java.util.Map.of("approvalId", otherApproval));
+        pay(path, otherToken, "relogin-contract", resumedBody)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientSecret").value("pi_approval_retry_secret"));
+        pay(path, otherToken, "relogin-contract", resumedBody)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientSecret").value("pi_approval_retry_secret"));
+
+        assertThat(attempts.findAll().stream().filter(a -> requestId.equals(a.getPaymentRequestId()))).hasSize(1);
+        verify(stripe, times(1)).createDestinationPaymentIntent(eq(10250L), eq("JPY"), eq("cus_approval_retry"),
+                anyLong(), eq("acct_approval_retry"), any(), anyString(), anyMap());
+    }
+
+    private String approveByEmail(String path, String token) throws Exception {
         String preparedJson = mvc.perform(post(path + "/approvals/prepare").header("Authorization", bearer(token)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.amount").value(10250))
                 .andExpect(jsonPath("$.data.currency").value("JPY"))
@@ -130,7 +153,7 @@ class PaymentRequestApprovalRetryRealValkeyIT {
         var otpMail = mail.findAll().stream()
                 .filter(row -> fixture.user(Actor.ADMIN).equals(row.getUserId()))
                 .filter(row -> "MFA_EMAIL_OTP".equals(row.getTemplateKind()))
-                .findFirst().orElseThrow();
+                .max(Comparator.comparing(row -> row.getCreatedAt())).orElseThrow();
         JsonNode payload = mapper.readTree(encryption.decryptBytes(otpMail.getPayloadJson()));
         assertThat(payload.path("purpose").asText()).isEqualTo("PAYMENT_APPROVAL");
         String code = payload.path("code").asText();
@@ -139,21 +162,13 @@ class PaymentRequestApprovalRetryRealValkeyIT {
                         .contentType(MediaType.APPLICATION_JSON).content(verification))
                 .andExpect(status().isOk());
 
-        String payBody = mapper.writeValueAsString(java.util.Map.of("approvalId", approval));
-        // 最初の応答は通信断で届かなかったものとして破棄し、同じキーで再送する。
-        mvc.perform(post(path + "/pay").header("Authorization", bearer(token)).header("Idempotency-Key", "retry-contract")
-                        .contentType(MediaType.APPLICATION_JSON).content(payBody))
-                .andExpect(status().isOk());
-        mvc.perform(post(path + "/pay").header("Authorization", bearer(token)).header("Idempotency-Key", "retry-contract")
-                        .contentType(MediaType.APPLICATION_JSON).content(payBody))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.clientSecret").value("pi_approval_retry_secret"));
-        String otherToken = tokens.issueAccessToken(fixture.user(Actor.ADMIN), List.of("USER"));
-        mvc.perform(post(path + "/pay").header("Authorization", bearer(otherToken)).header("Idempotency-Key", "retry-contract")
-                        .contentType(MediaType.APPLICATION_JSON).content(payBody))
-                .andExpect(status().isConflict());
-        assertThat(attempts.findAll().stream().filter(a -> requestId.equals(a.getPaymentRequestId()))).hasSize(1);
-        verify(stripe, times(1)).createDestinationPaymentIntent(eq(10250L), eq("JPY"), eq("cus_approval_retry"),
-                anyLong(), eq("acct_approval_retry"), any(), anyString(), anyMap());
+        return approval;
+    }
+
+    private org.springframework.test.web.servlet.ResultActions pay(String path, String token, String key, String body)
+            throws Exception {
+        return mvc.perform(post(path + "/pay").header("Authorization", bearer(token)).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static String bearer(String value) { return "Bearer " + value; }
