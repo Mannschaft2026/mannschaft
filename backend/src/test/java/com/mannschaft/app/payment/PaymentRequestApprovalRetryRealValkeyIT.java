@@ -13,6 +13,7 @@ import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
 import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptRepository;
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
+import com.mannschaft.app.payment.service.PaymentRequestApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
@@ -42,6 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -78,6 +80,7 @@ class PaymentRequestApprovalRetryRealValkeyIT {
     @Autowired ConnectAccountRepository accounts;
     @Autowired PaymentRequestRepository requests;
     @Autowired PaymentRequestPaymentAttemptRepository attempts;
+    @Autowired PaymentRequestApprovalService approvals;
     @Autowired EmailOutboxRepository mail;
     @Autowired EncryptionService encryption;
     @Autowired ObjectMapper mapper;
@@ -111,6 +114,15 @@ class PaymentRequestApprovalRetryRealValkeyIT {
         when(stripe.retrievePaymentIntentClientSecret("pi_approval_retry"))
                 .thenReturn(new StripePaymentProvider.PaymentIntentInfo(
                         "pi_approval_retry", "pi_approval_retry_secret", "requires_confirmation"));
+    }
+
+    @Test
+    void 支払請求の承認準備は書込トランザクション内で開始できない() {
+        var transaction = new TransactionTemplate(tm);
+
+        assertThatThrownBy(() -> transaction.execute(status -> approvals.prepare(
+                fixture.teamId, requestId, fixture.user(Actor.ADMIN), "session")))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test

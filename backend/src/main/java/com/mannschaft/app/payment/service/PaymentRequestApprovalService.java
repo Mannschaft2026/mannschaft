@@ -8,6 +8,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.FeePolicyResolver;
 import com.mannschaft.app.payment.PaymentFeeCalculator;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
@@ -52,8 +53,15 @@ public class PaymentRequestApprovalService {
 
     @Transactional(readOnly = true)
     public Details details(Long teamId, UUID id, Long userId, String session, boolean retry) {
-        PaymentRequestEntity request = requests.findByIdAndDeletedAtIsNull(id)
+        return details(loadRequest(id), teamId, id, userId, session, retry);
+    }
+
+    private PaymentRequestEntity loadRequest(UUID id) {
+        return requests.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
+    }
+
+    private Details details(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session, boolean retry) {
         if (request.getPayerScopeKind() != ScopeKind.TEAM || !teamId.equals(request.getPayerScopeId())) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         }
@@ -102,11 +110,11 @@ public class PaymentRequestApprovalService {
                 d.payerFee(), d.binding().amount(), d.binding().currency());
     }
 
-    @Transactional(readOnly = true)
     public Details confirmationDetails(Long teamId, UUID id, Long userId, String session) {
-        Details current = details(teamId, id, userId, session, true);
-        PaymentRequestEntity request = requests.findByIdAndDeletedAtIsNull(id)
-                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        // 表示条件と再開試行を同じ請求スナップショットから選ぶ。送信時は行ロック下で再照合する。
+        PaymentRequestEntity request = loadRequest(id);
+        Details current = details(request, teamId, id, userId, session, true);
         if (request.getStatus() == PaymentRequestStatus.PROCESSING && request.getCurrentPaymentAttemptId() != null) {
             return resumeDetails(current, attempts.findById(request.getCurrentPaymentAttemptId())
                     .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED)), userId, session);
