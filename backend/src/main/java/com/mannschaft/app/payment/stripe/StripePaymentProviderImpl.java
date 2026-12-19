@@ -575,6 +575,53 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId) {
+        if (stripePaymentIntentId == null || stripePaymentIntentId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            PaymentIntent intent = PaymentIntent.retrieve(stripePaymentIntentId);
+            if (!"succeeded".equals(intent.getStatus()) || intent.getLatestCharge() == null
+                    || intent.getLatestCharge().isBlank()) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            Charge charge = Charge.retrieve(intent.getLatestCharge());
+            Long captured = charge.getAmountCaptured();
+            Long refunded = charge.getAmountRefunded();
+            String currency = charge.getCurrency();
+            if (!stripePaymentIntentId.equals(charge.getPaymentIntent()) || !Boolean.TRUE.equals(charge.getPaid())
+                    || charge.getId() == null || charge.getId().isBlank() || captured == null || captured <= 0
+                    || refunded == null || refunded < 0 || refunded > captured
+                    || currency == null || currency.isBlank() || !currency.equalsIgnoreCase(intent.getCurrency())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            return new RefundableCharge(stripePaymentIntentId, charge.getId(), captured, refunded, currency, charge.getTransfer());
+        } catch (StripeException e) {
+            log.error("Stripe 返金可能額の照会に失敗しました: paymentIntentId={}", stripePaymentIntentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public ExplicitRefund createExplicitRefund(String stripeChargeId, long amountMinor, Long memberPaymentId,
+                                               String idempotencyKey) {
+        if (stripeChargeId == null || stripeChargeId.isBlank() || amountMinor <= 0 || memberPaymentId == null
+                || idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("返金対象・正の金額・試行キーが必要です");
+        }
+        try {
+            RefundCreateParams params = RefundCreateParams.builder().setCharge(stripeChargeId)
+                    .setAmount(amountMinor).putMetadata("memberPaymentId", memberPaymentId.toString()).build();
+            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+            Refund refund = Refund.create(params, options);
+            return new ExplicitRefund(refund.getId(), refund.getStatus());
+        } catch (StripeException e) {
+            log.error("Stripe 返金作成失敗: chargeId={}, memberPaymentId={}", stripeChargeId, memberPaymentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public SessionStatusInfo retrieveSessionStatus(String stripeCheckoutSessionId) {
         try {
             Session session = Session.retrieve(stripeCheckoutSessionId);

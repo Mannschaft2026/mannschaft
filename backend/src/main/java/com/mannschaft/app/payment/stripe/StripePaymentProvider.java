@@ -111,6 +111,21 @@ public interface StripePaymentProvider {
      */
     String createRefund(String stripePaymentIntentId, Long memberPaymentId, Long refundedBy);
 
+    /** 確定済み Charge の返金可能残額を最小通貨単位で取得する。 */
+    RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId);
+
+    /** 承認した Charge・明示額で返金し、同一試行の再送は同じ Stripe 冪等キーを使う。 */
+    ExplicitRefund createExplicitRefund(String stripeChargeId, long amountMinor, Long memberPaymentId,
+                                        String idempotencyKey);
+
+    record RefundableCharge(String paymentIntentId, String chargeId, long capturedMinor,
+                            long refundedMinor, String currency, String transferId) {
+        public long remainingMinor() { return capturedMinor - refundedMinor; }
+    }
+
+    record ExplicitRefund(String refundId, String status) { }
+
+
     /**
      * Stripe Checkout Session の状態を取得する（手動再同期用）。
      *
