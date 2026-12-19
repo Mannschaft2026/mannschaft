@@ -172,6 +172,8 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         assertThat(accessControlService.hasRoleOrAbove(supId, orgAId, "ORGANIZATION", "MEMBER")).isFalse();
         assertThat(accessControlService.hasRoleOrAbove(memId, orgAId, "ORGANIZATION", "MEMBER")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(depId, orgAId, "ORGANIZATION")).isTrue();
+        // この fixture は権限グループを割り当てていない。副管理者の実効権限はグループから解決される。
+        assertThat(accessControlService.hasPermission(depId, orgAId, "ORGANIZATION", "MANAGE_CONTENT")).isFalse();
         assertThat(accessControlService.isAdminOrAbove(admId, orgAId, "ORGANIZATION")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(admId, orgBId, "ORGANIZATION")).isFalse();
     }
@@ -458,26 +460,26 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10 DEP V1 DRAFT: 200")
-        void AC10_DEP_V1_200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V1 年度下書き: 404")
+        void AC10_DEP_V1_権限なし404() throws Exception {
             setAuth(depId);
-            getPage(drAId).andExpect(status().isOk());
+            getPage(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V3 DRAFT: 200・非表示込みの全件（2件）")
-        void AC10_DEP_V3_全件() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V3 年度下書き: 404")
+        void AC10_DEP_V3_権限なし404() throws Exception {
             setAuth(depId);
-            listProfiles(drAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+            listProfiles(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V4 DRAFT: 非表示も 200")
-        void AC10_DEP_V4_非表示200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V4 年度下書き: 404")
+        void AC10_DEP_V4_権限なし404() throws Exception {
             setAuth(depId);
-            getProfile(hidDrId).andExpect(status().isOk());
+            getProfile(hidDrId).andExpect(status().isNotFound());
         }
+
     }
 
     @Nested
