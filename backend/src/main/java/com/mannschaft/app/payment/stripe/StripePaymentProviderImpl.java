@@ -1864,6 +1864,20 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         return new StripeManualPlanInvoiceRefund().submit(terms, idempotencyKey);
     }
 
+    @Override
+    public PaidPlanSwitchOutcome switchPaidPlanWithoutProration(PaidPlanSwitchTerms approved, boolean firstAttempt) {
+        if (approved == null) return PaidPlanSwitchOutcome.UNKNOWN;
+        var command = new StripePaidPlanSwitch.Command(approved.operationId(), approved.subscriptionRef(),
+                approved.customerRef(), approved.oldPriceRef(), approved.newPriceRef(), approved.quantity(),
+                approved.periodStart(), approved.periodEnd(), approved.idempotencyKey());
+        return switch (new StripePaidPlanSwitch(new StripePaidPlanSwitch.Sdk(), java.time.Clock.systemUTC())
+                .apply(command, firstAttempt)) {
+            case SWITCHED -> PaidPlanSwitchOutcome.SWITCHED;
+            case IMPOSSIBLE -> PaidPlanSwitchOutcome.IMPOSSIBLE;
+            case UNKNOWN -> PaidPlanSwitchOutcome.UNKNOWN;
+        };
+    }
+
     private ApprovedPlanInvoiceVerifier.Terms approvedManualPlanInvoice(ManualPlanInvoiceTerms approval) {
         if (approval == null || approval.amount() <= 0 || approval.lines() == null || approval.lines().isEmpty()
                 || approval.currency() == null || approval.currency().isBlank()) {

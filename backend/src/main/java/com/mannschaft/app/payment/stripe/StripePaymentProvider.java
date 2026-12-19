@@ -1130,6 +1130,14 @@ public interface StripePaymentProvider {
 
     ManualPlanInvoiceRefund refundManualPlanInvoice(ManualPlanRefundTerms terms, String idempotencyKey);
 
+    record PaidPlanSwitchTerms(String operationId, String subscriptionRef, String customerRef,
+                               String oldPriceRef, String newPriceRef, long quantity, long periodStart,
+                               long periodEnd, String idempotencyKey) {}
+    enum PaidPlanSwitchOutcome { SWITCHED, IMPOSSIBLE, UNKNOWN }
+
+    /** Stripe 入金を永続化した操作でだけ利用する。再照合は Stripe に変更を送らない。 */
+    PaidPlanSwitchOutcome switchPaidPlanWithoutProration(PaidPlanSwitchTerms approved, boolean firstAttempt);
+
     /** 確定した請求書と PaymentIntent を返す。自動回収やこの呼び出しでの支払は行わない。 */
     PreparedManualPlanInvoice prepareManualPlanInvoice(ManualPlanInvoiceTerms approval);
 
