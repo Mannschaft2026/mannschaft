@@ -5,6 +5,20 @@ import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 
 describe('購入再認証', () => {
   const props = () => ({ open: true, organization: 'Example Org', item: 'Credit', amount: '¥1,000', passkeyAvailable: true, emailAvailable: true, authenticatePasskey: vi.fn().mockResolvedValue(true), sendEmailCode: vi.fn().mockResolvedValue(undefined), authenticateEmail: vi.fn().mockResolvedValue(true) })
+  it('追加の取引条件を内容の後に表示できる', async () => {
+    const w = await mountSuspended(PurchaseReauthDialog, {
+      props: props(), slots: { default: '<p data-testid="extra-terms">Monthly</p>' },
+      global: { stubs: { teleport: true } },
+    })
+    expect(w.get('[data-testid="extra-terms"]').text()).toBe('Monthly')
+  })
+  it('組織と金額のない操作は対象のみを表示する', async () => {
+    const p = { ...props(), organization: undefined, amount: undefined }
+    const w = await mountSuspended(PurchaseReauthDialog, { props: p, global: { stubs: { teleport: true } } })
+    expect(w.findAll('dt')).toHaveLength(1)
+    expect(w.findAll('dd')).toHaveLength(1)
+    expect(w.find('dd').text()).toBe('Credit')
+  })
   it('購入内容を表示し、利用者の操作でパスキーを認証する', async () => {
     const p = props(); const w = await mountSuspended(PurchaseReauthDialog, { props: p, global: { stubs: { teleport: true } } })
     expect(w.text()).toContain('Example Org'); expect(w.text()).toContain('Credit'); expect(w.text()).toContain('¥1,000')

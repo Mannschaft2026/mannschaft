@@ -1,7 +1,10 @@
 package com.mannschaft.app.billing.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.billing.EntitlementErrorCode;
+import org.springframework.mock.web.MockHttpServletRequest;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.dto.CreateBillingCustomerPortalSessionRequest;
 import com.mannschaft.app.common.BusinessException;
@@ -55,8 +58,10 @@ class BillingCustomerPortalControllerAuthzOrderTest {
         }
     };
 
+    private final BillingPortalApprovalService portalApproval = mock(BillingPortalApprovalService.class);
+    private final PaymentApprovalService approvals = mock(PaymentApprovalService.class);
     private final BillingCustomerPortalController controller = new BillingCustomerPortalController(
-            scopeGuard, applicationService, idempotencyService, new ObjectMapper());
+            scopeGuard, applicationService, idempotencyService, new ObjectMapper(), portalApproval, approvals);
 
     private static CreateBillingCustomerPortalSessionRequest request(long scopeId) {
         return new CreateBillingCustomerPortalSessionRequest(EntitlementScopeKind.USER, scopeId);
@@ -68,7 +73,7 @@ class BillingCustomerPortalControllerAuthzOrderTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::getCurrentUserId).thenReturn(ACTOR_ID);
 
-            assertThatThrownBy(() -> controller.createPortalSession(request(OTHER_SCOPE_ID), KEY))
+            assertThatThrownBy(() -> controller.createPortalSession(request(OTHER_SCOPE_ID), KEY, new MockHttpServletRequest()))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(EntitlementErrorCode.SCOPE_FORBIDDEN);
@@ -83,14 +88,21 @@ class BillingCustomerPortalControllerAuthzOrderTest {
     @Test
     @DisplayName("AC61_認可を通った要求だけが冪等台帳へ進む")
     void AC61_認可を通れば冪等台帳へ進む() {
-        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class);
+             MockedStatic<PaymentApprovalActor> actors = mockStatic(PaymentApprovalActor.class)) {
             security.when(SecurityUtils::getCurrentUserId).thenReturn(ACTOR_ID);
+            MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+            var actor = new PaymentApprovalActor(ACTOR_ID, "session");
+            actors.when(() -> PaymentApprovalActor.require(servletRequest)).thenReturn(actor);
+            var customer = new BillingCustomerPortalCustomer(java.util.UUID.randomUUID(), EntitlementScopeKind.USER, ACTOR_ID, "cus_test");
+            org.mockito.Mockito.when(portalApproval.resolve(actor, EntitlementScopeKind.USER, ACTOR_ID))
+                    .thenReturn(new BillingPortalApprovalService.Resolved(customer, null));
             // begin の戻り値を作らずに済ませるため、begin 到達自体を例外で観測する。
             org.mockito.Mockito.when(idempotencyService.begin(
                             anyLong(), anyString(), anyString(), anyString(), anyString(), anyString()))
                     .thenThrow(new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
 
-            assertThatThrownBy(() -> controller.createPortalSession(request(ACTOR_ID), KEY))
+            assertThatThrownBy(() -> controller.createPortalSession(request(ACTOR_ID), KEY, servletRequest))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(EntitlementErrorCode.CHANGE_CONFLICT);

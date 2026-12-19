@@ -20,6 +20,8 @@ import type {
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 
 /**
  * BE の {@code BillingActiveContract} 投影は {@code version}（05_billing_center.md:344 の
@@ -51,6 +53,79 @@ const loadFailure = shallowRef<{ error: unknown } | null>(null)
 const activePlan = ref<BillingActiveContract | null>(null)
 const activeAddons = ref<BillingActiveContract[]>([])
 const entitledFeatures = ref<BillingEntitledFeature[]>([])
+const portalScopeId = ref<number | null>(null)
+const portalApi = useBillingPortal()
+const portalPrepared = ref<{ scopeKind: BillingScopeKind, scopeId: number, transactionId: string } | null>(null)
+const portalBusy = ref(false)
+let portalGeneration = 0
+let portalKey = ''
+const portalPasskeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+function cancelPortal() {
+  portalGeneration++
+  portalPrepared.value = null
+  portalKey = ''
+}
+watch(() => [props.scopeKind, props.scopeId, props.canManage], cancelPortal)
+onBeforeUnmount(cancelPortal)
+async function preparePortal() {
+  if (portalBusy.value || !props.canManage || portalScopeId.value == null) return
+  const generation = ++portalGeneration
+  portalBusy.value = true
+  try {
+    const scope = { scopeKind: props.scopeKind, scopeId: portalScopeId.value }
+    const result = (await portalApi.prepare(scope)).data
+    if (generation !== portalGeneration) return
+    if (result.scopeKind !== scope.scopeKind || result.scopeId !== scope.scopeId || !result.transactionId || !result.customerId) throw new Error('invalid_portal_scope')
+    portalPrepared.value = { ...scope, transactionId: result.transactionId }
+    portalKey = crypto.randomUUID()
+  } catch (error) {
+    if (generation === portalGeneration) handleApiError(error, 'billing.manage.portal.failed')
+  } finally { portalBusy.value = false }
+}
+function portalTransaction() {
+  if (!portalPrepared.value) throw new Error('portal_not_prepared')
+  return portalPrepared.value
+}
+async function portalPasskey() {
+  const generation = portalGeneration
+  const transaction = portalTransaction()
+  const begin = (await portalApi.begin(transaction)).data
+  if (generation !== portalGeneration) return false
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required',
+    allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || generation !== portalGeneration) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await portalApi.complete(transaction, { credentialId: bufToB64url(credential.rawId),
+    authenticatorData: bufToB64url(assertion.authenticatorData), clientDataJson: bufToB64url(assertion.clientDataJSON),
+    signature: bufToB64url(assertion.signature), signCount: new DataView(assertion.authenticatorData).getUint32(33, false) })
+  return generation === portalGeneration
+}
+async function portalEmailSend() { await portalApi.send(portalTransaction()) }
+async function portalEmailVerify(code: string) {
+  const generation = portalGeneration
+  await portalApi.verify(portalTransaction(), code)
+  return generation === portalGeneration
+}
+async function openPortal() {
+  if (portalBusy.value || !portalPrepared.value || !portalKey) return
+  const generation = portalGeneration
+  portalBusy.value = true
+  try {
+    const result = await portalApi.open(portalPrepared.value, portalKey)
+    if (generation !== portalGeneration) return
+    const url = new URL(result.data.url)
+    if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') throw new Error('invalid_portal_url')
+    window.location.assign(url.href)
+  } catch (error) {
+    if (generation === portalGeneration) {
+      handleApiError(error, 'billing.manage.portal.failed')
+      cancelPortal()
+    }
+  } finally { portalBusy.value = false }
+}
 
 const plansLinkTo = computed(() => {
   if (props.scopeKind === 'TEAM') return { path: '/billing/plans', query: { scope: 'team', slug: props.scopeId } }
@@ -69,6 +144,8 @@ async function load(): Promise<boolean> {
   loadFailure.value = null
   try {
     const res = await billingApi.getEntitlements(props.scopeKind, props.scopeId)
+    portalScopeId.value = res.data.scopeKind === props.scopeKind && Number.isSafeInteger(res.data.scopeId) && (res.data.scopeId ?? 0) > 0
+      ? res.data.scopeId! : null
     activePlan.value = res.data.activePlan ?? null
     if (acceptedCancellationChangeId.value && activePlan.value?.pendingChangeCancellation?.changeId === acceptedCancellationChangeId.value) {
       acceptedCancellationChangeId.value = null
@@ -692,12 +769,24 @@ defineExpose({ load })
         </p>
       </SectionCard>
 
+      <SectionCard v-if="canManage && portalScopeId" :title="t('billing.manage.portal.title')">
+        <p class="text-sm">{{ t('billing.manage.portal.description') }}</p>
+        <Button :label="t('billing.manage.portal.action')" :disabled="portalBusy" data-testid="billing-open-portal" @click="preparePortal" />
+      </SectionCard>
+
       <div class="text-right">
         <NuxtLink :to="plansLinkTo" class="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm text-primary hover:underline">
           {{ t('billing.manage.viewPlansCta') }} <i class="pi pi-arrow-right text-xs" />
         </NuxtLink>
       </div>
     </template>
+
+    <PurchaseReauthDialog
+      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
+      :item="t('billing.manage.portal.description')" :passkey-available="portalPasskeyAvailable" :email-available="true"
+      :authenticate-passkey="portalPasskey" :send-email-code="portalEmailSend" :authenticate-email="portalEmailVerify"
+      @cancel="cancelPortal" @authenticated="openPortal"
+    />
 
     <!-- 解約確認・撤回ダイアログ（Billing Center PR6a・一画面一確認。AC-58/59/62/63/64） -->
     <BillingCancelReservationDialog

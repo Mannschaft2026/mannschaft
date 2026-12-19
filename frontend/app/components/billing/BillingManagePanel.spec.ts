@@ -217,3 +217,28 @@ describe('BillingManagePanel — プラン一覧への導線', () => {
     expect(link.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-11', 'min-w-11']))
   })
 })
+
+describe('BillingManagePanel — Portal 本人確認', () => {
+  it('管理者のみ Portal を開く操作を表示し、サーバーの数値 scope で確認を準備する', async () => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(activePlanFixture()))
+    mockApi.mockResolvedValueOnce({ data: { scopeKind: 'USER', scopeId: 1, customerId: 'customer', transactionId: 'approval' } })
+    const wrapper = await mountSuspended(BillingManagePanel, { props: { scopeKind: 'USER', scopeId: '', canManage: true } })
+    await flushPromises()
+    await wrapper.get('[data-testid="billing-open-portal"]').trigger('click')
+    await flushPromises()
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/me/billing/portal-sessions/approvals/prepare', {
+      method: 'POST', body: { scopeKind: 'USER', scopeId: 1 },
+    })
+    expect(wrapper.text()).toContain('billing.manage.portal.description')
+    expect(wrapper.text()).not.toContain('payment.purchaseReauth.amount')
+    wrapper.unmount()
+  })
+
+  it('管理権限がなければ Portal 操作を表示しない', async () => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(activePlanFixture()))
+    const wrapper = await mountSuspended(BillingManagePanel, { props: { scopeKind: 'USER', scopeId: '', canManage: false } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="billing-open-portal"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
