@@ -73,29 +73,18 @@ public class PriceRevisionActivationService {
             throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
         }
 
+        // 解禁前は旧版と同じ区間更新を維持する。一度解禁した系列は、
+        // 作成を再び無効化しても確定済み予約の順序・終期を守る。
+        boolean multipleFutureSeries = multipleFutureReservationsEnabled
+                || siblings.stream().anyMatch(BillingPriceVersionEntity::isMultipleFutureAllowed);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Instant from = revision.getEffectiveFrom();
-        Instant until = revision.getEffectiveUntil();
-        if (((revision.isMultipleFutureAllowed() || multipleFutureReservationsEnabled) && from.isBefore(now))
-                || (until != null && !until.isAfter(now))) {
-            throw new BusinessException(PriceRevisionErrorCode.INVALID_EFFECTIVE_PERIOD);
-        }
-
-        if (siblings.stream().anyMatch(sibling -> sibling.getStatus().isUnconfirmedPriceRevision()
-                && sibling.getEffectiveFrom().isBefore(from))) {
-            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
-        }
-        BillingPriceVersionEntity previous = siblings.stream()
-                .filter(PriceRevisionActivationService::isPublished)
-                .max(Comparator.comparing(BillingPriceVersionEntity::getEffectiveFrom))
-                .orElse(null);
-        if (previous != null && !from.isAfter(previous.getEffectiveFrom())) {
-            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
-        }
-        if (previous != null && previous.getEffectiveUntil() != null
-                && previous.getEffectiveUntil().isAfter(from)) {
-            throw new BusinessException(PriceRevisionErrorCode.REVISION_OVERLAP);
-        }
+        BillingPriceVersionEntity previous = multipleFutureSeries
+                ? validateScheduleOrder(revision, siblings, now)
+                : siblings.stream()
+                        .filter(sibling -> sibling.getStatus() == BillingPriceVersionStatus.ACTIVE)
+                        .findFirst()
+                        .orElse(null);
 
         List<BillingPriceBandVersionEntity> bands = bandRepository.findAllByPriceVersionIdForUpdate(id);
         if (bands.isEmpty() || bands.stream().anyMatch(band -> band.getStatus() != BillingPriceVersionStatus.READY)) {
@@ -107,7 +96,7 @@ public class PriceRevisionActivationService {
         boolean immediate = !from.isAfter(now)
                 && (previous == null || previous.getStatus() != BillingPriceVersionStatus.SCHEDULED);
         if (previous != null && previous.getStatus() != BillingPriceVersionStatus.RETIRED) {
-            closePredecessor(previous, from, immediate);
+            closePredecessor(previous, from, immediate, multipleFutureSeries);
         }
 
         BillingPriceVersionStatus targetStatus =
@@ -133,6 +122,31 @@ public class PriceRevisionActivationService {
         return toResponse(revision, bands);
     }
 
+    private BillingPriceVersionEntity validateScheduleOrder(
+            BillingPriceVersionEntity revision, List<BillingPriceVersionEntity> siblings, Instant now) {
+        Instant from = revision.getEffectiveFrom();
+        if (from.isBefore(now)) {
+            throw new BusinessException(PriceRevisionErrorCode.INVALID_EFFECTIVE_PERIOD);
+        }
+        if (siblings.stream().anyMatch(sibling -> sibling.getStatus().isUnconfirmedPriceRevision()
+                && sibling.getEffectiveFrom().isBefore(from))) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+        }
+
+        BillingPriceVersionEntity previous = siblings.stream()
+                .filter(PriceRevisionActivationService::isPublished)
+                .max(Comparator.comparing(BillingPriceVersionEntity::getEffectiveFrom))
+                .orElse(null);
+        if (previous != null && !from.isAfter(previous.getEffectiveFrom())) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+        }
+        if (previous != null && previous.getEffectiveUntil() != null
+                && previous.getEffectiveUntil().isAfter(from)) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_OVERLAP);
+        }
+        return previous;
+    }
+
     private static boolean isPublished(BillingPriceVersionEntity revision) {
         return switch (revision.getStatus()) {
             case SCHEDULED, ACTIVE, RETIRED -> true;
@@ -140,9 +154,10 @@ public class PriceRevisionActivationService {
         };
     }
 
-    private void closePredecessor(BillingPriceVersionEntity previous, Instant from, boolean immediate) {
-        boolean closeOpenEnded = previous.getEffectiveUntil() == null;
-        if (!closeOpenEnded && !immediate) {
+    private void closePredecessor(BillingPriceVersionEntity previous, Instant from, boolean immediate,
+            boolean preserveExplicitEnd) {
+        boolean updateEnd = !preserveExplicitEnd || previous.getEffectiveUntil() == null;
+        if (!updateEnd && !immediate) {
             return;
         }
 
@@ -154,7 +169,7 @@ public class PriceRevisionActivationService {
                         || !java.util.Objects.equals(band.getEffectiveUntil(), previous.getEffectiveUntil()))) {
             throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
         }
-        if (closeOpenEnded) {
+        if (updateEnd) {
             previous.setEffectiveUntil(from);
             previousBands.forEach(band -> band.setEffectiveUntil(from));
         }

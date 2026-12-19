@@ -162,6 +162,7 @@ class PriceRevisionActivationServiceTest {
         active.setEffectiveUntil(scheduled.getEffectiveFrom());
         BillingPriceVersionEntity ready = revision(BillingPriceVersionStatus.READY);
         ready.setEffectiveFrom(NOW.plusSeconds(120));
+        scheduled.setMultipleFutureAllowed(true);
         BillingPriceBandVersionEntity scheduledBand = band(scheduled, 1, BillingPriceVersionStatus.SCHEDULED);
         BillingPriceBandVersionEntity readyBand = band(ready, 1, BillingPriceVersionStatus.READY);
         givenSeries(ready, List.of(active, scheduled, ready));
@@ -233,6 +234,7 @@ class PriceRevisionActivationServiceTest {
         earlier.setEffectiveFrom(NOW.plusSeconds(60));
         BillingPriceVersionEntity later = revision(BillingPriceVersionStatus.READY);
         later.setEffectiveFrom(NOW.plusSeconds(120));
+        later.setMultipleFutureAllowed(true);
         givenSeries(later, List.of(earlier, later));
 
         assertThatThrownBy(() -> service().activate(later.getId(), later.getLockVersion(), 700_001L))
@@ -251,6 +253,7 @@ class PriceRevisionActivationServiceTest {
         earlier.setEffectiveUntil(explicitEnd);
         BillingPriceVersionEntity later = revision(BillingPriceVersionStatus.READY);
         later.setEffectiveFrom(NOW.plusSeconds(180));
+        earlier.setMultipleFutureAllowed(true);
         givenSeries(later, List.of(earlier, later));
         given(bandRepository.findAllByPriceVersionIdForUpdate(later.getId()))
                 .willReturn(List.of(band(later, 1, BillingPriceVersionStatus.READY)));
@@ -259,6 +262,27 @@ class PriceRevisionActivationServiceTest {
 
         assertThat(earlier.getEffectiveUntil()).isEqualTo(explicitEnd);
         assertThat(later.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+    }
+
+    @Test
+    @DisplayName("解禁前の旧系列は旧版と同じく現行価格の終期を次の開始まで延長する")
+    void legacySeriesFollowsExistingIntervalRulesBeforeRollout() {
+        BillingPriceVersionEntity active = revision(BillingPriceVersionStatus.ACTIVE);
+        active.setEffectiveFrom(NOW.minusSeconds(60));
+        active.setEffectiveUntil(NOW.plusSeconds(60));
+        BillingPriceBandVersionEntity activeBand = band(active, 1, BillingPriceVersionStatus.ACTIVE);
+        BillingPriceVersionEntity draft = revision(BillingPriceVersionStatus.READY);
+        draft.setEffectiveFrom(NOW.plusSeconds(180));
+        givenSeries(draft, List.of(active, draft));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(draft.getId()))
+                .willReturn(List.of(band(draft, 1, BillingPriceVersionStatus.READY)));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(active.getId()))
+                .willReturn(List.of(activeBand));
+
+        service().activate(draft.getId(), draft.getLockVersion(), 700_001L);
+
+        assertThat(active.getEffectiveUntil()).isEqualTo(draft.getEffectiveFrom());
+        assertThat(activeBand.getEffectiveUntil()).isEqualTo(draft.getEffectiveFrom());
     }
 
     private void givenSeries(BillingPriceVersionEntity revision, List<BillingPriceVersionEntity> revisions) {
