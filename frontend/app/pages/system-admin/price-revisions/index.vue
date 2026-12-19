@@ -305,7 +305,13 @@ async function createPriceRevision() {
     await load()
   } catch (err) {
     console.error('price-revisions/index.vue: create failed', err)
-    handleApiError(err, 'price-revisions-create')
+    const apiError = err as { data?: { error?: { code?: string } } }
+    const code = apiError?.data?.error?.code
+    if (code === 'PRICE_REVISION_013') {
+      notification.error(t('billing.priceRevisions.errorFutureExists'))
+    } else {
+      handleApiError(err, 'price-revisions-create')
+    }
   } finally {
     creating.value = false
   }

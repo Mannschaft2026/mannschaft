@@ -91,7 +91,7 @@ const activateDisabledReason = computed(() =>
  */
 const showReconcile = computed(() => revision.value?.status === 'PROVISIONING')
 
-/** 取り消しできる状態（DRAFT / READY / PROVISION_FAILED）。修復できない失敗で future 枠が塞がるのを解く出口。 */
+/** 未確定の改定だけを取り消せる（DRAFT / READY / PROVISION_FAILED）。 */
 const CANCELLABLE_STATUSES = ['DRAFT', 'READY', 'PROVISION_FAILED']
 const canCancel = computed(() => !!revision.value && CANCELLABLE_STATUSES.includes(revision.value.status))
 
@@ -149,6 +149,7 @@ const API_ERROR_CODE_MESSAGE_KEYS: Record<string, string> = {
   PRICE_REVISION_018: 'billing.priceRevisions.errorStateConflict',
   PRICE_REVISION_019: 'billing.priceRevisions.errorReconcileMismatch',
   PRICE_REVISION_020: 'billing.priceRevisions.errorProvisionInProgress',
+  PRICE_REVISION_023: 'billing.priceRevisions.errorReservationOrder',
 }
 
 /**

@@ -38,13 +38,21 @@ import {
 } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
+import {
+  acceptPriceRevisionConfirm as acceptConfirm,
+  fillPriceRevisionCreateDialog,
+  jstLocalAfterMinutes,
+  PRICE_REVISIONS_PATH,
+  submitPriceRevisionCreate as submitCreate,
+  toDisplay,
+} from './helpers/price-revision-ui'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 
 const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const PR_API = `${BE}/api/v1/system-admin/billing/price-revisions`
+const PR_API = `${BE}${PRICE_REVISIONS_PATH}`
 const TAX_API = `${BE}/api/v1/system-admin/billing/tax-codes`
 
 const ADMIN = { email: 'e2e-operator@test.mannschaft.local', password: 'TestPass2026!' }
@@ -54,8 +62,8 @@ const OTHER_TENANT_ADMIN = { email: 'e2e-dummy-1@test.mannschaft.local', passwor
 const USER_ORG_SLUG = 'e2e'
 
 /**
- * 検証対象の商品（productKey × scopeKind）の候補。未来予約は1商品1本までで、取り消し（cancel）が
- * 壊れていると枠が空かないため、実行ごとに「未来予約の無い枠」を候補から選ぶ（選択は一覧 API の読み取りのみ）。
+ * 検証対象の商品（productKey × scopeKind）の候補。既存の価格改定と競合しないよう、
+ * 実行ごとに「未来予約の無い枠」を候補から選ぶ（選択は一覧 API の読み取りのみ）。
  */
 const SLOT_CANDIDATES: [string, string][] = [
   ['BASIC', 'TEAM'], ['FULL', 'TEAM'], ['BASIC', 'ORG'], ['FULL', 'ORG'], ['BASIC', 'USER'], ['FULL', 'USER'],
@@ -138,51 +146,19 @@ async function note(testInfo: TestInfo, name: string, body: unknown): Promise<vo
   await testInfo.attach(name, { body: text, contentType: 'text/plain' })
 }
 
-/** JST の壁時計で「今から minutes 分後（分単位切り上げ）」を datetime-local 形式で返す。 */
-function jstLocalAfterMinutes(minutes: number): string {
-  const ms = Math.ceil((Date.now() + minutes * 60_000) / 60_000) * 60_000
-  const d = new Date(ms + 9 * 3600_000)
-  return d.toISOString().slice(0, 16)
-}
-
-/** datetime-local（JST 壁時計）→ 画面の formatDateTime 表記（YYYY/MM/DD HH:mm）。 */
-function toDisplay(local: string): string {
-  return local.replace(/-/g, '/').replace('T', ' ')
-}
-
 /** datetime-local（JST 壁時計）→ epoch ms。 */
 function jstLocalToEpoch(local: string): number {
   return Date.parse(`${local}:00+09:00`)
 }
 
-async function selectDropdown(page: Page, id: string, option: string | RegExp): Promise<void> {
-  await page.locator(`#${id}`).click()
-  await page.getByRole('option', { name: option, ...(typeof option === 'string' ? { exact: true } : {}) }).click()
-}
-
-async function fillCreateDialog(page: Page, effectiveLocal: string): Promise<void> {
-  await page.getByRole('button', { name: 'create-price-revision' }).click()
-  const dialog = page.getByRole('dialog', { name: '価格改定を作成' })
-  await expect(dialog).toBeVisible()
-  // 商品種別は既定 PLAN。商品キーはプラン一覧（BE マスタ）から選ぶ Dropdown（#4742 以降）
-  await selectDropdown(page, 'pr-product-key', PRODUCT_KEY)
-  await selectDropdown(page, 'pr-scope-kind', SCOPE_KIND)
-  await dialog.locator('#pr-effective-from').fill(effectiveLocal)
-  await selectDropdown(page, 'pr-tax-mode', 'EXCLUSIVE')
-  const amount = dialog.locator('#pr-input-amount input, input#pr-input-amount').first()
-  await amount.click()
-  await amount.pressSequentially(String(NEW_AMOUNT))
-  await amount.press('Tab')
-  // 税コードは適用開始日時に有効なものだけが選べる Dropdown（表示名は「コード + 税率」）。適用開始日時の入力後に選ぶ
-  await selectDropdown(page, 'pr-tax-code', new RegExp(`^${TAX_CODE}\\b`))
-}
-
-async function submitCreate(page: Page): Promise<Response> {
-  const [res] = await Promise.all([
-    page.waitForResponse((r) => r.url().startsWith(PR_API) && r.request().method() === 'POST' && !/\/[^/]+\/(provision|retry-provision|reconcile-provision|activate|cancel)$/.test(new URL(r.url()).pathname)),
-    page.getByRole('button', { name: 'submit-create-price-revision' }).click(),
-  ])
-  return res
+function fillCreateDialog(page: Page, effectiveLocal: string): Promise<void> {
+  return fillPriceRevisionCreateDialog(page, {
+    productKey: PRODUCT_KEY,
+    scopeKind: SCOPE_KIND,
+    effectiveFrom: effectiveLocal,
+    amount: NEW_AMOUNT,
+    taxCode: new RegExp(`^${TAX_CODE}\\b`),
+  })
 }
 
 /**
@@ -199,12 +175,6 @@ async function expectSystemAdminDenied(page: Page, url: string): Promise<void> {
 async function detailStatus(page: Page): Promise<string> {
   const section = page.locator('section').first()
   return (await section.locator('.p-tag').first().innerText()).trim()
-}
-
-async function acceptConfirm(page: Page): Promise<void> {
-  const dialog = page.locator('.p-confirmdialog, [role="alertdialog"]').first()
-  await expect(dialog).toBeVisible()
-  await dialog.locator('.p-button-danger, button.p-confirmdialog-accept-button').last().click()
 }
 
 async function cancelViaUi(page: Page, id: string, testInfo: TestInfo, label: string): Promise<Response> {
@@ -340,7 +310,7 @@ test('PR-02b 税コード: Stripe 税コードを入力でき、形式違反（t
 // ===========================================================================
 // PR-03 価格改定の作成
 // ===========================================================================
-test('PR-03 作成: DRAFT が作られ、詳細で値（適用開始日時）がずれず、2本目の未来予約は 409 で文言が出る', async ({ browser }, testInfo) => {
+test('PR-03 作成: DRAFT の開始日時がずれず、同一開始日時の予約は 409 で文言が出る', async ({ browser }, testInfo) => {
   const { context, page } = await newLoggedInPage(browser, ADMIN)
   try {
     // 未来予約の無い枠を選ぶ（一覧 API の読み取りのみ。登録は下の画面操作で行う）
@@ -392,18 +362,19 @@ test('PR-03 作成: DRAFT が作られ、詳細で値（適用開始日時）が
     await expect(row).toContainText(toDisplay(effective))
     await shot(page, testInfo, 'list-with-draft')
 
-    // 2本目の未来予約 → 409 と文言
-    await fillCreateDialog(page, jstLocalAfterMinutes(60 * 24 * 5))
+    // 複数予約の有効・無効にかかわらず、同一開始日時は衝突する。
+    await fillCreateDialog(page, effective)
     const res2 = await submitCreate(page)
     const body2 = await res2.text()
     await note(testInfo, 'POST price-revisions (2本目)', { status: res2.status(), body: body2 })
     expect(res2.status()).toBe(409)
+    expect(JSON.parse(body2)).toMatchObject({ error: { code: 'PRICE_REVISION_013' } })
     const toast = page.locator('.p-toast-message').last()
     await expect(toast).toBeVisible()
     const toastText = await toast.innerText()
     await note(testInfo, '2本目 409 のトースト文言', toastText)
     await shot(page, testInfo, 'second-future-409')
-    expect(toastText, '予約は1本までである旨の文言（errorFutureExists）').toContain('既に未来日程の価格改定が存在します')
+    expect(toastText).toContain('この日程で価格改定を追加できません')
   } finally {
     await context.close()
   }
