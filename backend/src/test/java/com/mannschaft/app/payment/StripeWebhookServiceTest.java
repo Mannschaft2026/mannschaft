@@ -135,6 +135,25 @@ class StripeWebhookServiceTest {
         }
 
         @Test
+        void チーム大会費のWebhookが保存試行に一致しなければ入金反映しない() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_wrong", "JPY", 1000L,
+                    "paid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_wrong", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(false);
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verify(memberPaymentRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("F22.1 委譲: payment_intent.* event は EscrowWebhookService へ委譲し既存 checkout/refund 処理に行かない")
         void 与信系PIイベントはescrowへ委譲() {
             // payment_intent.amount_capturable_updated（manual-capture の与信確定通知）を受ける。
