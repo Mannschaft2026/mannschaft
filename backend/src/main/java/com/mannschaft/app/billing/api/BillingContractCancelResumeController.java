@@ -138,6 +138,7 @@ public class BillingContractCancelResumeController {
         }
         String reservationHash = requestHash(actorId, METHOD_RESUME, String.format(CANCEL_PATH_FORMAT, contractId),
                 java.util.List.of(request, actor.sessionHash(), idempotencyKey));
+        resumeApproval.requireMatchingReservation(actor, contractId, reservationHash);
         return idempotent(authorization, actorId, METHOD_RESUME, contractId, idempotencyKey, request,
                 () -> {
                     resumeApproval.consume(actor, contractId, request.version(), idempotencyKey,

@@ -5,6 +5,9 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
+import com.mannschaft.app.billing.BillingOperationKind;
 import com.mannschaft.app.billing.BillingPaymentGateway;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote;
@@ -18,6 +21,8 @@ import org.springframework.stereotype.Service;
 public class BillingCancelResumeApprovalService {
     private final BillingContractCancelApplicationService cancel;
     private final BillingContractRepository contracts;
+    private final ActiveBillingContractOperationPointerRepository pointers;
+    private final BillingContractOperationRepository operations;
     private final BillingPaymentGateway gateway;
     private final PaymentApprovalService approvals;
 
@@ -63,6 +68,15 @@ public class BillingCancelResumeApprovalService {
     void requireConsumed(PaymentApprovalActor actor, UUID contractId, String key, UUID id, String context) {
         if (id == null) throw required();
         approvals.requireConsumed(id, bindingForRequest(actor, contractId, key, context));
+    }
+
+    void requireMatchingReservation(PaymentApprovalActor actor, UUID contractId, String requestHash) {
+        var pointer = pointers.findById(contractId).orElse(null);
+        if (pointer == null) return;
+        var operation = operations.findByIdAndDeletedAtIsNull(pointer.getOperationId()).orElseThrow(this::required);
+        if (operation.getKind() == BillingOperationKind.RESUME
+                && (!java.util.Objects.equals(operation.getCreatedBy(), actor.userId())
+                    || !java.util.Objects.equals(operation.getRequestHash(), requestHash))) throw required();
     }
 
     private BusinessException required() { return new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
