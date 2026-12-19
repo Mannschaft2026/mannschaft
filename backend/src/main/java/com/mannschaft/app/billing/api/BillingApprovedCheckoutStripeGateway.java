@@ -51,9 +51,10 @@ class BillingApprovedCheckoutStripeGateway {
         validate(t);
         if (paymentMethod == null || paymentMethod.isBlank()) throw new IllegalArgumentException("payment method required");
         verifyStripeTerms(t);
-        var phase = SubscriptionScheduleCreateParams.Phase.builder().setDefaultPaymentMethod(paymentMethod)
-                .addDefaultTaxRate(t.taxRate()).putAllMetadata(metadata(t))
-                .addItem(SubscriptionScheduleCreateParams.Phase.Item.builder().setPrice(t.price()).setQuantity(1L).build()).build();
+        var phase = SubscriptionScheduleCreateParams.Phase.builder().setDefaultPaymentMethod(paymentMethod).setIterations(1L)
+                .putAllMetadata(metadata(t))
+                .addItem(SubscriptionScheduleCreateParams.Phase.Item.builder().setPrice(t.price()).setQuantity(1L)
+                        .addTaxRate(t.taxRate()).build()).build();
         var params = SubscriptionScheduleCreateParams.builder().setCustomer(t.customer()).setStartDate(t.nextStart().getEpochSecond())
                 .setEndBehavior(SubscriptionScheduleCreateParams.EndBehavior.RELEASE).putAllMetadata(metadata(t)).addPhase(phase).build();
         return SubscriptionSchedule.create(params, options("schedule", t.attemptId()));
@@ -62,7 +63,8 @@ class BillingApprovedCheckoutStripeGateway {
     private void verifyStripeTerms(Terms t) throws StripeException {
         Price p = Price.retrieve(t.price()); TaxRate tax = TaxRate.retrieve(t.taxRate());
         if (!Boolean.TRUE.equals(p.getActive()) || !"jpy".equalsIgnoreCase(p.getCurrency())
-                || !Objects.equals(p.getUnitAmount(), t.monthlyAmount()) || !"inclusive".equals(p.getTaxBehavior())
+                || !Objects.equals(p.getUnitAmount(), t.monthlyAmount())
+                || !("inclusive".equals(p.getTaxBehavior()) || "unspecified".equals(p.getTaxBehavior()))
                 || p.getRecurring() == null || !"month".equals(p.getRecurring().getInterval())
                 || !Objects.equals(p.getRecurring().getIntervalCount(), 1L)
                 || !Boolean.TRUE.equals(tax.getActive()) || !Boolean.TRUE.equals(tax.getInclusive())

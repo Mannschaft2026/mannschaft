@@ -27,7 +27,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
     @Test void 固定金額とmetadataを支払と継続予約へ送る() throws Exception {
         var price = mock(Price.class); var recurring = mock(Price.Recurring.class); var rate = mock(TaxRate.class);
         when(price.getActive()).thenReturn(true); when(price.getCurrency()).thenReturn("jpy");
-        when(price.getUnitAmount()).thenReturn(3300L); when(price.getTaxBehavior()).thenReturn("inclusive");
+        when(price.getUnitAmount()).thenReturn(3300L); when(price.getTaxBehavior()).thenReturn("unspecified");
         when(price.getRecurring()).thenReturn(recurring); when(recurring.getInterval()).thenReturn("month"); when(recurring.getIntervalCount()).thenReturn(1L);
         when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN);
         try (var prices = mockStatic(Price.class); var rates = mockStatic(TaxRate.class);
@@ -52,7 +52,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
             assertThat(schedule.getValue().getCustomer()).isEqualTo("cus_fixed");
             assertThat(schedule.getValue().getStartDate()).isEqualTo(terms(852).nextStart().getEpochSecond());
             assertThat(schedule.getValue().getPhases().get(0).getItems().get(0).getPrice()).isEqualTo("price_fixed");
-            assertThat(schedule.getValue().getPhases().get(0).getDefaultTaxRates()).isEqualTo(java.util.List.of("txr_fixed"));
+            assertThat(schedule.getValue().getPhases().get(0).getItems().get(0).getTaxRates()).isEqualTo(java.util.List.of("txr_fixed"));
         }
     }
     @Test void 初回ゼロは支払と請求書なしのsetup() throws Exception {
