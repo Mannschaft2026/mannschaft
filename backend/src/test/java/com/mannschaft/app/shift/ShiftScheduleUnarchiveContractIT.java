@@ -3,6 +3,7 @@ package com.mannschaft.app.shift;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
@@ -38,6 +39,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 解除の通知は出さない・変更申告は復元しない。ToDo は「アーカイブで取り消したもの」だけ、いまも担当で枠が終わって
  * いないものを OPEN に戻す。</p>
  *
- * <p>ToDo の再開・予算の再計上は {@code AFTER_COMMIT} + {@code @Async("event-pool")} のリスナーで動くため、クラスに
+ * <p>ToDo の再開は {@code AFTER_COMMIT} の非同期リスナー、予算の再計上は確実配信リスナーで動くため、クラスに
  * {@code @Transactional} を付けず、フィクスチャは {@link TransactionTemplate} で明示コミットし、到達は Awaitility で待つ
  * （前例 {@code ShiftTodoCancelReasonContractIT} / {@code ShiftManualArchiveConsumptionCancelIT}）。</p>
  */
@@ -373,10 +375,15 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
             assertThat(plannedCount(slot, newGeneration)).isEqualTo(2);
         });
 
-        // 同じ公開世代のイベントが重複して届いても二重計上しない
-        transactionTemplate.executeWithoutResult(tx -> eventPublisher.publishEvent(
-                new ShiftUnarchivedEvent(scheduleId, teamId, adminId, newGeneration)));
-        Thread.sleep(2000);
+        // 実 API が発行した予算イベントを、同じ実行 ID のまま再配信する
+        var request = events.stream(ShiftBudgetPublicationRequestedEvent.class)
+                .filter(event -> scheduleId.equals(event.scheduleId()) && event.publicationGenerationId() == newGeneration)
+                .findFirst().orElseThrow();
+        awaitBudgetPublicationCompleted(request.executionId());
+        var duplicate = new ShiftBudgetPublicationRequestedEvent(request.executionId(), request.scheduleId(),
+                request.teamId(), request.publicationGenerationId(), request.triggeredByUserId(), request.occurredAtInstant());
+        transactionTemplate.executeWithoutResult(tx -> eventPublisher.publishEvent(duplicate));
+        awaitBudgetPublicationCompleted(request.executionId());
         assertThat(consumed(allocationId)).as("二重計上しない").isEqualByComparingTo("24000.00");
         assertThat(plannedCount(slot, newGeneration)).isEqualTo(2);
     }
@@ -499,6 +506,15 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    }
+
+    private void awaitBudgetPublicationCompleted(UUID executionId) {
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*) FROM event_publication
+                         WHERE listener_id = 'shiftbudget-publication-request'
+                           AND JSON_UNQUOTE(JSON_EXTRACT(serialized_event, '$.executionId')) = ?
+                        """, Long.class, executionId.toString())).isZero());
     }
 
     private Map<String, Object> scheduleRow(Long scheduleId) {
