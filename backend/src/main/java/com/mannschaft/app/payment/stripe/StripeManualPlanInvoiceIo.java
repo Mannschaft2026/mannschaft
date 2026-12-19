@@ -7,6 +7,7 @@ import com.stripe.model.Customer;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceItem;
 import com.stripe.model.InvoiceLineItem;
+import com.stripe.model.PaymentIntent;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.InvoiceCreateParams;
 import com.stripe.param.InvoiceFinalizeInvoiceParams;
@@ -18,6 +19,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.time.Clock;
+import java.time.Instant;
 
 /** 承認済み差額の手動Invoice。永続試行と入金・切替を照合する呼出元で使用する。 */
 final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.StripeIo {
@@ -104,6 +108,42 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
         } catch (StripeException e) {
             throw stripeFailure(e);
         }
+    }
+
+    Optional<StripePaymentProvider.ManualPlanInvoiceAction> findAction(String invoiceId, String intentId,
+            ApprovedPlanInvoiceVerifier.Terms approved, Instant expiresAt, Clock clock) {
+        if (expiresAt == null || !clock.instant().isBefore(expiresAt) || invoiceId == null || invoiceId.isBlank()
+                || intentId == null || intentId.isBlank() || !"jpy".equals(approved.currency())) return Optional.empty();
+        try {
+            var observed = readFinalized(Invoice.retrieve(invoiceId), invoiceId);
+            if (!intentId.equals(observed.paymentIntentId()) || !ApprovedPlanInvoiceVerifier.matches(approved, observed)) {
+                return Optional.empty();
+            }
+            PaymentIntent intent = PaymentIntent.retrieve(intentId);
+            if (!matchesAction(intent, invoiceId, intentId, approved) || !clock.instant().isBefore(expiresAt)) {
+                return Optional.empty();
+            }
+            return Optional.of(new StripePaymentProvider.ManualPlanInvoiceAction(intent.getClientSecret(), expiresAt));
+        } catch (IllegalStateException changedInvoice) {
+            return Optional.empty();
+        } catch (StripeException e) {
+            // Stripe の応答や例外に含まれ得る client secret を伝播させない。
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    private boolean matchesAction(PaymentIntent intent, String invoiceId, String intentId,
+            ApprovedPlanInvoiceVerifier.Terms approved) {
+        if (intent == null || !intentId.equals(intent.getId()) || !invoiceId.equals(intent.getInvoice())
+                || !approved.customer().equals(intent.getCustomer()) || !approved.paymentMethod().equals(intent.getPaymentMethod())
+                || !Objects.equals(approved.gross(), intent.getAmount()) || !Objects.equals(0L, intent.getAmountReceived())
+                || !"jpy".equals(intent.getCurrency()) || !"requires_action".equals(intent.getStatus())
+                || !List.of("card").equals(intent.getPaymentMethodTypes()) || intent.getNextAction() == null) return false;
+        String actionType = intent.getNextAction().getType();
+        String prefix = intentId + "_secret_";
+        String secret = intent.getClientSecret();
+        return ("use_stripe_sdk".equals(actionType) || "redirect_to_url".equals(actionType))
+                && secret != null && secret.startsWith(prefix) && !secret.substring(prefix.length()).isBlank();
     }
 
     private ApprovedPlanInvoiceVerifier.Finalized readFinalized(Invoice invoice, String invoiceId) {

@@ -5,6 +5,7 @@ import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceItem;
 import com.stripe.model.InvoiceLineItem;
 import com.stripe.model.InvoiceLineItemCollection;
+import com.stripe.model.PaymentIntent;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.InvoiceCreateParams;
 import com.stripe.param.InvoiceFinalizeInvoiceParams;
@@ -15,6 +16,9 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Map;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -111,6 +115,87 @@ class StripeManualPlanInvoiceIoTest {
             verify(wrongCard, never()).pay(any(InvoicePayParams.class), any(RequestOptions.class));
             verify(appliedCredit, never()).pay(any(InvoicePayParams.class), any(RequestOptions.class));
         }
+    }
+
+    @Test
+    void 未払いの同一請求書だけ追加認証を読み取り操作やログ用表現に秘密値を出さない() throws Exception {
+        var invoice = openInvoice("pm_approved", 1100L);
+        var now = Instant.parse("2026-12-20T01:00:00Z");
+        var until = now.plusSeconds(60);
+        var clock = Clock.fixed(now, ZoneOffset.UTC);
+        try (var invoices = mockStatic(Invoice.class); var intents = mockStatic(PaymentIntent.class)) {
+            invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(invoice);
+            intents.when(() -> PaymentIntent.retrieve("pi_approved")).thenReturn(actionIntent());
+
+            var action = io.findAction("in_diff", "pi_approved", terms, until, clock).orElseThrow();
+
+            assertThat(action.clientSecret()).isEqualTo("pi_approved_secret_example");
+            assertThat(action.expiresAt()).isEqualTo(until);
+            assertThat(action.toString()).doesNotContain(action.clientSecret());
+            verify(invoice, never()).pay(any(InvoicePayParams.class), any(RequestOptions.class));
+        }
+    }
+
+    @Test
+    void 承認条件が変わった請求書や期限切れはIntentを照会しない() {
+        var wrongOperation = openInvoice("pm_approved", 1100L);
+        when(wrongOperation.getMetadata()).thenReturn(Map.of(
+                StripeManualPlanInvoiceIo.OPERATION, "another-operation", StripeManualPlanInvoiceIo.CONTRACT, "contract",
+                StripeManualPlanInvoiceIo.SUBSCRIPTION, "sub_current"));
+        var now = Instant.parse("2026-12-20T01:00:00Z");
+        var clock = Clock.fixed(now, ZoneOffset.UTC);
+        try (var invoices = mockStatic(Invoice.class); var intents = mockStatic(PaymentIntent.class)) {
+            assertThat(io.findAction("in_diff", "pi_approved", terms, now, clock)).isEmpty();
+            invoices.verifyNoInteractions();
+            invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(wrongOperation);
+            assertThat(io.findAction("in_diff", "pi_approved", terms, now.plusSeconds(60), clock)).isEmpty();
+            intents.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void Intentの請求書や支払条件または状態が異なる場合は認証情報を返さない() {
+        var invoice = openInvoice("pm_approved", 1100L);
+        var anotherInvoice = actionIntent();
+        anotherInvoice.setInvoice("in_other");
+        var anotherCustomer = actionIntent();
+        anotherCustomer.setCustomer("cus_other");
+        var anotherMethod = actionIntent();
+        anotherMethod.setPaymentMethod("pm_other");
+        var anotherAmount = actionIntent();
+        anotherAmount.setAmount(1101L);
+        var anotherCurrency = actionIntent();
+        anotherCurrency.setCurrency("usd");
+        var paid = actionIntent();
+        paid.setStatus("succeeded");
+        var now = Instant.parse("2026-12-20T01:00:00Z");
+        try (var invoices = mockStatic(Invoice.class); var intents = mockStatic(PaymentIntent.class)) {
+            invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(invoice);
+            intents.when(() -> PaymentIntent.retrieve("pi_approved"))
+                    .thenReturn(anotherInvoice, anotherCustomer, anotherMethod, anotherAmount, anotherCurrency, paid);
+            for (int attempt = 0; attempt < 6; attempt++) {
+                assertThat(io.findAction("in_diff", "pi_approved", terms, now.plusSeconds(60),
+                        Clock.fixed(now, ZoneOffset.UTC))).isEmpty();
+            }
+        }
+    }
+
+    private PaymentIntent actionIntent() {
+        var intent = new PaymentIntent();
+        intent.setId("pi_approved");
+        intent.setInvoice("in_diff");
+        intent.setCustomer("cus_approved");
+        intent.setPaymentMethod("pm_approved");
+        intent.setPaymentMethodTypes(List.of("card"));
+        intent.setAmount(1100L);
+        intent.setAmountReceived(0L);
+        intent.setCurrency("jpy");
+        intent.setStatus("requires_action");
+        var nextAction = new PaymentIntent.NextAction();
+        nextAction.setType("use_stripe_sdk");
+        intent.setNextAction(nextAction);
+        intent.setClientSecret("pi_approved_secret_example");
+        return intent;
     }
 
     private Invoice openInvoice(String paymentMethod, long amountDue) {
