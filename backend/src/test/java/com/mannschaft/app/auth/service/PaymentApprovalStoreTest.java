@@ -123,6 +123,27 @@ class PaymentApprovalStoreTest {
                 .until(() -> !store.consumeForRetry("retry", BINDING));
     }
 
+    @Test
+    void 金額なしとゼロ円は異なる束縛として単回消費される() {
+        var store = new PaymentApprovalStore(redis, Duration.ofMinutes(1));
+        var action = new PaymentApprovalStore.ActionBinding("1", "token", "PORTAL", "org", "customer", "details");
+        var changed = new PaymentApprovalStore.ActionBinding("1", "token", "PORTAL", "org", "other", "details");
+        var zero = new PaymentApprovalStore.ZeroAmountBinding("1", "token", "PORTAL", "org", "customer", "JPY", "details", "method");
+        assertThat(store.create("no-money", action)).isTrue();
+        assertThat(store.verify("no-money", changed)).isFalse();
+        assertThat(store.verify("no-money", zero)).isFalse();
+        assertThat(store.verify("no-money", action)).isTrue();
+        assertThat(store.consume("no-money", zero)).isFalse();
+        assertThat(store.isConsumed("no-money", action)).isFalse();
+        assertThat(store.consume("no-money", action)).isTrue();
+        assertThat(store.isConsumed("no-money", action)).isTrue();
+        assertThat(store.isConsumed("no-money", changed)).isFalse();
+        assertThat(store.consume("no-money", action)).isFalse();
+        assertThat(store.create("zero-money", zero)).isTrue();
+        assertThat(store.verify("zero-money", zero)).isTrue();
+        assertThat(store.consume("zero-money", zero)).isTrue();
+    }
+
     private int race(java.util.concurrent.Callable<Boolean> action) throws Exception {
         var executor = Executors.newFixedThreadPool(2);
         try {
