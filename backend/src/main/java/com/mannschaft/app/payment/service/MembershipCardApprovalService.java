@@ -1,10 +1,12 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
 import com.mannschaft.app.auth.service.UserEligibilityQueryService;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
@@ -23,7 +25,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** カード登録開始を本人確認に束縛し、確認済みの同じ SetupIntent からだけ既定カードを更新する。 */
@@ -39,13 +40,15 @@ public class MembershipCardApprovalService {
     private final StripePaymentProvider stripe;
     private final UserEligibilityQueryService eligibility;
     private final UserRowLockService users;
+    private final UserOperationGuard activeUser;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     public MembershipCardApprovalService(PaymentApprovalService approvals, StripeCustomerRepository customers,
                                          MembershipCardSetupRepository setups, PaymentMethodService paymentMethods,
                                          StripePaymentProvider stripe, UserEligibilityQueryService eligibility,
-                                         UserRowLockService users, @Qualifier("wallClock") Clock clock,
+                                         UserRowLockService users, UserOperationGuard activeUser,
+                                         @Qualifier("wallClock") Clock clock,
                                          PlatformTransactionManager transactionManager) {
         this.approvals = approvals;
         this.customers = customers;
@@ -54,6 +57,7 @@ public class MembershipCardApprovalService {
         this.stripe = stripe;
         this.eligibility = eligibility;
         this.users = users;
+        this.activeUser = activeUser;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -143,10 +147,20 @@ public class MembershipCardApprovalService {
         return customer == null ? null : customer.getDefaultPaymentMethod();
     }
 
-    @Transactional
     public String confirm(PaymentApprovalActor actor, String setupIntentId) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (setupIntentId == null || setupIntentId.isBlank()) throw approvalRequired();
-        requireActive(actor);
+        try {
+            // auth は決済側の独立した更新が確定するまで、退会と共通の users 行ロックを保持する。
+            return activeUser.withActiveUser(actor.userId(),
+                    () -> transaction.execute(status -> confirmInPaymentTransaction(actor, setupIntentId)));
+        } catch (BusinessException failure) {
+            if (failure.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) throw approvalRequired();
+            throw failure;
+        }
+    }
+
+    private String confirmInPaymentTransaction(PaymentApprovalActor actor, String setupIntentId) {
         StripeCustomerEntity customer = customers.lockByUserId(actor.userId()).orElseThrow(this::approvalRequired);
         MembershipCardSetupEntity setup = setups.lockForConfirmation(setupIntentId, actor.userId())
                 .orElseThrow(this::approvalRequired);

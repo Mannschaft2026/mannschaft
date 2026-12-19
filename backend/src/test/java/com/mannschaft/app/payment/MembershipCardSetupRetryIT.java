@@ -74,7 +74,8 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
                             .userId(user).stripeCustomerId(CUSTOMER).build());
                     String token = accessTokens.issueAccessToken(user, List.of("USER"));
                     String jti = accessTokens.parseAccessToken(token).getId();
-                    var binding = cards.binding(new PaymentApprovalActor(user, SessionHashUtil.hash(jti)));
+                    var actor = new PaymentApprovalActor(user, SessionHashUtil.hash(jti));
+                    var binding = cards.binding(actor);
                     var approvalId = approvals.prepare(binding);
                     assertThat(approvalStore.verify(approvalId.toString(), binding)).isTrue();
                     String key = "membership-card-" + approvalId;
@@ -97,6 +98,15 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
                     assertThat(jdbc.queryForObject(
                             "SELECT COUNT(*) FROM membership_card_setups WHERE user_id = ? AND setup_intent_id = ?",
                             Long.class, user, "seti_membership_retry")).isEqualTo(1L);
+
+                    when(stripe.inspectMembershipSetupIntent("seti_membership_retry")).thenReturn(
+                            new StripePaymentProvider.CompletedSetupIntent(CUSTOMER, "pm_membership_retry", "succeeded"));
+                    assertThat(cards.confirm(actor, "seti_membership_retry")).isEqualTo("pm_membership_retry");
+                    assertThat(cards.confirm(actor, "seti_membership_retry")).isEqualTo("pm_membership_retry");
+                    verify(stripe, times(1)).setApprovedMembershipDefault(CUSTOMER, "pm_membership_retry",
+                            "membership-card-default-" + approvalId);
+                    assertThat(customers.findByUserId(user).orElseThrow().getDefaultPaymentMethod())
+                            .isEqualTo("pm_membership_retry");
                 } finally {
                     jdbc.update("DELETE FROM membership_card_setups WHERE user_id = ?", user);
                     jdbc.update("DELETE FROM stripe_customers WHERE user_id = ?", user);
