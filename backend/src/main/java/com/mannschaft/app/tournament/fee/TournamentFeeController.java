@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.dto.CheckoutResponse;
 import com.mannschaft.app.tournament.fee.dto.CreateTournamentFeeRequest;
 import com.mannschaft.app.tournament.fee.dto.TournamentFeeResponse;
@@ -74,6 +75,7 @@ public class TournamentFeeController {
                 feeService.listFees(orgId, tournamentId, SecurityUtils.getCurrentUserId())));
     }
 
+    @AuthorizedInService
     @GetMapping("/teams/{teamId}")
     @Operation(summary = "自チームに適用される大会参加費一覧")
     public ResponseEntity<ApiResponse<List<TournamentFeeResponse>>> listForTeam(
@@ -92,6 +94,7 @@ public class TournamentFeeController {
         return ResponseEntity.noContent().build();
     }
 
+    @AuthorizedInService
     @PostMapping("/{feeId}/teams/{teamId}/checkout/status")
     @Operation(summary = "自分が開始したチーム大会費の支払状態")
     public ResponseEntity<?> checkoutStatus(@PathVariable Long orgId, @PathVariable Long tournamentId,
@@ -101,6 +104,7 @@ public class TournamentFeeController {
                 PaymentApprovalActor.require(request), body.approvalId(), body.idempotencyKey())));
     }
 
+    @AuthorizedInService
     @PostMapping("/{feeId}/teams/{teamId}/checkout")
     @Operation(summary = "自チーム分の参加費支払い（Stripe Checkout）",
             description = "自チーム ADMIN/DEPUTY_ADMIN のみ。実処理は F08.2 の checkout フローに委譲")
