@@ -70,6 +70,12 @@ public class BillingPlanChangeService {
     private final BillingPlanChangeGateway planChangeGateway;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mannschaft.app.billing.BillingManualPlanInvoicePreparationService manualPreparation;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mannschaft.app.billing.BillingManualPlanInvoiceDispatchService manualDispatch;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final BillingPlanApprovalService approval;
     private final PaymentApprovalService approvals;
     /** AC-136/AC-138: change の作成・同期失敗を監査する（PR6a {@code BILLING_CANCEL_*} と同型）。 */
@@ -150,13 +156,13 @@ public class BillingPlanChangeService {
         }
 
         PreparationAttempt firstAttempt = newTransactionTemplate.execute(
-                tx -> prepare(actorId, contractId, request, requestBody, null, true, paymentActor));
+                tx -> prepare(actorId, contractId, request, requestBody, null, true, paymentActor, false));
         Prepared prepared;
         if (firstAttempt.customerToPrepare() != null) {
             // 事前検証の tx を閉じてから顧客を解決し、次の tx で認可と preview を再検証する。
             PreparedCustomerLink customerLink = sagaService.prepareCustomerLink(firstAttempt.customerToPrepare());
             prepared = newTransactionTemplate.execute(
-                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false, paymentActor).reservation());
+                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false, paymentActor, false).reservation());
         } else {
             prepared = firstAttempt.reservation();
         }
@@ -193,6 +199,80 @@ public class BillingPlanChangeService {
 
         BillingPlanChangeGateway.PlanChangeApplyResult finalResult = result;
         return newTransactionTemplate.execute(tx -> finalizeChange(prepared.changeId(), finalResult));
+    }
+
+    /** 検分専用。公開入口は別途停止したまま。0円および未完成条件は起票しない。 */
+    BillingContractChangeResponse changeWithManualInvoice(long actorId, UUID contractId, BillingPlanChangeRequest request,
+            String idempotencyKey, String requestBody, PaymentApprovalActor actor) {
+        com.mannschaft.app.common.transaction.NonTransactionalEntryGuard.assertNoActiveTransaction();
+        if (actor == null || actor.userId() != actorId || request.transactionId() == null || manualPreparation == null || manualDispatch == null
+                || entityManager == null) throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        var confirmation = approval.resolve(actor, contractId, request.previewId());
+        var approved = confirmation.details();
+        if (approved.initialAmount() <= 0) throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE);
+        approvals.consume(request.transactionId(), confirmation.binding());
+        var refreshed = planChangeGateway.previewPlanChange(new BillingPlanChangeGateway.PlanChangePreviewCommand(
+                approved.subscription(), approved.stripePrice(), approved.members(), approved.prorationAt()));
+        if (!matchesApprovedPreview(approved, refreshed)) throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        PreparationAttempt first = newTransactionTemplate.execute(
+                tx -> prepare(actorId, contractId, request, requestBody, null, true, actor, true));
+        Prepared prepared;
+        if (first.customerToPrepare() != null) {
+            PreparedCustomerLink link = sagaService.prepareCustomerLink(first.customerToPrepare());
+            prepared = newTransactionTemplate.execute(tx -> prepare(actorId, contractId, request, requestBody, link, false, actor, true).reservation());
+        } else prepared = first.reservation();
+        var saved = approval.requireApprovedDetails(prepared.changeId());
+        String approvedSeal = detailsSeal(approved);
+        if (!approved.equals(saved) || !approvedSeal.equals(detailsSeal(saved))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        var terms = new com.mannschaft.app.payment.stripe.StripePaymentProvider.ManualPlanInvoiceTerms(
+                prepared.operationId().toString(), contractId.toString(), saved.stripeCustomer(), saved.subscription(),
+                saved.paymentMethod(), saved.currency(), saved.initialAmount(), saved.amountExcludingTax(), saved.taxAmount(), saved.lines());
+        sagaService.markCallingStripe(prepared.operationId());
+        try {
+            var invoice = manualPreparation.prepare(actorId, request.transactionId(), approvedSeal, terms);
+            newTransactionTemplate.executeWithoutResult(tx -> bindManualInvoice(prepared, invoice.invoiceRef(), saved));
+            manualDispatch.send(actorId, request.transactionId(), approvedSeal, terms, invoice);
+        } catch (RuntimeException e) {
+            // Stripe の結果不明や永続化失敗では pointer を保持し、同じ試行の照合を待つ。
+            try { sagaService.quarantine(prepared.operationId(), "MANUAL_PLAN_OUTCOME_UNKNOWN"); }
+            catch (RuntimeException quarantineFailure) { e.addSuppressed(quarantineFailure); }
+            throw e;
+        }
+        var current = changeRepository.findByIdAndDeletedAtIsNull(prepared.changeId())
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+        return new BillingContractChangeResponse(current.getId(), current.getStatus(), current.getEffectiveAt());
+    }
+
+    private String detailsSeal(BillingPlanApprovalService.Details details) {
+        try { return sha256(objectMapper.writeValueAsString(details)); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("承認内容を検証できません", e); }
+    }
+
+    /** operation → contract → change の順でロックし、同一 Invoice だけを一度保存する。 */
+    private void bindManualInvoice(Prepared prepared, String invoiceRef, BillingPlanApprovalService.Details saved) {
+        if (invoiceRef == null || invoiceRef.isBlank()) throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        var operation = entityManager.find(com.mannschaft.app.billing.BillingContractOperationEntity.class,
+                prepared.operationId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (operation == null || operation.getDeletedAt() != null || !operation.isManualPlanInvoice()
+                || operation.getStatus() != com.mannschaft.app.billing.BillingOperationStatus.CALLING_STRIPE
+                || !java.util.Objects.equals(operation.getContractId(), prepared.contract().getId())) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        var contract = entityManager.find(BillingContractEntity.class, prepared.contract().getId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        var change = entityManager.find(BillingContractChangeEntity.class, prepared.changeId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (contract == null || contract.getDeletedAt() != null || contract.getStatus() != com.mannschaft.app.billing.ContractStatus.ACTIVE
+                || contract.getCancelledAt() != null || !java.util.Objects.equals(contract.getPspCustomerRef(), saved.stripeCustomer())
+                || !java.util.Objects.equals(contract.getPspSubscriptionRef(), saved.subscription())
+                || change == null || change.getDeletedAt() != null
+                || !java.util.Objects.equals(change.getOperationId(), prepared.operationId())
+                || !java.util.Objects.equals(change.getContractId(), contract.getId())
+                || change.getStatus() != BillingContractChangeStatus.PENDING_PAYMENT
+                || (change.getStripeInvoiceRef() != null && !change.getStripeInvoiceRef().equals(invoiceRef))) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        if (change.getStripeInvoiceRef() == null) { change.setStripeInvoiceRef(invoiceRef); changeRepository.saveAndFlush(change); }
     }
 
     private static void requireApprovedCardInvoicePath() {
@@ -241,7 +321,7 @@ public class BillingPlanChangeService {
 
     private PreparationAttempt prepare(long actorId, UUID contractId, BillingPlanChangeRequest request,
                                        String requestBody, PreparedCustomerLink customerLink,
-                                       boolean canPrepareCustomerOutsideTransaction, PaymentApprovalActor paymentActor) {
+                                       boolean canPrepareCustomerOutsideTransaction, PaymentApprovalActor paymentActor, boolean manualInvoice) {
         BillingChangePreviewEntity preview = changePreviewRepository
                 .findByIdAndContractIdAndDeletedAtIsNull(request.previewId(), contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
@@ -319,7 +399,7 @@ public class BillingPlanChangeService {
         String requestHash = sha256(requestBody);
         OperationReservation reservation = sagaService.reserve(new ReserveCommand(
                 contractId, BillingOperationKind.PLAN_CHANGE, request.version(),
-                BillingOperationActorKind.USER, actorId, requestHash), customerLink);
+                BillingOperationActorKind.USER, actorId, requestHash, manualInvoice), customerLink);
 
         BillingContractChangeEntity change = BillingContractChangeEntity.builder()
                 .operationId(reservation.operationId())
