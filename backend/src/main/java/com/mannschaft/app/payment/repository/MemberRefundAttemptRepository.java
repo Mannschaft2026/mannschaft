@@ -11,4 +11,6 @@ import org.springframework.data.jpa.repository.Lock;
 public interface MemberRefundAttemptRepository extends JpaRepository<MemberRefundAttemptEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberRefundAttemptEntity> findByApprovalId(UUID approvalId);
+
+    boolean existsByMemberPaymentIdAndStatusNot(Long memberPaymentId, MemberRefundAttemptEntity.Status status);
 }

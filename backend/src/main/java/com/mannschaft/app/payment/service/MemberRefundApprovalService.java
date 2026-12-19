@@ -1,0 +1,148 @@
+package com.mannschaft.app.payment.service;
+
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.payment.PaymentErrorCode;
+import com.mannschaft.app.payment.PaymentMethod;
+import com.mannschaft.app.payment.PaymentStatus;
+import com.mannschaft.app.payment.entity.MemberPaymentEntity;
+import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
+import com.mannschaft.app.payment.entity.PaymentItemEntity;
+import com.mannschaft.app.payment.repository.MemberPaymentRepository;
+import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import java.util.Objects;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+
+/** 会費返金の正本を照合し、Stripe 呼出し前に承認済み試行を永続化する。 */
+@Service
+@RequiredArgsConstructor
+public class MemberRefundApprovalService {
+    private final AccessControlService access;
+    private final PaymentItemService items;
+    private final MemberPaymentRepository payments;
+    private final MemberRefundAttemptRepository attempts;
+    private final StripePaymentProvider stripe;
+    private final PaymentApprovalService approvals;
+    private final NameResolverService names;
+    private final SecretTokenVault vault = new SecretTokenVault();
+
+    public enum Scope { TEAM, ORGANIZATION }
+    public record Prepared(UUID transactionId, Long paymentId, String itemName, String recipientName,
+                           long amountMinor, String currency, String feeBearer) { }
+    public record Reservation(UUID attemptId, String chargeId, long amountMinor, String refundId,
+                              MemberRefundAttemptEntity.Status status) { }
+    private record Snapshot(MemberPaymentEntity payment, PaymentItemEntity item,
+                            StripePaymentProvider.RefundableCharge charge) { }
+
+    @Transactional(readOnly = true)
+    public Prepared prepare(Scope scope, Long scopeId, Long itemId, Long paymentId, PaymentApprovalActor actor) {
+        var item = authorize(scope, scopeId, itemId, actor);
+        var payment = payments.findByIdAndPaymentItemId(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        var snapshot = snapshot(payment, item);
+        UUID approval = approvals.prepare(binding(scope, scopeId, actor, snapshot));
+        Long recipientId = payment.getPayerUserId() == null ? payment.getUserId() : payment.getPayerUserId();
+        return new Prepared(approval, paymentId, item.getName(), names.resolveUserDisplayName(recipientId),
+                snapshot.charge().remainingMinor(), snapshot.charge().currency(), "PLATFORM");
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentApprovalStore.Binding currentBinding(Scope scope, Long scopeId, Long itemId, Long paymentId,
+                                                       PaymentApprovalActor actor) {
+        var item = authorize(scope, scopeId, itemId, actor);
+        var payment = payments.findByIdAndPaymentItemId(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        return binding(scope, scopeId, actor, snapshot(payment, item));
+    }
+
+    /** 取引・認可・Stripe 残額を行ロック下で再評価し、Stripe の書込み前に commit する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Reservation reserve(Scope scope, Long scopeId, Long itemId, Long paymentId, UUID approvalId,
+                               PaymentApprovalActor actor) {
+        var item = authorize(scope, scopeId, itemId, actor);
+        var payment = payments.findForRefundUpdate(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        if (approvalId == null) throw required();
+        var existing = attempts.findByApprovalId(approvalId);
+        if (existing.isPresent()) {
+            var attempt = existing.get();
+            if (!attempt.getMemberPaymentId().equals(paymentId) || !attempt.getPaymentItemId().equals(itemId)
+                    || !attempt.getActorUserId().equals(actor.userId())
+                    || !attempt.getSessionHash().equals(actor.sessionHash())
+                    || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
+                    || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED) throw required();
+            var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(),
+                    attempt.getStripeChargeId(), attempt.getCapturedMinor(), attempt.getRefundedMinor(),
+                    attempt.getCurrency(), null);
+            var binding = binding(scope, scopeId, actor, new Snapshot(payment, item, historical));
+            if (!attempt.getBindingHash().equals(vault.hash(binding.toString()))) throw required();
+            approvals.requireConsumed(approvalId, binding);
+            return result(attempt);
+        }
+        if (attempts.existsByMemberPaymentIdAndStatusNot(paymentId, MemberRefundAttemptEntity.Status.FAILED)) {
+            throw required();
+        }
+        var snapshot = snapshot(payment, item);
+        var binding = binding(scope, scopeId, actor, snapshot);
+        approvals.consume(approvalId, binding);
+        var charge = snapshot.charge();
+        var attempt = attempts.saveAndFlush(MemberRefundAttemptEntity.builder().approvalId(approvalId)
+                .memberPaymentId(paymentId).paymentItemId(itemId).actorUserId(actor.userId())
+                .sessionHash(actor.sessionHash()).bindingHash(vault.hash(binding.toString()))
+                .stripePaymentIntentId(charge.paymentIntentId()).stripeChargeId(charge.chargeId())
+                .amountMinor(charge.remainingMinor()).capturedMinor(charge.capturedMinor())
+                .refundedMinor(charge.refundedMinor()).currency(charge.currency())
+                .status(MemberRefundAttemptEntity.Status.RESERVED).build());
+        return result(attempt);
+    }
+
+    private PaymentItemEntity authorize(Scope scope, Long scopeId, Long itemId, PaymentApprovalActor actor) {
+        if (scope == null || scopeId == null || itemId == null || actor == null
+                || actor.userId() == null || actor.sessionHash() == null || actor.sessionHash().isBlank()) throw required();
+        access.checkAdminOrAbove(actor.userId(), scopeId, scope.name());
+        return scope == Scope.TEAM ? items.findByIdAndTeamIdOrThrow(itemId, scopeId)
+                : items.findByIdAndOrganizationIdOrThrow(itemId, scopeId);
+    }
+
+    private Snapshot snapshot(MemberPaymentEntity payment, PaymentItemEntity item) {
+        if (payment.getPaymentMethod() != PaymentMethod.STRIPE) {
+            throw new BusinessException(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
+        }
+        if (payment.getStatus() != PaymentStatus.PAID) throw required();
+        // Connect の返金は送金巻き戻し・手数料配分を伴うため、独立経路の完成まで誤って単純 Refund に通さない。
+        if (payment.getEscrowTransactionId() != null || payment.getStripePaymentIntentId() == null) throw required();
+        var charge = stripe.retrieveRefundableCharge(payment.getStripePaymentIntentId());
+        if (charge.transferId() != null || charge.remainingMinor() <= 0 || payment.getCurrency() == null
+                || !payment.getCurrency().equalsIgnoreCase(charge.currency())) throw required();
+        return new Snapshot(payment, item, charge);
+    }
+
+    private PaymentApprovalStore.Binding binding(Scope scope, Long scopeId, PaymentApprovalActor actor, Snapshot snapshot) {
+        var p = snapshot.payment();
+        var c = snapshot.charge();
+        String contents = String.join(":", p.getId().toString(), p.getUserId().toString(),
+                Objects.toString(p.getPayerUserId(), "none"), vault.hash(snapshot.item().getName()),
+                c.paymentIntentId(), c.chargeId(), Long.toString(c.capturedMinor()),
+                Long.toString(c.refundedMinor()), "PLATFORM");
+        return new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(), "MEMBER_PAYMENT_REFUND",
+                scope.name() + ":" + scopeId, p.getId().toString(), c.remainingMinor(), c.currency(), contents,
+                "ORIGINAL_PAYMENT_METHOD");
+    }
+
+    private Reservation result(MemberRefundAttemptEntity a) {
+        return new Reservation(a.getId(), a.getStripeChargeId(), a.getAmountMinor(), a.getStripeRefundId(), a.getStatus());
+    }
+
+    private BusinessException required() { return new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
+}

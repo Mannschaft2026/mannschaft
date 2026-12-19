@@ -192,6 +192,12 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberPaymentEntity> findByIdAndPaymentItemId(Long id, Long paymentItemId);
 
+    /** 返金予約と他の返金・状態変更を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.id = :id AND p.paymentItemId = :itemId")
+    Optional<MemberPaymentEntity> findForRefundUpdate(@Param("id") Long id, @Param("itemId") Long itemId);
+
+
     // === F08.9 P1 Wave2: 払い手分離・money rail 連結クエリ（V74.001 追加列対応）===
 
     /**
