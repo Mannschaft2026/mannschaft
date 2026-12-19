@@ -92,15 +92,7 @@ public class MemberPaymentBatchApprovalService {
                         recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(accountId, "JPY")
                                 .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L));
                 long allocated = FeeRecoveryCalculator.recoveryToApply(remaining, snapshot.chargeAmount(), snapshot.applicationFeeAmount());
-                var line = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, allocated);
-                var confirmed = line.snapshot();
-                if (!snapshot.payeeConnectAccountId().equals(confirmed.payeeConnectAccountId())
-                        || !snapshot.stripeAccountId().equals(confirmed.stripeAccountId())
-                        || snapshot.chargeAmount() != confirmed.chargeAmount()
-                        || snapshot.applicationFeeAmount() != confirmed.applicationFeeAmount()
-                        || !snapshot.feePolicy().equals(confirmed.feePolicy())) {
-                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                }
+                var line = singles.withRecovery(current, allocated);
                 remainingRecovery.put(snapshot.payeeConnectAccountId(), remaining - allocated);
                 lines.add(line);
                 total = Math.addExact(total, line.prepared().amount());

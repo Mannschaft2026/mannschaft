@@ -182,6 +182,26 @@ public class MemberPaymentApprovalService {
         return new BatchLine(q.prepared(), q.binding(), q.snapshot(), q.donation());
     }
 
+    /** 照会済み明細の回収配分だけを置換し、認可や価格を二重照会しない。 */
+    public BatchLine withRecovery(BatchLine line, long recovery) {
+        if (recovery < 0) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        try {
+            Contents c = json.readValue(line.binding().contents(), Contents.class);
+            ApprovedChargeSnapshot old = line.snapshot();
+            if (!old.equals(c.snapshot())) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            var snapshot = new ApprovedChargeSnapshot(old.chargeAmount(), old.currency(), old.payeeConnectAccountId(),
+                    old.stripeAccountId(), old.paymentMethodId(), old.confirmImmediately(), old.applicationFeeAmount(),
+                    old.feePolicy(), recovery);
+            var changed = new Contents(c.itemId(), c.itemName(), c.itemType(), c.startsOn(), c.endsOn(), c.beneficiary(),
+                    c.beneficiaryName(), c.recipient(), c.stripeAccount(), c.faceAmount(), c.payerFee(), snapshot,
+                    c.tournamentContext());
+            var b = line.binding();
+            var binding = new PaymentApprovalStore.Binding(b.user(), b.session(), b.operation(), b.scope(), b.purchaseKey(),
+                    b.amount(), b.currency(), json.writeValueAsString(changed), b.paymentMethod());
+            return new BatchLine(line.prepared(), binding, snapshot, line.donation());
+        } catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
+    }
+
     private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
         return quote(itemId, beneficiary, actor, null, null);
     }
