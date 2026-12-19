@@ -5,11 +5,13 @@ import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Attempt;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.AttemptNotFoundException;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionAlreadyFinishedException;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Kind;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State;
@@ -21,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -82,11 +85,25 @@ public class ShiftBudgetPublicationCoordinator {
      * 始めたりシフトAPI・監査・通知へ入ったりしてはならない。
      */
     public Result execute(OperationKey key, Supplier<JsonNode> budgetWrite) {
-        assertNoActiveTransaction();
         Objects.requireNonNull(budgetWrite, "budgetWrite");
+        return executePrepared(key, attemptId -> budgetWrite);
+    }
+
+    /** 同じ試行の予約済み勤務枠を取得し、予算TX外で自領の書き込みを準備する。 */
+    Result executeRecord(OperationKey key, Function<Optional<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
+        if (key.kind() != Kind.RECORD) {
+            throw new IllegalArgumentException("消化記録の業務キーが必要です");
+        }
+        Objects.requireNonNull(prepareWrite, "prepareWrite");
+        return executePrepared(key, attemptId -> prepareWrite.apply(
+                shift.readReservedSlot(key.scheduleId(), key.generation(), attemptId, key.slotId())));
+    }
+
+    private Result executePrepared(OperationKey key, Function<UUID, Supplier<JsonNode>> prepareWrite) {
+        assertNoActiveTransaction();
         Attempt attempt = journal.begin(key, UuidV7.generate());
         try {
-            return executeAttempt(key, budgetWrite, attempt);
+            return executeAttempt(key, prepareWrite, attempt);
         } catch (AttemptNotFoundException missing) {
             // 先行する再配送が解放・終端確定まで済ませた場合は、退会消去との競合を通常の終端として返す。
             if (!attempt.id().equals(missing.attemptId())) {
@@ -98,14 +115,14 @@ public class ShiftBudgetPublicationCoordinator {
         }
     }
 
-    private Result executeAttempt(OperationKey key, Supplier<JsonNode> budgetWrite, Attempt attempt) {
+    private Result executeAttempt(OperationKey key, Function<UUID, Supplier<JsonNode>> prepareWrite, Attempt attempt) {
         if (attempt.state().isTerminal()) {
             return finish(attempt, Status.BUSY);
         }
 
         ReservationState reservation = shift.reserve(key.scheduleId(), key.generation(), attempt.id());
         return switch (reservation) {
-            case ACTIVE -> writeGranted(attempt.id(), budgetWrite);
+            case ACTIVE -> writeGranted(attempt.id(), prepareWrite);
             case BUSY -> new Result(Status.BUSY, null);
             case UNAVAILABLE -> finish(journal.abort(attempt.id()), Status.UNAVAILABLE);
             case ABORTED -> finish(readMatchingTerminal(key, attempt.id(), State.ABORTED), Status.BUSY);
@@ -125,12 +142,13 @@ public class ShiftBudgetPublicationCoordinator {
         return journal.tryFinishExecution(key, completion);
     }
 
-    private Result writeGranted(UUID attemptId, Supplier<JsonNode> budgetWrite) {
+    private Result writeGranted(UUID attemptId, Function<UUID, Supplier<JsonNode>> prepareWrite) {
         Attempt granted = journal.markGranted(attemptId);
         if (granted.state().isTerminal()) {
             // 予約応答の喪失や遅延中に予算の終端が先行していても、業務書き込みに進まない。
             return finish(granted, Status.BUSY);
         }
+        Supplier<JsonNode> budgetWrite = Objects.requireNonNull(prepareWrite.apply(attemptId), "budgetWrite");
         Attempt outcome = budgetTransaction.execute(status ->
                 journal.completeInCurrentTransaction(attemptId, budgetWrite));
         return finish(Objects.requireNonNull(outcome), Status.BUSY);

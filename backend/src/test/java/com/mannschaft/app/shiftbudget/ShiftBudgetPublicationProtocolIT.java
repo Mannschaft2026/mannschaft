@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mannschaft.app.auth.api.ShiftBudgetPublicationAuditApi;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
@@ -9,9 +10,13 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Input;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Outcome;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -24,11 +29,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +50,12 @@ import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoord
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator.Status.UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 /** 異なる所有TXを組み合わせ、公開変更と実際の清掃をMySQLで順序づける。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -61,6 +76,9 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetConsumptionService budget;
     @Autowired private ShiftBudgetPublicationCoordinator coordinator;
     @Autowired private ShiftBudgetReservedPublicationCleanup reservedCleanup;
+    @Autowired private ShiftBudgetReservedPublicationRecord reservedRecord;
+    @Autowired private ShiftBudgetFailedEventService failedEvents;
+    @Autowired private ObjectMapper mapper;
     @Autowired private ShiftBudgetPublicationAuditApi publicationAudit;
     @PersistenceContext private EntityManager em;
 
@@ -116,6 +134,9 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     void cleanup() {
         if (scheduleId > 0) {
             jdbc.update("DELETE FROM shift_budget_publication_operations WHERE shift_schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_budget_publication_executions WHERE shift_schedule_id = ?", scheduleId);
+            jdbc.update("DELETE FROM shift_budget_failed_events WHERE organization_id = ? AND source_id = ?",
+                    organizationId, scheduleId);
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_consumptions WHERE shift_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocationId);
@@ -313,6 +334,115 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                     AND state = 'ABORTED' AND result IS NULL AND released_at IS NOT NULL
                 """, Long.class, scheduleId, slotId)).isOne();
         assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void reservedRecordUsesCurrentSlotDateHoursAndAssignedUsersAndReplaysTheStoredResult() {
+        var executionId = UUID.randomUUID();
+        var workDate = SLOT_DATE.plusDays(1);
+        jdbc.update("""
+                UPDATE shift_slots SET slot_date = ?, start_time = '22:00:00', end_time = '01:30:00',
+                    ends_next_day = TRUE WHERE id = ?
+                """, workDate, slotId);
+        reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+
+        var first = reservedRecord.execute(recordKey(executionId, ACTOR), teamId, date -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(date).isEqualTo(workDate);
+            assertThat(activeReservationCount()).isOne();
+            return Optional.of(new Input(allocationId, organizationId, new BigDecimal("200.00")));
+        });
+        assertThat(first.outcome()).isEqualTo(Outcome.PROCESSED);
+        assertThat(first.recordResult()).isEqualTo(RECORDED);
+        assertThat(first.allocationId()).isEqualTo(allocationId);
+        assertThat(first.organizationId()).isEqualTo(organizationId);
+
+        assertThat(reservedRecord.execute(recordKey(executionId, ACTOR), teamId, date -> {
+            throw new AssertionError("確定済みの計上入力を取り直した");
+        })).isEqualTo(first);
+        assertThat(currentGenerationConsumptionCount()).isOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT work_date FROM shift_budget_consumptions
+                WHERE shift_id = ? AND slot_id = ? AND publication_generation = ?
+                """, LocalDate.class, scheduleId, slotId, GENERATION)).isEqualTo(workDate);
+        assertThat(amount()).isEqualByComparingTo("700.00");
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void reservedRecordSkipsDeletedMissingAndUnassignedSlotsWithoutResolvingBudgetInputs() {
+        var missing = OperationKey.record(UUID.randomUUID(), scheduleId, GENERATION, Long.MAX_VALUE, ACTOR);
+        assertThat(reservedRecord.execute(missing, teamId, date -> {
+            throw new AssertionError("存在しない勤務枠の計上入力を解決した");
+        }).outcome()).isEqualTo(Outcome.SLOT_UNAVAILABLE);
+
+        var unassigned = recordKey(UUID.randomUUID(), ACTOR + 1);
+        assertThat(reservedRecord.execute(unassigned, teamId, date -> {
+            throw new AssertionError("割当されていない利用者の計上入力を解決した");
+        }).outcome()).isEqualTo(Outcome.USER_UNASSIGNED);
+
+        jdbc.update("UPDATE shift_slots SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", slotId);
+        var deleted = recordKey(UUID.randomUUID(), ACTOR);
+        assertThat(reservedRecord.execute(deleted, teamId, date -> {
+            throw new AssertionError("削除済み勤務枠の計上入力を解決した");
+        }).outcome()).isEqualTo(Outcome.SLOT_UNAVAILABLE);
+
+        assertThat(currentGenerationConsumptionCount()).isZero();
+        assertThat(failureReasons()).isEmpty();
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void rateFailureRollsBackWithItsJournalAndHandoffIsWrittenOnceAfterRetry() {
+        var key = recordKey(UUID.randomUUID(), ACTOR);
+        assertThatThrownBy(() -> reservedRecord.execute(key, teamId, date -> {
+            throw new IllegalStateException("時給の読み取りに失敗");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("時給の読み取りに失敗");
+        assertThat(failureReasons()).isEmpty();
+        assertThat(activeReservationCount()).isOne();
+
+        var interruptedFailureService = mock(ShiftBudgetFailedEventService.class);
+        doAnswer(call -> {
+            failedEvents.recordFailureInCurrentTransaction(call.getArgument(0), call.getArgument(1),
+                    call.getArgument(2), call.getArgument(3), call.getArgument(4));
+            throw new IllegalStateException("失敗行の記録後・予算確定前に停止");
+        }).when(interruptedFailureService).recordFailureInCurrentTransaction(anyLong(), any(), anyLong(),
+                anyMap(), anyString());
+        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper);
+
+        assertThatThrownBy(() -> interrupted.execute(key, teamId,
+                date -> Optional.of(new Input(allocationId, organizationId, null))))
+                .isInstanceOf(IllegalStateException.class).hasMessage("失敗行の記録後・予算確定前に停止");
+        assertThat(failureReasons()).isEmpty();
+        assertThat(activeReservationCount()).isOne();
+
+        var committed = reservedRecord.execute(key, teamId,
+                date -> Optional.of(new Input(allocationId, organizationId, null)));
+        assertThat(committed.outcome()).isEqualTo(Outcome.HANDED_OFF);
+        assertThat(committed.rateProblem()).isEqualTo(ShiftBudgetReservedPublicationRecord.RateProblem.MISSING);
+        assertThat(reservedRecord.execute(key, teamId, date -> {
+            throw new AssertionError("引き継ぎ済みの時給を取り直した");
+        })).isEqualTo(committed);
+        assertThat(failureReasons()).containsExactly("MISSING");
+
+        var another = reservedRecord.execute(recordKey(UUID.randomUUID(), ACTOR), teamId,
+                date -> Optional.of(new Input(allocationId, organizationId, BigDecimal.ZERO)));
+        assertThat(another.outcome()).isEqualTo(Outcome.HANDED_OFF);
+        assertThat(another.rateProblem()).isEqualTo(ShiftBudgetReservedPublicationRecord.RateProblem.NON_POSITIVE);
+        assertThat(failureReasons()).containsExactlyInAnyOrder("MISSING", "NON_POSITIVE");
+        assertThat(currentGenerationConsumptionCount()).isZero();
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    private OperationKey recordKey(UUID executionId, long userId) {
+        return OperationKey.record(executionId, scheduleId, GENERATION, slotId, userId);
+    }
+
+    private List<String> failureReasons() {
+        return jdbc.queryForList("""
+                SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.reason')) FROM shift_budget_failed_events
+                WHERE organization_id = ? AND source_id = ? AND event_type = 'CONSUMPTION_RECORD'
+                """, String.class, organizationId, scheduleId);
     }
 
     private long activeReservationCount() {
