@@ -22,7 +22,7 @@ public class BillingCancelResumeApprovalService {
     private final PaymentApprovalService approvals;
 
     record Resolved(ActionBinding binding, CancelResumeQuote quote) { }
-    record Prepared(UUID transactionId, Long version, CancelResumeQuote quote) { }
+    record Prepared(UUID transactionId, Long version, CancelResumeQuote quote, String approvalContext) { }
 
     Resolved resolve(PaymentApprovalActor actor, UUID contractId, long version, String key) {
         var scope = cancel.authorize(actor.userId(), contractId);
@@ -43,7 +43,26 @@ public class BillingCancelResumeApprovalService {
 
     Prepared prepare(PaymentApprovalActor actor, UUID contractId, long version, String key) {
         var resolved = resolve(actor, contractId, version, key);
-        return new Prepared(approvals.prepare(resolved.binding()), version, resolved.quote());
+        return new Prepared(approvals.prepare(resolved.binding()), version, resolved.quote(), resolved.binding().contents());
+    }
+
+    ActionBinding bindingForRequest(PaymentApprovalActor actor, UUID contractId, String key, String context) {
+        if (key == null || key.isBlank() || key.length() > 36 || context == null || context.isBlank()) throw required();
+        var scope = cancel.authorize(actor.userId(), contractId);
+        return new ActionBinding(actor.userId().toString(), actor.sessionHash(), "BILLING_CANCEL_RESUME",
+                scope.scopeKind().name() + ":" + scope.scopeId(), key, context);
+    }
+
+    void consume(PaymentApprovalActor actor, UUID contractId, long version, String key, UUID id, String context) {
+        if (id == null) throw required();
+        ActionBinding supplied = bindingForRequest(actor, contractId, key, context);
+        if (!supplied.equals(resolve(actor, contractId, version, key).binding())) throw required();
+        approvals.consume(id, supplied);
+    }
+
+    void requireConsumed(PaymentApprovalActor actor, UUID contractId, String key, UUID id, String context) {
+        if (id == null) throw required();
+        approvals.requireConsumed(id, bindingForRequest(actor, contractId, key, context));
     }
 
     private BusinessException required() { return new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
