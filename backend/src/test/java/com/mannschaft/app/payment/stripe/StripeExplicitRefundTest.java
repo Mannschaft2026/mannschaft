@@ -56,12 +56,32 @@ class StripeExplicitRefundTest {
                         assertThat(params.getPaymentIntent()).isEqualTo("pi_test");
                         assertThat(params.getReverseTransfer()).isNull();
                         assertThat(params.getRefundApplicationFee()).isNull();
+                        assertThat(params.getMetadata()).containsEntry("mannschaftRefundAttemptKey", "member-refund-42");
                         assertThat(params.getAmount()).isEqualTo(825L);
                         assertThat(options.getIdempotencyKey()).isEqualTo("member-refund-42");
                         return result;
                     });
             assertThat(provider.createExplicitRefund("pi_test", 825L, 42L, 7L, "member-refund-42"))
                     .isEqualTo(new StripePaymentProvider.ExplicitRefund("re_test", "pending"));
+        }
+    }
+    @Test
+    void 返金状態照会では元PIとChargeと試行キーを取得する() throws Exception {
+        Refund refund = new Refund();
+        refund.setId("re_test");
+        refund.setStatus("succeeded");
+        refund.setPaymentIntent("pi_test");
+        refund.setCharge("ch_test");
+        refund.setAmount(825L);
+        refund.setCurrency("jpy");
+        refund.setMetadata(java.util.Map.of("mannschaftRefundAttemptKey", "member-refund-42"));
+        try (MockedStatic<Refund> refunds = mockStatic(Refund.class)) {
+            refunds.when(() -> Refund.retrieve("re_test")).thenReturn(refund);
+            var result = provider.retrieveExplicitRefund("re_test");
+            assertThat(result.paymentIntentId()).isEqualTo("pi_test");
+            assertThat(result.chargeId()).isEqualTo("ch_test");
+            assertThat(result.amountMinor()).isEqualTo(825L);
+            assertThat(result.attemptKey()).isEqualTo("member-refund-42");
         }
     }
 }

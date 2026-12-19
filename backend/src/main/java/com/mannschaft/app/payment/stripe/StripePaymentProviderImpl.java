@@ -46,6 +46,7 @@ import com.stripe.param.ProductCreateParams;
 import com.stripe.param.ProductUpdateParams;
 import com.stripe.model.PriceSearchResult;
 import com.stripe.param.RefundCreateParams;
+import com.stripe.param.RefundListParams;
 import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceRetrieveParams;
@@ -65,6 +66,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Stripe 決済プロバイダー実装。Stripe Java SDK を使用した本番実装。
@@ -612,7 +614,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         try {
             RefundCreateParams params = RefundCreateParams.builder().setPaymentIntent(stripePaymentIntentId)
                     .setAmount(amountMinor).putMetadata("memberPaymentId", memberPaymentId.toString())
-                    .putMetadata("refundedBy", refundedBy.toString()).build();
+                    .putMetadata("refundedBy", refundedBy.toString())
+                    .putMetadata("mannschaftRefundAttemptKey", idempotencyKey).build();
             RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
             Refund refund = Refund.create(params, options);
             return new ExplicitRefund(refund.getId(), refund.getStatus());
@@ -620,6 +623,48 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             log.error("Stripe 返金作成失敗: paymentIntentId={}, memberPaymentId={}", stripePaymentIntentId, memberPaymentId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
+    }
+
+    @Override
+    public Optional<ExplicitRefundDetails> findExplicitRefund(String paymentIntentId, String attemptKey) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || attemptKey == null || attemptKey.isBlank()) {
+            throw new IllegalArgumentException("元決済と試行キーが必要です");
+        }
+        try {
+            var params = RefundListParams.builder().setPaymentIntent(paymentIntentId).setLimit(100L).build();
+            var matches = new java.util.ArrayList<ExplicitRefundDetails>();
+            int scanned = 0;
+            for (Refund refund : Refund.list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                if (refund.getMetadata() != null && attemptKey.equals(refund.getMetadata().get("mannschaftRefundAttemptKey"))) {
+                    matches.add(toExplicitRefundDetails(refund));
+                }
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public ExplicitRefundDetails retrieveExplicitRefund(String refundId) {
+        if (refundId == null || refundId.isBlank()) throw new IllegalArgumentException("返金IDが必要です");
+        try {
+            return toExplicitRefundDetails(Refund.retrieve(refundId));
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private ExplicitRefundDetails toExplicitRefundDetails(Refund refund) {
+        if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
+                || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null
+                || refund.getMetadata() == null || refund.getMetadata().get("mannschaftRefundAttemptKey") == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return new ExplicitRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(), refund.getCharge(),
+                refund.getAmount(), refund.getCurrency(), refund.getMetadata().get("mannschaftRefundAttemptKey"));
     }
 
     @Override

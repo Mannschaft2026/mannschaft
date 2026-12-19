@@ -125,6 +125,15 @@ public interface StripePaymentProvider {
 
     record ExplicitRefund(String refundId, String status) { }
 
+    /** 送信結果不明時、試行固有 metadata に一致する Stripe Refund を照合する。 */
+    java.util.Optional<ExplicitRefundDetails> findExplicitRefund(String paymentIntentId, String attemptKey);
+
+    /** Stripe Refund の状態・元 Charge・額を照合する。 */
+    ExplicitRefundDetails retrieveExplicitRefund(String refundId);
+
+    record ExplicitRefundDetails(String refundId, String status, String paymentIntentId, String chargeId,
+                                 long amountMinor, String currency, String attemptKey) { }
+
 
     /**
      * Stripe Checkout Session の状態を取得する（手動再同期用）。
