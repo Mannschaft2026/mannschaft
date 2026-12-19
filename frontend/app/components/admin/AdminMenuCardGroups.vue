@@ -10,7 +10,7 @@ import {
  * 項目 0 件のグループは見出しごと描画しない。全体 0 件は空状態（エラー表示ではない）。
  */
 export interface AdminMenuCardItem {
-  key: ScopeAdminMenuKey
+  key: ScopeAdminMenuKey | 'no-shows' | 'penalty-settings'
   labelKey: string
   icon: string
   group: ScopeAdminMenuGroup
