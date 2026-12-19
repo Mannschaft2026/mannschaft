@@ -350,6 +350,53 @@ class FollowListCursorContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(Api.class)
+    @DisplayName("AC7: 最終4API経路のfirst/seek実SQLとbind型・実効limitを証跡化する")
+    void captureActualPageSql(Api api) throws Exception {
+        capturePageSql(api, "open");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Api.class)
+    @ExtendedScopeClosed
+    @DisplayName("AC7: 閉鎖時も型集合を先に絞ったfirst/seek SQLを証跡化する")
+    void captureActualClosedPageSql(Api api) throws Exception {
+        capturePageSql(api, "closed");
+    }
+
+    private void capturePageSql(Api api, String mode) throws Exception {
+        add(api, 21, FollowerType.USER, AT);
+        var observed = new ArrayList<java.util.Map<String, Object>>();
+        String cursor;
+        try (BoundSqlCapture.Window capture = BoundSqlCapture.open()) {
+            JsonNode first = page(api, owner, "20", null);
+            assertMeta(first, 20, true);
+            cursor = first.path("meta").path("nextCursor").asText();
+            observed.add(pageStatement("first", capture));
+        }
+        try (BoundSqlCapture.Window capture = BoundSqlCapture.open()) {
+            JsonNode next = page(api, owner, "20", cursor);
+            assertMeta(next, 20, false);
+            observed.add(pageStatement("seek", capture));
+        }
+        var output = java.nio.file.Path.of("build/reports/follow-list/sql-" + api.name() + "-" + mode + ".json");
+        java.nio.file.Files.createDirectories(output.getParent());
+        java.nio.file.Files.writeString(output, mapper.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(java.util.Map.of("api", api.name(), "targetId", owner, "statements", observed)));
+    }
+
+    private java.util.Map<String, Object> pageStatement(String phase, BoundSqlCapture.Window capture) {
+        var statement = capture.boundStatements().stream()
+                .filter(item -> item.sql().toLowerCase(java.util.Locale.ROOT).contains(" from follows "))
+                .filter(item -> item.sql().toLowerCase(java.util.Locale.ROOT).contains(" order by "))
+                .findFirst().orElseThrow();
+        String sql = statement.sql().toLowerCase(java.util.Locale.ROOT);
+        assertThat(sql).contains("created_at desc", "id desc", "limit 21").doesNotContain(" offset ", " is null");
+        assertThat(statement.parameterTypes()).doesNotContain("UNKNOWN");
+        return java.util.Map.of("phase", phase, "sql", statement.sql(), "parameterTypes", statement.parameterTypes());
+    }
+
     private static boolean displaySelect(String sql) {
         String normalized = sql.toLowerCase(java.util.Locale.ROOT);
         return normalized.startsWith("select") && (normalized.contains(" users ")

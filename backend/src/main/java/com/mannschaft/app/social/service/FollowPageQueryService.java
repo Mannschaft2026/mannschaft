@@ -9,6 +9,8 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.social.SocialMapper;
+import com.mannschaft.app.social.FollowerType;
+import java.util.EnumSet;
 import com.mannschaft.app.social.dto.FollowResponse;
 import com.mannschaft.app.social.entity.FollowEntity;
 import com.mannschaft.app.social.repository.FollowRepository;
@@ -42,9 +44,16 @@ public class FollowPageQueryService {
         Position position = decode(cursor);
         // 公開上限+1を内部取得上限として明示し、共通既定100で再制限しない。
         var pageable = PageRequests.of(0, limit + 1, limit + 1);
-        List<FollowEntity> rows = following
-                ? followRepository.findFollowingPage(userId, usersOnly, position.createdAt(), position.id(), pageable)
-                : followRepository.findFollowersPage(userId, usersOnly, position.createdAt(), position.id(), pageable);
+        var allowedTypes = usersOnly ? EnumSet.of(FollowerType.USER) : EnumSet.allOf(FollowerType.class);
+        List<FollowEntity> rows;
+        if (position.createdAt() == null) {
+            rows = following ? followRepository.findFollowingFirst(userId, allowedTypes, pageable)
+                    : followRepository.findFollowersFirst(userId, allowedTypes, pageable);
+        } else {
+            rows = following
+                    ? followRepository.findFollowingBefore(userId, allowedTypes, position.createdAt(), position.id(), pageable)
+                    : followRepository.findFollowersBefore(userId, allowedTypes, position.createdAt(), position.id(), pageable);
+        }
         boolean hasNext = rows.size() > limit;
         List<FollowEntity> page = hasNext ? rows.subList(0, limit) : rows;
         String next = hasNext ? encode(page.getLast()) : null;

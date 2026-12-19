@@ -14,6 +14,12 @@ async function loadData() {
   loadError.value = null
   try {
     await loadMyFollowers(20)
+  } catch (e) {
+    loadError.value = e
+    handleError(e)
+    return
+  }
+  try {
     // フォロワー件数はプロフィールから取得
     const profile = await socialApi.getMyProfile()
     totalCount.value = profile?.followerCount ?? 0
