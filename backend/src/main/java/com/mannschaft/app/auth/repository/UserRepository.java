@@ -83,6 +83,9 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Query(value = "select case when deleted_at is null and status = 'ACTIVE' then 1 else 0 end from users where id = :id for update", nativeQuery = true)
     Optional<Integer> findActiveFlagForUpdateIncludingDeleted(@Param("id") Long id);
 
+    @Query(value = "select case when deleted_at is null and status = 'ACTIVE' then 1 else 0 end from users where id = :id", nativeQuery = true)
+    Optional<Integer> findActiveFlagIncludingDeleted(@Param("id") Long id);
+
     /**
      * <b>退会申請中のときだけ</b>、その退会試行の識別子（{@code withdrawal_attempt_id}）を
      * 16進文字列で返す（柱③-B PR-3・Codex 単点確認の指定設計）。

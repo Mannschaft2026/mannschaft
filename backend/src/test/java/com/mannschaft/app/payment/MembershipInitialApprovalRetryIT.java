@@ -70,17 +70,18 @@ class MembershipInitialApprovalRetryIT {
     @Autowired StripeCustomerRepository customers; @Autowired PaymentItemRepository items;
     @Autowired EmailOutboxRepository mail; @Autowired EncryptionService encryption; @Autowired ObjectMapper mapper;
     @MockitoBean StripePaymentProvider stripe;
-    ScopeContentFixture fixture; long itemId; String token;
+    ScopeContentFixture fixture; long itemId; String token; String customer; String paymentMethod; String account;
 
     @BeforeEach void seed() {
         new TransactionTemplate(tm).executeWithoutResult(tx -> {
             fixture = ScopeContentFixture.create(em);
             long user = fixture.user(Actor.ADMIN);
+            customer = "cus_initial_" + user; paymentMethod = "pm_initial_" + user; account = "acct_initial_" + user;
             em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id").setParameter("id", user).executeUpdate();
-            customers.save(StripeCustomerEntity.builder().userId(user).stripeCustomerId("cus_initial_retry")
-                    .defaultPaymentMethod("pm_initial_retry").build());
+            customers.save(StripeCustomerEntity.builder().userId(user).stripeCustomerId(customer)
+                    .defaultPaymentMethod(paymentMethod).build());
             accounts.save(ConnectAccountEntity.builder().scopeKind(ScopeKind.TEAM).scopeId(fixture.teamId)
-                    .organizationId(fixture.parentOrgId).stripeAccountId("acct_initial_retry")
+                    .organizationId(fixture.parentOrgId).stripeAccountId(account)
                     .onboardingStatus(OnboardingStatus.READY).chargesEnabled(true).payoutsEnabled(true).build());
             itemId = items.save(PaymentItemEntity.builder().teamId(fixture.teamId).organizationId(fixture.parentOrgId)
                     .name("月会費").type(PaymentItemType.MONTHLY_FEE).amount(BigDecimal.valueOf(3000)).currency("JPY")
@@ -89,8 +90,8 @@ class MembershipInitialApprovalRetryIT {
         });
         token = tokens.issueAccessToken(fixture.user(Actor.ADMIN), List.of("USER"));
         var pi = new StripePaymentProvider.PaymentIntentInfo("pi_initial_retry", "pi_initial_retry_secret", "succeeded");
-        when(stripe.createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq("cus_initial_retry"),
-                anyLong(), eq("acct_initial_retry"), any(), eq("pm_initial_retry"), anyString())).thenReturn(pi);
+        when(stripe.createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq(customer),
+                anyLong(), eq(account), any(), eq(paymentMethod), anyString())).thenReturn(pi);
         when(stripe.retrievePaymentIntentClientSecret("pi_initial_retry")).thenReturn(pi);
         when(stripe.createProduct(anyString(), eq(itemId), anyString())).thenReturn("prod_initial_retry");
         when(stripe.createRecurringPrice(anyString(), any(), eq("JPY"), eq(BillingInterval.MONTHLY), anyString()))
@@ -103,6 +104,68 @@ class MembershipInitialApprovalRetryIT {
     @Test void 外部応答失敗後も同じ承認の初回請求と継続加入を一件に回収する() throws Exception {
         String path = "/api/v1/payment-items/" + itemId + "/subscribe";
         long user = fixture.user(Actor.ADMIN);
+        String challenge = approve(path, user);
+        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
+                .andExpect(status().is5xxServerError());
+        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
+                .andExpect(status().isCreated());
+        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
+                .andExpect(status().isCreated());
+        String otherToken = tokens.issueAccessToken(user, List.of("USER"));
+        mvc.perform(post(path).header("Authorization", bearer(otherToken)).contentType(MediaType.APPLICATION_JSON).content(challenge))
+                .andExpect(status().isConflict());
+        verify(stripe, times(1)).createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq(customer),
+                anyLong(), eq(account), any(), eq(paymentMethod), anyString());
+        Long count = new TransactionTemplate(tm).execute(tx -> ((Number) em.createNativeQuery(
+                "SELECT count(*) FROM membership_subscriptions WHERE payment_item_id = :id").setParameter("id", itemId).getSingleResult()).longValue());
+        assertThat(count).isEqualTo(1L);
+    }
+    @Test void 承認後に払い手が退会した場合は起票せず停止する() throws Exception {
+        String path = "/api/v1/payment-items/" + itemId + "/subscribe";
+        long user = fixture.user(Actor.ADMIN);
+        String challenge = approve(path, user);
+        new TransactionTemplate(tm).executeWithoutResult(tx -> em.createNativeQuery(
+                "UPDATE users SET deleted_at = NOW(6) WHERE id = :id").setParameter("id", user).executeUpdate());
+        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(stripe);
+    }
+
+    @Test void 課金起票中の退会受付はユーザー行の確定まで待つ() throws Exception {
+        String path = "/api/v1/payment-items/" + itemId + "/subscribe";
+        long user = fixture.user(Actor.ADMIN);
+        String challenge = approve(path, user);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(stripe.createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq(customer),
+                anyLong(), eq(account), any(), eq(paymentMethod), anyString())).thenAnswer(call -> {
+                    entered.countDown();
+                    if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                    return new StripePaymentProvider.PaymentIntentInfo("pi_locked", "pi_locked_secret", "succeeded");
+                });
+        when(stripe.createSubscription(anyString(), anyList(), anyString(), anyString(), any(), anyLong(), anyString()))
+                .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_locked", "active", 2000000000L));
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var purchase = executor.submit(() -> mvc.perform(post(path).header("Authorization", bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON).content(challenge)).andReturn().getResponse().getStatus());
+            assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var withdrawalStarted = new java.util.concurrent.CountDownLatch(1);
+            var withdrawal = executor.submit(() -> {
+                withdrawalStarted.countDown();
+                new TransactionTemplate(tm).executeWithoutResult(tx -> em.createNativeQuery(
+                        "UPDATE users SET deleted_at = NOW(6) WHERE id = :id").setParameter("id", user).executeUpdate());
+            });
+            assertThat(withdrawalStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> withdrawal.get(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            release.countDown();
+            assertThat(purchase.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
+            withdrawal.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } finally { release.countDown(); executor.shutdownNow(); }
+    }
+
+    private String approve(String path, long user) throws Exception {
         String payload = mapper.writeValueAsString(Map.of("beneficiaryUserId", user));
         String result = mvc.perform(post(path + "/approvals/prepare").header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -116,20 +179,7 @@ class MembershipInitialApprovalRetryIT {
         String verify = mapper.writeValueAsString(Map.of("beneficiaryUserId", user, "transactionId", approval, "code", code));
         mvc.perform(post(path + "/approvals/email/verify").header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON).content(verify)).andExpect(status().isOk());
-        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
-                .andExpect(status().is5xxServerError());
-        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
-                .andExpect(status().isCreated());
-        mvc.perform(post(path).header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON).content(challenge))
-                .andExpect(status().isCreated());
-        String otherToken = tokens.issueAccessToken(user, List.of("USER"));
-        mvc.perform(post(path).header("Authorization", bearer(otherToken)).contentType(MediaType.APPLICATION_JSON).content(challenge))
-                .andExpect(status().isConflict());
-        verify(stripe, times(1)).createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq("cus_initial_retry"),
-                anyLong(), eq("acct_initial_retry"), any(), eq("pm_initial_retry"), anyString());
-        Long count = new TransactionTemplate(tm).execute(tx -> ((Number) em.createNativeQuery(
-                "SELECT count(*) FROM membership_subscriptions WHERE payment_item_id = :id").setParameter("id", itemId).getSingleResult()).longValue());
-        assertThat(count).isEqualTo(1L);
+        return challenge;
     }
     private String bearer(String value) { return "Bearer " + value; }
 }

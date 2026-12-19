@@ -102,6 +102,12 @@ public class WithdrawalStateQueryService {
         return UUID.fromString(dashed.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /** 起票結果や見積の表示でも退会済み・非ACTIVEを拒否する。 */
+    @Transactional(readOnly = true)
+    public boolean isActiveForPayment(Long userId) {
+        return userId != null && userRepository.findActiveFlagIncludingDeleted(userId).orElse(0) == 1;
+    }
+
     /** 呼出元の書込トランザクション終了までユーザー行をロックして ACTIVE を判定する。 */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public boolean lockIsActive(Long userId) {

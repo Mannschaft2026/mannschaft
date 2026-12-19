@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.BillingInterval;
 import com.mannschaft.app.payment.FeeBreakdown;
@@ -42,6 +43,7 @@ public class MembershipInitialQuoteService {
     private final FeeRecoveryBalanceRepository balances;
     private final StripePaymentProvider stripe;
     private final ProxyInputContext proxy;
+    private final WithdrawalStateQueryService withdrawal;
 
     public record Quote(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, String itemName,
                         ScopeKind scopeKind, Long scopeId, Long organizationId, String customerId,
@@ -49,6 +51,12 @@ public class MembershipInitialQuoteService {
                         BillingInterval interval, long nextChargeAt, FeeBreakdown fee,
                         FeePolicy policy, ApprovedChargeSnapshot charge, boolean proxyMode,
                         Long proxySubjectId, Long proxyConsentId, String proxyInputSource) { }
+
+    public void requireActiveActors(Long payerId, Long beneficiaryId) {
+        if (!withdrawal.isActiveForPayment(payerId) || !withdrawal.isActiveForPayment(beneficiaryId)) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
 
     /** 代理入力の場合も署名済み払い手と検証済み PAYMENT スコープを一致させる。 */
     public void requireProxyPayment(Long payerId) {
@@ -73,6 +81,7 @@ public class MembershipInitialQuoteService {
 
     public Quote resolve(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, Long fixedNextChargeAt, boolean retry) {
         requireProxyPayment(payerId);
+        requireActiveActors(payerId, beneficiaryId);
         access.requireSubscriptionPurchase(itemId, payerId, beneficiaryId);
         var item = items.findByIdOrThrow(itemId);
         if (!Boolean.TRUE.equals(item.getIsRecurring())) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING);
