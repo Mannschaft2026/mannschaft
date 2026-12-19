@@ -86,9 +86,12 @@ public class EscrowPaymentApprovalService {
         var payee = accounts.findById(e.getPayeeConnectAccountId())
                 .filter(a -> a.getDeletedAt() == null)
                 .orElseThrow(this::required);
+        if (!Boolean.TRUE.equals(payee.getPayoutsEnabled())) throw required();
         String contents = String.join(":", e.getSourceKind().name(), e.getSourceId().toString(),
                 Objects.toString(e.getSourceParticipantId(), "none"), e.getPayeeConnectAccountId().toString(),
                 e.getPayeeKind().name(), payee.getScopeKind().name(), payee.getScopeId().toString(), payee.getStripeAccountId(),
+                Objects.toString(payee.getOnboardingStatus()), Objects.toString(payee.getChargesEnabled()),
+                Objects.toString(payee.getPayoutsEnabled()),
                 e.getStripePaymentIntentId(), e.getFaceAmount().toString(), e.getApplicationFeeAmount().toString(),
                 e.getCaptureMode().name(), Objects.toString(e.getPayerStripeCustomerId(), "none"),
                 vault.hash(listingTitle(e)));

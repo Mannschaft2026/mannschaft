@@ -81,7 +81,7 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
                 .endAt(now.plusDays(4)).applicationDeadline(now.plusDays(1)).autoCancelAt(now.plusDays(2))
                 .capacity(10).minCapacity(1).createdBy(999L).build());
         var payee = accounts.saveAndFlush(ConnectAccountEntity.builder().scopeKind(ScopeKind.USER).scopeId(payeeUserId)
-                .stripeAccountId("acct_approval_test").build());
+                .stripeAccountId("acct_approval_test").payoutsEnabled(true).build());
         var escrow = escrows.saveAndFlush(EscrowTransactionEntity.builder()
                 .sourceKind(EscrowSourceKind.RECRUITMENT).sourceId(listing.getId()).sourceParticipantId(20L)
                 .captureMode(EscrowCaptureMode.MANUAL).payerScopeKind(ScopeKind.USER).payerScopeId(999L)
