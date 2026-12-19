@@ -126,6 +126,7 @@ function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION') {
         transactionId: APPROVAL_ID, contractId: CONTRACT_ID, previewId: PREVIEW_ID, fromPlan: 'BASIC', toPlan: 'FULL',
         amount: 1500, currency: 'JPY', nextAmount: 2000, nextAt: '2026-10-01T00:00:00Z',
         expiresAt: '2026-09-16T00:10:00Z',
+        paymentMethodBrand: 'Visa', paymentMethodLast4: '0042',
         lines: [{ amount: 1500, currency: 'JPY', description: '変更分' }],
         nextLines: [{ amount: 2000, currency: 'JPY', description: '次月分' }],
       } }
@@ -163,6 +164,7 @@ async function confirmWithEmail(wrapper: Awaited<ReturnType<typeof openDialogAnd
   await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
   await flushPromises()
   expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+  expect(wrapper.text()).toContain('Visa •••• 0042')
 
   const passkey = wrapper.find('[data-testid="passkey"]')
   if (passkey.exists()) {

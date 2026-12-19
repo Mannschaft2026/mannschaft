@@ -295,6 +295,8 @@ interface PlanChangeApprovalTerms {
   nextAmount: number
   nextAt: string
   expiresAt: string
+  paymentMethodBrand: string
+  paymentMethodLast4: string
   lines: PlanChangeApprovalLine[]
   nextLines: PlanChangeApprovalLine[]
 }
@@ -345,6 +347,8 @@ function dismissPlanChangeApproval() {
 function validPlanChangeTerms(data: PlanChangeApprovalTerms) {
   return !!data.transactionId && Number.isSafeInteger(data.amount) && data.amount >= 0
     && Number.isSafeInteger(data.nextAmount) && data.nextAmount >= 0 && data.currency === 'JPY'
+    && typeof data.paymentMethodBrand === 'string' && data.paymentMethodBrand.trim().length > 0
+    && typeof data.paymentMethodLast4 === 'string' && /^\d{4}$/.test(data.paymentMethodLast4)
     && Array.isArray(data.lines) && Array.isArray(data.nextLines)
     && [...data.lines, ...data.nextLines].every(line => Number.isSafeInteger(line.amount) && line.currency === data.currency)
 }
@@ -989,6 +993,7 @@ defineExpose({ load })
       :open="true"
       :item="displayedPlanChangeApproval.toPlan"
       :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"
+      :payment-method="`${displayedPlanChangeApproval.paymentMethodBrand} •••• ${displayedPlanChangeApproval.paymentMethodLast4}`"
       :passkey-available="displayedPlanChangeFlow.passkeyAvailable.value"
       :email-available="true"
       :authenticate-passkey="() => displayedPlanChangeFlow.passkey(displayedPlanChangeApproval!.transactionId)"
