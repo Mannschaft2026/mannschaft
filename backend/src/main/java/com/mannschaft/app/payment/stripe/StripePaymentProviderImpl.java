@@ -1237,6 +1237,19 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey) {
+        try {
+            CustomerCreateParams params = CustomerCreateParams.builder()
+                    .setEmail(email)
+                    .putMetadata("userId", userId.toString())
+                    .build();
+            return Customer.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build()).getId();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey) {
         try {
             SetupIntent intent = SetupIntent.create(SetupIntentCreateParams.builder()

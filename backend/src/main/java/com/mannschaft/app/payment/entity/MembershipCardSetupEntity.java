@@ -18,13 +18,15 @@ import lombok.NoArgsConstructor;
 public class MembershipCardSetupEntity {
     @Id
     private UUID approvalId;
-    @Column(nullable = false, length = 100)
+    @Column(length = 100)
     private String setupIntentId;
     @Column(nullable = false)
     private Long userId;
     @Column(nullable = false, length = 64)
     private String sessionHash;
-    @Column(nullable = false, length = 100)
+    @Column(length = 100)
+    private String requestedCustomerId;
+    @Column(length = 100)
     private String stripeCustomerId;
     @Column(length = 64)
     private String previousPaymentMethodId;
@@ -33,15 +35,19 @@ public class MembershipCardSetupEntity {
     @Column(nullable = false)
     private Instant expiresAt;
 
-    public MembershipCardSetupEntity(UUID approvalId, String setupIntentId, Long userId, String sessionHash,
-                                     String stripeCustomerId, String previousPaymentMethodId, Instant expiresAt) {
+    public MembershipCardSetupEntity(UUID approvalId, Long userId, String sessionHash, String requestedCustomerId,
+                                     String previousPaymentMethodId, Instant expiresAt) {
         this.approvalId = approvalId;
-        this.setupIntentId = setupIntentId;
         this.userId = userId;
         this.sessionHash = sessionHash;
-        this.stripeCustomerId = stripeCustomerId;
+        this.requestedCustomerId = requestedCustomerId;
         this.previousPaymentMethodId = previousPaymentMethodId;
         this.expiresAt = expiresAt;
+    }
+
+    public void recordSetup(String stripeCustomerId, String setupIntentId) {
+        this.stripeCustomerId = stripeCustomerId;
+        this.setupIntentId = setupIntentId;
     }
 
     public void recordConfirmedMethod(String paymentMethodId) {

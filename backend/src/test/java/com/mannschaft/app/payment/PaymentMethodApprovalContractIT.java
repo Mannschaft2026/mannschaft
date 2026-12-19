@@ -232,8 +232,10 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     private UUID approvedCardSetup() {
         UUID id = UUID.randomUUID();
         String jti = accessTokens.parseAccessToken(authorization.substring("Bearer ".length())).getId();
-        cardSetups.saveAndFlush(new MembershipCardSetupEntity(id, "seti_membership_fixture", actor,
-                SessionHashUtil.hash(jti), CUSTOMER, ORIGINAL_METHOD, Instant.now().plusSeconds(600)));
+        var setup = new MembershipCardSetupEntity(id, actor, SessionHashUtil.hash(jti),
+                CUSTOMER, ORIGINAL_METHOD, Instant.now().plusSeconds(600));
+        setup.recordSetup(CUSTOMER, "seti_membership_fixture");
+        cardSetups.saveAndFlush(setup);
         return id;
     }
 }

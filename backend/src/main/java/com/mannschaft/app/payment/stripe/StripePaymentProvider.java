@@ -451,6 +451,8 @@ public interface StripePaymentProvider {
      */
     SetupIntentInfo createSetupIntent(String customerId);
 
+    String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey);
+
     SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey);
 
     CompletedSetupIntent inspectMembershipSetupIntent(String setupIntentId);

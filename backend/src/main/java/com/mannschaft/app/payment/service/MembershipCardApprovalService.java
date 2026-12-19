@@ -20,7 +20,10 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** カード登録開始を本人確認に束縛し、確認済みの同じ SetupIntent からだけ既定カードを更新する。 */
 @Service
@@ -36,11 +39,13 @@ public class MembershipCardApprovalService {
     private final UserEligibilityQueryService eligibility;
     private final UserRowLockService users;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     public MembershipCardApprovalService(PaymentApprovalService approvals, StripeCustomerRepository customers,
                                          MembershipCardSetupRepository setups, PaymentMethodService paymentMethods,
                                          StripePaymentProvider stripe, UserEligibilityQueryService eligibility,
-                                         UserRowLockService users, @Qualifier("wallClock") Clock clock) {
+                                         UserRowLockService users, @Qualifier("wallClock") Clock clock,
+                                         PlatformTransactionManager transactionManager) {
         this.approvals = approvals;
         this.customers = customers;
         this.setups = setups;
@@ -49,6 +54,8 @@ public class MembershipCardApprovalService {
         this.eligibility = eligibility;
         this.users = users;
         this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Transactional(readOnly = true)
@@ -57,38 +64,89 @@ public class MembershipCardApprovalService {
             throw approvalRequired();
         }
         StripeCustomerEntity customer = customers.findByUserId(actor.userId()).orElse(null);
-        String currentCustomer = customer == null ? "UNREGISTERED" : customer.getStripeCustomerId();
-        String currentDefault = customer == null ? "" : Objects.toString(customer.getDefaultPaymentMethod(), "");
-        return new ActionBinding(actor.userId().toString(), actor.sessionHash(), OPERATION,
-                "USER:" + actor.userId(), OPERATION, currentCustomer + "\n" + currentDefault);
+        return binding(actor, customerId(customer), defaultMethod(customer));
     }
 
-    @Transactional
+    /** 承認と試行を先に確定し、外部応答や確定処理が失敗しても元試行のキーで再送する。 */
     public SetupIntentInfo start(PaymentApprovalActor actor, UUID approvalId) {
-        if (approvalId == null || users.lock(actor.userId()) != UserRowLockService.UserState.ACTIVE) {
+        if (approvalId == null) throw approvalRequired();
+        transaction.executeWithoutResult(status -> reserve(actor, approvalId));
+        return transaction.execute(status -> issue(actor, approvalId));
+    }
+
+    private void reserve(PaymentApprovalActor actor, UUID approvalId) {
+        requireActive(actor);
+        setups.deleteExpiredForUser(actor.userId(), clock.instant());
+        var existing = setups.lockByApprovalId(approvalId, actor.userId());
+        if (existing.isPresent()) {
+            requireSameSession(actor, existing.get());
+            return;
+        }
+        StripeCustomerEntity customer = customers.lockByUserId(actor.userId()).orElse(null);
+        String customerId = customerId(customer);
+        String defaultMethod = defaultMethod(customer);
+        approvals.consume(approvalId, binding(actor, customerId, defaultMethod));
+        setups.save(new MembershipCardSetupEntity(approvalId, actor.userId(), actor.sessionHash(),
+                customerId, defaultMethod, clock.instant().plus(SETUP_LIFETIME)));
+    }
+
+    private SetupIntentInfo issue(PaymentApprovalActor actor, UUID approvalId) {
+        requireActive(actor);
+        MembershipCardSetupEntity setup = setups.lockByApprovalId(approvalId, actor.userId())
+                .orElseThrow(this::approvalRequired);
+        requireSameSession(actor, setup);
+        approvals.requireConsumed(approvalId, binding(actor, setup.getRequestedCustomerId(),
+                setup.getPreviousPaymentMethodId()));
+        StripeCustomerEntity existingCustomer = customers.lockByUserId(actor.userId()).orElse(null);
+        String expectedCustomer = setup.getStripeCustomerId() == null
+                ? setup.getRequestedCustomerId() : setup.getStripeCustomerId();
+        if ((expectedCustomer != null && !expectedCustomer.equals(customerId(existingCustomer)))
+                || !Objects.equals(setup.getPreviousPaymentMethodId(), defaultMethod(existingCustomer))) {
             throw approvalRequired();
         }
-        customers.lockByUserId(actor.userId());
-        approvals.consume(approvalId, binding(actor));
-        String customerId = paymentMethods.getOrCreateStripeCustomerId(actor.userId());
-        StripeCustomerEntity customer = customers.findByUserId(actor.userId()).orElseThrow();
-        SetupIntentInfo setup = stripe.createApprovedMembershipSetupIntent(customerId, "membership-card-" + approvalId);
-        setups.save(new MembershipCardSetupEntity(approvalId, setup.setupIntentId(), actor.userId(), actor.sessionHash(),
-                customerId, customer.getDefaultPaymentMethod(), clock.instant().plus(SETUP_LIFETIME)));
-        return setup;
+        String customerId = paymentMethods.getOrCreateApprovedCustomerId(actor.userId());
+        SetupIntentInfo response = stripe.createApprovedMembershipSetupIntent(customerId, "membership-card-" + approvalId);
+        if (setup.getSetupIntentId() != null && !setup.getSetupIntentId().equals(response.setupIntentId())) {
+            throw approvalRequired();
+        }
+        setup.recordSetup(customerId, response.setupIntentId());
+        return response;
+    }
+
+    private void requireActive(PaymentApprovalActor actor) {
+        if (users.lock(actor.userId()) != UserRowLockService.UserState.ACTIVE) throw approvalRequired();
+    }
+
+    private void requireSameSession(PaymentApprovalActor actor, MembershipCardSetupEntity setup) {
+        if (!setup.getSessionHash().equals(actor.sessionHash()) || !setup.getExpiresAt().isAfter(clock.instant())) {
+            throw approvalRequired();
+        }
+    }
+
+    private ActionBinding binding(PaymentApprovalActor actor, String customerId, String paymentMethodId) {
+        String currentCustomer = Objects.toString(customerId, "UNREGISTERED");
+        String currentMethod = Objects.toString(paymentMethodId, "");
+        return new ActionBinding(actor.userId().toString(), actor.sessionHash(), OPERATION,
+                "USER:" + actor.userId(), OPERATION, currentCustomer + "\n" + currentMethod);
+    }
+
+    private String customerId(StripeCustomerEntity customer) {
+        return customer == null ? null : customer.getStripeCustomerId();
+    }
+
+    private String defaultMethod(StripeCustomerEntity customer) {
+        return customer == null ? null : customer.getDefaultPaymentMethod();
     }
 
     @Transactional
     public StripeCustomerEntity confirm(PaymentApprovalActor actor, String setupIntentId) {
-        if (setupIntentId == null || setupIntentId.isBlank()
-                || users.lock(actor.userId()) != UserRowLockService.UserState.ACTIVE) {
-            throw approvalRequired();
-        }
+        if (setupIntentId == null || setupIntentId.isBlank()) throw approvalRequired();
+        requireActive(actor);
         StripeCustomerEntity customer = customers.lockByUserId(actor.userId()).orElseThrow(this::approvalRequired);
         MembershipCardSetupEntity setup = setups.lockForConfirmation(setupIntentId, actor.userId())
                 .orElseThrow(this::approvalRequired);
-        if (!setup.getSessionHash().equals(actor.sessionHash()) || !setup.getExpiresAt().isAfter(clock.instant())
-                || !setup.getStripeCustomerId().equals(customer.getStripeCustomerId())) {
+        requireSameSession(actor, setup);
+        if (!customer.getStripeCustomerId().equals(setup.getStripeCustomerId())) {
             throw approvalRequired();
         }
 

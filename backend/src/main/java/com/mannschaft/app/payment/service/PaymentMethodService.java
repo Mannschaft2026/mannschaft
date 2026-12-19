@@ -108,6 +108,12 @@ public class PaymentMethodService {
         return getOrCreateStripeCustomer(userId).getStripeCustomerId();
     }
 
+    /** 承認済みカード登録で、応答喪失時も同じ Stripe Customer 作成に収束させる。 */
+    @Transactional
+    public String getOrCreateApprovedCustomerId(Long userId) {
+        return getOrCreateStripeCustomer(userId, "membership-card-customer-" + userId).getStripeCustomerId();
+    }
+
     /**
      * ユーザーが既定 PaymentMethod を登録済みかを<b>DB 参照のみ</b>で判定する
      * （柱③-B PR-2 請求支払者の引継・設計書 §3.6 二段検証の1段目・他ドメイン向け公開 API）。
@@ -137,12 +143,18 @@ public class PaymentMethodService {
      * このメール解決処理は通らない（get-or-create の get 経路）。</p>
      */
     private StripeCustomerEntity getOrCreateStripeCustomer(Long userId) {
+        return getOrCreateStripeCustomer(userId, null);
+    }
+
+    private StripeCustomerEntity getOrCreateStripeCustomer(Long userId, String idempotencyKey) {
         return stripeCustomerRepository.findByUserId(userId)
                 .orElseGet(() -> {
                     String email = membershipSubscriptionService.resolveEmailForStripeCustomer(userId)
                             .orElseThrow(() -> new BusinessException(
                                     PaymentErrorCode.STRIPE_CUSTOMER_TARGET_USER_WITHDRAWN));
-                    String customerId = stripePaymentProvider.createCustomer(email, userId);
+                    String customerId = idempotencyKey == null
+                            ? stripePaymentProvider.createCustomer(email, userId)
+                            : stripePaymentProvider.createApprovedMembershipCustomer(email, userId, idempotencyKey);
                     return stripeCustomerRepository.save(StripeCustomerEntity.builder()
                             .userId(userId)
                             .stripeCustomerId(customerId)
