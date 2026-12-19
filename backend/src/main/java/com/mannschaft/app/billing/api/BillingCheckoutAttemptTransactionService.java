@@ -39,7 +39,7 @@ class BillingCheckoutAttemptTransactionService {
     @Qualifier("wallClock") private final Clock clock;
 
     record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
-    record Dispatch(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, String scopeKind, long scopeId,
+    record Dispatch(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, UUID billingCustomerId, String scopeKind, long scopeId,
                     String stripeCustomer, String stripePrice, String stripeTaxRate, String taxName, int taxBasisPoints,
                     long initialAmount, long monthlyAmount, String currency, Instant nextStart, Instant expiresAt,
                     String productName, String existingSession) { }
@@ -116,7 +116,7 @@ class BillingCheckoutAttemptTransactionService {
         if ((attempt.getStatus() == BillingCheckoutAttemptStatus.RESERVED && !expires.isAfter(clock.instant().plusSeconds(30 * 60L)))
                 || !attempt.getCreatedAt().plusSeconds(23 * 3600L).isAfter(clock.instant())) throw required();
         if (q.nextMonthlyTotal().taxRateBasisPoints() == null) throw required();
-        return new Dispatch(attempt.getId(), attempt.getContractId(), q.quoteId(), approvalId,
+        return new Dispatch(attempt.getId(), attempt.getContractId(), q.quoteId(), approvalId, q.billingCustomerId(),
                 q.scopeKind().name(), q.scopeId(), attempt.getStripeCustomerRef(), attempt.getStripePriceRef(), taxRate,
                 q.nextMonthlyTotal().taxName(), q.nextMonthlyTotal().taxRateBasisPoints(), attempt.getInitialAmount(),
                 attempt.getMonthlyAmount(), attempt.getCurrency(), attempt.getNextStartAt(), expires, q.productKey(),

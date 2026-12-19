@@ -50,11 +50,28 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
     @Column(name = "stripe_schedule_ref", length = 255) private String stripeScheduleRef;
     @Column(name = "stripe_subscription_ref", length = 255) private String stripeSubscriptionRef;
     @Column(name = "verified_checkout_event_ref", length = 255) private String verifiedCheckoutEventRef;
+    @Column(name = "return_success_nonce", length = 36) private String returnSuccessNonce;
+    @Column(name = "return_cancel_nonce", length = 36) private String returnCancelNonce;
+    @Column(name = "return_signing_key_id", length = 128) private String returnSigningKeyId;
+    @Column(name = "return_base_url", length = 1024) private String returnBaseUrl;
+    @Column(name = "return_issued_at") private Instant returnIssuedAt;
+    @Column(name = "return_expires_at") private Instant returnExpiresAt;
     @Enumerated(EnumType.STRING) @Column(name = "status", nullable = false, length = 32)
     private BillingCheckoutAttemptStatus status;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version @Column(name = "version", nullable = false) private Long version;
+
+    void initializeReturnState(String successNonce, String cancelNonce, String keyId, String baseUrl, Instant issuedAt, Instant expiresAt) {
+        if (returnSigningKeyId != null || returnSuccessNonce != null || returnCancelNonce != null
+                || returnBaseUrl != null || returnIssuedAt != null || returnExpiresAt != null) throw new IllegalStateException("return state already initialized");
+        returnSuccessNonce = successNonce;
+        returnCancelNonce = cancelNonce;
+        returnSigningKeyId = keyId;
+        returnBaseUrl = baseUrl;
+        returnIssuedAt = issuedAt;
+        returnExpiresAt = expiresAt;
+    }
 
     void attachSession(String sessionRef, Instant now) {
         if (status == BillingCheckoutAttemptStatus.CHECKOUT_READY && sessionRef.equals(stripeSessionRef)) return;
