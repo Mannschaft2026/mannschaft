@@ -670,13 +670,23 @@ public class TeamController {
             @PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
         Long userId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: 権限の解決は user_roles を見るため、非公開チームで在籍を失ってロールだけが
+        // 残った元管理者に ADMIN と全権限を返し、画面が管理者の導線を出す根拠になっていた。親チーム上限（区分 (b)。docs/security/03
+        // §3.6 により SYSTEM_ADMIN も免除しない）を越えるチームでは、部外者が受け取るのと同じ形（ロールなし・権限なし・管理者でない）を返す。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, SCOPE_TYPE)) {
+            return ResponseEntity.ok(ApiResponse.of(
+                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false)));
+        }
         List<String> permissions = roleService.resolveEffectivePermissions(userId, id, SCOPE_TYPE);
         String roleName = accessControlService.getRoleName(userId, id, SCOPE_TYPE);
         boolean scopeAdmin = accessControlService.isAdmin(userId, id, SCOPE_TYPE);
         boolean canGrantAdminOnly = accessControlService.canActAsScopeAdminOnly(userId, id, SCOPE_TYPE);
+        boolean canCreateVoteSession = accessControlService.hasAdminOrPermissionInScope(
+                userId, id, SCOPE_TYPE, "MANAGE_VOTES");
         boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
-                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly, scopeAdminOrDeputy)));
+                new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
+                        canCreateVoteSession, scopeAdminOrDeputy)));
     }
 
     /**

@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import type { ChartRecordDetail, CreateChartRecordRequest, UpdateChartRecordRequest } from '~/types/chart'
+import type {
+  ChartRecordDetail,
+  ChartStaffCandidate,
+  CreateChartRecordRequest,
+  UpdateChartRecordRequest,
+} from '~/types/chart'
 import type { MemberResponse } from '~/types/member'
 import { parseDatePickerDate, toLocalDateString } from '~/utils/localDate'
 
 /**
  * カルテの作成・編集フォーム（CMP-261204-1816）。
  *
- * - 作成: 顧客は MEMBER から選ぶ（BE の customerUserId は @NotNull）。担当は ADMIN/DEPUTY_ADMIN から選び、既定は自分。
+ * - 作成: 顧客は MEMBER から選ぶ（BE の customerUserId は @NotNull）。担当は担当者候補 API の結果から選び、既定は自分。
  *   来店日の既定は利用者のタイムゾーンでの今日（暦日）。
  * - 編集: 顧客は変更不可。来店日は読み取り専用（BE の update が visitDate を反映しないため。M4・BE は別 CMP）。
  *   BE の update は未送信の項目を null で上書きするため、未編集の既存値（staffUserId を含む）と version をすべて持ち回す。
  *   顧客への共有は UpdateChartRecordRequest に無いため、別引数で返し、呼び出し側が PATCH /share を呼ぶ。
+ * - 担当（CMP-261207-0105）: 候補は GET /teams/{teamId}/charts/staff-candidates の結果だけ（BE の担当者の検証と同じ判定）。
+ *   BE の更新は送られた担当者を毎回検証するため、現担当者が候補に無ければ「指定できない担当者（変更が必要）」と示し、
+ *   別の担当者を選ぶか外すまで保存させない。
  */
 const props = defineProps<{
   chart?: ChartRecordDetail
-  /** チームの全メンバー（GET /teams/{slug}/members/all）。顧客・担当の候補の元 */
+  /** チームの全メンバー（GET /teams/{slug}/members/all）。顧客の候補の元 */
   members: MemberResponse[]
+  /** 担当者候補（GET /teams/{teamId}/charts/staff-candidates）。担当の選択肢はこれだけ */
+  staffCandidates: ChartStaffCandidate[]
   /** 作成時の担当の既定値（ログイン中の利用者） */
   defaultStaffUserId?: number
   /** 送信中（ALIC-1）。保存ボタンを loading 兼 disabled にし、押下を通知しない */
@@ -35,15 +45,38 @@ const { userTimezone, formatCalendarDay } = useDatetime()
 const isEdit = computed(() => props.chart !== undefined)
 // M1: 顧客候補は MEMBER のみ（画面上の制約。所属の検証は BE の責務・M2 は別 CMP）
 const customerOptions = computed(() => props.members.filter(m => m.roleName === 'MEMBER'))
-// M8: 担当候補は ADMIN / DEPUTY_ADMIN
-const staffOptions = computed(() =>
-  props.members.filter(m => m.roleName === 'ADMIN' || m.roleName === 'DEPUTY_ADMIN'),
-)
+
+interface StaffOption {
+  userId: number
+  displayName: string
+  disabled: boolean
+}
+
+function isCandidate(userId: number | null | undefined): boolean {
+  return userId != null && props.staffCandidates.some(c => c.userId === userId)
+}
+
+// CMP-261207-0105: 担当候補は担当者候補 API の結果だけ。候補に無い現担当者は「指定できない担当者」として選べない形で残す
+const staffOptions = computed<StaffOption[]>(() => {
+  const options: StaffOption[] = props.staffCandidates
+    .filter((c): c is ChartStaffCandidate & { userId: number } => c.userId != null)
+    .map(c => ({ userId: c.userId, displayName: c.displayName ?? t('chartRecord.fallback.staff'), disabled: false }))
+  const current = props.chart?.staffUserId
+  if (current != null && !isCandidate(current)) {
+    const name = props.chart?.staffDisplayName || t('chartRecord.fallback.staff')
+    options.unshift({
+      userId: current,
+      displayName: t('chartRecord.form.staffIneligibleOption', { name }),
+      disabled: true,
+    })
+  }
+  return options
+})
 
 function initialStaffUserId(): number | null {
   if (props.chart) return props.chart.staffUserId ?? null
   const self = props.defaultStaffUserId
-  return self != null && staffOptions.value.some(m => m.userId === self) ? self : null
+  return isCandidate(self) ? (self as number) : null
 }
 
 const form = ref({
@@ -61,8 +94,12 @@ const form = ref({
 const { invalid: visitDateInvalid, listeners: visitDateListeners } = useDatePickerManualValidation('yy/mm/dd')
 const { invalid: nextDateInvalid, listeners: nextDateListeners } = useDatePickerManualValidation('yy/mm/dd')
 
+// 選ばれている担当者が候補に無い（保存すると BE が 422 CHART_022 を返す）。外す（null）か候補から選び直すまで保存させない
+const staffIneligible = computed(() => form.value.staffUserId != null && !isCandidate(form.value.staffUserId))
+
 const canSave = computed(() => {
   if (nextDateInvalid.value) return false
+  if (staffIneligible.value) return false
   if (props.chart) return !!props.chart.visitDate && props.chart.version != null
   return form.value.customerUserId != null && form.value.visitDate !== null && !visitDateInvalid.value
 })
@@ -172,9 +209,18 @@ function submit() {
         :options="staffOptions"
         option-label="displayName"
         option-value="userId"
+        option-disabled="disabled"
+        :show-clear="true"
+        :invalid="staffIneligible"
         :placeholder="t('chartRecord.form.staffPlaceholder')"
         class="w-full"
       />
+      <small v-if="staffIneligible" data-testid="chart-form-staff-ineligible" class="text-red-600" role="alert">
+        {{ t('chartRecord.form.staffIneligibleWarning') }}
+      </small>
+      <small v-else-if="staffCandidates.length === 0" data-testid="chart-form-no-staff" class="text-surface-500">
+        {{ t('chartRecord.form.noStaffCandidates') }}
+      </small>
     </div>
 
     <div>

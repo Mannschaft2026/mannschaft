@@ -267,7 +267,9 @@
     "noFollowers": "No followers yet",
     "loadMore": "Load more",
     "unfollow": "Unfollow",
-    "advanced_settings": "Advanced settings"
+    "advanced_settings": "Advanced settings",
+    "follow": "Follow",
+    "followFailed": "Could not complete the follow action. Please try again later."
   },
   "dialog": {
     "confirm_delete": "Are you sure you want to delete this? This action cannot be undone.",
@@ -503,6 +505,14 @@
     "load_error": "Failed to load annual event plan",
     "copy_error": "Failed to copy events",
     "copy_success": "Events from the previous year have been copied"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}",
+    "defaultUserName": "User"
+  },
+  "teamChat": {
+    "pageTitle": "Chat",
+    "selectChannel": "Select a channel"
   },
   "greeting": {
     "earlyMorning": "Good morning",
@@ -1034,6 +1044,20 @@
       "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
       "success": "Post duplicated. Opening the new draft.",
       "failed": "Failed to duplicate the post"
+    },
+    "visibility": {
+      "label": "Visibility",
+      "option": {
+        "PUBLIC": "Public",
+        "FOLLOWERS_ONLY": "Followers only",
+        "PRIVATE": "Only me (private)",
+        "MEMBERS_ONLY": "Members only",
+        "OTHER": "Other (keep current setting)"
+      },
+      "downgradedNotice": "This post uses an anonymous identity, so it cannot be followers-only. Its visibility was changed to \"Only me (private)\". Save to apply the change.",
+      "followersOnlyRealNameOnly": "\"Followers only\" is available only for personal blog posts written under your real name.",
+      "followersOnlyNotAllowed": "\"Followers only\" is available only for personal blog posts under your real name. Please change the visibility.",
+      "lockedWhileBusy": "Visibility cannot be changed until saving or publishing finishes."
     }
   },
   "todo": {
@@ -2497,6 +2521,7 @@
       "noParticipants": "No participants have been registered",
       "attachments": "Attachments",
       "attachment": "Attachment {id}",
+      "attachmentUnavailable": "Attachment unavailable",
       "sourceSchedule": "Original event",
       "openSchedule": "Open event",
       "scheduleUnavailable": "The original event cannot be viewed",
@@ -3118,6 +3143,7 @@
     "roleChangeFailed": "Failed to change role",
     "removed": "Member removed",
     "removeFailed": "Failed to remove member",
+    "removeAria": "Remove {name} from members",
     "remove": {
       "confirmTitle": "Remove member",
       "confirmMessage": "Remove {name} from members?"
@@ -3411,6 +3437,7 @@
       "CLUB": "Club or Circle",
       "CLINIC": "Clinic",
       "CLASS": "Class",
+      "SCHOOL": "School",
       "COMMUNITY": "Community",
       "COMPANY": "Company",
       "FAMILY": "Family",

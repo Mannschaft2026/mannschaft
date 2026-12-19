@@ -12,6 +12,7 @@ import com.mannschaft.app.actionmemo.dto.PublishToTeamResponse;
 import com.mannschaft.app.actionmemo.enums.ActionMemoCategory;
 import com.mannschaft.app.actionmemo.service.ActionMemoAdminService;
 import com.mannschaft.app.actionmemo.service.ActionMemoAnalyticsService;
+import com.mannschaft.app.actionmemo.service.ActionMemoPostTargetService;
 import com.mannschaft.app.actionmemo.service.ActionMemoPublishingService;
 import com.mannschaft.app.actionmemo.service.ActionMemoScopeService;
 import com.mannschaft.app.actionmemo.service.ActionMemoService;
@@ -86,6 +87,9 @@ class ActionMemoControllerPhase3Test {
 
     @MockitoBean
     private ActionMemoScopeService actionMemoScopeService;
+
+    @MockitoBean
+    private ActionMemoPostTargetService actionMemoPostTargetService;
 
     @MockitoBean
     private ActionMemoAnalyticsService actionMemoAnalyticsService;
@@ -268,7 +272,7 @@ class ActionMemoControllerPhase3Test {
                             .name("運用チーム")
                             .isDefault(false)
                             .build());
-            given(actionMemoScopeService.getAvailableTeams(USER_ID)).willReturn(teams);
+            given(actionMemoPostTargetService.getAvailableTeams(USER_ID)).willReturn(teams);
 
             mockMvc.perform(get("/api/v1/action-memos/available-teams"))
                     .andExpect(status().isOk())
@@ -282,7 +286,7 @@ class ActionMemoControllerPhase3Test {
         @Test
         @DisplayName("所属チーム0件: 200 OK で空配列を返す")
         void getAvailableTeams_0件_200() throws Exception {
-            given(actionMemoScopeService.getAvailableTeams(USER_ID)).willReturn(List.of());
+            given(actionMemoPostTargetService.getAvailableTeams(USER_ID)).willReturn(List.of());
 
             mockMvc.perform(get("/api/v1/action-memos/available-teams"))
                     .andExpect(status().isOk())

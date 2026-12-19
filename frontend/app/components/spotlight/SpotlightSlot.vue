@@ -26,6 +26,9 @@ const props = defineProps<{
 const { t } = useI18n()
 const spotlightApi = useSpotlightApi()
 const adPrefsApi = useAdPreferencesApi()
+// ケバブ（広告主の非表示・通報）は範囲外（先行リリース A4-5 T2 / Q4）。広告本文と「広告」ラベルは閉鎖中も出し、
+// メニューと通報モーダルだけ隠す。閉鎖・未取得・取得失敗では ad-preferences・ad-reports を呼ばない。
+const scopeOpen = useExtendedScopeOpen()
 const notification = useNotification()
 
 const house = computed(() => props.item.house ?? null)
@@ -170,6 +173,7 @@ function openReport() {
  */
 async function hideAdvertiser() {
   closeMenu()
+  if (!scopeOpen.value) return
   const advertiserId = house.value?.advertiserAccountId
   if (advertiserId == null) return
   try {
@@ -238,7 +242,7 @@ async function hideAdvertiser() {
       </a>
 
       <!-- ケバブメニュー（HOUSE のみ・第1弾は「この広告主を非表示」のみ／「通報」は F09.19.9 まで出さない） -->
-      <div class="spotlight-menu absolute right-1.5 top-1.5 z-20">
+      <div v-if="scopeOpen" class="spotlight-menu absolute right-1.5 top-1.5 z-20">
         <button
           type="button"
           class="spotlight-menu-toggle flex h-6 w-6 items-center justify-center rounded-full bg-surface-0/80 text-surface-500 backdrop-blur-sm hover:bg-surface-100 dark:bg-surface-800/80 dark:hover:bg-surface-700"
@@ -278,6 +282,7 @@ async function hideAdvertiser() {
 
       <!-- 通報モーダル（F09.19.9） -->
       <AdReportModal
+        v-if="scopeOpen"
         v-model:visible="reportModalVisible"
         :campaign-id="reportCampaignId"
         :operational-campaign-id="reportOperationalCampaignId"
@@ -365,13 +370,13 @@ async function hideAdvertiser() {
     </a>
 
     <!-- アップグレード CTA（広告なしで使う） -->
-    <NuxtLink
+    <GuardedLink
       to="/me/payments/subscriptions"
       class="spotlight-upgrade block border-t border-surface-100 px-3 py-1.5 text-center text-[11px] text-surface-400 hover:text-primary dark:border-surface-700"
       data-testid="spotlight-upgrade"
     >
       {{ t('advertising.spotlight.upgrade_cta') }}
-    </NuxtLink>
+    </GuardedLink>
   </div>
 </template>
 

@@ -115,8 +115,8 @@ class TeamVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTest
         assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, nonMemberUserId)).isFalse();
         // 匿名ユーザー → 不可視
         assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================
@@ -144,8 +144,8 @@ class TeamVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTest
         assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, nonMemberUserId)).isFalse();
         // 匿名ユーザー → 不可視
         assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================

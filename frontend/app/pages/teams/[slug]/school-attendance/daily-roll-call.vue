@@ -350,7 +350,7 @@ watch(teamSlug, () => {
           </div>
         </div>
 
-        <div class="mt-6">
+        <div v-if="canWrite" class="mt-6">
           <Button
             :label="$t('school.attendance.dailyRollCall.submit')"
             :loading="checkingAndSubmitting || submitting"

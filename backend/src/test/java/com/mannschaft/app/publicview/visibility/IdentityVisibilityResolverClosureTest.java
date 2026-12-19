@@ -77,7 +77,7 @@ class IdentityVisibilityResolverClosureTest {
         @Test
         @DisplayName("SYSTEM_ADMIN は従来どおり本名、未ログインは従来どおり汎用ラベル")
         void 管理者と未ログインは影響を受けない() {
-            assertThat(resolve(resolver, AUTHOR, ViewerContext.systemAdmin(1L), NameDisclosureMode.DISPLAY_NAME)
+            assertThat(resolve(resolver, AUTHOR, new ViewerContext(1L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of()), NameDisclosureMode.DISPLAY_NAME)
                     .displayLabel()).isEqualTo("山田 太郎");
             assertThat(resolve(resolver, AUTHOR, ViewerContext.anonymous(), NameDisclosureMode.REAL_NAME)
                     .displayLabel()).isEqualTo(AnonymousLabels.POSTER);

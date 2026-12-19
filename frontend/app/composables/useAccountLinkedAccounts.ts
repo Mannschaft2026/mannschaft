@@ -6,18 +6,62 @@ export function useAccountLinkedAccounts() {
   const { getOAuthProviders, unlinkOAuthProvider, getLineStatus, unlinkLine, getOAuthLinkAuthUrl } =
     useUserSettingsApi()
 
+  // LINE 連携は範囲外（先行リリース A4-5 T4）。閉鎖・未取得・取得失敗では LINE の状態取得・解除を呼ばない（fail-closed）。
+  // OAuth（Google 等）は範囲内なので、LINE とは独立に取得し、LINE の失敗・閉鎖に巻き込まれない。
+  const scopeOpen = useExtendedScopeOpen()
+
   const oauthProviders = ref<OAuthProviderResponse[]>([])
   const lineStatus = ref<UserLineStatusResponse | null>(null)
+  // LINE の取得状態。取得に成功して未連携と確定したときだけ「未連携」の案内を出すために持つ（取得中・失敗と区別する）
+  const lineLoadState = ref<'idle' | 'loading' | 'loaded' | 'failed'>('idle')
+  // 閉鎖→開放などで世代が進んだら、古い取得の結果を捨てる
+  let lineGeneration = 0
 
-  async function loadLinkedAccounts() {
+  async function loadOAuth() {
     try {
-      const [oauthRes, lineRes] = await Promise.all([getOAuthProviders(), getLineStatus()])
-      oauthProviders.value = oauthRes.data
-      lineStatus.value = lineRes.data
+      const res = await getOAuthProviders()
+      oauthProviders.value = res.data
     } catch {
-      /* silent */
+      notification.error(t('settings.linked_accounts.toast.load_error'))
     }
   }
+
+  async function loadLine() {
+    if (!scopeOpen.value) {
+      lineStatus.value = null
+      lineLoadState.value = 'idle'
+      return
+    }
+    const generation = ++lineGeneration
+    lineLoadState.value = 'loading'
+    try {
+      const res = await getLineStatus()
+      if (generation === lineGeneration && scopeOpen.value) {
+        lineStatus.value = res.data
+        lineLoadState.value = 'loaded'
+      }
+    } catch {
+      if (generation === lineGeneration) {
+        lineLoadState.value = 'failed'
+        notification.error(t('settings.linked_accounts.toast.line_load_error'))
+      }
+    }
+  }
+
+  async function loadLinkedAccounts() {
+    await Promise.all([loadOAuth(), loadLine()])
+  }
+
+  // 閉鎖状態が後から確定したとき（未取得→開／開→閉）に追従する
+  watch(scopeOpen, (open) => {
+    if (open) {
+      void loadLine()
+    } else {
+      lineGeneration++
+      lineStatus.value = null
+      lineLoadState.value = 'idle'
+    }
+  })
 
   async function handleUnlinkOAuth(provider: string) {
     try {
@@ -30,14 +74,17 @@ export function useAccountLinkedAccounts() {
   }
 
   async function handleUnlinkLine() {
+    if (!scopeOpen.value) return
     try {
       await unlinkLine()
-      lineStatus.value = {
-        ...lineStatus.value!,
-        isLinked: false,
-        lineUserId: null,
-        displayName: null,
-        pictureUrl: null,
+      if (lineStatus.value) {
+        lineStatus.value = {
+          ...lineStatus.value,
+          isLinked: false,
+          lineUserId: null,
+          displayName: null,
+          pictureUrl: null,
+        }
       }
       notification.success(t('settings.linked_accounts.toast.line_unlink_success'))
     } catch {
@@ -84,6 +131,7 @@ export function useAccountLinkedAccounts() {
   return {
     oauthProviders,
     lineStatus,
+    lineLoadState,
     loadLinkedAccounts,
     handleUnlinkOAuth,
     handleUnlinkLine,

@@ -7,6 +7,7 @@
       "hiddenContent": "This content is not available",
       "loading": "Checking access...",
       "notPayable": "This content is covered by a membership fee for members. Once you become a member, you can pay and view it. For details, please contact an administrator.",
+      "purchaseUnavailable": "Payment is not available at the moment. For details, please contact an administrator.",
       "goToTeam": "View the team page",
       "goToOrganization": "View the organization page"
     },
@@ -221,7 +222,9 @@
       "pending": "Pending",
       "noReceipts": "No receipts",
       "loadError": "Failed to load payment records",
-      "loadReceiptError": "Failed to load receipt"
+      "loadReceiptError": "Failed to load receipt",
+      "unknownPaymentItem": "Unknown payment item",
+      "unknownScope": "Unknown group"
     },
     "summary": {
       "expired": "Expired",

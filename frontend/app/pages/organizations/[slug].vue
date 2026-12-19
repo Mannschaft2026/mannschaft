@@ -58,6 +58,9 @@ const {
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
+/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+
 const {
   settings: widgetVisibilitySettings,
   fetch: fetchWidgetVisibility,
@@ -477,7 +480,28 @@ useAdminSegmentGuard({
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
-const featureVisibility = useScopeFeatureVisibility('organization', orgSlug, roleName, () => !adminLens.value)
+/**
+ * 機能の表示設定（feature-display-policies）は、シェルの判定（組織詳細の取得）が終わって閲覧できると決まってから取得する
+ * （CMP-261124-0159 PR-E2EFIX）。判定前・拒否（org=null）の間は実ロールを渡さない。
+ */
+const featureVisibility = useScopeFeatureVisibility(
+  'organization',
+  orgSlug,
+  () => (org.value ? roleName.value : null),
+  () => !adminLens.value,
+)
+
+/**
+ * 子ページ（NuxtPage）を描かずに、シェルが最終的な表示を出しているか（テンプレートの分岐と同じ条件）。
+ * このとき遷移の読み込み表示をシェルが終える（CMP-261124-0159 PR-E2EFIX。useSettleNavigationWithoutChildPage）。
+ */
+const childPageSkipped = computed(() => {
+  if (!isShellRoute.value) return childNotFound.value
+  // シェルの読み込みを始める前（setup 直後）と読み込み中は、まだ判定していない
+  if (!orgLoaded.value || loading.value || roleLoading.value || memberSubtabsLoading.value) return false
+  return !org.value || childNotFound.value
+})
+useSettleNavigationWithoutChildPage(() => childPageSkipped.value)
 
 function canViewMemberSubtab(subtab: 'member_list' | 'member_profiles') {
   if (roleName.value === 'SYSTEM_ADMIN' || isAdminOrDeputy.value) return true
@@ -673,6 +697,7 @@ provideOrgShellContext({
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
             :can-post-blog="canPostBlog"
+            :can-create-listing="canCreateListing"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

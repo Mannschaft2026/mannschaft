@@ -8,8 +8,6 @@ import com.mannschaft.app.cms.dto.BlogSettingsResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
@@ -68,15 +66,11 @@ class PersonalBlogControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
-    @Mock
-    private com.mannschaft.app.cms.service.BlogShareTargetGuard shareTargetGuard;
-
     @InjectMocks
     private PersonalBlogController controller;
 
     private static final Long USER_ID = 1L;
     private static final Long POST_ID = 100L;
-    private static final Long SHARE_ID = 200L;
 
     @BeforeEach
     void setUp() {
@@ -226,47 +220,6 @@ class PersonalBlogControllerTest {
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.changeStatus(POST_ID, request, new org.springframework.mock.web.MockHttpServletRequest());
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
-        }
-    }
-
-    // ========================================
-    // sharePost
-    // ========================================
-
-    @Nested
-    @DisplayName("sharePost")
-    class SharePost {
-
-        @Test
-        @DisplayName("正常系: 記事が共有される (201)")
-        void 記事共有_正常_201() {
-            SharePostRequest request = new SharePostRequest(10L, null);
-            SharePostResponse response = new SharePostResponse(SHARE_ID, POST_ID, 10L, null);
-            given(postService.sharePost(eq(POST_ID), eq(USER_ID), any())).willReturn(response);
-
-            ResponseEntity<ApiResponse<SharePostResponse>> result = controller.sharePost(POST_ID, request);
-
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-            assertThat(result.getBody().getData().getShareId()).isEqualTo(SHARE_ID);
-            org.mockito.Mockito.verify(shareTargetGuard).assertShareable(USER_ID, 10L, null);
-        }
-    }
-
-    // ========================================
-    // revokeShare
-    // ========================================
-
-    @Nested
-    @DisplayName("revokeShare")
-    class RevokeShare {
-
-        @Test
-        @DisplayName("正常系: 共有が取り消される (204)")
-        void 共有取消_正常_204() {
-            ResponseEntity<Void> result = controller.revokeShare(POST_ID, SHARE_ID);
-
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-            verify(postService).revokeShare(POST_ID, SHARE_ID, USER_ID);
         }
     }
 

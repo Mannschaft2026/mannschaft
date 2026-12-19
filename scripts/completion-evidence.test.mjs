@@ -583,6 +583,58 @@ test('AC-9: マージ時点で実行中だったcheckは最終結果で判定す
   assert.deepEqual(summarize([...fixture5255, run(1, 'Task-List PR Gate', 'failure', '2026-12-04T03:00:00Z', '2026-12-04T03:01:00Z'), run(2, 'other', null, '2026-12-04T03:00:00Z', null)]), checks5255);
 });
 
+test('CMP-261215-0523: マージの最中に置き換えられて cancelled になった Task-List PR Gate は、マージ前に同じ check の success があれば判定から除く（#3838 型）', () => {
+  // #3838 の実データ（head 77358f79b3…、mergedAt 04:22:19Z）: 02:16:50Z に success で完了、04:22:13Z 開始の起動がマージ中に cancelled（04:22:28Z）、
+  // 04:22:31Z 開始の起動（マージ後）は success。締めPR #5713 はこの cancelled で拒否されていた（run 49466852279）。
+  const mergedAt = '2026-10-21T04:22:19Z';
+  const summarize = (checkRuns) => summarizeChecks({ checkRuns, statuses: [], mergedAt });
+  const GA = { id: 15368, slug: 'github-actions' };
+  const run = (id, name, conclusion, started_at, completed_at, app = GA) => ({ id, name, app, status: 'completed', conclusion, started_at, completed_at });
+  const GATE = 'Task-List PR Gate';
+  const success = (extra = {}) => run(1, GATE, 'success', '2026-10-21T02:16:37Z', '2026-10-21T02:16:50Z', 'app' in extra ? extra.app : GA);
+  const cancelled = (conclusion = 'cancelled', name = GATE) => run(2, name, conclusion, '2026-10-21T04:22:13Z', '2026-10-21T04:22:28Z');
+  const afterMerge = run(3, GATE, 'success', '2026-10-21T04:22:31Z', '2026-10-21T04:22:45Z');
+  const withChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+  const checks3838 = summarize([success(), cancelled(), afterMerge]);
+  assert.deepEqual(checks3838, ['success']);
+  assert.doesNotThrow(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks3838)));
+  // 境界1: cancelled だけ（マージ前の success が無い）なら拒否
+  assert.ok(summarize([cancelled()]).includes('cancelled'));
+  assert.ok(summarize([cancelled(), afterMerge]).includes('cancelled'));
+  // 境界2: success がマージ後だけなら拒否（マージ後に開始した check は根拠にしない）
+  assert.ok(summarize([cancelled(), run(4, GATE, 'success', '2026-10-21T04:00:00Z', '2026-10-21T04:22:40Z')]).includes('cancelled'));
+  // 境界3: 別名の success は根拠にならない
+  assert.ok(summarize([run(5, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled()]).includes('cancelled'));
+  // 境界4: failure・timed_out は success があっても従来どおり拒否
+  for (const conclusion of ['failure', 'timed_out']) {
+    const checks = summarize([success(), cancelled(conclusion)]);
+    assert.ok(checks.includes(conclusion), conclusion);
+    assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withChecks(checks)), /check/, conclusion);
+  }
+  // 境界4b: マージ前の最新が failure（success → failure → cancelled）なら、それより前の success は根拠にならず、両方で拒否
+  assert.deepEqual(summarize([success(), run(6, GATE, 'failure', '2026-10-21T03:00:00Z', '2026-10-21T03:10:00Z'), cancelled(), afterMerge]).sort(), ['cancelled', 'failure']);
+  // 境界5: 別 app の success は根拠にならない（同名の check を別の app が作っても代わりにしない）
+  assert.ok(summarize([success({ app: { id: 999, slug: 'other-app' } }), cancelled()]).includes('cancelled'));
+  // 境界5b: 別 app の同名 check が間に完了していても、同じ app のマージ前最新（success）を根拠に選ぶ（A success → B success → A cancelled）
+  assert.deepEqual(summarize([success(), run(8, GATE, 'success', '2026-10-21T03:00:00Z', '2026-10-21T03:16:50Z', { id: 999, slug: 'other-app' }), cancelled(), afterMerge]), ['success']);
+  // 境界6: app 情報が欠けた check は照合できないので除かない（success 側・cancelled 側・後続側のどれが欠けても）
+  assert.ok(summarize([success({ app: null }), cancelled(), afterMerge]).includes('cancelled'));
+  assert.ok(summarize([success(), { ...cancelled(), app: null }, afterMerge]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, app: null }]).includes('cancelled'));
+  // 境界8: 取り消しの後に開始した後続の起動が success で完了していなければ拒否（後続が無い・failure・実行中・cancelled より前に開始）
+  assert.ok(summarize([success(), cancelled()]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, conclusion: 'failure' }]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, status: 'in_progress', conclusion: null, completed_at: null }]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), run(9, GATE, 'success', '2026-10-21T04:22:00Z', '2026-10-21T04:22:05Z')]).includes('cancelled'));
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, app: { id: 999, slug: 'other-app' } }]).includes('cancelled'));
+  // 境界9: 直後の起動が failure なら、その後に開始した（同じ head SHA から開かれた別PRなどの）success では除かない
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, conclusion: 'failure' }, run(10, GATE, 'success', '2026-10-21T04:23:00Z', '2026-10-21T04:23:20Z')]).includes('cancelled'));
+  // 境界9b: 直後の起動が実行中なら、その後の success では除かない
+  assert.ok(summarize([success(), cancelled(), { ...afterMerge, status: 'in_progress', conclusion: null, completed_at: null }, run(10, GATE, 'success', '2026-10-21T04:23:00Z', '2026-10-21T04:23:20Z')]).includes('cancelled'));
+  // 境界7: Task-List PR Gate 以外の check の cancelled は、マージ前の success があっても従来どおり拒否（対象を限定する）
+  assert.ok(summarize([run(7, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled('cancelled', 'PR 軽量検査')]).includes('cancelled'));
+});
+
 test('AC-8: files 3000件の分類が100ms未満', () => {
   const files = Array.from({ length: 3000 }, (_, index) => ({ filename: `backend/src/test/java/com/mannschaft/app/T${index}Test.java`, status: 'modified' }));
   infer(files);
@@ -1065,4 +1117,99 @@ test('同一PR・head・suiteの後続の正式な台帳チェック成功だけ
   assert.equal(overlap.size, 0);
   assert.throws(() => summarize(overlaps, overlap), /実行中/);
   assert.deepEqual(await verify(checks, { ...run, updated_at: '2026-12-13T05:00:01Z' }), superseded);
+});
+
+
+// ---- CMP-261218-1101: DB だけの変更の区分 scope=db-only（2026-12-18 マスター裁可「案1で」） ----
+const MIGRATION = 'backend/src/main/resources/db/migration/V262.20261201000000__add_archive_columns.sql';
+const naDbOnly = { status: 'not-applicable', reason: '画面・API に触れない DB だけの変更', scope: 'db-only' };
+const realDb = { status: 'passed', evidence: 'scripts/check.mjs' };
+const dbOnlyEvidence = { ...evidence, scope: 'db-only', stages: { review: passed, real: realDb, exploratory: naDbOnly } };
+
+test('db-only AC1: migration SQL と backend/src/test・docs だけなら db-only', () => {
+  assert.equal(infer([MIGRATION]), 'db-only');
+  assert.equal(infer([MIGRATION, 'backend/src/test/java/com/mannschaft/app/ArchiveColumnsTest.java']), 'db-only');
+  assert.equal(infer([MIGRATION, 'docs/architecture/er/moderation.md', 'docs/features/x.md']), 'db-only');
+  assert.equal(infer([MIGRATION, 'backend/src/test/java/A.java', 'docs/architecture/er/README.md']), 'db-only');
+  assert.equal(infer([{ filename: MIGRATION, status: 'added' }]), 'db-only');
+  assert.equal(infer(['backend/src/main/resources/db/migration/rollback/R262__x.sql']), 'db-only');
+});
+
+test('db-only AC1: Java main・FE・設定・openapi.json・その他の tooling が1件でも混じれば app', () => {
+  assert.equal(infer([MIGRATION, 'backend/src/main/java/com/mannschaft/app/A.java']), 'app');
+  assert.equal(infer([MIGRATION, 'frontend/app/pages/index.vue']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/src/main/resources/application.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/src/main/resources/application-local.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'docs/openapi.json']), 'app');
+  assert.equal(infer([MIGRATION, 'frontend/tests/unit/a.spec.ts']), 'app');
+  assert.equal(infer([MIGRATION, 'scripts/check.mjs']), 'app');
+  assert.equal(infer([MIGRATION, '.github/workflows/x.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/build.gradle']), 'app');
+});
+
+test('db-only AC1: migration が無ければ db-only にならず、migration に見えて違うものは app', () => {
+  assert.equal(infer(['backend/src/test/java/A.java', 'docs/a.md']), 'test-only');
+  assert.equal(infer(['docs/architecture/er/README.md']), 'tooling');
+  assert.equal(infer(['backend/src/main/resources/db/migration/README.md']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/seed/x.sql']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/migrationx/V1__a.sql']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/migration/../application.sql']), 'app');
+  assert.equal(infer([{ filename: MIGRATION, previous_filename: 'backend/src/main/resources/application.yml', status: 'renamed' }]), 'app');
+});
+
+test('db-only AC6 空: 変更ファイル0件は scope を推定せず拒否', () => {
+  assert.throws(() => infer([]), /変更ファイル/);
+  assert.throws(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([])), /変更ファイル/);
+});
+
+test('db-only AC2/AC3: real passed・exploratory 理由付き n/a で通り、exploratory passed も通る', () => {
+  assert.doesNotThrow(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/test/java/A.java'])));
+  assert.doesNotThrow(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'docs/a.md'])));
+  const allPassed = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: passed } };
+  assert.doesNotThrow(() => validateEvidence(allPassed, 'CMP-260101-0101', withFiles([MIGRATION])));
+});
+
+test('db-only AC2 不正: real を not-applicable にすると拒否', () => {
+  const bad = { ...dbOnlyEvidence, stages: { review: passed, real: naDbOnly, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /real/);
+  const badScope = { ...dbOnlyEvidence, stages: { review: passed, real: { ...naDbOnly, scope: 'tooling' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(badScope, 'CMP-260101-0101', withFiles([MIGRATION])), /real|not-applicable/);
+});
+
+test('db-only AC3 不正: exploratory の not-applicable で理由が空・stage.scope 不一致なら拒否', () => {
+  for (const reason of ['', '   ', undefined]) {
+    const bad = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: { ...naDbOnly, reason } } };
+    assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /reason/);
+  }
+  const mismatch = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: { ...naDbOnly, scope: 'tooling' } } };
+  assert.throws(() => validateEvidence(mismatch, 'CMP-260101-0101', withFiles([MIGRATION])), /not-applicable/);
+});
+
+test('db-only AC4: review は app と同じく passed 必須', () => {
+  const bad = { ...dbOnlyEvidence, stages: { review: naDbOnly, real: realDb, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /review/);
+});
+
+test('db-only: 申告 scope は推定と一致するか app のみ。app の PR を db-only と申告すれば拒否', () => {
+  assert.throws(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/main/java/A.java'])), /scope/);
+  assert.throws(() => validateEvidence({ ...evidence, scope: 'tooling' }, 'CMP-260101-0101', withFiles([MIGRATION])), /scope/);
+  const testOnlyDeclared = { ...testOnlyEvidence };
+  assert.throws(() => validateEvidence(testOnlyDeclared, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/test/java/A.java'])), /scope/);
+  // tooling / test-only では db-only の n/a を使えない
+  const crossNa = { ...evidence, scope: 'tooling', stages: { review: passed, real: n_a, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(crossNa, 'CMP-260101-0101', validationOptions), /not-applicable/);
+});
+
+test('db-only AC5: 既存の app 申告（migration だけの PR を app で締めた記録）は従来どおり通り、app で n/a は従来どおり拒否', () => {
+  const appPassed = { ...evidence, scope: 'app', stages: { review: passed, real: passed, exploratory: passed } };
+  assert.doesNotThrow(() => validateEvidence(appPassed, 'CMP-260101-0101', withFiles([MIGRATION])));
+  const appNa = { ...appPassed, stages: { review: passed, real: passed, exploratory: { ...naDbOnly, scope: 'app' } } };
+  assert.throws(() => validateEvidence(appNa, 'CMP-260101-0101', withFiles([MIGRATION])));
+});
+
+test('db-only AC2 不正: real の証跡が GitHub URL だけ（適用記録ファイルが無い）なら拒否、存在しないファイルも拒否', () => {
+  const withUrl = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'https://github.com/owner/repo/pull/1' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(withUrl, 'CMP-260101-0101', withFiles([MIGRATION])), /db-onlyのrealの証跡/);
+  const missing = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'docs/evidence/CMP-260101-0101/none.md' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(missing, 'CMP-260101-0101', withFiles([MIGRATION])), /存在しません/);
 });

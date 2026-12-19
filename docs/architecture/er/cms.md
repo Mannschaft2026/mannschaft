@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 14
+- テーブル数: 15
 - ビュー数: 0
 
 ## ER 図
@@ -20,6 +20,16 @@ erDiagram
         bigint blog_post_id FK
         varchar s3_key UK
     }
+    blog_post_publication_request_media {
+        binary id PK
+        binary publication_request_id FK
+    }
+    blog_post_publication_requests {
+        binary id PK
+        bigint source_post_id FK
+        bigint team_id "ID参照"
+        bigint organization_id "ID参照"
+    }
     blog_post_reactions {
         bigint id PK
         bigint blog_post_id FK
@@ -34,13 +44,6 @@ erDiagram
         bigint team_id "ID参照"
         bigint organization_id "ID参照"
         bigint created_by "ID参照"
-    }
-    blog_post_shares {
-        bigint id PK
-        bigint blog_post_id FK
-        bigint team_id "ID参照"
-        bigint organization_id "ID参照"
-        bigint shared_by "ID参照"
     }
     blog_post_tags {
         bigint blog_post_id PK, FK
@@ -89,16 +92,16 @@ erDiagram
     users
     visibility_templates
     blog_posts |o--o{ blog_media_uploads : "blog_post_id"
+    blog_post_publication_requests ||--o{ blog_post_publication_request_media : "publication_request_id"
+    blog_posts ||--o{ blog_post_publication_requests : "source_post_id"
+    organizations |o..o{ blog_post_publication_requests : "ID参照(FKなし) organization_id"
+    teams |o..o{ blog_post_publication_requests : "ID参照(FKなし) team_id"
     blog_posts ||--o{ blog_post_reactions : "blog_post_id"
     users ||..o{ blog_post_reactions : "ID参照(FKなし) user_id"
     blog_posts ||--o{ blog_post_revisions : "blog_post_id"
     organizations |o..o{ blog_post_series : "ID参照(FKなし) organization_id"
     teams |o..o{ blog_post_series : "ID参照(FKなし) team_id"
     users |o..o{ blog_post_series : "ID参照(FKなし) created_by"
-    blog_posts ||--o{ blog_post_shares : "blog_post_id"
-    organizations |o..o{ blog_post_shares : "ID参照(FKなし) organization_id"
-    teams |o..o{ blog_post_shares : "ID参照(FKなし) team_id"
-    users |o..o{ blog_post_shares : "ID参照(FKなし) shared_by"
     blog_posts ||--o{ blog_post_tags : "blog_post_id"
     blog_tags ||--o{ blog_post_tags : "blog_tag_id"
     blog_post_series |o--o{ blog_posts : "series_id"
@@ -140,9 +143,13 @@ erDiagram
 | テーブル | 列 | 理由 |
 | --- | --- | --- |
 | `blog_media_uploads` | `uploader_id` | 参照先テーブルを特定できない |
+| `blog_post_publication_requests` | `applicant_id` | 参照先テーブルを特定できない |
+| `blog_post_publication_requests` | `reviewer_id` | 参照先テーブルを特定できない |
 | `blog_post_revisions` | `editor_id` | 参照先テーブルを特定できない |
 | `blog_posts` | `author_id` | 参照先テーブルを特定できない |
+| `blog_posts` | `publication_request_id` | 参照先テーブルを特定できない |
 | `blog_posts` | `social_profile_id` | 参照先テーブルを特定できない |
+| `blog_posts` | `source_post_id` | 参照先テーブルを特定できない |
 | `blog_ranch_outboxes` | `canonical_scope_id` | 参照先テーブルを特定できない |
 | `blog_ranch_witnesses` | `canonical_source_id` | 参照先テーブルを特定できない |
 | `blog_ranch_witnesses` | `content_key_id` | 参照先テーブルを特定できない |
@@ -185,6 +192,42 @@ erDiagram
 | `scope_type` | `varchar(20)` | YES | NULL |  |
 | `scope_id` | `bigint unsigned` | YES | NULL |  |
 
+### `blog_post_publication_request_media`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `publication_request_id` | `binary(16)` | NO | （なし） |  |
+| `s3_key` | `varchar(500)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `blog_post_publication_requests`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `source_post_id` | `bigint unsigned` | NO | （なし） |  |
+| `team_id` | `bigint unsigned` | YES | NULL |  |
+| `organization_id` | `bigint unsigned` | YES | NULL |  |
+| `applicant_id` | `bigint unsigned` | YES | NULL |  |
+| `status` | `varchar(20)` | NO | `PENDING` |  |
+| `snapshot_title` | `varchar(200)` | NO | （なし） |  |
+| `snapshot_body` | `mediumtext` | NO | （なし） |  |
+| `snapshot_excerpt` | `varchar(500)` | YES | NULL |  |
+| `snapshot_cover_image_url` | `varchar(500)` | YES | NULL |  |
+| `source_post_version` | `int unsigned` | NO | （なし） |  |
+| `requested_visibility` | `varchar(30)` | NO | （なし） |  |
+| `approved_visibility` | `varchar(30)` | YES | NULL |  |
+| `scheduled_at` | `datetime(6)` | YES | NULL |  |
+| `auto_approved` | `tinyint(1)` | NO | `0` |  |
+| `reviewer_id` | `bigint unsigned` | YES | NULL |  |
+| `reviewed_at` | `datetime(6)` | YES | NULL |  |
+| `rejection_reason` | `varchar(500)` | YES | NULL |  |
+| `version` | `int unsigned` | NO | `1` |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `pending_unique_key` | `tinyint` | YES | NULL |  |
+
 ### `blog_post_reactions`
 
 | 列名 | 型 | NULL | 既定値 | コメント |
@@ -219,17 +262,6 @@ erDiagram
 | `created_by` | `bigint unsigned` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
-
-### `blog_post_shares`
-
-| 列名 | 型 | NULL | 既定値 | コメント |
-| --- | --- | --- | --- | --- |
-| `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `blog_post_id` | `bigint unsigned` | NO | （なし） |  |
-| `team_id` | `bigint unsigned` | YES | NULL |  |
-| `organization_id` | `bigint unsigned` | YES | NULL |  |
-| `shared_by` | `bigint unsigned` | YES | NULL |  |
-| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `blog_post_tags`
 
@@ -286,6 +318,8 @@ erDiagram
 | `first_published_author_user_id` | `bigint unsigned` | YES | NULL |  |
 | `is_publication_history_known` | `tinyint(1)` | NO | `0` |  |
 | `active_unique_key` | `tinyint` | YES | NULL |  |
+| `source_post_id` | `bigint unsigned` | YES | NULL |  |
+| `publication_request_id` | `binary(16)` | YES | NULL |  |
 
 ### `blog_ranch_admin_commands`
 

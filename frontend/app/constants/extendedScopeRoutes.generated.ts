@@ -200,7 +200,6 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/scopes/*/*/waiver-audit/*',
   '/settings/ad-preferences',
   '/settings/billing',
-  '/settings/seals',
   '/shared/*',
   '/shift',
   '/shift/*',

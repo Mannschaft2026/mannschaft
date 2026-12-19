@@ -22,9 +22,6 @@
     "isSystemAdmin#-": 6,
     "isSystemAdmin#resolveScope": 1
   },
-  "composables/useAdminScopeGuard.ts": {
-    "SYSTEM_ADMIN:#-": 1
-  },
   "composables/useLoginSession.ts": {
     "isSystemAdmin#useLoginSession": 1
   },

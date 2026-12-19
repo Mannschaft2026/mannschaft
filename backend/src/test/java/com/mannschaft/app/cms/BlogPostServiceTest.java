@@ -7,8 +7,6 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.RevisionResponse;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostTagEntity;
@@ -111,6 +109,13 @@ class BlogPostServiceTest {
     /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
     @Mock
     private org.springframework.context.MessageSource messageSource;
+
+    /** CMP-261207-0834: 掲載元の個人記事の削除の連動。 */
+
+    @Mock
+
+    private com.mannschaft.app.cms.service.BlogPublicationCascadeService publicationCascadeService;
+
 
     @InjectMocks
     private BlogPostService service;
@@ -260,7 +265,7 @@ class BlogPostServiceTest {
                         .isEqualTo(ContentAccessState.LOCKED.name());
                 assertThat(result.getTotalElements()).isEqualTo(2);
                 assertThat(result.getTotalPages()).isEqualTo(2);
-                verify(accessControlService).isSystemAdmin(VIEWER_ID);
+                verify(accessControlService, never()).isSystemAdmin(any());
             }
         }
 
@@ -1023,7 +1028,7 @@ class BlogPostServiceTest {
 
     // ========================================
     // listRevisions / restoreRevision / issuePreviewToken / revokePreviewToken
-    // sharePost / revokeShare — ファサードの委譲動作のみ確認。
+    // — ファサードの委譲動作のみ確認（旧共有の委譲は CMP-261216-1649 で撤去）。
     // 詳細な振る舞いテストは BlogPostRevisionServiceTest / BlogPostShareServiceTest を参照。
     // ========================================
 
@@ -1057,7 +1062,7 @@ class BlogPostServiceTest {
     }
 
     @Nested
-    @DisplayName("共有・プレビュー系委譲")
+    @DisplayName("プレビュー系委譲")
     class ShareDelegation {
 
         @Test
@@ -1079,27 +1084,6 @@ class BlogPostServiceTest {
             service.revokePreviewToken(POST_ID, USER_ID);
 
             verify(shareService).revokePreviewToken(POST_ID, USER_ID);
-        }
-
-        @Test
-        @DisplayName("sharePost: shareService に委譲される")
-        void 共有_委譲() {
-            SharePostRequest req = new SharePostRequest(2L, null);
-            SharePostResponse expected = new SharePostResponse(1L, POST_ID, 2L, null);
-            given(shareService.sharePost(POST_ID, USER_ID, req)).willReturn(expected);
-
-            SharePostResponse result = service.sharePost(POST_ID, USER_ID, req);
-
-            assertThat(result).isSameAs(expected);
-            verify(shareService).sharePost(POST_ID, USER_ID, req);
-        }
-
-        @Test
-        @DisplayName("revokeShare: shareService に委譲される")
-        void 共有取消_委譲() {
-            service.revokeShare(POST_ID, 5L, USER_ID);
-
-            verify(shareService).revokeShare(POST_ID, 5L, USER_ID);
         }
     }
 
@@ -1250,7 +1234,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(true, false, List.of()));
 
@@ -1267,7 +1250,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(true, false,
                                 List.of(new GateCheckResponse.RequiredItem(1L, "月会費", null, true))));
@@ -1285,7 +1267,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, false,
                                 List.of(new GateCheckResponse.RequiredItem(1L, "月会費", null, false))));
@@ -1307,7 +1288,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, true, List.of()));
 
@@ -1337,18 +1317,21 @@ class BlogPostServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin → ゲート無視で全文（checkAccess を呼ばない）")
-        void AC8_SystemAdmin_全文バイパス() {
+        @DisplayName("AC-8: SystemAdmin 単独も課金結果に従う（未課金は本文なし。ゲート無視の全文は返さない・戦役 Z-A PR4）")
+        void AC8_SystemAdmin_課金結果に従う() {
             BlogPostEntity entity = postWithId();
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(true);
+                given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
+                        .willReturn(new GateCheckResponse(false, false, List.of()));
 
                 BlogPostResponse result = service.getById(POST_ID);
 
-                assertThat(result.getContent().body()).isEqualTo((String) "有料本文フルテキスト");
-                verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
+                assertThat(result.getContent().body()).isNull();
+                assertThat(result.getAccessState()).isEqualTo(ContentAccessState.LOCKED.name());
+                verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class));
+                verify(accessControlService, never()).isSystemAdmin(any());
             }
         }
 
@@ -1359,7 +1342,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(new GateCheckResponse(false, false, List.of()));
 
@@ -1377,7 +1359,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willThrow(new RuntimeException("判定不能"));
 
@@ -1395,7 +1376,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willThrow(new RuntimeException("判定不能"));
                 assertThatThrownBy(() -> service.getById(POST_ID))
@@ -1412,7 +1392,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(null);
 
@@ -1430,7 +1409,6 @@ class BlogPostServiceTest {
             stubGetById(entity);
             try (MockedStatic<SecurityUtils> su = Mockito.mockStatic(SecurityUtils.class)) {
                 su.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(VIEWER_ID);
-                given(accessControlService.isSystemAdmin(VIEWER_ID)).willReturn(false);
                 given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(VIEWER_ID), any(ContentGateTarget.class)))
                         .willReturn(null);
 

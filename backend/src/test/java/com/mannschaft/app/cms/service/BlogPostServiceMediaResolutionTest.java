@@ -100,6 +100,13 @@ class BlogPostServiceMediaResolutionTest {
     /** 出陣で BlogPostService へ注入されるべき新規依存。 */
     @Mock private BlogBodyMediaResolver blogBodyMediaResolver;
 
+    /** CMP-261207-0834: 掲載元の個人記事の削除の連動。 */
+
+    @Mock
+
+    private com.mannschaft.app.cms.service.BlogPublicationCascadeService publicationCascadeService;
+
+
     @InjectMocks private BlogPostService service;
 
     // 検分第2巡 残存経路チェック（BlogPostService#assertScopeNotProvisioned）: Mockito の

@@ -163,6 +163,43 @@ public class AccessGuard {
     }
 
     /**
+     * 認証主体のアカウントが有効（未削除かつ ACTIVE）なら true（CMP-261124-0159 PR-Z4）。
+     *
+     * <p>管理者の判定が {@code user_roles} の行の有無だけを見る経路（Service の構築子の署名が凍結されていて判定を差し替えられないもの）で、
+     * 利用停止・論理削除の後も有効な JWT と管理者ロールが残っている人を通さないために、{@code @PreAuthorize} で AND する。
+     * 判定は {@link AccessControlService#isActiveUser}（{@code isAdminOrAbove} と同じ有効性の条件）。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @return 有効なアカウントなら true（未認証は false）
+     */
+    public boolean isActiveAccount(Authentication authentication) {
+        Long userId = resolveUserId(authentication);
+        return userId != null && accessControlService.isActiveUser(userId);
+    }
+
+    /**
+     * チームの親チーム上限の内側なら true（CMP-261124-0159 PR-Z4。管理者・所属の判定は呼び出し先の既存の認可に任せる入口用）。
+     *
+     * <p>公開側のチームでは常に true（既存の認可の応答コードを変えない）。非公開チーム（{@code MEMBERS_AND_ABOVE}）では、正式メンバー以上
+     * （在籍が MEMBER、または在籍したうえで ADMIN / DEPUTY_ADMIN）だけが true で、在籍を失ってロールだけが残った元管理者・サポーター・
+     * ゲスト・部外者は {@code @PreAuthorize} で部外者と同一の 403 になる。運用管理者（SYSTEM_ADMIN）も免除しない
+     * （docs/security/03 §3.6・#4965。在籍の無い運用管理者は業務データを読まない）。構築子の署名が凍結されている Service の読み取りに、
+     * コントローラから上限を AND するために使う。</p>
+     *
+     * @param authentication 現在の認証情報
+     * @param teamId         チーム ID
+     * @return 上限の内側なら true（未認証は false）
+     */
+    public boolean withinTeamContentCapForRead(Authentication authentication, Long teamId) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null) {
+            return false;
+        }
+        // 免除なし（区分 (b)）。docs/security/03 §3.6（2026-11-15 マスター裁定・#4965）: 運用管理者はテナントの業務データを読まない
+        return !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM");
+    }
+
+    /**
      * 読み取りの要求なら親チーム上限の内側か（CMP-261124-0159 PR-SA）。書き込みの要求では常に true（従来と同一）。
      * 上限の照会はロール判定が真のときだけ撃つ（拒否経路・書き込みの照会本数を増やさない）。
      */

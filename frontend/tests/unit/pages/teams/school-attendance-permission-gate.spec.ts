@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ref } from 'vue'
+import type { TransitionAlertResponse } from '~/types/school'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -26,6 +27,11 @@ const loadMonthlyStatistics = vi.fn()
 const loadTermStatistics = vi.fn()
 const downloadCsv = vi.fn()
 const loadAlerts = vi.fn()
+const transitionAlerts = ref<TransitionAlertResponse[]>([])
+const dailyFailed = ref(false)
+const loadTeamNotices = vi.fn()
+const acknowledgeNotice = vi.fn()
+const applyNotice = vi.fn()
 const submitRollCall = vi.fn()
 const submitPeriodAttendance = vi.fn()
 const startCandidates = ref<{ items: Array<{ studentUserId: number; displayName: string; record: null }>; total: number; size: number } | null>(null)
@@ -42,6 +48,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 't1' } }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useDailyRollCall', () => () => ({
   records: ref([]),
+  loadFailed: dailyFailed,
   loading: rosterLoading,
   submitting: ref(false),
   lastSummary,
@@ -52,6 +59,10 @@ mockNuxtImport('useDailyRollCall', () => () => ({
   resetForScope: vi.fn(),
   loadStartCandidates: loadDailyStartCandidates,
   submitRollCall,
+}))
+mockNuxtImport('useFamilyAttendanceNotice', () => () => ({
+  noticeList: ref(null), loading: ref(false), processing: ref(false),
+  loadTeamNotices, acknowledge: acknowledgeNotice, apply: applyNotice,
 }))
 mockNuxtImport('usePeriodAttendance', () => () => ({
   candidates: ref([]),
@@ -77,7 +88,7 @@ mockNuxtImport('useAttendanceStatistics', () => () => ({
   downloadCsv,
 }))
 mockNuxtImport('useTransitionAlert', () => () => ({
-  alerts: ref([]),
+  alerts: transitionAlerts,
   loading: ref(false),
   unresolvedCount: ref(0),
   totalCount: ref(0),
@@ -111,6 +122,12 @@ type PageCase = {
 }
 
 const pages: PageCase[] = [
+  {
+    name: '保護者連絡',
+    load: () => import('~/pages/teams/[slug]/school-attendance/notices.vue'),
+    listMock: loadTeamNotices,
+    act: async (w) => { await (w.vm as unknown as { onDateChange: () => Promise<void> }).onDateChange() },
+  },
   {
     name: '日次出欠',
     load: () => import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue'),
@@ -156,11 +173,15 @@ const pages: PageCase[] = [
 beforeEach(() => {
   mockGetPermissions.mockReset()
   handleApiError.mockReset()
+  transitionAlerts.value = []
+  dailyFailed.value = false
+  acknowledgeNotice.mockReset()
+  applyNotice.mockReset()
   startCandidates.value = null
   rosterLoading.value = false
   conflict.value = false
   lastSummary.value = null
-  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts, submitRollCall, submitPeriodAttendance]) {
+  for (const m of [loadRecords, loadCandidates, loadDailyStartCandidates, loadPeriodStartCandidates, loadMonthlyStatistics, loadTermStatistics, downloadCsv, loadAlerts, loadTeamNotices, submitRollCall, submitPeriodAttendance]) {
     m.mockReset()
   }
 })
@@ -335,7 +356,9 @@ describe.each([
       expect(vm.changedStudentIds.size).toBe(0)
       expect(viewList).toHaveBeenCalledTimes(1)
       expect(w.find('[data-testid="school-attendance-forbidden"]').exists()).toBe(false)
-      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+      // 書込できない状態では、提出ボタンは出さない（日次）か、無効のまま（時限）。
+      const submitButton = w.find(`[data-testid="${submitId}"]`)
+      expect(!submitButton.exists() || submitButton.attributes('disabled') !== undefined).toBe(true)
     } finally {
       visibility.mockRestore()
       w.unmount()
@@ -384,7 +407,9 @@ describe.each([
       expect(mockGetPermissions).toHaveBeenCalledTimes(3)
       expect(viewList).toHaveBeenCalledTimes(1)
       expect(vm.changedStudentIds.size).toBe(0)
-      expect(w.find(`[data-testid="${submitId}"]`).attributes('disabled')).toBeDefined()
+      // 書込できない状態では、提出ボタンは出さない（日次）か、無効のまま（時限）。
+      const submitButton = w.find(`[data-testid="${submitId}"]`)
+      expect(!submitButton.exists() || submitButton.attributes('disabled') !== undefined).toBe(true)
     } finally {
       visibility.mockRestore()
       w.unmount()
@@ -464,4 +489,56 @@ describe.each([
       w.unmount()
     }
   })
+})
+
+
+describe('点呼の提出表示', () => {
+  it('閲覧のみ（日次R=false）では提出ボタンを表示しない', async () => {
+    mockGetPermissions.mockResolvedValue({ ...ALL_TRUE, canRecordDaily: false })
+    const page = (await import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue')).default
+    const wrapper = await mountSuspended(page, { global: { stubs } })
+    await flush()
+    expect(wrapper.find('[data-testid="daily-roll-call-submit"]').exists()).toBe(false)
+    expect(submitRollCall).not.toHaveBeenCalled()
+  })
+
+  it('閲覧の取得失敗は再試行可能なエラーとして出し、一覧シートと提出を隠す', async () => {
+    mockGetPermissions.mockResolvedValue({ ...ALL_TRUE, canRecordDaily: false })
+    dailyFailed.value = true
+    const page = (await import('~/pages/teams/[slug]/school-attendance/daily-roll-call.vue')).default
+    const wrapper = await mountSuspended(page, { global: { stubs } })
+    await flush()
+    expect(wrapper.find('[data-testid="daily-roll-call-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('daily-roll-call-sheet-stub').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="daily-roll-call-submit"]').exists()).toBe(false)
+  })
+})
+
+describe('保護者連絡ページの操作資格伝達と二重ガード', () => {
+  it.each([false, true])('閲覧Vあり・日次R=%sをleafへ渡しemit経由の操作も同じ条件で抑止する', async canRecordDaily => {
+    mockGetPermissions.mockResolvedValue({ ...ALL_TRUE, canRecordDaily })
+    const page = (await import('~/pages/teams/[slug]/school-attendance/notices.vue')).default
+    const wrapper = await mountSuspended(page, {
+      global: { stubs: { ...stubs, TeacherInboxNoticeList: { name: 'TeacherInboxNoticeList', props: ['canRecord'], template: '<div />' } } },
+    })
+    await flush()
+    const child = wrapper.findComponent({ name: 'TeacherInboxNoticeList' })
+    expect(child.props('canRecord')).toBe(canRecordDaily)
+    child.vm.$emit('acknowledge', 7)
+    child.vm.$emit('apply', 7)
+    await flush()
+    expect(acknowledgeNotice).toHaveBeenCalledTimes(canRecordDaily ? 1 : 0)
+    expect(applyNotice).toHaveBeenCalledTimes(canRecordDaily ? 1 : 0)
+  })
+})
+
+it.each([false, true])('アラートページは日次R=%sを解決操作へ渡す', async canRecordDaily => {
+  transitionAlerts.value = [{ id: 7, teamId: 42, resolved: false } as TransitionAlertResponse]
+  mockGetPermissions.mockResolvedValue({ ...ALL_TRUE, canRecordDaily })
+  const page = (await import('~/pages/teams/[slug]/school-attendance/transition-alerts.vue')).default
+  const wrapper = await mountSuspended(page, {
+    global: { stubs: { ...stubs, TransitionAlertBanner: { name: 'TransitionAlertBanner', props: ['canResolve'], template: '<div />' } } },
+  })
+  await flush()
+  expect(wrapper.findComponent({ name: 'TransitionAlertBanner' }).props('canResolve')).toBe(canRecordDaily)
 })

@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostRevisionEntity;
-import com.mannschaft.app.cms.entity.BlogPostShareEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -113,7 +112,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     /** 個人ブログの書込系（{@code /users/me/blog/posts/{id}} 配下）。 */
-    enum PersonalOp { PUT, DELETE, PUBLISH, SHARE, REVOKE_SHARE, SELF_REVIEW }
+    enum PersonalOp { PUT, DELETE, PUBLISH, SELF_REVIEW }
 
     enum Scope { TEAM, ORGANIZATION }
 
@@ -163,7 +162,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("閲覧できない記事への書込は不存在と同一の 404（AC-1〜AC-5・AC-12）")
+    @DisplayName("閲覧できない記事への書込は不存在と同一の 404（AC-1〜AC-5・AC-10・AC-12）")
     class HiddenIsMissing {
 
         @ParameterizedTest(name = "{0}")
@@ -207,14 +206,26 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity privatePost = newPost(scope, Visibility.PRIVATE, PostStatus.PUBLISHED);
             assertHiddenAsMissing(op, privatePost, memberId);
         }
+
+        /**
+         * AC-10 を docs/security/03 §3.6 に合わせて反転: 所属の無い SYSTEM_ADMIN は他人の下書きを閲覧できない
+         * （閲覧の素通しは戦役 Z-A PR4 で撤去）。部外者と同じく、書込は不在 ID と同一の 404・DB 不変になる。
+         */
+        @ParameterizedTest(name = "{0} {1}")
+        @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
+        @DisplayName("AC-10（§3.6）: 所属の無い SYSTEM_ADMIN は他人の下書きを閲覧できないため E は同一404・DB 不変")
+        void ac10_所属の無いシステム管理者は不在と同一404(Scope scope, Op op) throws Exception {
+            BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
+            assertHiddenAsMissing(op, draft, sysAdminId);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // AC-6・AC-7・AC-10・AC-12: 閲覧できるが書込できない → 従来どおり 403
+    // AC-6・AC-7・AC-12: 閲覧できるが書込できない → 従来どおり 403（AC-10 は §3.6 により 404 側へ移した）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("閲覧できるが書込できない記事は従来どおり 403（AC-6・AC-7・AC-10・AC-12）")
+    @DisplayName("閲覧できるが書込できない記事は従来どおり 403（AC-6・AC-7・AC-12）")
     class VisibleIsForbidden {
 
         @ParameterizedTest(name = "{0} {1}")
@@ -232,14 +243,6 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
             BlogPostEntity published = newPost(scope, Visibility.PUBLIC, PostStatus.PUBLISHED);
             assertForbidden(op, published, foreignAdminId);
             assertForbidden(op, published, foreignId);
-        }
-
-        @ParameterizedTest(name = "{0} {1}")
-        @MethodSource("com.mannschaft.app.cms.BlogPostWriteOracleIT#scopesAndOps")
-        @DisplayName("AC-10: SYSTEM_ADMIN は他人の下書きを閲覧できるため E は 403 COMMON_002")
-        void ac10_システム管理者は403(Scope scope, Op op) throws Exception {
-            BlogPostEntity draft = newPost(scope, Visibility.MEMBERS_ONLY, PostStatus.DRAFT);
-            assertForbidden(op, draft, sysAdminId);
         }
     }
 
@@ -292,11 +295,10 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         @DisplayName("AC-13: 個人の下書きに他人が書込 → 同一404・DB 不変")
         void ac13_個人の下書きは同一404(PersonalOp op) throws Exception {
             BlogPostEntity draft = personalPost(Visibility.PUBLIC, PostStatus.DRAFT);
-            Long shareId = shareOf(draft);
             for (Long viewer : List.of(memberId, foreignId)) {
                 String before = snapshot(draft.getId());
-                Outcome missing = outcome(performPersonal(op, MISSING_ID, shareId, viewer));
-                Outcome actual = outcome(performPersonal(op, draft.getId(), shareId, viewer));
+                Outcome missing = outcome(performPersonal(op, MISSING_ID, viewer));
+                Outcome actual = outcome(performPersonal(op, draft.getId(), viewer));
                 assertSameAsMissing(missing, actual, op + " viewer=" + viewer);
                 assertThat(snapshot(draft.getId())).as(op + " DB 不変").isEqualTo(before);
             }
@@ -307,9 +309,8 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         @DisplayName("AC-13: 個人の PUBLISHED×PUBLIC に他人が書込 → 403 COMMON_002・DB 不変")
         void ac13_個人の全体公開は403(PersonalOp op) throws Exception {
             BlogPostEntity published = personalPost(Visibility.PUBLIC, PostStatus.PUBLISHED);
-            Long shareId = shareOf(published);
             String before = snapshot(published.getId());
-            Outcome actual = outcome(performPersonal(op, published.getId(), shareId, foreignId));
+            Outcome actual = outcome(performPersonal(op, published.getId(), foreignId));
             assertThat(actual).as(op.name()).isEqualTo(new Outcome(403, "COMMON_002"));
             assertThat(snapshot(published.getId())).as(op + " DB 不変").isEqualTo(before);
         }
@@ -357,11 +358,11 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // AC-15・AC-16: restore / revokeShare は記事の門が先
+    // AC-15: restore は記事の門が先（AC-16 の旧共有取消は CMP-261216-1649 で経路ごと撤去）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("restore・revokeShare は記事の門が先に走る（AC-15・AC-16）")
+    @DisplayName("restore は記事の門が先に走る（AC-15）")
     class ChildResources {
 
         @Test
@@ -385,29 +386,6 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
                     .isEqualTo(new Outcome(403, "COMMON_002"));
             assertThat(outcome(perform(Op.RESTORE, draft.getId(), otherRevision, teamAdminId)))
                     .isEqualTo(new Outcome(404, "CMS_004"));
-        }
-
-        @Test
-        @DisplayName("AC-16: 閲覧不可記事への revokeShare は存在する/しない shareId とも同一404、書込可で他記事の shareId は 404 CMS_019")
-        void ac16_共有取消() throws Exception {
-            BlogPostEntity draft = personalPost(Visibility.PUBLIC, PostStatus.DRAFT);
-            BlogPostEntity other = personalPost(Visibility.PUBLIC, PostStatus.DRAFT);
-            Long share = shareOf(draft);
-            Long otherShare = shareOf(other);
-
-            Outcome missing = outcome(performPersonal(PersonalOp.REVOKE_SHARE, MISSING_ID, MISSING_ID, foreignId));
-            assertSameAsMissing(missing,
-                    outcome(performPersonal(PersonalOp.REVOKE_SHARE, draft.getId(), share, foreignId)),
-                    "revokeShare 存在する shareId");
-            assertSameAsMissing(missing,
-                    outcome(performPersonal(PersonalOp.REVOKE_SHARE, draft.getId(), MISSING_ID, foreignId)),
-                    "revokeShare 存在しない shareId");
-            assertSameAsMissing(missing,
-                    outcome(performPersonal(PersonalOp.REVOKE_SHARE, draft.getId(), otherShare, foreignId)),
-                    "revokeShare 他記事の shareId");
-
-            assertThat(outcome(performPersonal(PersonalOp.REVOKE_SHARE, draft.getId(), otherShare, authorId)))
-                    .isEqualTo(new Outcome(404, "CMS_019"));
         }
     }
 
@@ -565,15 +543,11 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         return mockMvc.perform(viewer == null ? request : request.with(user(viewer.toString()))).andReturn();
     }
 
-    private MvcResult performPersonal(PersonalOp op, long postId, Long shareId, Long viewer) throws Exception {
+    private MvcResult performPersonal(PersonalOp op, long postId, Long viewer) throws Exception {
         MockHttpServletRequestBuilder request = switch (op) {
             case PUT -> json(put(MY_POSTS + "/{id}", postId), updateBody(postId));
             case DELETE -> delete(MY_POSTS + "/{id}", postId);
             case PUBLISH -> json(patch(MY_POSTS + "/{id}/publish", postId), Map.of("status", "PUBLISHED"));
-            // 共有先は閲覧者が MEMBER で所属するチーム（共有先の門 CMP-261202-1737 を通し、記事の門の判定を見る）
-            case SHARE -> json(post(MY_POSTS + "/{id}/share", postId),
-                    Map.of("teamId", viewer.equals(foreignId) || viewer.equals(foreignAdminId) ? otherTeamId : teamId));
-            case REVOKE_SHARE -> delete(MY_POSTS + "/{id}/shares/{shareId}", postId, shareId);
             case SELF_REVIEW -> json(patch(MY_POSTS + "/{id}/self-review", postId), Map.of("action", "PUBLISH"));
         };
         return mockMvc.perform(request.with(user(viewer.toString()))).andReturn();
@@ -661,14 +635,13 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         return new Outcome(result.getResponse().getStatus(), code, body);
     }
 
-    /** 記事・その子（リビジョン・共有）・全記事件数を1行にまとめた DB の写し。書込が起きていないことの判定に使う。 */
+    /** 記事・その子（リビジョン）・全記事件数を1行にまとめた DB の写し。書込が起きていないことの判定に使う。 */
     private String snapshot(Long postId) {
         em.flush();
         Object row = em.createNativeQuery(
                         "SELECT CONCAT_WS('|', p.title, p.body, p.status, IFNULL(p.deleted_at, '-'), "
                                 + "IFNULL(p.preview_token_hash, '-'), p.public_visible, "
                                 + "(SELECT COUNT(*) FROM blog_post_revisions r WHERE r.blog_post_id = p.id), "
-                                + "(SELECT COUNT(*) FROM blog_post_shares s WHERE s.blog_post_id = p.id), "
                                 + "(SELECT COUNT(*) FROM blog_posts)) "
                                 + "FROM blog_posts p WHERE p.id = :id")
                 .setParameter("id", postId)
@@ -712,15 +685,6 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
         em.persist(revision);
         em.flush();
         return revision.getId();
-    }
-
-    private Long shareOf(BlogPostEntity post) {
-        BlogPostShareEntity share = BlogPostShareEntity.builder()
-                .blogPostId(post.getId()).teamId(teamId).sharedBy(authorId)
-                .build();
-        em.persist(share);
-        em.flush();
-        return share.getId();
     }
 
     private Long saveUser(String role) {

@@ -8194,7 +8194,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/blog/posts/{id}/share": {
+    "/api/v1/users/me/blog/posts/{id}/publication-requests": {
         parameters: {
             query?: never;
             header?: never;
@@ -8203,8 +8203,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 個人ブログ記事共有 */
-        post: operations["sharePost"];
+        /** 掲載申請 */
+        post: operations["applyBlogPublicationRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10197,7 +10197,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -19400,7 +19400,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -23150,7 +23150,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** アルバム一覧 */
+        /**
+         * アルバム一覧
+         * @description teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field=page）。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。
+         */
         get: operations["listAlbums"];
         put?: never;
         /** アルバム作成 */
@@ -32692,6 +32695,40 @@ export interface paths {
         patch: operations["update_72"];
         trace?: never;
     };
+    "/api/v1/blog/publication-requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 掲載申請の却下 */
+        patch: operations["rejectBlogPublicationRequest"];
+        trace?: never;
+    };
+    "/api/v1/blog/publication-requests/{requestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 掲載申請の承認 */
+        patch: operations["approveBlogPublicationRequest"];
+        trace?: never;
+    };
     "/api/v1/blog/posts/{id}/publish": {
         parameters: {
             query?: never;
@@ -34349,6 +34386,23 @@ export interface paths {
         };
         /** 他ユーザーのフォロワー一覧取得 */
         get: operations["getUserFollowers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{userId}/follow-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ユーザーへのフォロー状態取得 */
+        get: operations["getFollowState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -37695,6 +37749,23 @@ export interface paths {
         };
         /** カルテPDFエクスポート */
         get: operations["exportPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** カルテの担当者候補取得 */
+        get: operations["listStaffCandidates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49475,6 +49546,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activities/{activityId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付一覧（一括メタ） */
+        get: operations["listActivityAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 活動記録の添付の DL URL */
+        get: operations["getActivityAttachmentDownloadUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activities/stats": {
         parameters: {
             query?: never;
@@ -49900,7 +50005,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
+    "/api/v1/users/me/blog/publication-requests/{requestId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -49910,8 +50015,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 共有取消 */
-        delete: operations["revokeShare"];
+        /** 掲載申請の取消 */
+        delete: operations["cancelBlogPublicationRequest"];
         options?: never;
         head?: never;
         patch?: never;
@@ -51503,6 +51608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/blog/publications/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 掲載の取り下げ */
+        delete: operations["withdrawBlogPublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/advertiser/report-schedules/{id}": {
         parameters: {
             query?: never;
@@ -52960,6 +53082,7 @@ export interface components {
             content?: components["schemas"]["BlogPostContentDto"];
             /** Format: int64 */
             id?: number;
+            identity?: string;
             meta?: components["schemas"]["BlogPostMetaDto"];
             scope?: components["schemas"]["BlogPostScopeDto"];
             series?: components["schemas"]["BlogPostSeriesDto"];
@@ -61382,24 +61505,45 @@ export interface components {
             title?: string;
             visibility?: string;
         };
-        SharePostRequest: {
+        PublicationRequestApplyRequest: {
             /** Format: int64 */
             organizationId?: number;
+            /** @enum {string} */
+            requestedVisibility: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
             /** Format: int64 */
             teamId?: number;
         };
-        ApiResponseSharePostResponse: {
-            data?: components["schemas"]["SharePostResponse"];
+        ApiResponsePublicationRequestResponse: {
+            data?: components["schemas"]["PublicationRequestResponse"];
         };
-        SharePostResponse: {
+        PublicationRequestResponse: {
+            /** @enum {string} */
+            approvedVisibility?: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
+            autoApproved?: boolean;
+            canCancel?: boolean;
             /** Format: int64 */
-            blogPostId?: number;
+            copyPostId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: uuid */
+            id?: string;
             /** Format: int64 */
             organizationId?: number;
+            rejectionReason?: string;
+            /** @enum {string} */
+            requestedVisibility?: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: date-time */
+            scheduledAt?: string;
             /** Format: int64 */
-            shareId?: number;
+            sourcePostId?: number;
+            /** @enum {string} */
+            status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
             /** Format: int64 */
             teamId?: number;
+            /** Format: int32 */
+            version?: number;
         };
         BlockRequest: {
             /** Format: int64 */
@@ -75907,7 +76051,7 @@ export interface components {
         SlotAssignmentPatchRequest: {
             addUserIds?: number[];
             removeUserIds?: number[];
-            /** Format: int32 */
+            /** Format: int64 */
             slotVersion: number;
         };
         UpdateShiftScheduleRequest: {
@@ -76747,6 +76891,19 @@ export interface components {
             scopeType?: string;
             /** Format: date */
             startDate: string;
+        };
+        PublicationRequestRejectRequest: {
+            rejectionReason?: string;
+            /** Format: int32 */
+            version: number;
+        };
+        PublicationRequestApproveRequest: {
+            /** Format: date-time */
+            scheduledAt?: string;
+            /** Format: int32 */
+            version: number;
+            /** @enum {string} */
+            visibility: "PUBLIC" | "MEMBERS_ONLY" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE" | "SCOPE_AFFILIATED" | "FOLLOWERS_ONLY" | "PRIVATE" | "CUSTOM_TEMPLATE" | "CUSTOM";
         };
         UpdatePublicVisibleRequest: {
             publicVisible: boolean;
@@ -77719,6 +77876,14 @@ export interface components {
         };
         ApiResponseListFollowResponse: {
             data?: components["schemas"]["FollowResponse"][];
+        };
+        ApiResponseFollowStateResponse: {
+            data?: components["schemas"]["FollowStateResponse"];
+        };
+        FollowStateResponse: {
+            canFollow?: boolean;
+            following?: boolean;
+            reason?: string;
         };
         PagedResponseBlogPostResponse: {
             data?: components["schemas"]["BlogPostResponse"][];
@@ -80618,6 +80783,14 @@ export interface components {
         ApiResponseListChartFormulaResponse: {
             data?: components["schemas"]["ChartFormulaResponse"][];
         };
+        ApiResponseListChartStaffCandidateResponse: {
+            data?: components["schemas"]["ChartStaffCandidateResponse"][];
+        };
+        ChartStaffCandidateResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         ApiResponseListRecordTemplateResponse: {
             data?: components["schemas"]["RecordTemplateResponse"][];
         };
@@ -81373,6 +81546,7 @@ export interface components {
             data?: components["schemas"]["EffectivePermissionsResponse"];
         };
         EffectivePermissionsResponse: {
+            canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -86719,6 +86893,45 @@ export interface components {
             scopeType?: string;
             status?: string;
         };
+        MyPaymentListMoney: {
+            amountPaid?: number;
+            currency?: string;
+        };
+        MyPaymentListResponse: {
+            audit?: components["schemas"]["PaymentAuditDto"];
+            /** Format: int64 */
+            id?: number;
+            money?: components["schemas"]["MyPaymentListMoney"];
+            paymentItem: components["schemas"]["PaymentItemDisplay"] | null;
+            /** Format: int64 */
+            paymentItemId?: number;
+            paymentMethod?: string;
+            refund?: components["schemas"]["PaymentRefundDto"];
+            scope: components["schemas"]["ScopeDisplay"] | null;
+            statusInfo?: components["schemas"]["PaymentStatusDto"];
+            /** Format: int64 */
+            userId?: number;
+            userName?: string;
+        };
+        PagedResponseMyPaymentListResponse: {
+            data?: components["schemas"]["MyPaymentListResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PaymentItemDisplay: {
+            amount?: number;
+            currency?: string;
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            type?: string;
+        };
+        ScopeDisplay: {
+            /** Format: int64 */
+            id?: number;
+            /** @description 削除済みスコープではnull */
+            name?: string | null;
+            type?: string;
+        };
         ApiResponseListPaymentRequirementResponse: {
             data?: components["schemas"]["PaymentRequirementResponse"][];
         };
@@ -89212,8 +89425,11 @@ export interface components {
         NameDisclosureChangeLogResponse: {
             /** Format: date-time */
             changedAt?: string;
-            /** Format: int64 */
-            changedBy?: number;
+            /**
+             * Format: int64
+             * @description 変更者のユーザーID。変更者が退会して強匿名化された履歴では null
+             */
+            changedBy?: number | null;
             confirmed?: boolean;
             /** Format: uuid */
             id?: string;
@@ -89536,6 +89752,36 @@ export interface components {
         };
         ApiResponseListActivityCommentResponse: {
             data?: components["schemas"]["ActivityCommentResponse"][];
+        };
+        /** @description 活動記録の添付 1 件 */
+        ActivityAttachmentResponse: {
+            /** @description 閲覧できるか */
+            available: boolean;
+            /** @description DL 禁止（閲覧できるときだけ） */
+            downloadDisabled: boolean | null;
+            /**
+             * Format: int64
+             * @description 添付のファイル ID（記録の保存順）
+             */
+            fileId: number;
+            /** @description ファイル名（閲覧できるときだけ） */
+            name: string | null;
+        };
+        ApiResponseListActivityAttachmentResponse: {
+            data?: components["schemas"]["ActivityAttachmentResponse"][];
+        };
+        /** @description 活動記録の添付の DL 用署名 URL */
+        ActivityAttachmentDownloadUrlResponse: {
+            /** @description 署名付き URL */
+            downloadUrl: string;
+            /**
+             * Format: int64
+             * @description 有効期限（秒）
+             */
+            expiresInSeconds: number;
+        };
+        ApiResponseActivityAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["ActivityAttachmentDownloadUrlResponse"];
         };
         ActivityStatsResponse: {
             /** @description 平均参加人数（小数 1 桁）。対象 0 件なら null */
@@ -97001,6 +97247,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -97021,6 +97269,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -97083,6 +97333,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100157,6 +100409,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -100225,6 +100479,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100287,6 +100543,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -103621,6 +103879,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -103645,6 +103905,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106038,6 +106300,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106195,6 +106459,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106222,6 +106488,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -111050,7 +111318,7 @@ export interface operations {
             };
         };
     };
-    sharePost: {
+    applyBlogPublicationRequest: {
         parameters: {
             query?: never;
             header?: never;
@@ -111061,17 +111329,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SharePostRequest"];
+                "application/json": components["schemas"]["PublicationRequestApplyRequest"];
             };
         };
         responses: {
-            /** @description 共有成功 */
+            /** @description 申請成功（承認不要なら即掲載） */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSharePostResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
                 };
             };
         };
@@ -121903,6 +122171,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -121938,6 +122208,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -129053,6 +129325,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -129088,6 +129362,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -140253,13 +140529,17 @@ export interface operations {
     listAlbums: {
         parameters: {
             query?: {
+                /** @description チーム ID。organizationId と排他（どちらか一方が必須） */
                 teamId?: number;
+                /** @description 組織 ID。teamId と排他（どちらか一方が必須） */
                 organizationId?: number;
                 q?: string;
                 from?: string;
                 to?: string;
                 visibility?: string;
+                /** @description ページ番号（0 始まり） */
                 page?: number;
+                /** @description 1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める） */
                 size?: number;
             };
             header?: never;
@@ -140275,6 +140555,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseAlbumResponse"];
+                };
+            };
+            /** @description teamId と organizationId の両方指定・どちらも無し、page が負、size が 1 未満（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -146027,6 +146316,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146054,6 +146345,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146076,6 +146369,8 @@ export interface operations {
             /** @description 複製成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -151704,6 +151999,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -154743,6 +155040,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -158772,6 +159071,58 @@ export interface operations {
             };
         };
     };
+    rejectBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequestRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description 却下成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
+                };
+            };
+        };
+    };
+    approveBlogPublicationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequestApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description 承認成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicationRequestResponse"];
+                };
+            };
+        };
+    };
     changeStatus_10: {
         parameters: {
             query?: never;
@@ -159572,6 +159923,8 @@ export interface operations {
             /** @description 解除成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -159598,6 +159951,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -161374,6 +161729,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                };
+            };
+        };
+    };
+    getFollowState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowStateResponse"];
                 };
             };
         };
@@ -166326,6 +166703,28 @@ export interface operations {
             };
         };
     };
+    listStaffCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListChartStaffCandidateResponse"];
+                };
+            };
+        };
+    };
     listCustomerCharts: {
         parameters: {
             query?: {
@@ -167290,6 +167689,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -167312,6 +167713,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -172560,6 +172963,8 @@ export interface operations {
             /** @description 取得成功（名前順） */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173090,6 +173495,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173112,6 +173519,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -177498,7 +177907,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseMemberPaymentResponse"];
+                    "*/*": components["schemas"]["PagedResponseMyPaymentListResponse"];
                 };
             };
         };
@@ -182694,6 +183103,51 @@ export interface operations {
             };
         };
     };
+    listActivityAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListActivityAttachmentResponse"];
+                };
+            };
+        };
+    };
+    getActivityAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: number;
+                fileId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActivityAttachmentDownloadUrlResponse"];
+                };
+            };
+        };
+    };
     getStats_18: {
         parameters: {
             query: {
@@ -183252,13 +183706,12 @@ export interface operations {
             };
         };
     };
-    revokeShare: {
+    cancelBlogPublicationRequest: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: number;
-                shareId: number;
+                requestId: string;
             };
             cookie?: never;
         };
@@ -185323,6 +185776,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    withdrawBlogPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取り下げ成功 */
             204: {
                 headers: {
                     [name: string]: unknown;

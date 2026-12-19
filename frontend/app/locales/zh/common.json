@@ -267,7 +267,9 @@
     "noFollowers": "暂无粉丝",
     "loadMore": "加载更多",
     "unfollow": "取消关注",
-    "advanced_settings": "高级设置"
+    "advanced_settings": "高级设置",
+    "follow": "关注",
+    "followFailed": "关注操作失败，请稍后再试"
   },
   "dialog": {
     "confirm_delete": "确定要删除吗？此操作无法撤销。",
@@ -503,6 +505,14 @@
     "load_error": "获取年度行事计划失败",
     "copy_error": "复制失败",
     "copy_success": "已复制上一年度的行事"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}，{name}",
+    "defaultUserName": "用户"
+  },
+  "teamChat": {
+    "pageTitle": "聊天",
+    "selectChannel": "请选择频道"
   },
   "greeting": {
     "earlyMorning": "早上好",
@@ -1034,6 +1044,20 @@
       "confirm": "要复制此文章并创建新的草稿吗？（将复制已保存的内容。）",
       "success": "已复制文章，正在打开新草稿。",
       "failed": "复制文章失败"
+    },
+    "visibility": {
+      "label": "公开范围",
+      "option": {
+        "PUBLIC": "公开",
+        "FOLLOWERS_ONLY": "仅关注者",
+        "PRIVATE": "仅自己(私密)",
+        "MEMBERS_ONLY": "仅成员",
+        "OTHER": "其他(保持当前设置)"
+      },
+      "downgradedNotice": "此文章使用匿名身份，无法设为仅关注者可见。公开范围已改为“仅自己(私密)”，保存后生效。",
+      "followersOnlyRealNameOnly": "“仅关注者”只能用于以实名撰写的个人博客文章。",
+      "followersOnlyNotAllowed": "“仅关注者”只能用于实名的个人博客文章，请更改公开范围。",
+      "lockedWhileBusy": "保存或发布处理完成前，无法更改公开范围。"
     }
   },
   "todo": {
@@ -2497,6 +2521,7 @@
       "noParticipants": "尚未登记参与者",
       "attachments": "附件",
       "attachment": "附件 {id}",
+      "attachmentUnavailable": "无法查看的附件",
       "sourceSchedule": "原日程",
       "openSchedule": "打开日程",
       "scheduleUnavailable": "无法查看原日程",
@@ -3118,6 +3143,7 @@
     "roleChangeFailed": "更改角色失败",
     "removed": "已移除成员",
     "removeFailed": "移除成员失败",
+    "removeAria": "将{name}移出成员",
     "remove": {
       "confirmTitle": "移除成员",
       "confirmMessage": "确定将 {name} 从成员中移除吗？"
@@ -3411,6 +3437,7 @@
       "CLUB": "俱乐部或社团",
       "CLINIC": "诊所",
       "CLASS": "课程",
+      "SCHOOL": "学校",
       "COMMUNITY": "社区",
       "COMPANY": "企业",
       "FAMILY": "家庭",

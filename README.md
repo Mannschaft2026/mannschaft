@@ -162,6 +162,10 @@ DatePickerの手入力は共通補正で扱う。日付の桁・区切りを保�
 - **データ可視化**: 数値・統計データを表示する機能はチャート・グラフ（Chart.js / vue-chartjs）で可視化する。どの機能に導入するかは各機能の個別設計フェーズで確定する
 - **フロントエンド**: `frontend/` ディレクトリで管理
 
+支払い履歴 API `GET /api/v1/me/payments` は本人の履歴だけをページングし、管理用互換の
+9項目に加えて領収書画面用の支払い項目名・スコープ名を返す。論理削除済みの支払い項目も
+履歴表示から落とさず、物理的に消えた表示文脈は画面で翻訳済みの軽いフォールバックを表示する。
+
 ---
 
 ## アカウント構造
@@ -605,6 +609,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - 管理者操作の履歴記録（誰がいつ何を変更したか）
 - ロール変更、メンバー追加/削除、設定変更等を自動記録
 - SYSTEM_ADMINによる監査ログ閲覧・検索
+- 監査イベントはコミット後に1段の非同期実行で記録し、同じ実行プールへの再投入による欠落を防止
 
 #### 12.1 パフォーマンス監視 / エラー監視
 
@@ -858,6 +863,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - ボードの割当移動は 1 トランザクションの移動 API（`POST /api/v1/shifts/slots/{id}/assignments/move`）で行い、枠の応答は楽観ロック用の `version` を返す。変更依頼は公開（PUBLISHED）前のシフト表だけで受け付け、依頼者本人による審査はできない（取り下げで代替）。変更依頼画面の承認・却下は対象チームの ADMIN / DEPUTY_ADMIN に表示する（SYSTEM_ADMIN は運営専用のため非表示）
 
 #### 8. 議決権行使・委任状
+
+チーム・組織の投票一覧は URL の slug を内部数値 ID へ解決して取得し、取得失敗時は再試行付きのエラーを表示する。作成は対象スコープの ADMIN または `MANAGE_VOTES` を持つ DEPUTY_ADMIN に許可し、総会決議では開催日を必須とする。
 - **2つの決議モード**: 総会決議（MEETING: 当日リアルタイム投票）と書面決議（WRITTEN: 非同期投票期間）
 - 総会決議: 事前に委任状を収集 → 当日に議案ごとの討論・投票・即時集計。一括投票にも対応
 - 書面決議: 投票期間中に全員が非同期で賛否を投票。委任も同時受付
@@ -1028,6 +1035,10 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 9 | 住民台帳、プロモーション配信、駐車場区画、LINE/SNS連携、施設予約、ダイレクトメール、広告、コルクボード、Webhook/外部API、デジタルサイネージ、メール配信基盤 | [F09.1](docs/features/F09.1_resident_registry.md), [F09.2](docs/features/F09.2_promotion_targeting.md), [F09.3](docs/features/F09.3_parking.md), [F09.4](docs/features/F09.4_line_sns.md), [F09.5](docs/features/F09.5_facility_booking.md), [F09.6](docs/features/F09.6_direct_mail.md), [F09.7](docs/features/F09.7_advertising.md), [F09.8](docs/features/F09.8_corkboard.md), [F09.9](docs/features/F09.9_webhook_api.md), [F09.10](docs/features/F09.10_digital_signage.md), [F09.18](docs/features/F09.18_email_delivery_infrastructure.md) |
 | 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md) |
 | 11 | オフライン対応/PWA、多言語コンテンツ、ポリッシュ・テスト・Docker化 | [F11.1](docs/features/F11.1_offline_pwa.md), [F11.2](docs/features/F11.2_multilingual_content.md) |
+
+タイムラインダイジェストの一覧・設定取得は `scopeType`（`TEAM` / `ORGANIZATION`）と数値内部ID `scopeId` が必須。画面は現在のURLに対応するIDを使い、シェルにIDがない場合は組織・チーム詳細APIから解決する。取得失敗はエラーとして表示し、通信失敗時は再試行できる（[F06.3](docs/features/F06.3_timeline_digest.md)）。
+
+組織・チームのダイジェスト一覧は、モバイルで見出しと操作群を折り返し、履歴表だけを横スクロールできるため、操作ラベルと列見出しを読みやすく保つ。0件の空メッセージは表内で左寄せし、初期表示で全文を読めるようにする。
 
 ---
 
@@ -1349,3 +1360,18 @@ Phase 9 以降で実装される機能（**広告表示 #27・コルクボード
 
 牧場の正式画像はPWA初回登録時に全packを先読みせず、表示に必要な画像を既存の画像cacheへ取得します。production配布検査は生成Service Workerの正式画像precache混入も拒否します。詳しくは[正式画像pack v2](docs/features/F04.7_dinosaur_ranch/approved_visual_pack_v2.md)を参照してください。
 
+
+
+### 学校・クラスの出欠導線（F03.13）
+
+チーム作成の「学校」（SCHOOL）と既存の「クラス」（CLASS）は、公開ゲート
+`FEATURE_FAMILY_CARE_ENABLED` と当該チームの学校閲覧資格を満たす場合に、
+学校メニューから日次点呼・時限出欠・移動検知アラート・統計・保護者連絡へ進める。
+既存CLASSも対象となる。種別選択によるモジュール自動有効化や権限付与は行わない。
+画面URLにはslugを使い、学校メニューの資格照会には同じチームのnumericIdを渡す。
+点呼の取得失敗は再試行できるエラーとして表示し、取得成功0件と区別する。
+閲覧のみの利用者には提出ボタンを表示しない。
+
+学校メニューは管理者の一般メンバープレビュー中も非表示にする。保護者連絡の閲覧だけを許可された利用者には確認・反映ボタンを表示しない。
+
+チーム投票の入口は、既存の `voting` モジュール有効・MEMBER以上の条件を維持する。

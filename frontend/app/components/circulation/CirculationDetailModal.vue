@@ -81,6 +81,8 @@ const displayNames = ref<Record<number, string>>({})
 // === 押印 UI 状態 ===
 const seals = ref<ElectronicSeal[]>([])
 const selectedSealId = ref<number | null>(null)
+/** 印鑑一覧の取得に失敗した（印鑑 0 件とは区別する。押印は不可、スキップは可。A4-5 T9）。 */
+const sealLoadFailed = ref(false)
 const stampComment = ref('')
 const stampPanelOpen = ref(false)
 const stamping = ref(false)
@@ -198,9 +200,15 @@ async function loadDisplayNames() {
   }
 }
 
-/** 自分の印鑑一覧を取得し、1 つだけなら自動選択する。 */
+/**
+ * 自分の印鑑一覧を取得し、1 つだけなら自動選択する。
+ *
+ * 先行リリース A4-5 T9（CMP-261201-2347）: 印鑑の一覧は範囲内（マスター裁可 2026-12-17 Q1）なので閉鎖中も取る。
+ * 失敗は印鑑 0 件と区別して表示する（押印は不可、スキップは可）。
+ */
 async function loadSeals() {
   if (currentUserId.value === null) return
+  sealLoadFailed.value = false
   try {
     const list = await getSeals(currentUserId.value)
     seals.value = list
@@ -209,6 +217,7 @@ async function loadSeals() {
     }
   } catch {
     seals.value = []
+    sealLoadFailed.value = true
   }
 }
 
@@ -281,31 +290,45 @@ async function submitStamp() {
     return
   }
   stamping.value = true
+  // 押印の応答待ちにモーダルが別の回覧へ切り替わっても取り違えないよう、対象とコメントを押印開始時に確定する。
+  const docId = props.documentId
+  const commentAtStart = stampComment.value.trim()
+  const generation = displayGeneration
+  const scopeType = props.scopeType
+  const scopeId = props.scopeId
+  const isCurrent = () => generation === displayGeneration && props.visible
   try {
+    // 押印に使う印鑑は選択した自分の印鑑。バリアントは BE が印鑑の DB の値で決める（送る値は参考）。
     const seal = seals.value.find(s => s.sealId === selectedSealId.value)
-    await stampDocument(props.documentId, {
-      sealId: selectedSealId.value,
-      sealVariant: seal?.variant,
-      tiltAngle: 0,
-      isFlipped: false,
-    })
-    // 押印任意コメントが入力されていればコメントとして添える。
-    const trimmed = stampComment.value.trim()
-    if (trimmed.length > 0) {
+    try {
+      await stampDocument(docId, {
+        sealId: selectedSealId.value,
+        sealVariant: seal?.variant,
+        tiltAngle: 0,
+        isFlipped: false,
+      })
+    } catch {
+      showError(t('circulation.detail.stamp.failed'))
+      return
+    }
+    // ここから先は押印済み。後続の失敗で押印の失敗を出したり再押印したりしない（AC-3j）。
+    showSuccess(t('circulation.detail.stamp.success'))
+    // 押印任意コメントが入力されていればコメントとして添える。失敗は押印の成功を覆さず、コメントの失敗として知らせる。
+    if (commentAtStart.length > 0) {
       try {
-        await createComment(props.documentId, trimmed)
+        await createComment(docId, commentAtStart)
       } catch {
-        // コメント添付の失敗は押印自体の成功を覆さない（押印は完了済み）。
+        showError(t('circulation.detail.stamp.comment_failed'))
       }
     }
-    showSuccess(t('circulation.detail.stamp.success'))
-    stampPanelOpen.value = false
-    stampComment.value = ''
-    // 状況を再取得して STAMPED 反映・進捗更新する。
-    await reloadAfterStamp()
+    // 画面のクリアと再取得は、押印した回覧をまだ表示しているときだけ（submitSkip と同じ世代確認）。
+    if (isCurrent()) {
+      stampPanelOpen.value = false
+      stampComment.value = ''
+      // 状況を再取得して STAMPED 反映・進捗更新する。
+      await reloadAfterStamp(isCurrent, docId, scopeType, scopeId)
+    }
     emit('stamped')
-  } catch {
-    showError(t('circulation.detail.stamp.failed'))
   } finally {
     stamping.value = false
   }
@@ -456,13 +479,21 @@ watch(
         <div v-else class="flex flex-col gap-3">
           <p class="text-sm font-medium">{{ t('circulation.detail.stamp.choose_seal') }}</p>
 
-          <div v-if="seals.length === 0" class="text-sm text-surface-500">
-            {{ t('circulation.detail.stamp.no_seal') }}
+          <div v-if="sealLoadFailed" data-testid="stamp-seal-load-error" class="text-sm text-red-600">
+            {{ t('circulation.detail.stamp.seal_load_failed') }}
+          </div>
+          <div v-else-if="seals.length === 0" data-testid="stamp-no-seal" class="text-sm text-surface-500">
+            <p>{{ t('circulation.detail.stamp.no_seal') }}</p>
+            <GuardedLink to="/settings/seals" class="mt-1 inline-flex items-center text-xs text-primary hover:underline">
+              <i class="pi pi-arrow-right mr-1" />
+              {{ t('circulation.detail.stamp.go_to_seal_settings') }}
+            </GuardedLink>
           </div>
           <div v-else class="grid gap-2 sm:grid-cols-3">
             <button
               v-for="seal in seals"
               :key="seal.sealId"
+              :data-testid="`stamp-seal-${seal.sealId}`"
               type="button"
               class="flex flex-col items-center rounded-lg border p-2 transition-colors"
               :class="selectedSealId === seal.sealId
@@ -492,10 +523,11 @@ watch(
               @click="stampPanelOpen = false"
             />
             <Button
+              data-testid="stamp-submit"
               :label="t('circulation.detail.stamp.submit')"
               icon="pi pi-check"
               :loading="stamping"
-              :disabled="selectedSealId === null || seals.length === 0"
+              :disabled="selectedSealId === null || seals.length === 0 || sealLoadFailed"
               @click="submitStamp"
             />
           </div>

@@ -51,6 +51,13 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
   - 完了済みなら、その `conclusion` を判定に加える。success / skipped / neutral 以外（failure・cancelled・timed_out など）なら拒否される。
   - 未完了なら拒否する。完了後にゲートを再実行すれば最終結果で判定される。
   - 同じ名前でマージ前に完了したcheck（最新の1件）とマージ時点で実行中だったcheckがあれば、両方の結果を判定に加え、どれかが失敗なら拒否する。
+  - 例外（CMP-261215-0523）: マージ時点で実行中だった **Task-List PR Gate** が `cancelled` で完了した場合、次の両方を満たすときだけ、その `cancelled` を判定から除く。
+    1. 同じ head SHA・同じ名前・同じ app（`app.id` が一致し、欠落していない）の check のうち、マージ前に完了した最新の1件が `success`（別 app の同名 check は選ばない）。
+    2. 同じ名前・同じ app で、その `cancelled` の直後に開始した起動（`cancelled` より後に開始したもののうち最も早いもの。取り消しの原因になった後続の起動で、マージ後に開始したものでよい）が `success` で完了している。直後の起動が failure・実行中なら、その後に開始した success（同じ head SHA から後で開かれた別PRの起動でありうる）では代えない。
+    - 理由: Task-List PR Gate の workflow は concurrency が `cancel-in-progress` で（グループは PR 番号、取れなければ head SHA。現行は受付 workflow `task-list-pr-gate-trigger.yml` が pull_request の `edited`・`synchronize` などを受け、その完了を `workflow_run` で受けて検査が起動する）、同じ PR の新しい起動が実行中の起動を取り消す。マージの直前に本文が編集されると、マージの最中に走っていた起動が `cancelled` で残る。取り消された起動は結果を出しておらず、失敗の証拠ではない。後続の起動が success であることを求めるので、取り消しで失敗が隠れることも無い。実例: 実装PR #3838（head `77358f79b3`、マージ 2026-10-21T04:22:19Z。当時は pull_request_target 起動）の Task-List PR Gate は 02:16:50Z に success で完了。本文の `edited` で 04:22:10Z・04:22:16Z に起動が2つでき、前者（check 04:22:13Z 開始）が後者に取り消されて 04:22:28Z に cancelled、後者（check 04:22:31Z 開始。マージ後なので世代の判定には採らない）は success。このため締めPR #5713 が「実装PR head SHAに失敗・未完了checkがあるか成功checkがありません」で拒否された（run 49466852279）。
+    - 対象を Task-List PR Gate に限る理由: 他の check（PR 軽量検査・Install・Smoke E2E など）では、マージ時点で実行中の起動は merge queue でマージされた PR の**最終結果**そのもので（CMP-261204-1619）、取り消しは手動の取り消しや runner 障害でも起きる。その起動は新しい base を取り込んだ検査でありうるため、古い success で置き換えると、まだ検査されていない組み合わせを合格扱いにしてしまう。Task-List PR Gate は PR 本文と台帳の検査で、検査器は常に main の定義、取り消しの主な原因は同じ PR の後続起動であることを workflow 定義（`task-list-pr-gate.yml` の concurrency）から言える。
+    - 除かないもの: `failure`・`timed_out` など `cancelled` 以外、マージ前の success が無い（`cancelled` だけ・success がマージ後の起動だけ）、マージ前の同じ app の最新の1件が success でない（success → failure → cancelled）、直後の起動が無い・success でない・実行中（その後に success があっても）、別名・別 app の success、`app` が欠けた check。いずれも従来どおり拒否する。
+    - 残る危険: 直後の起動がマージ後に開始していると、それが実装PR自身の起動か、同じ head SHA から後で開かれた別PRの起動かを check run だけでは区別できない（上の「マージ後に開始したcheckは無視する」の理由と同じ）。直後の1件だけを見るので、別PRの起動が選ばれるのは実装PR自身の後続起動が check run を作らなかった場合に限られ、その場合もマージ前の同じ app の success は実装PR自身の検査である。同名の check を別の workflow が作って success を偽る危険は、この例外で新たには増えない（マージ前の success はもともと最新の1件として判定に採られている）。
   - `started_at` が無く `completed_at <= mergedAt` でもないcheckは、世代を判定できないため拒否する。
 - マージ後に開始したcheckは無視する（同じhead SHAから後で開かれた別PRのcheckを除くため。マージ前にfailure、マージ後に開始した再実行でsuccessなら、failureが採られて拒否される）。
 - `merge_group` のCI成功を実装PRの証拠に代えることはしない。merge_group のrunは合成コミット（`gh-readonly-queue/...`）に付き、実装PRとの対応はブランチ名の慣習でしか取れず、キュー内の先行PRも含みうるため、APIで確実に対応づけられない。
@@ -92,19 +99,20 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 
 ### scope
 
-scopeは `app` / `tooling` / `test-only` の3値。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
+scopeは `app` / `tooling` / `test-only` / `db-only` の4値（`db-only` は 2026-12-18 マスター裁可で新設。CMP-261218-1101）。実装PRの変更ファイルを1件ずつ次の順（先勝ち）で分類する。改名ファイルは `previous_filename` も同じ規則で分類する。
 
 1. 不正path（文字列でない、filename欠落、`..` セグメント、`/` か `\` で始まる、`\` を含む、`path.posix.normalize` で変わる）→ app
-2. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。ハンクから数えた追加・削除行数が `additions`・`deletions` と一致しない（`patch` が切り詰められた）場合や欠落も app。`.gitattributes` は一般のパス分類（`docs/` 等）より先に判定し、ルート以外（`docs/.gitattributes` など任意階層・改名前パス）は常に app。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
-3. 次のいずれか（大文字小文字を区別）→ test
+2. `backend/src/main/resources/db/migration/` 配下の `*.sql`（`rollback/` などの下位ディレクトリを含む）→ migration。同じディレクトリでも SQL 以外のファイル、`db/` の他のディレクトリの SQL は app
+3. `scripts/`、`backend/scripts/`（CI・シード用スクリプト）、`.github/`、`.claude/`、`docs/` または既知の開発規約ファイル（`backend/.claudecode.md` を含む） → tooling。ルートの `.gitattributes` は、PR の差分（`pulls.listFiles` の `patch`）で追加・削除・変更された属性行のパターンがすべて台帳パス（`docs/task-list.md`・`docs/task-list/` 配下）にだけ作用する場合に限り tooling（台帳の merge・eol 設定は実行時に関与しない）。ハンクから数えた追加・削除行数が `additions`・`deletions` と一致しない（`patch` が切り詰められた）場合や欠落も app。`.gitattributes` は一般のパス分類（`docs/` 等）より先に判定し、ルート以外（`docs/.gitattributes` など任意階層・改名前パス）は常に app。それ以外の `.gitattributes` の変更（アプリ素材に作用する属性、`backend/.gitattributes` などの階層違い、差分を取得できない場合を含む）は従来どおり app。`.gitignore` も従来どおり app
+4. 次のいずれか（大文字小文字を区別）→ test
    - `backend/src/test/` 配下
    - `frontend/tests/` 配下
    - `frontend/{app,server,scripts,eslint-rules}/` 配下の `*.spec.ts` / `*.test.ts` / `*.spec.mjs` / `*.test.mjs`（同居spec）
-4. その他 → app
+5. その他 → app
 
-appが1件でもあれば `app`、無くてtestが1件でもあれば `test-only`、それ以外は `tooling`。テスト設定（`vitest.config.ts`、`playwright*.config.ts`、`package.json`、`build.gradle`）はテストの実行範囲や合否を変えうるため app のまま扱う。ArchUnitのfreezeストアなどテスト側の基準を緩める変更が test-only に入りうる点は、自動判定では区別できないためreviewで確認する。
+appが1件でもあれば `app`。migrationが1件でもあれば、ほかが `backend/src/test/` 配下のテストと `docs/` 配下（ER 図 `docs/architecture/er/` を含む。API 契約の `docs/openapi.json` は除く）だけのとき `db-only`、それ以外（`scripts/`・`.github/`・`.claude/` などの tooling、FE のテスト、`docs/openapi.json` が混じる）は `app`。migrationが無ければ、testが1件でもあれば `test-only`、それ以外は `tooling`（db-only の追加でこの判定は変わらない）。Java の main コード・FE・設定（`application*.yml` 等）は分類 5 で app になるので、migration と同居すれば `app` のまま。テスト設定（`vitest.config.ts`、`playwright*.config.ts`、`package.json`、`build.gradle`）はテストの実行範囲や合否を変えうるため app のまま扱う。ArchUnitのfreezeストアなどテスト側の基準を緩める変更が test-only に入りうる点は、自動判定では区別できないためreviewで確認する。
 
-申告scopeは推定scopeと一致するか、より厳しい `app` であれば認める。`app` は実機検証と探索がどちらも `passed` でなければ完了できない。reviewは常に`passed`必須。`not-applicable`には理由が必要で、reviewには使えない。real/exploratoryの`not-applicable`は、scopeが `tooling` か `test-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。成功stageにはGitHub URLまたは存在するリポジトリ内ファイルの参照が必要。
+申告scopeは推定scopeと一致するか、より厳しい `app` であれば認める。`app` は実機検証と探索がどちらも `passed` でなければ完了できない。reviewは常に`passed`必須。`not-applicable`には理由が必要で、reviewには使えない。realの`not-applicable`は、scopeが `tooling` か `test-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。exploratoryの`not-applicable`は、scopeが `tooling` / `test-only` / `db-only` で、かつstageの `scope` が証拠の `scope` と一致する場合だけ使える。`db-only` のrealは `passed` 必須で、証跡は実 MySQL に migration を適用した記録（適用した版、`flyway_schema_history` の該当行、スキーマを確かめたクエリとその結果）を置いたリポジトリ内ファイルへのパスとする（GitHub URL だけでは適用を示せないため拒否する）。`db-only` のexploratoryは理由付きの `not-applicable`（画面・APIに触れないため）か `passed`。review など他の扱いは app と同じ。db-only の導入前に記録された完了証拠（migration だけの PR を `app` で締めたもの）には遡及適用しない（申告 `app` は推定 `db-only` より厳しいので、そのまま通る）。成功stageにはGitHub URLまたは存在するリポジトリ内ファイルの参照が必要。
 
 test-onlyの例:
 
@@ -130,6 +138,37 @@ test-onlyの例:
   "regressions": []
 }
 ```
+
+db-onlyの例（画面・APIに触れない migration と、そのテスト・ER 図だけの PR）:
+
+```json
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260924-0012",
+  "scope": "db-only",
+  "implementation": { "pr": 4540, "sha": "40桁の実装PR head SHA" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受け入れ条件",
+      "tests": [{ "name": "対象テスト名", "evidence": "backend/src/test/.../ArchiveTableColumnParityTest.java" }]
+    }
+  ],
+  "ci": [{ "runId": 123456789 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/OWNER/REPO/pull/4540" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260924-0012/mysql-migration-applied.md" },
+    "exploratory": { "status": "not-applicable", "scope": "db-only", "reason": "画面・API に触れない DB だけの変更で、探索する導線が無い" }
+  },
+  "regressions": []
+}
+```
+
+real の証跡ファイル（上の例の `docs/evidence/CMP-260924-0012/mysql-migration-applied.md`）には、少なくとも次を書く。
+
+- 適用先（開発用 MySQL のコンテナ名・ポートなど）と確認日時
+- 適用した版と、`SELECT installed_rank, version, description, success FROM flyway_schema_history WHERE version = '…'` の結果（`success = 1`）
+- スキーマを確かめたクエリ（例: `information_schema.COLUMNS` で対象表の列を本体と比べる）とその結果
 
 証拠参照は `https://github.com/<同一owner>/<同一repo>/...` または相対リポジトリファイルとする。絶対パス、別リポジトリURL、`..`を含むパスは拒否する。リポジトリは `kenta-0420/mannschaft` から `Mannschaft2026/mannschaft` へ移管されたため、同一リポジトリの判定は現在名と旧名を同一とみなし（旧名の一覧は `scripts/completion-evidence.mjs` の `REPOSITORY_FORMER_NAMES` の1か所）、大文字小文字は区別しない。回帰を修正した場合は `regressions` に説明、テスト名、red/green両方の証拠を記録する。該当する回帰が無い場合は空配列でよい。
 
