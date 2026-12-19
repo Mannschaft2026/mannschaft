@@ -8,6 +8,9 @@ import com.mannschaft.app.billing.api.dto.BillingQuoteResponse;
 import com.mannschaft.app.billing.api.dto.CreateBillingCheckoutSessionRequest;
 import com.mannschaft.app.billing.api.dto.CreateBillingQuoteRequest;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -111,11 +114,14 @@ public class BillingCheckoutController {
     public ResponseEntity<ApiResponse<BillingCheckoutApplicationService.CheckoutSessionResponse>>
             createCheckoutSession(
                     @Valid @RequestBody CreateBillingCheckoutSessionRequest request,
-                    @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        Long actorId = SecurityUtils.getCurrentUserId();
-        return idempotent(actorId, CHECKOUT_PATH, idempotencyKey, request,
-                BillingCheckoutApplicationService.CheckoutSessionResponse.class,
-                () -> checkoutApplicationService.create(actorId, request, idempotencyKey));
+                    @RequestHeader("Idempotency-Key") String idempotencyKey,
+                    HttpServletRequest httpRequest) {
+        var actor = PaymentApprovalActor.require(httpRequest);
+        checkoutApplicationService.validateBeforeCheckout(actor.userId(), request.quoteId());
+        if (request.approvalId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        // WIP: Stripe の日割り・月初アンカーが見積の金額に一致することを確認するまで起票しない。
+        // 保存済み冪等応答にも旧方式の URL があるため、replay より前で止める。
+        throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
     }
 
     /**

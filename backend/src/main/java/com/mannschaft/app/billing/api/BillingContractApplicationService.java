@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.BillingContractService.ContractResult;
@@ -65,6 +67,9 @@ public class BillingContractApplicationService {
         if (existing != null) {
             BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(existing).orElse(null);
             if (contract != null) {
+                if (contract.getPriceJpySnapshot() != null && contract.getPriceJpySnapshot() > 0) {
+                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                }
                 return toResponse(contract, grantedKeysOf(contract));
             }
             // 記録はあるが契約が見つからない（TTL 内に物理削除は起きない想定）＝再実行に倒す。
@@ -91,12 +96,8 @@ public class BillingContractApplicationService {
             return toResponse(result, null);
         }
 
-        // 決済フロー: PENDING 起票→Checkout 生成。冪等キーには PENDING 契約 ID を紐付ける。
-        com.mannschaft.app.billing.BillingCheckoutService.PaidCheckoutResult paid =
-                checkoutService.startPaidContract(scopeKind, scopeId, organizationId, contractKind,
-                        request.planKey(), request.featureKey(), priceJpy, operatorUserId);
-        idempotencyService.store(operatorUserId, idempotencyKey, paid.pending().contractId());
-        return toResponse(paid.pending(), paid.checkoutUrl());
+        // 旧有料入口は見積と本人確認を持たないため、正規の見積・承認画面へ誘導する。
+        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
     // ============================================================

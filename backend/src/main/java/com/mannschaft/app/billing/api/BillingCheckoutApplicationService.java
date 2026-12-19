@@ -71,6 +71,23 @@ public class BillingCheckoutApplicationService {
     private final BillingStripeCheckoutGateway stripeCheckoutGateway;
     private final BillingCheckoutReconciliationQueue reconciliationQueue;
 
+    /** WIP の HTTP 境界でも応答前に見積所有者・現権限・Customer と価格の有効性を確認する。 */
+    public void validateBeforeCheckout(long actorId, UUID quoteId) {
+        if (quoteId == null) throw new BusinessException(EntitlementErrorCode.INVALID_SCOPE_KIND);
+        Instant now = clock.instant();
+        BillingQuoteSnapshot quote = quoteRepository.findById(quoteId)
+                .filter(found -> found.actorId() == actorId)
+                .orElseThrow(() -> conflict(BillingConflictException.Reason.QUOTE_EXPIRED, quoteId));
+        scopeGuard.check(actorId, quote.scopeKind(), quote.scopeId());
+        verifySnapshotFresh(quote, now);
+        customerRepository.findScopeOwnedActive(quote.scopeKind(), quote.scopeId(), quote.billingCustomerId())
+                .filter(found -> CUSTOMER_ACTIVE.equals(found.status()))
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.MIGRATION_REQUIRED));
+        if (!priceRepository.isExistingSellablePrice(quote.priceBandVersionId(), quote.stripePriceRef())) {
+            throw new BusinessException(EntitlementErrorCode.PRICE_NOT_SELLABLE);
+        }
+    }
+
     public CheckoutSessionResponse create(long actorId, CreateBillingCheckoutSessionRequest request,
                                           String idempotencyKey) {
         UUID quoteId = request == null ? null : request.quoteId();
