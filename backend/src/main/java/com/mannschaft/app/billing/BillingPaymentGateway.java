@@ -165,6 +165,10 @@ public interface BillingPaymentGateway {
      */
     void revertCancelAtPeriodEndForHandover(String subscriptionRef, UUID handoverRequestId);
 
+    boolean hasAppliedHandoverRevert(String subscriptionRef, UUID approvalId);
+
+    void revertApprovedHandoverCancel(String subscriptionRef, UUID handoverRequestId, UUID approvalId);
+
     /**
      * 引継の<b>新</b> trial サブスクを即時解約する（設計書 §3.4・§3.6・AC-30/AC-32）。
      *

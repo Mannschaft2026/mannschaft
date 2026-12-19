@@ -306,6 +306,9 @@ R3-P1-3裁定（§2.3・§3.1）は「承諾確定と同時に旧サブスクへ
 
 **アラート先**: ADMIN（当該スコープの管理者。引継の進行状況を把握しているため）と運用チーム（Stripe側の実データ確認・`RESUME`操作の権限を持つため）の双方に即時通知する。通知チャネルの具体（Slack/メール等）は実装フェーズで既存の運用アラート基盤に合わせて決定する。
 
+**旧契約を継続する場合の本人確認（CMP-261215-0852）**
+`FAILED` と差し戻しを同時に選んだ場合は、正規の課金管理者が Stripe の次回請求額・通貨・期日と現在の実効既定カードを確認する。本人確認は引継 ID、契約の版、操作者、セッション、見積に束縛し、確定取引で権限と状態を再照合したときに消費する。旧契約の既定カードは設定変更せず、承認結果と差し戻し対象を `FAILING_CLEANUP` と同じ取引で保存する。旧契約の予約解除直前に見積を再照合する。Stripe が前回の同じ承認による解除を記録済みなら、後始末の終端化へ進む。条件が変わった未実施の解除は停止し、後始末未了で保持する。旧契約の即時請求は発行しない。
+
 ### 3.7 `hardDeleteBySlot` の contract_id 一致化（P0-3 根治・実装項目）
 
 現行 [`BillingContractService`](../../backend/src/main/java/com/mannschaft/app/billing/BillingContractService.java) は `activeContractPointerRepository.hardDeleteBySlot(scopeKind, scopeId, contractKind, slotAddonKey)` を**スロット単位**（scope+kind+slot）で呼んでいる。旧サブスクの webhook 処理（例: 旧の `customer.subscription.deleted` を受けて旧契約を CANCELLED にする処理）がこの `hardDeleteBySlot` を呼ぶと、**切替TXで既に新契約へ付け替わった pointer まで同一スロット条件でヒットして消えてしまう**（新旧どちらの契約か区別しないため）。

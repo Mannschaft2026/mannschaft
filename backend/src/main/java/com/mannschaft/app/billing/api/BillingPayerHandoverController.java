@@ -56,6 +56,7 @@ public class BillingPayerHandoverController {
 
     private final BillingPayerHandoverApplicationService payerHandoverApplicationService;
     private final BillingHandoverAcceptanceApprovalService acceptanceApproval;
+    private final BillingHandoverRevertApprovalService revertApproval;
 
     // ============================================================
     // TEAM スコープ
@@ -142,10 +143,10 @@ public class BillingPayerHandoverController {
                     + "（旧が既に次の期間へ更新済みの場合、差し戻しは不適切なことがある）。")
     public ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resumeForTeam(
             @PathVariable Long teamId, @PathVariable UUID handoverRequestId,
-            @Valid @RequestBody PayerHandoverResumeRequest request) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.resume(
-                EntitlementScopeKind.TEAM, teamId, handoverRequestId, operatorUserId, request)));
+            @Valid @RequestBody PayerHandoverResumeRequest request,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest servletRequest) {
+        return resume(EntitlementScopeKind.TEAM, teamId, handoverRequestId, request, approvalId, servletRequest);
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
@@ -158,9 +159,20 @@ public class BillingPayerHandoverController {
                     + "（旧が既に次の期間へ更新済みの場合、差し戻しは不適切なことがある）。")
     public ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resumeForOrganization(
             @PathVariable Long organizationId, @PathVariable UUID handoverRequestId,
-            @Valid @RequestBody PayerHandoverResumeRequest request) {
+            @Valid @RequestBody PayerHandoverResumeRequest request,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest servletRequest) {
+        return resume(EntitlementScopeKind.ORG, organizationId, handoverRequestId, request, approvalId, servletRequest);
+    }
+
+    private ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resume(EntitlementScopeKind kind, Long scopeId,
+            UUID handoverId, PayerHandoverResumeRequest request, UUID approvalId, HttpServletRequest servletRequest) {
         Long operatorUserId = SecurityUtils.getCurrentUserId();
+        var approval = request.target() == PayerHandoverResumeRequest.ResumeTargetValue.FAILED
+                && request.revertOldCancelSchedule() && approvalId != null
+                ? revertApproval.requireApproval(kind, scopeId, handoverId, PaymentApprovalActor.require(servletRequest), approvalId)
+                : null;
         return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.resume(
-                EntitlementScopeKind.ORG, organizationId, handoverRequestId, operatorUserId, request)));
+                kind, scopeId, handoverId, operatorUserId, request, approval)));
     }
 }

@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPayerHandoverService;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.ApprovedAcceptance;
 import com.mannschaft.app.billing.EntitlementScopeKind;
@@ -91,7 +92,7 @@ public class BillingPayerHandoverApplicationService {
      */
     public PayerHandoverResumeResponse resume(
             EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId,
-            Long operatorUserId, PayerHandoverResumeRequest request) {
+            Long operatorUserId, PayerHandoverResumeRequest request, BillingHandoverRevertApproval approval) {
 
         BillingPayerHandoverService.ResumeTarget target =
                 request.target() == PayerHandoverResumeRequest.ResumeTargetValue.FAILED
@@ -101,8 +102,12 @@ public class BillingPayerHandoverApplicationService {
         boolean revert = target == BillingPayerHandoverService.ResumeTarget.FAILED
                 && request.revertOldCancelSchedule();
 
-        payerHandoverService.resumeManualIntervention(
-                scopeKind, scopeId, handoverRequestId, operatorUserId, target, revert);
+        if (revert && approval != null) {
+            payerHandoverService.resumeWithApprovedReversion(scopeKind, scopeId, handoverRequestId, approval);
+        } else {
+            payerHandoverService.resumeManualIntervention(
+                    scopeKind, scopeId, handoverRequestId, operatorUserId, target, revert);
+        }
 
         return PayerHandoverResumeResponse.builder()
                 .handoverRequestId(handoverRequestId.toString())

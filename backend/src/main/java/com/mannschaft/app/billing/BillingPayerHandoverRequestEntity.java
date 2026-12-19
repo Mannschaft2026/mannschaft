@@ -149,6 +149,18 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
     @Column(name = "cleanup_renotify")
     private Boolean cleanupRenotify;
 
+    @Column(name = "cleanup_revert_approval_id")
+    private UUID cleanupRevertApprovalId;
+
+    @Column(name = "cleanup_revert_subscription_ref", length = 255)
+    private String cleanupRevertSubscriptionRef;
+
+    @Column(name = "cleanup_revert_customer_ref", length = 255)
+    private String cleanupRevertCustomerRef;
+
+    @Column(name = "cleanup_revert_quote_hash", length = 64)
+    private String cleanupRevertQuoteHash;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

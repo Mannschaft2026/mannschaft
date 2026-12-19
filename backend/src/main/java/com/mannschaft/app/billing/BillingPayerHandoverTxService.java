@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -1078,6 +1079,66 @@ public class BillingPayerHandoverTxService {
         return new ResumeContext(handover.getId(), oldSubscriptionRef,
                 handover.getPspNewSubscriptionRef());
     }
+
+    @Transactional
+    public RevertContext loadRevertContext(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                          Long actorId) {
+        return requireRevertContext(lockOrThrow(handoverId), kind, scopeId, actorId);
+    }
+
+    @Transactional
+    public ResumeContext reserveApprovedReversion(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                                  BillingHandoverRevertApproval approval) {
+        BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverId);
+        RevertContext current = requireRevertContext(handover, kind, scopeId, approval.actor().userId());
+        if (!current.equals(approval.context()) || approval.id() == null
+                || !current.subscriptionRef().equals(approval.quote().subscriptionId())
+                || !current.customerRef().equals(approval.quote().customerId())) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        approvals.consume(approval.id(), approval.binding(kind, scopeId, handoverId));
+        handover.setStatus(PayerHandoverStatus.FAILING_CLEANUP);
+        handover.setCleanupRevertOldCancel(true);
+        handover.setCleanupRenotify(false);
+        handover.setCleanupRevertApprovalId(approval.id());
+        handover.setCleanupRevertSubscriptionRef(current.subscriptionRef());
+        handover.setCleanupRevertCustomerRef(current.customerRef());
+        handover.setCleanupRevertQuoteHash(approvalContents.hash(
+                BillingHandoverRevertApproval.quoteContents(approval.quote(), approval.nextChargeAt())));
+        handoverRequestRepository.save(handover);
+        return new ResumeContext(handoverId, current.subscriptionRef(), handover.getPspNewSubscriptionRef());
+    }
+
+    private RevertContext requireRevertContext(BillingPayerHandoverRequestEntity handover,
+                                               EntitlementScopeKind kind, Long scopeId, Long actorId) {
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanManage(actorId, kind, scopeId);
+        if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
+        }
+        var old = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .filter(contract -> contract.getDeletedAt() == null)
+                .orElseThrow(BillingHandoverRevertApproval::required);
+        if (old.getPspSubscriptionRef() == null || old.getPspCustomerRef() == null) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        return new RevertContext(old.getId(), old.getVersion(), old.getPspSubscriptionRef(),
+                old.getPspCustomerRef(), handover.getUpdatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<RevertIntent> loadRevertIntent(UUID handoverId) {
+        return handoverRequestRepository.findById(handoverId)
+                .filter(handover -> handover.getCleanupRevertApprovalId() != null)
+                .map(handover -> new RevertIntent(handover.getCleanupRevertApprovalId(),
+                        handover.getCleanupRevertSubscriptionRef(), handover.getCleanupRevertCustomerRef(),
+                        handover.getCleanupRevertQuoteHash()));
+    }
+
+    public record RevertContext(UUID contractId, Long contractVersion, String subscriptionRef,
+                                String customerRef, Instant handoverUpdatedAt) { }
+
+    public record RevertIntent(UUID approvalId, String subscriptionRef, String customerRef, String quoteHash) { }
 
     /**
      * {@code RESUME → 切替再試行}: {@code MANUAL_INTERVENTION} から {@code SWITCHING} へ戻す

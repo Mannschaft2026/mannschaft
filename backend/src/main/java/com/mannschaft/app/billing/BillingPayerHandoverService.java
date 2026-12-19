@@ -1031,10 +1031,13 @@ public class BillingPayerHandoverService {
     private void cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
             String newSubscriptionRef, boolean renotify) {
         try {
+            var intent = handoverTxService.loadRevertIntent(handoverRequestId).orElse(null);
             if (newSubscriptionRef != null) {
                 billingPaymentGateway.cancelHandoverNewSubscription(newSubscriptionRef, handoverRequestId);
             }
-            if (oldSubscriptionRef != null) {
+            if (intent != null) {
+                applyApprovedReversion(handoverRequestId, intent);
+            } else if (oldSubscriptionRef != null) {
                 billingPaymentGateway.revertCancelAtPeriodEndForHandover(
                         oldSubscriptionRef, handoverRequestId);
             }
@@ -1049,6 +1052,26 @@ public class BillingPayerHandoverService {
         //   分けると、その間の停止で「元要求は FAILED・再要求は無し」が残り、
         //   終端は抽出対象外なので夜次バッチからも永久に見えなくなる。
         handoverTxService.finalizeFailure(handoverRequestId, renotify);
+    }
+
+    private void applyApprovedReversion(UUID handoverRequestId, BillingPayerHandoverTxService.RevertIntent intent) {
+        // Stripe 応答後の停止では、同じ承認で既に撤回済みの操作として終端化だけを進める。
+        if (billingPaymentGateway.hasAppliedHandoverRevert(intent.subscriptionRef(), intent.approvalId())) {
+            return;
+        }
+        var subscription = billingPaymentGateway.retrieveSubscription(intent.subscriptionRef());
+        if (subscription == null || !intent.subscriptionRef().equals(subscription.subscriptionRef())
+                || !subscription.cancelAtPeriodEnd() || subscription.currentPeriodEnd() == null
+                || !subscription.currentPeriodEnd().isAfter(clock.instant())) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        var current = billingPaymentGateway.previewCancelResume(intent.subscriptionRef(), intent.customerRef());
+        if (current == null || !new com.mannschaft.app.common.token.SecretTokenVault().matches(
+                BillingHandoverRevertApproval.quoteContents(current, subscription.currentPeriodEnd()),
+                intent.quoteHash())) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        billingPaymentGateway.revertApprovedHandoverCancel(intent.subscriptionRef(), handoverRequestId, intent.approvalId());
     }
 
     /**
@@ -1127,6 +1150,9 @@ public class BillingPayerHandoverService {
                     handoverRequestId, operatorUserId);
             return;
         }
+        if (revertOldCancelSchedule) {
+            throw BillingHandoverRevertApproval.required();
+        }
 
         // ★【CAS で権利を取ってから Stripe を変更する】（PR-4 Codex検分3巡目 P1-1）。
         //   期待元状態は MANUAL_INTERVENTION のみ（同2巡目 P1-2）——同時 RESUME の一方が
@@ -1135,18 +1161,23 @@ public class BillingPayerHandoverService {
         //   夜次の再試行はこの値を読むため、後始末が落ちて再試行になっても判断が上書きされない。
         if (!handoverTxService.markFailedPendingCleanup(
                 handoverRequestId, List.of(PayerHandoverStatus.MANUAL_INTERVENTION),
-                revertOldCancelSchedule, false)) {
+                false, false)) {
             log.warn("柱③-B: 他の処理が先に状態を進めたため RESUME→FAILED を中止します"
                     + " handoverRequestId={}", handoverRequestId);
             return;
         }
         // 新 trial サブスクは無課金のため取り消してよい（放置すると孤児として課金され得る）。
         // RESUME→FAILED は「引継自体を諦める」という運用者の判断なので、再要求は作らない。
-        cleanupAfterFailure(handoverRequestId, revertOldCancelSchedule ? ctx.oldSubscriptionRef() : null,
-                ctx.newSubscriptionRef(), false);
+        cleanupAfterFailure(handoverRequestId, null, ctx.newSubscriptionRef(), false);
         log.warn("柱③-B: 運用者の RESUME により引継を FAILED で確定しました"
                         + " handoverRequestId={}, operatorUserId={}, 旧サブスク差し戻し={}",
                 handoverRequestId, operatorUserId, revertOldCancelSchedule);
+    }
+
+    public void resumeWithApprovedReversion(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                            BillingHandoverRevertApproval approval) {
+        var ctx = handoverTxService.reserveApprovedReversion(kind, scopeId, handoverId, approval);
+        cleanupAfterFailure(handoverId, ctx.oldSubscriptionRef(), ctx.newSubscriptionRef(), false);
     }
 
     // ============================================================
