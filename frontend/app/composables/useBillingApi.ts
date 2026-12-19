@@ -315,12 +315,12 @@ export function useBillingApi() {
    * @param contractId 対象契約
    * @param version    契約の CAS 期待値（不一致は 409）
    */
-  async function resumeContractCancellation(contractId: string, version: number) {
-    const body: BillingCancelRequest = { version }
+  async function resumeContractCancellation(contractId: string, version: number, transactionId: string, approvalContext: string, idempotencyKey: string) {
+    const body = { version, transactionId, approvalContext }
     return api<{ data: BillingContractCancelResponse }>(`/api/v1/me/billing/contracts/${contractId}/cancel`, {
       method: 'DELETE',
       body,
-      headers: idempotencyHeaders(),
+      headers: idempotencyHeaders(idempotencyKey),
     })
   }
 

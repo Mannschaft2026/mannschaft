@@ -22,6 +22,7 @@ import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialo
 import { isScopeNotFound } from '~/utils/loadError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
+import { parseApiError } from '~/utils/apiError'
 
 /**
  * BE の {@code BillingActiveContract} 投影は {@code version}（05_billing_center.md:344 の
@@ -177,6 +178,41 @@ function sourceBadgeLabel(sourceKind: string | undefined): string {
 const reservationTarget = ref<BillingActiveContractWithVersion | null>(null)
 const reservationVisible = ref(false)
 
+type ResumeLine = { description: string | null, amount: number, currency: string, periodStart: number | null, periodEnd: number | null }
+type ResumeQuote = { currency: string, amountDue: number, amountExcludingTax: number, taxAmount: number,
+  cardBrand: string, cardLast4: string, periodStart: number, periodEnd: number, lines: ResumeLine[] }
+type ResumeAttempt = { contractId: string, version: number, idempotencyKey: string,
+  transactionId: string, approvalContext: string, quote: ResumeQuote }
+const resumePrepared = ref<ResumeAttempt | null>(null)
+const resumeAuthorized = ref<ResumeAttempt | null>(null)
+const resumeDraft = ref<{ contractId: string, version: number, idempotencyKey: string } | null>(null)
+let resumeGeneration = 0
+let resumeBusy = false
+const resumeFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${resumeDraft.value?.contractId}/cancel/approvals`,
+  () => ({ version: resumeDraft.value?.version, idempotencyKey: resumeDraft.value?.idempotencyKey }),
+  'transactionId',
+)
+function clearResumeApproval() {
+  resumeGeneration++
+  resumePrepared.value = null
+  resumeAuthorized.value = null
+  resumeDraft.value = null
+}
+watch(() => [props.scopeKind, props.scopeId, props.canManage], clearResumeApproval)
+onBeforeUnmount(clearResumeApproval)
+function resumeMoney(amount: number, currency: string) {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency.toUpperCase() }).format(amount)
+}
+function validResumeQuote(q: ResumeQuote | undefined): q is ResumeQuote {
+  return !!q && typeof q.currency === 'string' && q.currency.toUpperCase() === 'JPY'
+    && [q.amountDue, q.amountExcludingTax, q.taxAmount, q.periodStart, q.periodEnd].every(Number.isSafeInteger)
+    && q.amountDue >= 0 && q.periodStart > 0 && q.periodEnd > q.periodStart
+    && typeof q.cardBrand === 'string' && /^[0-9]{4}$/.test(q.cardLast4)
+    && Array.isArray(q.lines) && q.lines.length > 0
+    && q.lines.every(line => Number.isSafeInteger(line.amount) && line.currency?.toUpperCase() === 'JPY')
+}
+
 /** 通常は BE から返るが、安全網として欠落時は undefined を保つ（コンポーネント冒頭のコメント参照）。 */
 const reservationVersion = computed<number | undefined>(() => {
   const v = reservationTarget.value?.version
@@ -191,11 +227,13 @@ const reservationCancelInfo = computed<{ scheduledAt: string; endAt: string } | 
 })
 
 function openCancel(contract: BillingActiveContract) {
+  clearResumeApproval()
   reservationTarget.value = contract
   reservationVisible.value = true
 }
 
 function closeCancelReservationDialog() {
+  clearResumeApproval()
   reservationVisible.value = false
 }
 
@@ -234,8 +272,56 @@ async function confirmResumeReservation() {
   if (reservationVersion.value === undefined) {
     throw new Error('billing contract version is unavailable from BillingActiveContract projection')
   }
-  await billingApi.resumeContractCancellation(target.contractId, reservationVersion.value)
-  notification.success(t('billing.manage.resumeSuccess'))
+  if (!target.currentPeriodEnd || Number.isNaN(Date.parse(target.currentPeriodEnd))) {
+    throw new Error('billing contract period end is unavailable')
+  }
+  if (resumeAuthorized.value?.contractId === target.contractId) {
+    await executeResumeReservation(resumeAuthorized.value)
+    return
+  }
+  const generation = ++resumeGeneration
+  const draft = { contractId: target.contractId, version: reservationVersion.value, idempotencyKey: crypto.randomUUID() }
+  resumeDraft.value = draft
+  try {
+    const { data } = await resumeFlow.prepare<{ transactionId: string, version: number, approvalContext: string, quote: ResumeQuote }>()
+    if (generation !== resumeGeneration || !reservationVisible.value || reservationTarget.value?.contractId !== draft.contractId) return
+    if (!data.transactionId || data.version !== draft.version || !data.approvalContext || !validResumeQuote(data.quote)) {
+      throw new Error('invalid resume approval quote')
+    }
+    resumePrepared.value = { ...draft, transactionId: data.transactionId, approvalContext: data.approvalContext, quote: data.quote }
+  } catch (error) {
+    if (generation === resumeGeneration) resumeDraft.value = null
+    throw error
+  }
+}
+
+async function executeResumeReservation(attempt: ResumeAttempt) {
+  if (resumeBusy) return
+  resumeBusy = true
+  const generation = resumeGeneration
+  try {
+    await billingApi.resumeContractCancellation(attempt.contractId, attempt.version,
+      attempt.transactionId, attempt.approvalContext, attempt.idempotencyKey)
+    if (generation !== resumeGeneration || reservationTarget.value?.contractId !== attempt.contractId) return
+    clearResumeApproval()
+    notification.success(t('billing.manage.resumeSuccess'))
+    await refreshCancelReservationTarget()
+  } catch (error) {
+    if (generation !== resumeGeneration) return
+    if (parseApiError(error).code === 'PAYMENT_APPROVAL_001') clearResumeApproval()
+    throw error
+  } finally {
+    resumeBusy = false
+  }
+}
+
+async function confirmResumeApproval() {
+  const attempt = resumePrepared.value
+  if (!attempt || attempt.contractId !== reservationTarget.value?.contractId || !reservationVisible.value) return
+  resumePrepared.value = null
+  resumeAuthorized.value = attempt
+  try { await executeResumeReservation(attempt) }
+  catch (error) { handleApiError(error, 'billing.manage.cancelError') }
 }
 
 // === プラン変更（Billing Center PR6b-1: 上位プラン変更・3DS。AC-125〜135） ===
@@ -787,6 +873,30 @@ defineExpose({ load })
       :authenticate-passkey="portalPasskey" :send-email-code="portalEmailSend" :authenticate-email="portalEmailVerify"
       @cancel="cancelPortal" @authenticated="openPortal"
     />
+
+    <PurchaseReauthDialog
+      v-if="resumePrepared"
+      :open="true"
+      :organization="`${scopeKind}: ${scopeId}`"
+      :item="reservationTarget?.planKey || reservationTarget?.featureKey || resumePrepared.contractId"
+      :amount="resumeMoney(resumePrepared.quote.amountDue, resumePrepared.quote.currency)"
+      :payment-method="`${resumePrepared.quote.cardBrand} •••• ${resumePrepared.quote.cardLast4}`"
+      :passkey-available="resumeFlow.passkeyAvailable.value" :email-available="true"
+      :authenticate-passkey="() => resumeFlow.passkey(resumePrepared!.transactionId)"
+      :send-email-code="() => resumeFlow.sendEmail(resumePrepared!.transactionId)"
+      :authenticate-email="code => resumeFlow.verifyEmail(resumePrepared!.transactionId, code)"
+      @cancel="clearResumeApproval" @authenticated="confirmResumeApproval"
+    >
+      <p>{{ t('payment.membership.subscription.nextBilling') }}: {{ formatDate(reservationTarget?.currentPeriodEnd) }}</p>
+      <p>{{ t('billing.manage.planChange.amountExclTax') }}: {{ resumeMoney(resumePrepared.quote.amountExcludingTax, resumePrepared.quote.currency) }}</p>
+      <p>{{ t('billing.manage.planChange.taxAmount') }}: {{ resumeMoney(resumePrepared.quote.taxAmount, resumePrepared.quote.currency) }}</p>
+      <ul>
+        <li v-for="(line, index) in resumePrepared.quote.lines" :key="index">
+          {{ line.description || (reservationTarget?.planKey ?? '') }}: {{ resumeMoney(line.amount, line.currency) }}
+          <span v-if="line.periodStart && line.periodEnd">{{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}</span>
+        </li>
+      </ul>
+    </PurchaseReauthDialog>
 
     <!-- 解約確認・撤回ダイアログ（Billing Center PR6a・一画面一確認。AC-58/59/62/63/64） -->
     <BillingCancelReservationDialog
