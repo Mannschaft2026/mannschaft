@@ -185,9 +185,6 @@ public class MembershipUserCancelTxService {
             log.warn("継続課金 解約 不能（stripe_subscription_id 未連結・異常）: subscriptionId={}", subscriptionId);
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
         }
-        if (membershipSubscriptionRepository.hasOpenResume(subscription.getPaymentItemId(), subscription.getBeneficiaryUserId())) {
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
-        }
         UUID current = subscription.getUserCancelIntentId();
         Instant now = Instant.now(wallClock);
         if (current == null || Duration.between(intentCreatedAt(current), now).compareTo(intentReuseWithin) > 0) {
