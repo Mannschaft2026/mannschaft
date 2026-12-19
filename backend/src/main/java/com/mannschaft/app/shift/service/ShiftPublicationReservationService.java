@@ -1,5 +1,7 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
@@ -96,6 +98,23 @@ public class ShiftPublicationReservationService {
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .setHint("jakarta.persistence.lock.timeout", 0)
                 .getResultList().isEmpty();
+    }
+
+    /** 親行をロックした同じTXで、予算公開が使用する勤務枠の入力を保護する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void requireNoActiveReservationForSlotMutation(Long scheduleId) {
+        boolean active;
+        try {
+            active = hasActiveReservation(scheduleId);
+        } catch (RuntimeException failure) {
+            if (ShiftPublicationReservationBusyException.causedByNoWait(failure)) {
+                throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT, failure);
+            }
+            throw failure;
+        }
+        if (active) {
+            throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+        }
     }
 
     private void insertIfAbsent(Long scheduleId, long generation, UUID attemptId, ReservationState state) {

@@ -81,6 +81,7 @@ public class ShiftAutoAssignService {
     private final MemberWorkConstraintRepository constraintRepository;
     private final ShiftAssignmentRepository assignmentRepository;
     private final ShiftAssignmentRunRepository assignmentRunRepository;
+    private final ShiftPublicationReservationService publicationReservations;
     private final List<ShiftAssignmentStrategy> strategies;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
@@ -231,6 +232,7 @@ public class ShiftAutoAssignService {
             Map<Long, ShiftSlotEntity> slotById = slotRepository.findByScheduleIdForShare(scheduleId).stream()
                     .collect(Collectors.toMap(ShiftSlotEntity::getId, Function.identity(), (a, b) -> a));
             requireNoOverlap(assignments, slotById);
+            publicationReservations.requireNoActiveReservationForSlotMutation(scheduleId);
 
             for (ShiftAssignmentEntity assignment : assignments) {
                 assignment.confirm();
