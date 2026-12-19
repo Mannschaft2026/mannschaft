@@ -111,6 +111,8 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     @Autowired private com.mannschaft.app.payment.service.MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private com.mannschaft.app.payment.service.MembershipApprovalAttemptStore approvalAttempts;
+    @Autowired private com.mannschaft.app.payment.service.MembershipSubscriptionService subscriptionService;
     @PersistenceContext private EntityManager em;
 
     private final List<UUID> createdContracts = new ArrayList<>();
@@ -187,6 +189,45 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
         });
         // 片付けの成否はトランザクションの外で確かめる（中で落とすと片付け全体が巻き戻る）。
         assertThat(notDeleted).as("後片付けで消せなかった契約").isEmpty();
+    }
+
+    @Test
+    @DisplayName("再開の結果が不明でも解約を受領し、Stripe/Webhook 後の再開照合で解約を上書きしない")
+    void 再開結果不明でも解約を優先する() throws Exception {
+        String stripeId = "sub_cancel_priority_" + System.nanoTime();
+        UUID subId = newContract(child, parent, stripeId);
+        var sub = find(subId);
+        UUID attemptId = UUID.randomUUID();
+        UUID approvalId = UUID.randomUUID();
+        var attempt = new com.mannschaft.app.payment.service.MembershipApprovalAttemptStore.Attempt(
+                attemptId, approvalId, "RESUME", itemId, child, parent, "a".repeat(64),
+                "snapshot", "RESERVED", null, null);
+        approvalAttempts.reserve(attempt);
+        approvalAttempts.advance(attemptId, "RESERVED", "CONSUMING", null, null);
+        approvalAttempts.advance(attemptId, "CONSUMING", "AUTHORIZED", null, null);
+        approvalAttempts.advance(attemptId, "AUTHORIZED", "STARTED", null, null);
+        var expected = new com.mannschaft.app.payment.service.MembershipSubscriptionService.ResumeTerms(
+                subId, itemId, child, parent, ScopeKind.TEAM, teamId, sub.getPayeeConnectAccountId(),
+                "original", null, null);
+        try {
+            createFailTrigger(stripeId);
+            MockHttpServletResponse failed = cancel(parent, subId);
+            assertThat(failed.getStatus()).as(failed.getContentAsString()).isEqualTo(500);
+            assertThat(find(subId).getUserCancelIntentId()).isNotNull();
+            verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq(stripeId), anyString());
+            assertThatThrownBy(() -> subscriptionService.resumeApproved(subId, parent, expected, "resume-priority-test"))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            dropFailTrigger();
+            deliver("customer.subscription.updated", stripeId);
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+            assertThatThrownBy(() -> subscriptionService.resumeApproved(subId, parent, expected, "resume-priority-test"))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+        } finally {
+            dropFailTrigger();
+            jdbcTemplate.update("DELETE FROM membership_approval_attempts WHERE id = ?", attemptId.toString());
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
