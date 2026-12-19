@@ -12,7 +12,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
-import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCompletionService;
+import com.mannschaft.app.shiftbudget.listener.ShiftBudgetPublicationListener;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
@@ -30,9 +30,12 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.aop.framework.Advised;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
@@ -41,7 +44,6 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.modulith.events.core.TargetEventPublication;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,7 +51,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static com.mannschaft.app.shiftbudget.ShiftBudgetPublicationGenerationTestFixture.SLOT_DATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.Mockito.doAnswer;
 
 /** シフト・予算の確実配信契約を、本番Registryと実MySQLの保存・再配信で確かめる。 */
 @ModuleEventMySqlTest
@@ -86,7 +87,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
     @Autowired private ShiftHourlyRateRepository rates;
     @Autowired private ShiftBudgetAllocationRepository allocations;
     @Autowired private ShiftBudgetConsumptionRepository consumptions;
-    @MockitoSpyBean private ShiftBudgetPublicationCompletionService completionService;
+    @Autowired private ShiftBudgetPublicationListener productionListener;
     @Autowired @Qualifier("module-event-pool") private ThreadPoolTaskExecutor executor;
 
     private final List<UUID> executions = new ArrayList<>();
@@ -236,48 +237,66 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
         var deliveries = new CopyOnWriteArrayList<Delivery>();
         var completions = new CopyOnWriteArrayList<Completion>();
         var loseFirstResponse = new AtomicBoolean(true);
-        doAnswer(invocation -> {
-            var delivered = invocation.<ShiftBudgetPublicationRequestedEvent>getArgument(0);
+        assertThat(productionListener).isInstanceOf(Advised.class);
+        var advised = (Advised) productionListener;
+        var responseLoss = new DefaultPointcutAdvisor((MethodInterceptor) invocation -> {
+            if (!invocation.getMethod().getName().equals("receive")
+                    || !(invocation.getArguments()[0] instanceof ShiftBudgetPublicationRequestedEvent delivered)
+                    || !event.equals(delivered)) {
+                return invocation.proceed();
+            }
             deliveries.add(new Delivery(delivered, TransactionSynchronizationManager.isActualTransactionActive(),
                     Thread.currentThread().getName()));
-            var terminal = (Completion) invocation.callRealMethod();
-            completions.add(terminal);
+            Object returned = invocation.proceed();
+            String terminal = jdbc.queryForObject("""
+                    SELECT terminal_outcome FROM shift_budget_publication_executions
+                    WHERE execution_id = UUID_TO_BIN(?) AND shift_schedule_id = ? AND publication_generation = ?
+                    """, String.class, executionId.toString(), event.scheduleId(), event.publicationGenerationId());
+            completions.add(Completion.valueOf(terminal));
             if (loseFirstResponse.compareAndSet(true, false)) {
                 throw new IllegalStateException("業務確定直後に応答を喪失する試練");
             }
-            return terminal;
-        }).when(completionService).complete(event);
-
-        byte[] publicationId = new TransactionTemplate(transactions).execute(status ->
-                publishInCurrentTransaction(event, PRODUCTION_LISTENER_ID));
-        awaitPending(publicationId);
-        assertThat(retryCount(publicationId)).isZero();
-        assertThat(deliveries).hasSize(1);
-        assertThat(completions).containsExactly(Completion.SUCCEEDED);
-        assertLifecycleResult(executionId);
-        List<Long> firstConsumptions = jdbc.queryForList("""
-                SELECT id FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id
-                """, Long.class, lifecycle.scheduleId());
-        assertThat(firstConsumptions).hasSize(2);
-
-        age(publicationId, PRODUCTION_LISTENER_ID);
-        replay(executionId, PRODUCTION_LISTENER_ID);
-        await().atMost(TIMEOUT).untilAsserted(() -> {
-            assertThat(completions).containsExactly(Completion.SUCCEEDED, Completion.SUCCEEDED);
-            assertThat(publicationCount(publicationId)).isZero();
-            assertThat(attemptStatus(publicationId)).isEmpty();
+            return returned;
         });
-        awaitWorkerIdle();
-        var initial = deliveries.getFirst();
-        var repeated = deliveries.getLast();
-        assertThat(deliveries).hasSize(2);
-        assertThat(repeated.event()).isEqualTo(event).isNotSameAs(initial.event());
-        assertThat(initial.transactionActive()).isFalse();
-        assertThat(repeated.transactionActive()).isFalse();
-        assertThat(jdbc.queryForList("""
-                SELECT id FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id
-                """, Long.class, lifecycle.scheduleId())).containsExactlyElementsOf(firstConsumptions);
-        assertLifecycleResult(executionId);
+        advised.addAdvisor(responseLoss);
+        try {
+            byte[] publicationId = new TransactionTemplate(transactions).execute(status ->
+                    publishInCurrentTransaction(event, PRODUCTION_LISTENER_ID));
+            awaitPending(publicationId);
+            assertThat(retryCount(publicationId)).isZero();
+            assertThat(deliveries).hasSize(1);
+            assertThat(completions).containsExactly(Completion.SUCCEEDED);
+            assertLifecycleResult(executionId);
+            List<Long> firstConsumptions = jdbc.queryForList("""
+                    SELECT id FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id
+                    """, Long.class, lifecycle.scheduleId());
+            assertThat(firstConsumptions).hasSize(2);
+
+            age(publicationId, PRODUCTION_LISTENER_ID);
+            replay(executionId, PRODUCTION_LISTENER_ID);
+            await().atMost(TIMEOUT).untilAsserted(() -> {
+                assertThat(completions).containsExactly(Completion.SUCCEEDED, Completion.SUCCEEDED);
+                assertThat(publicationCount(publicationId)).isZero();
+                assertThat(attemptStatus(publicationId)).isEmpty();
+            });
+            awaitWorkerIdle();
+            var initial = deliveries.getFirst();
+            var repeated = deliveries.getLast();
+            assertThat(deliveries).hasSize(2);
+            assertThat(repeated.event()).isEqualTo(event).isNotSameAs(initial.event());
+            assertThat(initial.transactionActive()).isFalse();
+            assertThat(repeated.transactionActive()).isFalse();
+            assertThat(jdbc.queryForList("""
+                    SELECT id FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id
+                    """, Long.class, lifecycle.scheduleId())).containsExactlyElementsOf(firstConsumptions);
+            assertLifecycleResult(executionId);
+        } finally {
+            try {
+                awaitWorkerIdle();
+            } finally {
+                assertThat(advised.removeAdvisor(responseLoss)).isTrue();
+            }
+        }
     }
 
     private void installLifecycleSchema() {
