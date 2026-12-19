@@ -7,6 +7,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,7 +44,7 @@ public class ShiftBudgetPublicationOperationJournal {
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
 
-    public enum Kind { CLEANUP, RECORD }
+    public enum Kind { CLEANUP, RECORD, SLOT }
 
     /** 個人を識別しない公開実行全体の結果。 */
     public enum Completion { SUCCEEDED, STALE, HANDED_OFF }
@@ -97,9 +99,12 @@ public class ShiftBudgetPublicationOperationJournal {
         public OperationKey {
             Objects.requireNonNull(executionId);
             Objects.requireNonNull(kind);
-            if (scheduleId <= 0 || generation < 0
-                    || (kind == Kind.CLEANUP && (slotId != 0 || userId != 0))
-                    || (kind == Kind.RECORD && (slotId <= 0 || userId <= 0))) {
+            boolean validTarget = switch (kind) {
+                case CLEANUP -> slotId == 0 && userId == 0;
+                case RECORD -> slotId > 0 && userId > 0;
+                case SLOT -> slotId > 0 && userId == 0;
+            };
+            if (scheduleId <= 0 || generation < 0 || !validTarget) {
                 throw new IllegalArgumentException("公開予算操作のキーが不正です");
             }
         }
@@ -110,6 +115,10 @@ public class ShiftBudgetPublicationOperationJournal {
 
         public static OperationKey record(UUID executionId, long scheduleId, long generation, long slotId, long userId) {
             return new OperationKey(executionId, scheduleId, generation, Kind.RECORD, slotId, userId);
+        }
+
+        public static OperationKey slot(UUID executionId, long scheduleId, long generation, long slotId) {
+            return new OperationKey(executionId, scheduleId, generation, Kind.SLOT, slotId, 0);
         }
 
         public ExecutionKey execution() {
@@ -126,14 +135,21 @@ public class ShiftBudgetPublicationOperationJournal {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Attempt begin(OperationKey key, UUID attemptId) {
-        Completion completion = lockOrRegisterExecution(key.execution());
+        Tuple execution = lockOrRegisterExecution(key.execution());
+        Completion completion = completionFor(key.execution(), execution);
         if (completion != null) {
             throw new ExecutionAlreadyFinishedException(completion);
         }
-        if (key.kind() == Kind.RECORD) {
+        if (key.kind() != Kind.CLEANUP) {
             OperationKey cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
             if (findCurrent(cleanup, false).filter(attempt -> attempt.state() == State.COMMITTED).isEmpty()) {
                 throw new IllegalStateException("公開清掃の確定結果がありません");
+            }
+        }
+        if (key.kind() == Kind.SLOT) {
+            Optional<List<Long>> planned = planFor(execution);
+            if (planned.isPresent() && Collections.binarySearch(planned.orElseThrow(), key.slotId()) < 0) {
+                throw new IllegalArgumentException("公開実行で確定した対象外の勤務枠です");
             }
         }
         mutate("""
@@ -165,6 +181,48 @@ public class ShiftBudgetPublicationOperationJournal {
         return findExecution(key, false).map(row -> completionFor(key, row));
     }
 
+    /** 清掃の有効試行が得た勤務枠IDを一度だけ確定し、以後の試行にも最初の対象を返す。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<Long> freezePlannedSlots(ExecutionKey key, UUID cleanupAttemptId, List<Long> slotIds) {
+        List<Long> proposed = List.copyOf(slotIds).stream().distinct().sorted().toList();
+        if (!proposed.isEmpty() && proposed.getFirst() <= 0) {
+            throw new IllegalArgumentException("公開実行の対象勤務枠IDが不正です");
+        }
+        Tuple execution = lockOrRegisterExecution(key);
+        Completion completion = completionFor(key, execution);
+        if (completion != null) {
+            throw new ExecutionAlreadyFinishedException(completion);
+        }
+        Attempt cleanup = lockAttempt(cleanupAttemptId);
+        if (!cleanup.key().equals(OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation()))) {
+            throw new IllegalArgumentException("計画の確定に使う清掃試行の対象が一致しません");
+        }
+        Optional<List<Long>> existing = planFor(execution);
+        if (cleanup.state() == State.COMMITTED && existing.isPresent()) {
+            return existing.orElseThrow();
+        }
+        if (cleanup.state() != State.GRANTED) {
+            throw new IllegalStateException("計画の確定には予約取得済みの清掃試行が必要です");
+        }
+        if (existing.isPresent()) {
+            return existing.orElseThrow();
+        }
+        mutate("""
+                UPDATE shift_budget_publication_executions SET planned_slot_ids = CAST(?2 AS JSON)
+                 WHERE execution_id = UUID_TO_BIN(?1) AND planned_slot_ids IS NULL
+                """, key.executionId().toString(), serialize(objectMapper.valueToTree(proposed)));
+        return proposed;
+    }
+
+    /** 予約には触れず、確定済みの計画をPRIMARYから再読する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<List<Long>> readPlannedSlots(ExecutionKey key) {
+        return findExecution(key, false).flatMap(execution -> {
+            completionFor(key, execution);
+            return planFor(execution);
+        });
+    }
+
     /** 現在の公開状態を参照せず、指定した実行にコミットされた結果をPRIMARYから再読する。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     CommittedSnapshot readCommitted(ExecutionKey key) {
@@ -187,11 +245,14 @@ public class ShiftBudgetPublicationOperationJournal {
     /**
      * 業務処理と必要な引き継ぎが確定した後にだけ呼ぶ。未解放の試行があれば閉じない。
      * 試行開始と同じ実行行を最初にロックするため、検査と終端の間に新しい試行が割り込めない。
+     * STALE は世代が再び有効にならないことを呼び出し元が確かめた場合に限る。
+     * この場合も先行コミットの引き継ぎと全試行の解放が必要となる。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean tryFinishExecution(ExecutionKey key, Completion completion) {
         Objects.requireNonNull(completion);
-        Completion previous = lockOrRegisterExecution(key);
+        Tuple execution = lockOrRegisterExecution(key);
+        Completion previous = completionFor(key, execution);
         if (previous != null) {
             if (previous != completion) {
                 throw new IllegalStateException("公開予算実行の終端結果を上書きできません");
@@ -206,12 +267,51 @@ public class ShiftBudgetPublicationOperationJournal {
                 """, key.executionId().toString())) {
             return false;
         }
+        String plan = execution.get("planned_slot_ids", String.class);
+        if (completion != Completion.STALE && plan != null && !hasCommittedPlan(key, plan)) {
+            return false;
+        }
         mutate("""
                 UPDATE shift_budget_publication_executions
                    SET terminal_outcome = ?2, finished_at = UTC_TIMESTAMP(6)
                  WHERE execution_id = UUID_TO_BIN(?1)
                 """, key.executionId().toString(), completion.name());
         return true;
+    }
+
+    private boolean hasCommittedPlan(ExecutionKey key, String plan) {
+        OperationKey cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
+        return findCurrent(cleanup, false).filter(attempt -> attempt.state() == State.COMMITTED).isPresent()
+                && !exists("""
+                SELECT 1 FROM JSON_TABLE(?2, '$[*]' COLUMNS (slot_id BIGINT PATH '$')) AS planned
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM shift_budget_publication_operations o
+                      WHERE o.execution_id = UUID_TO_BIN(?1) AND o.shift_schedule_id = ?3
+                        AND o.publication_generation = ?4 AND o.operation_kind = 'SLOT'
+                        AND o.slot_id = planned.slot_id AND o.user_id = 0 AND o.state = 'COMMITTED'
+                 ) LIMIT 1
+                """, key.executionId().toString(), plan, key.scheduleId(), key.generation());
+    }
+
+    private Optional<List<Long>> planFor(Tuple execution) {
+        String plan = execution.get("planned_slot_ids", String.class);
+        if (plan == null) {
+            return Optional.empty();
+        }
+        JsonNode items = deserialize(plan);
+        if (!items.isArray()) {
+            throw new IllegalStateException("公開実行の対象勤務枠が配列ではありません");
+        }
+        List<Long> ids = new ArrayList<>();
+        long previous = 0;
+        for (JsonNode item : items) {
+            if (!item.isIntegralNumber() || !item.canConvertToLong() || item.longValue() <= previous) {
+                throw new IllegalStateException("公開実行の対象勤務枠が正数の昇順ではありません");
+            }
+            previous = item.longValue();
+            ids.add(previous);
+        }
+        return Optional.of(List.copyOf(ids));
     }
 
     /**
@@ -242,20 +342,19 @@ public class ShiftBudgetPublicationOperationJournal {
         return new Erasure(erased, remaining);
     }
 
-    private Completion lockOrRegisterExecution(ExecutionKey key) {
+    private Tuple lockOrRegisterExecution(ExecutionKey key) {
         mutate("""
                 INSERT INTO shift_budget_publication_executions (execution_id, shift_schedule_id, publication_generation)
                 VALUES (UUID_TO_BIN(?1), ?2, ?3)
                 ON DUPLICATE KEY UPDATE execution_id = execution_id
                 """, key.executionId().toString(), key.scheduleId(), key.generation());
-        Tuple row = findExecution(key, true)
+        return findExecution(key, true)
                 .orElseThrow(() -> new IllegalStateException("公開予算実行の登録を確認できません"));
-        return completionFor(key, row);
     }
 
     private Optional<Tuple> findExecution(ExecutionKey key, boolean lock) {
         String sql = """
-                SELECT shift_schedule_id, publication_generation, terminal_outcome
+                SELECT shift_schedule_id, publication_generation, terminal_outcome, planned_slot_ids
                   FROM shift_budget_publication_executions
                  WHERE execution_id = UUID_TO_BIN(?1)
                 """;
@@ -263,7 +362,8 @@ public class ShiftBudgetPublicationOperationJournal {
                 .createNativeQuery(sql + (lock ? " FOR UPDATE" : ""), Tuple.class)
                 .addScalar("shift_schedule_id", Long.class)
                 .addScalar("publication_generation", Long.class)
-                .addScalar("terminal_outcome", String.class);
+                .addScalar("terminal_outcome", String.class)
+                .addScalar("planned_slot_ids", String.class);
         prepare(query, key.executionId().toString());
         return query.getResultList().stream().findFirst();
     }

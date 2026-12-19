@@ -44,6 +44,10 @@ public enum FanoutMessageKind {
     SHIFT_PUBLISHED("notification.fanout.shift.published.title",
             "notification.fanout.shift.published.body", 0),
 
+    /** シフト公開時に時給未設定を検出したときの固定文面。 */
+    SHIFT_BUDGET_HOURLY_RATE_MISSING("notification.shiftBudget.hourlyRateMissing.title",
+            "notification.shiftBudget.hourlyRateMissing.body", 0),
+
     /** 村: 新しい行事が追加された。{@code arg0} = 行事名。 */
     VILLAGE_EVENT_ADDED("notification.fanout.village.eventAdded.title",
             "notification.fanout.village.eventAdded.body", 1),

@@ -3,11 +3,15 @@ CREATE TABLE shift_budget_publication_executions (
     execution_id BINARY(16) NOT NULL,
     shift_schedule_id BIGINT UNSIGNED NOT NULL,
     publication_generation BIGINT NOT NULL,
+    planned_slot_ids JSON NULL COMMENT '公開の対象勤務枠ID。NULLは未確定、空配列は対象なし',
     terminal_outcome VARCHAR(10) NULL,
     finished_at DATETIME(6) NULL COMMENT '公開予算の業務実行を閉じた時刻（UTC）',
     PRIMARY KEY (execution_id),
     CONSTRAINT ck_shift_budget_publication_execution_target CHECK (
         shift_schedule_id > 0 AND publication_generation >= 0
+    ),
+    CONSTRAINT ck_shift_budget_publication_execution_plan CHECK (
+        planned_slot_ids IS NULL OR JSON_TYPE(planned_slot_ids) = 'ARRAY'
     ),
     CONSTRAINT ck_shift_budget_publication_execution_outcome CHECK (
         (terminal_outcome IS NULL AND finished_at IS NULL)
@@ -39,7 +43,8 @@ CREATE TABLE shift_budget_publication_operations (
     CONSTRAINT ck_shift_budget_publication_operations_key CHECK (
         shift_schedule_id > 0 AND publication_generation >= 0 AND
         ((operation_kind = 'CLEANUP' AND slot_id = 0 AND user_id = 0)
-        OR (operation_kind = 'RECORD' AND slot_id > 0 AND user_id > 0))
+        OR (operation_kind = 'RECORD' AND slot_id > 0 AND user_id > 0)
+        OR (operation_kind = 'SLOT' AND slot_id > 0 AND user_id = 0))
     ),
     CONSTRAINT ck_shift_budget_publication_operations_state CHECK (
         (state IN ('PENDING', 'GRANTED') AND result IS NULL AND released_at IS NULL)

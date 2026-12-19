@@ -12,6 +12,8 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepositor
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetMonthlyCloseEventRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.RecordResult;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.ReservedConsumptionInput;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.ReservedSlotConsumption;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -32,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED;
@@ -41,10 +44,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("予約済み単一消化の予算TX")
+@DisplayName("予約済み消化の予算TX")
 class ShiftBudgetPublicationOwnedRecordIT extends AbstractMySqlIntegrationTest {
     private static final long GENERATION = 3L;
     private static final long WORKER = 9173L;
+    private static final long OTHER_WORKER = 918337103L;
     private static final BigDecimal RATE = new BigDecimal("100.00");
     private static final BigDecimal NEW_RATE = new BigDecimal("175.00");
     private static final BigDecimal HOURS = new BigDecimal("8.00");
@@ -213,7 +217,128 @@ class ShiftBudgetPublicationOwnedRecordIT extends AbstractMySqlIntegrationTest {
     void refusesEntryWithoutOwnedTransaction() {
         long allocation = tx.execute(status -> allocation(BigDecimal.ZERO, 0));
         assertThatThrownBy(() -> record(allocation, RATE)).isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> recordSlot(allocation, List.of(new ReservedConsumptionInput(WORKER, RATE))))
+                .isInstanceOf(IllegalTransactionStateException.class);
         assertThat(statuses()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("保存済みの二人分の計上先を一度ずつ確保し、同内容を再送しても二重計上しない")
+    void recordsTwoRetainedAssigneesWithOneAllocationLockSet() {
+        jdbc.update("UPDATE shift_slots SET assigned_user_ids = JSON_ARRAY(?, ?), required_count = 2 WHERE id = ?",
+                WORKER, OTHER_WORKER, slotId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id IN (?, ?)", Long.class,
+                WORKER, OTHER_WORKER)).isZero();
+        long[] fixture = tx.execute(status -> {
+            long lower = allocation(ORIGINAL_AMOUNT, 0);
+            long target = allocation(BigDecimal.ZERO, 1);
+            long higher = allocation(ORIGINAL_AMOUNT, 2);
+            seed(higher, WORKER, GENERATION, PLANNED, null);
+            seed(lower, OTHER_WORKER, GENERATION, PLANNED, null);
+            return new long[] {lower, target, higher};
+        });
+        List<ReservedConsumptionInput> inputs = List.of(
+                new ReservedConsumptionInput(OTHER_WORKER, RATE),
+                new ReservedConsumptionInput(WORKER, NEW_RATE));
+
+        List<String> statements = new ArrayList<>();
+        try (var capture = SqlIntentCounter.captureCurrentThread(statements::add)) {
+            ReservedSlotConsumption result = tx.execute(status -> recordSlot(fixture[1], inputs));
+            assertThat(result.recordCounts()).isEqualTo(Map.of(RecordResult.RECORDED, 2));
+        }
+        assertThat(statements.stream().map(sql -> sql.toLowerCase(Locale.ROOT))
+                .filter(sql -> sql.contains("from shift_budget_allocations") && sql.contains("for update")
+                        && !sql.contains("select consumed_amount from")))
+                .hasSize(3);
+        ReservedSlotConsumption replay = tx.execute(status -> recordSlot(fixture[1], inputs));
+        assertThat(replay.recordCounts()).isEqualTo(Map.of(RecordResult.UNCHANGED, 2));
+        assertThat(replay.firstThresholdAmounts()).isEmpty();
+        assertThat(statuses()).containsExactly("CANCELLED", "CANCELLED", "PLANNED", "PLANNED");
+        assertThat(balance(fixture[0])).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(balance(fixture[1])).isEqualByComparingTo(NEW_AMOUNT.add(ORIGINAL_AMOUNT));
+        assertThat(balance(fixture[2])).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    @DisplayName("後続の担当者で旧世代行が見つかると、先行担当者の記録と加算も巻き戻る")
+    void rollsBackEarlierAssigneeWhenLaterWriteFails() {
+        long[] fixture = tx.execute(status -> {
+            long target = allocation(BigDecimal.ZERO, 0);
+            long prior = allocation(ORIGINAL_AMOUNT, 1);
+            seed(prior, OTHER_WORKER, GENERATION - 1, PLANNED, null);
+            return new long[] {target, prior};
+        });
+        List<ReservedConsumptionInput> inputs = List.of(
+                new ReservedConsumptionInput(WORKER, RATE),
+                new ReservedConsumptionInput(OTHER_WORKER, RATE));
+
+        List<String> statements = new ArrayList<>();
+        try (var capture = SqlIntentCounter.captureCurrentThread(statements::add)) {
+            assertThatThrownBy(() -> tx.execute(status -> recordSlot(fixture[0], inputs)))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("Old planned consumption remains");
+        }
+        assertThat(statements).anyMatch(sql -> sql.toLowerCase(Locale.ROOT)
+                .contains("insert into shift_budget_consumptions"));
+        assertThat(statuses()).containsExactly("PLANNED");
+        assertThat(balance(fixture[0])).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(balance(fixture[1])).isEqualByComparingTo(ORIGINAL_AMOUNT);
+    }
+
+    @Test
+    @DisplayName("締め待ちと計上済みを枠の結果別件数に集約する")
+    void countsDeferredAndAlreadyCountedWithoutWritingNewConsumption() {
+        long[] fixture = tx.execute(status -> {
+            long target = allocation(BigDecimal.ZERO, 0);
+            long prior = allocation(ORIGINAL_AMOUNT, 1);
+            prepared(target, 0);
+            seed(prior, OTHER_WORKER, GENERATION, CONFIRMED, null);
+            return new long[] {target, prior};
+        });
+        List<ReservedConsumptionInput> inputs = List.of(
+                new ReservedConsumptionInput(WORKER, RATE),
+                new ReservedConsumptionInput(OTHER_WORKER, RATE));
+
+        ReservedSlotConsumption result = tx.execute(status -> recordSlot(fixture[0], inputs));
+        assertThat(result.recordCounts()).isEqualTo(Map.of(RecordResult.DEFERRED, 1, RecordResult.SKIPPED_COUNTED, 1));
+        assertThat(result.firstThresholdAmounts()).isEmpty();
+        assertThat(statuses()).containsExactly("CONFIRMED");
+        assertThat(balance(fixture[0])).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(balance(fixture[1])).isEqualByComparingTo(ORIGINAL_AMOUNT);
+        assertThat(deferredRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("先行計上で閾値を越えた後に差替えで下がっても最初の消化額を保持する")
+    void observesThresholdBeforeLaterReplacementLowersTheBalance() {
+        long allocation = tx.execute(status -> {
+            long target = allocation(ORIGINAL_AMOUNT, 0);
+            seed(target, WORKER, GENERATION, PLANNED, null);
+            return target;
+        });
+        jdbc.update("UPDATE shift_budget_allocations SET allocated_amount = 1000.00 WHERE id = ?", allocation);
+        List<ReservedConsumptionInput> inputs = List.of(
+                new ReservedConsumptionInput(OTHER_WORKER, RATE),
+                new ReservedConsumptionInput(WORKER, BigDecimal.ONE));
+
+        ReservedSlotConsumption result = tx.execute(status -> recordSlot(allocation, inputs));
+        assertThat(result.recordCounts()).isEqualTo(Map.of(RecordResult.RECORDED, 2));
+        assertThat(result.firstThresholdAmounts()).containsOnlyKeys(80, 100, 120);
+        assertThat(result.firstThresholdAmounts().values())
+                .allSatisfy(amount -> assertThat(amount).isEqualByComparingTo("1600.00"));
+        assertThat(balance(allocation)).isEqualByComparingTo("808.00");
+    }
+
+    @Test
+    @DisplayName("予算ゼロで消化が発生したときの100%と120%だけを保持する")
+    void observesExistingZeroBudgetRule() {
+        long allocation = tx.execute(status -> allocation(BigDecimal.ZERO, 0));
+        jdbc.update("UPDATE shift_budget_allocations SET allocated_amount = 0 WHERE id = ?", allocation);
+        List<ReservedConsumptionInput> inputs = List.of(new ReservedConsumptionInput(WORKER, RATE));
+
+        ReservedSlotConsumption result = tx.execute(status -> recordSlot(allocation, inputs));
+        assertThat(result.firstThresholdAmounts()).containsOnlyKeys(100, 120);
+        assertThat(result.firstThresholdAmounts().values())
+                .allSatisfy(amount -> assertThat(amount).isEqualByComparingTo(ORIGINAL_AMOUNT));
     }
 
     private RecordResult recordInOwnerTx(long allocation, BigDecimal hourlyRate) {
@@ -226,6 +351,11 @@ class ShiftBudgetPublicationOwnedRecordIT extends AbstractMySqlIntegrationTest {
                 hourlyRate, HOURS, SLOT_DATE, GENERATION);
     }
 
+    private ReservedSlotConsumption recordSlot(long allocation, List<ReservedConsumptionInput> inputs) {
+        return service.recordReservedSlotInCurrentTransaction(allocation, scheduleId, slotId, HOURS, SLOT_DATE,
+                GENERATION, inputs);
+    }
+
     private long allocation(BigDecimal consumed, int categoryOffset) {
         var value = ShiftBudgetPublicationGenerationTestFixture.allocation(orgId, teamId, WORKER).toBuilder()
                 .budgetCategoryId(9179L + categoryOffset).consumedAmount(consumed).build();
@@ -235,9 +365,13 @@ class ShiftBudgetPublicationOwnedRecordIT extends AbstractMySqlIntegrationTest {
     }
 
     private void seed(long allocation, ShiftBudgetConsumptionStatus state, UUID event) {
+        seed(allocation, WORKER, GENERATION, state, event);
+    }
+
+    private void seed(long allocation, long userId, long generation, ShiftBudgetConsumptionStatus state, UUID event) {
         consumptions.save(ShiftBudgetConsumptionEntity.builder()
-                .allocationId(allocation).shiftId(scheduleId).slotId(slotId).userId(WORKER)
-                .publicationGeneration(GENERATION).workDate(SLOT_DATE).hourlyRateSnapshot(RATE)
+                .allocationId(allocation).shiftId(scheduleId).slotId(slotId).userId(userId)
+                .publicationGeneration(generation).workDate(SLOT_DATE).hourlyRateSnapshot(RATE)
                 .hours(HOURS).amount(ORIGINAL_AMOUNT).currency("JPY").status(state).recordedAt(AT)
                 .confirmedAt(state == CONFIRMED ? AT : null).closeEventId(event).build());
     }

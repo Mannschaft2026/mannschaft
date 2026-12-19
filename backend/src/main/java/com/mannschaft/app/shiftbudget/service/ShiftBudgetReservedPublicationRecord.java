@@ -6,15 +6,24 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.RecordResult;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.ReservedConsumptionInput;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.ReservedSlotConsumption;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -23,6 +32,7 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class ShiftBudgetReservedPublicationRecord {
     private static final int RESULT_VERSION = 1;
+    private static final int SLOT_RESULT_VERSION = 2;
     private static final int FAILURE_PAYLOAD_VERSION = 1;
 
     private final ShiftBudgetPublicationCoordinator coordinator;
@@ -50,6 +60,41 @@ public class ShiftBudgetReservedPublicationRecord {
         }
     }
 
+    /** 予約済み担当者の時給。未登録の場合は null を渡す。 */
+    public record SlotRate(long userId, BigDecimal hourlyRate) {
+        public SlotRate {
+            if (userId <= 0) {
+                throw new IllegalArgumentException("公開消化の担当者が不正です");
+            }
+        }
+    }
+
+    /** 予約済み勤務枠の日付に対する計上先と、割当全員の時給入力。 */
+    public record SlotInput(long allocationId, long organizationId, List<SlotRate> rates) {
+        public SlotInput {
+            if (allocationId <= 0 || organizationId <= 0) {
+                throw new IllegalArgumentException("公開消化の計上先が不正です");
+            }
+            rates = List.copyOf(rates);
+        }
+    }
+
+    /**
+     * 担当者のIDを含めず、勤務枠の計上件数と業務上の時給不備を集計する。
+     * HANDED_OFF でも正常に計上した担当者がいれば recordCounts にその件数を含む。
+     */
+    public record SlotResult(Outcome outcome, Long allocationId, Long organizationId,
+                             Map<RecordResult, Integer> recordCounts, Map<RateProblem, Integer> rateProblems,
+                             Map<Integer, BigDecimal> firstThresholdAmounts) {
+        public SlotResult {
+            recordCounts = Map.copyOf(recordCounts);
+            rateProblems = Map.copyOf(rateProblems);
+            Map<Integer, BigDecimal> exactAmounts = new HashMap<>();
+            firstThresholdAmounts.forEach((threshold, amount) -> exactAmounts.put(threshold, amount.stripTrailingZeros()));
+            firstThresholdAmounts = Map.copyOf(exactAmounts);
+        }
+    }
+
     /** 永続結果は個人を識別する情報を含まない。 */
     public record Result(Outcome outcome, RecordResult recordResult, Long allocationId, Long organizationId,
                          RateProblem rateProblem) {}
@@ -71,6 +116,82 @@ public class ShiftBudgetReservedPublicationRecord {
         };
     }
 
+    /**
+     * 日付と担当者を予約下で確定してから同じ勤務枠の計上を一括で行う。
+     * 空の入力は計上対象外を示す。取得失敗や割当と異なる時給入力は例外として再試行へ返す。
+     */
+    public SlotResult executeSlot(OperationKey key, long teamId,
+                                  BiFunction<LocalDate, List<Long>, Optional<SlotInput>> resolveInput) {
+        if (teamId <= 0) {
+            throw new IllegalArgumentException("公開消化のチームIDが不正です");
+        }
+        Objects.requireNonNull(resolveInput, "resolveInput");
+        var result = coordinator.executeSlot(key, slot -> prepareSlot(key, teamId, slot, resolveInput));
+        return switch (result.status()) {
+            case COMMITTED -> readSlotResult(result.result());
+            case UNAVAILABLE -> noSlotWrite(Outcome.PUBLICATION_UNAVAILABLE);
+            case BUSY -> throw new RetryRequiredException();
+        };
+    }
+
+    private Supplier<JsonNode> prepareSlot(OperationKey key, long teamId, Optional<ReservedSlotInput> reserved,
+                                           BiFunction<LocalDate, List<Long>, Optional<SlotInput>> resolveInput) {
+        if (reserved.isEmpty()) {
+            return () -> storeSlot(noSlotWrite(Outcome.SLOT_UNAVAILABLE));
+        }
+        ReservedSlotInput slot = reserved.get();
+        List<Long> assigned = List.copyOf(new LinkedHashSet<>(slot.assignedUserIds()));
+        if (assigned.isEmpty()) {
+            return () -> storeSlot(noSlotWrite(Outcome.USER_UNASSIGNED));
+        }
+        if (assigned.stream().anyMatch(userId -> userId <= 0)) {
+            throw new IllegalStateException("勤務枠の割当担当者が不正です");
+        }
+        var resolved = resolveInput.apply(slot.slotDate(), assigned);
+        if (resolved.isEmpty()) {
+            return () -> storeSlot(noSlotWrite(Outcome.NO_BUDGET_INPUT));
+        }
+        SlotInput input = resolved.get();
+        Map<Long, SlotRate> ratesByUser = new HashMap<>();
+        for (SlotRate rate : input.rates()) {
+            if (ratesByUser.putIfAbsent(rate.userId(), rate) != null) {
+                throw new IllegalArgumentException("勤務枠の割当に対する時給入力が重複しています");
+            }
+        }
+        if (!ratesByUser.keySet().equals(Set.copyOf(assigned))) {
+            throw new IllegalArgumentException("勤務枠の割当全員に一致する時給入力が必要です");
+        }
+        List<SlotRate> orderedRates = assigned.stream().map(ratesByUser::get).toList();
+        return () -> storeSlot(writeSlot(key, teamId, slot,
+                new SlotInput(input.allocationId(), input.organizationId(), orderedRates)));
+    }
+
+    private SlotResult writeSlot(OperationKey key, long teamId, ReservedSlotInput slot, SlotInput input) {
+        List<ReservedConsumptionInput> eligible = new ArrayList<>();
+        var problems = new EnumMap<RateProblem, Integer>(RateProblem.class);
+        List<SlotRate> rejected = new ArrayList<>();
+        for (SlotRate rate : input.rates()) {
+            if (rate.hourlyRate() != null && rate.hourlyRate().signum() > 0) {
+                eligible.add(new ReservedConsumptionInput(rate.userId(), rate.hourlyRate()));
+            } else {
+                rejected.add(rate);
+            }
+        }
+
+        ReservedSlotConsumption recorded = eligible.isEmpty() ? new ReservedSlotConsumption(Map.of(), Map.of())
+                : consumption.recordReservedSlotInCurrentTransaction(input.allocationId(), key.scheduleId(),
+                        key.slotId(), ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime()),
+                        slot.slotDate(), key.generation(), eligible);
+        for (SlotRate rate : rejected) {
+            RateProblem problem = rate.hourlyRate() == null ? RateProblem.MISSING : RateProblem.NON_POSITIVE;
+            recordRateFailure(key, teamId, slot, rate.userId(), input.allocationId(), input.organizationId(), problem);
+            problems.merge(problem, 1, Integer::sum);
+        }
+        Outcome outcome = problems.isEmpty() ? Outcome.PROCESSED : Outcome.HANDED_OFF;
+        return new SlotResult(outcome, input.allocationId(), input.organizationId(), recorded.recordCounts(), problems,
+                recorded.firstThresholdAmounts());
+    }
+
     private Supplier<JsonNode> prepare(OperationKey key, long teamId, Optional<ReservedSlotInput> reserved,
                                        Function<LocalDate, Optional<Input>> resolveInput) {
         if (reserved.isEmpty()) {
@@ -89,14 +210,7 @@ public class ShiftBudgetReservedPublicationRecord {
         BigDecimal rate = input.hourlyRate();
         if (rate == null || rate.signum() <= 0) {
             RateProblem problem = rate == null ? RateProblem.MISSING : RateProblem.NON_POSITIVE;
-            failedEvents.recordFailureInCurrentTransaction(input.organizationId(),
-                    ShiftBudgetFailedEventType.CONSUMPTION_RECORD, key.scheduleId(),
-                    Map.of("schema_version", FAILURE_PAYLOAD_VERSION, "shift_schedule_id", key.scheduleId(),
-                            "team_id", teamId, "slot_id", key.slotId(), "user_id", key.userId(),
-                            "slot_date", slot.slotDate().toString(), "reason", problem.name(),
-                            "allocation_id", input.allocationId(), "organization_id", input.organizationId(),
-                            "publication_generation", key.generation()),
-                    "hourly rate " + problem + ": slot=" + key.slotId() + ", user=" + key.userId());
+            recordRateFailure(key, teamId, slot, key.userId(), input.allocationId(), input.organizationId(), problem);
             return new Result(Outcome.HANDED_OFF, null, input.allocationId(), input.organizationId(), problem);
         }
         BigDecimal hours = ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime());
@@ -104,6 +218,41 @@ public class ShiftBudgetReservedPublicationRecord {
                 key.scheduleId(), key.slotId(), key.userId(), rate, hours, slot.slotDate(), key.generation());
         return new Result(Outcome.PROCESSED, recorded, input.allocationId(), input.organizationId(), null);
     }
+
+    private void recordRateFailure(OperationKey key, long teamId, ReservedSlotInput slot, long userId,
+                                   long allocationId, long organizationId, RateProblem problem) {
+        failedEvents.recordFailureInCurrentTransaction(organizationId,
+                ShiftBudgetFailedEventType.CONSUMPTION_RECORD, key.scheduleId(),
+                Map.of("schema_version", FAILURE_PAYLOAD_VERSION, "shift_schedule_id", key.scheduleId(),
+                        "team_id", teamId, "slot_id", key.slotId(), "user_id", userId,
+                        "slot_date", slot.slotDate().toString(), "reason", problem.name(),
+                        "allocation_id", allocationId, "organization_id", organizationId,
+                        "publication_generation", key.generation()),
+                "hourly rate " + problem + ": slot=" + key.slotId() + ", user=" + userId);
+    }
+
+    private static SlotResult noSlotWrite(Outcome outcome) {
+        return new SlotResult(outcome, null, null, Map.of(), Map.of(), Map.of());
+    }
+
+    private JsonNode storeSlot(SlotResult result) {
+        return mapper.valueToTree(new StoredSlotResult(SLOT_RESULT_VERSION, result));
+    }
+
+    SlotResult readSlotResult(JsonNode result) {
+        try {
+            StoredSlotResult saved = mapper.treeToValue(Objects.requireNonNull(result), StoredSlotResult.class);
+            if (saved == null || saved.version() != SLOT_RESULT_VERSION || saved.result() == null
+                    || saved.result().outcome() == null) {
+                throw new IllegalStateException("勤務枠の消化確定結果が解釈できません");
+            }
+            return saved.result();
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("勤務枠の消化確定結果を読み込めません", e);
+        }
+    }
+
+    private record StoredSlotResult(int version, SlotResult result) {}
 
     private static Result noWrite(Outcome outcome) {
         return new Result(outcome, null, null, null, null);

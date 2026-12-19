@@ -377,6 +377,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `execution_id` | `binary(16)` | NO | （なし） |  |
 | `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
 | `publication_generation` | `bigint` | NO | （なし） |  |
+| `planned_slot_ids` | `json` | YES | NULL | 公開の対象勤務枠ID。NULLは未確定、空配列は対象なし |
 | `terminal_outcome` | `varchar(10)` | YES | NULL |  |
 | `finished_at` | `datetime(6)` | YES | NULL | 公開予算の業務実行を閉じた時刻（UTC） |
 

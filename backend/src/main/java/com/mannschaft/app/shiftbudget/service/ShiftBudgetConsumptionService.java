@@ -33,9 +33,12 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -272,6 +275,89 @@ public class ShiftBudgetConsumptionService {
         return writeLockedBudgetRecord(record, rows);
     }
 
+    /** 予約で保護した勤務枠の担当者と確定済み時給。 */
+    public record ReservedConsumptionInput(long userId, BigDecimal hourlyRate) {
+        public ReservedConsumptionInput {
+            if (userId <= 0 || hourlyRate == null || hourlyRate.signum() <= 0) {
+                throw new IllegalArgumentException("予約済み勤務枠の担当者・時給が不正です");
+            }
+        }
+    }
+
+    /** 個人を識別する情報を含まない、勤務枠の計上結果と閾値到達時点の消化額。 */
+    public record ReservedSlotConsumption(Map<RecordResult, Integer> recordCounts,
+                                          Map<Integer, BigDecimal> firstThresholdAmounts) {
+        public ReservedSlotConsumption {
+            recordCounts = Map.copyOf(recordCounts);
+            firstThresholdAmounts = Map.copyOf(firstThresholdAmounts);
+        }
+    }
+
+    /**
+     * 一つの予約済み勤務枠の消化を呼び出し元の予算 TX で確定する。
+     * 全担当者の割当を昇順でロックし、消化行を再照合してから既存の計上判定を適用する。
+     * 計上は予約済み割当順で行い、閾値を最初に満たす計上直後の消化額を保持する。
+     * 途中の例外は枠全体をロールバックする。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ReservedSlotConsumption recordReservedSlotInCurrentTransaction(
+            long allocationId, long shiftScheduleId, long slotId, BigDecimal hours, LocalDate workDate,
+            long reservedGeneration, List<ReservedConsumptionInput> inputs) {
+        if (allocationId <= 0 || shiftScheduleId <= 0 || slotId <= 0 || reservedGeneration < 0) {
+            throw new IllegalArgumentException("予約済み勤務枠の対象が不正です");
+        }
+        Objects.requireNonNull(hours, "hours");
+        Objects.requireNonNull(workDate, "workDate");
+        List<BudgetRecord> records = List.copyOf(inputs).stream()
+                .map(input -> budgetRecord(allocationId, shiftScheduleId, slotId, input.userId(),
+                        input.hourlyRate(), hours, workDate, reservedGeneration))
+                .toList();
+        if (records.isEmpty()) {
+            return new ReservedSlotConsumption(Map.of(), Map.of());
+        }
+        Set<Long> userIds = new TreeSet<>();
+        for (BudgetRecord record : records) {
+            if (!userIds.add(record.userId())) {
+                throw new IllegalArgumentException("一つの勤務枠に同じ担当者の計上入力が複数あります");
+            }
+        }
+
+        Set<Long> lockedAllocations = new TreeSet<>();
+        lockedAllocations.add(allocationId);
+        for (Long userId : userIds) {
+            lockedAllocations.addAll(consumptionRepository.findLiveAllocationIdsBySlotAndUser(slotId, userId));
+            hooks.afterRecordDiscovered(shiftScheduleId, slotId, userId);
+        }
+        BigDecimal allocatedAmount = null;
+        for (Long id : lockedAllocations) {
+            ShiftBudgetAllocationEntity allocation = allocationRepository.findByIdForUpdate(id).orElse(null);
+            if (id == allocationId) {
+                if (allocation == null || allocation.getDeletedAt() != null) {
+                    throw new ShiftBudgetLockSetChangedException("計上先の割当が消滅・論理削除されました: allocId=" + allocationId);
+                }
+                allocatedAmount = allocation.getAllocatedAmount();
+            }
+        }
+
+        Map<Long, List<ShiftBudgetConsumptionEntity>> rowsByUser = new HashMap<>();
+        for (Long userId : userIds) {
+            rowsByUser.put(userId, lockCurrentRecordRows(slotId, userId, lockedAllocations));
+        }
+        Map<RecordResult, Integer> counts = new EnumMap<>(RecordResult.class);
+        Map<Integer, BigDecimal> firstThresholdAmounts = new HashMap<>();
+        for (BudgetRecord record : records) {
+            RecordResult result = writeLockedBudgetRecord(record, rowsByUser.get(record.userId()));
+            counts.merge(result, 1, Integer::sum);
+            if (result == RecordResult.RECORDED) {
+                BigDecimal consumed = allocationRepository.readLockedConsumedAmount(allocationId).orElseThrow();
+                for (int threshold : ThresholdAlertEvaluationService.reachedThresholds(allocatedAmount, consumed)) {
+                    firstThresholdAmounts.putIfAbsent(threshold, consumed);
+                }
+            }
+        }
+        return new ReservedSlotConsumption(counts, firstThresholdAmounts);
+    }
+
     private record BudgetRecord(Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
                                 BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate,
                                 long publicationGeneration, BigDecimal amount) {
@@ -311,10 +397,15 @@ public class ShiftBudgetConsumptionService {
             throw new ShiftBudgetLockSetChangedException("計上先の割当が消滅・論理削除されました: allocId=" + allocationId);
         }
 
-        // (3) 枠×人の生存行を FOR UPDATE で再読し、割当が L 外ならロック集合の不一致
+        return lockCurrentRecordRows(slotId, userId, lockSet);
+    }
+
+    /** 枠×人の生存行を FOR UPDATE で再読し、確保した割当の集合と照合する。 */
+    private List<ShiftBudgetConsumptionEntity> lockCurrentRecordRows(Long slotId, Long userId,
+                                                                    Set<Long> lockedAllocations) {
         List<ShiftBudgetConsumptionEntity> rows = consumptionRepository.lockLiveBySlotAndUser(slotId, userId);
         for (ShiftBudgetConsumptionEntity row : rows) {
-            if (!lockSet.contains(row.getAllocationId())) {
+            if (!lockedAllocations.contains(row.getAllocationId())) {
                 throw new ShiftBudgetLockSetChangedException("発見後に割当の集合が変わりました: slot=" + slotId
                         + ", user=" + userId + ", allocId=" + row.getAllocationId());
             }

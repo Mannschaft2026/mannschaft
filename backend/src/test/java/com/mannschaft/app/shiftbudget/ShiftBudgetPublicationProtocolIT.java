@@ -2,7 +2,9 @@ package com.mannschaft.app.shiftbudget;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
+import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
@@ -13,12 +15,18 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationEffects;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationExecutionService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationExecutionService.Progress;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Input;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Outcome;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.RateProblem;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotInput;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotRate;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -31,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -38,6 +47,7 @@ import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +73,7 @@ import static org.mockito.Mockito.mock;
 
 /** 異なる所有TXを組み合わせ、公開変更と実際の清掃をMySQLで順序づける。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private static final long GENERATION = 3;
     private static final long ACTOR = 94733L;
@@ -74,6 +85,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private DataSource dataSource;
     @Autowired private ShiftScheduleRepository schedules;
     @Autowired private ShiftSlotRepository slots;
+    @Autowired private ShiftHourlyRateRepository rates;
+    @Autowired private UserRepository users;
     @Autowired private ShiftBudgetAllocationRepository allocations;
     @Autowired private ShiftBudgetConsumptionRepository consumptions;
     @Autowired private ShiftScheduleService shift;
@@ -84,6 +97,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetFailedEventService failedEvents;
     @Autowired private ObjectMapper mapper;
     @Autowired private ShiftBudgetPublicationEffects effects;
+    @Autowired private ShiftBudgetPublicationExecutionService executionService;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -93,6 +107,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private long consumptionId;
     private long slotId;
     private boolean ownJournalSchema;
+    private Long ratedUser;
+    private Long unratedUser;
 
     @BeforeEach
     void fixture() {
@@ -144,10 +160,20 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_consumptions WHERE shift_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_budget_allocations WHERE id = ?", allocationId);
+            jdbc.update("DELETE FROM shift_hourly_rates WHERE team_id = ?", teamId);
+            jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ? AND organization_id = ?", teamId,
+                    organizationId);
+            if (tableExists("shift_budget_publication_audit_receipts")) {
+                jdbc.update("DELETE FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?", scheduleId);
+                jdbc.update("DELETE FROM audit_logs WHERE team_id = ? AND event_type = ?", teamId, CANCELLATION_AUDIT);
+            }
             jdbc.update("DELETE FROM shift_slots WHERE schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", scheduleId);
             jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
             jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
+        }
+        if (ratedUser != null && unratedUser != null) {
+            jdbc.update("DELETE FROM users WHERE id IN (?, ?)", ratedUser, unratedUser);
         }
         if (ownJournalSchema) {
             apply("db/rollback/V304.20261208044533_rollback.sql");
@@ -471,6 +497,243 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         assertThat(failureReasons()).containsExactlyInAnyOrder("MISSING", "NON_POSITIVE");
         assertThat(currentGenerationConsumptionCount()).isZero();
         assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void slotReceiptRecordsAllCurrentAssigneesAndReplaysWithoutPersonalData() throws Exception {
+        long secondUser = ACTOR + 1;
+        replaceAssignments(secondUser, ACTOR);
+        jdbc.update("UPDATE shift_budget_allocations SET allocated_amount = 1800.00 WHERE id = ?", allocationId);
+        var key = OperationKey.slot(UUID.randomUUID(), scheduleId, GENERATION, slotId);
+        assertThatThrownBy(() -> reservedRecord.executeSlot(key, teamId, (date, users) -> {
+            throw new AssertionError("清掃前に勤務枠の入力を解決した");
+        })).isInstanceOf(IllegalStateException.class).hasMessageContaining("清掃の確定結果");
+        assertThat(reservedCleanup.execute(key.executionId(), scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
+
+        var first = reservedRecord.executeSlot(key, teamId, (date, users) -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(activeReservationCount()).isOne();
+            assertThat(date).isEqualTo(SLOT_DATE);
+            assertThat(users).containsExactly(secondUser, ACTOR);
+            return Optional.of(new SlotInput(allocationId, organizationId, List.of(
+                    new SlotRate(ACTOR, new BigDecimal("100.00")),
+                    new SlotRate(secondUser, new BigDecimal("200.00")))));
+        });
+        assertThat(first.outcome()).isEqualTo(Outcome.PROCESSED);
+        assertThat(first.recordCounts()).containsExactlyEntriesOf(Map.of(RECORDED, 2));
+        assertThat(first.rateProblems()).isEmpty();
+        assertThat(first.firstThresholdAmounts()).containsOnlyKeys(80, 100, 120);
+        assertThat(first.firstThresholdAmounts().get(80)).isEqualByComparingTo("1600.00");
+        assertThat(first.firstThresholdAmounts().get(100)).isEqualByComparingTo("2400.00");
+        assertThat(first.firstThresholdAmounts().get(120)).isEqualByComparingTo("2400.00");
+        assertThat(first.organizationId()).isEqualTo(organizationId);
+        assertThat(amount()).isEqualByComparingTo("2400.00");
+        assertThat(usersRecordedInCurrentGeneration()).containsExactly(ACTOR, secondUser);
+        assertThat(activeReservationCount()).isZero();
+
+        replaceAssignments(secondUser);
+        assertThat(reservedRecord.executeSlot(key, teamId, (date, users) -> {
+            throw new AssertionError("確定済み勤務枠の割当・時給を取り直した");
+        })).isEqualTo(first);
+        assertThat(usersRecordedInCurrentGeneration()).containsExactly(ACTOR, secondUser);
+        var saved = effects.readCommitted(key.execution());
+        assertThat(saved.records()).isEmpty();
+        assertThat(saved.slots()).containsExactly(new ShiftBudgetPublicationEffects.CommittedSlot(slotId, first));
+
+        var row = jdbc.queryForMap("""
+                SELECT user_id, result FROM shift_budget_publication_operations
+                WHERE shift_schedule_id = ? AND slot_id = ? AND operation_kind = 'SLOT'
+                """, scheduleId, slotId);
+        assertThat(((Number) row.get("user_id")).longValue()).isZero();
+        var resultJson = mapper.readTree(row.get("result").toString());
+        assertThat(resultJson.path("version").asInt()).isEqualTo(2);
+        assertThat(resultJson.path("result").properties().stream().map(Map.Entry::getKey)).containsExactlyInAnyOrder(
+                "outcome", "allocationId", "organizationId", "recordCounts", "rateProblems", "firstThresholdAmounts");
+        assertThat(resultJson.path("result").path("recordCounts").path("RECORDED").asInt()).isEqualTo(2);
+        var thresholds = resultJson.path("result").path("firstThresholdAmounts");
+        assertThat(thresholds.path("80").isNumber()).isTrue();
+        assertThat(thresholds.path("80").decimalValue()).isEqualByComparingTo("1600.00");
+    }
+
+    @Test
+    void slotReceiptRejectsIncompleteInputAndHandsOffMissingRatesWithTheWholeSlot() {
+        long secondUser = ACTOR + 1;
+        long thirdUser = ACTOR + 2;
+        replaceAssignments(ACTOR, secondUser, thirdUser);
+        var key = OperationKey.slot(UUID.randomUUID(), scheduleId, GENERATION, slotId);
+        assertThat(reservedCleanup.execute(key.executionId(), scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
+
+        var positive = new SlotRate(ACTOR, new BigDecimal("100.00"));
+        assertThatThrownBy(() -> reservedRecord.executeSlot(key, teamId, (date, users) ->
+                Optional.of(new SlotInput(allocationId, organizationId, List.of(positive)))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("割当");
+        assertThat(failureReasons()).isEmpty();
+        assertThat(usersRecordedInCurrentGeneration()).isEmpty();
+        assertThat(effects.readCommitted(key.execution()).slots()).isEmpty();
+
+        var rates = new SlotInput(allocationId, organizationId, List.of(
+                positive, new SlotRate(secondUser, null), new SlotRate(thirdUser, BigDecimal.ZERO)));
+        var interruptedFailureService = mock(ShiftBudgetFailedEventService.class);
+        doAnswer(call -> {
+            failedEvents.recordFailureInCurrentTransaction(call.getArgument(0), call.getArgument(1),
+                    call.getArgument(2), call.getArgument(3), call.getArgument(4));
+            throw new IllegalStateException("勤務枠の予算確定前に停止");
+        }).when(interruptedFailureService).recordFailureInCurrentTransaction(anyLong(), any(), anyLong(),
+                anyMap(), anyString());
+        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper);
+        assertThatThrownBy(() -> interrupted.executeSlot(key, teamId, (date, users) -> Optional.of(rates)))
+                .isInstanceOf(IllegalStateException.class).hasMessage("勤務枠の予算確定前に停止");
+        assertThat(usersRecordedInCurrentGeneration()).isEmpty();
+        assertThat(failureReasons()).isEmpty();
+        assertThat(amount()).isZero();
+
+        var first = reservedRecord.executeSlot(key, teamId, (date, users) -> Optional.of(rates));
+        assertThat(first.outcome()).isEqualTo(Outcome.HANDED_OFF);
+        assertThat(first.recordCounts()).containsExactlyEntriesOf(Map.of(RECORDED, 1));
+        assertThat(first.rateProblems()).containsExactlyInAnyOrderEntriesOf(
+                Map.of(RateProblem.MISSING, 1, RateProblem.NON_POSITIVE, 1));
+        assertThat(usersRecordedInCurrentGeneration()).containsExactly(ACTOR);
+        assertThat(amount()).isEqualByComparingTo(AMOUNT);
+        assertThat(failureReasons()).containsExactlyInAnyOrder("MISSING", "NON_POSITIVE");
+        assertThat(reservedRecord.executeSlot(key, teamId, (date, users) -> {
+            throw new AssertionError("確定済み勤務枠の時給不備を再処理した");
+        })).isEqualTo(first);
+        assertThat(failureReasons()).containsExactlyInAnyOrder("MISSING", "NON_POSITIVE");
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    private void replaceAssignments(Long... assigned) {
+        tx.executeWithoutResult(status -> slots.findById(slotId).orElseThrow()
+                .updateAssignedUserIds(mapper.valueToTree(List.of(assigned)).toString()));
+    }
+
+    private List<Long> usersRecordedInCurrentGeneration() {
+        return jdbc.queryForList("""
+                SELECT user_id FROM shift_budget_consumptions
+                WHERE shift_id = ? AND slot_id = ? AND publication_generation = ?
+                ORDER BY user_id
+                """, Long.class, scheduleId, slotId, GENERATION);
+    }
+
+    @Test
+    void plannedCleanupRetainsItsFirstSlotSelectionAndDoesNotReadNewLiveSlotsOnReplay() {
+        var key = new ExecutionKey(UUID.randomUUID(), scheduleId, GENERATION);
+        assertThatThrownBy(() -> reservedCleanup.executePlanned(key, plannedSlots -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(activeReservationCount()).isOne();
+            assertThat(plannedSlots).extracting(input -> input.slotId()).containsExactly(slotId);
+            throw new IllegalStateException("対象確定後・清掃前に停止");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("対象確定後・清掃前に停止");
+        assertThat(coordinator.readPlannedSlots(key)).contains(List.of(slotId));
+        assertUnchanged();
+
+        // 回復後には勤務枠が変更され得る。凍結済みの対象に新しい枠を加えない。
+        coordinator.recover(java.time.Instant.now().plusSeconds(60), 100);
+        long newSlot = tx.execute(status -> slots.save(
+                ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, ACTOR + 1)).getId());
+        var first = reservedCleanup.executePlanned(key, plannedSlots -> {
+            assertThat(plannedSlots).extracting(input -> input.slotId()).containsExactly(slotId);
+            return Set.of(organizationId);
+        });
+        assertThat(first.cleanup().cancellation().cancelled()).isOne();
+        assertThat(first.slotIds()).containsExactly(slotId);
+        assertThat(amount()).isZero();
+        assertThat(reservedCleanup.executePlanned(key, plannedSlots -> {
+            throw new AssertionError("確定済み清掃の計上先を取り直した");
+        })).isEqualTo(first);
+        assertThatThrownBy(() -> reservedRecord.executeSlot(
+                OperationKey.slot(key.executionId(), scheduleId, GENERATION, newSlot),
+                teamId, (date, users) -> Optional.empty()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(activeReservationCount()).isZero();
+    }
+
+    @Test
+    void executionRunsRealCleanupBeforeRecordingAndReplaysCommittedRatesAndAudit() {
+        enableFlowFixture();
+        replaceAssignments(ratedUser, unratedUser);
+        var event = publicationRequest();
+        var key = new ExecutionKey(event.executionId(), scheduleId, GENERATION);
+
+        var first = executionService.execute(event);
+        assertThat(first.progress()).isEqualTo(Progress.READY);
+        assertThat(first.committed().cleanup().orElseThrow().cancelled()).isOne();
+        assertThat(first.committed().slots()).hasSize(1);
+        assertThat(first.committed().slots().getFirst().result().recordCounts())
+                .containsExactlyEntriesOf(Map.of(RECORDED, 1));
+        assertThat(first.committed().slots().getFirst().result().rateProblems())
+                .containsExactlyEntriesOf(Map.of(RateProblem.MISSING, 1));
+        assertThat(failureReasons()).containsExactly("MISSING");
+        assertThat(usersRecordedInCurrentGeneration()).containsExactly(ratedUser);
+        assertThat(amount()).isEqualByComparingTo("1000.00");
+        assertThat(cancellationAuditCount()).isOne();
+        assertThat(coordinator.findExecutionCompletion(key)).isEmpty();
+
+        jdbc.update("DELETE FROM shift_hourly_rates WHERE team_id = ?", teamId);
+        replaceAssignments(unratedUser);
+        assertThat(executionService.execute(event)).isEqualTo(first);
+        assertThat(failureReasons()).containsExactly("MISSING");
+        assertThat(cancellationAuditCount()).isOne();
+        assertThat(coordinator.findExecutionCompletion(key)).isEmpty();
+    }
+
+    @Test
+    void staleExecutionRetainsEarlierWorkAndHandsOffItsPendingCancellationAudit() {
+        enableFlowFixture();
+        replaceAssignments(ratedUser);
+        long otherSlot = tx.execute(status -> slots.save(
+                ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, unratedUser)).getId());
+        var event = publicationRequest();
+        var key = new ExecutionKey(event.executionId(), scheduleId, GENERATION);
+        assertThat(reservedCleanup.executePlanned(key, slots -> Set.of(organizationId)).slotIds())
+                .containsExactly(slotId, otherSlot);
+        var first = reservedRecord.executeSlot(OperationKey.slot(event.executionId(), scheduleId, GENERATION, slotId),
+                teamId, (date, users) -> Optional.of(new SlotInput(allocationId, organizationId,
+                        List.of(new SlotRate(ratedUser, new BigDecimal("125.00"))))));
+        assertThat(cancellationAuditCount()).isZero();
+
+        jdbc.update("UPDATE shift_schedules SET status = 'ARCHIVED' WHERE id = ?", scheduleId);
+        var stale = executionService.execute(event);
+        assertThat(stale.progress()).isEqualTo(Progress.STALE);
+        assertThat(stale.committed().slots()).containsExactly(
+                new ShiftBudgetPublicationEffects.CommittedSlot(slotId, first));
+        assertThat(usersRecordedInCurrentGeneration()).containsExactly(ratedUser);
+        assertThat(cancellationAuditCount()).isOne();
+        assertThat(coordinator.findExecutionCompletion(key)).isEmpty();
+        assertThat(coordinator.tryFinishExecution(key, Completion.STALE)).isTrue();
+        var sealed = executionService.execute(event);
+        assertThat(sealed.progress()).isEqualTo(Progress.SEALED);
+        assertThat(sealed.committed().completion()).contains(Completion.STALE);
+        assertThat(sealed.committed().slots()).isEmpty();
+        assertThat(cancellationAuditCount()).isOne();
+    }
+
+    private void enableFlowFixture() {
+        if (!tableExists("shift_budget_publication_audit_receipts")) {
+            apply("db/migration/V291.20261208040000__create_shift_budget_publication_audit_receipts.sql");
+        }
+        tx.executeWithoutResult(status -> {
+            TeamOrgFixtureHelper.insertTeamOrgMembership(em, teamId, organizationId, "ACTIVE",
+                    LocalDateTime.of(2026, 6, 1, 0, 0));
+            String nonce = UUID.randomUUID().toString();
+            ratedUser = users.save(ShiftBudgetPublicationGenerationTestFixture.user(nonce, "rated")).getId();
+            unratedUser = users.save(ShiftBudgetPublicationGenerationTestFixture.user(nonce, "unrated")).getId();
+            rates.save(ShiftBudgetPublicationGenerationTestFixture.rate(teamId, ratedUser, new BigDecimal("125.00")));
+        });
+    }
+
+    private ShiftBudgetPublicationRequestedEvent publicationRequest() {
+        return new ShiftBudgetPublicationRequestedEvent(UUID.randomUUID(), scheduleId, teamId, GENERATION, ACTOR,
+                Instant.parse("2026-12-19T00:00:00Z"));
+    }
+
+    private long cancellationAuditCount() {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_publication_audit_receipts
+                WHERE shift_schedule_id = ? AND event_type = ?
+                """, Long.class, scheduleId, CANCELLATION_AUDIT);
     }
 
     private OperationKey recordKey(UUID executionId, long userId) {

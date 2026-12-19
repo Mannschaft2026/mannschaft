@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.fanout;
 
+import org.springframework.modulith.NamedInterface;
+
 import java.util.List;
 
 /**
@@ -22,6 +24,7 @@ import java.util.List;
  * 生む余地があり、実際シャード非対応の実装は {@code UnsupportedOperationException} を
  * 投げる既定実装でそれを塞いでいた。単一メソッドなら各実装が全条件を必ず受け取る。</p>
  */
+@NamedInterface("fanout-recipients")
 public interface FanoutRecipientSource {
 
     /**

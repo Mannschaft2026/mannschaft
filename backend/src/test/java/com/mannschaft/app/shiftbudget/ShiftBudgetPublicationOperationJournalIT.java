@@ -157,6 +157,78 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
     }
 
     @Test
+    void plannedSlotsStayFixedAndCannotSealWithMissingOrAbortedResults() {
+        var key = new ExecutionKey(UuidV7.generate(), 122, 3);
+        var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
+        UUID cleanupId = journal.begin(cleanup, UuidV7.generate()).id();
+        assertThat(journal.readPlannedSlots(key)).isEmpty();
+        assertThatIllegalStateException().isThrownBy(() -> journal.freezePlannedSlots(key, cleanupId, List.of(10L)));
+        journal.markGranted(cleanupId);
+        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(11L, 10L, 10L))).containsExactly(10L, 11L);
+        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(10L, 12L))).containsExactly(10L, 11L);
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> journal.freezePlannedSlots(key, cleanupId, List.of(-1L)));
+        tx().executeWithoutResult(status -> journal.completeInCurrentTransaction(cleanupId,
+                () -> JsonNodeFactory.instance.objectNode()));
+        journal.markReleased(cleanupId);
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isFalse();
+
+        var unexpected = OperationKey.slot(key.executionId(), key.scheduleId(), key.generation(), 12L);
+        assertThatIllegalArgumentException().isThrownBy(() -> journal.begin(unexpected, UuidV7.generate()));
+        completeAndRelease(OperationKey.slot(key.executionId(), key.scheduleId(), key.generation(), 10L));
+        assertThat(journal.tryFinishExecution(key, Completion.HANDED_OFF)).isFalse();
+        var last = OperationKey.slot(key.executionId(), key.scheduleId(), key.generation(), 11L);
+        UUID abandoned = journal.begin(last, UuidV7.generate()).id();
+        journal.markGranted(abandoned);
+        journal.abortIfStale(abandoned, Instant.now().plusSeconds(60));
+        journal.markReleased(abandoned);
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isFalse();
+
+        UUID lastId = journal.begin(last, UuidV7.generate()).id();
+        journal.markGranted(lastId);
+        tx().executeWithoutResult(status -> journal.completeInCurrentTransaction(lastId,
+                () -> JsonNodeFactory.instance.objectNode()));
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isFalse();
+        journal.markReleased(lastId);
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isTrue();
+        assertThat(journal.readPlannedSlots(key)).contains(List.of(10L, 11L));
+    }
+
+    @Test
+    void emptyPlanStillRequiresCleanupToCommitBeforeSuccess() {
+        var key = new ExecutionKey(UuidV7.generate(), 123, 3);
+        var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
+        UUID abandoned = journal.begin(cleanup, UuidV7.generate()).id();
+        journal.markGranted(abandoned);
+        assertThat(journal.freezePlannedSlots(key, abandoned, List.of())).isEmpty();
+        assertThat(journal.readPlannedSlots(key)).contains(List.of());
+        journal.abort(abandoned);
+        journal.markReleased(abandoned);
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isFalse();
+
+        UUID cleanupId = journal.begin(cleanup, UuidV7.generate()).id();
+        journal.markGranted(cleanupId);
+        assertThat(journal.freezePlannedSlots(key, cleanupId, List.of(10L))).isEmpty();
+        tx().executeWithoutResult(status -> journal.completeInCurrentTransaction(cleanupId,
+                () -> JsonNodeFactory.instance.objectNode()));
+        journal.markReleased(cleanupId);
+        assertThat(journal.tryFinishExecution(key, Completion.SUCCEEDED)).isTrue();
+    }
+
+    @Test
+    void stalePlanCanLeaveUnstartedTargetsButCannotCloseWithAnUnreleasedAttempt() {
+        var key = new ExecutionKey(UuidV7.generate(), 124, 3);
+        var cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
+        UUID attempt = journal.begin(cleanup, UuidV7.generate()).id();
+        journal.markGranted(attempt);
+        assertThat(journal.freezePlannedSlots(key, attempt, List.of(10L))).containsExactly(10L);
+        journal.abort(attempt);
+        assertThat(journal.tryFinishExecution(key, Completion.STALE)).isFalse();
+        journal.markReleased(attempt);
+        assertThat(journal.tryFinishExecution(key, Completion.STALE)).isTrue();
+    }
+
+    @Test
     void completionIsIdempotentAndCannotBeReplacedByAnotherScopeOrOutcome() {
         var execution = new ExecutionKey(UuidV7.generate(), 121, 5);
 

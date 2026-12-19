@@ -18,6 +18,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockSetChangedException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationAllocationResolver;
 import com.mannschaft.app.shiftbudget.service.ShiftRecordOutcome;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.event.ShiftBudgetHourlyRateMissingEvent;
@@ -548,35 +549,8 @@ public class ShiftBudgetConsumptionRecordListener {
         }
     }
 
-    /**
-     * スロット日付に該当する allocation を、計上先の組織から解決する（F01.2.1 §9.2 #14）。
-     *
-     * <ol>
-     *   <li>チーム個別の割当（{@code team_id = T}）を持ち、T が ACTIVE 加盟している組織。作成時に
-     *       重なる期間は 1 組織に限られるので通常 1 件。複数なら決められないのでスキップ</li>
-     *   <li>無ければ、T が ACTIVE 加盟している組織のうち、組織全体割当（{@code team_id IS NULL}）を持つ組織。
-     *       ちょうど 1 件のときだけ採用する。複数の親が組織全体割当を持つ場合は計上先を決められないため、
-     *       任意の 1 件に計上せずスキップする</li>
-     * </ol>
-     */
     private Optional<ShiftBudgetAllocationEntity> resolveAllocationForSlot(Long teamId, java.time.LocalDate slotDate) {
-        List<Long> teamScopeOrgIds = allocationRepository
-                .findOrganizationIdsWithTeamAllocationContaining(teamId, slotDate);
-        if (teamScopeOrgIds.size() > 1) {
-            log.error("F08.7 hook: 同じチーム・日付に複数の組織が割当を持つ（重複禁止の破れ）。計上しない: "
-                    + "teamId={}, slotDate={}, organizationIds={}", teamId, slotDate, teamScopeOrgIds);
-            return Optional.empty();
-        }
-        if (teamScopeOrgIds.size() == 1) {
-            return allocationRepository.findContainingPeriod(
-                    teamScopeOrgIds.get(0), teamId, slotDate);
-        }
-        List<Long> orgWideOrgIds = allocationRepository
-                .findOrganizationIdsWithOrgWideAllocationContaining(teamId, slotDate);
-        if (orgWideOrgIds.size() == 1) {
-            return allocationRepository.findContainingPeriod(orgWideOrgIds.get(0), null, slotDate);
-        }
-        return Optional.empty();
+        return ShiftBudgetPublicationAllocationResolver.resolve(allocationRepository, teamId, slotDate);
     }
 
     /**

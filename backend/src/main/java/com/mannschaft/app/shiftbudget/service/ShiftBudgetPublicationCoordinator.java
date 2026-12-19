@@ -90,11 +90,36 @@ public class ShiftBudgetPublicationCoordinator {
         return executePrepared(key, attemptId -> budgetWrite);
     }
 
+    /** 清掃と同じ有効予約で取得した対象勤務枠を凍結し、その対象だけで清掃入力を準備する。 */
+    Result executePlannedCleanup(ExecutionKey execution, Function<List<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
+        Objects.requireNonNull(prepareWrite, "prepareWrite");
+        OperationKey key = OperationKey.cleanup(execution.executionId(), execution.scheduleId(), execution.generation());
+        return executePrepared(key, attemptId -> {
+            List<ReservedSlotInput> current = shift.readReservedSlots(key.scheduleId(), key.generation(), attemptId);
+            Set<Long> planned = Set.copyOf(journal.freezePlannedSlots(execution, attemptId,
+                    current.stream().map(ReservedSlotInput::slotId).toList()));
+            return prepareWrite.apply(current.stream().filter(slot -> planned.contains(slot.slotId())).toList());
+        });
+    }
+
     /** 同じ試行の予約済み勤務枠を取得し、予算TX外で自領の書き込みを準備する。 */
     Result executeRecord(OperationKey key, Function<Optional<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
         if (key.kind() != Kind.RECORD) {
             throw new IllegalArgumentException("消化記録の業務キーが必要です");
         }
+        return executeWithReservedSlot(key, prepareWrite);
+    }
+
+    /** 勤務枠単位の計上にも、同じ試行で予約済みの入力だけを渡す。 */
+    Result executeSlot(OperationKey key, Function<Optional<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
+        if (key.kind() != Kind.SLOT) {
+            throw new IllegalArgumentException("勤務枠単位の業務キーが必要です");
+        }
+        return executeWithReservedSlot(key, prepareWrite);
+    }
+
+    private Result executeWithReservedSlot(OperationKey key,
+                                           Function<Optional<ReservedSlotInput>, Supplier<JsonNode>> prepareWrite) {
         Objects.requireNonNull(prepareWrite, "prepareWrite");
         return executePrepared(key, attemptId -> prepareWrite.apply(
                 shift.readReservedSlot(key.scheduleId(), key.generation(), attemptId, key.slotId())));
@@ -135,6 +160,12 @@ public class ShiftBudgetPublicationCoordinator {
     public Optional<Completion> findExecutionCompletion(ExecutionKey key) {
         assertNoActiveTransaction();
         return journal.findExecutionCompletion(key);
+    }
+
+    /** 確定済みの対象勤務枠を、シフト側の現在の割当を読み直さずに取得する。 */
+    public Optional<List<Long>> readPlannedSlots(ExecutionKey key) {
+        assertNoActiveTransaction();
+        return journal.readPlannedSlots(key);
     }
 
     /** 下流へ引き継ぐ前に、予算側で確定済みの操作結果だけを再読する。 */

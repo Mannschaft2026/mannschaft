@@ -8,6 +8,7 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJou
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Kind;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.Result;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.SlotResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -31,11 +32,15 @@ public class ShiftBudgetPublicationEffects {
     /** 通知等の対象を現在の割当から引き直さないよう、確定時の業務キーと結果を対にして扱う。 */
     public record CommittedRecord(long slotId, long userId, Result result) {}
 
+    /** 勤務枠単位の確定結果。ここでは下流への引き継ぎが完了したことを表さない。 */
+    public record CommittedSlot(long slotId, SlotResult result) {}
+
     /** 清掃未確定（空）と取消0件（結果あり）を区別する。実行の終端判定には用いない。 */
     public record CommittedResults(Optional<Completion> completion, Optional<CancelOutcome> cleanup,
-                                   List<CommittedRecord> records) {
+                                   List<CommittedRecord> records, List<CommittedSlot> slots) {
         public CommittedResults {
             records = List.copyOf(records);
+            slots = List.copyOf(slots);
         }
     }
 
@@ -43,14 +48,16 @@ public class ShiftBudgetPublicationEffects {
         var snapshot = coordinator.readCommitted(key);
         Optional<CancelOutcome> cancellation = Optional.empty();
         List<CommittedRecord> records = new ArrayList<>();
+        List<CommittedSlot> slots = new ArrayList<>();
         for (var attempt : snapshot.attempts()) {
             switch (attempt.key().kind()) {
                 case CLEANUP -> cancellation = Optional.of(cleanup.readResult(attempt.result()));
                 case RECORD -> records.add(new CommittedRecord(attempt.key().slotId(), attempt.key().userId(),
                         record.readResult(attempt.result())));
+                case SLOT -> slots.add(new CommittedSlot(attempt.key().slotId(), record.readSlotResult(attempt.result())));
             }
         }
-        return new CommittedResults(snapshot.completion(), cancellation, records);
+        return new CommittedResults(snapshot.completion(), cancellation, records, slots);
     }
 
     /** 予算の再読TXが閉じた後、取り消した組織ごとの監査を記録する。戻り値は今回記録した組織数。 */

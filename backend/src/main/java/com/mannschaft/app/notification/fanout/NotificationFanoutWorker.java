@@ -5,6 +5,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.batch.BatchEndpointExempt;
 import com.mannschaft.app.common.i18n.DeliveryLocales;
 import com.mannschaft.app.notification.NotificationScopeType;
+import com.mannschaft.app.notification.api.ShiftBudgetHourlyRateMissingNoticeApi;
 import com.mannschaft.app.notification.service.NotificationBulkFanoutService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -212,7 +213,8 @@ public class NotificationFanoutWorker {
             // custom sink の契約には介入せず、既定経路でジョブ1件につき1回だけ解決する。
             NotificationScopeType scopeType = switch (job.getScopeType()) {
                 case "TEAM_AFFILIATION_OPS" -> NotificationScopeType.TEAM;
-                case "ORGANIZATION_ADMINS" -> NotificationScopeType.ORGANIZATION;
+                case "ORGANIZATION_ADMINS", ShiftBudgetHourlyRateMissingNoticeApi.RECIPIENT_SCOPE ->
+                        NotificationScopeType.ORGANIZATION;
                 default -> NotificationScopeType.SYSTEM;
             };
             Long scopeId = scopeType == NotificationScopeType.SYSTEM
