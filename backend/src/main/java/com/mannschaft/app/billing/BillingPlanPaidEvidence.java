@@ -31,7 +31,8 @@ final class BillingPlanPaidEvidence {
         JsonNode node = json.readTree(payload).path("data").path("object");
         String id = text(node.path("metadata"), "billingOperationId");
         String contract = text(node.path("metadata"), "billingContractId");
-        String invoice = text(node, "id"), customer = text(node, "customer"), sub = text(node, "subscription");
+        String invoice = text(node, "id"), customer = text(node, "customer");
+        String sub = text(node.path("metadata"), StripePaymentProvider.BILLING_MANUAL_INVOICE_SUBSCRIPTION_METADATA);
         String intentId = text(node, "payment_intent"), currency = text(node, "currency");
         JsonNode amountNode = node.path("amount_paid");
         if (blank(id) || blank(contract) || blank(invoice) || blank(customer) || blank(sub) || blank(intentId)
@@ -39,7 +40,8 @@ final class BillingPlanPaidEvidence {
                 || amountNode.longValue() <= 0 || !"invoice".equals(text(node,"object"))
                 || !"paid".equals(text(node,"status")) || !"manual".equals(text(node,"billing_reason"))
                 || !Objects.equals(invoice, event.invoiceId()) || !Objects.equals(intentId, event.paymentIntentId())
-                || !Objects.equals(sub, event.subscriptionId()) || !"paid".equals(event.invoiceStatus())
+                || text(node, "subscription") != null || event.subscriptionId() != null
+                || !"paid".equals(event.invoiceStatus()) || !"manual".equals(event.billingReason())
                 || !Objects.equals(amountNode.longValue(), event.amountPaidMinor())) return Result.REJECTED;
         Intent intent = intents.read(intentId);
         if (intent == null || !Objects.equals(intentId, intent.id()) || !Objects.equals(invoice, intent.invoice())

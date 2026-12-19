@@ -13,6 +13,9 @@ import java.util.Map;
  * Stripe SDK への依存を抽象化し、テスト時にモック差し替えを可能にする。
  */
 public interface StripePaymentProvider {
+    /** 独立した手動差額請求の対象サブスク。Invoice の自動購読参照欄は使用しない。 */
+    String BILLING_MANUAL_INVOICE_SUBSCRIPTION_METADATA = "billingApprovedSubscriptionId";
+
 
     /**
      * Stripe Product を作成する。

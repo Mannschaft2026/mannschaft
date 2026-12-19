@@ -23,7 +23,7 @@ import java.util.Objects;
 final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.StripeIo {
     static final String OPERATION = "billingOperationId";
     static final String CONTRACT = "billingContractId";
-    static final String SUBSCRIPTION = "billingApprovedSubscriptionId";
+    static final String SUBSCRIPTION = StripePaymentProvider.BILLING_MANUAL_INVOICE_SUBSCRIPTION_METADATA;
     private static final String LINE_INDEX = "billingApprovedLineIndex";
 
     @Override
@@ -89,10 +89,13 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
     }
 
     @Override
-    public void pay(String invoiceId, ApprovedPlanInvoiceVerifier.Terms approved, String key) {
+    public void pay(String invoiceId, String paymentIntentId, ApprovedPlanInvoiceVerifier.Terms approved, String key) {
         try {
             Invoice current = Invoice.retrieve(invoiceId);
-            if (!ApprovedPlanInvoiceVerifier.matches(approved, readFinalized(current, invoiceId))) {
+            var observed = readFinalized(current, invoiceId);
+            if (paymentIntentId == null || paymentIntentId.isBlank()
+                    || !paymentIntentId.equals(observed.paymentIntentId())
+                    || !ApprovedPlanInvoiceVerifier.matches(approved, observed)) {
                 throw new IllegalStateException("approved invoice changed before payment");
             }
             current.pay(InvoicePayParams.builder()
@@ -133,7 +136,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
                 invoice.getCustomer(), metadata.get(SUBSCRIPTION), invoice.getDefaultPaymentMethod(),
                 invoice.getCurrency(), invoice.getTotal(), invoice.getTotalExcludingTax(), tax,
                 indexed.stream().map(IndexedLine::line).toList());
-        return new ApprovedPlanInvoiceVerifier.Finalized(invoice.getStatus(), true, terms);
+        return new ApprovedPlanInvoiceVerifier.Finalized(invoiceId, invoice.getPaymentIntent(),
+                invoice.getStatus(), true, terms);
     }
 
     private ApprovedPlanInvoiceVerifier.Line readLine(InvoiceLineItem line) {

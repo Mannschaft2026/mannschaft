@@ -89,7 +89,7 @@ class StripeManualPlanInvoiceIoTest {
         var invoice = openInvoice("pm_approved", 1100L);
         try (var invoices = mockStatic(Invoice.class)) {
             invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(invoice);
-            io.pay("in_diff", terms, "invoice-pay");
+            io.pay("in_diff", "pi_approved", terms, "invoice-pay");
             var payment = ArgumentCaptor.forClass(InvoicePayParams.class);
             var key = ArgumentCaptor.forClass(RequestOptions.class);
             verify(invoice).pay(payment.capture(), key.capture());
@@ -106,8 +106,8 @@ class StripeManualPlanInvoiceIoTest {
         var appliedCredit = openInvoice("pm_approved", 1099L);
         try (var invoices = mockStatic(Invoice.class)) {
             invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(wrongCard, appliedCredit);
-            assertThatThrownBy(() -> io.pay("in_diff", terms, "invoice-pay")).isInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> io.pay("in_diff", terms, "invoice-pay")).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> io.pay("in_diff", "pi_approved", terms, "invoice-pay")).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> io.pay("in_diff", "pi_approved", terms, "invoice-pay")).isInstanceOf(IllegalStateException.class);
             verify(wrongCard, never()).pay(any(InvoicePayParams.class), any(RequestOptions.class));
             verify(appliedCredit, never()).pay(any(InvoicePayParams.class), any(RequestOptions.class));
         }
@@ -129,6 +129,7 @@ class StripeManualPlanInvoiceIoTest {
         when(invoice.getCustomer()).thenReturn("cus_approved");
         when(invoice.getCurrency()).thenReturn("jpy");
         when(invoice.getDefaultPaymentMethod()).thenReturn(paymentMethod);
+        when(invoice.getPaymentIntent()).thenReturn("pi_approved");
         when(invoice.getMetadata()).thenReturn(Map.of(
                 StripeManualPlanInvoiceIo.OPERATION, "operation", StripeManualPlanInvoiceIo.CONTRACT, "contract",
                 StripeManualPlanInvoiceIo.SUBSCRIPTION, "sub_current"));

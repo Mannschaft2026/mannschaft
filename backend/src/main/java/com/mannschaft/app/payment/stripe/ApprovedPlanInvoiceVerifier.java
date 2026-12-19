@@ -16,7 +16,7 @@ final class ApprovedPlanInvoiceVerifier {
                  String currency, long gross, long net, long tax, List<Line> lines) {
         Terms { lines = lines == null ? null : List.copyOf(lines); }
     }
-    record Finalized(String status, boolean completeLines, Terms terms) { }
+    record Finalized(String invoiceId, String paymentIntentId, String status, boolean completeLines, Terms terms) { }
 
     static boolean matches(Terms expected, Finalized observed) {
         if (expected == null || observed == null || !"open".equals(observed.status()) || !observed.completeLines()
