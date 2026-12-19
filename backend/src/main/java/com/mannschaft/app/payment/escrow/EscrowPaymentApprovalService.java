@@ -6,6 +6,8 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
+import com.mannschaft.app.payment.connect.ConnectAccountEntity;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -33,25 +35,27 @@ public class EscrowPaymentApprovalService {
     public record Prepared(UUID transactionId, UUID escrowId, long amount, String currency,
                            long faceAmount, long applicationFeeAmount, String payeeName, String listingTitle) { }
 
-    @Transactional(readOnly = true)
     public Prepared prepare(UUID escrowId, Long actor, String session) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var e = requirePayable(escrowId, actor, false);
-        var binding = binding(e, actor, session);
-        UUID approval = approvals.prepare(binding);
+        var payee = requirePayee(e);
+        String title = listingTitle(e);
+        UUID approval = approvals.prepare(binding(e, payee, title, actor, session));
         return new Prepared(approval, e.getId(), e.getAmount(), e.getCurrency(), e.getFaceAmount(),
-                e.getApplicationFeeAmount(), payeeName(e), listingTitle(e));
+                e.getApplicationFeeAmount(), payeeName(payee), title);
     }
 
-    @Transactional(readOnly = true)
     public PaymentApprovalStore.Binding currentBinding(UUID escrowId, Long actor, String session) {
-        return binding(requirePayable(escrowId, actor, false), actor, session);
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        var e = requirePayable(escrowId, actor, false);
+        return binding(e, requirePayee(e), listingTitle(e), actor, session);
     }
 
     /** DB行ロック下で状態を再確認し、消費・記録・Stripe 読取を直列化する。 */
     @Transactional
     public String reserve(UUID escrowId, UUID approvalId, Long actor, String session) {
         var e = requirePayable(escrowId, actor, true);
-        var binding = binding(e, actor, session);
+        var binding = binding(e, requirePayee(e), listingTitle(e), actor, session);
         if (approvalId == null) throw required();
         String hash = vault.hash(binding.toString());
         var existing = attempts.findByApprovalId(approvalId);
@@ -81,12 +85,15 @@ public class EscrowPaymentApprovalService {
         return e;
     }
 
-    private PaymentApprovalStore.Binding binding(EscrowTransactionEntity e, Long actor, String session) {
-        if (actor == null || session == null || session.isBlank()) throw required();
-        var payee = accounts.findById(e.getPayeeConnectAccountId())
-                .filter(a -> a.getDeletedAt() == null)
+    private ConnectAccountEntity requirePayee(EscrowTransactionEntity e) {
+        return accounts.findById(e.getPayeeConnectAccountId())
+                .filter(a -> a.getDeletedAt() == null && Boolean.TRUE.equals(a.getPayoutsEnabled()))
                 .orElseThrow(this::required);
-        if (!Boolean.TRUE.equals(payee.getPayoutsEnabled())) throw required();
+    }
+
+    private PaymentApprovalStore.Binding binding(EscrowTransactionEntity e, ConnectAccountEntity payee,
+            String title, Long actor, String session) {
+        if (actor == null || session == null || session.isBlank()) throw required();
         String contents = String.join(":", e.getSourceKind().name(), e.getSourceId().toString(),
                 Objects.toString(e.getSourceParticipantId(), "none"), e.getPayeeConnectAccountId().toString(),
                 e.getPayeeKind().name(), payee.getScopeKind().name(), payee.getScopeId().toString(), payee.getStripeAccountId(),
@@ -94,7 +101,7 @@ public class EscrowPaymentApprovalService {
                 Objects.toString(payee.getPayoutsEnabled()),
                 e.getStripePaymentIntentId(), e.getFaceAmount().toString(), e.getApplicationFeeAmount().toString(),
                 e.getCaptureMode().name(), Objects.toString(e.getPayerStripeCustomerId(), "none"),
-                vault.hash(listingTitle(e)));
+                vault.hash(title));
         return new PaymentApprovalStore.Binding(actor.toString(), session, "RECRUITMENT_ESCROW_CONFIRM",
                 e.getPayerScopeKind() + ":" + e.getPayerScopeId(), e.getId().toString(), e.getAmount(),
                 e.getCurrency(), contents, "STRIPE_PAYMENT_ELEMENT");
@@ -104,9 +111,7 @@ public class EscrowPaymentApprovalService {
         return listings.getTitleForPaymentApproval(e.getSourceId());
     }
 
-    private String payeeName(EscrowTransactionEntity e) {
-        var payee = accounts.findById(e.getPayeeConnectAccountId())
-                .filter(a -> a.getDeletedAt() == null).orElseThrow(this::required);
+    private String payeeName(ConnectAccountEntity payee) {
         return switch (payee.getScopeKind()) {
             case USER -> names.resolveUserDisplayName(payee.getScopeId());
             case TEAM -> names.resolveScopeName("TEAM", payee.getScopeId());
