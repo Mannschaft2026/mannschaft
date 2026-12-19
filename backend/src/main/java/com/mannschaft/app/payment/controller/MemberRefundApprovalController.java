@@ -12,6 +12,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.PaymentErrorCode;
+import com.mannschaft.app.payment.dto.MemberRefundExecutionResponse;
 import com.mannschaft.app.payment.service.MemberRefundApprovalService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -73,11 +74,12 @@ public class MemberRefundApprovalController {
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
     @PostMapping("/recovery/complete")
-    public ApiResponse<MemberRefundApprovalService.Reservation> recover(@PathVariable String scopeType,
+    public ApiResponse<MemberRefundExecutionResponse> recover(@PathVariable String scopeType,
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
         var actor = actor(request);
-        return ApiResponse.of(refunds.recover(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor));
+        var result = refunds.recover(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor);
+        return ApiResponse.of(new MemberRefundExecutionResponse(result.attemptId(), result.status().name()));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
