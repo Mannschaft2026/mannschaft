@@ -135,6 +135,9 @@ public class BillingPlanChangeService {
         if (paymentActor == null || request.transactionId() == null) {
             throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         }
+        // 指定カードでの課金・署名証跡・切替不能時の補償が揃うまで、旧 Subscription
+        // 直接更新へフォールバックさせない。承認の消費と Stripe 副作用の前で停止する。
+        requireApprovedCardInvoicePath();
         // 外部の Customer 接続処理より前にも、承認対象の正本と現在の権限を確認する。
         var confirmation = approval.resolve(paymentActor, contractId, request.previewId());
         var terms = confirmation.details();
@@ -190,6 +193,11 @@ public class BillingPlanChangeService {
 
         BillingPlanChangeGateway.PlanChangeApplyResult finalResult = result;
         return newTransactionTemplate.execute(tx -> finalizeChange(prepared.changeId(), finalResult));
+    }
+
+    private static void requireApprovedCardInvoicePath() {
+        // 2A の手動 invoice と失敗補償はまだ正規経路に接続されていない。
+        throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE);
     }
 
     /** Stripe の再見積りは承認時の金額・期間・明細と全て一致する必要がある。 */

@@ -124,6 +124,13 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 .content("{\"previewId\":\"" + previewId + "\",\"version\":" + contractVersion()
                         + ",\"transactionId\":\"" + transactionId + "\"}"));
     }
+    @Test void 指定カードの請求経路が未完成なら承認済みでもStripe更新を実行しない() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        execute(previewId, transactionId, newKey()).andExpect(status().is5xxServerError());
+        assertThat(planChangeCalls("applyPlanChange")).isZero();
+        assertThat(changesOf()).isEmpty();
+    }
     @Test void 同額でも承認後に支払手段が変われば変更を起票しない() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);
