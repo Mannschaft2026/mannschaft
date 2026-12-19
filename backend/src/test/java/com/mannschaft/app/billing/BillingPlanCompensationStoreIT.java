@@ -11,12 +11,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
     @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Test void 同一証跡と同一試行だけをCASし不明中は返金しない() {
         var store = new BillingPlanCompensationStore(jdbc);
         String id = UUID.randomUUID().toString();
         var reservation = reservation(id);
         assertThat(store.reserve(reservation)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
         assertThat(store.bindFinalized(reservation, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
+        assertThat(store.claimPaymentDispatch(id, "wrong")).isFalse();
+        assertThat(store.claimPaymentDispatch(id, reservation.payKey())).isTrue();
+        assertThat(store.claimPaymentDispatch(id, reservation.payKey())).isFalse();
         assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_wrong", "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
         assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
         assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
@@ -28,6 +33,8 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
         assertThat(store.switchImpossible(id, "switch_other")).isFalse();
         assertThat(store.switchImpossible(id, "switch_"+id)).isTrue();
         assertThat(store.startRefund(id, "refund_"+id)).isTrue();
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(
+                status -> assertThat(store.switchApplied(id, "switch_"+id)).isFalse());
         assertThat(store.startRefund(id, "refund_"+id)).isFalse();
         assertThat(store.refundConfirmed(id, "refund_other", "re_"+id, "pi_"+id, 777, "JPY")).isFalse();
         assertThat(store.refundConfirmed(id, "refund_"+id, "re_"+id, "pi_"+id, 777, "JPY")).isTrue();
@@ -41,6 +48,7 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
         var reservation = reservation(id);
         assertThat(store.reserve(reservation)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
         assertThat(store.bindFinalized(reservation, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.claimPaymentDispatch(id, reservation.payKey())).isTrue();
         assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         var gate = new java.util.concurrent.CountDownLatch(1);
@@ -76,6 +84,37 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
         assertThat(store.findOwnedInvoice("in_"+id, r.customer(), "pi_other")).isEmpty();
         assertThat(store.findOwnedInvoice("IN_"+id, r.customer(), "pi_"+id)).isEmpty();
         assertThat(store.bindFinalized(r, "in_other", "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
+    }
+    @Test void 契約更新と切替成功CASは同じトランザクションで戻せる() {
+        var store = new BillingPlanCompensationStore(jdbc);
+        String id = UUID.randomUUID().toString(); var r = reservation(id);
+        assertThat(store.reserve(r)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.bindFinalized(r, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.claimPaymentDispatch(id, r.payKey())).isTrue();
+        assertThat(store.recordPaid(id, "evt_"+id, id, r.customer(), r.subscription(), "in_"+id, "pi_"+id, r.paymentMethod(), 777, "JPY")).isTrue();
+        assertThat(store.startSwitch(id, "switch_"+id)).isTrue();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> {
+            assertThat(store.switchApplied(id, "switch_wrong")).isFalse();
+            assertThat(store.switchApplied(id, "switch_"+id)).isTrue();
+            status.setRollbackOnly();
+        });
+        assertThat(store.read(id).state()).isEqualTo("SWITCH_CALLING");
+        tx.executeWithoutResult(status -> assertThat(store.switchApplied(id, "switch_"+id)).isTrue());
+        assertThat(store.read(id).state()).isEqualTo("SWITCH_APPLIED");
+        assertThat(store.switchUnknown(id, "switch_"+id)).isFalse();
+        assertThat(store.startRefund(id, "refund_"+id)).isFalse();
+
+        String other = UUID.randomUUID().toString(); var otherReservation = reservation(other);
+        assertThat(store.reserve(otherReservation)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.bindFinalized(otherReservation, "in_"+other, "pi_"+other)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.claimPaymentDispatch(other, otherReservation.payKey())).isTrue();
+        assertThat(store.recordPaid(other, "evt_"+other, other, otherReservation.customer(), otherReservation.subscription(),
+                "in_"+other, "pi_"+other, otherReservation.paymentMethod(), 777, "JPY")).isTrue();
+        assertThat(store.startSwitch(other, "switch_"+other)).isTrue();
+        assertThat(store.switchUnknown(other, "switch_"+other)).isTrue();
+        tx.executeWithoutResult(status -> assertThat(store.switchApplied(other, "switch_"+other)).isTrue());
+        assertThat(store.read(other).state()).isEqualTo("SWITCH_APPLIED");
     }
     private BillingPlanCompensationStore.Reservation reservation(String id) {
         return new BillingPlanCompensationStore.Reservation(id, UUID.randomUUID().toString(), id,

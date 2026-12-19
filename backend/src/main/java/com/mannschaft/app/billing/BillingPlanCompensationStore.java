@@ -149,11 +149,26 @@ final class BillingPlanCompensationStore {
         throw new IllegalStateException("approved reservation required");
     }
 
+    /** 送信開始を一度だけ確保する。Stripe 送信前に commit されている必要がある。 */
+    boolean claimPaymentDispatch(String id, String payKey) {
+        requireUuid(id); requireRef(payKey);
+        return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection -> {
+            if (!connection.getAutoCommit()) throw new IllegalStateException("payment claim requires an independent committed transaction");
+            try (var statement = connection.prepareStatement("""
+                    UPDATE billing_plan_compensation_attempts SET state='PAY_CALLING'
+                    WHERE operation_id=? AND state='WAITING_PAYMENT' AND BINARY pay_key=BINARY ?
+                    """)) {
+                statement.setString(1, id); statement.setString(2, payKey);
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
     /** 呼出元は署名付きイベントの真正性と全明細を先に照合する。 */
     boolean recordPaid(String id, String event, String contract, String customer, String subscription, String invoice, String intent, String method, long amount, String currency) {
         return jdbc.update("""
                 UPDATE billing_plan_compensation_attempts SET state='PAID', paid_event_ref=?
-                WHERE operation_id=? AND state='WAITING_PAYMENT' AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ? AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?
+                WHERE operation_id=? AND state='PAY_CALLING' AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ? AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?
                   AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ?
                 """, event, id, contract, customer, subscription, invoice, intent, method, amount, currency) == 1;
     }
@@ -162,7 +177,7 @@ final class BillingPlanCompensationStore {
         Integer n = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM billing_plan_compensation_attempts WHERE operation_id=? AND paid_event_ref=?
                   AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ? AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?
-                  AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ? AND state <> 'WAITING_PAYMENT'
+                  AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ? AND state NOT IN ('RESERVED', 'WAITING_PAYMENT', 'PAY_CALLING')
                 """, Integer.class, id, event, contract, customer, subscription, invoice, intent, method, amount, currency);
         return n != null && n == 1;
     }
@@ -170,17 +185,25 @@ final class BillingPlanCompensationStore {
         return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_CALLING', switch_key=? WHERE operation_id=? AND state='PAID'", key, id) == 1;
     }
     boolean switchUnknown(String id, String key) {
-        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_UNKNOWN' WHERE operation_id=? AND state='SWITCH_CALLING' AND switch_key=?", id, key) == 1;
+        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_UNKNOWN' WHERE operation_id=? AND state='SWITCH_CALLING' AND BINARY switch_key=BINARY ?", id, key) == 1;
+    }
+    /** 契約 tx2 と同じ transaction でだけ確定し、失敗時は一緒に rollback される。 */
+    boolean switchApplied(String id, String key) {
+        requireUuid(id); requireRef(key);
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("contract transaction required");
+        }
+        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_APPLIED' WHERE operation_id=? AND state IN ('SWITCH_CALLING','SWITCH_UNKNOWN') AND BINARY switch_key=BINARY ?", id, key) == 1;
     }
     /** 照合で切替が確実に不可能と証明された場合のみ呼ぶ。単なる失敗や timeout は対象外。 */
     boolean switchImpossible(String id, String key) {
-        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_IMPOSSIBLE' WHERE operation_id=? AND state='SWITCH_UNKNOWN' AND switch_key=?", id, key) == 1;
+        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='SWITCH_IMPOSSIBLE' WHERE operation_id=? AND state='SWITCH_UNKNOWN' AND BINARY switch_key=BINARY ?", id, key) == 1;
     }
     boolean startRefund(String id, String key) {
         return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='REFUND_CALLING', refund_key=? WHERE operation_id=? AND state='SWITCH_IMPOSSIBLE'", key, id) == 1;
     }
     /** 呼出元は Stripe の返金成功・同一 PI・全額を照合する。 */
     boolean refundConfirmed(String id, String key, String refund, String intent, long amount, String currency) {
-        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='REFUNDED', refund_ref=? WHERE operation_id=? AND state='REFUND_CALLING' AND refund_key=? AND intent_ref=? AND amount=? AND currency=?", refund, id, key, intent, amount, currency) == 1;
+        return jdbc.update("UPDATE billing_plan_compensation_attempts SET state='REFUNDED', refund_ref=? WHERE operation_id=? AND state='REFUND_CALLING' AND BINARY refund_key=BINARY ? AND intent_ref=? AND amount=? AND currency=?", refund, id, key, intent, amount, currency) == 1;
     }
 }
