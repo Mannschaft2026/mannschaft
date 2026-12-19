@@ -671,6 +671,24 @@ function pendingPaymentChangeId() {
   return planChangeId.value ?? planChangePending.value?.changeId ?? null
 }
 
+async function recoverPlanChangePayment() {
+  const contractId = planChangeTarget.value?.contractId
+  const changeId = pendingPaymentChangeId()
+  if (!contractId || !changeId || planChangeSubmitting.value) return
+  planChangeSubmitting.value = true
+  try {
+    const { data } = await billingApi.recoverPlanChangePaymentAction(contractId, changeId)
+    if (!planChangeDialogOpen.value || planChangeTarget.value?.contractId !== contractId
+      || pendingPaymentChangeId() !== changeId) return
+    if (data === 'ACTION_REQUIRED') await runPaymentAction()
+    else await refreshPlanChangeTarget()
+  } catch (error) {
+    handleApiError(error, 'billing.manage.planChange.paymentAction')
+  } finally {
+    planChangeSubmitting.value = false
+  }
+}
+
 async function runPaymentAction(approvalId?: string) {
   const contractId = planChangeTarget.value?.contractId
   // AC-71: ページ再読込・別端末では `planChangeId`（このセッションで実行した時だけ入る ref）が
@@ -1003,6 +1021,7 @@ defineExpose({ load })
       :refetching="planChangeRefetching"
       :on-confirm="preparePlanChangeApproval"
       :on-resume-payment-action="runPaymentAction"
+      :on-recover-payment-action="recoverPlanChangePayment"
       @update:target-plan-key="onPlanChangeTargetSelected"
       @cancel="closePlanChangeDialog"
       @update:open="closePlanChangeDialog"

@@ -164,6 +164,7 @@
         "expiresAtNotice": "Si el pago no se completa antes del {date}, este cambio se cancelará automáticamente",
         "expiresAtUnknownNotice": "Estamos comprobando la fecha límite de pago. Si el pago no se completa, este cambio se cancelará automáticamente más adelante.",
         "confirmCta": "Confirmar este cambio",
+        "checkPaymentStatus": "Consultar el estado del pago",
         "resumePaymentActionCta": "Reanudar el pago",
         "cancelCta": "Cancelar"
       },

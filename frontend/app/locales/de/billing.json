@@ -164,6 +164,7 @@
         "expiresAtNotice": "Wenn die Zahlung nicht bis {date} abgeschlossen ist, wird diese Änderung automatisch storniert",
         "expiresAtUnknownNotice": "Die Zahlungsfrist wird geprüft. Wird die Zahlung nicht abgeschlossen, wird diese Änderung später automatisch storniert.",
         "confirmCta": "Diese Änderung bestätigen",
+        "checkPaymentStatus": "Zahlungsstatus prüfen",
         "resumePaymentActionCta": "Zahlung fortsetzen",
         "cancelCta": "Abbrechen"
       },

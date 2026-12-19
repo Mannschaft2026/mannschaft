@@ -90,6 +90,7 @@ interface Props {
   onConfirm?: () => Promise<void>
   /** 支払い待ちからの再開（`GET .../payment-action` を叩き直す）。 */
   onResumePaymentAction?: () => Promise<void>
+  onRecoverPaymentAction?: () => Promise<void>
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -99,6 +100,7 @@ const props = withDefaults(defineProps<Props>(), {
   justReturnedFrom3ds: false,
   onConfirm: undefined,
   onResumePaymentAction: undefined,
+  onRecoverPaymentAction: undefined,
 })
 
 const emit = defineEmits<{
@@ -299,6 +301,15 @@ onMounted(() => {
           :disabled="busy"
           data-testid="plan-change-resume-payment-action-button"
           @click="onResumeClick"
+        />
+
+        <Button
+          v-if="pendingChange?.status === 'PENDING_PAYMENT' && pendingChange.changeId && onRecoverPaymentAction"
+          :label="t('billing.manage.planChange.checkPaymentStatus')"
+          severity="secondary"
+          :disabled="busy"
+          data-testid="plan-change-recover-payment-action-button"
+          @click="onRecoverPaymentAction"
         />
 
         <Button

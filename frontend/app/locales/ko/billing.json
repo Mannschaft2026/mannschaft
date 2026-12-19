@@ -164,6 +164,7 @@
         "expiresAtNotice": "{date}까지 결제가 완료되지 않으면 이 변경은 자동으로 취소됩니다",
         "expiresAtUnknownNotice": "결제 기한을 확인하고 있습니다. 결제가 완료되지 않으면 이 변경은 나중에 자동으로 취소됩니다",
         "confirmCta": "이 내용으로 변경하기",
+        "checkPaymentStatus": "결제 상태 확인",
         "resumePaymentActionCta": "결제 재개하기",
         "cancelCta": "그만두기"
       },

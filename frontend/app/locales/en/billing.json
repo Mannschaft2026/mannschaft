@@ -164,6 +164,7 @@
         "expiresAtNotice": "This change will be automatically cancelled if payment is not completed by {date}",
         "expiresAtUnknownNotice": "We are checking the payment deadline. If payment is not completed, this change will be cancelled automatically later.",
         "confirmCta": "Confirm this change",
+        "checkPaymentStatus": "Check payment status",
         "resumePaymentActionCta": "Resume payment",
         "cancelCta": "Cancel"
       },

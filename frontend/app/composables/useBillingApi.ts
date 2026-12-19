@@ -423,6 +423,13 @@ export function useBillingApi() {
     )
   }
 
+  async function recoverPlanChangePaymentAction(contractId: string, changeId: string) {
+    return api<{ data: 'ACTION_REQUIRED' | 'PAID' | 'AWAITING_WEBHOOK' | 'UNRESOLVED' }>(
+      `/api/v1/me/billing/contracts/${contractId}/changes/${changeId}/payment-action/recovery`,
+      { method: 'POST' },
+    )
+  }
+
   // ============================================================
   // シスアド運用 API（マスタ CRUD・手動付与・契約横断検索）
   // ============================================================
@@ -611,6 +618,7 @@ export function useBillingApi() {
     createPlanChangePreview,
     executePlanChange,
     getPlanChangePaymentAction,
+    recoverPlanChangePaymentAction,
     cancelPendingPlanChange,
     listPlansAdmin,
     getPlanAdmin,
