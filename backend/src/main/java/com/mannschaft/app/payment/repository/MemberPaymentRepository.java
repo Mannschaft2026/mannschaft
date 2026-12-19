@@ -89,6 +89,12 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     long countValidPaidPaymentsByTeamRepresentative(@Param("teamId") Long teamId,
                                                      @Param("paymentItemId") Long paymentItemId);
 
+    /** チーム大会の旧Checkoutを含め、現代表の未完了試行を重ねて起票しない。 */
+    @Query(value = "SELECT COUNT(*) FROM member_payments mp JOIN user_roles ur ON ur.user_id = mp.user_id "
+            + "JOIN roles r ON r.id = ur.role_id WHERE ur.team_id = :teamId AND mp.payment_item_id = :itemId "
+            + "AND mp.status = 'PENDING' AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')", nativeQuery = true)
+    long countPendingByTeamRepresentative(@Param("teamId") Long teamId, @Param("itemId") Long itemId);
+
     /**
      * 受益者×項目の有効な PAID レコードを 1 件取得する（F08.9 P2 後見まとめ払いの paidBy 解決用）。
      *

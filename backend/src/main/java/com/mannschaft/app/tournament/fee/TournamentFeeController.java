@@ -3,6 +3,8 @@ package com.mannschaft.app.tournament.fee;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.CheckoutResponse;
@@ -48,6 +50,8 @@ import java.util.UUID;
 public class TournamentFeeController {
 
     private final TournamentFeeService feeService;
+    private final TournamentTeamFeeCheckoutService teamCheckout;
+    public record TeamCheckoutRequest(UUID approvalId, String idempotencyKey) { }
 
     @PostMapping
     @Operation(summary = "大会参加費作成", description = "主催組織 ADMIN のみ。payment_item は F08.2 で作成済みのものを連結する")
@@ -70,6 +74,14 @@ public class TournamentFeeController {
                 feeService.listFees(orgId, tournamentId, SecurityUtils.getCurrentUserId())));
     }
 
+    @GetMapping("/teams/{teamId}")
+    @Operation(summary = "自チームに適用される大会参加費一覧")
+    public ResponseEntity<ApiResponse<List<TournamentFeeResponse>>> listForTeam(
+            @PathVariable Long orgId, @PathVariable Long tournamentId, @PathVariable Long teamId) {
+        return ResponseEntity.ok(ApiResponse.of(feeService.listFeesForTeam(orgId, tournamentId, teamId,
+                SecurityUtils.getCurrentUserId())));
+    }
+
     @DeleteMapping("/{feeId}")
     @Operation(summary = "大会参加費削除", description = "主催組織 ADMIN のみ。論理削除")
     public ResponseEntity<Void> deleteFee(
@@ -80,6 +92,15 @@ public class TournamentFeeController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{feeId}/teams/{teamId}/checkout/status")
+    @Operation(summary = "自分が開始したチーム大会費の支払状態")
+    public ResponseEntity<?> checkoutStatus(@PathVariable Long orgId, @PathVariable Long tournamentId,
+            @PathVariable UUID feeId, @PathVariable Long teamId, @RequestBody TeamCheckoutRequest body,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(teamCheckout.status(orgId, tournamentId, feeId, teamId,
+                PaymentApprovalActor.require(request), body.approvalId(), body.idempotencyKey())));
+    }
+
     @PostMapping("/{feeId}/teams/{teamId}/checkout")
     @Operation(summary = "自チーム分の参加費支払い（Stripe Checkout）",
             description = "自チーム ADMIN/DEPUTY_ADMIN のみ。実処理は F08.2 の checkout フローに委譲")
@@ -87,8 +108,12 @@ public class TournamentFeeController {
             @PathVariable Long orgId,
             @PathVariable Long tournamentId,
             @PathVariable UUID feeId,
-            @PathVariable Long teamId) {
-        // 金額・Stripe Price・対象チームに結び付く承認と一意試行が揃うまで旧入口を停止する。
-        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            @PathVariable Long teamId,
+            @RequestBody(required = false) TeamCheckoutRequest body,
+            HttpServletRequest request) {
+        if (body == null || body.approvalId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        var actor = PaymentApprovalActor.require(request);
+        return ResponseEntity.ok(ApiResponse.of(teamCheckout.checkout(orgId, tournamentId, feeId, teamId,
+                actor, body.approvalId(), body.idempotencyKey())));
     }
 }

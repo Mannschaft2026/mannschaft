@@ -26,7 +26,8 @@ public class TournamentTeamFeeApprovalService {
 
     public record Prepared(UUID transactionId, String tournamentName, String feeTitle, String teamName,
                            String recipient, long amount, String currency) { }
-    private record Quote(PaymentApprovalStore.Binding binding, Prepared prepared) { }
+    public record Quote(PaymentApprovalStore.Binding binding, Prepared prepared,
+                        TournamentFeeService.TeamApprovalContext context) { }
 
     public Prepared prepare(Long orgId, Long tournamentId, UUID feeId, Long teamId, PaymentApprovalActor actor) {
         var quote = quote(orgId, tournamentId, feeId, teamId, actor);
@@ -48,7 +49,7 @@ public class TournamentTeamFeeApprovalService {
         approvals.verifyEmail(id, quote(org, tournament, fee, team, actor).binding(), code);
     }
 
-    private Quote quote(Long org, Long tournament, UUID fee, Long team, PaymentApprovalActor actor) {
+    public Quote quote(Long org, Long tournament, UUID fee, Long team, PaymentApprovalActor actor) {
         var context = tournaments.resolveTeamApprovalContext(org, tournament, fee, team, actor.userId());
         var price = stripe.retrievePrice(context.stripePriceId());
         if (price == null || price.unitAmount() == null || !"JPY".equalsIgnoreCase(price.currency())
@@ -64,6 +65,6 @@ public class TournamentTeamFeeApprovalService {
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
                 "TOURNAMENT_TEAM_FEE_CHECKOUT", "TEAM:" + team, fee.toString(), amount, "JPY", contents, "STRIPE_CHECKOUT");
         return new Quote(binding, new Prepared(null, context.tournamentName(), context.feeTitle(), teamName,
-                recipient, amount, "JPY"));
+                recipient, amount, "JPY"), context);
     }
 }

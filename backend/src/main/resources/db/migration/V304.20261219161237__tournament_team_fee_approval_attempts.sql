@@ -1,0 +1,20 @@
+CREATE TABLE tournament_team_fee_approval_attempts (
+    approval_id CHAR(36) NOT NULL,
+    active_obligation VARCHAR(80) NULL,
+    payer_user_id BIGINT NOT NULL,
+    team_id BIGINT NOT NULL,
+    payment_item_id BIGINT NOT NULL,
+    session_hash VARCHAR(128) NOT NULL,
+    client_key_hash VARCHAR(128) NOT NULL,
+    binding_json TEXT NOT NULL,
+    member_payment_id BIGINT NOT NULL,
+    stripe_customer_id VARCHAR(100) NULL,
+    stripe_session_id VARCHAR(100) NULL,
+    attempt_state VARCHAR(16) NOT NULL DEFAULT 'RESERVED',
+    sending_started_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (approval_id),
+    UNIQUE KEY uk_tournament_team_active_fee (active_obligation),
+    UNIQUE KEY uk_tournament_team_member_payment (member_payment_id),
+    UNIQUE KEY uk_tournament_team_stripe_session (stripe_session_id)
+);

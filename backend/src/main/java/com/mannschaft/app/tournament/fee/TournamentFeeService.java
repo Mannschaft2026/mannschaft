@@ -62,6 +62,7 @@ public class TournamentFeeService {
     private final PaymentItemService paymentItemService;
     private final MemberPaymentService memberPaymentService;
     private final MemberPaymentRepository memberPaymentRepository;
+    private final com.mannschaft.app.common.NameResolverService names;
 
     // ========================================================================
     // 参加費の作成・一覧・削除（主催組織 ADMIN）
@@ -133,6 +134,22 @@ public class TournamentFeeService {
                 .toList();
     }
 
+    /** 対象チームの代表へ、自チームに適用される参加費だけを返す。 */
+    public List<TournamentFeeResponse> listFeesForTeam(Long organizationId, Long tournamentId, Long teamId, Long userId) {
+        findTournamentInOrgOrThrow(organizationId, tournamentId);
+        requireTeamRepresentative(userId, teamId);
+        return feeRepository.findByTournamentIdOrderByCreatedAtAsc(tournamentId).stream()
+                .filter(fee -> organizationId.equals(fee.getOrganizationId()))
+                .filter(fee -> fee.getTargetScope() != TournamentFeeTargetScope.SPECIFIC_TEAMS
+                        || feeTargetRepository.existsByFeeIdAndTeamId(fee.getId(), teamId))
+                .map(fee -> {
+                    var item = paymentItemService.findByIdOrThrow(fee.getPaymentItemId());
+                    var ownTarget = fee.getTargetScope() == TournamentFeeTargetScope.SPECIFIC_TEAMS
+                            ? List.of(teamId) : List.<Long>of();
+                    return TournamentFeeResponse.of(fee, ownTarget, item.getAmount(), item.getCurrency());
+                }).toList();
+    }
+
     /**
      * 大会参加費を論理削除する（主催組織 ADMIN / SYSTEM_ADMIN）。対象チーム明細も連鎖削除する。
      */
@@ -154,7 +171,7 @@ public class TournamentFeeService {
 
     /** 自チームの代表資格と、大会・主催者・支払項目の対応を確認する。 */
     public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
-                                      UUID feeId, Long teamId, Long paymentItemId, String feeTitle,
+                                      UUID feeId, Long teamId, String teamSlug, Long paymentItemId, String feeTitle,
                                       java.math.BigDecimal amount, String currency, String stripePriceId) { }
 
     public TeamApprovalContext resolveTeamApprovalContext(Long organizationId, Long tournamentId, UUID feeId,
@@ -172,7 +189,9 @@ public class TournamentFeeService {
         }
         try { item.getAmount().longValueExact(); }
         catch (ArithmeticException ex) { throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED); }
-        return new TeamApprovalContext(organizationId, tournamentId, tournament.getName(), feeId, teamId,
+        String teamSlug = names.resolveTeamSlugs(List.of(teamId)).get(teamId);
+        if (teamSlug == null || teamSlug.isBlank()) throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        return new TeamApprovalContext(organizationId, tournamentId, tournament.getName(), feeId, teamId, teamSlug,
                 item.getId(), fee.getTitle(), item.getAmount(), item.getCurrency(), item.getStripePriceId());
     }
 
