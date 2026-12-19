@@ -76,6 +76,11 @@ public class BillingPaymentActionService {
      * @return 応答本文と発行した cookie の材料
      */
     public Result retrieve(long actorId, UUID contractId, UUID changeId) {
+        return retrieve(actorId, contractId, changeId, null, null, null);
+    }
+
+    Result retrieve(long actorId, UUID contractId, UUID changeId, UUID expectedCustomerId,
+                    String expectedCustomerRef, String approvedInvoice) {
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
 
@@ -95,8 +100,18 @@ public class BillingPaymentActionService {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
         }
 
+        // 承認した Customer・invoice と一致しない決済情報は取得しない。
+        if (expectedCustomerId != null && (!expectedCustomerId.equals(change.getBillingCustomerId())
+                || !expectedCustomerId.equals(contract.getBillingCustomerId())
+                || !java.util.Objects.equals(expectedCustomerRef, contract.getPspCustomerRef())
+                || (approvedInvoice != null && !approvedInvoice.equals(change.getStripeInvoiceRef())))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+
         // AC-49〜51: REQUIRES_ACTION 以外は 409。
-        if (change.getStatus() != BillingContractChangeStatus.REQUIRES_ACTION) {
+        if (change.getStatus() != BillingContractChangeStatus.REQUIRES_ACTION
+                || change.getPendingUpdateExpiresAt() == null
+                || !change.getPendingUpdateExpiresAt().isAfter(clock.instant())) {
             throw conflict();
         }
 

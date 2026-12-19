@@ -144,11 +144,17 @@ class BillingPlanApprovalService {
     }
 
     void requireAttempt(PaymentApprovalActor actor, UUID contractId, UUID changeId, UUID approvalId, UUID previewId) {
+        var attempt = requireOwnedAttempt(actor, contractId, changeId, approvalId, previewId);
+        if (!Objects.equals(attempt.getSessionHash(), actor.sessionHash())) throw required();
+    }
+
+    BillingPlanApprovalAttemptEntity requireOwnedAttempt(PaymentApprovalActor actor, UUID contractId, UUID changeId,
+                                                           UUID approvalId, UUID previewId) {
         BillingContractEntity contract = authorize(actor.userId(), contractId);
         if (changeId == null && approvalId == null) throw required();
         var attempt = (changeId == null ? attempts.findByApprovalId(approvalId) : attempts.findByChangeId(changeId))
                 .orElseThrow(BillingPlanApprovalService::required);
-        if (!Objects.equals(attempt.getActorId(), actor.userId()) || !Objects.equals(attempt.getSessionHash(), actor.sessionHash())
+        if (!Objects.equals(attempt.getActorId(), actor.userId())
                 || !Objects.equals(attempt.getContractId(), contractId)
                 || (approvalId != null && !Objects.equals(attempt.getApprovalId(), approvalId))
                 || (previewId != null && !Objects.equals(attempt.getPreviewId(), previewId))
@@ -158,6 +164,7 @@ class BillingPlanApprovalService {
                 contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
                 .filter(c -> Objects.equals(c.getPspCustomerRef(), attempt.getStripeCustomerRef()))
                 .orElseThrow(BillingPlanApprovalService::required);
+        return attempt;
     }
 
     private BillingPlanChangePreviewService.AmountSnapshot readAmount(String value) {
