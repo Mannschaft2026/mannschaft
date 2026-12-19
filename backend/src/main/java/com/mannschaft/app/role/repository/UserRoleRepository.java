@@ -2418,6 +2418,28 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             @Param("maxDepth") int maxDepth);
 
     /** 既存の根一括クエリを候補利用者集合にも拡張する。 */
+    /** 決済受益者の直接所属・権限を、DB priority と利用者状態を保って取得する。 */
+    interface PaymentDirectRoleRow {
+        Long getUserId(); String getScopeType(); Long getScopeId(); Integer getPriority();
+        Integer getActiveUser(); Integer getMembership();
+    }
+    @Query(value = "SELECT ur.user_id AS userId, 'TEAM' AS scopeType, ur.team_id AS scopeId, "
+            + "r.priority AS priority, (u.status='ACTIVE' AND u.deleted_at IS NULL) AS activeUser, 0 AS membership "
+            + "FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id "
+            + "WHERE ur.user_id IN (:userIds) AND ur.team_id IN (:teamIds) "
+            + "UNION ALL SELECT ur.user_id, 'ORGANIZATION', ur.organization_id, r.priority, "
+            + "(u.status='ACTIVE' AND u.deleted_at IS NULL), 0 FROM user_roles ur "
+            + "JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id "
+            + "WHERE ur.user_id IN (:userIds) AND ur.organization_id IN (:orgIds) "
+            + "UNION ALL SELECT m.user_id, m.scope_type, m.scope_id, COALESCE(r.priority, 2147483647), "
+            + "(u.status='ACTIVE' AND u.deleted_at IS NULL), 1 FROM memberships m "
+            + "JOIN users u ON u.id=m.user_id LEFT JOIN roles r ON r.name=m.role_kind "
+            + "WHERE m.user_id IN (:userIds) AND m.left_at IS NULL AND "
+            + "((m.scope_type='TEAM' AND m.scope_id IN (:teamIds)) OR "
+            + "(m.scope_type='ORGANIZATION' AND m.scope_id IN (:orgIds)))", nativeQuery = true)
+    List<PaymentDirectRoleRow> findPaymentDirectRoleRows(@Param("userIds") Collection<Long> userIds,
+            @Param("teamIds") Collection<Long> teamIds, @Param("orgIds") Collection<Long> orgIds);
+
     interface OrgAudiencePair { Long getRootId(); Long getUserId(); }
 
     @Query(value =

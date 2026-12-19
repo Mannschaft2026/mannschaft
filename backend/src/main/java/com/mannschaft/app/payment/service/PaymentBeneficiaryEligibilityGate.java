@@ -52,11 +52,19 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PaymentBeneficiaryEligibilityGate {
 
+    private final PaymentBeneficiaryBatchEligibility batchEligibility;
     private final AccessControlService accessControlService;
     private final PaymentBeneficiarySettingService paymentBeneficiarySettingService;
     private final OrganizationMembershipService organizationMembershipService;
     private final ParentalConsentService parentalConsentService;
     private final CareLinkService careLinkService;
+
+    public record EligibilitySubject(Long userId, Long teamId, Long organizationId) { }
+
+    /** 全件を要求ごとに再評価し、未判定は false として返す。 */
+    public java.util.Map<EligibilitySubject, Boolean> isBeneficiaryEligibleBatch(java.util.List<EligibilitySubject> subjects) {
+        return batchEligibility.evaluate(subjects);
+    }
 
     /**
      * 受益者が項目スコープの適格者（所属する受益者）かを返す。

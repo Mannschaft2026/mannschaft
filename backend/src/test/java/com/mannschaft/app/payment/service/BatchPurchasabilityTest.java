@@ -15,6 +15,14 @@ class BatchPurchasabilityTest {
     private final PaymentItemService items = mock(PaymentItemService.class);
     private final PaymentBeneficiaryEligibilityGate eligibility = mock(PaymentBeneficiaryEligibilityGate.class);
     private final BatchPurchasability gate = new BatchPurchasability(parents, care, items, eligibility);
+    @org.junit.jupiter.api.BeforeEach void allowEligibleSubjects() {
+        when(eligibility.isBeneficiaryEligibleBatch(anyList())).thenAnswer(call -> {
+            java.util.List<PaymentBeneficiaryEligibilityGate.EligibilitySubject> subjects = call.getArgument(0);
+            var result = new java.util.HashMap<PaymentBeneficiaryEligibilityGate.EligibilitySubject, Boolean>();
+            subjects.forEach(subject -> result.put(subject, true));
+            return result;
+        });
+    }
     private MemberPaymentBatchApprovalService.Selection line(long user, long item) {
         return new MemberPaymentBatchApprovalService.Selection(user, item);
     }
@@ -26,15 +34,16 @@ class BatchPurchasabilityTest {
         assertEquals("TEAM:4", scopes.get(line(2,10)));
         verify(parents, times(1)).listApprovedChildUserIds(1L);
         verify(care, times(1)).listActiveParentWatchedRecipientIds(1L);
-        verify(eligibility, times(1)).requireBeneficiaryEligible(2L,4L,null);
-        verify(eligibility, times(1)).requireBeneficiaryEligible(1L,4L,null);
+        verify(eligibility, times(1)).isBeneficiaryEligibleBatch(argThat(subjects ->
+                subjects.size() == 2 && subjects.contains(new PaymentBeneficiaryEligibilityGate.EligibilitySubject(2L,4L,null))
+                        && subjects.contains(new PaymentBeneficiaryEligibilityGate.EligibilitySubject(1L,4L,null))));
     }
     @Test void reevaluatesRevokedGuardianAndMembershipOnEachCall() {
         when(parents.listApprovedChildUserIds(1L)).thenReturn(List.of(2L), List.of());
         when(items.findByIdOrThrow(10L)).thenReturn(PaymentItemEntity.builder().organizationId(7L).build());
         gate.require(List.of(line(2,10)), 1L);
         assertThrows(BusinessException.class, () -> gate.require(List.of(line(2,10)), 1L));
-        verify(eligibility, times(1)).requireBeneficiaryEligible(2L,null,7L);
+        verify(eligibility, times(1)).isBeneficiaryEligibleBatch(anyList());
     }
     @Test void reevaluatesMembershipAndDetectsChangedScope() {
         when(items.findByIdOrThrow(10L)).thenReturn(
@@ -42,9 +51,9 @@ class BatchPurchasabilityTest {
                 PaymentItemEntity.builder().organizationId(7L).build());
         assertEquals("TEAM:4", gate.require(List.of(line(1,10)), 1L).get(line(1,10)));
         assertEquals("ORG:7", gate.require(List.of(line(1,10)), 1L).get(line(1,10)));
-        verify(eligibility).requireBeneficiaryEligible(1L,4L,null);
-        verify(eligibility).requireBeneficiaryEligible(1L,null,7L);
-        doThrow(mock(BusinessException.class)).when(eligibility).requireBeneficiaryEligible(1L,null,7L);
+        verify(eligibility, times(2)).isBeneficiaryEligibleBatch(anyList());
+        when(eligibility.isBeneficiaryEligibleBatch(anyList())).thenReturn(java.util.Map.of(
+                new PaymentBeneficiaryEligibilityGate.EligibilitySubject(1L,null,7L), false));
         assertThrows(BusinessException.class, () -> gate.require(List.of(line(1,10)), 1L));
     }
     @Test void rejectsItemScopeChangedBetweenAuthorizationAndQuote() {

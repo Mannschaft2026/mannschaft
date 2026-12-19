@@ -20,7 +20,6 @@ class BatchPurchasability {
     private final CareLinkService care;
     private final PaymentItemService items;
     private final PaymentBeneficiaryEligibilityGate eligibility;
-    private record BeneficiaryScope(Long beneficiary, Long team, Long organization) { }
 
     Map<MemberPaymentBatchApprovalService.Selection, String> require(
             List<MemberPaymentBatchApprovalService.Selection> selections, Long payer) {
@@ -37,14 +36,17 @@ class BatchPurchasability {
             }
         }
         Map<MemberPaymentBatchApprovalService.Selection, String> scopes = new HashMap<>();
-        Set<BeneficiaryScope> checked = new HashSet<>();
+        Map<MemberPaymentBatchApprovalService.Selection, PaymentBeneficiaryEligibilityGate.EligibilitySubject> subjects = new HashMap<>();
         for (var selection : selections) {
             var item = items.findByIdOrThrow(selection.paymentItemId());
             Long team = item.getTeamId();
             Long org = item.getOrganizationId();
-            var scope = new BeneficiaryScope(selection.beneficiaryUserId(), team, org);
-            if (checked.add(scope)) eligibility.requireBeneficiaryEligible(scope.beneficiary(), team, org);
+            subjects.put(selection, new PaymentBeneficiaryEligibilityGate.EligibilitySubject(selection.beneficiaryUserId(), team, org));
             scopes.put(selection, team != null ? "TEAM:" + team : "ORG:" + org);
+        }
+        var eligible = eligibility.isBeneficiaryEligibleBatch(subjects.values().stream().distinct().toList());
+        if (subjects.values().stream().anyMatch(subject -> !Boolean.TRUE.equals(eligible.get(subject)))) {
+            throw new BusinessException(com.mannschaft.app.payment.PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);
         }
         return scopes;
     }

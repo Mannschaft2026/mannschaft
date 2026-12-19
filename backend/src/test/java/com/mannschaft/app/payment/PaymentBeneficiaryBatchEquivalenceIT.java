@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest {
     @Autowired private PaymentBeneficiaryEligibilityGate gate;
     @PersistenceContext private EntityManager em;
-    private Long team, org, descendantTeam, member, supporter, directOrg, descendant, inactive, outsider;
+    private Long team, org, team2, org2, descendantTeam, member, supporter, directOrg, descendant, inactive, outsider;
 
     @BeforeEach void seed() {
         insertRole("ADMIN", "管理者", 2, true);
@@ -30,6 +30,8 @@ class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest 
         insertRole("SUPPORTER", "支援者", 5, false);
         team = insertTeam("AC07 batch team");
         org = insertOrganization("AC07 batch org");
+        team2 = insertTeam("AC07 second team");
+        org2 = insertOrganization("AC07 second org");
         descendantTeam = insertTeam("AC07 descendant team");
         insertTeamOrgMembership(descendantTeam, org);
         member = insertUser("ac07.member@example.com", "会員", "一");
@@ -78,7 +80,9 @@ class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest 
     }
     @Test void mixedScopeSqlCountDoesNotGrowWithCandidates() {
         List<EligibilitySubject> small = List.of(new EligibilitySubject(member,team,null), new EligibilitySubject(member,null,org));
-        List<EligibilitySubject> large = subjects();
+        List<EligibilitySubject> large = new ArrayList<>(subjects());
+        large.add(new EligibilitySubject(member, team2, null));
+        large.add(new EligibilitySubject(member, null, org2));
         Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
         boolean enabled = stats.isStatisticsEnabled();
         try {
