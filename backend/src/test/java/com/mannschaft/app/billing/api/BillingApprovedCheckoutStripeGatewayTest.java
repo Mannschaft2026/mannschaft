@@ -2,10 +2,12 @@ package com.mannschaft.app.billing.api;
 
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
+import com.stripe.model.TaxRateCollection;
 import com.stripe.model.SubscriptionSchedule;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
+import com.stripe.param.TaxRateListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,7 +23,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
     private final UUID attempt = UUID.randomUUID(), contract = UUID.randomUUID();
     private BillingApprovedCheckoutStripeGateway.Terms terms(long initial) {
         return new BillingApprovedCheckoutStripeGateway.Terms(attempt, contract, UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed",
+                UUID.fromString("00000000-0000-0000-0000-000000000002"), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000,
                 initial, 3300, "jpy", Instant.parse("2026-12-31T15:00:00Z"), "プラン", "https://example.test/s", "https://example.test/c");
     }
     @Test void 固定金額とmetadataを支払と継続予約へ送る() throws Exception {
@@ -29,7 +31,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
         when(price.getActive()).thenReturn(true); when(price.getCurrency()).thenReturn("jpy");
         when(price.getUnitAmount()).thenReturn(3300L); when(price.getTaxBehavior()).thenReturn("unspecified");
         when(price.getRecurring()).thenReturn(recurring); when(recurring.getInterval()).thenReturn("month"); when(recurring.getIntervalCount()).thenReturn(1L);
-        when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN);
+        when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN); when(rate.getCountry()).thenReturn("JP"); when(rate.getDisplayName()).thenReturn("消費税");
         try (var prices = mockStatic(Price.class); var rates = mockStatic(TaxRate.class);
              var sessions = mockStatic(Session.class); var schedules = mockStatic(SubscriptionSchedule.class)) {
             prices.when(() -> Price.retrieve("price_fixed")).thenReturn(price); rates.when(() -> TaxRate.retrieve("txr_fixed")).thenReturn(rate);
@@ -60,7 +62,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
         when(price.getActive()).thenReturn(true); when(price.getCurrency()).thenReturn("jpy"); when(price.getUnitAmount()).thenReturn(3300L);
         when(price.getTaxBehavior()).thenReturn("inclusive"); when(price.getRecurring()).thenReturn(recurring);
         when(recurring.getInterval()).thenReturn("month"); when(recurring.getIntervalCount()).thenReturn(1L);
-        when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN);
+        when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN); when(rate.getCountry()).thenReturn("JP"); when(rate.getDisplayName()).thenReturn("消費税");
         try (var prices = mockStatic(Price.class); var rates = mockStatic(TaxRate.class); var sessions = mockStatic(Session.class)) {
             prices.when(() -> Price.retrieve("price_fixed")).thenReturn(price); rates.when(() -> TaxRate.retrieve("txr_fixed")).thenReturn(rate);
             sessions.when(() -> Session.create(any(SessionCreateParams.class), any(RequestOptions.class))).thenReturn(mock(Session.class));
@@ -81,6 +83,36 @@ class BillingApprovedCheckoutStripeGatewayTest {
             prices.when(() -> Price.retrieve("price_fixed")).thenReturn(price); rates.when(() -> TaxRate.retrieve("txr_fixed")).thenReturn(rate);
             assertThatThrownBy(() -> gateway.createCheckout(terms(852))).isInstanceOf(IllegalStateException.class);
             sessions.verifyNoInteractions();
+        }
+    }
+
+    @Test void 税率候補が一意のときだけ採用する() throws Exception {
+        var first = mock(TaxRateCollection.class); var second = mock(TaxRateCollection.class);
+        var tax = mock(TaxRate.class); var duplicate = mock(TaxRate.class);
+        when(tax.getId()).thenReturn("txr_one"); when(tax.getActive()).thenReturn(true);
+        when(tax.getInclusive()).thenReturn(true); when(tax.getCountry()).thenReturn("JP");
+        when(tax.getDisplayName()).thenReturn("消費税"); when(tax.getPercentage()).thenReturn(BigDecimal.TEN);
+        when(duplicate.getId()).thenReturn("txr_two"); when(duplicate.getActive()).thenReturn(true);
+        when(duplicate.getInclusive()).thenReturn(true); when(duplicate.getCountry()).thenReturn("JP");
+        when(duplicate.getDisplayName()).thenReturn("消費税"); when(duplicate.getPercentage()).thenReturn(BigDecimal.TEN);
+        when(first.getData()).thenReturn(java.util.List.of(tax)); when(first.getHasMore()).thenReturn(true);
+        when(second.getData()).thenReturn(java.util.List.of(duplicate)); when(second.getHasMore()).thenReturn(false);
+        try (var rates = mockStatic(TaxRate.class)) {
+            rates.when(() -> TaxRate.list(any(TaxRateListParams.class))).thenReturn(first, second);
+            assertThatThrownBy(() -> gateway.resolveUniqueTaxRate("消費税", 1000)).isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test void 税率が一つなら採用しゼロなら拒否する() throws Exception {
+        var page = mock(TaxRateCollection.class); var tax = mock(TaxRate.class);
+        when(tax.getId()).thenReturn("txr_one"); when(tax.getActive()).thenReturn(true);
+        when(tax.getInclusive()).thenReturn(true); when(tax.getCountry()).thenReturn("JP");
+        when(tax.getDisplayName()).thenReturn("消費税"); when(tax.getPercentage()).thenReturn(BigDecimal.TEN);
+        when(page.getData()).thenReturn(java.util.List.of(tax)); when(page.getHasMore()).thenReturn(false);
+        try (var rates = mockStatic(TaxRate.class)) {
+            rates.when(() -> TaxRate.list(any(TaxRateListParams.class))).thenReturn(page);
+            assertThat(gateway.resolveUniqueTaxRate("消費税", 1000)).isEqualTo("txr_one");
+            assertThatThrownBy(() -> gateway.resolveUniqueTaxRate("別の税", 1000)).isInstanceOf(IllegalStateException.class);
         }
     }
 }

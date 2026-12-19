@@ -7,6 +7,7 @@ import com.stripe.model.SubscriptionSchedule;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
+import com.stripe.param.TaxRateListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Component;
 @Component
 class BillingApprovedCheckoutStripeGateway {
     record Terms(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, String scopeKind, long scopeId,
-                 String customer, String price, String taxRate,
+                 String customer, String price, String taxRate, String taxName, int taxBasisPoints,
                  long initialAmount, long monthlyAmount, String currency, Instant nextStart,
                  String productName, String successUrl, String cancelUrl) { }
 
@@ -68,7 +69,8 @@ class BillingApprovedCheckoutStripeGateway {
                 || p.getRecurring() == null || !"month".equals(p.getRecurring().getInterval())
                 || !Objects.equals(p.getRecurring().getIntervalCount(), 1L)
                 || !Boolean.TRUE.equals(tax.getActive()) || !Boolean.TRUE.equals(tax.getInclusive())
-                || tax.getPercentage() == null || tax.getPercentage().compareTo(BigDecimal.TEN) != 0) {
+                || !"JP".equals(tax.getCountry()) || !Objects.equals(t.taxName(), tax.getDisplayName())
+                || tax.getPercentage() == null || tax.getPercentage().multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(t.taxBasisPoints())) != 0) {
             throw new IllegalStateException("Stripe price or tax differs from approved terms");
         }
     }
@@ -76,7 +78,8 @@ class BillingApprovedCheckoutStripeGateway {
         if (t == null || t.attemptId() == null || t.contractId() == null || t.quoteId() == null || t.approvalId() == null
                 || !java.util.Set.of("USER", "TEAM", "ORG").contains(t.scopeKind()) || t.scopeId() <= 0
                 || blank(t.customer()) || blank(t.price())
-                || blank(t.taxRate()) || blank(t.productName()) || blank(t.successUrl()) || blank(t.cancelUrl())
+                || blank(t.taxRate()) || blank(t.taxName()) || t.taxBasisPoints() <= 0 || t.taxBasisPoints() > 10000
+                || blank(t.productName()) || blank(t.successUrl()) || blank(t.cancelUrl())
                 || t.initialAmount() < 0 || t.monthlyAmount() <= 0 || !"JPY".equalsIgnoreCase(t.currency()) || t.nextStart() == null)
             throw new IllegalArgumentException("invalid approved checkout terms");
         var start = t.nextStart().atZone(ZoneId.of("Asia/Tokyo"));
@@ -84,6 +87,32 @@ class BillingApprovedCheckoutStripeGateway {
             throw new IllegalArgumentException("invalid billing start");
     }
     private boolean blank(String s) { return s == null || s.isBlank(); }
+    /** 承認前に全ページを検索し、税条件に一致する正本が一つだけのとき ID を返す。 */
+    String resolveUniqueTaxRate(String name, int basisPoints) throws StripeException {
+        if (blank(name) || basisPoints <= 0 || basisPoints > 10000) throw new IllegalArgumentException("invalid tax terms");
+        String cursor = null, match = null;
+        var seen = new java.util.HashSet<String>();
+        do {
+            var query = TaxRateListParams.builder().setActive(true).setLimit(100L);
+            if (cursor != null) query.setStartingAfter(cursor);
+            var page = TaxRate.list(query.build());
+            if (page == null || page.getData() == null || page.getHasMore() == null) throw new IllegalStateException("incomplete tax rate list");
+            for (TaxRate tax : page.getData()) {
+                if (tax == null || blank(tax.getId()) || !seen.add(tax.getId())) throw new IllegalStateException("invalid tax rate list");
+                if (Boolean.TRUE.equals(tax.getActive()) && Boolean.TRUE.equals(tax.getInclusive())
+                        && "JP".equals(tax.getCountry()) && name.equals(tax.getDisplayName())
+                        && tax.getPercentage() != null && tax.getPercentage().multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(basisPoints)) == 0) {
+                    if (match != null) throw new IllegalStateException("ambiguous tax rate");
+                    match = tax.getId();
+                }
+            }
+            if (!Boolean.TRUE.equals(page.getHasMore())) break;
+            if (page.getData().isEmpty()) throw new IllegalStateException("incomplete tax rate list");
+            cursor = page.getData().get(page.getData().size() - 1).getId();
+        } while (true);
+        if (match == null) throw new IllegalStateException("tax rate not found");
+        return match;
+    }
     private Map<String,String> metadata(Terms t) {
         return Map.of("billingCheckoutAttemptId", t.attemptId().toString(), "billingContractId", t.contractId().toString(),
                 "billingQuoteId", t.quoteId().toString(), "billingApprovalId", t.approvalId().toString(),
