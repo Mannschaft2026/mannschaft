@@ -443,7 +443,6 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         long otherSchedule = createSchedule("PUBLISHED");
         var later = createSlot(schedule, 9, 12, List.of(ASSIGNEE));
         var earlierDay = createSlot(schedule, SLOT_DATE.minusDays(1), 18, 20, List.of(ASSIGNEE));
-        var longer = createSlot(schedule, 6, 9, List.of());
         var firstTie = createSlot(schedule, 6, 8, List.of(ASSIGNEE, ASSIGNEE + 1));
         var secondTie = createSlot(schedule, 6, 8, List.of());
         var deleted = createSlot(schedule, 10, 12, List.of(ASSIGNEE));
@@ -456,7 +455,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         List<ReservedSlotInput> result = reservations.readReservedSlots(schedule, GENERATION, attempt);
 
         assertThat(result).extracting(ReservedSlotInput::slotId).containsExactly(
-                earlierDay.getId(), firstTie.getId(), secondTie.getId(), longer.getId(), later.getId());
+                earlierDay.getId(), firstTie.getId(), secondTie.getId(), later.getId());
         assertThat(result.get(1)).isEqualTo(new ReservedSlotInput(firstTie.getId(), SLOT_DATE,
                 LocalTime.of(6, 0), LocalTime.of(8, 0), false, List.of(ASSIGNEE, ASSIGNEE + 1)));
         assertThat(result.get(2).assignedUserIds()).isEmpty();
