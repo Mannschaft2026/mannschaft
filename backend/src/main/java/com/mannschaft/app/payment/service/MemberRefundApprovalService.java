@@ -57,7 +57,7 @@ public class MemberRefundApprovalService {
     @Transactional(readOnly = true)
     public Prepared prepare(Scope scope, Long scopeId, Long itemId, Long paymentId, PaymentApprovalActor actor) {
         var item = authorize(scope, scopeId, itemId, actor);
-        var payment = payments.findByIdAndPaymentItemId(paymentId, itemId)
+        var payment = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         var snapshot = snapshot(payment, item);
         var binding = binding(scope, scopeId, actor, snapshot);
@@ -80,7 +80,7 @@ public class MemberRefundApprovalService {
             return binding;
         }
         var item = authorize(scope, scopeId, itemId, actor);
-        var payment = payments.findByIdAndPaymentItemId(paymentId, itemId)
+        var payment = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         var binding = binding(scope, scopeId, actor, snapshotFromDraft(payment, item, draft.charge()));
         if (!draft.bindingHash().equals(vault.hash(binding.toString()))) throw required();
@@ -262,7 +262,7 @@ public class MemberRefundApprovalService {
 
     /** 両返金入口で escrow → member payment の順にロックし、他方の実行中試行を拒否する。 */
     private MemberPaymentEntity lockPaymentAndEscrow(Long paymentId, Long itemId) {
-        var initial = payments.findByIdAndPaymentItemId(paymentId, itemId)
+        var initial = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         UUID escrowId = initial.getEscrowTransactionId();
         if (escrowId != null) {

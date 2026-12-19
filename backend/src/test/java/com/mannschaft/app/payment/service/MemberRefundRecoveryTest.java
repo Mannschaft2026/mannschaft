@@ -48,7 +48,7 @@ class MemberRefundRecoveryTest {
                 escrowAttempts, stripe, approvals, quotes, names);
         when(items.findByIdAndOrganizationIdOrThrow(20L, 10L)).thenReturn(item);
         when(item.getName()).thenReturn("会費");
-        when(payments.findByIdAndPaymentItemId(30L, 20L)).thenReturn(Optional.of(payment));
+        when(payments.findOneByIdAndPaymentItemId(30L, 20L)).thenReturn(Optional.of(payment));
         when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
         when(payment.getId()).thenReturn(30L);
         when(payment.getUserId()).thenReturn(8L);

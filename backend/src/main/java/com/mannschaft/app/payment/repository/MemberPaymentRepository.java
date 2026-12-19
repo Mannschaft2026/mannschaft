@@ -205,6 +205,9 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberPaymentEntity> findByIdAndPaymentItemId(Long id, Long paymentItemId);
 
+    /** 返金の見積りとロック順確定のために支払い記録を非ロックで読む。 */
+    Optional<MemberPaymentEntity> findOneByIdAndPaymentItemId(Long id, Long paymentItemId);
+
     /** 返金予約と他の返金・状態変更を直列化する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM MemberPaymentEntity p WHERE p.id = :id AND p.paymentItemId = :itemId")
