@@ -34,6 +34,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BlogSeriesController {
 
     private final BlogSeriesService seriesService;
+    private final com.mannschaft.app.cms.service.BlogSeriesCreatorLookup creatorLookup;
+    private final com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
 
 
     /**
@@ -45,8 +47,8 @@ public class BlogSeriesController {
     public ResponseEntity<ApiResponse<List<BlogSeriesResponse>>> listSeries(
             @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) Long organizationId) {
-        return ResponseEntity.ok(ApiResponse.of(
-                seriesService.listSeries(SecurityUtils.getCurrentUserId(), teamId, organizationId)));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskSeriesList(
+                seriesService.listSeries(SecurityUtils.getCurrentUserId(), teamId, organizationId))));
     }
 
     /**
@@ -70,8 +72,13 @@ public class BlogSeriesController {
     public ResponseEntity<ApiResponse<BlogSeriesResponse>> updateSeries(
             @PathVariable Long id,
             @Valid @RequestBody UpdateSeriesRequest request) {
-        return ResponseEntity.ok(
-                ApiResponse.of(seriesService.updateSeries(id, SecurityUtils.getCurrentUserId(), request)));
+        // 作成者の退会判定の照会は更新の確定前（TX の外）に済ませる。更新の確定後に照会が失敗して
+        // 「更新は確定・応答は 500」になるのを避ける（D-3T）。createdBy は更新で変わらない。
+        // 更新権限の確認は findCreatedByForUpdate 内で先に行う（権限なしは作成者を照会せず 403）。
+        Long userId = SecurityUtils.getCurrentUserId();
+        boolean creatorActive = withdrawnUserIdMasker.isActiveCreator(creatorLookup.findCreatedByForUpdate(id, userId));
+        BlogSeriesResponse updated = seriesService.updateSeries(id, userId, request);
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskSeries(updated, creatorActive)));
     }
 
     /**

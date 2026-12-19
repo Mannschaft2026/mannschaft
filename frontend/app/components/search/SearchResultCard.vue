@@ -54,6 +54,12 @@ const titleSegments = computed<TitleSegment[]>(() => {
   ].filter(seg => seg.text.length > 0)
 })
 
+/** 作者が退会者（作者の枠はあるが id・displayName が null）。他画面と同じく「退会済みユーザー」と出し、リンクは張らない */
+const authorWithdrawn = computed(() => {
+  const a = props.result.author
+  return !!a && a.id == null && !a.displayName
+})
+
 const typeIcon = computed(() => TYPE_ICONS[props.result.type] ?? 'pi pi-circle')
 const typeLabel = computed(() => t(`globalSearch.types.${props.result.type}`))
 /** リンク不可（url=null）の結果はカードとして表示するだけにする */
@@ -110,11 +116,18 @@ const NuxtLinkComponent = resolveComponent('NuxtLink')
           data-testid="global-search-result-meta"
         >
           <span
-            v-if="result.author"
+            v-if="result.author?.displayName"
             class="min-w-0 max-w-full truncate"
             data-testid="global-search-result-author"
           >
             <i class="pi pi-user mr-1" />{{ result.author.displayName }}
+          </span>
+          <span
+            v-else-if="authorWithdrawn"
+            class="min-w-0 max-w-full truncate"
+            data-testid="global-search-result-author-withdrawn"
+          >
+            <i class="pi pi-user mr-1" />{{ t('confirmable.withdrawn_user') }}
           </span>
           <span
             v-if="result.createdAt"

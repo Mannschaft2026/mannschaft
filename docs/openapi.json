@@ -183315,8 +183315,12 @@
             "format": "date-time"
           },
           "createdBy": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者の場合は null"
           },
           "description": {
             "type": "string"
@@ -183344,7 +183348,10 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "createdBy"
+        ]
       },
       "CustomFaqInput": {
         "type": "object",
@@ -250312,16 +250319,31 @@
         "type": "object",
         "properties": {
           "avatarUrl": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "displayName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）"
           }
-        }
+        },
+        "required": [
+          "avatarUrl",
+          "displayName",
+          "id"
+        ]
       },
       "SearchHitScope": {
         "type": "object",
@@ -263841,8 +263863,12 @@
             "format": "date-time"
           },
           "editorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "編集者のユーザー ID。退会者の場合は null"
           },
           "id": {
             "type": "integer",
@@ -263855,7 +263881,10 @@
           "title": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "editorId"
+        ]
       },
       "ApiResponseBillingPlanCatalogResponse": {
         "type": "object",
