@@ -23,6 +23,7 @@ CREATE TABLE escrow_refund_attempts (
         (CASE WHEN status = 'RESERVED' THEN escrow_id ELSE NULL END) STORED,
     UNIQUE KEY uq_escrow_refund_approval (approval_id),
     UNIQUE KEY uq_escrow_refund_active (active_escrow_id),
+    KEY idx_escrow_refund_lookup (escrow_id, status),
     CONSTRAINT chk_escrow_refund_attempt_status CHECK (status IN ('RESERVED', 'COMPLETED')),
     CONSTRAINT chk_escrow_refund_attempt_amount CHECK (requested_amount IS NULL OR requested_amount > 0)
 );

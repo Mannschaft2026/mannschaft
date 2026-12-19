@@ -24,6 +24,7 @@ CREATE TABLE member_refund_attempts (
     UNIQUE KEY uq_member_refund_approval (approval_id),
     UNIQUE KEY uq_member_refund_active_payment (active_payment_id),
     UNIQUE KEY uq_member_refund_active_charge (active_charge_id),
+    KEY idx_member_refund_lookup (member_payment_id, status),
     CONSTRAINT chk_member_refund_amount CHECK
         (amount_minor > 0 AND captured_minor > 0 AND refunded_minor >= 0
          AND refunded_minor + amount_minor <= captured_minor),
