@@ -1,11 +1,14 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shift.entity.ShiftPublicationReservationEntity;
+import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -16,6 +19,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.ABORTED;
@@ -60,6 +64,37 @@ public class ShiftPublicationReservationService {
         }
         stored.requireTarget(scheduleId, generation);
         return stored.state();
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<ReservedSlotInput> readReservedSlot(Long scheduleId, long generation, UUID attemptId, long slotId) {
+        validateTarget(scheduleId, generation, attemptId);
+        if (slotId <= 0) {
+            throw new IllegalArgumentException("勤務枠IDが不正です");
+        }
+        var schedule = schedules.findByIdForUpdate(scheduleId);
+        // 新しい自領TXの最初の通常読み取り。対象親の予約取得・終端処理は親ロックと同じ順で直列化される。
+        var existing = findAttempt(attemptId, false);
+        if (existing == null) {
+            throw new IllegalStateException("勤務枠の取得に対応する公開予約がありません");
+        }
+        existing.requireTarget(scheduleId, generation);
+        if (existing.state() != ACTIVE || schedule.isEmpty()
+                || schedule.get().getStatus() != ShiftScheduleStatus.PUBLISHED
+                || schedule.get().getPublicationGeneration() != generation) {
+            throw new IllegalStateException("勤務枠の取得に対応する公開予約が有効ではありません");
+        }
+
+        // 親を限定した現在読み取り。論理削除済みの枠は ShiftSlotEntity の @SQLRestriction が除く。
+        return entityManager.createQuery("""
+                        SELECT s FROM ShiftSlotEntity s WHERE s.scheduleId = :scheduleId AND s.id = :slotId
+                        """, ShiftSlotEntity.class)
+                .setParameter("scheduleId", scheduleId)
+                .setParameter("slotId", slotId)
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList().stream().findFirst()
+                .map(slot -> new ReservedSlotInput(slot.getId(), slot.getSlotDate(), slot.getStartTime(),
+                        slot.getEndTime(), slot.isEndsNextDay(), ShiftAssignedUserIds.parseStrict(slot.getAssignedUserIds())));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
