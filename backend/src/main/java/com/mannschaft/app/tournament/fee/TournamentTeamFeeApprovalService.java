@@ -60,10 +60,10 @@ public class TournamentTeamFeeApprovalService {
         // この hosted Checkout は Connect destination ではなく、プラットフォーム口座が直接集金する。
         String platformAccount = stripe.retrieveTeamTournamentPlatformAccountId();
         if (platformAccount == null || platformAccount.isBlank()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        String recipient = "Mannschaft (" + platformAccount + ")";
+        String recipient = "Mannschaft";
         String teamName = names.resolveScopeName("TEAM", team);
         String contents;
-        try { contents = json.writeValueAsString(java.util.List.of(context, organizerName, recipient, teamName)); }
+        try { contents = json.writeValueAsString(java.util.List.of(context, organizerName, recipient, teamName, platformAccount)); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
         long amount = context.amount().longValueExact();
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
