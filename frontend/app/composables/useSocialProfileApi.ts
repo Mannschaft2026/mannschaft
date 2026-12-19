@@ -22,10 +22,13 @@ export function useSocialProfileApi() {
   async function getMyProfile(): Promise<SocialProfile | null> {
     const res = await api<{ data: ProfileResponse | null }>(`${PROFILES}/me`)
     if (!res.data) return null
-    // 生成型 ProfileResponse を手動型 SocialProfile に薄くマップ
-    const d = res.data
+    return toSocialProfile(res.data)
+  }
+
+  function toSocialProfile(d: ProfileResponse): SocialProfile {
     return {
       id: d.id ?? 0,
+      userId: d.userId ?? null,
       handle: d.handle ?? '',
       displayName: d.displayName ?? '',
       avatarUrl: d.avatarUrl ?? null,
@@ -38,8 +41,8 @@ export function useSocialProfileApi() {
   }
 
   async function getByHandle(handle: string) {
-    const res = await api<{ data: SocialProfile }>(`${PROFILES}/handle/${handle}`)
-    return res.data
+    const res = await api<{ data: ProfileResponse }>(`${PROFILES}/handle/${handle}`)
+    return toSocialProfile(res.data)
   }
 
   async function getByUserId(userId: number) {

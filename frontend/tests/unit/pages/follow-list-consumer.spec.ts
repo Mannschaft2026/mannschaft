@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { defineComponent, reactive } from 'vue'
+import { defineComponent, reactive, ref } from 'vue'
 import FollowerList from '~/components/social/FollowerList.vue'
 import HandlePage from '~/pages/social/[handle].vue'
 
 const api = vi.hoisted(() => ({ self: vi.fn(), following: vi.fn(), followers: vi.fn(), profile: vi.fn(), error: vi.fn() }))
 const route = reactive({ params: { handle: 'first' } })
 mockNuxtImport('useRoute', () => () => route)
-mockNuxtImport('useExtendedScopeOpen', () => () => false)
+mockNuxtImport('useExtendedScopeOpen', () => () => ref(false))
 mockNuxtImport('useSocialProfileApi', () => () => ({
   listFollowing: api.self, listFollowers: api.self, getUserFollowing: api.following,
   getUserFollowers: api.followers, getByHandle: api.profile,

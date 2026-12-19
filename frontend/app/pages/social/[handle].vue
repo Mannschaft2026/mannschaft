@@ -9,7 +9,8 @@ const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-rep
 const route = useRoute()
 const handle = computed(() => route.params.handle as string)
 const socialApi = useSocialProfileApi()
-const notification = useNotification()
+const { handleError } = useErrorHandler()
+const loadError = shallowRef<unknown>(null)
 
 const profile = ref<SocialProfile | null>(null)
 const loading = ref(true)
@@ -19,12 +20,17 @@ let profileRequest = 0
 async function loadProfile() {
   const request = ++profileRequest
   profile.value = null
+  loadError.value = null
+  activeTab.value = '0'
   loading.value = true
   try {
     const result = await socialApi.getByHandle(handle.value)
     if (request === profileRequest) profile.value = result
-  } catch {
-    if (request === profileRequest) notification.error('プロフィールが見つかりませんでした')
+  } catch (error) {
+    if (request === profileRequest) {
+      loadError.value = error
+      handleError(error)
+    }
   } finally {
     if (request === profileRequest) loading.value = false
   }
@@ -32,12 +38,15 @@ async function loadProfile() {
 
 onMounted(loadProfile)
 watch(handle, loadProfile)
+onBeforeUnmount(() => { profileRequest++ })
 </script>
 
 <template>
   <div class="mx-auto max-w-2xl">
     <ExtendedPersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
+
+    <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="loadProfile" />
 
     <template v-else-if="profile">
       <div class="mb-6 flex items-center gap-6">
@@ -57,15 +66,15 @@ watch(handle, loadProfile)
           <h1 class="text-2xl font-bold">{{ profile.displayName }}</h1>
           <p class="text-surface-500">@{{ profile.handle }}</p>
           <p v-if="profile.bio" class="mt-2 text-sm">{{ profile.bio }}</p>
-          <div class="mt-3 flex items-center gap-4">
+          <div v-if="profile.userId" class="mt-3 flex items-center gap-4">
             <GuardedLink
-              :to="`/users/${profile.id}/followers`"
+              :to="`/users/${profile.userId}/followers`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followerCount }}</strong> {{ $t('label.followers') }}
             </GuardedLink>
             <GuardedLink
-              :to="`/users/${profile.id}/following`"
+              :to="`/users/${profile.userId}/following`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followingCount }}</strong> {{ $t('label.following') }}
@@ -74,25 +83,22 @@ watch(handle, loadProfile)
         </div>
       </div>
 
-      <Tabs v-model:value="activeTab">
+      <Tabs v-if="profile.userId" v-model:value="activeTab">
         <TabList>
           <Tab value="0">{{ $t('label.followers') }}</Tab>
           <Tab value="1">{{ $t('label.following') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="0">
-            <FollowerList mode="followers" />
+            <FollowerList :key="`${handle}-followers`" mode="followers" :user-id="profile.userId" />
           </TabPanel>
           <TabPanel value="1">
-            <FollowerList mode="following" />
+            <FollowerList :key="`${handle}-following`" mode="following" :user-id="profile.userId" />
           </TabPanel>
         </TabPanels>
       </Tabs>
     </template>
 
-    <div v-else class="py-12 text-center text-surface-500">
-      <i class="pi pi-user mb-2 text-4xl" />
-      <p>プロフィールが見つかりませんでした</p>
-    </div>
+    <DashboardEmptyState v-else icon="pi pi-user" :message="$t('label.followTargetUnavailable')" />
   </div>
 </template>

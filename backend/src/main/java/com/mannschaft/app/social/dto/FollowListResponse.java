@@ -21,12 +21,12 @@ public class FollowListResponse {
     private final Long followedId;
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
     private final LocalDateTime createdAt;
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, types = {"string", "null"})
     private final String displayName;
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, types = {"string", "null"})
     private final String avatarUrl;
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, types = {"string", "null"})
     private final String handle;
-    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED, types = {"string", "null"})
     private final String slug;
 }

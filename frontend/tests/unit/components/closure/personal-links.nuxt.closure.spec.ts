@@ -196,12 +196,12 @@ describe('pages/help/qa のチュートリアル誘導', () => {
 
 describe('pages/social/[handle] のフォロワー・フォロー中リンク', () => {
   const profile = {
-    id: 9, handle: 'taro', displayName: '太郎', bio: null, avatarUrl: null,
+    id: 9, userId: 99, handle: 'taro', displayName: '太郎', bio: null, avatarUrl: null,
     isActive: true, isFollowing: false, followerCount: 3, followingCount: 4,
   }
   const render = async () => {
     api.getByHandle.mockResolvedValue(profile)
-    const w = await mountSuspended(SocialHandlePage, { route: '/social/taro' })
+    const w = await mountSuspended(SocialHandlePage, { route: '/social/taro', global: { stubs: { FollowerList: true } } })
     await flushPromises()
     return w
   }
@@ -209,14 +209,14 @@ describe('pages/social/[handle] のフォロワー・フォロー中リンク', 
   it.each(CLOSED_STATES)('閉鎖状態 %s ではフォロワー・フォロー中の一覧へのリンクを出さない', async (state) => {
     setClosure(state)
     const found = hrefs(await render())
-    expect(found).not.toContain('/users/9/followers')
-    expect(found).not.toContain('/users/9/following')
+    expect(found).not.toContain('/users/99/followers')
+    expect(found).not.toContain('/users/99/following')
   })
 
   it('閉鎖が開なら従来どおり出す', async () => {
     setClosure('open')
     const found = hrefs(await render())
-    expect(found).toContain('/users/9/followers')
-    expect(found).toContain('/users/9/following')
+    expect(found).toContain('/users/99/followers')
+    expect(found).toContain('/users/99/following')
   })
 })

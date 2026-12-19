@@ -4,6 +4,7 @@ export type FollowTargetType = 'USER' | 'SOCIAL_PROFILE' | 'TEAM' | 'ORGANIZATIO
 
 export interface SocialProfile {
   id: number
+  userId: number | null
   handle: string
   displayName: string
   avatarUrl: string | null
