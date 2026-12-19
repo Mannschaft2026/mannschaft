@@ -1971,13 +1971,41 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             + "status={}, expiresAt={}",
                     subscriptionId, targetInvoiceId, intent.getStatus(),
                     pendingUpdate == null ? null : pendingUpdate.getExpiresAt());
+            var subscriptionDetails = invoice.getSubscriptionDetails();
+            var invoiceMetadata = subscriptionDetails == null ? null : subscriptionDetails.getMetadata();
             return java.util.Optional.of(new SubscriptionPaymentActionInfo(
-                    PAYMENT_ACTION_TYPE_PAYMENT_INTENT,
-                    clientSecret,
-                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt()));
+                    PAYMENT_ACTION_TYPE_PAYMENT_INTENT, clientSecret,
+                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt(), intent.getAmount(), intent.getCurrency(),
+                    invoice.getAmountDue(), invoice.getCurrency(), invoice.getCustomer(), invoice.getSubscription(), invoice.getId(),
+                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice)));
         } catch (StripeException e) {
             log.error("PR6b-1: 追加認証情報の取得失敗: subscriptionId={}, invoiceId={}",
                     subscriptionId, invoiceId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            var pending = subscription.getPendingUpdate();
+            if (pending == null || pending.getExpiresAt() == null || subscription.getLatestInvoice() == null
+                    || pending.getSubscriptionItems() == null || pending.getSubscriptionItems().size() != 1) {
+                return java.util.Optional.empty();
+            }
+            Invoice invoice = Invoice.retrieve(subscription.getLatestInvoice(),
+                    InvoiceRetrieveParams.builder().addExpand("payment_intent").build(), null);
+            var item = pending.getSubscriptionItems().get(0);
+            var details = invoice.getSubscriptionDetails();
+            var metadata = details == null ? null : details.getMetadata();
+            var intent = invoice.getPaymentIntentObject();
+            if (item.getPrice() == null || metadata == null || intent == null) return java.util.Optional.empty();
+            return java.util.Optional.of(new PendingPlanOutcome(subscription.getId(), subscription.getCustomer(),
+                    invoice.getId(), invoice.getCustomer(), invoice.getSubscription(), metadata.get("billingOperationId"),
+                    invoice.getStatus(), invoice.getBillingReason(), intent.getStatus(), invoice.getAmountDue(),
+                    invoice.getCurrency(), pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(), previewLines(invoice)));
+        } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
