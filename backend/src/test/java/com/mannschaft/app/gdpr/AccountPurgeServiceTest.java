@@ -241,7 +241,7 @@ class AccountPurgeServiceTest {
                     "shift", "parking", "advertising", "property", "village", "effortrecord",
                     "confirmabledraft", "activity", "member", "moduleevent", "publicview", "event",
                     // CMP-261008-1704 高1: 物理削除でフォロー行を両方向とも消す social ドメイン（試練）
-                    "social");
+                    "social", "shiftbudget");
             verify(completionStatusRepository, org.mockito.Mockito.times(expectedDomains.size()))
                     .save(any(AccountPurgeCompletionStatusEntity.class));
             for (String domain : expectedDomains) {

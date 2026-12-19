@@ -243,6 +243,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 ### セキュリティ・認証
 
+- **近接ログイン**: MySQLのdeadlock（1213かつ40001）だけを新しいREAD_COMMITTED TXで最大3回試行し、リクエスト副作用を1回に保つ。発行済みtokenを保護して有効セッションを10件以内に収める（[認証](docs/features/F01.1_auth.md)、[セッション上限](docs/features/F12.4_session_management.md#57-アクティブセッション上限)）。
+
 - **CSP違反レポート受信**: `POST /api/v1/security/csp-reports` は未認証で `application/csp-report`・`application/reports+json`・`application/json` を受理し、受信処理は204を返す。URL2項目のuserinfo・query・fragmentは集約・保存・ログ出力前に除去し、不正JSONの本文・例外本文もログへ残さない。Reporting API配列の保存は未対応。公開APIレート制限は維持する（[受信契約](docs/security/03_security_headers_and_csp.md)）。
 
 フレンドチーム申請は管理画面の申請元固定と両プロフィールの申請元選択、受信/フォロー返しを実装済み（PR #4106）。実機44件・3住民探索・最終CIを確認。[完了証拠](docs/evidence/CMP-261024-2051.json)に検証範囲と制限を記録しています。

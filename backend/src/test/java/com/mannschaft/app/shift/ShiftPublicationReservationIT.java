@@ -1,9 +1,18 @@
 package com.mannschaft.app.shift;
 
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
+import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
+import com.mannschaft.app.shift.dto.SlotAssignmentMoveRequest;
+import com.mannschaft.app.shift.dto.SlotAssignmentPatchRequest;
+import com.mannschaft.app.shift.dto.UpdateShiftSlotRequest;
+import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftOverlapAssignmentPurgeWorker;
 import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
+import com.mannschaft.app.shift.service.ShiftSlotService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.LockDataPageResidency;
 import org.junit.jupiter.api.AfterEach;
@@ -18,12 +27,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +51,7 @@ import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcom
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.ACTIVE;
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.BUSY;
 import static com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState.UNAVAILABLE;
+import static com.mannschaft.app.shift.ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -48,15 +61,21 @@ import static org.awaitility.Awaitility.await;
 class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
     private static final long GENERATION = 3;
     private static final long MISSING_SCHEDULE_ID = Long.MAX_VALUE;
+    private static final LocalDate SLOT_DATE = LocalDate.of(2026, 12, 9);
+    private static final long ASSIGNEE = 4308L;
 
     @Autowired private ShiftPublicationReservationApi reservations;
     @Autowired private ShiftPublicationReservationService reservationService;
     @Autowired private ShiftScheduleRepository scheduleRepository;
+    @Autowired private ShiftSlotRepository slotRepository;
+    @Autowired private ShiftSlotService slotService;
+    @Autowired private ShiftOverlapAssignmentPurgeWorker overlapWorker;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
     @Autowired private PlatformTransactionManager transactionManager;
 
     private final List<Long> schedules = new ArrayList<>();
+    private final List<Long> slots = new ArrayList<>();
     private final List<UUID> attempts = new ArrayList<>();
 
     @BeforeEach
@@ -78,6 +97,13 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         for (UUID attempt : attempts) {
             jdbc.update("DELETE FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)", attempt.toString());
         }
+        for (Long slot : slots) {
+            jdbc.update("DELETE FROM shift_overlap_assignment_purges WHERE slot_id = ?", slot);
+            jdbc.update("DELETE FROM shift_assignments WHERE slot_id = ?", slot);
+        }
+        for (Long slot : slots) {
+            jdbc.update("DELETE FROM shift_slots WHERE id = ?", slot);
+        }
         for (Long schedule : schedules) {
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
         }
@@ -97,6 +123,73 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(reservations.reserve(schedule, GENERATION, createAttempt())).isEqualTo(ACTIVE);
+    }
+
+    @Test
+    void reservedSlotReadUsesCommittedInputEvenWhenCallerAlreadyReadTheOldSlot() {
+        long schedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        var writer = new TransactionTemplate(transactionManager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(slotRepository.findById(slotId).orElseThrow().getStartTime())
+                    .isEqualTo(LocalTime.of(9, 0));
+            writer.executeWithoutResult(writeStatus -> {
+                scheduleRepository.findByIdForUpdate(schedule).orElseThrow();
+                slotRepository.findByIdForUpdate(slotId).orElseThrow().applyUpdate(
+                        SLOT_DATE.plusDays(1), LocalTime.of(22, 0), LocalTime.of(3, 0),
+                        null, null, ShiftAssignedUserIds.serialize(List.of(ASSIGNEE + 1)), null, true);
+            });
+
+            assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+            var input = reservations.readReservedSlot(schedule, GENERATION, attempt, slotId).orElseThrow();
+            assertThat(input).isEqualTo(new ReservedSlotInput(
+                    slotId, SLOT_DATE.plusDays(1), LocalTime.of(22, 0), LocalTime.of(3, 0), true,
+                    List.of(ASSIGNEE + 1)));
+            assertThatThrownBy(() -> input.assignedUserIds().add(ASSIGNEE))
+                    .isInstanceOf(UnsupportedOperationException.class);
+        });
+    }
+
+    @Test
+    void reservedSlotReadRejectsWrongReservationAndIgnoresSlotsOutsideTheParent() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of()).getId();
+        long otherSlotId = createSlot(otherSchedule, 9, 12, List.of(ASSIGNEE)).getId();
+        long deletedSlotId = createSlot(schedule, 14, 17, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        UUID unreserved = createAttempt();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                assertThat(slotRepository.softDeleteById(deletedSlotId)).isEqualTo(1));
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, slotId).orElseThrow()
+                .assignedUserIds()).isEmpty();
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, otherSlotId)).isEmpty();
+        assertThat(reservations.readReservedSlot(schedule, GENERATION, attempt, deletedSlotId)).isEmpty();
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION, unreserved, slotId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlot(otherSchedule, GENERATION, attempt, otherSlotId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION + 1, attempt, slotId))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void reservedSlotReadRejectsClosedReservation(Outcome outcome) {
+        long schedule = createSchedule("PUBLISHED");
+        long slotId = createSlot(schedule, 9, 12, List.of(ASSIGNEE)).getId();
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        assertThat(reservations.close(schedule, GENERATION, attempt, outcome))
+                .isEqualTo(ShiftPublicationReservationApi.ReservationState.valueOf(outcome.name()));
+
+        assertThatThrownBy(() -> reservations.readReservedSlot(schedule, GENERATION, attempt, slotId))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @ParameterizedTest
@@ -267,6 +360,143 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
             assertThat(scheduleRepository.findByIdForUpdate(schedule)).isPresent();
             assertThat(reservationService.hasActiveReservation(schedule)).isFalse();
         });
+    }
+
+    @Test
+    void activeReservationBlocksChangesToSlotInputsAndAllowsAnUnrelatedNote() {
+        long schedule = createSchedule("PUBLISHED");
+        var source = createSlot(schedule, 9, 12, List.of(ASSIGNEE));
+        var target = createSlot(schedule, 13, 16, List.of());
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        var dateChange = new UpdateShiftSlotRequest(SLOT_DATE.plusDays(1), null, null, null, null, null, null);
+        var timeChange = new UpdateShiftSlotRequest(null, LocalTime.of(10, 0), null, null, null, null, null);
+        var assignmentChange = new UpdateShiftSlotRequest(null, null, null, null, null, List.of(), null);
+        for (UpdateShiftSlotRequest update : List.of(dateChange, timeChange, assignmentChange)) {
+            assertReservationConflict(() -> slotService.updateSlot(source.getId(), update, ASSIGNEE, ignored -> { }));
+        }
+        assertReservationConflict(() -> slotService.patchSlotAssignments(source.getId(),
+                new SlotAssignmentPatchRequest(null, List.of(ASSIGNEE), source.getVersion()), ASSIGNEE));
+        assertReservationConflict(() -> slotService.moveAssignment(source.getId(),
+                new SlotAssignmentMoveRequest(target.getId(), ASSIGNEE, source.getVersion(), target.getVersion()),
+                ASSIGNEE));
+        assertReservationConflict(() -> slotService.deleteSlot(source.getId()));
+
+        var noteChange = new UpdateShiftSlotRequest(null, null, null, null, null, null, "公開予約中のメモ");
+        slotService.updateSlot(source.getId(), noteChange, ASSIGNEE, ignored -> { });
+        var stored = slotRepository.findById(source.getId()).orElseThrow();
+        assertThat(stored.getNote()).isEqualTo("公開予約中のメモ");
+        assertThat(stored.getSlotDate()).isEqualTo(SLOT_DATE);
+        assertThat(stored.getStartTime()).isEqualTo(LocalTime.of(9, 0));
+        assertThat(ShiftAssignedUserIds.parse(stored.getAssignedUserIds())).containsExactly(ASSIGNEE);
+        assertThat(ShiftAssignedUserIds.parse(slotRepository.findById(target.getId()).orElseThrow()
+                .getAssignedUserIds())).isEmpty();
+
+        reservations.close(schedule, GENERATION, attempt, COMMITTED);
+        // 既存の割当を伴う更新は別試練。ここでは空枠で時刻変更が再開することを確かめる。
+        slotService.updateSlot(target.getId(), timeChange, ASSIGNEE, ignored -> { });
+        assertThat(slotRepository.findById(target.getId()).orElseThrow().getStartTime()).isEqualTo(LocalTime.of(10, 0));
+    }
+
+    @Test
+    void activeReservationDefersMaintenancePurgeAndRestoreWithoutChangingTheirRecords() {
+        long schedule = createSchedule("PUBLISHED");
+        var keeper = createSlot(schedule, 9, 12, List.of(ASSIGNEE));
+        var pending = createSlot(schedule, 11, 14, List.of(ASSIGNEE));
+        UUID purgeAttempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, purgeAttempt)).isEqualTo(ACTIVE);
+
+        assertReservationConflict(() -> overlapWorker.purgeSchedule(schedule, SLOT_DATE));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_overlap_assignment_purges WHERE schedule_id = ?",
+                Integer.class, schedule)).isZero();
+        assertThat(ShiftAssignedUserIds.parse(slotRepository.findById(pending.getId()).orElseThrow()
+                .getAssignedUserIds())).containsExactly(ASSIGNEE);
+
+        reservations.close(schedule, GENERATION, purgeAttempt, COMMITTED);
+        assertThat(overlapWorker.purgeSchedule(schedule, SLOT_DATE).purgedPairs()).isOne();
+        slotService.deleteSlot(keeper.getId());
+
+        UUID restoreAttempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, restoreAttempt)).isEqualTo(ACTIVE);
+        assertReservationConflict(() -> overlapWorker.restoreSchedule(schedule, ASSIGNEE, SLOT_DATE));
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_overlap_assignment_purges WHERE schedule_id = ? AND restored_at IS NULL
+                """, Integer.class, schedule)).isOne();
+        assertThat(ShiftAssignedUserIds.parse(slotRepository.findById(pending.getId()).orElseThrow()
+                .getAssignedUserIds())).isEmpty();
+
+        reservations.close(schedule, GENERATION, restoreAttempt, COMMITTED);
+        assertThat(overlapWorker.restoreSchedule(schedule, ASSIGNEE, SLOT_DATE).restoredPairs()).isOne();
+        assertThat(ShiftAssignedUserIds.parse(slotRepository.findById(pending.getId()).orElseThrow()
+                .getAssignedUserIds())).containsExactly(ASSIGNEE);
+    }
+
+    private static void assertReservationConflict(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
+        assertThatThrownBy(action).isInstanceOfSatisfying(BusinessException.class,
+                failure -> assertThat(failure.getErrorCode()).isEqualTo(OPTIMISTIC_LOCK_CONFLICT));
+    }
+
+    @Test
+    void readsOnlyLiveReservedSlotsInBusinessTimeOrderWithSlotIdAsTieBreaker() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        var later = createSlot(schedule, 9, 12, List.of(ASSIGNEE));
+        var earlierDay = createSlot(schedule, SLOT_DATE.minusDays(1), 18, 20, List.of(ASSIGNEE));
+        var firstTie = createSlot(schedule, 6, 8, List.of(ASSIGNEE, ASSIGNEE + 1));
+        var secondTie = createSlot(schedule, 6, 8, List.of());
+        var deleted = createSlot(schedule, 10, 12, List.of(ASSIGNEE));
+        createSlot(otherSchedule, 5, 6, List.of(ASSIGNEE));
+        slotService.deleteSlot(deleted.getId());
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+        ReservationTimes before = reservationTimes(attempt);
+
+        List<ReservedSlotInput> result = reservations.readReservedSlots(schedule, GENERATION, attempt);
+
+        assertThat(result).extracting(ReservedSlotInput::slotId).containsExactly(
+                earlierDay.getId(), firstTie.getId(), secondTie.getId(), later.getId());
+        assertThat(result.get(1)).isEqualTo(new ReservedSlotInput(firstTie.getId(), SLOT_DATE,
+                LocalTime.of(6, 0), LocalTime.of(8, 0), false, List.of(ASSIGNEE, ASSIGNEE + 1)));
+        assertThat(result.get(2).assignedUserIds()).isEmpty();
+        assertThat(reservations.readReservedSlots(schedule, GENERATION, attempt)).isEqualTo(result);
+        assertThat(reservationTimes(attempt)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("""
+                SELECT state FROM shift_publication_reservations WHERE id = UUID_TO_BIN(?)
+                """, String.class, attempt.toString())).isEqualTo("ACTIVE");
+        assertThat(slotRepository.findById(firstTie.getId()).orElseThrow().getVersion())
+                .isEqualTo(firstTie.getVersion());
+    }
+
+    @Test
+    void emptyValidReservationIsDifferentFromAnotherParentGenerationOrTerminalAttempt() {
+        long schedule = createSchedule("PUBLISHED");
+        long otherSchedule = createSchedule("PUBLISHED");
+        UUID attempt = createAttempt();
+        assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
+
+        assertThat(reservations.readReservedSlots(schedule, GENERATION, attempt)).isEmpty();
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION, createAttempt()))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlots(otherSchedule, GENERATION, attempt))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION + 1, attempt))
+                .isInstanceOf(IllegalStateException.class);
+        reservations.close(schedule, GENERATION, attempt, ABORTED);
+        assertThatThrownBy(() -> reservations.readReservedSlots(schedule, GENERATION, attempt))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    private ShiftSlotEntity createSlot(long schedule, int startHour, int endHour, List<Long> assigned) {
+        return createSlot(schedule, SLOT_DATE, startHour, endHour, assigned);
+    }
+
+    private ShiftSlotEntity createSlot(long schedule, LocalDate date, int startHour, int endHour, List<Long> assigned) {
+        ShiftSlotEntity slot = slotRepository.save(ShiftSlotEntity.builder().scheduleId(schedule).slotDate(date)
+                .startTime(LocalTime.of(startHour, 0)).endTime(LocalTime.of(endHour, 0)).requiredCount(2)
+                .assignedUserIds(ShiftAssignedUserIds.serialize(assigned)).build());
+        slots.add(slot.getId());
+        return slot;
     }
 
     private void inNonUtcSession(Consumer<ShiftPublicationReservationService> exercise) {
