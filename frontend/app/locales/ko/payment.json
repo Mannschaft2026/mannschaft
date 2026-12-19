@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "환불이 확정되었습니다.",
       "button": "환불",
       "title": "환불 내용 확인",
       "recipient": "{item} — {recipient}의 기존 결제 수단으로 환불",

@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "退款已确认。",
       "button": "退款",
       "title": "确认退款内容",
       "recipient": "{item} — 退回 {recipient} 的原支付方式",

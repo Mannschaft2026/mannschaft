@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "返金が確定しました。",
       "button": "返金",
       "title": "返金内容の確認",
       "recipient": "{item} — {recipient} の元の支払手段へ返金",

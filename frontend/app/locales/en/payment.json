@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "The refund was confirmed.",
       "button": "Refund",
       "title": "Review refund",
       "recipient": "{item} — refund to {recipient}’s original payment method",

@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "Die Erstattung wurde bestätigt.",
       "button": "Erstatten",
       "title": "Erstattung prüfen",
       "recipient": "{item} — Erstattung an das ursprüngliche Zahlungsmittel von {recipient}",

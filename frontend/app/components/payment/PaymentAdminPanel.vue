@@ -289,8 +289,8 @@ function openRefund(payment: MemberPaymentResponse) {
   refundPaymentId.value = payment.id
   refundDialogVisible.value = true
 }
-function onRefundSubmitted() {
-  showSuccess(t('payment.refundApproval.pending'))
+function onRefundSubmitted(status: 'SUBMITTED' | 'SUCCEEDED') {
+  showSuccess(t(status === 'SUCCEEDED' ? 'payment.refundApproval.succeeded' : 'payment.refundApproval.pending'))
   if (selectedItem.value) void loadPayments(selectedItem.value)
 }
 

@@ -1,6 +1,7 @@
 {
   "payment": {
     "refundApproval": {
+      "succeeded": "El reembolso se ha confirmado.",
       "button": "Reembolsar",
       "title": "Revisar reembolso",
       "recipient": "{item} — reembolso al método de pago original de {recipient}",

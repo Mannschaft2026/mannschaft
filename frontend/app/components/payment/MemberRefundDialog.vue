@@ -4,7 +4,7 @@ import Button from 'primevue/button'
 import { parseApiError } from '~/utils/apiError'
 
 const props = defineProps<{ visible: boolean, scopeType: 'team' | 'organization', scopeId: string, itemId: number, paymentId: number }>()
-const emit = defineEmits<{ 'update:visible': [value: boolean]; submitted: [] }>()
+const emit = defineEmits<{ 'update:visible': [value: boolean]; submitted: [status: 'SUBMITTED' | 'SUCCEEDED'] }>()
 const { t } = useI18n()
 const approval = useMemberRefundApproval()
 const loading = ref(false)
@@ -38,7 +38,7 @@ async function execute() {
     const response = await approval.execute()
     if (current !== generation || !props.visible) return
     if (!['SUBMITTED', 'SUCCEEDED'].includes(response.data.status)) throw new Error('refund_not_submitted')
-    emit('submitted')
+    emit('submitted', response.data.status as 'SUBMITTED' | 'SUCCEEDED')
     emit('update:visible', false)
   } catch (e: unknown) {
     if (current !== generation || !props.visible) return
