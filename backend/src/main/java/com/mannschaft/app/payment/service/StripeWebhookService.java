@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.billing.BillingContractOperationRecoveryService;
+import com.mannschaft.app.billing.BillingManualPlanInvoiceWebhookService;
 import com.mannschaft.app.billing.BillingSubscriptionWebhookService;
 import com.mannschaft.app.billing.invoice.BillingInvoiceAdjustmentWebhookService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -32,6 +33,8 @@ public class StripeWebhookService {
     // TODO: billing ドメイン → payment ドメインの委譲（NotificationCreditCheckoutService と同型）。将来は WebhookEvent で分離予定
     /** F20.1 実決済: 自社受取サブスク（checkout.session.* / invoice.* / subscription.deleted）の委譲先（D-2 で F08.9 と分離）。 */
     private final BillingSubscriptionWebhookService billingSubscriptionWebhookService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private BillingManualPlanInvoiceWebhookService billingManualPlanInvoiceWebhookService;
     /** F20.1 PR5-B: 返金 / credit note / dispute の billing 投影。 */
     private final BillingInvoiceAdjustmentWebhookService billingInvoiceAdjustmentWebhookService;
     /** F20.1 PR5-A3: 本 PR で扱わないイベントを RECEIVED のまま記録する共通ゲート。 */
@@ -106,6 +109,10 @@ public class StripeWebhookService {
         if (MembershipSubscriptionWebhookService.isSubscriptionEvent(event.type())) {
             // F20.1: 自社受取サブスク（billing）は subscriptionId を psp_subscription_ref で逆引きしてヒットすれば
             // billing が処理する。無関係なら false → 従来どおり F08.9 会費側へ（D-2・相互 no-op・AC-38）。
+            if ("invoice.paid".equals(event.type()) && billingManualPlanInvoiceWebhookService != null
+                    && billingManualPlanInvoiceWebhookService.handlePaidIfOwned(payload, sigHeader)) {
+                return;
+            }
             if (billingSubscriptionWebhookService.handleSubscriptionEventIfBilling(payload, sigHeader)) {
                 return;
             }

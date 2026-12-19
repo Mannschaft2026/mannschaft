@@ -27,8 +27,11 @@ final class BillingPlanPaidEvidence {
 
     Result accept(String payload, String signature) throws Exception {
         var event = stripe.constructInvoiceEvent(payload, signature); // 署名不正は例外
+        return acceptVerified(event, json.readTree(payload).path("data").path("object"));
+    }
+
+    Result acceptVerified(StripePaymentProvider.InvoiceWebhookEventInfo event, JsonNode node) {
         if (event == null || !"invoice.paid".equals(event.type()) || blank(event.eventId())) return Result.REJECTED;
-        JsonNode node = json.readTree(payload).path("data").path("object");
         String id = text(node.path("metadata"), "billingOperationId");
         String contract = text(node.path("metadata"), "billingContractId");
         String invoice = text(node, "id"), customer = text(node, "customer");
