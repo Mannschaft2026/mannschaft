@@ -122,14 +122,17 @@ public class MembershipSubscriptionService {
     private MembershipApprovalAttemptStore initialAttempts;
     private com.mannschaft.app.payment.escrow.EscrowTransactionRepository initialEscrows;
     private org.springframework.context.ApplicationEventPublisher initialEvents;
+    private PaymentBeneficiaryEligibilityGate initialEligibility;
 
     @org.springframework.beans.factory.annotation.Autowired
     void setInitialApprovalDependencies(MembershipApprovalAttemptStore attempts,
             com.mannschaft.app.payment.escrow.EscrowTransactionRepository escrows,
-            org.springframework.context.ApplicationEventPublisher events) {
+            org.springframework.context.ApplicationEventPublisher events,
+            PaymentBeneficiaryEligibilityGate eligibility) {
         this.initialAttempts = attempts;
         this.initialEscrows = escrows;
         this.initialEvents = events;
+        this.initialEligibility = eligibility;
     }
 
 
@@ -453,6 +456,7 @@ public class MembershipSubscriptionService {
         }
         PayerRelationship relationship = paymentAuthorizationService.authorizePayment(
                 quote.payerId(), quote.beneficiaryId(), quote.itemId(), false);
+        initialEligibility.requireBeneficiaryEligible(quote.beneficiaryId(), item.getTeamId(), item.getOrganizationId());
         var command = new MembershipChargeCommand(quote.fee().faceAmount(), quote.charge().payeeConnectAccountId(),
                 quote.customerId(), quote.payerId(), quote.itemId(), quote.organizationId(),
                 "membership-initial-" + attemptId, null, quote.paymentMethodId(), true, quote.beneficiaryId(),
