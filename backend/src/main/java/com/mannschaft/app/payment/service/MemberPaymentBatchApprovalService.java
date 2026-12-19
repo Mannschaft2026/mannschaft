@@ -14,6 +14,10 @@ import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
+import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
+import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +31,7 @@ public class MemberPaymentBatchApprovalService {
     private final MemberPaymentApprovalService singles;
     private final PaymentApprovalService approvals;
     private final ObjectMapper json;
+    private final FeeRecoveryBalanceRepository recoveryBalances;
 
     public record Selection(@NotNull Long beneficiaryUserId, @NotNull Long paymentItemId) { }
     public record Request(@NotEmpty List<@Valid @NotNull Selection> items, UUID transactionId,
@@ -64,10 +69,26 @@ public class MemberPaymentBatchApprovalService {
         List<Selection> sorted = unique.stream().sorted(Comparator.comparing(Selection::beneficiaryUserId)
                 .thenComparing(Selection::paymentItemId)).toList();
         List<MemberPaymentApprovalService.BatchLine> lines = new ArrayList<>();
+        Map<UUID, Long> remainingRecovery = new HashMap<>();
         long total = 0;
         try {
             for (Selection selection : sorted) {
-                var line = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, null);
+                var current = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, null);
+                var snapshot = current.snapshot();
+                long remaining = remainingRecovery.computeIfAbsent(snapshot.payeeConnectAccountId(), accountId ->
+                        recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(accountId, "JPY")
+                                .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L));
+                long allocated = FeeRecoveryCalculator.recoveryToApply(remaining, snapshot.chargeAmount(), snapshot.applicationFeeAmount());
+                var line = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, allocated);
+                var confirmed = line.snapshot();
+                if (!snapshot.payeeConnectAccountId().equals(confirmed.payeeConnectAccountId())
+                        || !snapshot.stripeAccountId().equals(confirmed.stripeAccountId())
+                        || snapshot.chargeAmount() != confirmed.chargeAmount()
+                        || snapshot.applicationFeeAmount() != confirmed.applicationFeeAmount()
+                        || !snapshot.feePolicy().equals(confirmed.feePolicy())) {
+                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                }
+                remainingRecovery.put(snapshot.payeeConnectAccountId(), remaining - allocated);
                 lines.add(line);
                 total = Math.addExact(total, line.prepared().amount());
             }
