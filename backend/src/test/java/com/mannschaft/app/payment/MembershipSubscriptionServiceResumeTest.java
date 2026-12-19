@@ -13,7 +13,7 @@ import com.mannschaft.app.payment.service.MembershipSubscriptionService;
 import com.mannschaft.app.payment.service.PaymentAuthorizationService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,7 +53,7 @@ class MembershipSubscriptionServiceResumeTest {
     @Mock private StripeCustomerRepository stripeCustomerRepository;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private MemberPaymentService memberPaymentService;
-    @Mock private UserRepository userRepository;
+    @Mock private BillingUserQueryService billingUsers;
 
     @InjectMocks
     private MembershipSubscriptionService service;

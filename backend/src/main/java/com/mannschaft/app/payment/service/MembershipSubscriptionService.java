@@ -1,7 +1,6 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -108,7 +107,7 @@ public class MembershipSubscriptionService {
     private final StripeCustomerRepository stripeCustomerRepository;
     private final StripePaymentProvider stripePaymentProvider;
     private final MemberPaymentService memberPaymentService;
-    private final UserRepository userRepository;
+    private final BillingUserQueryService billingUsers;
     /** 手数料折半の正典（純粋関数）。数式を再実装せず必ず本計算器を通す（初回サイクルと同一の値を得るため）。 */
     private final PaymentFeeCalculator paymentFeeCalculator;
     /** 柱③-B PR-3: 退会/退会取消の1契約ぶんを独立トランザクションで処理するオーケストレータ。 */
@@ -174,29 +173,10 @@ public class MembershipSubscriptionService {
                     MembershipPayerWithdrawalCancellationStatus.RESTORING,
                     MembershipPayerWithdrawalCancellationStatus.SUCCEEDED);
 
-    /**
-     * 【残債2 payment ドメイン公開 API】ユーザーの Stripe Customer 用メールアドレスを解決する。
-     *
-     * <p>{@link PaymentMethodService#getOrCreateStripeCustomer} が Stripe Customer 新規作成時に渡す
-     * 実メールを取得するために呼び出す。本メソッドは payment ドメイン内で唯一 {@link UserEntity}/
-     * {@link UserRepository} を直接参照する既存の凍結済みクラス（凍結 ArchUnit
-     * {@code CrossDomainEntityImportArchTest}・D-1 の既存違反）に集約する。他クラス（例:
-     * {@code PaymentMethodService}）が新規に {@code UserEntity} を直接参照すると
-     * {@code BillingPurgeEventListener → gdpr.entity.AccountPurgeCompletionStatusEntity} と同様に
-     * <b>新規</b>のクロスドメイン Entity 依存となり番人テストが fail するため、既存の凍結済み参照範囲を再利用する。</p>
-     *
-     * <p><b>退会済みユーザーは空を返す（{@code deletedAt} 非 null）。</b>
-     * ユーザーが存在しない場合も空を返す。呼び出し側（{@code PaymentMethodService}）はこの場合
-     * Stripe Customer の新規作成自体を拒否する方針とする（判断理由は呼び出し側の Javadoc 参照）。</p>
-     *
-     * @param userId 対象ユーザー ID
-     * @return メールアドレス（退会済み/不在なら空）
-     */
+    /** Stripe Customer を新規作成する際のメールアドレス。退会済み・不在の利用者は空を返す。 */
     @Transactional(readOnly = true)
     public Optional<String> resolveEmailForStripeCustomer(Long userId) {
-        return userRepository.findById(userId)
-                .filter(u -> u.getDeletedAt() == null)
-                .map(UserEntity::getEmail);
+        return billingUsers.resolveEmailForStripeCustomer(userId);
     }
 
     /**
@@ -1337,7 +1317,7 @@ public class MembershipSubscriptionService {
      * サブスクリストを一覧 DTO へ変換する（N+1 を防ぐためバッチ名前解決）。
      *
      * <p>会費項目名: {@code payment_items} をまとめて取得。
-     * 受益者表示名: {@code users} をまとめて取得（論理削除済みも含む・UserEntity.anonymize 済みの表示名を使う）。
+     * 受益者表示名: {@code users} をまとめて取得（auth ドメインの検索条件に従う）。
      * ドメイン越境は Service 層メソッド経由（CLAUDE.md 原則5）。</p>
      *
      * <p>TODO: 将来的には UserUpdatedEvent で分離予定。現在は読取専用クロスドメイン参照。</p>
@@ -1357,10 +1337,7 @@ public class MembershipSubscriptionService {
         // 受益者表示名: users を一括取得（N+1 防止）。
         Set<Long> beneficiaryIds = subs.stream().map(MembershipSubscriptionEntity::getBeneficiaryUserId)
                 .collect(Collectors.toSet());
-        Map<Long, String> displayNameMap = userRepository.findByIdIn(new java.util.ArrayList<>(beneficiaryIds))
-                .stream().collect(Collectors.toMap(
-                        UserEntity::getId,
-                        u -> u.getDisplayName() != null ? u.getDisplayName() : ""));
+        Map<Long, String> displayNameMap = billingUsers.resolveBeneficiaryDisplayNames(beneficiaryIds);
 
         return subs.stream()
                 .map(s -> MembershipSubscriptionListItemResponse.from(
