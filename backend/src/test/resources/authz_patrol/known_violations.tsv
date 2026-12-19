@@ -80,6 +80,7 @@ GET	/api/v1/teams/{teamSlug}/org-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDIN
 GET	/api/v1/teams/{teamSlug}/org-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	実在=403 SURVEY_013 / 不在=404 SURVEY_001（資源隊の実在アンケートで初めて見えた。要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/organizations/{orgId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）

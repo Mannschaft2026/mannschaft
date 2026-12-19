@@ -1,0 +1,41 @@
+package com.mannschaft.app.common.authzpatrol;
+
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.Tenant;
+import com.mannschaft.app.common.authzpatrol.PatrolEngine.UrlSpec;
+
+import java.util.Optional;
+
+/**
+ * 組（shard）ごとに作った実在資源（戦役 CMP-261216-0851 第2段、資源隊 → 主体隊への受け渡し口。契約表 §6.3）。
+ * {@code createResources} の中で作り、以後は読むだけ。
+ *
+ * <p>契約表の案との違い: ①テナント B の資源（子資源の越境の試験用）は {@link PatrolEngine.Tenant} に B が無いので
+ * {@link #idOfTenantB} で取る。②保持者（チーム・組織・本人）の別を {@link Holder} で指定する。</p>
+ */
+interface PatrolResourceIds {
+
+    /** 資源の持ち主の種類。チーム配下・組織配下・個人（作成者本人）。 */
+    enum Holder {TEAM, ORG, USER}
+
+    /**
+     * 種別・保持者の、テナント A（既定）の実在資源の ID（数値は String に、UUID・slug・トークンもそのまま）。
+     * {@link Tenant#MISSING} は存在しない値（存在秘匿の比較用）、{@link Tenant#C} は A の資源（スコープだけが別テナント）。
+     * 作っていない種別は empty。
+     */
+    Optional<String> id(PatrolResourceKind kind, Holder holder, Tenant tenant);
+
+    /** テナント B（別テナント）の実在資源の ID。子資源の越境（自テナントのパスに他テナントの子 ID）の試験用。 */
+    Optional<String> idOfTenantB(PatrolResourceKind kind, Holder holder);
+
+    /** 資源の作成者（作成者本人の経路の主体を選ぶため）。テナント A。作っていなければ -1。 */
+    long authorOf(PatrolResourceKind kind, Holder holder);
+
+    /** パス変数・クエリ引数の値（{@code RealUrls#value} が呼ぶ）。資源変数でない、または作っていない種別なら empty。 */
+    Optional<String> valueFor(PatrolRow row, String varName, String prevSegment, UrlSpec spec);
+
+    /**
+     * 書き込みで消費される資源（削除・状態遷移）の作り直しの口。状態の復元は {@code PatrolStateGuard} が持つので、
+     * 資源隊は「同じ種別の新しい実在の ID」を返す。作れなければ empty。
+     */
+    Optional<String> freshId(PatrolResourceKind kind, Holder holder);
+}

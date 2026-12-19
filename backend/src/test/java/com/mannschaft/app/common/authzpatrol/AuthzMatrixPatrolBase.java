@@ -34,7 +34,6 @@ import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -58,7 +57,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,8 +64,6 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,6 +72,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -119,6 +117,12 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     private static final Map<Integer, Fixture> FIXTURES = new HashMap<>();
     /** shard → 実行結果（1 クラスの中で 1 度だけ巡回する）。 */
     private static final Map<Integer, Run> RUNS = new HashMap<>();
+    /** shard → 巡回が作った行の台帳と後始末（{@link PatrolSandbox}）。FIXTURES と同じ寿命。 */
+    private static final Map<Integer, PatrolSandbox> SANDBOXES = new HashMap<>();
+    /** 試験データ（{@link Fixture}）→ 資源隊が作った実在資源（{@link PatrolResources}）。作り直した組（{@code runFresh}）の分も別に持つ。 */
+    private static final Map<Fixture, PatrolResources> RESOURCES = new HashMap<>();
+    /** この JVM で実際に巡回を走らせた通番（結果の使い回しでないことの証拠。報告に書く）。 */
+    private static final AtomicLong RUN_SERIAL = new AtomicLong();
 
     @Autowired
     private MockMvc mockMvc;
@@ -169,31 +173,96 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /** この shard の試験データ（無ければ作る）。作る途中で落ちても、作りかけの行は {@link PatrolSandbox#guarded} が後始末する。 */
     private Fixture ensureFixture() {
         synchronized (FIXTURES) {
             Fixture f = FIXTURES.get(shard());
             if (f == null) {
-                f = new TransactionTemplate(transactionManager).execute(tx -> createFixture(shard()));
+                PatrolSandbox sb = new PatrolSandbox(jdbc);
+                f = buildFixture(sb);
+                SANDBOXES.put(shard(), sb);
                 FIXTURES.put(shard(), f);
             }
             return f;
         }
     }
 
-    private Fixture createFixture(int shard) {
-        long u = USER_BASE + shard * 100L;
+    private PatrolSandbox ensureSandbox() {
+        ensureFixture();
+        return SANDBOXES.get(shard());
+    }
+
+    /** 新しい ID・slug（{@link PatrolIds}）で試験データを作り、作った識別子を {@code sb} に記録する。 */
+    private Fixture buildFixture(PatrolSandbox sb) {
+        try {
+            return sb.guarded(() -> new TransactionTemplate(transactionManager).execute(tx -> createFixture(shard(), sb)));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("巡回の試験データを作れなかった", e);
+        }
+    }
+
+    /** 作り直し・失敗時に、この shard の試験データと結果の保持を捨てる（次の呼び出しは新しい ID で作り直す）。 */
+    private void discardShard() {
+        synchronized (FIXTURES) {
+            PatrolSandbox sb = SANDBOXES.remove(shard());
+            FIXTURES.remove(shard());
+            RUNS.remove(shard());
+            if (sb != null) {
+                sb.cleanup();
+            }
+        }
+    }
+
+    /**
+     * 後続の隊の編集点（資源隊）: 実在資源をここで作り、{@code sb} に記録・登録する（{@link PatrolSandbox} の Javadoc）。
+     * 作ったテーブル・行を記録しない資源は、後始末も状態比較（AC-5）も対象にならない。トランザクション内で呼ばれる。
+     */
+    void createResources(Fixture f, PatrolSandbox sb) {
+        PatrolResources made = PatrolResources.create(em, transactionManager, f, sb);
+        synchronized (RESOURCES) {
+            RESOURCES.put(f, made);
+        }
+    }
+
+    /** この試験データの実在資源（作っていなければ null）。 */
+    private static PatrolResources resourcesOf(Fixture f) {
+        synchronized (RESOURCES) {
+            return RESOURCES.get(f);
+        }
+    }
+
+    /** 後続の隊の編集点（主体隊・資源隊）: 正常に成功し得る書き込みの許可リスト（{@link PatrolWritePolicy}）。既定は何も許可しない。 */
+    PatrolWritePolicy writePolicy() {
+        return PatrolWritePolicy.denyOnly();
+    }
+
+    private Fixture createFixture(int shard, PatrolSandbox sb) {
+        long maxUser = ((Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM users").getSingleResult()).longValue();
+        long u = PatrolIds.JVM.allocate("users", maxUser, USER_BASE, 10);
         long maxId = ((Number) em.createNativeQuery(
                 "SELECT GREATEST((SELECT COALESCE(MAX(id), 0) FROM teams), (SELECT COALESCE(MAX(id), 0) FROM organizations))")
                 .getSingleResult()).longValue();
-        long b = maxId + 1_000L + shard * 10L;
-        String suffix = UUID.randomUUID().toString().substring(0, 6);
-        Fixture f = new Fixture(u + 1, u + 2, u + 3, u + 4, u + 5, u + 6,
-                b + 1, "azp" + shard + "-ta-" + suffix, b + 2, "azp" + shard + "-oa-" + suffix,
-                b + 3, b + 4, b + 5, "azp" + shard + "-c-" + suffix);
+        long b = PatrolIds.JVM.allocate("tenants", maxId, 0, 10) - 1;
+        PatrolIds ids = PatrolIds.JVM;
+        Fixture f = new Fixture(u, u + 1, u + 2, u + 3, u + 4, u + 5,
+                b + 1, ids.slug("azp" + shard + "-ta"), b + 2, ids.slug("azp" + shard + "-oa"),
+                b + 3, b + 4, b + 5, ids.slug("azp" + shard + "-c"));
+        // 作る前に記録する（途中で落ちても、記録した識別子の行だけが後始末の対象になる）
+        for (long user : new long[]{f.admin(), f.member(), f.outsider(), f.otherAdmin(), f.cTeamAdmin(), f.cOrgAdmin()}) {
+            sb.recordUser(user);
+        }
+        for (long team : new long[]{f.teamA(), f.teamB(), f.idC()}) {
+            sb.recordTeam(team);
+        }
+        for (long org : new long[]{f.orgA(), f.orgB(), f.idC()}) {
+            sb.recordOrg(org);
+        }
         insertTeam(f.teamA(), "巡回 チームA", f.teamASlug());
         insertOrg(f.orgA(), "巡回 組織A", f.orgASlug());
-        insertTeam(f.teamB(), "巡回 チームB", "azp" + shard + "-tb-" + suffix);
-        insertOrg(f.orgB(), "巡回 組織B", "azp" + shard + "-ob-" + suffix);
+        insertTeam(f.teamB(), "巡回 チームB", ids.slug("azp" + shard + "-tb"));
+        insertOrg(f.orgB(), "巡回 組織B", ids.slug("azp" + shard + "-ob"));
         insertTeam(f.idC(), "巡回 チームC", f.slugC());
         insertOrg(f.idC(), "巡回 組織C", f.slugC());
         for (long user : new long[]{f.admin(), f.member(), f.outsider(), f.otherAdmin(), f.cTeamAdmin(), f.cOrgAdmin()}) {
@@ -205,6 +274,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         member(f.otherAdmin(), f.teamB(), f.orgB(), true);
         member(f.cTeamAdmin(), f.idC(), null, true);
         member(f.cOrgAdmin(), null, f.idC(), true);
+        createResources(f, sb);
         return f;
     }
 
@@ -224,90 +294,51 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     }
 
     private void insertTeam(long id, String name, String slug) {
-        em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, slug, "
-                        + "created_at, updated_at) VALUES (:id, :name, 'MEMBERS_AND_ABOVE', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("id", id).setParameter("name", name).setParameter("slug", slug).executeUpdate();
+        PatrolFixtures.insertTeam(em, id, name, slug);
     }
 
     private void insertOrg(long id, String name, String slug) {
-        em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
-                        + "supporter_enabled, version, slug, created_at, updated_at) "
-                        + "VALUES (:id, :name, 'OTHER', 'PRIVATE', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("id", id).setParameter("name", name).setParameter("slug", slug).executeUpdate();
+        PatrolFixtures.insertOrg(em, id, name, slug);
     }
 
+    /** クラスの終わりに、組が作った行をすべて後始末する（準備途中・巡回途中で落ちた組も、記録した識別子の行を消す）。 */
     @AfterAll
-    static void cleanupFixtures(@Autowired JdbcTemplate jdbc) {
-        List<Fixture> all;
+    static void cleanupFixtures() {
+        List<PatrolSandbox> all;
         synchronized (FIXTURES) {
-            all = new ArrayList<>(FIXTURES.values());
+            all = new ArrayList<>(SANDBOXES.values());
+            SANDBOXES.clear();
             FIXTURES.clear();
             RUNS.clear();
         }
-        if (all.isEmpty()) {
-            return;
-        }
-        jdbc.execute((ConnectionCallback<Void>) con -> {
-            try (Statement st = con.createStatement()) {
-                st.execute("SET FOREIGN_KEY_CHECKS = 0");
-                try {
-                    for (Fixture f : all) {
-                        String users = f.admin() + "," + f.member() + "," + f.outsider() + "," + f.otherAdmin() + ","
-                                + f.cTeamAdmin() + "," + f.cOrgAdmin();
-                        String teams = f.teamA() + "," + f.teamB() + "," + f.idC();
-                        String orgs = f.orgA() + "," + f.orgB() + "," + f.idC();
-                        for (Map.Entry<String, Set<String>> t : tablesWithScopeColumns(con).entrySet()) {
-                            Set<String> cols = t.getValue();
-                            List<String> conds = new ArrayList<>();
-                            if (cols.contains("user_id")) {
-                                conds.add("user_id IN (" + users + ")");
-                            }
-                            if (cols.contains("team_id")) {
-                                conds.add("team_id IN (" + teams + ")");
-                            }
-                            if (cols.contains("organization_id")) {
-                                conds.add("organization_id IN (" + orgs + ")");
-                            }
-                            if (cols.contains("scope_type") && cols.contains("scope_id")) {
-                                conds.add("(scope_type = 'TEAM' AND scope_id IN (" + teams + "))");
-                                conds.add("(scope_type = 'ORGANIZATION' AND scope_id IN (" + orgs + "))");
-                            }
-                            st.executeUpdate("DELETE FROM `" + t.getKey() + "` WHERE " + String.join(" OR ", conds));
-                        }
-                        st.executeUpdate("DELETE FROM users WHERE id IN (" + users + ")");
-                        st.executeUpdate("DELETE FROM teams WHERE id IN (" + teams + ")");
-                        st.executeUpdate("DELETE FROM organizations WHERE id IN (" + orgs + ")");
-                    }
-                } finally {
-                    st.execute("SET FOREIGN_KEY_CHECKS = 1");
+        RuntimeException failure = null;
+        for (PatrolSandbox sb : all) {
+            try {
+                sb.cleanup();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
                 }
             }
-            return null;
-        });
-    }
-
-    private static Map<String, Set<String>> tablesWithScopeColumns(java.sql.Connection con) throws java.sql.SQLException {
-        Map<String, Set<String>> result = new LinkedHashMap<>();
-        try (Statement st = con.createStatement();
-             var rs = st.executeQuery("SELECT c.table_name, c.column_name FROM information_schema.columns c "
-                     + "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
-                     + "WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' "
-                     + "AND c.column_name IN ('user_id','team_id','organization_id','scope_type','scope_id') "
-                     + "ORDER BY c.table_name")) {
-            while (rs.next()) {
-                result.computeIfAbsent(rs.getString(1), k -> new LinkedHashSet<>()).add(rs.getString(2));
-            }
         }
-        result.values().removeIf(cols -> !(cols.contains("user_id") || cols.contains("team_id")
-                || cols.contains("organization_id") || (cols.contains("scope_type") && cols.contains("scope_id"))));
-        return result;
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     // =====================================================================
     // 巡回の実行
     // =====================================================================
 
-    record Run(Result result, Map<String, Integer> rowCountChanges, int rowsInShard, long millis) {
+    /**
+     * @param clientCalls MockMvc へ実際に発行した要求の数（判定エンジンの集計 {@code calls} とは別に数える。結果の使い回しでない証拠）
+     * @param serial      この JVM で巡回を実際に走らせた通番
+     * @param teamA       この実行が使ったチーム A の ID（作り直しで別 ID になる証拠）
+     */
+    record Run(Result result, Map<String, Integer> rowCountChanges, int rowsInShard, long millis, int clientCalls, long serial,
+               long teamA) {
     }
 
     private synchronized Run run() throws IOException {
@@ -315,17 +346,62 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         if (cached != null) {
             return cached;
         }
-        long start = System.currentTimeMillis();
         Fixture fixture = ensureFixture();
+        PatrolSandbox sb = SANDBOXES.get(shard());
+        Run run;
+        try {
+            run = runOn(fixture, sb);
+        } catch (Exception | Error e) {
+            // 失敗した組の試験データは残さない（後続の試験は新しい ID で作り直す）
+            try {
+                discardShard();
+            } catch (RuntimeException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);
+            }
+            if (e instanceof IOException io) {
+                throw io;
+            }
+            if (e instanceof RuntimeException re) {
+                throw re;
+            }
+            if (e instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException(e);
+        }
+        RUNS.put(shard(), run);
+        report(run);
+        return run;
+    }
+
+    /**
+     * 同じ JVM で、この shard の試験データを新しい ID で作り直して巡回をもう一度走らせる（結果は保持せず、終わったら後始末する。
+     * AC-1: 同じ JVM 内の再利用でも違反集合・要求数が同じ。AC-3: 作り直しの ID が先の実行と重ならない）。
+     */
+    private Run runFresh() throws Exception {
+        PatrolSandbox sb = new PatrolSandbox(jdbc);
+        Fixture fixture = buildFixture(sb);
+        try {
+            return sb.guarded(() -> runOn(fixture, sb));
+        } finally {
+            sb.cleanup();
+        }
+    }
+
+    private Run runOn(Fixture fixture, PatrolSandbox sb) throws Exception {
+        long start = System.currentTimeMillis();
+        long serial = RUN_SERIAL.incrementAndGet();
         List<PatrolRow> rows = PatrolShards.rowsOf(PatrolRow.loadClassification(), shard());
         RealUrls urls = new RealUrls(fixture);
         enableFeatureKeys(rows, urls);
-        PatrolEngine engine = new PatrolEngine(urls, new MockMvcClient(fixture));
+        MockMvcClient client = new MockMvcClient(fixture);
+        PatrolEngine engine = new PatrolEngine(urls, client, sb.guard(), writePolicy());
         engine.runReadPhase(rows);
-        // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる
-        Map<String, Long> before = rowCounts();
+        // 書き込み系は拒否が期待される主体でしか叩かない（AC-13）。巡回の前後で全テーブルの行数が変わらないことを確かめる。
+        // 要求ごとの状態比較・復元（WRITE_STATE_CHANGED）は PatrolStateGuard が行う
+        Map<String, Long> before = PatrolSandbox.rowCounts(jdbc);
         engine.runWritePhase(rows);
-        Map<String, Long> after = rowCounts();
+        Map<String, Long> after = PatrolSandbox.rowCounts(jdbc);
         Map<String, Integer> changes = new TreeMap<>();
         for (Map.Entry<String, Long> e : after.entrySet()) {
             long b = before.getOrDefault(e.getKey(), 0L);
@@ -340,10 +416,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                         "WRITE_ROWS_CHANGED", "書き込み系の巡回で行数が " + e.getValue() + " 変化"));
             }
         }
-        Run run = new Run(engine.result(), changes, rows.size(), System.currentTimeMillis() - start);
-        RUNS.put(shard(), run);
-        report(run);
-        return run;
+        return new Run(engine.result(), changes, rows.size(), System.currentTimeMillis() - start, client.calls.get(), serial,
+                fixture.teamA());
     }
 
     /** 巡回が自分で作る観測用の行（リクエストの記録など）。テーブル名の一覧は資源 {@code authz_patrol/rowcount_ignored_tables.txt}（理由つき）。 */
@@ -366,16 +440,6 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             names.add(c[0]);
         }
         return names;
-    }
-
-    private Map<String, Long> rowCounts() {
-        List<String> tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables "
-                + "WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'", String.class);
-        Map<String, Long> counts = new TreeMap<>();
-        for (String t : tables) {
-            counts.put(t, jdbc.queryForObject("SELECT COUNT(*) FROM `" + t + "`", Long.class));
-        }
-        return counts;
     }
 
     /** 本番と同じく機能別キーは有効にする（試験スキーマは seed を流さず、行の無いキーはフェイルクローズで閉じる）。 */
@@ -404,6 +468,8 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
     private final class MockMvcClient implements Client {
         private final Fixture fixture;
+        /** MockMvc へ実際に発行した要求の数。 */
+        final AtomicInteger calls = new AtomicInteger();
 
         MockMvcClient(Fixture fixture) {
             this.fixture = fixture;
@@ -411,6 +477,12 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
         @Override
         public Obs call(Subject subject, String method, String url, boolean multipart) {
+            return call(subject, method, url, multipart, null);
+        }
+
+        @Override
+        public Obs call(Subject subject, String method, String url, boolean multipart, String requestBody) {
+            calls.incrementAndGet();
             HttpMethod http = HttpMethod.valueOf(method);
             MockHttpServletRequestBuilder rb;
             if (multipart) {
@@ -418,7 +490,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             } else {
                 rb = MockMvcRequestBuilders.request(http, url);
                 if (http != HttpMethod.GET && http != HttpMethod.DELETE) {
-                    rb.contentType(MediaType.APPLICATION_JSON).content("{}");
+                    rb.contentType(MediaType.APPLICATION_JSON).content(requestBody == null ? "{}" : requestBody);
                 }
             }
             if (subject != Subject.UNAUTH) {
@@ -471,6 +543,10 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
     private final class RealUrls implements UrlFactory {
         private final Fixture f;
+        /** 資源隊が作った実在資源（無ければ従来どおり存在しない値で埋める）。 */
+        private final PatrolResources resources;
+        /** 直近の {@link #url} の対象行（資源の値を行のパスから引く）。 */
+        private PatrolRow currentRow;
         /** 同じ method・パスに JSON 用と multipart 用の 2 つのハンドラがあるときは、登録の順序に依存せず JSON 用を選ぶ。 */
         private record Entry(HandlerMethod handler, boolean multipart) {
         }
@@ -479,6 +555,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
 
         RealUrls(Fixture f) {
             this.f = f;
+            this.resources = resourcesOf(f);
             for (Map.Entry<RequestMappingInfo, HandlerMethod> e : handlerMapping.getHandlerMethods().entrySet()) {
                 Set<RequestMethod> methods = e.getKey().getMethodsCondition().getMethods();
                 boolean multipart = e.getKey().getConsumesCondition().getConsumableMediaTypes().stream()
@@ -561,6 +638,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 return null;
             }
             unrealScope = false;
+            currentRow = row;
             Map<String, MethodParameter> pathParams = new HashMap<>();
             List<MethodParameter> queries = new ArrayList<>();
             for (MethodParameter mp : handler.getMethodParameters()) {
@@ -618,6 +696,14 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             if (type.isArray() || Collection.class.isAssignableFrom(type)) {
                 type = param == null ? String.class : ResolvableType.forMethodParameter(param).getNested(2).resolve(String.class);
             }
+            // 実在資源（資源隊）: スコープ変数・userId 以外の資源変数は、作った実在の値で埋める（作っていない種別は従来どおり）
+            if (resources != null && currentRow != null && !PatrolEngine.isGenericScopeVar(name)
+                    && !PatrolEngine.isTeamVar(prev, name) && !PatrolEngine.isOrgVar(prev, name) && !lower.equals("userid")) {
+                Optional<String> real = resources.valueFor(currentRow, name, prev, spec);
+                if (real.isPresent() && fitsType(type, real.get())) {
+                    return real.get();
+                }
+            }
             String v;
             if (PatrolEngine.isGenericScopeVar(name)) {
                 v = lower.equals("scopeid") ? scopeId(spec.generic(), spec, false)
@@ -669,11 +755,17 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             return v;
         }
 
+        /** 直近の対象行が PUBLIC 区分で、公開テナント D を作れている（公開ページの行は D のスコープで叩く）。 */
+        private boolean publicRow() {
+            return resources != null && resources.hasPublicTenant() && currentRow != null
+                    && "PUBLIC".equals(currentRow.classification());
+        }
+
         private String scopeId(ScopeKind kind, UrlSpec spec, boolean slug) {
             return switch (spec.tenant()) {
                 case MISSING -> slug ? NO_SUCH_SLUG : String.valueOf(NO_SUCH_ID);
                 case C -> slug ? f.slugC() : String.valueOf(f.idC());
-                case A -> kind == ScopeKind.TEAM
+                case A -> publicRow() ? resources.publicScope(kind, slug) : kind == ScopeKind.TEAM
                         ? (slug ? f.teamASlug() : String.valueOf(f.teamA()))
                         : (slug ? f.orgASlug() : String.valueOf(f.orgA()));
             };
@@ -703,6 +795,22 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
                 || type == com.mannschaft.app.config.TeamScopeId.class || type == com.mannschaft.app.config.OrgScopeId.class;
     }
 
+    /** 資源の値が引数の型に束縛できるか（束縛できない値は認可に届かず 400 になるので使わない）。 */
+    private static boolean fitsType(Class<?> type, String value) {
+        if (isIntegral(type)) {
+            return value.matches("\\d+");
+        }
+        if (type == UUID.class) {
+            try {
+                UUID.fromString(value);
+                return true;
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        return !type.isEnum();
+    }
+
     private static boolean isIntegral(Class<?> type) {
         return type == Long.class || type == long.class || type == Integer.class || type == int.class
                 || type == Short.class || type == short.class;
@@ -729,6 +837,12 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         out.append("meta\tconfusionCalls\t").append(r.confusionCalls).append('\n');
         out.append("meta\tconfusionSkippedMixed\t").append(r.confusionSkippedMixed).append('\n');
         out.append("meta\tmillis\t").append(run.millis()).append('\n');
+        out.append("meta\tclientCalls\t").append(run.clientCalls()).append('\n');
+        out.append("meta\twriteRestores\t").append(r.writeRestores).append('\n');
+        out.append("meta\twriteControlsCalled\t").append(r.writeControlsCalled).append('\n');
+        out.append("meta\twriteControlsSucceeded\t").append(r.writeControlsSucceeded).append('\n');
+        out.append("runinfo\t").append(shard()).append('\t').append("serial=").append(run.serial()).append('\t')
+                .append("pid=").append(ProcessHandle.current().pid()).append('\t').append("teamA=").append(run.teamA()).append('\n');
         r.coverage.forEach((inv, a) -> out.append("coverage\t").append(inv).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
         r.skips.forEach((inv, m) -> m.forEach((reason, n) -> out.append("skip\t").append(inv).append('\t').append(reason).append('\t').append(n).append('\n')));
         r.censusByClass.forEach((cls, m) -> m.forEach((k, n) -> out.append("census\t").append(cls).append('\t').append(k).append('\t').append(n).append('\n')));
@@ -736,6 +850,7 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         r.reach.forEach((cls, a) -> out.append("reach\t").append(cls).append('\t').append(a[0]).append('\t').append(a[1]).append('\n'));
         r.uncontrolled.forEach(u -> out.append("uncontrolled\t").append(u.method()).append('\t').append(u.path()).append('\t')
                 .append(u.classification()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n'));
+        appendResourceReport(out, r);
         r.violations.values().forEach(v -> out.append("violation\t").append(v.key()).append('\t').append(v.evidence()).append('\n'));
         run.rowCountChanges().forEach((t, n) -> out.append("rowchange\t").append(t).append('\t').append(n).append('\n'));
         Files.createDirectories(Paths.get(OUT_DIR));
@@ -750,6 +865,27 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         System.out.printf("[authz-patrol shard%d] 対象 %d 行 / 要求 %d 件 / %d ms%n  応答の分類(区分別): %s%n  違反 %d 件、正常対照の到達(区分別 [対象,成立]): %s%n",
                 shard(), r.rows, r.calls, run.millis(), r.censusByClass, r.violations.size(),
                 r.reach.entrySet().stream().map(e -> e.getKey() + Arrays.toString(e.getValue())).collect(Collectors.joining(" ")));
+    }
+
+    /** 資源隊の報告: 作れた資源の数・作れなかった種別（未対応。AC-11）・未到達の GET の理由区分（AC-10）。 */
+    private void appendResourceReport(StringBuilder out, Result r) throws IOException {
+        PatrolResources res = resourcesOf(ensureFixture());
+        if (res != null) {
+            res.madeCounts().forEach((k, n) -> out.append("resource\t").append(k).append('\t').append(n).append('\n'));
+            res.unsupported().forEach((k, why) -> out.append("unsupported\t").append(k).append('\t').append(why).append('\n'));
+        }
+        Map<String, PatrolRow> byKey = PatrolRow.loadClassification().stream().collect(Collectors.toMap(PatrolRow::key, row -> row));
+        for (PatrolEngine.Uncontrolled u : r.uncontrolled) {
+            if (u.classification().contains("/")) {
+                continue; // 書き込みの正常対照・個別契約（到達率の分母ではない）
+            }
+            PatrolRow row = byKey.get(u.method() + "\t" + u.path());
+            List<String> unresolved = row == null || res == null ? null : PatrolResourceValues.unresolvedVars(res, row);
+            PatrolReachReason reason = row == null ? PatrolReachReason.RESOURCE_UNSUPPORTED
+                    : PatrolReachReason.classify(row, u.kind(), u.evidence(), unresolved);
+            out.append("unreached\t").append(u.classification()).append('\t').append(u.method()).append('\t').append(u.path())
+                    .append('\t').append(reason.label()).append('\t').append(u.kind()).append('\t').append(u.evidence()).append('\n');
+        }
     }
 
     static boolean isRegenerate() {
@@ -821,6 +957,21 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
             assertThat(urls.url(r, UrlSpec.missing())).as(r.key() + " 不在側").isNotNull();
             assertThat(urls.url(r, new UrlSpec(Tenant.C, ScopeKind.TEAM))).as(r.key() + " 取り違え").isNotNull();
         }
+    }
+
+    @Test
+    @DisplayName("AC-1・AC-3 同じ JVM で試験データを新しい ID で作り直して再実行しても、違反集合と発行した要求数が同じで、ID は先の実行と重ならず、巡回が作った行は残らない")
+    void ac1_同一JVMで作り直して再実行しても同じ() throws Exception {
+        Run first = run();
+        Map<String, Long> before = PatrolSandbox.rowCounts(jdbc);
+        Run again = runFresh();
+        Map<String, Long> after = PatrolSandbox.rowCounts(jdbc);
+        assertThat(again.serial()).as("使い回しでなく、実際に巡回をやり直している").isGreaterThan(first.serial());
+        assertThat(again.clientCalls()).as("発行した要求数").isPositive().isEqualTo(first.clientCalls());
+        assertThat(again.result().violations.keySet()).as("違反集合").isEqualTo(first.result().violations.keySet());
+        assertThat(again.teamA()).as("作り直したチーム A の ID は、先の実行（後始末前）と重ならない").isNotEqualTo(first.teamA());
+        assertThat(after).as("作り直した巡回が作った行は、後始末のあと 1 行も残らない（error_reports を含む全テーブルの行数が同じ）")
+                .isEqualTo(before);
     }
 
     @Test
@@ -906,9 +1057,17 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("第2段 AC-5 書き込み要求のたびに、巡回が作った資源の内容（行の集合とハッシュ）が変わらない（変わったら WRITE_STATE_CHANGED。変えた状態は要求前へ復元済み）")
+    void ac5_書き込みで状態が変わらない() throws IOException {
+        Run run = run();
+        assertThat(run.result().writesCalled).as("状態比較は書き込み要求のたびに行う（書き込み要求を叩いている）").isPositive();
+        assertLedger(Set.of("WRITE_STATE_CHANGED"));
+    }
+
+    @Test
     @DisplayName("AC-11 実測の違反集合が例外台帳と完全一致する（台帳に無い違反で赤、直ったのに台帳に残る行でも赤）")
     void ac11_例外台帳と完全一致() throws IOException {
         assertLedger(Set.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX", "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX",
-                "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED"));
+                "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED", "WRITE_STATE_CHANGED"));
     }
 }

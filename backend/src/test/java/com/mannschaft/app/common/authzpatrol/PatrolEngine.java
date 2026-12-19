@@ -27,7 +27,14 @@ import java.util.TreeMap;
  *   <li>{@code EXISTENCE_HIDING}: 別テナントの実在する ID／slug と存在しない ID／slug で、応答の status・error.code・message が割れた（AC-6）。</li>
  *   <li>{@code TYPE_CONFUSION_2XX}: 同じ数値 ID／同じ slug を持つチームと組織を取り違えた要求が 2xx になった（AC-10）。</li>
  *   <li>{@code WRITE_ROWS_CHANGED}: 書き込み系の巡回の前後で、試験データのテーブルの行数が変わった（AC-13。実コンテキストの巡回だけが記録する）。</li>
+ *   <li>{@code WRITE_STATE_CHANGED}: 拒否が期待される書き込み要求の前後で、巡回が作った資源の内容（行の集合とハッシュ）が変わった
+ *       （UPDATE・論理削除・物理削除・INSERT のいずれか。第2段 AC-5）。変わった状態は次の要求の前に復元する（{@link WriteGuard}）。</li>
  * </ul>
+ *
+ * <h2>書き込みの許可リスト（第2段 AC-6）</h2>
+ * <p>書き込み系は、①拒否が期待される主体（{@link #deniedSubjects}・種別取り違えの主体）、②{@link PatrolWritePolicy} に
+ * 登録した正常対照・個別契約の主体、でしか叩かない。それ以外の主体で叩こうとすると {@link #requireWriteAllowed} が例外にする。
+ * 叩いた要求はすべて {@link WriteGuard} の検出・復元の対象になる。</p>
  */
 public final class PatrolEngine {
 
@@ -79,6 +86,63 @@ public final class PatrolEngine {
     /** 要求の出し手。 */
     public interface Client {
         Obs call(Subject subject, String method, String url, boolean multipart);
+
+        /** 本文つきの要求（正常対照・個別契約の書き込み用）。既定は本文を無視する（空の JSON を送る出し手向け）。 */
+        default Obs call(Subject subject, String method, String url, boolean multipart, String body) {
+            return call(subject, method, url, multipart);
+        }
+    }
+
+    /**
+     * 書き込み要求の前後で巡回が作った資源の状態を比べ、変わっていたら要求前へ復元する（第2段 AC-5）。実装は
+     * {@code PatrolStateGuard}（DB）。判定エンジンは DB を知らない。
+     */
+    public interface WriteGuard {
+        /** 何もしない（検出力の対照など、状態を持たない巡回向け）。 */
+        WriteGuard NONE = new WriteGuard() {
+            @Override
+            public Object begin() {
+                return null;
+            }
+
+            @Override
+            public String end(Object token) {
+                return null;
+            }
+
+            @Override
+            public void abort(Object token, Throwable cause) {
+            }
+        };
+
+        /** 要求の直前の状態を記録する。 */
+        Object begin();
+
+        /**
+         * 要求の直後に比べ、変わっていれば要求前の状態へ復元して変化の説明を返す（変化なしは null）。
+         * 復元できなければ {@link PatrolStateRestoreException}（当該の組を失敗として中断する）。
+         */
+        String end(Object token);
+
+        /** 要求が途中で例外になったとき、次の要求の前に要求前の状態へ復元する。復元できなければ {@link PatrolStateRestoreException}。 */
+        void abort(Object token, Throwable cause);
+    }
+
+    /** 状態を要求前へ戻せなかった。巡回の続行は後続の主体の観測を汚すので、当該の組を中断する。 */
+    public static final class PatrolStateRestoreException extends RuntimeException {
+        public PatrolStateRestoreException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** 書き込み要求の目的。 */
+    public enum Purpose {
+        /** 拒否が期待される主体（失敗するべき書き込み）。 */
+        DENIED_EXPECTED,
+        /** 正常対照（成功するべき書き込み。変化は違反にしない）。 */
+        CONTROL,
+        /** 個別契約（行ごとに期待する応答を決めた書き込み。変化は違反にしない）。 */
+        CONTRACT
     }
 
     /** URL の作り手。 */
@@ -123,6 +187,10 @@ public final class PatrolEngine {
         public int rowsUnmapped;
         public int writesNotCalled;
         public int writesCalled;
+        public int writeControlsCalled;
+        public int writeControlsSucceeded;
+        /** 書き込み要求で状態が変わって復元した回数（違反・正常対照の成功を含む）。 */
+        public int writeRestores;
         public int existenceTargets;
         public int existenceMatched;
         public int confusionTargets;
@@ -167,11 +235,19 @@ public final class PatrolEngine {
 
     private final UrlFactory urls;
     private final Client client;
+    private final WriteGuard guard;
+    private final PatrolWritePolicy policy;
     private final Result result = new Result();
 
     public PatrolEngine(UrlFactory urls, Client client) {
+        this(urls, client, WriteGuard.NONE, PatrolWritePolicy.denyOnly());
+    }
+
+    public PatrolEngine(UrlFactory urls, Client client, WriteGuard guard, PatrolWritePolicy policy) {
         this.urls = urls;
         this.client = client;
+        this.guard = guard;
+        this.policy = policy;
     }
 
     public Result result() {
@@ -260,12 +336,22 @@ public final class PatrolEngine {
             result.censusByClass.computeIfAbsent(row.classification(), k -> new EnumMap<>(Kind.class))
                     .merge(Kind.UNRESOLVED, 1, Integer::sum);
             invariants.forEach(i -> result.skip(i, SKIP_UNMAPPED));
+            // 到達率の分母は台帳上の正常対照の対象 GET 全件に固定する（URL を作れない行も分母に入れ、未到達として数える。第2段 AC-10）
+            if (row.isRead() && !row.sysAdminOnly() && !"UNDETERMINED".equals(row.classification())) {
+                result.reach.computeIfAbsent(row.classification(), k -> new int[2])[0]++;
+                result.uncontrolled.add(new Uncontrolled(row.method(), row.path(), row.classification(), Kind.UNRESOLVED,
+                        "URL を作れない（ハンドラ未解決）"));
+            }
             return;
         }
         boolean multipart = urls.multipart(row);
         if (!row.isRead() && denied.isEmpty()) {
-            result.writesNotCalled++;
-            result.skip("SERVER_5XX", SKIP_NO_DENIED_SUBJECT);
+            if (policy.contractsOf(row).isEmpty()) {
+                result.writesNotCalled++;
+                result.skip("SERVER_5XX", SKIP_NO_DENIED_SUBJECT);
+            } else {
+                runContracts(row, denied, real, multipart);
+            }
             return;
         }
         result.checked("SERVER_5XX");
@@ -320,6 +406,28 @@ public final class PatrolEngine {
                 runConfusion(row, shape, multipart);
             }
         }
+        if (!row.isRead()) {
+            runContracts(row, denied, real, multipart);
+        }
+    }
+
+    /** 許可リスト（{@link PatrolWritePolicy}）に登録された正常対照・個別契約の書き込み。ほかの主体では叩かない。 */
+    private void runContracts(PatrolRow row, Map<Subject, String> denied, String url, boolean multipart) {
+        for (PatrolWritePolicy.Contract c : policy.contractsOf(row)) {
+            if (denied.containsKey(c.subject()) || c.subject() == Subject.UNAUTH) {
+                throw new IllegalStateException("正常対照・個別契約の主体が、拒否が期待される主体と重なっている: " + row.key() + " " + c.subject());
+            }
+            result.writeControlsCalled++;
+            Obs obs = call(row, c.subject(), url, multipart, c.purpose(), c.body());
+            Kind kind = kindOf(row, obs);
+            boolean met = c.expectedStatus() == 0 ? kind == Kind.SUCCESS : obs.status() == c.expectedStatus();
+            if (met) {
+                result.writeControlsSucceeded++;
+            } else {
+                result.uncontrolled.add(new Uncontrolled(row.method(), row.path(), row.classification() + "/" + c.purpose(), kind,
+                        obs.brief()));
+            }
+        }
     }
 
     private void runConfusion(PatrolRow row, ScopeShape shape, boolean multipart) {
@@ -359,7 +467,50 @@ public final class PatrolEngine {
     }
 
     private Obs call(PatrolRow row, Subject subject, String url, boolean multipart) {
-        Obs obs = client.call(subject, row.method(), url, multipart);
+        return call(row, subject, url, multipart, Purpose.DENIED_EXPECTED, null);
+    }
+
+    /**
+     * 書き込みを叩いてよい主体かの検査（許可リスト。AC-6）。拒否が期待される目的では、{@link #deniedSubjects} の主体か種別取り違えの主体だけ。
+     * 正常対照・個別契約は {@link PatrolWritePolicy} に登録されたものだけが {@link #runContracts} から来る。
+     */
+    static void requireWriteAllowed(PatrolRow row, Subject subject, Purpose purpose, PatrolWritePolicy policy) {
+        if (row.isRead()) {
+            return;
+        }
+        boolean ok = switch (purpose) {
+            case DENIED_EXPECTED -> deniedSubjects(row).containsKey(subject)
+                    || subject == Subject.CONFUSION_TEAM_ADMIN || subject == Subject.CONFUSION_ORG_ADMIN;
+            case CONTROL, CONTRACT -> policy.contractsOf(row).stream().anyMatch(c -> c.subject() == subject && c.purpose() == purpose);
+        };
+        if (!ok) {
+            throw new IllegalStateException("許可リストに無い書き込み: " + row.key() + " 主体=" + subject + " 目的=" + purpose);
+        }
+    }
+
+    private Obs call(PatrolRow row, Subject subject, String url, boolean multipart, Purpose purpose, String body) {
+        boolean write = !row.isRead();
+        requireWriteAllowed(row, subject, purpose, policy);
+        Object token = write ? guard.begin() : null;
+        Obs obs;
+        try {
+            obs = body == null ? client.call(subject, row.method(), url, multipart)
+                    : client.call(subject, row.method(), url, multipart, body);
+        } catch (RuntimeException | Error e) {
+            if (write) {
+                guard.abort(token, e);
+            }
+            throw e;
+        }
+        if (write) {
+            String changed = guard.end(token);
+            if (changed != null) {
+                result.writeRestores++;
+                if (purpose == Purpose.DENIED_EXPECTED) {
+                    result.addViolation(new Violation(row.method(), row.path(), subject, "WRITE_STATE_CHANGED", changed));
+                }
+            }
+        }
         Kind kind = kindOf(row, obs);
         result.count(row.classification(), subject, kind);
         if (!row.isRead()) {

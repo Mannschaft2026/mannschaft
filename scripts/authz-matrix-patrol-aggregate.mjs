@@ -10,7 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dir = path.join(root, 'backend', 'build', 'authz-patrol');
+// --dir <報告のあるディレクトリ> で別の場所（例: 検証コピーから写した証跡）を読める。既定は backend/build/authz-patrol
+const dirArg = process.argv.indexOf('--dir');
+const dir = dirArg >= 0 ? path.resolve(process.argv[dirArg + 1]) : path.join(root, 'backend', 'build', 'authz-patrol');
 const files = (prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(prefix)).sort().map((f) => path.join(dir, f));
 
 // shard 0〜3 のファイルが同一実行（runid が一致）で揃っているか確かめる。不足・混在なら失敗させる
@@ -58,6 +60,9 @@ const bySubject = {};
 const reach = {};
 const violations = [];
 const uncontrolled = [];
+const unreached = [];
+const unsupportedKinds = [];
+const resourcesMade = {};
 const rowchange = {};
 const add = (o, k, n) => { o[k] = (o[k] || 0) + n; };
 for (const f of reports) {
@@ -71,6 +76,9 @@ for (const f of reports) {
       case 'subject': add(bySubject[c[1]] ??= {}, c[2], Number(c[3])); break;
       case 'reach': { const r = (reach[c[1]] ??= [0, 0]); r[0] += Number(c[2]); r[1] += Number(c[3]); break; }
       case 'uncontrolled': uncontrolled.push(c.slice(1)); break;
+      case 'unreached': unreached.push(c.slice(1)); break;
+      case 'unsupported': unsupportedKinds.push(c.slice(1)); break;
+      case 'resource': add(resourcesMade, c[1], Number(c[2])); break;
       case 'violation': violations.push(c.slice(1)); break;
       case 'rowchange': add(rowchange, c[1], Number(c[2])); break;
       default: break;
@@ -90,6 +98,37 @@ console.log('[認可到達率（GET の対象で ADMIN（SELF は本人）が 2x
 const reachRows = {};
 for (const [k, [n, ok]] of Object.entries(reach)) reachRows[k] = { 対象: n, 成立: ok, 入力生成不能: n - ok, 到達率: `${n ? ((100 * ok) / n).toFixed(1) : '-'}%` };
 console.table(reachRows);
+// 到達率の分母は、分類台帳上の正常対照の対象 GET 全件（URL を作れない・未対応・未解決も含む。運営専用・UNDETERMINED は除く）に固定する。
+// 分母が 0 件の区分は達成扱いにしない。目標は SCOPE_MEMBER・PUBLIC・ADMIN・SELF が 80% 以上（DELEGATED は権限の seed を要するので別枠）。
+const classificationFile = path.join(root, 'docs', 'security', 'authz_scope_in_classification.tsv');
+const expectedDenominator = {};
+for (const l of fs.readFileSync(classificationFile, 'utf8').split('\n')) {
+  if (!l || l.startsWith('#')) continue;
+  const c = l.split('\t');
+  if (c[0] !== 'GET' || c[3] === 'UNDETERMINED' || (c[3] === 'ADMIN' && c[6].startsWith('SYSTEM_ADMIN:'))) continue;
+  add(expectedDenominator, c[3], 1);
+}
+const TARGET = 80;
+const goalRows = {};
+for (const cls of ['SCOPE_MEMBER', 'PUBLIC', 'ADMIN', 'SELF', 'DELEGATED']) {
+  const [n, ok] = reach[cls] || [0, 0];
+  const denom = expectedDenominator[cls] || 0;
+  const rate = n ? (100 * ok) / n : 0;
+  const note = n === 0 ? '分母0件（達成扱いにしない）' : n !== denom ? `分母が台帳(${denom})と不一致（達成扱いにしない）` : cls === 'DELEGATED' ? '別枠（権限の seed は主体隊）' : rate >= TARGET ? '達成' : '未達';
+  goalRows[cls] = { 分母_台帳: denom, 分母_巡回: n, 成立: ok, 到達率: `${rate.toFixed(1)}%`, 目標80: note };
+}
+console.log('[到達率の目標判定（分母は分類台帳の正常対照対象 GET 全件に固定）]');
+console.table(goalRows);
+const reasonTable = {};
+for (const u of unreached) { const cls = u[0]; const reason = u[3]; ((reasonTable[cls] ??= {})[reason] = (reasonTable[cls][reason] || 0) + 1); }
+console.log('[未到達の GET の理由区分（推定）]');
+console.table(reasonTable);
+if (Object.keys(resourcesMade).length) { console.log('[作った実在資源（種別ごとの件数。保持者×テナント×shard）]'); console.table(resourcesMade); }
+const uns = {};
+for (const u of unsupportedKinds) (uns[u[0]] ??= new Set()).add(u[1]);
+if (Object.keys(uns).length) { console.log('[資源の種別で作れなかったもの（未対応）]'); console.table(Object.fromEntries(Object.entries(uns).map(([k, v]) => [k, [...v][0]]))); }
+else console.log('[資源の種別で作れなかったもの（未対応）] なし');
+if (process.argv.includes('--unreached')) { for (const u of unreached) console.log(['unreached', ...u].join('\t')); }
 const byInv = {};
 for (const v of violations) add(byInv, v[3], 1);
 console.log('[不変条件ごとの違反件数]');
@@ -100,5 +139,6 @@ for (const [inv, [t, ch]] of Object.entries(coverage)) cov[inv] = { 対象: t, �
 console.table(cov);
 console.log(`存在秘匿: 対象 ${meta.existenceTargets} / 一致 ${meta.existenceMatched}。種別取り違え: 対象 ${meta.confusionTargets} / 要求 ${meta.confusionCalls} / 混在で対象外 ${meta.confusionSkippedMixed}`);
 console.log(`ハンドラを引けなかった行: ${meta.rowsUnmapped}`);
+console.log(`実際に発行した要求（MockMvc）: ${meta.clientCalls ?? '-'} 件（判定エンジンの集計 ${meta.calls} 件と一致するのは、行単位の未解決が無いとき）。書き込みで状態が変わって復元した回数: ${meta.writeRestores ?? '-'}。書き込みの正常対照: 要求 ${meta.writeControlsCalled ?? 0} / 成立 ${meta.writeControlsSucceeded ?? 0}`);
 if (Object.keys(rowchange).length) { console.log('[書き込み巡回で行数が変わったテーブル]'); console.table(rowchange); }
 console.log(`\n違反 ${violations.length} 件。5xx = ${byInv.SERVER_5XX || 0} 件。入力生成不能 ${uncontrolled.length} 件。`);
