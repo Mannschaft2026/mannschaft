@@ -26,18 +26,20 @@ class BillingPlanContinuationApprovalService {
     private final BillingContractChangeRepository changes;
     private final BillingChangePreviewRepository previews;
     private final PaymentApprovalService approvals;
+    private final com.mannschaft.app.billing.BillingPlanChangeGateway gateway;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     record Context(UUID contractId, UUID changeId, UUID previewId, UUID operationId, UUID customerId,
                    String customerRef, String subscriptionRef, String invoiceRef, long changeVersion,
-                   String fromPlan, String toPlan, Instant expiresAt, Instant nextAt, String amountSnapshot) { }
+                   String fromPlan, String toPlan, Instant expiresAt, Instant nextAt, String amountSnapshot, String intentRef, String paymentMethodRef, String paymentMethodBrand, String paymentMethodLast4) { }
     record Resolved(PaymentApprovalStore.ApprovalBinding binding, Context context,
                     BillingPlanChangePreviewService.AmountSnapshot amount) { }
     record Prepared(UUID transactionId, UUID contractId, UUID changeId, String fromPlan, String toPlan,
                     long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt,
                     java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
-                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> nextLines) { }
+                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> nextLines,
+                    String paymentMethodBrand, String paymentMethodLast4) { }
 
     Resolved resolve(PaymentApprovalActor actor, UUID contractId, UUID changeId) {
         var attempt = plans.requireOwnedAttempt(actor, contractId, changeId, null, null);
@@ -63,15 +65,32 @@ class BillingPlanContinuationApprovalService {
         if (amount.stripeAmountDueNow() < 0 || amount.currency() == null || amount.currency().isBlank()
                 || amount.lines() == null || amount.nextInvoice() == null || amount.nextInvoice().amountDue() == null
                 || amount.nextInvoice().lines() == null) throw required();
+        var action = gateway.retrievePaymentAction(change.getStripeSubscriptionRef(), change.getStripeInvoiceRef())
+                .orElseThrow(BillingPlanContinuationApprovalService::required);
+        if (action.intentRef() == null || action.intentRef().isBlank() || action.paymentMethodRef() == null
+                || !Objects.equals(action.paymentMethodRef(), attempt.getPaymentMethodRef())
+                || !Objects.equals(action.invoiceRef(), change.getStripeInvoiceRef())
+                || !Objects.equals(action.customerRef(), attempt.getStripeCustomerRef())
+                || !Objects.equals(action.subscriptionRef(), change.getStripeSubscriptionRef())
+                || !Objects.equals(action.operationRef(), change.getOperationId().toString())
+                || action.intentAmount() == null || action.invoiceAmount() == null
+                || action.intentAmount() != amount.stripeAmountDueNow() || action.invoiceAmount() != amount.stripeAmountDueNow()
+                || action.intentCurrency() == null || !amount.currency().equalsIgnoreCase(action.intentCurrency())
+                || action.invoiceCurrency() == null || !amount.currency().equalsIgnoreCase(action.invoiceCurrency())
+                || !Objects.equals(action.lines(), amount.lines())) throw required();
+        var display = gateway.paymentMethodDisplay(action.paymentMethodRef(), attempt.getStripeCustomerRef());
+        if (display == null || display.brand() == null || display.brand().isBlank() || display.last4() == null
+                || !display.last4().matches("[0-9]{4}")) throw required();
+        plans.pinPaymentIntent(changeId, action.intentRef());
         var context = new Context(contractId, changeId, preview.getId(), change.getOperationId(), attempt.getBillingCustomerId(),
                 attempt.getStripeCustomerRef(), change.getStripeSubscriptionRef(), change.getStripeInvoiceRef(), change.getVersion(),
-                change.getFromPlanKey(), change.getToPlanKey(), change.getPendingUpdateExpiresAt(), preview.getPeriodEnd(), preview.getAmountSnapshot());
+                change.getFromPlanKey(), change.getToPlanKey(), change.getPendingUpdateExpiresAt(), preview.getPeriodEnd(), preview.getAmountSnapshot(), action.intentRef(), action.paymentMethodRef(), display.brand(), display.last4());
         String contents;
         try { contents = mapper.writeValueAsString(context); }
         catch (JsonProcessingException e) { throw new IllegalStateException("継続確認内容を直列化できません", e); }
         String currency = amount.currency().toUpperCase(Locale.ROOT);
         String scope = contract.getScopeKind().name() + ":" + contract.getScopeId();
-        String paymentMethod = "SUBSCRIPTION:" + change.getStripeSubscriptionRef();
+        String paymentMethod = action.paymentMethodRef();
         PaymentApprovalStore.ApprovalBinding binding = amount.stripeAmountDueNow() == 0
                 ? new PaymentApprovalStore.ZeroAmountBinding(actor.userId().toString(), actor.sessionHash(), "BILLING_PLAN_ACTION_CONTINUE",
                     scope, changeId.toString(), currency, contents, paymentMethod)
@@ -86,7 +105,7 @@ class BillingPlanContinuationApprovalService {
         var a = resolved.amount();
         return new Prepared(approvals.prepare(resolved.binding()), contractId, changeId, c.fromPlan(), c.toPlan(),
                 a.stripeAmountDueNow(), a.currency().toUpperCase(Locale.ROOT), a.nextInvoice().amountDue(), c.nextAt(), c.expiresAt(),
-                a.lines(), a.nextInvoice().lines());
+                a.lines(), a.nextInvoice().lines(), c.paymentMethodBrand(), c.paymentMethodLast4());
     }
 
     Context requireApproved(PaymentApprovalActor actor, UUID contractId, UUID changeId, UUID transactionId) {

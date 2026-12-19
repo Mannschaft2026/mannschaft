@@ -1033,6 +1033,10 @@ public interface StripePaymentProvider {
      * @param invoiceId      差額請求の Invoice ID（未確定なら null。その場合は {@code latest_invoice} を辿る）
      * @return 追加認証情報（不要なら空）
      */
+    String retrieveEffectiveSubscriptionPaymentMethod(String subscriptionId, String customerId);
+    record ApprovalCardDisplay(String brand, String last4) { }
+    ApprovalCardDisplay retrieveApprovalCardDisplay(String paymentMethodId, String customerId);
+
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
 
@@ -1163,9 +1167,12 @@ public interface StripePaymentProvider {
     record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
             Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
             String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
-            java.util.List<InvoicePreviewLine> lines) {
+            java.util.List<InvoicePreviewLine> lines, String intentRef, String paymentMethodRef) {
+        public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec, Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency, String customerRef, String subscriptionRef, String invoiceRef, String operationRef, java.util.List<InvoicePreviewLine> lines) {
+            this(type, clientSecret, expiresAtEpochSec, intentAmount, intentCurrency, invoiceAmount, invoiceCurrency, customerRef, subscriptionRef, invoiceRef, operationRef, lines, null, null);
+        }
         public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {
-            this(type, clientSecret, expiresAtEpochSec, null, null, null, null, null, null, null, null, null);
+            this(type, clientSecret, expiresAtEpochSec, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

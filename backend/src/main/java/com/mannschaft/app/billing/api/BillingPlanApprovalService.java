@@ -36,6 +36,7 @@ class BillingPlanApprovalService {
     private final BillingAccessGuard access;
     private final ScopeMemberCountService members;
     private final PaymentApprovalService approvals;
+    private final com.mannschaft.app.billing.BillingPlanChangeGateway planChangeGateway;
     private final BillingPlanApprovalAttemptRepository attempts;
     private final ObjectMapper mapper;
     private final Clock clock;
@@ -47,12 +48,13 @@ class BillingPlanApprovalService {
                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
                    com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview nextInvoice,
                    String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
-                   Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription) { }
+                   Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription, String paymentMethod, String paymentMethodBrand, String paymentMethodLast4) { }
     record Resolved(PaymentApprovalStore.ApprovalBinding binding, Details details) { }
     record Prepared(UUID transactionId, UUID contractId, UUID previewId, String fromPlan, String toPlan,
                     long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt,
                     java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
-                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> nextLines) { }
+                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> nextLines,
+                    String paymentMethodBrand, String paymentMethodLast4) { }
 
     BillingContractEntity authorize(long actorId, UUID contractId) {
         var contract = contracts.findByIdAndDeletedAtIsNull(contractId)
@@ -110,16 +112,20 @@ class BillingPlanApprovalService {
         if (!Objects.equals(tax.taxName(), to.getTaxNameSnapshot())
                 || !Objects.equals(tax.taxRateBasisPoints(), to.getTaxRateBasisPoints())) throw required();
         String currency = amount.currency().toUpperCase(Locale.ROOT);
+        String paymentMethod = planChangeGateway.effectivePaymentMethod(contract.getPspSubscriptionRef(), customer.getPspCustomerRef());
+        if (paymentMethod == null || paymentMethod.isBlank()) throw required();
+        var display = planChangeGateway.paymentMethodDisplay(paymentMethod, customer.getPspCustomerRef());
+        if (display == null || display.brand() == null || display.brand().isBlank() || display.last4() == null
+                || !display.last4().matches("[0-9]{4}")) throw required();
         var details = new Details(contractId, previewId, preview.getContractVersion(), contract.getPlanKey(), preview.getProductKey(),
                 from.getId(), to.getId(), to.getStripePriceRef(), amount.fromAmountIncludingTax(), amount.toAmountIncludingTax(),
                 amount.stripeAmountDueNow(), currency, amount.amountExcludingTax(), amount.taxAmount(),
                 amount.invoiceTaxName(), amount.invoiceTaxRate(), amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(), next,
                 preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
-                preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef());
+                preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef(), paymentMethod, display.brand(), display.last4());
         String contents = json(details);
         String scope = contract.getScopeKind().name() + ":" + contract.getScopeId();
-        String paymentMethod = "SUBSCRIPTION:" + contract.getPspSubscriptionRef();
         PaymentApprovalStore.ApprovalBinding binding = amount.stripeAmountDueNow() == 0
                 ? new PaymentApprovalStore.ZeroAmountBinding(actor.userId().toString(), actor.sessionHash(), "BILLING_PLAN_CHANGE",
                     scope, previewId.toString(), currency, contents, paymentMethod)
@@ -133,13 +139,13 @@ class BillingPlanApprovalService {
         var d = resolved.details();
         var expiry = previews.findByIdAndContractIdAndDeletedAtIsNull(previewId, contractId).orElseThrow(BillingPlanApprovalService::required).getExpiresAt();
         return new Prepared(approvals.prepare(resolved.binding()), contractId, previewId, d.fromPlan(), d.toPlan(),
-                d.initialAmount(), d.currency(), d.nextInvoice().amountDue(), d.nextAt(), expiry, d.lines(), d.nextInvoice().lines());
+                d.initialAmount(), d.currency(), d.nextInvoice().amountDue(), d.nextAt(), expiry, d.lines(), d.nextInvoice().lines(), d.paymentMethodBrand(), d.paymentMethodLast4());
     }
 
     void record(PaymentApprovalActor actor, UUID approvalId, UUID previewId, UUID contractId, UUID changeId, Details details) {
         attempts.saveAndFlush(BillingPlanApprovalAttemptEntity.builder().approvalId(approvalId).previewId(previewId)
                 .contractId(contractId).changeId(changeId).billingCustomerId(details.customerId())
-                .stripeCustomerRef(details.stripeCustomer()).actorId(actor.userId()).sessionHash(actor.sessionHash())
+                .stripeCustomerRef(details.stripeCustomer()).paymentMethodRef(details.paymentMethod()).actorId(actor.userId()).sessionHash(actor.sessionHash())
                 .createdAt(clock.instant()).build());
     }
 
@@ -165,6 +171,11 @@ class BillingPlanApprovalService {
                 .filter(c -> Objects.equals(c.getPspCustomerRef(), attempt.getStripeCustomerRef()))
                 .orElseThrow(BillingPlanApprovalService::required);
         return attempt;
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void pinPaymentIntent(UUID changeId, String intentRef) {
+        if (attempts.pinPaymentIntent(changeId, intentRef) != 1) throw required();
     }
 
     private BillingPlanChangePreviewService.AmountSnapshot readAmount(String value) {

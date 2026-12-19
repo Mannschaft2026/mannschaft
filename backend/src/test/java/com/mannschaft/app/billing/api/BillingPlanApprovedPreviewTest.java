@@ -22,7 +22,7 @@ class BillingPlanApprovedPreviewTest {
         UUID id = UUID.randomUUID();
         var approved = new BillingPlanApprovalService.Details(id, id, 1L, "BASIC", "FULL", id, id,
                 "price_new", 1200L, 3300L, 777L, "JPY", 707L, 70L, null, null, now, end, List.of(line), next,
-                "{}", id, now, end, now, 1, 42L, id, "cus_example", "sub_example");
+                "{}", id, now, end, now, 1, 42L, id, "cus_example", "sub_example", "pm_example", "visa", "0042");
         var same = new PlanChangeQuote("jpy", 777L, 707L, 70L, null, null, now, end, now, List.of(line), next);
         // 最上位の invoice period_end は Stripe の照会時刻で進む。明細期間は不変。
         var advancedTopPeriod = new PlanChangeQuote("jpy", 777L, 707L, 70L, null, null, now,

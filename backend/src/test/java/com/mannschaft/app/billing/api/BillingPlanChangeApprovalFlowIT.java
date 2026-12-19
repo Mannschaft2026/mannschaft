@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -45,6 +46,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     private static LettuceConnectionFactory connection;
     private static StringRedisTemplate actualRedis;
     private final AtomicLong amount = new AtomicLong(777L);
+    private final AtomicReference<String> effectivePaymentMethod = new AtomicReference<>();
     private String jwt;
 
     @BeforeAll static void startValkey() {
@@ -63,6 +65,10 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
     @BeforeEach @SuppressWarnings({"unchecked", "rawtypes"}) void setup() {
         seedUpgradableContract("approval-flow");
         jwt = tokens.issueAccessToken(userId, List.of("USER"));
+        effectivePaymentMethod.set("pm_approved");
+        when(planChangeGateway.effectivePaymentMethod(any(), any())).thenAnswer(i -> effectivePaymentMethod.get());
+        when(planChangeGateway.paymentMethodDisplay(any(), any())).thenReturn(
+                new com.mannschaft.app.payment.stripe.StripePaymentProvider.ApprovalCardDisplay("visa", "0042"));
         when(redisTemplate.opsForValue()).thenReturn(actualRedis.opsForValue());
         doAnswer(invocation -> {
             Object[] raw = invocation.getRawArguments();
@@ -118,6 +124,14 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 .content("{\"previewId\":\"" + previewId + "\",\"version\":" + contractVersion()
                         + ",\"transactionId\":\"" + transactionId + "\"}"));
     }
+    @Test void 同額でも承認後に支払手段が変われば変更を起票しない() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        effectivePaymentMethod.set("pm_changed");
+        execute(previewId, transactionId, newKey()).andExpect(status().is4xxClientError());
+        assertThat(planChangeCalls("applyPlanChange")).isZero();
+        assertThat(changesOf()).isEmpty();
+    }
     @Test void 承認済み同一試行の再送は同じ結果に収束する() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);
@@ -148,7 +162,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
                 new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
                         outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
-                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines(), "pi_plan", "pm_approved")));
         jwt = tokens.issueAccessToken(userId, List.of("USER"));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + changeId + "/payment-action";
         mockMvc.perform(get(action).header("Authorization", auth())).andExpect(status().is4xxClientError());
@@ -162,11 +176,24 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
                 .andExpect(status().isOk());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+        // 同じ invoice・同額でも別の PaymentIntent / カードは返さない。
+        when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_other_secret_example", Instant.now(clock).plusSeconds(900),
+                        outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines(), "pi_other", "pm_approved")));
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().is4xxClientError()).andExpect(jsonPath("$.data.paymentAction.clientSecret").doesNotExist());
+        when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
+                        outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines(), "pi_plan", "pm_other")));
+        mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
+                .andExpect(status().is4xxClientError()).andExpect(jsonPath("$.data.paymentAction.clientSecret").doesNotExist());
         // Stripe側PaymentIntentが承認額と食い違う場合、clientSecretは返さない。
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
                 new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
                         778L, outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
-                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines(), "pi_plan", "pm_approved")));
         mockMvc.perform(get(action).header("Authorization", auth()).header("X-Payment-Approval", confirmation.toString()))
                 .andExpect(status().is4xxClientError()).andExpect(jsonPath("$.data.paymentAction.clientSecret").doesNotExist());
         actualRedis.delete(actualRedis.keys("mannschaft:payment-approval:*"));
@@ -192,7 +219,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
                 new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
                         outcome.amountDue(), outcome.currency(), outcome.amountDue(), outcome.currency(), outcome.invoiceCustomerRef(),
-                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines())));
+                        outcome.invoiceSubscriptionRef(), outcome.invoiceRef(), outcome.operationRef(), outcome.invoiceLines(), "pi_plan", "pm_approved")));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("ACTION_REQUIRED"));

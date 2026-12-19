@@ -132,6 +132,8 @@ public class BillingPaymentActionService {
                     || !java.util.Objects.equals(context.customerRef(), action.customerRef())
                     || !java.util.Objects.equals(context.subscriptionRef(), action.subscriptionRef())
                     || !java.util.Objects.equals(context.invoiceRef(), action.invoiceRef())
+                    || !java.util.Objects.equals(context.intentRef(), action.intentRef())
+                    || !java.util.Objects.equals(context.paymentMethodRef(), action.paymentMethodRef())
                     || !java.util.Objects.equals(context.operationId().toString(), action.operationRef())
                     || !java.util.Objects.equals(terms.lines(), action.lines())) {
                 throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);

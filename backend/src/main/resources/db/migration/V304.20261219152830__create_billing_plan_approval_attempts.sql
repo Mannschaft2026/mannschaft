@@ -7,6 +7,8 @@ CREATE TABLE billing_plan_approval_attempts (
     change_id BINARY(16) NOT NULL,
     billing_customer_id BINARY(16) NOT NULL,
     stripe_customer_ref VARCHAR(255) NOT NULL,
+    payment_method_ref VARCHAR(255) NOT NULL,
+    payment_intent_ref VARCHAR(255) NULL,
     actor_id BIGINT NOT NULL,
     session_hash CHAR(64) NOT NULL,
     created_at DATETIME(6) NOT NULL,

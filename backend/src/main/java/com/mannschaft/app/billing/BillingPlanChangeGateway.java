@@ -90,6 +90,10 @@ public interface BillingPlanChangeGateway {
      */
     java.util.Optional<PaymentAction> retrievePaymentAction(String subscriptionRef, String invoiceRef);
 
+    /** Stripe Subscription 優先、なければ Customer の既定支払手段。対象 Customer を必ず検証する。 */
+    String effectivePaymentMethod(String subscriptionRef, String customerRef);
+    com.mannschaft.app.payment.stripe.StripePaymentProvider.ApprovalCardDisplay paymentMethodDisplay(String paymentMethodRef, String customerRef);
+
     /**
      * 3DS の追加認証情報（AC-48）。
      *
@@ -103,9 +107,13 @@ public interface BillingPlanChangeGateway {
     record PaymentAction(String type, String clientSecret, Instant expiresAt,
                          Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
                          String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
-                         java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+                         java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                         String intentRef, String paymentMethodRef) {
+        public PaymentAction(String type, String clientSecret, Instant expiresAt, Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency, String customerRef, String subscriptionRef, String invoiceRef, String operationRef, java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+            this(type, clientSecret, expiresAt, intentAmount, intentCurrency, invoiceAmount, invoiceCurrency, customerRef, subscriptionRef, invoiceRef, operationRef, lines, null, null);
+        }
         public PaymentAction(String type, String clientSecret, Instant expiresAt) {
-            this(type, clientSecret, expiresAt, null, null, null, null, null, null, null, null, null);
+            this(type, clientSecret, expiresAt, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

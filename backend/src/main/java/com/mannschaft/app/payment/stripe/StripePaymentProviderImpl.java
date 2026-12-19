@@ -1932,6 +1932,41 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public ApprovalCardDisplay retrieveApprovalCardDisplay(String paymentMethodId, String customerId) {
+        try {
+            PaymentMethod method = PaymentMethod.retrieve(paymentMethodId);
+            var card = method.getCard();
+            if (!java.util.Objects.equals(customerId, method.getCustomer()) || !"card".equals(method.getType())
+                    || card == null || card.getBrand() == null || card.getBrand().isBlank()
+                    || card.getLast4() == null || !card.getLast4().matches("[0-9]{4}")) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            return new ApprovalCardDisplay(card.getBrand(), card.getLast4());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public String retrieveEffectiveSubscriptionPaymentMethod(String subscriptionId, String customerId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            if (!java.util.Objects.equals(customerId, subscription.getCustomer())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            String method = subscription.getDefaultPaymentMethod();
+            if (method == null || method.isBlank()) {
+                Customer customer = Customer.retrieve(customerId);
+                method = customer.getInvoiceSettings() == null ? null : customer.getInvoiceSettings().getDefaultPaymentMethod();
+            }
+            if (method == null || method.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return method;
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId) {
         try {
@@ -1977,7 +2012,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     PAYMENT_ACTION_TYPE_PAYMENT_INTENT, clientSecret,
                     pendingUpdate == null ? null : pendingUpdate.getExpiresAt(), intent.getAmount(), intent.getCurrency(),
                     invoice.getAmountDue(), invoice.getCurrency(), invoice.getCustomer(), invoice.getSubscription(), invoice.getId(),
-                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice)));
+                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice),
+                    intent.getId(), intent.getPaymentMethod()));
         } catch (StripeException e) {
             log.error("PR6b-1: 追加認証情報の取得失敗: subscriptionId={}, invoiceId={}",
                     subscriptionId, invoiceId, e);

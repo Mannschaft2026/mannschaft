@@ -30,6 +30,8 @@ class BillingPlanApprovalAttemptEntity extends UuidV7Entity {
     @Column(name = "change_id", nullable = false, columnDefinition = "BINARY(16)") private UUID changeId;
     @Column(name = "billing_customer_id", nullable = false, columnDefinition = "BINARY(16)") private UUID billingCustomerId;
     @Column(name = "stripe_customer_ref", nullable = false, length = 255) private String stripeCustomerRef;
+    @Column(name = "payment_method_ref", nullable = false, length = 255) private String paymentMethodRef;
+    @Column(name = "payment_intent_ref", length = 255) private String paymentIntentRef;
     @Column(name = "actor_id", nullable = false) private Long actorId;
     @Column(name = "session_hash", nullable = false, length = 64) private String sessionHash;
     @Column(name = "created_at", nullable = false) private Instant createdAt;

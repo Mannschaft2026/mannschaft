@@ -66,6 +66,16 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
     private final Clock clock;
 
     @Override
+    public StripePaymentProvider.ApprovalCardDisplay paymentMethodDisplay(String paymentMethodRef, String customerRef) {
+        return stripePaymentProvider.retrieveApprovalCardDisplay(paymentMethodRef, customerRef);
+    }
+
+    @Override
+    public String effectivePaymentMethod(String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.retrieveEffectiveSubscriptionPaymentMethod(subscriptionRef, customerRef);
+    }
+
+    @Override
     public java.util.Optional<StripePaymentProvider.PendingPlanOutcome> inspectPendingPlanChange(String subscriptionRef) {
         return stripePaymentProvider.inspectPendingPlanChange(subscriptionRef);
     }
@@ -165,7 +175,8 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
                 .map(action -> new PaymentAction(
                         action.type(), action.clientSecret(), toInstant(action.expiresAtEpochSec()),
                         action.intentAmount(), action.intentCurrency(), action.invoiceAmount(), action.invoiceCurrency(),
-                        action.customerRef(), action.subscriptionRef(), action.invoiceRef(), action.operationRef(), action.lines()));
+                        action.customerRef(), action.subscriptionRef(), action.invoiceRef(), action.operationRef(), action.lines(),
+                        action.intentRef(), action.paymentMethodRef()));
     }
 
     /**
