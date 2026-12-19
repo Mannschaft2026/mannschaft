@@ -7,7 +7,7 @@ const { getMyShiftRequests, showError } = vi.hoisted(() => ({
   getMyShiftRequests: vi.fn(),
   showError: vi.fn(),
 }))
-mockNuxtImport('useShiftApi', () => () => ({ getMyShiftRequests }))
+mockNuxtImport('useShiftApi', () => () => ({ getMyShiftRequests, listMySwapRequests: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useNotification', () => () => ({ showError }))
 
 function row(id: number, preference: string) {

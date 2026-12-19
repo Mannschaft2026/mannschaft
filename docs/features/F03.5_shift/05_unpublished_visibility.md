@@ -82,7 +82,7 @@ L5/L6 は冒頭で `scheduleService.getSchedule(scheduleId, requesterId)` を呼
 | X2 | ダッシュボードの直近予定 | `ShiftAssignmentRepository#findUpcomingByUserIdBetween`（:61-71）／`DashboardController`（:334, :351-352） | **事実**。JPQL に `a.status = 'CONFIRMED'` はあるが `sc.status` 条件が無い |
 | X3 | `GET /shifts/requests/my` | `ShiftRequestService#listMyRequests`（:84-87） | **事実**（ただし自分が出した希望のみ。実害は低い） |
 | X4 | 変更依頼の一覧・詳細 | `ShiftChangeRequestService#list`（:110-122）／`#get`（:141-153） | **事実**。認可（本人 or scope ADMIN）はあるが status 境界は無い |
-| X5 | `GET /shifts/swap-requests/my` | `ShiftSwapService#listMySwapRequests`（:91-94） | **事実**（自分の申請のみ） |
+| X5 | `GET /shifts/my/swap-requests` | `ShiftSwapService#listMySwapRequests`（:91-94） | **事実**（自分の申請のみ） |
 | X6 | オープンコール作成の認可欠落 | `ShiftSwapService#createOpenCall`（:222-235） | **事実。本件とは別系統の欠陥**。メソッド本体に `accessControlService` 呼び出しが 1 つも無く、`slotId` の所属チーム検証もしていない |
 | X7 | PDF の SYSTEM_ADMIN 非対称 | `ShiftPdfService#checkMemberAndNotSupporter`（:100-107） | **事実**。同ドメインの `ShiftScheduleService#checkTeamReadAccess`（:431-433）・`#checkScheduleAdminAccess`（:412-414）は `isSystemAdmin` で短絡するのに、ここだけしない |
 
@@ -782,7 +782,7 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
 |---|---|---|---|
 | B-1 | `ShiftMyService#getMyConfirmedSlots`（:53-121）が schedule のステータスを見ずに CONFIRMED 割当を返す。未公開シフトの日時・チーム名・シフト表名が本人に露出する | §1.2 X1 | 中。公開前に「自分のシフトが決まった」と誤認させる。本件と同じ根（ステータス無視） |
 | B-2 | 当時のダッシュボード直近予定（旧 `ShiftAssignmentRepository#findUpcomingByUserIdBetween`:61-71 / `DashboardController`:334,351-352）が同様にステータス非考慮 | §1.2 X2（当時の調査記録）・CMP-260903-0652・[PR #3175](https://github.com/kenta-0420/mannschaft/pull/3175) | 本設計の射程外だった残件は PR #3175 で解消済み。現行は `ShiftMyService#getUpcomingAssignedSlots` → `ShiftSlotRepository#findUpcomingAssignedByUserIdBetween` の native SQL が `ShiftScheduleEntity.FULLY_VISIBLE_SQL` を適用し、未公開・削除済みシフト表を除外する。[Backend CI #37062334549](https://github.com/kenta-0420/mannschaft/actions/runs/37062334549) は確認時 main と同一 backend tree で、実 MySQL＋MockMvc の直近予定2件（公開表示・DRAFT 非表示）を含む契約 IT 12件と `ShiftMyServiceTest` 8件が成功・skip 0。MockMvc は `addFilters=false` で JWT 認証は証明せず、全6状態の unit 確認は `getMyConfirmedSlots` の範囲 |
-| B-3 | `ShiftRequestService#listMyRequests`（:84-87）・`ShiftSwapService#listMySwapRequests`（:91-94）に status 境界が無い | §1.2 X3/X5 | 低。自分が出したものしか返らない |
+| B-3 | 本人希望・交代申請の保存履歴 | §1.2 X3/X5・CMP-260903-0653 | 裁可A「本人の履歴は残す」。下記B-3に従い親の公開状態によらず本人記録を返す。親詳細の閲覧権限は広げない |
 | B-4 | `ShiftChangeRequestService#list`（:110-122）/ `#get`（:141-153）に status 境界が無い | §1.2 X4 | **v1.4（CMP-260905-1630）で解消**。一覧・作成は未公開を閲覧権限の無い人に不在と同じ 404、DRAFT への作成を受付対象外、審査・取下げも本人以外に 404 `SHIFT_030`（§3.7.2） |
 | B-5 | **`ShiftSwapService#createOpenCall`（:222-235）に認可が一切無い。** `slotId` の所属チーム検証もしていないため、任意の slotId に対してオープンコールを作成できる | §1.2 X6 | **高。本件とは別系統の欠陥で、書込 API の無認可**。単独で早期起票を推奨 |
 | B-6 | `ShiftPdfService#checkMemberAndNotSupporter`（:100-106）が SYSTEM_ADMIN を短絡しない | §1.2 X7 | 低。ただし**本設計の AC-11(b) で今回まとめて直す**ため、別起票は不要になる可能性がある。射程判断は殿に委ねる |
@@ -793,6 +793,16 @@ BE が未公開を返さなくなる以上、FE 側の絞り込みは冗長で�
 | B-11 | `ShiftSwapService#createSwapRequest`（:112-139）がチームメンバーシップしか見ず、未公開シフトの slotId に対しても交代申請を作れる（slotId の存在オラクル） | §5.2 U-2 | 低。割当内容は返らないため本件の遮断は骨抜きにならない |
 
 ---
+
+### B-3 本人希望・交代申請履歴（CMP-260903-0653）
+
+2026-12-19裁可A「本人の履歴は残す」に従う。希望は既存 `GET /api/v1/shifts/my/requests`、交代申請は `GET /api/v1/shifts/my/swap-requests`（`ShiftMyController#listMySwapRequests`）から取得する。いずれも引数なしの自己スコープで、認証主体のIDだけを検索条件にする。ADMIN・SYSTEM_ADMINでも他人の履歴へ広がらない。旧文書の `/swap-requests/my` は未実装の誤記であり、別名として追加しない。
+
+- DRAFT / COLLECTING / ADJUSTING / PUBLISHED / ARCHIVED、公開歴の有無を問わず保存済みの本人記録を保持する。正規の公開取消 PUBLISHED → ADJUSTING 後も同じ記録を返す。過去相当の DRAFT + publishedAt も対象とするが、状態遷移は緩和しない。
+- 希望の親削除時の `scheduleDeleted` と WITHDRAWN / SLOT_DELETED 等の既決除外は維持する。交代申請自身には論理削除列がない。親枠・親表が不在でも本人の保存履歴を返す。
+- 既存DTOの保存値（理由・管理者コメント・送信先・承諾者等）を維持する。親表のタイトル・枠日時・他人の割当・氏名を新たに取得して補完しない。履歴を読んでも、未公開親の詳細・枠に対する404や既存の割当マスクは変わらない。GETは保存内容を変更しない。
+- `/my` → `/my/shifts` で既存希望の隣に本人交代申請履歴を表示する。双方が独立した読み込み・空・失敗・再試行を持ち、一方の失敗でも他方を表示する。交代欄は保存された理由・状態・申請日時だけを表示し、親リンクや操作を設けない。7状態（OPEN_CALL / CLAIMEDを含む）を6言語に翻訳する。
+- 実JWT・Security・MySQLの `ShiftOwnHistoryContractIT` が本人束縛、状態横断、公開取消、親不在、既存可視性、副作用なし、定数回検索を検査する。FEは実マウント試験で独立状態・再試行・長文/null・7状態と6言語を検査する。
 
 ## 9. 変更履歴
 

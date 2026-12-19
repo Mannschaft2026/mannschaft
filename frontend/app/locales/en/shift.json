@@ -137,12 +137,18 @@
       "error": "Failed to generate PDF"
     },
     "myShifts": {
-      "title": "My Shift Requests",
+      "title": "My Shift Request History",
       "empty": "No shifts found",
       "fetchError": "Failed to fetch shift information",
-      "description": "Submitted requests and their approval status",
+      "description": "History of submitted shift preferences and swap requests",
       "scheduleDeleted": "Shift schedule deleted",
-      "adminInput": "Entered by manager"
+      "adminInput": "Entered by manager",
+      "requestsTitle": "Shift preferences",
+      "swapsTitle": "Swap request history",
+      "swapsEmpty": "No swap requests yet",
+      "swapsFetchError": "Failed to fetch swap request history",
+      "swapStatusOpenCall": "Open call",
+      "swapStatusClaimed": "Claimed"
     },
     "myShift": {
       "confirmedTitle": "Confirmed Shifts",

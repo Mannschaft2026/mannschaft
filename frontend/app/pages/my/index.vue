@@ -57,7 +57,7 @@ const cards = computed<MyPageCard[]>(() => [
     to: '/my/shift',
   },
   {
-    // CMP-260909-1141 Phase 2: 自分が提出したシフト希望とその審査状況（PENDING/CONFIRMED/REJECTED）。
+    // CMP-260909-1141 Phase 2: 自分が提出したシフト希望・交代申請の保存履歴。
     // 直上の `/my/shift`（確定した割当のカレンダー）とは別画面であり、重複ではない。
     label: t('shift.myShifts.title'),
     description: t('shift.myShifts.description'),

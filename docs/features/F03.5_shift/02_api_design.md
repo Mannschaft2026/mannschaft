@@ -30,6 +30,7 @@
 | POST | `/api/v1/shifts/requests/admin-input` | 必要 | **【CMP-261204-2259】シフト管理者がメンバーの希望を新規入力（「管理者入力」）** |
 | PATCH | `/api/v1/shifts/requests/{id}` | 必要 | 希望編集（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/requests/{id}` | 必要 | 希望取り下げ |
+| GET | `/api/v1/shifts/my/swap-requests` | 必要 | 本人が提出した交代申請の保存履歴（親公開状態非依存、引数なし） |
 | GET | `/api/v1/shifts/my/requests` | 必要 | 自分の希望提出一覧取得（旧 `GET /shifts/my` を改名） |
 | GET | `/api/v1/shifts/schedules/{id}/summary` | 必要 | 日付別・ポジション別の充足状況サマリー **【🟢 実装済 Phase 11 第二陣 2-α / N+1 修正 Phase 11 事後検分 fixup / 2026-05-17】** |
 | POST | `/api/v1/shifts/schedules/{id}/remind` | 必要 | 未提出者への手動リマインド送信（管理者用） **【🟢 実装済 Phase 11 第二陣 2-α / Valkey ロック追加 Phase 11 事後検分 fixup / 2026-05-17】** |
@@ -907,6 +908,10 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 | 409 | `COLLECTING` 以外のステータス |
 
 ---
+
+#### `GET /api/v1/shifts/my/swap-requests`
+
+認証本人が提出した交代申請を作成日時の降順で取得する。クエリ・パスに利用者やチームの指定はない。200は `ApiResponse<List<SwapRequestResponse>>`（0件は `data: []`）、未認証は401。親シフト表の公開状態・公開歴・不在に依存せず保存済みDTOを返し、親表や枠・氏名を補完しない。親詳細・他人割当の閲覧権限は変えない。[本人履歴の境界](05_unpublished_visibility.md#b-3-本人希望交代申請履歴cmp-260903-0653)を参照。
 
 #### `GET /api/v1/shifts/my/requests`
 
