@@ -13,28 +13,135 @@ final class BillingPlanCompensationStore {
                 (rs, row) -> new Snapshot(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)), id);
     }
 
+    record Reservation(String operationId, String approvalId, String contract, String customer,
+                       String subscription, String paymentMethod, long amount, String currency,
+                       String priceSnapshotHash) {
+        Reservation {
+            requireUuid(operationId); requireUuid(approvalId); requireUuid(contract);
+            requireRef(customer); requireRef(subscription); requireRef(paymentMethod);
+            if (amount <= 0 || currency == null || !currency.matches("[A-Z]{3}")
+                    || priceSnapshotHash == null || !priceSnapshotHash.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("invalid approved terms");
+            }
+        }
+        String createKey() { return "billing-plan-" + operationId + "-create"; }
+        String finalizeKey() { return "billing-plan-" + operationId + "-finalize"; }
+        String payKey() { return "billing-plan-" + operationId + "-pay"; }
+    }
+    enum ReservationResult { CREATED, REPLAY, CONFLICT }
+
+    /** 既に commit 済みの予約を再構成する。外部送信にはこの返却値の固定キーを使う。 */
+    Reservation readReservation(String id) {
+        requireUuid(id);
+        return jdbc.queryForObject("""
+                SELECT operation_id, approval_id, contract_ref, customer_ref, subscription_ref, payment_method_ref,
+                       amount, currency, price_snapshot_hash, create_key, finalize_key, pay_key
+                FROM billing_plan_compensation_attempts WHERE operation_id=?
+                """, (rs, row) -> {
+            var r = new Reservation(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                    rs.getString(5), rs.getString(6), rs.getLong(7), rs.getString(8), rs.getString(9));
+            if (!r.createKey().equals(rs.getString(10)) || !r.finalizeKey().equals(rs.getString(11))
+                    || !r.payKey().equals(rs.getString(12))) throw new IllegalStateException("reservation key mismatch");
+            return r;
+        }, id);
+    }
+
+    /** autocommit を必須にし、返却時には予約が確実に commit 済みであることを保証する。 */
+    ReservationResult reserve(Reservation r) {
+        return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<ReservationResult>) connection -> {
+            if (!connection.getAutoCommit()) throw new IllegalStateException("reservation requires an independent committed transaction");
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO billing_plan_compensation_attempts
+                    (operation_id, approval_id, state, contract_ref, customer_ref, subscription_ref, payment_method_ref,
+                     amount, currency, price_snapshot_hash, create_key, finalize_key, pay_key)
+                    VALUES (?, ?, 'RESERVED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """)) {
+                int n = 1;
+                statement.setString(n++, r.operationId()); statement.setString(n++, r.approvalId());
+                statement.setString(n++, r.contract()); statement.setString(n++, r.customer());
+                statement.setString(n++, r.subscription()); statement.setString(n++, r.paymentMethod());
+                statement.setLong(n++, r.amount()); statement.setString(n++, r.currency());
+                statement.setString(n++, r.priceSnapshotHash()); statement.setString(n++, r.createKey());
+                statement.setString(n++, r.finalizeKey()); statement.setString(n, r.payKey());
+                try { statement.executeUpdate(); return ReservationResult.CREATED; }
+                catch (java.sql.SQLIntegrityConstraintViolationException e) {
+                    return sameReservation(connection, r) ? ReservationResult.REPLAY : ReservationResult.CONFLICT;
+                }
+            }
+        });
+    }
+
+    private static boolean sameReservation(java.sql.Connection connection, Reservation r) throws java.sql.SQLException {
+        try (var statement = connection.prepareStatement("""
+                SELECT COUNT(*) FROM billing_plan_compensation_attempts WHERE operation_id=? AND approval_id=?
+                AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ?
+                AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ? AND price_snapshot_hash=?
+                AND create_key=? AND finalize_key=? AND pay_key=?
+                """)) {
+            int n = 1; statement.setString(n++, r.operationId()); statement.setString(n++, r.approvalId());
+            statement.setString(n++, r.contract()); statement.setString(n++, r.customer());
+            statement.setString(n++, r.subscription()); statement.setString(n++, r.paymentMethod());
+            statement.setLong(n++, r.amount()); statement.setString(n++, r.currency());
+            statement.setString(n++, r.priceSnapshotHash()); statement.setString(n++, r.createKey());
+            statement.setString(n++, r.finalizeKey()); statement.setString(n, r.payKey());
+            try (var rows = statement.executeQuery()) { return rows.next() && rows.getInt(1) == 1; }
+        }
+    }
+
+    /** finalize の結果は同じ予約・同じ明細正本に一度だけ結び付ける。戻り値は DB commit 後のみ返る。 */
+    ReservationResult bindFinalized(Reservation r, String invoice, String intent) {
+        requireRef(invoice); requireRef(intent);
+        return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<ReservationResult>) connection -> {
+            if (!connection.getAutoCommit()) throw new IllegalStateException("binding requires an independent committed transaction");
+            try (var statement = connection.prepareStatement("""
+                    UPDATE billing_plan_compensation_attempts SET state='WAITING_PAYMENT', invoice_ref=?, intent_ref=?
+                    WHERE operation_id=? AND state='RESERVED' AND approval_id=? AND price_snapshot_hash=?
+                    AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ?
+                    AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ?
+                    """)) {
+                int n=1; statement.setString(n++, invoice); statement.setString(n++, intent);
+                statement.setString(n++, r.operationId()); statement.setString(n++, r.approvalId());
+                statement.setString(n++, r.priceSnapshotHash()); statement.setString(n++, r.contract());
+                statement.setString(n++, r.customer()); statement.setString(n++, r.subscription());
+                statement.setString(n++, r.paymentMethod()); statement.setLong(n++, r.amount()); statement.setString(n, r.currency());
+                try { if (statement.executeUpdate() == 1) return ReservationResult.CREATED; }
+                catch (java.sql.SQLIntegrityConstraintViolationException e) { return ReservationResult.CONFLICT; }
+            }
+            if (!sameReservation(connection, r)) return ReservationResult.CONFLICT;
+            try (var statement = connection.prepareStatement("SELECT COUNT(*) FROM billing_plan_compensation_attempts WHERE operation_id=? AND state <> 'RESERVED' AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?")) {
+                statement.setString(1, r.operationId()); statement.setString(2, invoice); statement.setString(3, intent);
+                try (var rows = statement.executeQuery()) { return rows.next() && rows.getInt(1) == 1 ? ReservationResult.REPLAY : ReservationResult.CONFLICT; }
+            }
+        });
+    }
+    private static void requireUuid(String value) {
+        try { if (value == null || !java.util.UUID.fromString(value).toString().equals(value)) throw new IllegalArgumentException(); }
+        catch (RuntimeException e) { throw new IllegalArgumentException("invalid identifier", e); }
+    }
+    private static void requireRef(String value) {
+        if (value == null || value.isBlank() || value.length() > 255) throw new IllegalArgumentException("invalid reference");
+    }
+
+    /** 旧 fixture 用 API は承認条件を持たないため使用禁止。 */
+    @Deprecated
     void create(String id, String contract, String customer, String subscription, String invoice, String intent, String method, long amount, String currency) {
-        jdbc.update("""
-                INSERT INTO billing_plan_compensation_attempts
-                (operation_id, state, contract_ref, customer_ref, subscription_ref, invoice_ref, intent_ref, payment_method_ref, amount, currency)
-                VALUES (?, 'WAITING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, contract, customer, subscription, invoice, intent, method, amount, currency);
+        throw new IllegalStateException("approved reservation required");
     }
 
     /** 呼出元は署名付きイベントの真正性と全明細を先に照合する。 */
     boolean recordPaid(String id, String event, String contract, String customer, String subscription, String invoice, String intent, String method, long amount, String currency) {
         return jdbc.update("""
                 UPDATE billing_plan_compensation_attempts SET state='PAID', paid_event_ref=?
-                WHERE operation_id=? AND state='WAITING_PAYMENT' AND contract_ref=? AND customer_ref=? AND subscription_ref=? AND invoice_ref=? AND intent_ref=?
-                  AND payment_method_ref=? AND amount=? AND currency=?
+                WHERE operation_id=? AND state='WAITING_PAYMENT' AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ? AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?
+                  AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ?
                 """, event, id, contract, customer, subscription, invoice, intent, method, amount, currency) == 1;
     }
     boolean recordedPaidMatches(String id, String event, String contract, String customer, String subscription,
                                 String invoice, String intent, String method, long amount, String currency) {
         Integer n = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM billing_plan_compensation_attempts WHERE operation_id=? AND paid_event_ref=?
-                  AND contract_ref=? AND customer_ref=? AND subscription_ref=? AND invoice_ref=? AND intent_ref=?
-                  AND payment_method_ref=? AND amount=? AND currency=? AND state <> 'WAITING_PAYMENT'
+                  AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ? AND BINARY invoice_ref=BINARY ? AND BINARY intent_ref=BINARY ?
+                  AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ? AND state <> 'WAITING_PAYMENT'
                 """, Integer.class, id, event, contract, customer, subscription, invoice, intent, method, amount, currency);
         return n != null && n == 1;
     }

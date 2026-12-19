@@ -14,10 +14,12 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
     @Test void 同一証跡と同一試行だけをCASし不明中は返金しない() {
         var store = new BillingPlanCompensationStore(jdbc);
         String id = UUID.randomUUID().toString();
-        store.create(id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
-        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_wrong", "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
-        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
-        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
+        var reservation = reservation(id);
+        assertThat(store.reserve(reservation)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.bindFinalized(reservation, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_wrong", "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
+        assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
+        assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
         assertThat(store.startSwitch(id, "switch_"+id)).isTrue();
         assertThat(store.startSwitch(id, "switch_other")).isFalse();
         assertThat(store.startRefund(id, "refund_"+id)).isFalse();
@@ -36,8 +38,10 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
     @Test void 並行した切替試行は一つだけ予約される() throws Exception {
         var store = new BillingPlanCompensationStore(jdbc);
         String id = UUID.randomUUID().toString();
-        store.create(id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
-        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
+        var reservation = reservation(id);
+        assertThat(store.reserve(reservation)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.bindFinalized(reservation, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.recordPaid(id, "evt_"+id, id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         var gate = new java.util.concurrent.CountDownLatch(1);
         try {
@@ -47,5 +51,23 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
             assertThat((a.get() ? 1 : 0) + (b.get() ? 1 : 0)).isEqualTo(1);
             assertThat(store.read(id).state()).isEqualTo("SWITCH_CALLING");
         } finally { pool.shutdownNow(); }
+    }
+    @Test void 予約再送と条件変更を分け確定請求を一度だけ結ぶ() {
+        var store = new BillingPlanCompensationStore(jdbc);
+        String id = UUID.randomUUID().toString();
+        var r = reservation(id);
+        assertThat(store.reserve(r)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.reserve(r)).isEqualTo(BillingPlanCompensationStore.ReservationResult.REPLAY);
+        assertThat(store.readReservation(id)).isEqualTo(r);
+        var changed = new BillingPlanCompensationStore.Reservation(id, r.approvalId(), id, r.customer(), r.subscription(), "pm_other", 777, "JPY", r.priceSnapshotHash());
+        assertThat(store.reserve(changed)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
+        assertThat(store.bindFinalized(changed, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
+        assertThat(store.bindFinalized(r, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CREATED);
+        assertThat(store.bindFinalized(r, "in_"+id, "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.REPLAY);
+        assertThat(store.bindFinalized(r, "in_other", "pi_"+id)).isEqualTo(BillingPlanCompensationStore.ReservationResult.CONFLICT);
+    }
+    private BillingPlanCompensationStore.Reservation reservation(String id) {
+        return new BillingPlanCompensationStore.Reservation(id, UUID.randomUUID().toString(), id,
+                "cus_"+id, "sub_"+id, "pm_"+id, 777, "JPY", "a".repeat(64));
     }
 }
