@@ -154,6 +154,16 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         assertThat(requests.findById(handoverId).orElseThrow().getStatus())
                 .isEqualTo(PayerHandoverStatus.MANUAL_INTERVENTION);
 
+        String revert = "{\"target\":\"FAILED\",\"revertOldCancelSchedule\":true}";
+        mvc.perform(post(path(kind, SCOPE_A, handoverId)).with(user(Long.toString(owner)))
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(revert))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+        em.clear();
+        assertThat(requests.findById(handoverId).orElseThrow().getStatus())
+                .isEqualTo(PayerHandoverStatus.MANUAL_INTERVENTION);
+        verifyNoInteractions(billingPaymentGateway);
+
         // 陽性対照: 有効な同一スコープ管理者と同じ要求は実際に通る。SWITCHING は Stripe を呼ばない。
         mvc.perform(post(path(kind, SCOPE_A, handoverId)).with(user(Long.toString(owner)))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
