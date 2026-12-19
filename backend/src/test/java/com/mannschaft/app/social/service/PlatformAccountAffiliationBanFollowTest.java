@@ -84,6 +84,7 @@ class PlatformAccountAffiliationBanFollowTest {
         PlatformAccountAffiliationPolicy policy = new PlatformAccountAffiliationPolicy(userRoleRepository);
         // 先行リリース閉鎖のゲート（陣 A3-4）。個人フォロー（USER）は閉鎖対象外なので開放のモックで足りる。
         FollowController controller = new FollowController(service,
+                org.mockito.Mockito.mock(UserFollowListReader.class),
                 org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class), policy);
         given(userRoleRepository.existsPlatformAdminRoleByUserId(PLATFORM_USER_ID)).willReturn(1L);
         given(userRoleRepository.existsPlatformAdminRoleByUserId(GENERAL_USER_ID)).willReturn(0L);
