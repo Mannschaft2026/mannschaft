@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1704",
+  "scope": "app",
+  "implementation": {
+    "pr": 6018,
+    "sha": "74527b8981df5158244919925c31304717d9ae70"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1〜9",
+      "description": "個人ブログの FOLLOWERS_ONLY 記事は、作者本人とフォロワー（実名ユーザー間のフォロー）にだけ見える。一覧・件数・詳細・汎用 slug で同じ。非フォロワー・未ログイン・他チーム ADMIN・SYSTEM_ADMIN・逆向きや別種のフォローでは見えず、404 は存在しない slug と区別できない。下書き群は作者のみ",
+      "tests": [
+        {
+          "name": "PersonalBlogFollowersOnlyIT（A 閲覧権限）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+        },
+        {
+          "name": "BlogPostListScopeVisibilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "BlogPostVisibilityResolverTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/visibility/BlogPostVisibilityResolverTest.java"
+        },
+        {
+          "name": "AbstractContentVisibilityResolverFollowersOnlyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/visibility/AbstractContentVisibilityResolverFollowersOnlyTest.java"
+        },
+        {
+          "name": "実機E2E（作者・フォロワー・非フォロワー・他チーム ADMIN・SYSTEM_ADMIN・未ログイン）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10〜12,43",
+      "description": "匿名名義の FOLLOWERS_ONLY 記事は PRIVATE として扱い作者だけに見せる。チーム・組織記事・匿名名義の記事を FOLLOWERS_ONLY で作成・更新・複製すると 400（CMS_035）。公開応答に新しいフィールドは無く、identity は作者向けの応答だけに出る",
+      "tests": [
+        {
+          "name": "PersonalBlogFollowersOnlyIT（B 個人限定と匿名名義）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+        },
+        {
+          "name": "BlogPostVisibilityResolverTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/visibility/BlogPostVisibilityResolverTest.java"
+        },
+        {
+          "name": "実機E2E（匿名名義は PRIVATE と表示され PRIVATE で保存）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13〜17",
+      "description": "ブロックがどちら向きでもあれば閲覧できず、成立時に両方向の USER→USER フォローを同じ取引で消す。ブロック中のフォローは拒否し（ブロックされた側は存在しない ID と同じ 404）、解除しても閲覧権限は戻らない。follow と block は users 行のロックで直列化し、併存・デッドロック・500 が起きない",
+      "tests": [
+        {
+          "name": "FollowBlockConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/FollowBlockConcurrencyIT.java"
+        },
+        {
+          "name": "UserFollowBlockContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/UserFollowBlockContractIT.java"
+        },
+        {
+          "name": "FollowServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/service/FollowServiceTest.java"
+        },
+        {
+          "name": "FollowReadabilityQueryImplTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/visibility/FollowReadabilityQueryImplTest.java"
+        },
+        {
+          "name": "実機E2E（ブロック・解除・再フォロー）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "Flyway V303 は、ブロックと併存する USER→USER フォローだけを消す。数値 ID が同じ TEAM/ORG のフォローと無関係なフォローは残し、2 回流しても結果が同じ",
+      "tests": [
+        {
+          "name": "FollowsCoexistingWithBlocksMigrationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/FollowsCoexistingWithBlocksMigrationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-19〜23",
+      "description": "退会申請中・物理削除後・凍結中の作者と閲覧者には記事を見せない（申請の取消・凍結の解除で再フォロー不要で戻る）。物理削除（AccountPurged）でフォロー行を両方向消し、失敗時は再試行で消える。非 ACTIVE の相手へのフォロー・ブロックは 404 で何も書かない",
+      "tests": [
+        {
+          "name": "FollowAccountPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/FollowAccountPurgeIT.java"
+        },
+        {
+          "name": "SocialAccountPurgeListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/event/SocialAccountPurgeListenerTest.java"
+        },
+        {
+          "name": "GdprSettingsPurgeRetryServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/GdprSettingsPurgeRetryServiceTest.java"
+        },
+        {
+          "name": "PersonalSettingsAccountPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/PersonalSettingsAccountPurgeIT.java"
+        },
+        {
+          "name": "AccountPurgeServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/AccountPurgeServiceTest.java"
+        },
+        {
+          "name": "FollowBlockConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/FollowBlockConcurrencyIT.java"
+        },
+        {
+          "name": "実機E2E（退会申請・取消・凍結・凍結解除）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-24〜33",
+      "description": "フォロー解除・状態変更・論理削除の直後から記事が消える。別ユーザーの ID や マイ記事の ID では他人の記事を取得できず、更新・削除・複製は拒否される。一覧は全件非表示でも 200・空配列、件数・順序・ページ境界が正しい",
+      "tests": [
+        {
+          "name": "PersonalBlogFollowersOnlyIT（C〜E）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+        },
+        {
+          "name": "BlogPostListScopeVisibilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "実機E2E（フォロー・解除の直後の一覧・詳細）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-34〜38",
+      "description": "閲覧判定の照会はフォロー・ブロック・有効ユーザーの各 1 本以下（作者の重複は 1 回）。対象 0 件・閲覧者 null では照会しない。照会失敗は 500 で本文・件数を漏らさない。Resolver に SPI の実体が注入される",
+      "tests": [
+        {
+          "name": "AbstractContentVisibilityResolverFollowersOnlyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/visibility/AbstractContentVisibilityResolverFollowersOnlyTest.java"
+        },
+        {
+          "name": "AbstractContentVisibilityResolverTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/visibility/AbstractContentVisibilityResolverTest.java"
+        },
+        {
+          "name": "PersonalBlogFollowersOnlyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-39〜42",
+      "description": "FollowBatchService を D-3T 読取境界の 3 件目とし、読み取り専用の番人を IF から実装・推移的な取引まで検出できるよう拡張する。凍結ストアの新規行は 0 件で、監査済み例外は 2 件に一致する",
+      "tests": [
+        {
+          "name": "FollowBatchServiceBoundaryGuardConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/FollowBatchServiceBoundaryGuardConditionTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveGuardConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveGuardConditionTest.java"
+        },
+        {
+          "name": "ScopeContentAccessGateReadOnlyArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ScopeContentAccessGateReadOnlyArchTest.java"
+        },
+        {
+          "name": "ScopeContentAccessGateReadOnlyGuardConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ScopeContentAccessGateReadOnlyGuardConditionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-44〜45",
+      "description": "GET /users/{id}/follow-state は、存在しない相手・無効な相手・ブロック関係の相手に同じ 200 UNAVAILABLE を返す。未対応の followedType は 400。API Gate 宣言と OpenAPI・生成型が揃う",
+      "tests": [
+        {
+          "name": "UserFollowBlockContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/UserFollowBlockContractIT.java"
+        },
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        },
+        {
+          "name": "OpenAPI Drift Check（CI）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6018"
+        }
+      ]
+    },
+    {
+      "id": "AC-46〜48",
+      "description": "FE: 個人ブログの作成・編集で、実名の記事だけ「フォロワー限定」を選べて公開できる（チーム・組織・匿名名義には出さない）。名義は作者向け API から取り、匿名名義の既存 FOLLOWERS_ONLY は PRIVATE と表示して示す。未保存の公開範囲は保存後の値で公開・申請し、処理中・連打を防ぐ。400（CMS_035）を画面に出す。フォロー／解除ボタンは follow-state が可のときだけ出し、操作後に一覧・記事を取り直す",
+      "tests": [
+        {
+          "name": "BlogVisibilitySelect",
+          "evidence": "frontend/app/components/blog/BlogVisibilitySelect.spec.ts"
+        },
+        {
+          "name": "blogVisibility",
+          "evidence": "frontend/app/utils/blogVisibility.spec.ts"
+        },
+        {
+          "name": "useBlogVisibilityDraft",
+          "evidence": "frontend/app/composables/useBlogVisibilityDraft.spec.ts"
+        },
+        {
+          "name": "editVisibility",
+          "evidence": "frontend/app/pages/blog/posts/editVisibility.spec.ts"
+        },
+        {
+          "name": "useBlogEditVersion.errorCode",
+          "evidence": "frontend/app/composables/useBlogEditVersion.errorCode.spec.ts"
+        },
+        {
+          "name": "UserFollowButton",
+          "evidence": "frontend/app/components/social/UserFollowButton.spec.ts"
+        },
+        {
+          "name": "blogIndexRefetch",
+          "evidence": "frontend/app/pages/users/blogIndexRefetch.spec.ts"
+        },
+        {
+          "name": "blogPost.not-found",
+          "evidence": "frontend/tests/unit/pages/blogPost.not-found.spec.ts"
+        },
+        {
+          "name": "実機E2E（編集画面・フォローボタン）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-49〜50",
+      "description": "social/[handle] から SOCIAL_PROFILE のフォローを送らない（旧 FollowButton を削除）。6 言語の i18n が揃い、360px 幅で崩れない",
+      "tests": [
+        {
+          "name": "UserFollowButton",
+          "evidence": "frontend/app/components/social/UserFollowButton.spec.ts"
+        },
+        {
+          "name": "実機E2E（ja/en・1280px/360px の再実施）",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-51",
+      "description": "実機: 作者・フォロワー・非フォロワー・ブロック関係・他チーム ADMIN・SYSTEM_ADMIN・未ログインで、画面と URL 直打ちの両方から確認し、アリシゼーションでも本戦役起因の欠陥がない",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261008-1704-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261008-1704-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50397631002,
+      "note": "PR #6018 head 74527b8: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 50397631000,
+      "note": "PR #6018 head 74527b8: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 50397631025,
+      "note": "PR #6018 head 74527b8: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 50397631026,
+      "note": "PR #6018 head 74527b8: PR 軽量検査 success"
+    },
+    {
+      "runId": 50397630959,
+      "note": "PR #6018 head 74527b8: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 50397631117,
+      "note": "PR #6018 head 74527b8: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 50397631061,
+      "note": "PR #6018 head 74527b8: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 50397630956,
+      "note": "PR #6018 head 74527b8: Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6018"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1704-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1704-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は FollowBatchService の実装が無く、FOLLOWERS_ONLY の個人ブログ記事が作者本人を含め誰にも見えなかった",
+      "test": "PersonalBlogFollowersOnlyIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6009",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+    },
+    {
+      "description": "修正前はブロックとフォローが併存でき、フォロー解除・退会確定の後もフォロー行が残った（読取側で弾く設計に改め、競合も直列化）",
+      "test": "FollowBlockConcurrencyIT / FollowAccountPurgeIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6009",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/social/FollowBlockConcurrencyIT.java"
+    },
+    {
+      "description": "実機E2E 初回の不具合: 個人記事の名義を誤った取得元から読み、フォロー解除を JSON ボディで送って 400 になった",
+      "test": "BlogVisibilitySelect / UserFollowButton",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6018",
+      "greenEvidence": "frontend/app/components/social/UserFollowButton.spec.ts"
+    }
+  ]
+}
