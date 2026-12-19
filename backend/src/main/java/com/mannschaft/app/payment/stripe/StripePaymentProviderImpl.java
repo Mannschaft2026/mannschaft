@@ -1948,6 +1948,17 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public java.util.Optional<CapturedCardPayment> retrieveCapturedCardPayment(String intentId) {
+        try {
+            var params = com.stripe.param.PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build();
+            var intent = PaymentIntent.retrieve(intentId, params, null);
+            return CapturedCardSnapshot.from(intentId, intent);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public String retrieveEffectiveSubscriptionPaymentMethod(String subscriptionId, String customerId) {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);

@@ -10,6 +10,11 @@ final class BillingPlanPaidEvidence {
     interface IntentReader { Intent read(String intentId); }
     record Intent(String id, String invoice, String customer, String method, String methodType,
                   String status, Long amount, String currency) { }
+    static IntentReader stripeReader(StripePaymentProvider stripe) {
+        return id -> stripe.retrieveCapturedCardPayment(id)
+                .map(p -> new Intent(p.intent(), p.invoice(), p.customer(), p.paymentMethod(), "card", "succeeded", p.amount(), p.currency()))
+                .orElse(null);
+    }
     enum Result { RECORDED, REPLAY, REJECTED }
     private final StripePaymentProvider stripe;
     private final IntentReader intents;

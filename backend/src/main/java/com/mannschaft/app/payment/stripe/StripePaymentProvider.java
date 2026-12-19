@@ -1033,6 +1033,10 @@ public interface StripePaymentProvider {
      * @param invoiceId      差額請求の Invoice ID（未確定なら null。その場合は {@code latest_invoice} を辿る）
      * @return 追加認証情報（不要なら空）
      */
+    record CapturedCardPayment(String intent, String invoice, String customer, String paymentMethod,
+                               long amount, String currency) { }
+    java.util.Optional<CapturedCardPayment> retrieveCapturedCardPayment(String intentId);
+
     String retrieveEffectiveSubscriptionPaymentMethod(String subscriptionId, String customerId);
     record ApprovalCardDisplay(String brand, String last4) { }
     ApprovalCardDisplay retrieveApprovalCardDisplay(String paymentMethodId, String customerId);
