@@ -1124,6 +1124,11 @@ public interface StripePaymentProvider {
                                   String paymentMethodRef, String currency, long amount, long amountExcludingTax,
                                   long taxAmount, java.util.List<InvoicePreviewLine> lines) {}
     record PreparedManualPlanInvoice(String invoiceRef, String intentRef) {}
+    record ManualPlanRefundTerms(String operationId, String invoiceRef, String intentRef, String customerRef,
+                                 String paymentMethodRef, long amount, String currency) {}
+    record ManualPlanInvoiceRefund(String refundRef, String intentRef, long amount, String currency, String status) {}
+
+    ManualPlanInvoiceRefund refundManualPlanInvoice(ManualPlanRefundTerms terms, String idempotencyKey);
 
     /** 確定した請求書と PaymentIntent を返す。自動回収やこの呼び出しでの支払は行わない。 */
     PreparedManualPlanInvoice prepareManualPlanInvoice(ManualPlanInvoiceTerms approval);

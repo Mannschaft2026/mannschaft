@@ -1859,6 +1859,11 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 new ManualPlanInvoiceAdapter.Prepared(prepared.invoiceRef(), prepared.intentRef()));
     }
 
+    @Override
+    public ManualPlanInvoiceRefund refundManualPlanInvoice(ManualPlanRefundTerms terms, String idempotencyKey) {
+        return new StripeManualPlanInvoiceRefund().submit(terms, idempotencyKey);
+    }
+
     private ApprovedPlanInvoiceVerifier.Terms approvedManualPlanInvoice(ManualPlanInvoiceTerms approval) {
         if (approval == null || approval.amount() <= 0 || approval.lines() == null || approval.lines().isEmpty()
                 || approval.currency() == null || approval.currency().isBlank()) {
