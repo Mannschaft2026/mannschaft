@@ -70,6 +70,29 @@ public class MemberPaymentBatchAttemptService {
         return new Batch(id, parent.payerId(), parent.sessionHash(), parent.binding(), List.copyOf(lines));
     }
 
+    /** 成功済み明細の支払いIDを一度だけ記録し、同一結果の再送は許容する。 */
+    public void recordPayment(UUID approvalId, UUID lineId, Long paymentId, PaymentApprovalActor actor) {
+        try {
+            transaction.executeWithoutResult(status -> {
+                var rows = jdbc.query("SELECT l.member_payment_id FROM member_payment_batch_approval_lines l "
+                                + "JOIN member_payment_batch_approval_attempts b ON b.approval_id = l.approval_id "
+                                + "WHERE b.approval_id = ? AND b.payer_user_id = ? AND b.session_hash = ? "
+                                + "AND l.line_id = ? FOR UPDATE",
+                        (rs, row) -> rs.getObject(1, Long.class), approvalId.toString(), actor.userId(),
+                        actor.sessionHash(), lineId.toString());
+                if (rows.isEmpty() || (rows.get(0) != null && !rows.get(0).equals(paymentId))) {
+                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                }
+                if (rows.get(0) == null) {
+                    jdbc.update("UPDATE member_payment_batch_approval_lines SET member_payment_id = ? WHERE line_id = ?",
+                            paymentId, lineId.toString());
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
+
     private String write(Object value) {
         try { return json.writeValueAsString(value); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }

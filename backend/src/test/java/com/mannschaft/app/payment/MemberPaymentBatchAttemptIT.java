@@ -57,6 +57,21 @@ class MemberPaymentBatchAttemptIT extends AbstractMySqlIntegrationTest {
         assertThatThrownBy(() -> attempts.findOwned(id, new PaymentApprovalActor(actor.userId(), "different-session")))
                 .isInstanceOf(BusinessException.class);
     }
+    @Test void 一部成功した明細は同一結果に収束し別の結果や別セッションを拒否する() {
+        UUID id = UUID.randomUUID();
+        attempts.reserve(id, actor, cart(List.of(line(100006, 100008), line(100007, 100009))));
+        var lines = attempts.findOwned(id, actor).lines();
+        UUID first = lines.get(0).lineId();
+        attempts.recordPayment(id, first, 123456L, actor);
+        attempts.recordPayment(id, first, 123456L, actor);
+        assertThatThrownBy(() -> attempts.recordPayment(id, first, 123457L, actor)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> attempts.recordPayment(id, lines.get(1).lineId(), 123458L,
+                new PaymentApprovalActor(actor.userId(), "different-session"))).isInstanceOf(BusinessException.class);
+        var saved = attempts.findOwned(id, actor).lines();
+        assertThat(saved.get(0).memberPaymentId()).isEqualTo(123456L);
+        assertThat(saved.get(1).memberPaymentId()).isNull();
+    }
+
     @Test void 明細が重複すれば親も含めて全体をロールバックする() {
         UUID id = UUID.randomUUID();
         var line = line(100006, 100008);
