@@ -11,6 +11,9 @@ import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.PaymentMethod;
 import com.mannschaft.app.payment.PaymentStatus;
+import com.mannschaft.app.payment.escrow.EscrowRefundAttempt;
+import com.mannschaft.app.payment.escrow.EscrowRefundAttemptRepository;
+import com.mannschaft.app.payment.escrow.EscrowTransactionRepository;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
@@ -32,6 +35,8 @@ public class MemberRefundApprovalService {
     private final PaymentItemService items;
     private final MemberPaymentRepository payments;
     private final MemberRefundAttemptRepository attempts;
+    private final EscrowTransactionRepository escrows;
+    private final EscrowRefundAttemptRepository escrowRefundAttempts;
     private final StripePaymentProvider stripe;
     private final PaymentApprovalService approvals;
     private final NameResolverService names;
@@ -71,8 +76,7 @@ public class MemberRefundApprovalService {
     public Reservation reserve(Scope scope, Long scopeId, Long itemId, Long paymentId, UUID approvalId,
                                PaymentApprovalActor actor) {
         var item = authorize(scope, scopeId, itemId, actor);
-        var payment = payments.findForRefundUpdate(paymentId, itemId)
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        var payment = lockPaymentAndEscrow(paymentId, itemId);
         if (approvalId == null) throw required();
         var existing = attempts.findByApprovalId(approvalId);
         if (existing.isPresent()) {
@@ -103,8 +107,7 @@ public class MemberRefundApprovalService {
     public MemberRefundAttemptEntity lockApprovedAttempt(Scope scope, Long scopeId, Long itemId, Long paymentId,
                                                           UUID approvalId, PaymentApprovalActor actor) {
         var item = authorize(scope, scopeId, itemId, actor);
-        var payment = payments.findForRefundUpdate(paymentId, itemId)
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        var payment = lockPaymentAndEscrow(paymentId, itemId);
         if (approvalId == null) throw required();
         var attempt = attempts.findByApprovalId(approvalId).orElseThrow(this::required);
         requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
@@ -127,6 +130,22 @@ public class MemberRefundApprovalService {
         var binding = binding(scope, scopeId, actor, new Snapshot(payment, item, historical));
         if (!attempt.getBindingHash().equals(vault.hash(binding.toString()))) throw required();
         approvals.requireConsumed(attempt.getApprovalId(), binding);
+    }
+
+    /** 両返金入口で escrow → member payment の順にロックし、他方の実行中試行を拒否する。 */
+    private MemberPaymentEntity lockPaymentAndEscrow(Long paymentId, Long itemId) {
+        var initial = payments.findByIdAndPaymentItemId(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        UUID escrowId = initial.getEscrowTransactionId();
+        if (escrowId != null) {
+            var escrow = escrows.findByIdForUpdate(escrowId).orElseThrow(this::required);
+            if (!Objects.equals(initial.getStripePaymentIntentId(), escrow.getStripePaymentIntentId())
+                    || escrowRefundAttempts.existsByEscrowIdAndStatus(escrowId, EscrowRefundAttempt.Status.RESERVED)) throw required();
+        }
+        var locked = payments.findForRefundUpdate(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        if (!Objects.equals(escrowId, locked.getEscrowTransactionId())) throw required();
+        return locked;
     }
 
     private PaymentItemEntity authorize(Scope scope, Long scopeId, Long itemId, PaymentApprovalActor actor) {

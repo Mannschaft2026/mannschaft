@@ -790,18 +790,35 @@ public class ConnectChargeService {
         return quoteRefund(escrow, amountMinor, feeBearer);
     }
 
+    /** 承認済み試行の実行直前に同じエスクロー行をロックして再評価する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundQuote previewRefundForUpdate(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        var escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
+        authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, amountMinor, feeBearer);
+    }
+
     private RefundQuote quoteRefund(EscrowTransactionEntity escrow, Long amountMinor, FeeBearer feeBearer) {
         FeeBearer bearer = feeBearer == null ? FeeBearer.PAYER : feeBearer;
+        ConnectAccountEntity payee = connectAccountRepository.findById(escrow.getPayeeConnectAccountId())
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
         if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
             return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
                     escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
-                    null, null, null, false, false, false, "NO_OP");
+                    null, null, null, false, false, false, "NO_OP", escrow.getPayerScopeKind(),
+                    escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                    payee.getStripeAccountId(), null);
         }
         if (escrow.getStatus() == EscrowStatus.DEFERRED || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
                 || escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
             return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
                     escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
-                    null, null, null, false, false, false, "CANCEL_AUTHORIZATION");
+                    null, null, null, false, false, false, "CANCEL_AUTHORIZATION", escrow.getPayerScopeKind(),
+                    escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                    payee.getStripeAccountId(), null);
         }
         if (escrow.getStripePaymentIntentId() == null) {
             throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
@@ -815,18 +832,37 @@ public class ConnectChargeService {
         return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
                 escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
                 requested, stripeAmount, residual, bearer == FeeBearer.PAYER,
-                bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND");
+                bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND", escrow.getPayerScopeKind(),
+                escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                payee.getStripeAccountId(), refundRepository.findByEscrowTransactionId(escrow.getId()).size() + 1);
     }
 
     /** nullable 金額は未課金の与信取消・終端 no-op を示し、架空の0円返金と区別する。 */
     public record RefundQuote(UUID escrowId, EscrowStatus status, String currency, String paymentIntentId,
                               UUID payeeAccountId, FeeBearer feeBearer, Long settlementAmount,
                               Long stripeRefundAmount, Long residualBefore, boolean explicitTransferReversal,
-                              boolean reverseTransfer, boolean refundApplicationFee, String operation) { }
+                              boolean reverseTransfer, boolean refundApplicationFee, String operation,
+                              ScopeKind payerScopeKind, Long payerScopeId, EscrowSourceKind sourceKind,
+                              Long sourceId, Long sourceParticipantId, Long chargeAmount, Long applicationFeeAmount,
+                              ScopeKind payeeScopeKind, Long payeeScopeId, String payeeStripeAccountId,
+                              Integer refundSequence) { }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                String reason, String reasonDetail, Long actorUserId) {
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId);
+    }
+
+    /** 承認予約・試行更新と同じ transaction に既存の返金処理を参加させる。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundResult refundInApprovedTransaction(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
+                                                     String reason, String reasonDetail, Long actorUserId) {
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId);
+    }
+
+    private RefundResult refundInternal(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
+                                        String reason, String reasonDetail, Long actorUserId) {
         EscrowTransactionEntity escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
@@ -860,7 +896,7 @@ public class ConnectChargeService {
         long refundAmount = quote.settlementAmount();
         FeeBearer effectiveBearer = quote.feeBearer();
         // 冪等キーは部分返金の連番（両モード共通）。
-        int seq = refundRepository.findByEscrowTransactionId(escrowId).size() + 1;
+        int seq = quote.refundSequence();
 
         StripePaymentProvider.ConnectRefundInfo refundInfo;
         List<LedgerEntryEntity> entries;
