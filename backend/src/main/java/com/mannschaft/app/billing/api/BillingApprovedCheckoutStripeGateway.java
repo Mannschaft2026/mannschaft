@@ -25,6 +25,11 @@ class BillingApprovedCheckoutStripeGateway {
                  long initialAmount, long monthlyAmount, String currency, Instant nextStart, Instant expiresAt,
                  String productName, String successUrl, String cancelUrl) { }
 
+    Session retrieveCheckout(String sessionId) throws StripeException {
+        if (blank(sessionId)) throw new IllegalArgumentException("session required");
+        return Session.retrieve(sessionId);
+    }
+
     Session createCheckout(Terms t) throws StripeException {
         validate(t);
         verifyStripeTerms(t);

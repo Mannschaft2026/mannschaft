@@ -44,7 +44,8 @@ class BillingCheckoutReturnUrlService {
                 || !Objects.equals(attempt.getApprovalId(), dispatch.approvalId())
                 || !Objects.equals(attempt.getQuoteId(), dispatch.quoteId())
                 || !Objects.equals(attempt.getContractId(), dispatch.contractId())
-                || attempt.getStatus() != BillingCheckoutAttemptStatus.RESERVED) throw required();
+                || (attempt.getStatus() != BillingCheckoutAttemptStatus.RESERVED
+                    && attempt.getStatus() != BillingCheckoutAttemptStatus.CHECKOUT_READY)) throw required();
         var quote = quotes.findByIdAndDeletedAtIsNull(attempt.getQuoteId()).orElseThrow(this::required);
         if (!Objects.equals(quote.getActorId(), actor) || !Objects.equals(quote.getScopeKind().name(), dispatch.scopeKind())
                 || !Objects.equals(quote.getScopeId(), dispatch.scopeId())
@@ -56,8 +57,11 @@ class BillingCheckoutReturnUrlService {
         if (expectedExpiry.isAfter(monthBoundary)) expectedExpiry = monthBoundary;
         if (!expectedExpiry.equals(dispatch.expiresAt())) throw required();
         Instant now = clock.instant();
-        if (!dispatch.expiresAt().isAfter(now.plusSeconds(1800))) throw required();
+        if (!dispatch.expiresAt().isAfter(now)
+                || (attempt.getStatus() == BillingCheckoutAttemptStatus.RESERVED
+                    && !dispatch.expiresAt().isAfter(now.plusSeconds(1800)))) throw required();
         boolean first = attempt.getReturnSigningKeyId() == null;
+        if (first && attempt.getStatus() != BillingCheckoutAttemptStatus.RESERVED) throw required();
         if (first) {
             Instant issued = now.truncatedTo(ChronoUnit.SECONDS);
             Instant expires = dispatch.expiresAt().plusSeconds(900).truncatedTo(ChronoUnit.SECONDS);

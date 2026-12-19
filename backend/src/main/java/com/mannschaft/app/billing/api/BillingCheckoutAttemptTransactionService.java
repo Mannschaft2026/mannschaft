@@ -99,6 +99,16 @@ class BillingCheckoutAttemptTransactionService {
         contracts.attachStripeSession(attempt.getContractId(), sessionId);
     }
 
+    @Transactional
+    void attachCheckout(UUID attemptId, String sessionId, long actorId, String session, UUID approvalId) {
+        if (sessionId == null || sessionId.isBlank()) throw conflict();
+        var attempt = lock(attemptId);
+        requireOwner(attempt, actorId, session, approvalId);
+        verifyCurrentQuoteForReplay(attempt, actorId);
+        attempt.attachSession(sessionId, clock.instant());
+        contracts.attachStripeSession(attempt.getContractId(), sessionId);
+    }
+
     /** 起票直前の現権限・顧客・価格・保存見積を再照合し、I/O 用の不変値を返す。 */
     @Transactional
     Dispatch dispatch(UUID attemptId, long actorId, String session, UUID approvalId) {

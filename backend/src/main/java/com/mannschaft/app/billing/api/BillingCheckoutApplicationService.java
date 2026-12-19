@@ -70,6 +70,17 @@ public class BillingCheckoutApplicationService {
     private final BillingDurableIdempotencyService idempotencyService;
     private final BillingStripeCheckoutGateway stripeCheckoutGateway;
     private final BillingCheckoutReconciliationQueue reconciliationQueue;
+    private BillingCheckoutApprovedFlow approvedFlow;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setApprovedFlow(BillingCheckoutApprovedFlow approvedFlow) {
+        this.approvedFlow = approvedFlow;
+    }
+
+    /** 署名 Webhook の連携試験が完了するまで controller から公開しない。 */
+    CheckoutSessionResponse createApproved(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey) {
+        return approvedFlow.create(actorId, session, quoteId, approvalId, idempotencyKey);
+    }
 
     /** WIP の HTTP 境界でも応答前に見積所有者・現権限・Customer と価格の有効性を確認する。 */
     public void validateBeforeCheckout(long actorId, UUID quoteId) {
