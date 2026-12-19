@@ -110,8 +110,8 @@ public class PaymentMethodService {
 
     /** 承認済みカード登録で、応答喪失時も同じ Stripe Customer 作成に収束させる。 */
     @Transactional
-    public String getOrCreateApprovedCustomerId(Long userId) {
-        return getOrCreateStripeCustomer(userId, "membership-card-customer-" + userId).getStripeCustomerId();
+    StripeCustomerEntity getOrCreateApprovedCustomer(Long userId) {
+        return getOrCreateStripeCustomer(userId, "membership-card-customer-" + userId);
     }
 
     /**

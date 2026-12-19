@@ -28,6 +28,7 @@ public class MembershipCardSetupEntity {
     private String requestedCustomerId;
     @Column(length = 100)
     private String stripeCustomerId;
+    private Long customerRecordId;
     @Column(length = 64)
     private String previousPaymentMethodId;
     @Column(length = 64)
@@ -45,8 +46,9 @@ public class MembershipCardSetupEntity {
         this.expiresAt = expiresAt;
     }
 
-    public void recordSetup(String stripeCustomerId, String setupIntentId) {
-        this.stripeCustomerId = stripeCustomerId;
+    public void recordSetup(StripeCustomerEntity customer, String setupIntentId) {
+        this.stripeCustomerId = customer.getStripeCustomerId();
+        this.customerRecordId = customer.getId();
         this.setupIntentId = setupIntentId;
     }
 

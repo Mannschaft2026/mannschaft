@@ -234,7 +234,7 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
         String jti = accessTokens.parseAccessToken(authorization.substring("Bearer ".length())).getId();
         var setup = new MembershipCardSetupEntity(id, actor, SessionHashUtil.hash(jti),
                 CUSTOMER, ORIGINAL_METHOD, Instant.now().plusSeconds(600));
-        setup.recordSetup(CUSTOMER, "seti_membership_fixture");
+        setup.recordSetup(customers.findByUserId(actor).orElseThrow(), "seti_membership_fixture");
         cardSetups.saveAndFlush(setup);
         return id;
     }

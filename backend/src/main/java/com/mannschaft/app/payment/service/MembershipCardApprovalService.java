@@ -101,15 +101,18 @@ public class MembershipCardApprovalService {
         String expectedCustomer = setup.getStripeCustomerId() == null
                 ? setup.getRequestedCustomerId() : setup.getStripeCustomerId();
         if ((expectedCustomer != null && !expectedCustomer.equals(customerId(existingCustomer)))
+                || (setup.getCustomerRecordId() != null
+                    && (existingCustomer == null || !setup.getCustomerRecordId().equals(existingCustomer.getId())))
                 || !Objects.equals(setup.getPreviousPaymentMethodId(), defaultMethod(existingCustomer))) {
             throw approvalRequired();
         }
-        String customerId = paymentMethods.getOrCreateApprovedCustomerId(actor.userId());
-        SetupIntentInfo response = stripe.createApprovedMembershipSetupIntent(customerId, "membership-card-" + approvalId);
+        StripeCustomerEntity customer = paymentMethods.getOrCreateApprovedCustomer(actor.userId());
+        SetupIntentInfo response = stripe.createApprovedMembershipSetupIntent(customer.getStripeCustomerId(),
+                "membership-card-" + approvalId);
         if (setup.getSetupIntentId() != null && !setup.getSetupIntentId().equals(response.setupIntentId())) {
             throw approvalRequired();
         }
-        setup.recordSetup(customerId, response.setupIntentId());
+        setup.recordSetup(customer, response.setupIntentId());
         return response;
     }
 
@@ -146,7 +149,8 @@ public class MembershipCardApprovalService {
         MembershipCardSetupEntity setup = setups.lockForConfirmation(setupIntentId, actor.userId())
                 .orElseThrow(this::approvalRequired);
         requireSameSession(actor, setup);
-        if (!customer.getStripeCustomerId().equals(setup.getStripeCustomerId())) {
+        if (!customer.getId().equals(setup.getCustomerRecordId())
+                || !customer.getStripeCustomerId().equals(setup.getStripeCustomerId())) {
             throw approvalRequired();
         }
 
