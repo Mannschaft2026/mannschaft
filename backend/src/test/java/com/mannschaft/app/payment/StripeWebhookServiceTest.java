@@ -108,6 +108,7 @@ class StripeWebhookServiceTest {
             verify(escrowWebhookService).handleWebhook("payload", "sig");
             // 既存の checkout/refund 処理（memberPayment）には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(memberPaymentRepository, never()).findByStripePaymentIntentId(any());
             verify(memberPaymentRepository, never()).save(any());
         }
@@ -128,6 +129,7 @@ class StripeWebhookServiceTest {
             verify(membershipSubscriptionWebhookService).handleWebhook("payload", "sig");
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(memberPaymentRepository, never()).save(any());
         }
 
@@ -146,6 +148,7 @@ class StripeWebhookServiceTest {
             // billing が処理 → membership は関与しない（相互 no-op・AC-38）。
             verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
         }
 
         @Test
@@ -162,6 +165,7 @@ class StripeWebhookServiceTest {
 
             // billing が処理 → 既存の会員費/通知クレジット処理には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(notificationCreditCheckoutService, never()).handlePurchaseCompleted(any());
         }
 
