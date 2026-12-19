@@ -309,6 +309,8 @@ async function createPriceRevision() {
     const code = apiError?.data?.error?.code
     if (code === 'PRICE_REVISION_013') {
       notification.error(t('billing.priceRevisions.errorFutureExists'))
+    } else if (code === 'PRICE_REVISION_023') {
+      notification.error(t('billing.priceRevisions.errorReservationOrder'))
     } else {
       handleApiError(err, 'price-revisions-create')
     }
