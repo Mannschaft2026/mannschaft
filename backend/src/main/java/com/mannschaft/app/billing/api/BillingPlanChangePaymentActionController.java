@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.billing.api.dto.BillingPaymentActionResponse;
 import com.mannschaft.app.billing.api.dto.BillingPaymentActionResponse.PaymentActionDto;
 import com.mannschaft.app.common.ApiResponse;
@@ -46,6 +48,7 @@ import java.util.UUID;
 public class BillingPlanChangePaymentActionController {
 
     private final BillingPaymentActionService paymentActionService;
+    private final BillingPlanApprovalService planApproval;
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "本人の進行中プラン変更の3DS追加認証を取得可能にするため。Gate状態にかかわらず到達させる")
@@ -55,8 +58,10 @@ public class BillingPlanChangePaymentActionController {
             description = "change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。"
                     + "DB には保存しない。")
     public ResponseEntity<ApiResponse<BillingPaymentActionResponse>> paymentAction(
-            @PathVariable UUID contractId, @PathVariable UUID changeId) {
+            @PathVariable UUID contractId, @PathVariable UUID changeId, HttpServletRequest servletRequest) {
         long actorId = SecurityUtils.getCurrentUserId();
+        PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
+        planApproval.requireAttempt(actor, contractId, changeId, null, null);
         BillingPaymentActionService.Result result = paymentActionService.retrieve(actorId, contractId, changeId);
 
         ResponseCookie cookie = BillingReturnController.paymentActionCookie(
