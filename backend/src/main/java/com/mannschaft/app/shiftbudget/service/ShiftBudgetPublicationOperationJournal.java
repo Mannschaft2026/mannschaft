@@ -59,6 +59,13 @@ public class ShiftBudgetPublicationOperationJournal {
         }
     }
 
+    /** 未終端の実行から取得した確定操作。終端済みの再配送では操作行を参照しない。 */
+    record CommittedSnapshot(Optional<Completion> completion, List<Attempt> attempts) {
+        CommittedSnapshot {
+            attempts = List.copyOf(attempts);
+        }
+    }
+
     /** 明示的に閉じた実行の再配送。終端結果から再配送を確認できる。 */
     public static final class ExecutionAlreadyFinishedException extends IllegalStateException {
         private final Completion completion;
@@ -158,6 +165,25 @@ public class ShiftBudgetPublicationOperationJournal {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Completion> findExecutionCompletion(ExecutionKey key) {
         return findExecution(key, false).map(row -> completionFor(key, row));
+    }
+
+    /** 現在の公開状態を参照せず、指定した実行にコミットされた結果をPRIMARYから再読する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    CommittedSnapshot readCommitted(ExecutionKey key) {
+        // 終端確定と直列化し、個人行の消去途中を未終端の結果として読み取らない。
+        var execution = findExecution(key, true);
+        if (execution.isEmpty()) {
+            return new CommittedSnapshot(Optional.empty(), List.of());
+        }
+        Completion completion = completionFor(key, execution.get());
+        if (completion != null) {
+            return new CommittedSnapshot(Optional.of(completion), List.of());
+        }
+        return new CommittedSnapshot(Optional.empty(), select(SELECT_ATTEMPT + """
+                 WHERE execution_id = UUID_TO_BIN(?1) AND shift_schedule_id = ?2 AND publication_generation = ?3
+                   AND state = 'COMMITTED'
+                 ORDER BY operation_kind, slot_id, user_id
+                """, key.executionId().toString(), key.scheduleId(), key.generation()));
     }
 
     /**

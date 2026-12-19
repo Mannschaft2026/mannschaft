@@ -8,6 +8,7 @@ import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationSt
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Attempt;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.AttemptNotFoundException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.CommittedSnapshot;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionAlreadyFinishedException;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
@@ -134,6 +135,12 @@ public class ShiftBudgetPublicationCoordinator {
     public Optional<Completion> findExecutionCompletion(ExecutionKey key) {
         assertNoActiveTransaction();
         return journal.findExecutionCompletion(key);
+    }
+
+    /** 下流へ引き継ぐ前に、予算側で確定済みの操作結果だけを再読する。 */
+    CommittedSnapshot readCommitted(ExecutionKey key) {
+        assertNoActiveTransaction();
+        return journal.readCommitted(key);
     }
 
     /** 業務処理と引き継ぎを確定した呼び出し元が、すべての予約解放を確認してから公開実行を閉じる。 */

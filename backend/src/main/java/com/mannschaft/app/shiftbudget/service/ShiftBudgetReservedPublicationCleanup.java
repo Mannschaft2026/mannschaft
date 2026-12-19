@@ -46,7 +46,7 @@ public class ShiftBudgetReservedPublicationCleanup {
         }
     }
 
-    private CancelOutcome readResult(JsonNode result) {
+    CancelOutcome readResult(JsonNode result) {
         try {
             StoredResult saved = mapper.treeToValue(Objects.requireNonNull(result), StoredResult.class);
             if (saved == null || saved.version() != RESULT_VERSION || saved.cancellation() == null) {

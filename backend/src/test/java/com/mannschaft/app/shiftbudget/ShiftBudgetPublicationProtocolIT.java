@@ -2,7 +2,7 @@ package com.mannschaft.app.shiftbudget;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.mannschaft.app.auth.api.ShiftBudgetPublicationAuditApi;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
@@ -12,6 +12,8 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepositor
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationEffects;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationCleanup;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord;
@@ -79,7 +81,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetReservedPublicationRecord reservedRecord;
     @Autowired private ShiftBudgetFailedEventService failedEvents;
     @Autowired private ObjectMapper mapper;
-    @Autowired private ShiftBudgetPublicationAuditApi publicationAudit;
+    @Autowired private ShiftBudgetPublicationEffects effects;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -241,24 +243,50 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         }
         var executionId = UUID.randomUUID();
         try {
-            // 清掃コミット直後に応答が失われ、購読側は清掃から再実行する。
+            // 清掃確定後に応答を失った購読が、台帳から別の所有TXへ監査を引き継ぐ。
             reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
             assertThat(amount()).isZero();
+            var key = new ExecutionKey(executionId, scheduleId, GENERATION);
+            var event = new ShiftBudgetPublicationRequestedEvent(executionId, scheduleId, teamId, GENERATION,
+                    ACTOR, SLOT_DATE.atTime(10, 0));
+            var cleanupOnly = effects.readCommitted(key);
+            assertThat(cleanupOnly.completion()).isEmpty();
+            assertThat(cleanupOnly.cleanup().orElseThrow().cancelledByOrganization())
+                    .containsExactlyEntriesOf(Map.of(organizationId, 1L));
+            assertThat(cleanupOnly.records()).isEmpty();
 
-            var replay = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of());
-            assertThat(replay.accepted()).isTrue();
-            assertThat(replay.cancellation().cancelledByOrganization()).containsExactlyEntriesOf(
-                    Map.of(organizationId, 1L));
-            assertThat(writeCancellationAudit(executionId, replay.cancellation())).isTrue();
+            var record = reservedRecord.execute(recordKey(executionId, ACTOR), teamId,
+                    date -> Optional.of(new Input(allocationId, organizationId, new BigDecimal("100.00"))));
+            var withRecord = effects.readCommitted(key);
+            assertThat(withRecord.cleanup()).isEqualTo(cleanupOnly.cleanup());
+            assertThat(withRecord.records()).containsExactly(
+                    new ShiftBudgetPublicationEffects.CommittedRecord(slotId, ACTOR, record));
 
-            // 監査コミット直後にも応答が失われ、同じ永続結果から監査を再送する。
-            var secondReplay = reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
-            assertThat(secondReplay).isEqualTo(replay);
-            assertThat(writeCancellationAudit(executionId, secondReplay.cancellation())).isFalse();
+            var otherExecution = UUID.randomUUID();
+            reservedCleanup.execute(otherExecution, scheduleId, GENERATION, Set.of(organizationId));
+            var other = effects.readCommitted(new ExecutionKey(otherExecution, scheduleId, GENERATION));
+            assertThat(other.cleanup().orElseThrow().cancelled()).isZero();
+            assertThat(other.records()).isEmpty();
+            assertThatThrownBy(() -> effects.readCommitted(new ExecutionKey(executionId, scheduleId, GENERATION - 1)))
+                    .isInstanceOf(IllegalArgumentException.class);
+
+            // 枠が消え、公開世代が不受理となっても、先にコミットした結果と未処理の引き継ぎは残る。
+            jdbc.update("UPDATE shift_slots SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", slotId);
+            jdbc.update("UPDATE shift_schedules SET status = 'ARCHIVED' WHERE id = ?", scheduleId);
+            var staleExecution = UUID.randomUUID();
+            assertThat(reservedCleanup.execute(staleExecution, scheduleId, GENERATION, Set.of(organizationId))
+                    .accepted()).isFalse();
+            assertThat(effects.readCommitted(new ExecutionKey(staleExecution, scheduleId, GENERATION)).cleanup())
+                    .isEmpty();
+            assertThat(effects.readCommitted(key)).isEqualTo(withRecord);
+
+            assertThat(effects.recordCancellationAudits(event)).isOne();
+            // 最初の監査の確定応答も失った場合、同じ業務キーで受領を照合する。
+            assertThat(effects.recordCancellationAudits(event)).isZero();
+            assertThat(effects.readCommitted(key).completion()).isEmpty();
 
             assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
                     String.class, consumptionId)).isEqualTo("CANCELLED");
-            assertThat(amount()).isZero();
             assertThat(jdbc.queryForObject("""
                     SELECT COUNT(*) FROM shift_budget_publication_audit_receipts WHERE shift_schedule_id = ?
                     """, Long.class, scheduleId)).isOne();
@@ -415,6 +443,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(IllegalStateException.class).hasMessage("失敗行の記録後・予算確定前に停止");
         assertThat(failureReasons()).isEmpty();
         assertThat(activeReservationCount()).isOne();
+        assertThat(effects.readCommitted(key.execution()).records()).isEmpty();
 
         var committed = reservedRecord.execute(key, teamId,
                 date -> Optional.of(new Input(allocationId, organizationId, null)));
@@ -462,16 +491,6 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                 SELECT COUNT(*) FROM shift_budget_consumptions
                 WHERE shift_id = ? AND slot_id = ? AND user_id = ? AND publication_generation = ?
                 """, Long.class, scheduleId, slotId, ACTOR, GENERATION);
-    }
-
-    private boolean writeCancellationAudit(UUID executionId, ShiftBudgetConsumptionService.CancelOutcome cancellation) {
-        var organization = cancellation.cancelledByOrganization().entrySet().iterator().next();
-        var metadata = JsonNodeFactory.instance.objectNode()
-                .put("shift_schedule_id", scheduleId)
-                .put("cancelled_count", organization.getValue())
-                .put("source", "RE_PUBLISHED");
-        return publicationAudit.recordOnce(scheduleId, GENERATION, executionId, CANCELLATION_AUDIT, ACTOR,
-                teamId, organization.getKey(), metadata.toString());
     }
 
     private void assertUnchanged() {

@@ -124,7 +124,7 @@ public class ShiftBudgetReservedPublicationRecord {
         return mapper.valueToTree(new StoredResult(RESULT_VERSION, result));
     }
 
-    private Result readResult(JsonNode result) {
+    Result readResult(JsonNode result) {
         try {
             StoredResult saved = mapper.treeToValue(Objects.requireNonNull(result), StoredResult.class);
             if (saved == null || saved.version() != RESULT_VERSION || saved.result() == null
