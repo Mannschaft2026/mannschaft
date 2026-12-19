@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.member.MemberErrorCode;
 import com.mannschaft.app.member.MemberMapper;
 import com.mannschaft.app.member.dto.BulkCreateMemberRequest;
@@ -27,15 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * メンバープロフィールサービス。プロフィールのCRUD・一括登録・コピー・並び替え・検索を担当する。
  *
  * <p><b>TX 境界（PR #3387 D-3T 根治）</b>: クラス単位の {@code @Transactional} を付けない。閲覧系メソッドは
  * 他ドメインの権限確認（{@code AccessControlService}）を読むので、member の TX の外で走らせる
- * （付けると権限確認が member の TX に入り、D-3T が赤になる）。書き込みメソッドは必ずメソッド単位の
- * {@code @Transactional} を持つこと。閲覧で生じる短い隙の扱いは
+ * （付けると権限確認が member の TX に入り、D-3T が赤になる）。コピーは TX 外で認可して
+ * {@link MemberPageWriter} の単一 TX に保存を渡し、それ以外の書き込みはメソッド単位の TX を持つ。
+ * 閲覧で生じる短い隙の扱いは
  * docs/features/F06.6_member_subtab_visibility.md「TX 境界とレース」節を参照。</p>
  */
 @Slf4j
@@ -47,6 +48,7 @@ public class MemberProfileService {
     private final TeamPageService pageService;
     private final MemberMapper memberMapper;
     private final MemberProfileSelfEditWriter selfEditWriter;
+    private final MemberPageWriter pageWriter;
 
     private static final int BULK_LIMIT = 100;
     private static final int REORDER_LIMIT = 100;
@@ -78,7 +80,16 @@ public class MemberProfileService {
     public MemberProfileResponse getProfile(Long actorUserId, Long profileId) {
         MemberProfileEntity entity = findProfileOrThrow(profileId);
         TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageViewableOrNotFound(actorUserId, page);
+        try {
+            pageService.checkPageViewableOrNotFound(actorUserId, page);
+        } catch (BusinessException ex) {
+            // profile 入力の組織 DRAFT 拒否は、同じ入力資源が存在しないときの応答に揃える。
+            if (isOrganizationPage(page) && page.getStatus() == com.mannschaft.app.member.PageStatus.DRAFT
+                    && ex.getErrorCode() == MemberErrorCode.PAGE_NOT_FOUND) {
+                throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+            }
+            throw ex;
+        }
         // 検分修正（3巡目・P1）: 組織スコープの非管理者には非表示（is_visible=false）プロフィールを見せない。
         // 個別 id を直打ちされても存在を漏らさないため、見つからない場合と同じ 404 秘匿にする
         // （Wave3-B2 BOLA対策のパターンを踏襲）。PR #3387 裁可3: チームスコープには適用しない。
@@ -216,8 +227,8 @@ public class MemberProfileService {
     /**
      * 前年度ページからメンバーをコピーする。
      */
-    @Transactional
     public CopyMembersResponse copyMembers(Long actorUserId, Long targetPageId, CopyMembersRequest request) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         // ターゲットページ存在確認 + ADMIN 以上検証（コピー書き込み先の変更系権限。Wave3-B2 member 認可根治）
         TeamPageEntity targetPage = pageService.findPageOrThrow(targetPageId);
         pageService.checkPageAdminOrNotFound(actorUserId, targetPage);
@@ -238,49 +249,10 @@ public class MemberProfileService {
         // コピー元は MEMBER 以上であること（業務操作のため、サブタブ公開設定の緩和は効かせない）
         pageService.checkPageMemberRoleOrNotFound(actorUserId, sourcePage);
 
-        List<MemberProfileEntity> sourceMembers =
-                profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(request.getSourcePageId());
-
-        // コピー先の登録済みユーザーを1回の問い合わせでまとめて取得する（件数ぶんの exists 発行を避ける）
-        List<Long> sourceUserIds = sourceMembers.stream()
-                .map(MemberProfileEntity::getUserId)
-                .filter(java.util.Objects::nonNull)
-                .distinct()
-                .toList();
-        Set<Long> existingUserIds = sourceUserIds.isEmpty()
-                ? Set.of()
-                : new java.util.HashSet<>(profileRepository.findUserIdsByTeamPageIdAndUserIdIn(targetPageId, sourceUserIds));
-
-        List<MemberProfileEntity> copies = new ArrayList<>();
-        List<Long> skippedUserIds = new ArrayList<>();
-
-        for (MemberProfileEntity source : sourceMembers) {
-            if (source.getUserId() != null && existingUserIds.contains(source.getUserId())) {
-                skippedUserIds.add(source.getUserId());
-                continue;
-            }
-
-            MemberProfileEntity copy = MemberProfileEntity.builder()
-                    .teamPageId(targetPageId)
-                    .userId(source.getUserId())
-                    .displayName(source.getDisplayName())
-                    .memberNumber(source.getMemberNumber())
-                    .photoS3Key(source.getPhotoS3Key())
-                    .bio(source.getBio())
-                    .position(source.getPosition())
-                    .customFieldValues(source.getCustomFieldValues())
-                    .sortOrder(source.getSortOrder())
-                    .build();
-
-            copies.add(copy);
-        }
-        profileRepository.saveAll(copies);
-        int copiedCount = copies.size();
-
-        log.info("メンバーコピー: sourcePageId={}, targetPageId={}, copied={}, skipped={}",
-                request.getSourcePageId(), targetPageId, copiedCount, skippedUserIds.size());
-
-        return new CopyMembersResponse(copiedCount, skippedUserIds.size(), skippedUserIds);
+        boolean draftAllowed = sourcePage.getTeamId() != null
+                || pageService.canReadOrganizationDraft(actorUserId, sourcePage.getOrganizationId());
+        return pageWriter.copyMembers(request.getSourcePageId(), targetPageId,
+                targetPage.getTeamId(), targetPage.getOrganizationId(), draftAllowed);
     }
 
     /**

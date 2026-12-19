@@ -44,8 +44,8 @@ class MemberProfileDeleteAuthorizationTest {
     void setUp() {
         TeamPageService pageService = new TeamPageService(
                 pages, sections, profiles, mapper, access, scopeContentAccessGate, visibility,
-                new TeamPageSelfEditWriter(pages));
-        service = new MemberProfileService(profiles, pageService, mapper, writer);
+                new TeamPageSelfEditWriter(pages), null);
+        service = new MemberProfileService(profiles, pageService, mapper, writer, null);
         profile = MemberProfileEntity.builder().teamPageId(PAGE_ID).userId(101L).displayName("紹介").build();
         TeamPageEntity page = TeamPageEntity.builder().teamId(TEAM_ID).build();
         given(profiles.findById(PROFILE_ID)).willReturn(Optional.of(profile));

@@ -2,6 +2,7 @@ package com.mannschaft.app.member;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.member.service.MemberProfileService;
+import com.mannschaft.app.member.service.MemberPageWriter;
 import com.mannschaft.app.member.service.MemberSubtabVisibilityService;
 import com.mannschaft.app.member.service.TeamPageSectionService;
 import com.mannschaft.app.member.service.TeamPageService;
@@ -42,19 +43,20 @@ class MemberTransactionBoundaryTest {
 
     /** 閲覧・段取りのメソッド（TX を持ってはならない）。 */
     private static final Map<Class<?>, List<String>> NON_TX_METHODS = Map.of(
-            TeamPageService.class, List.of("listPages", "getPage"),
-            MemberProfileService.class, List.of("listProfiles", "getProfile", "lookupMembers"),
+            TeamPageService.class, List.of("listPages", "getPage", "changeStatus"),
+            MemberProfileService.class, List.of("listProfiles", "getProfile", "lookupMembers", "copyMembers"),
             TeamPageSectionService.class, List.of("listSections"),
             MemberSubtabVisibilityService.class,
             List.of("getSettings", "updateSettings", "assertViewable", "resolveMinRole"));
 
     /** 書き込み15メソッド（{@code @Transactional(readOnly=false)} を必ず持つ）。 */
     private static final Map<Class<?>, List<String>> WRITE_METHODS = Map.of(
-            TeamPageService.class, List.of("createPage", "updatePage", "deletePage", "changeStatus",
+            TeamPageService.class, List.of("createPage", "updatePage", "deletePage",
                     "issuePreviewToken", "revokePreviewToken"),
             MemberProfileService.class, List.of("createProfile", "updateProfile", "deleteProfile",
-                    "bulkCreate", "copyMembers", "reorderMembers"),
-            TeamPageSectionService.class, List.of("createSection", "updateSection", "deleteSection"));
+                    "bulkCreate", "reorderMembers"),
+            TeamPageSectionService.class, List.of("createSection", "updateSection", "deleteSection"),
+            MemberPageWriter.class, List.of("changeStatus", "copyMembers"));
 
     private static List<Method> methodsNamed(Class<?> clazz, String name) {
         List<Method> found = Arrays.stream(clazz.getDeclaredMethods())

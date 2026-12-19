@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.member.MemberErrorCode;
 import com.mannschaft.app.member.MemberSubtabKey;
@@ -42,8 +43,9 @@ import com.mannschaft.app.common.token.PlaintextTokenDebt;
  *
  * <p><b>TX 境界（PR #3387 D-3T 根治）</b>: クラス単位の {@code @Transactional} を付けない。閲覧系メソッドは
  * 他ドメインの権限確認（{@code AccessControlService}）を読むので、member の TX の外で走らせる
- * （付けると権限確認が member の TX に入り、D-3T が赤になる）。書き込みメソッドは必ずメソッド単位の
- * {@code @Transactional} を持つこと。閲覧で生じる短い隙の扱いは
+ * （付けると権限確認が member の TX に入り、D-3T が赤になる）。状態変更は TX 外で認可して
+ * {@link MemberPageWriter} の書込 TX に渡し、それ以外の書き込みはメソッド単位の TX を持つ。
+ * 閲覧で生じる短い隙の扱いは
  * docs/features/F06.6_member_subtab_visibility.md「TX 境界とレース」節を参照。</p>
  */
 @Slf4j
@@ -59,6 +61,7 @@ public class TeamPageService {
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
     private final TeamPageSelfEditWriter selfEditWriter;
+    private final MemberPageWriter pageWriter;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String SCOPE_TEAM = "TEAM";
@@ -93,7 +96,7 @@ public class TeamPageService {
             // 下書き含む全件取得させる（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
             // 外側の門のバイパスと矛盾して公開済みのみに縮退していた）。
             isAdmin = accessControlService.isSystemAdmin(actorUserId)
-                    || accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION);
+                    || canReadOrganizationDraft(actorUserId, organizationId);
             if (!isAdmin) {
                 // 検分指摘A（P1）: isMember() は所属の有無（SUPPORTER も true）を見るだけで、
                 // F06.2 の「MEMBERS_ONLY = MEMBER 以上」という仕様のロール閾値と一致しない。
@@ -259,15 +262,17 @@ public class TeamPageService {
     /**
      * 公開ステータスを変更する。
      */
-    @Transactional
     public TeamPageResponse changeStatus(Long actorUserId, Long pageId, PublishRequest request) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         TeamPageEntity entity = findPageOrThrow(pageId);
         checkPageAdminOrNotFound(actorUserId, entity);
+        boolean draftAllowed = entity.getTeamId() != null
+                || canReadOrganizationDraft(actorUserId, entity.getOrganizationId());
+        if (entity.getTeamId() == null && entity.getStatus() == PageStatus.DRAFT && !draftAllowed) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
         PageStatus status = EnumInputParser.parse(PageStatus.class, request.getStatus(), "status");
-        entity.changeStatus(status);
-        TeamPageEntity saved = pageRepository.save(entity);
-        log.info("ページステータス変更: id={}, status={}", pageId, status);
-        return memberMapper.toTeamPageResponse(saved);
+        return pageWriter.changeStatus(pageId, entity.getTeamId(), entity.getOrganizationId(), draftAllowed, status);
     }
 
     /**
@@ -350,7 +355,15 @@ public class TeamPageService {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
 
-        // ADMIN/DEPUTY_ADMIN 以上は常に全ページ閲覧可（下書き含む）
+        // 組織 DRAFT は、全 DEPUTY_ADMIN の早期 return より先に明示委任を確認する。
+        if (SCOPE_ORGANIZATION.equals(scopeType) && page.getStatus() == PageStatus.DRAFT) {
+            if (!accessControlService.isSystemAdmin(actorUserId) && !canReadOrganizationDraft(actorUserId, scopeId)) {
+                throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+            }
+            return;
+        }
+
+        // TEAM と組織の公開済みページは、従来どおり ADMIN/DEPUTY_ADMIN を許可する。
         // 非公開チームでは管理者の高速パスにも親チーム上限を AND する（在籍を失ってロールだけ残った元管理者を通さない。
         // CMP-261124-0159）。上限を越える者は下の会員確認（canAccessScopeContent）で 404 になる。
         if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
@@ -371,10 +384,6 @@ public class TeamPageService {
             // SYSTEM_ADMIN は ADMIN と同様に全ページ閲覧可とする。
             if (accessControlService.isSystemAdmin(actorUserId)) {
                 return;
-            }
-            // 内側の扉: 下書き（DRAFT）ページは ADMIN 以外の誰にも見せない（設計書 §5 合成ルール）
-            if (page.getStatus() == PageStatus.DRAFT) {
-                throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
             }
             try {
                 memberSubtabVisibilityService.assertViewable(
@@ -412,6 +421,11 @@ public class TeamPageService {
      * 同じ門で通してはならない（PR #3387 判定分離）。</p>
      */
     void checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null && page.getStatus() == PageStatus.DRAFT
+                && !accessControlService.isSystemAdmin(actorUserId)
+                && !canReadOrganizationDraft(actorUserId, page.getOrganizationId())) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
         if (!accessControlService.hasRoleOrAbove(
                 actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")
                 // 従来 hasRoleOrAbove が許可していた SYSTEM_ADMIN には上限を足さない（F00 §20.2 規則 6）
@@ -469,6 +483,13 @@ public class TeamPageService {
                 actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+    }
+
+    /** ADMIN、または当該組織で MANAGE_CONTENT を明示委任された DEPUTY_ADMIN に限る。 */
+    boolean canReadOrganizationDraft(Long actorUserId, Long organizationId) {
+        return accessControlService.isAdmin(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                || (accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                && accessControlService.hasPermission(actorUserId, organizationId, SCOPE_ORGANIZATION, "MANAGE_CONTENT"));
     }
 
     private Long resolveScopeId(TeamPageEntity page) {

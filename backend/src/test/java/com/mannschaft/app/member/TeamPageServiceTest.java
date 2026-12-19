@@ -164,7 +164,7 @@ class TeamPageServiceTest {
                     .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY)
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -440,7 +440,7 @@ class TeamPageServiceTest {
         @DisplayName("組織スコープ: ADMIN は下書き含む全ページを取得")
         void 組織_管理者_下書き含む全件() {
             Pageable pageable = PageRequest.of(0, 10);
-            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             Page<TeamPageEntity> emptyPage = new PageImpl<>(List.of());
             given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable)).willReturn(emptyPage);
 

@@ -12,12 +12,15 @@ import com.mannschaft.app.member.dto.ReorderRequest;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
 import com.mannschaft.app.member.entity.TeamPageEntity;
 import com.mannschaft.app.member.repository.MemberProfileRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import com.mannschaft.app.member.repository.TeamPageRepository;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -52,7 +55,16 @@ class MemberProfileServiceTest {
     @Mock private MemberProfileRepository profileRepository;
     @Mock private TeamPageService pageService;
     @Mock private MemberMapper memberMapper;
-    @InjectMocks private MemberProfileService service;
+    @Mock private EntityManager writerEntityManager;
+    @Mock private TeamPageRepository writerPages;
+    private MemberProfileService service;
+
+    @BeforeEach
+    void wireWriter() {
+        // 保存処理を移した Writer も実体を使い、既存のコピー・重複・一括保存の表明を維持する。
+        service = new MemberProfileService(profileRepository, pageService, memberMapper, null,
+                new MemberPageWriter(writerEntityManager, writerPages, profileRepository, memberMapper));
+    }
 
     @Nested
     @DisplayName("createProfile")
@@ -578,6 +590,9 @@ class MemberProfileServiceTest {
         private void stubPages(TeamPageEntity target, TeamPageEntity source) {
             given(pageService.findPageOrThrow(1L)).willReturn(target);
             given(pageService.findPageOrThrow(2L)).willReturn(source);
+            given(pageService.canReadOrganizationDraft(ACTOR, source.getOrganizationId())).willReturn(true);
+            given(writerEntityManager.find(TeamPageEntity.class, 1L, LockModeType.PESSIMISTIC_WRITE)).willReturn(target);
+            given(writerEntityManager.find(TeamPageEntity.class, 2L, LockModeType.PESSIMISTIC_WRITE)).willReturn(source);
         }
 
         @Test

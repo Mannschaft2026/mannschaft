@@ -17,6 +17,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,6 +26,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -69,6 +72,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("PR #3387 試練: 組織スコープのメンバー紹介 閲覧／操作の認可契約（実 DB）")
 class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
 
+    @Autowired private JdbcTemplate jdbc;
+    private boolean writeFixtureCommitted;
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private TeamPageRepository pageRepository;
@@ -104,6 +109,23 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     private Long hidMoId;  // moA の非表示
     private Long visDrId;  // drA の表示中
     private Long hidDrId;  // drA の非表示
+
+    @AfterEach
+    void cleanCommittedCopyFixture() {
+        if (!writeFixtureCommitted) return;
+        for (Long org : new Long[] {orgAId, orgBId}) {
+            jdbc.update("DELETE FROM member_profiles WHERE team_page_id IN (SELECT id FROM team_pages WHERE organization_id = ?)", org);
+            jdbc.update("DELETE FROM team_page_sections WHERE team_page_id IN (SELECT id FROM team_pages WHERE organization_id = ?)", org);
+            jdbc.update("DELETE FROM team_pages WHERE organization_id = ?", org);
+            jdbc.update("DELETE FROM member_subtab_role_visibility WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", org);
+        }
+        for (Long user : new Long[] {outId, supId, memId, depId, admId, sysId}) {
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", user);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", user);
+            jdbc.update("DELETE FROM users WHERE id = ?", user);
+        }
+        for (Long org : new Long[] {orgAId, orgBId}) jdbc.update("DELETE FROM organizations WHERE id = ?", org);
+    }
 
     @BeforeEach
     void setUp() {
@@ -391,7 +413,7 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Nested
-    @DisplayName("AC-09: MEM × DRAFT → V1〜V4 404(MEMBER_001)")
+    @DisplayName("AC-09: MEM × DRAFT → 404（page=MEMBER_001、profile=MEMBER_003）")
     class MemberDraft {
 
         @BeforeEach
@@ -418,14 +440,14 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-09 V4: 下書き配下の表示中プロフィールも 404(MEMBER_001)")
-        void AC09_V4_404_001() throws Exception {
-            expect404(getProfile(visDrId), "MEMBER_001");
+        @DisplayName("AC-09 V4: 下書き配下の表示中プロフィールは入力不在と同じ404(MEMBER_003)")
+        void AC09_V4_404_003() throws Exception {
+            expect404(getProfile(visDrId), "MEMBER_003");
         }
     }
 
     @Nested
-    @DisplayName("AC-10: DEP・ADM は DRAFT でも V1〜V4 200（V3 は非表示込み、V4 は非表示も 200）")
+    @DisplayName("AC-10: ADM は DRAFT 閲覧可、明示委任のない DEP は404")
     class AdminsSeeEverything {
 
         @Test
@@ -458,25 +480,24 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10 DEP V1 DRAFT: 200")
-        void AC10_DEP_V1_200() throws Exception {
+        @DisplayName("AC-10 DEP V1 DRAFT: 明示委任なしは404")
+        void AC10_DEP_V1_404() throws Exception {
             setAuth(depId);
-            getPage(drAId).andExpect(status().isOk());
+            expect404(getPage(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-10 DEP V3 DRAFT: 200・非表示込みの全件（2件）")
-        void AC10_DEP_V3_全件() throws Exception {
+        @DisplayName("AC-10 DEP V3 DRAFT: 明示委任なしは404")
+        void AC10_DEP_V3_404() throws Exception {
             setAuth(depId);
-            listProfiles(drAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+            expect404(listProfiles(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-10 DEP V4 DRAFT: 非表示も 200")
-        void AC10_DEP_V4_非表示200() throws Exception {
+        @DisplayName("AC-10 DEP V4 DRAFT: 明示委任なしは入力不在と同じ404")
+        void AC10_DEP_V4_404() throws Exception {
             setAuth(depId);
-            getProfile(hidDrId).andExpect(status().isOk());
+            expect404(getProfile(hidDrId), "MEMBER_003");
         }
     }
 
@@ -777,6 +798,10 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     private ResultActions copy(Long targetPageId, Long sourcePageId) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("sourcePageId", sourcePageId);
+        // copy の6ケースだけ fixture を確定し、read ケースの外側 TX は維持する。
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        writeFixtureCommitted = true;
         return mockMvc.perform(post("/api/v1/team/pages/{id}/copy-members", targetPageId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));
@@ -792,7 +817,7 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private long countProfiles(Long pageId) {
-        em.flush();
+        if (TestTransaction.isActive()) em.flush();
         return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM member_profiles WHERE team_page_id = :pid")
                 .setParameter("pid", pageId).getSingleResult()).longValue();
     }

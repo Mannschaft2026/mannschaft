@@ -15,6 +15,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -23,6 +24,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -70,6 +73,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("member ドメイン（TeamPage/プロフィール/セクション/フィールド）認可契約テスト（Wave3-B2 試練）")
 class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
 
+    @Autowired private JdbcTemplate jdbc;
+    private boolean writeFixtureCommitted;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -107,6 +113,30 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long profileAId; // pageA 配下のプロフィール
     private Long profileBId; // pageB 配下のプロフィール（reorder 越境書き込みテスト用）
     private Long fieldAId;   // teamA のフィールド定義
+
+    /** 新しい nonTX 書込入口を呼ぶ5ケースだけ、初期データを要求前にコミットする。 */
+    private void commitWriteFixture() {
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        writeFixtureCommitted = true;
+    }
+
+    @AfterEach
+    void cleanCommittedWriteFixture() {
+        if (!writeFixtureCommitted) return;
+        for (Long team : new Long[] {teamAId, teamBId}) {
+            jdbc.update("DELETE FROM member_profiles WHERE team_page_id IN (SELECT id FROM team_pages WHERE team_id = ?)", team);
+            jdbc.update("DELETE FROM team_page_sections WHERE team_page_id IN (SELECT id FROM team_pages WHERE team_id = ?)", team);
+            jdbc.update("DELETE FROM team_pages WHERE team_id = ?", team);
+            jdbc.update("DELETE FROM member_profile_fields WHERE team_id = ?", team);
+        }
+        for (Long user : new Long[] {adminAId, adminBId, memberAId, outsiderId}) {
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", user);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", user);
+            jdbc.update("DELETE FROM users WHERE id = ?", user);
+        }
+        for (Long team : new Long[] {teamAId, teamBId}) jdbc.update("DELETE FROM teams WHERE id = ?", team);
+    }
 
     @BeforeEach
     void setUp() {
@@ -403,6 +433,7 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminBId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("status", "PUBLISHED");
+            commitWriteFixture();
             mockMvc.perform(patch("/api/v1/team/pages/{id}/publish", pageAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -415,6 +446,7 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("status", "PUBLISHED");
+            commitWriteFixture();
             mockMvc.perform(patch("/api/v1/team/pages/{id}/publish", pageAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -730,6 +762,7 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminAId); // pageA2（teamA）の ADMIN。だがコピー元 pageB は teamB で無関係
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("sourcePageId", pageBId);
+            commitWriteFixture();
             mockMvc.perform(post("/api/v1/team/pages/{id}/copy-members", pageA2Id)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -742,6 +775,7 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminBId); // teamB の ADMIN。コピー先 pageA2 は teamA で無関係
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("sourcePageId", pageAId);
+            commitWriteFixture();
             mockMvc.perform(post("/api/v1/team/pages/{id}/copy-members", pageA2Id)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -754,6 +788,7 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminAId); // teamA の ADMIN。コピー先 pageA2 もコピー元 pageA も teamA
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("sourcePageId", pageAId);
+            commitWriteFixture();
             mockMvc.perform(post("/api/v1/team/pages/{id}/copy-members", pageA2Id)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
