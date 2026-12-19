@@ -27,5 +27,5 @@ CREATE TABLE member_refund_attempts (
     CONSTRAINT chk_member_refund_amount CHECK
         (amount_minor > 0 AND captured_minor > 0 AND refunded_minor >= 0
          AND refunded_minor + amount_minor <= captured_minor),
-    CONSTRAINT chk_member_refund_status CHECK (status IN ('RESERVED', 'SUBMITTED', 'SUCCEEDED', 'FAILED'))
+    CONSTRAINT chk_member_refund_status CHECK (status IN ('RESERVED', 'SENDING', 'SUBMITTED', 'SUCCEEDED', 'FAILED'))
 );

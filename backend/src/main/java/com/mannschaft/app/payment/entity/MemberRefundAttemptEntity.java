@@ -21,7 +21,7 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
 public class MemberRefundAttemptEntity extends UuidV7Entity {
-    public enum Status { RESERVED, SUBMITTED, SUCCEEDED, FAILED }
+    public enum Status { RESERVED, SENDING, SUBMITTED, SUCCEEDED, FAILED }
 
     @Column(name = "approval_id", nullable = false, unique = true, columnDefinition = "BINARY(16)")
     private UUID approvalId;
@@ -66,9 +66,16 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
         if (updatedAt == null) updatedAt = createdAt;
     }
 
+    /** 初回送信前の再照合完了を commit し、送信結果不明から同じキーで復旧する。 */
+    public void markSending() {
+        if (status != Status.RESERVED) throw new IllegalStateException("返金試行の状態が不正です");
+        status = Status.SENDING;
+        updatedAt = LocalDateTime.now();
+    }
+
     /** Stripe の受付結果は pending を確定済みとしない。 */
     public void recordSubmitted(String refundId) {
-        if (status != Status.RESERVED || refundId == null || refundId.isBlank()) {
+        if (status != Status.SENDING || refundId == null || refundId.isBlank()) {
             throw new IllegalStateException("返金試行の状態または返金IDが不正です");
         }
         stripeRefundId = refundId;

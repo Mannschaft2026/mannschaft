@@ -20,11 +20,33 @@ public class MemberRefundSubmissionService {
     private final MemberRefundAttemptRepository attempts;
     private final StripePaymentProvider stripe;
 
+    /** 初回のみ現在の Stripe 残額を再確認してから送信中を確定する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void claim(MemberRefundApprovalService.Scope scope, Long scopeId, Long itemId, Long paymentId,
+                      UUID approvalId, PaymentApprovalActor actor) {
+        var attempt = approvals.lockApprovedAttempt(scope, scopeId, itemId, paymentId, approvalId, actor);
+        if (attempt.getStatus() != MemberRefundAttemptEntity.Status.RESERVED) return;
+        var current = stripe.retrieveRefundableCharge(attempt.getStripePaymentIntentId());
+        if (!attempt.getStripeChargeId().equals(current.chargeId())
+                || !attempt.getCapturedMinor().equals(current.capturedMinor())
+                || !attempt.getRefundedMinor().equals(current.refundedMinor())
+                || !attempt.getCurrency().equalsIgnoreCase(current.currency())
+                || !java.util.Objects.equals(attempt.getStripeTransferId(), current.transferId())
+                || attempt.getAmountMinor() != current.remainingMinor()) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        attempt.markSending();
+        attempts.saveAndFlush(attempt);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public MemberRefundApprovalService.Reservation submit(MemberRefundApprovalService.Scope scope, Long scopeId,
             Long itemId, Long paymentId, UUID approvalId, PaymentApprovalActor actor) {
         var attempt = approvals.lockApprovedAttempt(scope, scopeId, itemId, paymentId, approvalId, actor);
         if (attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED) {
+            throw new IllegalStateException("返金送信前の残額確認が完了していません");
+        }
+        if (attempt.getStatus() == MemberRefundAttemptEntity.Status.SENDING) {
             // 通信後に DB が rollback しても同一試行IDのキーで Stripe の結果を照合する。
             var refund = stripe.createExplicitRefund(attempt.getStripePaymentIntentId(), attempt.getAmountMinor(), paymentId,
                     attempt.getActorUserId(), "member-refund-" + attempt.getId());
