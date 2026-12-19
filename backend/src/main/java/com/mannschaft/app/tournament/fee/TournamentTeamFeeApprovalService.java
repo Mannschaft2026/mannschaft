@@ -57,8 +57,10 @@ public class TournamentTeamFeeApprovalService {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         String organizerName = names.resolveScopeName("ORGANIZATION", org);
-        // この旧 hosted Checkout は Connect destination ではなく、プラットフォームが直接集金する。
-        String recipient = "Mannschaft";
+        // この hosted Checkout は Connect destination ではなく、プラットフォーム口座が直接集金する。
+        String platformAccount = stripe.retrieveTeamTournamentPlatformAccountId();
+        if (platformAccount == null || platformAccount.isBlank()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        String recipient = "Mannschaft (" + platformAccount + ")";
         String teamName = names.resolveScopeName("TEAM", team);
         String contents;
         try { contents = json.writeValueAsString(java.util.List.of(context, organizerName, recipient, teamName)); }
