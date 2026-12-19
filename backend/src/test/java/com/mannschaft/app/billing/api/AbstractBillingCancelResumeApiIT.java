@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -45,10 +44,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * </pre>
  * <ul>
  *   <li>両方とも {@code Idempotency-Key} ヘッダ必須（欠落は Spring が 400）。</li>
- *   <li>両方とも リクエストボディ {@code {"version": N}} 必須（{@code billing_contracts.version} の
- *       CAS 期待値。不一致は 409・AC-27/AC-44）。DELETE でもボディを受ける
- *       （POST と同一の request hash 計算を使うため。{@code BillingCheckoutController} の
- *       {@code requestHash(actorId, path, request)} と同流儀）。</li>
+ *   <li>両方ともリクエスト本文で {@code version}（CAS 期待値）を受ける。
+ *       解約撤回には認証済みアクセス JWT と取引承認情報も必須。</li>
  *   <li>成功時 200。本文は {@code ApiResponse} 包みで、{@code $.data} は次の形:
  *     <pre>
  *     contractId      : String  契約 UUID
@@ -106,16 +103,6 @@ abstract class AbstractBillingCancelResumeApiIT extends AbstractMySqlIntegration
     protected ResultActions cancel(long actorId, UUID contractId, long version, String idempotencyKey)
             throws Exception {
         return mockMvc.perform(post(String.format(CANCEL_PATH, contractId))
-                .with(user(String.valueOf(actorId)))
-                .header("Idempotency-Key", idempotencyKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":" + version + "}"));
-    }
-
-    /** 解約撤回（DELETE …/cancel）。 */
-    protected ResultActions resume(long actorId, UUID contractId, long version, String idempotencyKey)
-            throws Exception {
-        return mockMvc.perform(delete(String.format(CANCEL_PATH, contractId))
                 .with(user(String.valueOf(actorId)))
                 .header("Idempotency-Key", idempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)

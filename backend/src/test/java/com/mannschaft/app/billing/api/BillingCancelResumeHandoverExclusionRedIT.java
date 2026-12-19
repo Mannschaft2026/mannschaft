@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("PR6a 引継との排他と夜次照合の衝突（AC-48/49・試練 red）")
-class BillingCancelResumeHandoverExclusionRedIT extends AbstractBillingCancelResumeApiIT {
+class BillingCancelResumeHandoverExclusionRedIT extends AbstractApprovedBillingResumeApiIT {
 
     private static final String SUB_REF = "sub_pr6a_handover";
 
