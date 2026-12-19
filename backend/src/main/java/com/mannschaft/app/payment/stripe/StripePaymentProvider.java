@@ -1091,14 +1091,17 @@ public interface StripePaymentProvider {
      */
     record InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
                               Long periodStart, Long periodEnd, Boolean proration, String type, String priceRef, String description) {}
+    record FutureInvoicePreview(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
+                                Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines) {}
     record InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
                               String taxDisplayName, BigDecimal taxPercentage,
-                              Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines) {
+                              Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines,
+                              FutureInvoicePreview nextInvoice) {
         public InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
                                   String taxDisplayName, BigDecimal taxPercentage,
                                   Long periodStartEpochSec, Long periodEndEpochSec) {
             this(currency, amountDue, totalExcludingTax, taxAmount, taxDisplayName, taxPercentage,
-                    periodStartEpochSec, periodEndEpochSec, java.util.List.of());
+                    periodStartEpochSec, periodEndEpochSec, java.util.List.of(), null);
         }
     }
 

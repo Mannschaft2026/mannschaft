@@ -98,7 +98,8 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
                         prorationAt.getEpochSecond());
 
         if (preview.currency() == null || preview.currency().isBlank() || preview.amountDue() == null
-                || preview.totalExcludingTax() == null || preview.taxAmount() == null || preview.lines() == null) {
+                || preview.totalExcludingTax() == null || preview.taxAmount() == null || preview.lines() == null
+                || preview.nextInvoice() == null) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.billing.EntitlementErrorCode.STRIPE_UNAVAILABLE);
         }
         return new PlanChangeQuote(
@@ -110,7 +111,7 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
                 toBasisPoints(preview.taxPercentage()),
                 toInstant(preview.periodStartEpochSec()),
                 toInstant(preview.periodEndEpochSec()),
-                prorationAt, preview.lines());
+                prorationAt, preview.lines(), preview.nextInvoice());
     }
 
     /**

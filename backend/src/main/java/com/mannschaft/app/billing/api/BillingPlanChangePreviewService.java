@@ -119,7 +119,7 @@ public class BillingPlanChangePreviewService {
                 .amountSnapshot(writeJson(new AmountSnapshot(
                         fromBand.getAmountIncludingTax(), toBand.getAmountIncludingTax(),
                         quote.amountDueNow(), quote.currency(), quote.amountExcludingTax(), quote.taxAmount(),
-                        quote.taxName(), quote.taxRateBasisPoints(), quote.periodStart(), quote.periodEnd(), quote.lines())))
+                        quote.taxName(), quote.taxRateBasisPoints(), quote.periodStart(), quote.periodEnd(), quote.lines(), quote.nextInvoice())))
                 .periodStart(periodStart)
                 .periodEnd(periodEnd)
                 .prorationAt(prorationAt)
@@ -217,6 +217,8 @@ public class BillingPlanChangePreviewService {
     /** band の金額スナップショット（AC-13 の再照合に使う）。 */
     record AmountSnapshot(long fromAmountIncludingTax, long toAmountIncludingTax,
                           long stripeAmountDueNow, String currency, long amountExcludingTax, long taxAmount,
-                          String invoiceTaxName, Integer invoiceTaxRate, Instant stripePeriodStart, Instant stripePeriodEnd, java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+                          String invoiceTaxName, Integer invoiceTaxRate, Instant stripePeriodStart, Instant stripePeriodEnd,
+                          java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                          com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview nextInvoice) {
     }
 }

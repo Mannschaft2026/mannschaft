@@ -1860,6 +1860,22 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     .build();
 
             Invoice preview = Invoice.createPreview(params);
+            // 次回は即時按分を含めないNEXTで見積もる。長期 recurring と異なる場合は
+            // 一時クーポン・追加請求等があるため、将来請求額を断定せず停止する。
+            var nextDetails = InvoiceCreatePreviewParams.SubscriptionDetails.builder().addItem(item.build())
+                    .setProrationBehavior(InvoiceCreatePreviewParams.SubscriptionDetails.ProrationBehavior.NONE).build();
+            Invoice nextInvoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder()
+                    .setSubscription(subscriptionId).setSubscriptionDetails(nextDetails)
+                    .setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.NEXT)
+                    .addExpand("total_tax_amounts.tax_rate").build());
+            var recurringDetails = InvoiceCreatePreviewParams.SubscriptionDetails.builder().addItem(item.build()).build();
+            Invoice recurringInvoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder()
+                    .setSubscription(subscriptionId).setSubscriptionDetails(recurringDetails)
+                    .setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.RECURRING)
+                    .addExpand("total_tax_amounts.tax_rate").build());
+            FutureInvoicePreview next = futureInvoice(nextInvoice);
+            FutureInvoicePreview recurring = futureInvoice(recurringInvoice);
+            if (!next.equals(recurring)) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             InvoicePreviewInfo info = new InvoicePreviewInfo(
                     preview.getCurrency(),
                     preview.getAmountDue(),
@@ -1868,7 +1884,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     previewTaxDisplayName(preview),
                     previewTaxPercentage(preview),
                     preview.getPeriodStart(),
-                    preview.getPeriodEnd(), previewLines(preview));
+                    preview.getPeriodEnd(), previewLines(preview), next);
             log.info("PR6b-1: プラン変更の見積り取得: subscriptionId={}, targetPrice={}, amountDue={}, currency={}",
                     subscriptionId, targetPriceRef, info.amountDue(), info.currency());
             return info;
@@ -1877,6 +1893,16 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     subscriptionId, targetPriceRef, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
+    }
+
+    private FutureInvoicePreview futureInvoice(Invoice invoice) {
+        Long tax = previewTaxAmount(invoice);
+        if (invoice.getCurrency() == null || invoice.getAmountDue() == null
+                || invoice.getTotalExcludingTax() == null || tax == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return new FutureInvoicePreview(invoice.getCurrency(), invoice.getAmountDue(), invoice.getTotalExcludingTax(), tax,
+                invoice.getPeriodStart(), invoice.getPeriodEnd(), previewLines(invoice));
     }
 
     /** 見積明細を比較可能な形で保持し、途中ページの欠落を拒否する。 */
