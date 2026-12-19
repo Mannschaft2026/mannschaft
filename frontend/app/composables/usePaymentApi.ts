@@ -126,7 +126,7 @@ export function usePaymentApi() {
 
   async function prepareCheckoutApproval(itemId: number, beneficiaryUserId: number) {
     return api<{ data: { transactionId: string; itemId: number; itemName: string; beneficiaryUserId: number;
-      recipient: string; faceAmount: number; payerFee: number; amount: number; currency: string } }>(
+      beneficiaryName: string; recipient: string; faceAmount: number; payerFee: number; amount: number; currency: string } }>(
       `/api/v1/payment-items/${itemId}/checkout/approvals/prepare`, { method: 'POST', body: { beneficiaryUserId } })
   }
   async function checkoutApprovalStep<T>(itemId: number, step: string, body: Record<string, unknown>) {

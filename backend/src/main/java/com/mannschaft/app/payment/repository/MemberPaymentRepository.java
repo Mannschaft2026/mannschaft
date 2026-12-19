@@ -19,6 +19,8 @@ import java.util.UUID;
  * 支払い記録リポジトリ。
  */
 public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEntity, Long> {
+    boolean existsByUserIdAndPaymentItemIdAndStatus(Long userId, Long paymentItemId, PaymentStatus status);
+
 
     /**
      * 支払い項目ごとの支払い記録をページング取得する。

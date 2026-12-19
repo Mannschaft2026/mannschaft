@@ -11,8 +11,10 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.payment.FeePolicyResolver;
 import com.mannschaft.app.payment.PaymentFeeCalculator;
+import com.mannschaft.app.payment.PaymentItemType;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -20,6 +22,9 @@ import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
 import com.mannschaft.app.payment.escrow.EscrowSourceKind;
+import com.mannschaft.app.payment.escrow.ConnectChargeService;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
 import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
 import java.util.UUID;
@@ -38,19 +43,27 @@ public class MemberPaymentApprovalService {
     private final PaymentFeeCalculator calculator;
     private final FeeRecoveryBalanceRepository recoveryBalances;
     private final ObjectMapper json;
+    private final NameResolverService names;
+    private final MemberPaymentApprovalAttemptService attempts;
+    private final ConnectChargeService charges;
+    private final StringRedisTemplate redis;
 
     public record Prepared(UUID transactionId, Long itemId, String itemName, Long beneficiaryUserId,
-                           String recipient, long faceAmount, long payerFee, long amount, String currency) { }
-    private record Quote(PaymentApprovalStore.Binding binding, Prepared prepared, ApprovedChargeSnapshot snapshot) { }
-    private record Contents(Long itemId, String itemName, Long beneficiary, String recipient,
-                            long faceAmount, long payerFee, ApprovedChargeSnapshot snapshot) { }
+                           String beneficiaryName, String recipient, long faceAmount, long payerFee,
+                           long amount, String currency) { }
+    private record Quote(PaymentApprovalStore.Binding binding, Prepared prepared, ApprovedChargeSnapshot snapshot,
+                         boolean donation) { }
+    private record Contents(Long itemId, String itemName, PaymentItemType itemType, java.time.LocalDate startsOn,
+                            java.time.LocalDate endsOn, Long beneficiary, String beneficiaryName,
+                            String recipient, String stripeAccount, long faceAmount, long payerFee,
+                            ApprovedChargeSnapshot snapshot) { }
 
     public Prepared prepare(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
         Quote quote = quote(itemId, beneficiary, actor);
         UUID id = approvals.prepare(quote.binding());
         Prepared p = quote.prepared();
-        return new Prepared(id, p.itemId(), p.itemName(), p.beneficiaryUserId(), p.recipient(),
-                p.faceAmount(), p.payerFee(), p.amount(), p.currency());
+        return new Prepared(id, p.itemId(), p.itemName(), p.beneficiaryUserId(), p.beneficiaryName(),
+                p.recipient(), p.faceAmount(), p.payerFee(), p.amount(), p.currency());
     }
 
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(Long itemId, Long beneficiary,
@@ -74,16 +87,65 @@ public class MemberPaymentApprovalService {
     public ConnectCheckoutResponse checkout(Long itemId, Long beneficiary, PaymentApprovalActor actor,
             UUID id, String idempotencyKey) {
         if (id == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        Quote quote = quote(itemId, beneficiary, actor);
-        approvals.consume(id, quote.binding());
-        // 取引固有の承認IDをStripeのキーにする。外部指定キーを別承認から共有させない。
-        return access.createApprovedConnectCheckout(itemId, beneficiary, actor.userId(), "approval-" + id, quote.snapshot());
+        var existing = attempts.find(id);
+        if (existing == null) {
+            Quote current = quote(itemId, beneficiary, actor);
+            approvals.consume(id, current.binding());
+            attempts.reserve(id, itemId, beneficiary, actor, idempotencyKey,
+                    current.binding(), current.snapshot(), current.donation());
+        }
+
+        final boolean[] startedNow = {false};
+        MemberPaymentApprovalAttemptService.Attempt attempt;
+        try {
+            attempt = attempts.startSending(id, locked -> {
+                boolean reserved = "RESERVED".equals(locked.state());
+                Quote current = quote(itemId, beneficiary, actor,
+                        reserved ? null : locked.snapshot().recoveryAmount());
+                attempts.requireSame(locked, id, itemId, beneficiary, actor, idempotencyKey, current.binding());
+                if (reserved) {
+                    approvals.requireConsumed(id, locked.binding());
+                    requireRedisAvailable();
+                    startedNow[0] = true;
+                }
+            });
+        } catch (RuntimeException failure) {
+            // 条件変更や送信前の障害であっても、既にSENDINGなら決して解放しない。
+            attempts.abandonReserved(id, actor, idempotencyKey);
+            throw failure;
+        }
+
+        String stripeKey = "approval-" + id;
+        boolean hasEscrow = charges.hasExistingIdempotencyKey(stripeKey);
+        if (!hasEscrow) {
+            // Stripe の同一キー保持期間を超えた不明試行は、新しいPIになるため送らない。
+            if (!MemberPaymentRetryWindow.permits(false, attempt.sendingStartedAt(),
+                    java.time.LocalDateTime.now(java.time.ZoneOffset.UTC))) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            if (!startedNow[0]) requireRedisAvailable();
+        }
+        ConnectCheckoutResponse result = access.createApprovedConnectCheckout(itemId, beneficiary, actor.userId(),
+                stripeKey, attempt.snapshot());
+        attempts.recordPayment(id, result.getMemberPaymentId());
+        return result;
+    }
+
+    private void requireRedisAvailable() {
+        String pong = redis.execute((RedisCallback<String>) connection -> connection.ping());
+        if (!"PONG".equalsIgnoreCase(pong)) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
     private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
+        return quote(itemId, beneficiary, actor, null);
+    }
+
+    private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride) {
         access.requirePurchasable(itemId, beneficiary, actor.userId());
         PaymentItemEntity item = items.findByIdOrThrow(itemId);
-        if (!"JPY".equalsIgnoreCase(item.getCurrency()) || item.getAmount() == null) {
+        if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
+                || item.getAmount() == null || (item.getTermEndsOn() != null
+                && item.getTermEndsOn().isBefore(java.time.LocalDate.now()))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         long face;
@@ -100,17 +162,22 @@ public class MemberPaymentApprovalService {
         var fee = calculator.calculate(face, policy);
         long outstanding = recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(account.getId(), "JPY")
                 .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L);
-        long recovery = FeeRecoveryCalculator.recoveryToApply(outstanding, fee.chargeAmount(), fee.applicationFeeAmount());
+        long recovery = recoveryOverride != null ? recoveryOverride
+                : FeeRecoveryCalculator.recoveryToApply(outstanding, fee.chargeAmount(), fee.applicationFeeAmount());
         var snapshot = new ApprovedChargeSnapshot(fee.chargeAmount(), "JPY", account.getId(),
                 account.getStripeAccountId(), null, false, fee.applicationFeeAmount(), policy, recovery);
+        String recipient = names.resolveScopeName(kind == ScopeKind.TEAM ? "TEAM" : "ORGANIZATION", scopeId);
+        String beneficiaryName = names.resolveUserFullName(beneficiary);
         String contents;
-        try { contents = json.writeValueAsString(new Contents(itemId, item.getName(), beneficiary,
+        try { contents = json.writeValueAsString(new Contents(itemId, item.getName(), item.getType(),
+                item.getTermStartsOn(), item.getTermEndsOn(), beneficiary, beneficiaryName, recipient,
                 account.getStripeAccountId(), face, fee.payerFee(), snapshot)); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
                 "MEMBERSHIP_CHECKOUT", kind + ":" + scopeId, itemId.toString(), fee.chargeAmount(), "JPY",
                 contents, "STRIPE_ELEMENT_ONE_TIME");
-        return new Quote(binding, new Prepared(null, itemId, item.getName(), beneficiary,
-                account.getStripeAccountId(), face, fee.payerFee(), fee.chargeAmount(), "JPY"), snapshot);
+        return new Quote(binding, new Prepared(null, itemId, item.getName(), beneficiary, beneficiaryName,
+                recipient, face, fee.payerFee(), fee.chargeAmount(), "JPY"), snapshot,
+                item.getType() == PaymentItemType.DONATION);
     }
 }
