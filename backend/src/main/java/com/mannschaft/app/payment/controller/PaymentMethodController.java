@@ -106,9 +106,9 @@ public class PaymentMethodController {
     @Operation(summary = "Stripeで確認済みのカードを既定に設定する")
     public ApiResponse<PaymentMethodResponse> confirmPaymentMethod(
             HttpServletRequest request, @Valid @RequestBody PaymentMethodConfirmRequest body) {
-        var customer = cards.confirm(PaymentApprovalActor.require(request), body.setupIntentId());
+        String paymentMethod = cards.confirm(PaymentApprovalActor.require(request), body.setupIntentId());
         return ApiResponse.of(PaymentMethodResponse.builder()
-                .defaultPaymentMethod(customer.getDefaultPaymentMethod())
+                .defaultPaymentMethod(paymentMethod)
                 .saved(true)
                 .build());
     }

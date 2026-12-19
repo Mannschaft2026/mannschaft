@@ -7,7 +7,6 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.service.MembershipCardApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.AfterEach;
@@ -93,9 +92,7 @@ class PaymentMethodControllerTest {
     @Test
     @DisplayName("confirm → 200・defaultPaymentMethod/saved を返す")
     void confirm_200() throws Exception {
-        StripeCustomerEntity customer = StripeCustomerEntity.builder()
-                .userId(USER_ID).stripeCustomerId("cus_x").defaultPaymentMethod("pm_123").build();
-        given(cards.confirm(eq(ACTOR), eq("seti_123"))).willReturn(customer);
+        given(cards.confirm(eq(ACTOR), eq("seti_123"))).willReturn("pm_123");
 
         mockMvc.perform(post("/api/v1/me/payment-methods/confirm")
                         .contentType(MediaType.APPLICATION_JSON)

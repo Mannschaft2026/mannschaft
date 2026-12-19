@@ -142,7 +142,7 @@ public class MembershipCardApprovalService {
     }
 
     @Transactional
-    public StripeCustomerEntity confirm(PaymentApprovalActor actor, String setupIntentId) {
+    public String confirm(PaymentApprovalActor actor, String setupIntentId) {
         if (setupIntentId == null || setupIntentId.isBlank()) throw approvalRequired();
         requireActive(actor);
         StripeCustomerEntity customer = customers.lockByUserId(actor.userId()).orElseThrow(this::approvalRequired);
@@ -158,7 +158,7 @@ public class MembershipCardApprovalService {
             if (!setup.getConfirmedPaymentMethodId().equals(customer.getDefaultPaymentMethod())) {
                 throw approvalRequired();
             }
-            return customer;
+            return customer.getDefaultPaymentMethod();
         }
         if (!Objects.equals(setup.getPreviousPaymentMethodId(), customer.getDefaultPaymentMethod())) {
             throw approvalRequired();
@@ -172,7 +172,7 @@ public class MembershipCardApprovalService {
                 "membership-card-default-" + setup.getApprovalId());
         customer.setDefaultPaymentMethod(completed.paymentMethodId());
         setup.recordConfirmedMethod(completed.paymentMethodId());
-        return customer;
+        return completed.paymentMethodId();
     }
 
     private BusinessException approvalRequired() {
