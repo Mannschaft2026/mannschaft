@@ -1,6 +1,12 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
+import com.mannschaft.app.payment.FeePolicy;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.PaymentRequestPaymentAttemptStatus;
 import com.mannschaft.app.payment.PaymentRequestStatus;
@@ -32,6 +38,11 @@ class PaymentRequestPaymentTransactionServiceTest {
     private static final UUID ATTEMPT_ID = UUID.fromString("018f7f32-42a0-7cc0-8e9e-f6e9db5ee2c3");
     private static final UUID PAYEE_ID = UUID.fromString("018f7f32-42a0-7cc0-8e9e-f6e9db5ee2c4");
 
+    private static final UUID APPROVAL = UUID.fromString("018f7f32-42a0-7cc0-8e9e-f6e9db5ee2c5");
+    @Mock private PaymentRequestApprovalService approvalDetails;
+    @Mock private PaymentApprovalService approvals;
+    private final ObjectMapper mapper = new ObjectMapper();
+
     @Mock
     private PaymentRequestRepository paymentRequestRepository;
 
@@ -50,6 +61,24 @@ class PaymentRequestPaymentTransactionServiceTest {
     @Mock
     private PaymentRequestPaymentAttemptEntity attempt;
 
+    @BeforeEach
+    void approvalFixture() throws Exception {
+        var snapshot = new ApprovedChargeSnapshot(3075L, "JPY", PAYEE_ID, "acct_123", null, false, 150L, FeePolicy.defaultPolicy(), 0L);
+        var binding = new PaymentApprovalStore.Binding("7", "session", "TEAM_PAYMENT_REQUEST", "2", REQUEST_ID.toString(), 3075L, "JPY", "contents", "STRIPE_ELEMENT_ONE_TIME");
+        var details = new PaymentRequestApprovalService.Details(binding, snapshot, "title", "payee", 3000L, 75L, "identity");
+        org.mockito.Mockito.lenient().when(approvalDetails.details(2L, REQUEST_ID, 7L, "session", true)).thenReturn(details);
+        String fingerprint = "identity";
+        byte[] bytes = java.security.MessageDigest.getInstance("SHA-256").digest(fingerprint.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String hash = java.util.HexFormat.of().formatHex(bytes);
+        org.mockito.Mockito.lenient().when(attempt.getApprovalId()).thenReturn(APPROVAL);
+        org.mockito.Mockito.lenient().when(attempt.getPayerUserId()).thenReturn(7L);
+        org.mockito.Mockito.lenient().when(attempt.getApprovalSessionHash()).thenReturn("session");
+        org.mockito.Mockito.lenient().when(attempt.getApprovalBindingHash()).thenReturn(hash);
+        org.mockito.Mockito.lenient().when(attempt.getId()).thenReturn(ATTEMPT_ID);
+        org.mockito.Mockito.lenient().when(request.getCurrentPaymentAttemptId()).thenReturn(ATTEMPT_ID);
+        org.mockito.Mockito.lenient().when(attempt.getApprovedChargeSnapshot()).thenReturn(mapper.writeValueAsString(snapshot));
+    }
+
     @Test
     void 同一IdempotencyKeyは既存attemptへ収束してStripe再作成を要求しない() {
         prepareExistingAttemptRequest();
@@ -64,7 +93,7 @@ class PaymentRequestPaymentTransactionServiceTest {
         given(attempt.getEscrowTransactionId()).willReturn(null);
 
         PaymentRequestPaymentTransactionService.PreparedPayment result = service()
-                .prepare(2L, REQUEST_ID, 7L, "client-key");
+                .prepare(2L, REQUEST_ID, 7L, "session", "client-key", APPROVAL);
 
         assertThat(result.attemptId()).isEqualTo(ATTEMPT_ID);
         assertThat(result.attemptStatus()).isEqualTo(PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION);
@@ -80,7 +109,7 @@ class PaymentRequestPaymentTransactionServiceTest {
                 "580843d03d2216ff1a275d0991bad66e4d1af871171d929e9de604b7959f9bca"))
                 .willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service().prepare(2L, REQUEST_ID, 7L, "other-key"))
+        assertThatThrownBy(() -> service().prepare(2L, REQUEST_ID, 7L, "session", "other-key", APPROVAL))
                 .isInstanceOf(BusinessException.class);
 
         verify(attemptRepository, never()).save(any());
@@ -95,7 +124,7 @@ class PaymentRequestPaymentTransactionServiceTest {
                 .willReturn(Optional.of(attempt));
         given(attempt.getStatus()).willReturn(PaymentRequestPaymentAttemptStatus.FAILED);
 
-        assertThatThrownBy(() -> service().prepare(2L, REQUEST_ID, 7L, "client-key"))
+        assertThatThrownBy(() -> service().prepare(2L, REQUEST_ID, 7L, "session", "client-key", APPROVAL))
                 .isInstanceOf(BusinessException.class);
 
         verify(attemptRepository, never()).save(any());
@@ -130,6 +159,6 @@ class PaymentRequestPaymentTransactionServiceTest {
                 paymentRequestRepository,
                 attemptRepository,
                 connectAccountRepository,
-                accessControlService);
+                accessControlService, approvalDetails, approvals, mapper);
     }
 }

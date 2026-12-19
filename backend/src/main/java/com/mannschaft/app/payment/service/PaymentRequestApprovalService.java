@@ -1,0 +1,98 @@
+package com.mannschaft.app.payment.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.payment.FeePolicyResolver;
+import com.mannschaft.app.payment.PaymentFeeCalculator;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.payment.PaymentRequestStatus;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
+import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.entity.PaymentRequestEntity;
+import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
+import com.mannschaft.app.payment.escrow.EscrowSourceKind;
+import com.mannschaft.app.payment.repository.PaymentRequestRepository;
+import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
+import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** チーム宛請求の認可済み内容を共通本人確認の束縛に変換する。 */
+@Service
+@RequiredArgsConstructor
+public class PaymentRequestApprovalService {
+    private final PaymentRequestRepository requests;
+    private final ConnectAccountRepository accounts;
+    private final OrganizationRepository organizations;
+    private final AccessControlService access;
+    private final FeePolicyResolver policies;
+    private final PaymentFeeCalculator calculator;
+    private final FeeRecoveryBalanceRepository recoveryBalances;
+    private final PaymentApprovalService approvals;
+    private final ObjectMapper mapper;
+
+    public record Details(PaymentApprovalStore.Binding binding, ApprovedChargeSnapshot snapshot,
+                          String title, String payeeName, long faceAmount, long payerFee, String identity) { }
+    public record Prepared(UUID transactionId, String title, String payeeName, long faceAmount,
+                           long payerFee, long amount, String currency) { }
+
+    @Transactional(readOnly = true)
+    public Details details(Long teamId, UUID id, Long userId, String session, boolean retry) {
+        PaymentRequestEntity request = requests.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
+        if (request.getPayerScopeKind() != ScopeKind.TEAM || !teamId.equals(request.getPayerScopeId())) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
+        }
+        try { access.checkAdminOrAbove(userId, teamId, "TEAM"); }
+        catch (BusinessException e) { throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM, e); }
+        if (!"JPY".equals(request.getCurrency()) || request.getFaceAmount() == null || request.getFaceAmount() <= 0) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        if (request.getStatus() != PaymentRequestStatus.SENT && request.getStatus() != PaymentRequestStatus.VIEWED
+                && request.getStatus() != PaymentRequestStatus.OVERDUE
+                && !(retry && (request.getStatus() == PaymentRequestStatus.PROCESSING || request.getStatus() == PaymentRequestStatus.PAID))) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+        }
+        if (request.getIssuerScopeKind() != ScopeKind.ORG || !request.getOrganizationId().equals(request.getIssuerScopeId())) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY);
+        }
+        var payee = accounts.findById(request.getPayeeConnectAccountId())
+                .filter(a -> a.getScopeKind() == ScopeKind.ORG && request.getIssuerScopeId().equals(a.getScopeId()))
+                .filter(a -> Boolean.TRUE.equals(a.getPayoutsEnabled()) && a.getDeletedAt() == null)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
+        String name = organizations.findById(request.getIssuerScopeId()).map(o -> o.getName())
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
+        var policy = policies.resolve(EscrowSourceKind.MEMBERSHIP, null);
+        var fee = calculator.calculate(request.getFaceAmount().longValue(), policy);
+        long outstanding = recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(payee.getId(), "jpy")
+                .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L);
+        long recovery = FeeRecoveryCalculator.recoveryToApply(outstanding, fee.chargeAmount(), fee.applicationFeeAmount());
+        var snapshot = new ApprovedChargeSnapshot(fee.chargeAmount(), "JPY", payee.getId(),
+                payee.getStripeAccountId(), null, false, fee.applicationFeeAmount(), policy, recovery);
+        try {
+            String identity = mapper.writeValueAsString(List.of(teamId, id, request.getTitle(),
+                    java.util.Objects.toString(request.getDescription(), ""), request.getDueDate().toString(),
+                    request.getFaceAmount(), payee.getId().toString(), payee.getStripeAccountId(), name));
+            String contents = mapper.writeValueAsString(List.of(identity, fee.payerFee(), fee.applicationFeeAmount(),
+                    policy.policyKey(), policy.percentRate().toPlainString(), policy.flatFeeMinor(), recovery));
+            var binding = new PaymentApprovalStore.Binding(userId.toString(), session, "TEAM_PAYMENT_REQUEST",
+                    teamId.toString(), id.toString(), fee.chargeAmount(), "JPY", contents, "STRIPE_ELEMENT_ONE_TIME");
+            return new Details(binding, snapshot, request.getTitle(), name, request.getFaceAmount(), fee.payerFee(), identity);
+        } catch (JsonProcessingException e) { throw new IllegalStateException("承認内容を作成できません", e); }
+    }
+
+    public Prepared prepare(Long teamId, UUID id, Long userId, String session) {
+        Details d = details(teamId, id, userId, session, false);
+        return new Prepared(approvals.prepare(d.binding()), d.title(), d.payeeName(), d.faceAmount(),
+                d.payerFee(), d.binding().amount(), d.binding().currency());
+    }
+}

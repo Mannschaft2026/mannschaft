@@ -1,6 +1,11 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
@@ -37,21 +42,35 @@ public class PaymentRequestPaymentTransactionService {
     private final PaymentRequestPaymentAttemptRepository attemptRepository;
     private final ConnectAccountRepository connectAccountRepository;
     private final AccessControlService accessControlService;
+    private final PaymentRequestApprovalService approvalDetails;
+    private final PaymentApprovalService approvals;
+    private final ObjectMapper mapper;
 
     @Transactional
-    public PreparedPayment prepare(Long teamId, UUID requestId, Long actorUserId, String clientKey) {
+    public PreparedPayment prepare(Long teamId, UUID requestId, Long actorUserId, String session,
+                                   String clientKey, UUID approvalId) {
         PaymentRequestEntity request = paymentRequestRepository.findByIdAndDeletedAtIsNullForUpdate(requestId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
         requirePayerTeamAndAdmin(request, teamId, actorUserId);
 
+        var details = approvalDetails.details(teamId, requestId, actorUserId, session, true);
+        String bindingHash = stableRequestHash(teamId, requestId, details);
         String clientKeyHash = sha256(clientKey);
         Optional<PaymentRequestPaymentAttemptEntity> existing =
                 attemptRepository.findByPaymentRequestIdAndClientKeyHash(requestId, clientKeyHash);
         if (existing.isPresent()) {
+            if (approvalId == null || !approvalId.equals(existing.get().getApprovalId())
+                    || !actorUserId.equals(existing.get().getPayerUserId())
+                    || !session.equals(existing.get().getApprovalSessionHash())
+                    || !bindingHash.equals(existing.get().getApprovalBindingHash())
+                    || !existing.get().getId().equals(request.getCurrentPaymentAttemptId())) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
             if (existing.get().getStatus() == PaymentRequestPaymentAttemptStatus.FAILED) {
                 throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
             }
-            return prepared(request, request.getPayeeConnectAccountId(), existing.get());
+            return prepared(request, request.getPayeeConnectAccountId(), existing.get(),
+                    readSnapshot(existing.get().getApprovedChargeSnapshot()));
         }
         ConnectAccountEntity payee = requireReadyPayee(request);
         if (request.getStatus() == PaymentRequestStatus.PROCESSING) {
@@ -66,11 +85,16 @@ public class PaymentRequestPaymentTransactionService {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
         }
 
+        approvals.consume(approvalId, details.binding());
         UUID attemptId = UuidV7.generate();
         PaymentRequestPaymentAttemptEntity attempt = PaymentRequestPaymentAttemptEntity.builder()
                 .organizationId(request.getOrganizationId())
                 .paymentRequestId(requestId)
                 .payerUserId(actorUserId)
+                .approvalId(approvalId)
+                .approvalSessionHash(session)
+                .approvalBindingHash(bindingHash)
+                .approvedChargeSnapshot(writeJson(details.snapshot()))
                 .clientKeyHash(clientKeyHash)
                 .stripeIdempotencyKey("prpay-" + attemptId)
                 .previousStatus(request.getStatus())
@@ -80,7 +104,7 @@ public class PaymentRequestPaymentTransactionService {
         request.markAsProcessing(attemptId, null);
         paymentRequestRepository.save(request);
         attemptRepository.save(attempt);
-        return prepared(request, payee.getId(), attempt);
+        return prepared(request, payee.getId(), attempt, details.snapshot());
     }
 
     @Transactional
@@ -124,7 +148,8 @@ public class PaymentRequestPaymentTransactionService {
     private PreparedPayment prepared(
             PaymentRequestEntity request,
             UUID payeeConnectAccountId,
-            PaymentRequestPaymentAttemptEntity attempt) {
+            PaymentRequestPaymentAttemptEntity attempt,
+            ApprovedChargeSnapshot snapshot) {
         return new PreparedPayment(
                 attempt.getId(),
                 request.getId(),
@@ -136,7 +161,22 @@ public class PaymentRequestPaymentTransactionService {
                 attempt.getStripeIdempotencyKey(),
                 attempt.getStatus(),
                 attempt.getStripePaymentIntentId(),
-                attempt.getEscrowTransactionId());
+                attempt.getEscrowTransactionId(), snapshot);
+    }
+
+    private String stableRequestHash(Long teamId, UUID requestId, PaymentRequestApprovalService.Details details) {
+        return sha256(details.identity());
+    }
+
+    private String writeJson(Object value) {
+        try { return mapper.writeValueAsString(value); }
+        catch (JsonProcessingException e) { throw new IllegalStateException("承認内容を保存できません", e); }
+    }
+
+    private ApprovedChargeSnapshot readSnapshot(String value) {
+        if (value == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        try { return mapper.readValue(value, ApprovedChargeSnapshot.class); }
+        catch (JsonProcessingException e) { throw new IllegalStateException("承認内容を復元できません", e); }
     }
 
     private String sha256(String value) {
@@ -164,6 +204,7 @@ public class PaymentRequestPaymentTransactionService {
             String stripeIdempotencyKey,
             PaymentRequestPaymentAttemptStatus attemptStatus,
             String stripePaymentIntentId,
-            UUID escrowTransactionId) {
+            UUID escrowTransactionId,
+            ApprovedChargeSnapshot snapshot) {
     }
 }

@@ -408,12 +408,27 @@ public class ConnectChargeService {
             throw new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY);
         }
 
+        ApprovedChargeSnapshot approved = cmd.approvedSnapshot();
+        if (approved != null && (approved.chargeAmount() != fee.chargeAmount()
+                || !Objects.equals(approved.currency(), currency)
+                || !Objects.equals(approved.payeeConnectAccountId(), payee.getId())
+                || !Objects.equals(approved.stripeAccountId(), payee.getStripeAccountId())
+                || !Objects.equals(approved.paymentMethodId(), cmd.paymentMethodId())
+                || approved.confirmImmediately() != cmd.confirmImmediately()
+                || approved.applicationFeeAmount() != fee.applicationFeeAmount()
+                || !Objects.equals(approved.feePolicy(), policy))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+
         // §6.3 第四陣 A（次回入金相殺）: 当該 payee の未回収残高を本 charge の application_fee に上乗せして実回収する。
         // 隔離: escrow 列は self の totalFee のまま据え置き、PI の application_fee_amount にのみ recovery を上乗せする
         // （payee 送金から回収）。記帳・残高減算は self-balancing な RECOVERY 別バッチ。chk_et_fee 不可侵。
         long selfFee = fee.applicationFeeAmount();
         long recovery = computeRecoveryUplift(payee.getId(), currency, fee.chargeAmount(), selfFee);
         long piApplicationFee = selfFee + recovery;
+        if (approved != null && approved.recoveryAmount() != recovery) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
 
         // AUTOMATIC（即時 capture）の Destination PaymentIntent を作成（idempotencyKey を Stripe へ橋渡し）。
         // R2-1: confirmImmediately=true（P5 継続課金の初回会費・払い手不在）なら、保存済み既定 PM で
@@ -489,6 +504,16 @@ public class ConnectChargeService {
 
     /** 同じ冪等キーを異なる課金内容へ流用させない。UNIQUE 競合回収後にも同じ検証を行う。 */
     private void assertSameMembershipRequest(EscrowTransactionEntity existing, MembershipChargeCommand cmd) {
+        ApprovedChargeSnapshot approved = cmd.approvedSnapshot();
+        if (approved != null && (!Objects.equals(approved.paymentMethodId(), cmd.paymentMethodId())
+                || approved.confirmImmediately() != cmd.confirmImmediately()
+                || !Objects.equals(existing.getAmount(), approved.chargeAmount())
+                || !Objects.equals(existing.getCurrency(), approved.currency())
+                || !Objects.equals(existing.getPayeeConnectAccountId(), approved.payeeConnectAccountId())
+                || !Objects.equals(existing.getApplicationFeeAmount(), approved.applicationFeeAmount())
+                || !Objects.equals(existing.getFeePolicyKey(), approved.feePolicy().policyKey()))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
         if (existing.getSourceKind() != EscrowSourceKind.MEMBERSHIP
                 || existing.getCaptureMode() != EscrowCaptureMode.AUTOMATIC
                 || !Objects.equals(existing.getSourceId(), cmd.sourceId())

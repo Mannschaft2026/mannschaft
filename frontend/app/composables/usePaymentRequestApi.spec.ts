@@ -28,7 +28,7 @@ describe('usePaymentRequestApi', () => {
   it('支払い開始は Idempotency-Key を付ける', async () => {
     mockApi.mockResolvedValue({ data: { clientSecret: 'pi_secret' } })
 
-    await usePaymentRequestApi().payPaymentRequest(10, 'request-1')
+    await usePaymentRequestApi().payPaymentRequest(10, 'request-1', 'approval-1')
 
     const [url, options] = mockApi.mock.calls[0] as [string, { method: string; headers: Record<string, string> }]
     expect(url).toBe('/api/v1/teams/10/payment-requests/request-1/pay')
@@ -40,8 +40,8 @@ describe('usePaymentRequestApi', () => {
     mockApi.mockRejectedValueOnce(new Error('network failed')).mockResolvedValueOnce({ data: {} })
     const paymentApi = usePaymentRequestApi()
 
-    await expect(paymentApi.payPaymentRequest(10, 'request-1')).rejects.toThrow('network failed')
-    await paymentApi.payPaymentRequest(10, 'request-1')
+    await expect(paymentApi.payPaymentRequest(10, 'request-1', 'approval-1')).rejects.toThrow('network failed')
+    await paymentApi.payPaymentRequest(10, 'request-1', 'approval-1')
 
     const first = (mockApi.mock.calls[0]?.[1] as { headers: Record<string, string> }).headers['Idempotency-Key']
     const retry = (mockApi.mock.calls[1]?.[1] as { headers: Record<string, string> }).headers['Idempotency-Key']
@@ -53,7 +53,7 @@ describe('usePaymentRequestApi', () => {
     const paymentApi = usePaymentRequestApi()
     const idempotencyKey = paymentApi.getPaymentRequestIdempotencyKey(10, 'request-2')
 
-    await paymentApi.payPaymentRequest(10, 'request-2', idempotencyKey)
+    await paymentApi.payPaymentRequest(10, 'request-2', 'approval-1', idempotencyKey)
 
     const options = mockApi.mock.calls[0]?.[1] as { headers: Record<string, string> }
     expect(options.headers['Idempotency-Key']).toBe(idempotencyKey)

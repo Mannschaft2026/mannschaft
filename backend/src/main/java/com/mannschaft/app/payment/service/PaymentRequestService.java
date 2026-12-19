@@ -95,6 +95,9 @@ public class PaymentRequestService {
      * @return DRAFT 起票した請求
      */
     public PaymentRequestEntity create(Long orgId, Long actorUserId, CreatePaymentRequestCommand cmd) {
+        if (cmd.currency() != null && !"JPY".equals(cmd.currency())) {
+            throw new IllegalArgumentException("通貨は JPY のみ指定できます");
+        }
         if (cmd.faceAmount() <= 0L || cmd.faceAmount() > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("faceAmount は正の円整数（int 範囲内）であること: " + cmd.faceAmount());
         }

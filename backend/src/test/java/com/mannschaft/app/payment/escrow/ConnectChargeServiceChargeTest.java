@@ -98,6 +98,22 @@ class ConnectChargeServiceChargeTest {
     }
 
     @Test
+    @DisplayName("承認した請求額と送信額が異なる場合は Stripe に起票しない")
+    void charge_rejectsChangedApprovedAmount() {
+        ConnectChargeService svc = service();
+        given(escrowTransactionRepository.findByStripeIdempotencyKey("idem-membership-777"))
+                .willReturn(Optional.empty());
+        given(connectAccountRepository.findById(PAYEE_ACCOUNT_ID)).willReturn(Optional.of(payeeAccount(true)));
+        var approved = new ApprovedChargeSnapshot(10_249L, "JPY", PAYEE_ACCOUNT_ID, "acct_payee",
+                null, false, 500L, FeePolicy.defaultPolicy(), 0L);
+        var cmd = new MembershipChargeCommand(10_000L, PAYEE_ACCOUNT_ID, "cus_payer", 999L, 777L, 55L,
+                "idem-membership-777", null, null, false, null, java.util.Map.of(), approved);
+        assertThatThrownBy(() -> svc.charge(cmd)).isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        verify(stripePaymentProvider, never()).createDestinationPaymentIntent(
+                anyLong(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
+    }
+
+    @Test
     @DisplayName("即時 charge: MEMBERSHIP/AUTOMATIC・hold_expires_at=NULL で起票し AUTOMATIC+idempotencyKey を Stripe へ渡す")
     void charge_membershipAutomatic() {
         ConnectChargeService svc = service();

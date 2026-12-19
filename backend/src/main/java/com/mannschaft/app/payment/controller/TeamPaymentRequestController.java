@@ -1,6 +1,9 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.common.TeamContentCapGuard;
 import com.mannschaft.app.common.SecurityUtils;
@@ -82,19 +85,24 @@ public class TeamPaymentRequestController {
      *
      * <p>冪等性: {@code Idempotency-Key} は必須で、空白および 255 文字超を拒否する。成功 webhook だけが PAID を確定する。</p>
      */
+    public record PayRequest(UUID approvalId) { }
+
     @PostMapping("/{id}/pay")
     @Operation(summary = "協会請求の支払い開始")
     @AuthorizedInService
     public ResponseEntity<ApiResponse<PaymentRequestPayResponse>> pay(
             @PathVariable Long teamId,
             @PathVariable UUID id,
-            @RequestHeader("Idempotency-Key") String idempotencyKeyHeader) {
+            @RequestHeader("Idempotency-Key") String idempotencyKeyHeader,
+            @RequestBody(required = false) PayRequest body, HttpServletRequest request) {
         if (idempotencyKeyHeader.isBlank() || idempotencyKeyHeader.length() > 255) {
             return ResponseEntity.badRequest().build();
         }
-        String idempotencyKey = idempotencyKeyHeader;
+        var actor = PaymentApprovalActor.require(request);
+        teamContentCapGuard.requireWithinCap(actor.userId(), teamId, MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         PaymentRequestPayResult result = paymentCoordinator.pay(
-                teamId, id, SecurityUtils.getCurrentUserId(), idempotencyKey);
+                teamId, id, actor.userId(), actor.sessionHash(), idempotencyKeyHeader,
+                body == null ? null : body.approvalId());
         return ResponseEntity.ok(ApiResponse.of(PaymentRequestPayResponse.from(result)));
     }
 }

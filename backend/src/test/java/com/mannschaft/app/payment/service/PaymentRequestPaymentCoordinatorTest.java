@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentRequestPaymentCoordinatorTest {
+    private static final UUID APPROVAL = UUID.fromString("018f7f32-42a0-7cc0-8e9e-f6e9db5ee2c5");
 
     @Mock
     private PaymentRequestPaymentTransactionService transactionService;
@@ -48,8 +49,8 @@ class PaymentRequestPaymentCoordinatorTest {
         PaymentRequestPaymentTransactionService.PreparedPayment prepared =
                 new PaymentRequestPaymentTransactionService.PreparedPayment(
                         attemptId, requestId, 1L, 3000L, "JPY", payeeId, 7L, "prpay-" + attemptId,
-                        PaymentRequestPaymentAttemptStatus.CREATING, null, null);
-        given(transactionService.prepare(2L, requestId, 7L, "client-key")).willReturn(prepared);
+                        PaymentRequestPaymentAttemptStatus.CREATING, null, null, null);
+        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL)).willReturn(prepared);
         given(stripeCustomerRepository.findByUserId(7L)).willReturn(Optional.of(StripeCustomerEntity.builder()
                 .userId(7L).stripeCustomerId("cus_123").build()));
         given(connectChargeService.chargePaymentRequest(org.mockito.ArgumentMatchers.any()))
@@ -58,7 +59,7 @@ class PaymentRequestPaymentCoordinatorTest {
         PaymentRequestPaymentCoordinator coordinator = new PaymentRequestPaymentCoordinator(
                 transactionService, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
 
-        PaymentRequestPayResult result = coordinator.pay(2L, requestId, 7L, "client-key");
+        PaymentRequestPayResult result = coordinator.pay(2L, requestId, 7L, "session", "client-key", APPROVAL);
 
         ArgumentCaptor<MembershipChargeCommand> command = ArgumentCaptor.forClass(MembershipChargeCommand.class);
         verify(connectChargeService).chargePaymentRequest(command.capture());
@@ -67,7 +68,7 @@ class PaymentRequestPaymentCoordinatorTest {
                 .containsEntry("paymentAttemptId", attemptId.toString());
         assertThat(result.escrowTransactionId()).isEqualTo(escrowId);
         InOrder order = inOrder(transactionService, connectChargeService);
-        order.verify(transactionService).prepare(2L, requestId, 7L, "client-key");
+        order.verify(transactionService).prepare(2L, requestId, 7L, "session", "client-key", APPROVAL);
         order.verify(connectChargeService).chargePaymentRequest(org.mockito.ArgumentMatchers.any());
         order.verify(transactionService).attach(attemptId, "pi_123", escrowId);
         assertThat(PaymentRequestPaymentCoordinator.class.isAnnotationPresent(Transactional.class)).isFalse();
@@ -81,15 +82,15 @@ class PaymentRequestPaymentCoordinatorTest {
         PaymentRequestPaymentTransactionService.PreparedPayment prepared =
                 new PaymentRequestPaymentTransactionService.PreparedPayment(
                         attemptId, requestId, 1L, 3000L, "JPY", UUID.randomUUID(), 7L, "prpay-" + attemptId,
-                        PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION, "pi_123", escrowId);
-        given(transactionService.prepare(2L, requestId, 7L, "client-key")).willReturn(prepared);
+                        PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION, "pi_123", escrowId, null);
+        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL)).willReturn(prepared);
         given(stripePaymentProvider.retrievePaymentIntentClientSecret("pi_123"))
                 .willReturn(new StripePaymentProvider.PaymentIntentInfo("pi_123", "secret_recovered", "requires_action"));
 
         PaymentRequestPaymentCoordinator coordinator = new PaymentRequestPaymentCoordinator(
                 transactionService, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
 
-        assertThat(coordinator.pay(2L, requestId, 7L, "client-key").clientSecret()).isEqualTo("secret_recovered");
+        assertThat(coordinator.pay(2L, requestId, 7L, "session", "client-key", APPROVAL).clientSecret()).isEqualTo("secret_recovered");
         verify(stripePaymentProvider).retrievePaymentIntentClientSecret("pi_123");
     }
 }

@@ -32,6 +32,18 @@ public class PaymentRequestPaymentAttemptEntity extends UuidV7Entity {
     @Column(name = "payer_user_id", nullable = false)
     private Long payerUserId;
 
+    @Column(name = "approval_id")
+    private UUID approvalId;
+
+    @Column(name = "approval_session_hash", length = 128)
+    private String approvalSessionHash;
+
+    @Column(name = "approval_binding_hash", length = 64)
+    private String approvalBindingHash;
+
+    @Column(name = "approved_charge_snapshot", columnDefinition = "json")
+    private String approvedChargeSnapshot;
+
     @Column(name = "client_key_hash", nullable = false, length = 64)
     private String clientKeyHash;
 

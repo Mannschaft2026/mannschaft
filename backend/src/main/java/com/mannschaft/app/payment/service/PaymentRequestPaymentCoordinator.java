@@ -28,9 +28,10 @@ public class PaymentRequestPaymentCoordinator {
     private final StripePaymentProvider stripePaymentProvider;
     private final ConnectChargeService connectChargeService;
 
-    public PaymentRequestPayResult pay(Long teamId, UUID requestId, Long actorUserId, String idempotencyKey) {
+    public PaymentRequestPayResult pay(Long teamId, UUID requestId, Long actorUserId, String session,
+                                       String idempotencyKey, UUID approvalId) {
         PaymentRequestPaymentTransactionService.PreparedPayment payment =
-                transactionService.prepare(teamId, requestId, actorUserId, idempotencyKey);
+                transactionService.prepare(teamId, requestId, actorUserId, session, idempotencyKey, approvalId);
 
         if (payment.attemptStatus() == PaymentRequestPaymentAttemptStatus.SUCCEEDED) {
             return new PaymentRequestPayResult(payment.paymentRequestId(), payment.escrowTransactionId(), null, null);
@@ -54,7 +55,7 @@ public class PaymentRequestPaymentCoordinator {
                 null,
                 Map.of(
                         "paymentRequestId", payment.paymentRequestId().toString(),
-                        "paymentAttemptId", payment.attemptId().toString())));
+                        "paymentAttemptId", payment.attemptId().toString()), payment.snapshot()));
         transactionService.attach(payment.attemptId(), charge.paymentIntentId(), charge.escrowTransactionId());
 
         String clientSecret = charge.clientSecret();

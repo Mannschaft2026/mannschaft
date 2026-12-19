@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 definePageMeta({ middleware: 'auth', layout: 'default' })
 
@@ -21,6 +22,57 @@ const { data: request, teamId, loading, isAdminOrDeputy, state, loadError, load,
   requestId,
 )
 const startingPayment = ref(false)
+const prepared = ref<Awaited<ReturnType<typeof paymentRequestApi.prepareApproval>>['data'] | null>(null)
+const approvalOpen = ref(false)
+const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+function approvalStorageKey() { return `mannschaft:payment-request-approval:${teamId.value}:${requestId.value}` }
+function currentApprovalId() { return prepared.value?.transactionId ?? (import.meta.client ? sessionStorage.getItem(approvalStorageKey()) : null) }
+async function beginApproval() {
+  if (!teamId.value || !canPay.value || startingPayment.value) return
+  const generation = paymentGeneration
+  startingPayment.value = true
+  try {
+    const result = await paymentRequestApi.prepareApproval(teamId.value, requestId.value)
+    if (generation !== paymentGeneration || unmounted) return
+    prepared.value = result.data
+    approvalOpen.value = true
+  } catch (error: unknown) { handleApiError(error, 'payment-request.team.pay') }
+  finally { if (generation === paymentGeneration) startingPayment.value = false }
+}
+async function authenticatePasskey() {
+  if (!teamId.value || !prepared.value) return false
+  const generation = paymentGeneration
+  const team = teamId.value, id = requestId.value, tx = prepared.value.transactionId
+  const begin = (await paymentRequestApi.approvalPasskeyBegin(team, id, tx)).data
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required', allowCredentials: begin.allowCredentials.map(value => ({ type: 'public-key' as const, id: b64urlToBuf(value) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || generation !== paymentGeneration) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await paymentRequestApi.approvalPasskeyComplete(team, id, tx, {
+    credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
+    clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
+    signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
+  })
+  return generation === paymentGeneration
+}
+async function sendEmailCode() {
+  if (!teamId.value || !prepared.value) throw new Error('approval missing')
+  await paymentRequestApi.approvalEmailSend(teamId.value, requestId.value, prepared.value.transactionId)
+}
+async function authenticateEmail(code: string) {
+  if (!teamId.value || !prepared.value) return false
+  const generation = paymentGeneration
+  await paymentRequestApi.approvalEmailVerify(teamId.value, requestId.value, prepared.value.transactionId, code)
+  return generation === paymentGeneration
+}
+async function approved() {
+  if (!prepared.value) return
+  if (import.meta.client) sessionStorage.setItem(approvalStorageKey(), prepared.value.transactionId)
+  approvalOpen.value = false
+  await startPayment()
+}
 const polling = ref(false)
 const clientSecret = ref<string | null>(null)
 const paymentDialogVisible = ref(false)
@@ -101,7 +153,9 @@ async function startPayment(): Promise<void> {
   const isCurrent = () => generation === paymentGeneration && !unmounted && slug === teamSlug.value && detailId === requestId.value && id === teamId.value
   startingPayment.value = true
   try {
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId)
+    const approvalId = currentApprovalId()
+    if (!approvalId) throw new Error('approval missing')
+    const response = await paymentRequestApi.payPaymentRequest(id, detailId, approvalId)
     if (!isCurrent()) return
     if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
     clientSecret.value = response.data.clientSecret
@@ -130,7 +184,9 @@ async function resumePayment(): Promise<void> {
   const isCurrent = () => generation === paymentGeneration && !unmounted && slug === teamSlug.value && detailId === requestId.value && id === teamId.value
   startingPayment.value = true
   try {
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId)
+    const approvalId = currentApprovalId()
+    if (!approvalId) throw new Error('approval missing')
+    const response = await paymentRequestApi.payPaymentRequest(id, detailId, approvalId)
     if (!isCurrent()) return
     if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
     clientSecret.value = response.data.clientSecret
@@ -183,6 +239,8 @@ watch(() => [teamSlug.value, requestId.value], () => {
   paymentGeneration += 1
   stopPolling()
   paymentDialogVisible.value = false
+  approvalOpen.value = false
+  prepared.value = null
   clientSecret.value = null
   startingPayment.value = false
 }, { flush: 'sync' })
@@ -246,11 +304,24 @@ onUnmounted(() => {
             :loading="startingPayment"
             :disabled="startingPayment"
             data-testid="payment-request-pay"
-            @click="canPay ? startPayment() : resumePayment()"
+            @click="canPay ? beginApproval() : resumePayment()"
           />
         </div>
       </div>
     </SectionCard>
+    <PurchaseReauthDialog
+      :open="approvalOpen"
+      :organization="prepared?.payeeName ?? ''"
+      :item="prepared?.title ?? ''"
+      :amount="prepared ? new Intl.NumberFormat(locale, { style: 'currency', currency: prepared.currency }).format(prepared.amount) : ''"
+      :passkey-available="passkeyAvailable"
+      :email-available="true"
+      :authenticate-passkey="authenticatePasskey"
+      :send-email-code="sendEmailCode"
+      :authenticate-email="authenticateEmail"
+      @cancel="approvalOpen = false; prepared = null"
+      @authenticated="approved"
+    />
     <PaymentRequestPaymentDialog
       v-if="isAdminOrDeputy"
       :visible="paymentDialogVisible"

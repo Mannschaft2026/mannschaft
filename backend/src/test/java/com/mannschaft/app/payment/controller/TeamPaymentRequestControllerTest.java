@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import org.springframework.http.MediaType;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
@@ -50,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("TeamPaymentRequestController 契約テスト")
 class TeamPaymentRequestControllerTest {
 
+    private static final UUID APPROVAL = UUID.fromString("018f7f32-42a0-7cc0-8e9e-f6e9db5ee2c5");
     private static final Long TEAM_ID = 600L;
     private static final Long OTHER_TEAM_ID = 999L;
     private static final Long ACTOR_ID = 700L;
@@ -61,6 +64,7 @@ class TeamPaymentRequestControllerTest {
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockedStatic<SecurityUtils> securityUtilsMock;
+    private MockedStatic<PaymentApprovalActor> actorMock;
 
     @BeforeEach
     void setUp() {
@@ -71,12 +75,15 @@ class TeamPaymentRequestControllerTest {
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
                 .build();
+        actorMock = Mockito.mockStatic(PaymentApprovalActor.class);
+        actorMock.when(() -> PaymentApprovalActor.require(any())).thenReturn(new PaymentApprovalActor(ACTOR_ID, "session"));
         securityUtilsMock = Mockito.mockStatic(SecurityUtils.class);
         securityUtilsMock.when(SecurityUtils::getCurrentUserId).thenReturn(ACTOR_ID);
     }
 
     @AfterEach
     void tearDown() {
+        actorMock.close();
         securityUtilsMock.close();
     }
 
@@ -125,15 +132,16 @@ class TeamPaymentRequestControllerTest {
     void 支払い() throws Exception {
         UUID id = UUID.randomUUID();
         UUID escrow = UUID.randomUUID();
-        given(paymentCoordinator.pay(eq(TEAM_ID), eq(id), eq(ACTOR_ID), eq("idem-key-xyz")))
+        given(paymentCoordinator.pay(eq(TEAM_ID), eq(id), eq(ACTOR_ID), eq("session"), eq("idem-key-xyz"), eq(APPROVAL)))
                 .willReturn(new PaymentRequestPayResult(id, escrow, null, "cs_secret"));
 
         mockMvc.perform(post("/api/v1/teams/{teamId}/payment-requests/{id}/pay", TEAM_ID, id)
-                        .header("Idempotency-Key", "idem-key-xyz"))
+                        .header("Idempotency-Key", "idem-key-xyz").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalId\":\"" + APPROVAL + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.clientSecret").value("cs_secret"))
                 .andExpect(jsonPath("$.data.advanceId").doesNotExist());
-        verify(paymentCoordinator).pay(TEAM_ID, id, ACTOR_ID, "idem-key-xyz");
+        verify(paymentCoordinator).pay(TEAM_ID, id, ACTOR_ID, "session", "idem-key-xyz", APPROVAL);
     }
 
     @Test
@@ -169,11 +177,12 @@ class TeamPaymentRequestControllerTest {
     @DisplayName("IDOR: 他チーム宛て支払いは 403（NOT_FOR_THIS_TEAM）")
     void 他チーム支払い403() throws Exception {
         UUID id = UUID.randomUUID();
-        given(paymentCoordinator.pay(eq(OTHER_TEAM_ID), eq(id), eq(ACTOR_ID), any()))
+        given(paymentCoordinator.pay(eq(OTHER_TEAM_ID), eq(id), eq(ACTOR_ID), eq("session"), any(), eq(APPROVAL)))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM));
 
         mockMvc.perform(post("/api/v1/teams/{teamId}/payment-requests/{id}/pay", OTHER_TEAM_ID, id)
-                        .header("Idempotency-Key", "idem-other-team"))
+                        .header("Idempotency-Key", "idem-other-team").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalId\":\"" + APPROVAL + "\"}"))
                 .andExpect(status().isForbidden());
     }
 }
