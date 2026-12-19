@@ -96,6 +96,9 @@ public class MemberPaymentApprovalAttemptService {
     public void reserve(UUID approvalId, Long itemId, Long beneficiary, PaymentApprovalActor actor,
                         String clientKey, PaymentApprovalStore.Binding binding, ApprovedChargeSnapshot snapshot,
                         boolean donation) {
+        if (!actor.userId().toString().equals(binding.user()) || !actor.sessionHash().equals(binding.session())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         String obligation = donation ? null : beneficiary + ":" + itemId;
         try {
             transaction.executeWithoutResult(status -> {

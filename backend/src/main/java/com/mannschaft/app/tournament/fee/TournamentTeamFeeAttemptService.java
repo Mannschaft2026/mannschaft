@@ -54,6 +54,12 @@ public class TournamentTeamFeeAttemptService {
     /** 厳格消費後のみ呼ぶ。PENDING記録と義務枠を同一トランザクションで確保する。 */
     public void reserve(UUID id, TournamentFeeService.TeamApprovalContext context, PaymentApprovalActor actor,
                         String clientKey, PaymentApprovalStore.Binding binding) {
+        if (!actor.userId().toString().equals(binding.user()) || !actor.sessionHash().equals(binding.session())
+                || !"TOURNAMENT_TEAM_FEE_CHECKOUT".equals(binding.operation())
+                || !("TEAM:" + context.teamId()).equals(binding.scope()) || !context.feeId().toString().equals(binding.purchaseKey())
+                || !"JPY".equals(binding.currency()) || binding.amount() != context.amount().longValueExact()) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         String obligation = context.teamId() + ":" + context.feeId();
         try {
             tx.executeWithoutResult(status -> {

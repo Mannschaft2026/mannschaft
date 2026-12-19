@@ -44,6 +44,10 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         binding = new PaymentApprovalStore.Binding("100011", "team-session", "TOURNAMENT_TEAM_FEE_CHECKOUT",
                 "TEAM:100014", feeId.toString(), 1000L, "JPY", "approved-context", "STRIPE_CHECKOUT");
     }
+    private PaymentApprovalStore.Binding otherBinding() {
+        return new PaymentApprovalStore.Binding("100015", "other-session", "TOURNAMENT_TEAM_FEE_CHECKOUT",
+                "TEAM:100014", feeId.toString(), 1000L, "JPY", "approved-context", "STRIPE_CHECKOUT");
+    }
     @AfterEach void clean() {
         var ids = jdbc.queryForList("SELECT member_payment_id FROM tournament_team_fee_approval_attempts WHERE payment_item_id = ?",
                 Long.class, itemId);
@@ -59,7 +63,7 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         assertThatThrownBy(() -> attempts.requireSame(attempt, new PaymentApprovalActor(100015L, "other-session"),
                 "key", binding)).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> attempts.reserve(UUID.randomUUID(), context,
-                new PaymentApprovalActor(100015L, "other-session"), "other-key", binding)).isInstanceOf(BusinessException.class);
+                new PaymentApprovalActor(100015L, "other-session"), "other-key", otherBinding())).isInstanceOf(BusinessException.class);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tournament_team_fee_approval_attempts WHERE payment_item_id = ?",
                 Integer.class, itemId)).isEqualTo(1);
     }
@@ -69,7 +73,7 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         Long paymentId = attempts.find(id).paymentId();
         attempts.abandonReserved(id, actor, "key");
         assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
-        attempts.reserve(UUID.randomUUID(), context, new PaymentApprovalActor(100015L, "other-session"), "other", binding);
+        attempts.reserve(UUID.randomUUID(), context, new PaymentApprovalActor(100015L, "other-session"), "other", otherBinding());
     }
     @Test void webhookは保存された会計額顧客セッションと参照を全て照合する() {
         UUID id = UUID.randomUUID();
@@ -94,7 +98,7 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         attempts.expireSession(id, "cs_expired_test");
         assertThat(attempts.find(id).state()).isEqualTo("EXPIRED");
         assertThat(payments.findById(attempts.find(id).paymentId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
-        attempts.reserve(UUID.randomUUID(), context, new PaymentApprovalActor(100015L, "other-session"), "other", binding);
+        attempts.reserve(UUID.randomUUID(), context, new PaymentApprovalActor(100015L, "other-session"), "other", otherBinding());
     }
 
     @Test void 送信開始後の不確定な試行は放棄できない() {
@@ -104,6 +108,6 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         attempts.abandonReserved(id, actor, "key");
         assertThat(attempts.find(id).state()).isEqualTo("SENDING");
         assertThatThrownBy(() -> attempts.reserve(UUID.randomUUID(), context,
-                new PaymentApprovalActor(100015L, "other-session"), "other", binding)).isInstanceOf(BusinessException.class);
+                new PaymentApprovalActor(100015L, "other-session"), "other", otherBinding())).isInstanceOf(BusinessException.class);
     }
 }

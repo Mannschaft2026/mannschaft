@@ -36,6 +36,10 @@ public class MemberPaymentBatchAttemptService {
 
     /** 利用者の承認を厳格消費してから呼ぶ。全明細の登録失敗時は親もロールバックする。 */
     public void reserve(UUID id, PaymentApprovalActor actor, MemberPaymentBatchApprovalService.Cart cart) {
+        if (!actor.userId().toString().equals(cart.binding().user()) || !actor.sessionHash().equals(cart.binding().session())
+                || !"MEMBERSHIP_BATCH_CHECKOUT".equals(cart.binding().operation()) || cart.lines() == null || cart.lines().isEmpty()) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         try {
             transaction.executeWithoutResult(status -> {
                 jdbc.update("INSERT INTO member_payment_batch_approval_attempts "
