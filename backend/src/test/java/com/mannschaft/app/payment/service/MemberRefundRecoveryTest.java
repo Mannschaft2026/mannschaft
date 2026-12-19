@@ -49,7 +49,6 @@ class MemberRefundRecoveryTest {
         when(items.findByIdAndOrganizationIdOrThrow(20L, 10L)).thenReturn(item);
         when(item.getName()).thenReturn("会費");
         when(payments.findOneByIdAndPaymentItemId(30L, 20L)).thenReturn(Optional.of(payment));
-        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
         when(payment.getId()).thenReturn(30L);
         when(payment.getUserId()).thenReturn(8L);
         when(payment.getPayerUserId()).thenReturn(null);
@@ -57,7 +56,8 @@ class MemberRefundRecoveryTest {
         when(payment.getStatus()).thenReturn(PaymentStatus.PAID);
         when(payment.getCurrency()).thenReturn("JPY");
         when(payment.getStripePaymentIntentId()).thenReturn("pi_original");
-        when(attempts.findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED)).thenReturn(List.of(attempt));
+        when(attempts.findByMemberPaymentIdAndStatusNot(30L, MemberRefundAttemptEntity.Status.FAILED))
+                .thenReturn(List.of(attempt));
         when(attempt.getId()).thenReturn(attemptId);
         when(attempt.getActorUserId()).thenReturn(7L);
         when(attempt.getSessionHash()).thenReturn("old-session");
@@ -88,6 +88,8 @@ class MemberRefundRecoveryTest {
         var result = service.prepareRecovery(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, null, actor);
         assertThat(result.transactionId()).isEqualTo(approvalId);
         verify(quotes).saveRecovery(eq(approvalId), eq(actor), eq(30L), any(), anyString(), eq(attemptId));
+        verify(payments, never()).findForRefundUpdate(30L, 20L);
+        verify(attempts, never()).findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED);
         verify(stripe, never()).createExplicitRefund(anyString(), anyLong(), anyLong(), anyLong(), anyString());
     }
     @Test void 再認証の完了は元試行に追記し新しい返金を作成しない() {
@@ -98,6 +100,8 @@ class MemberRefundRecoveryTest {
         var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
         when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
                 7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId));
+        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
+        when(attempts.findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED)).thenReturn(List.of(attempt));
         when(reauthorizations.findByApprovalId(approvalId)).thenReturn(Optional.empty());
         var result = service.recover(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, approvalId, actor);
         assertThat(result.attemptId()).isEqualTo(attemptId);

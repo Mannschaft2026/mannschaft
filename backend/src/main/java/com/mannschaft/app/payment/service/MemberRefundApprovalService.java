@@ -71,12 +71,12 @@ public class MemberRefundApprovalService {
                 snapshot.charge().currency(), "PLATFORM");
     }
 
-    @Transactional
     public PaymentApprovalStore.Binding currentBinding(Scope scope, Long scopeId, Long itemId, Long paymentId,
                                                        UUID approvalId, PaymentApprovalActor actor) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var draft = quotes.require(approvalId, actor, paymentId);
         if (draft.recoveryAttemptId() != null) {
-            var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor);
+            var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor, false);
             var binding = recoveryBinding(scope, scopeId, actor, recovery.snapshot(), recovery.attempt());
             if (!draft.bindingHash().equals(vault.hash(binding.toString()))) throw required();
             return binding;
@@ -159,10 +159,10 @@ public class MemberRefundApprovalService {
                             StripePaymentProvider.ExplicitRefundDetails refund) { }
 
     /** 元の実行者が現在も管理権限を持つ場合だけ、既存 Stripe 返金の再認証を準備する。 */
-    @Transactional
     public Prepared prepareRecovery(Scope scope, Long scopeId, Long itemId, Long paymentId,
                                     UUID attemptId, PaymentApprovalActor actor) {
-        var recovery = recovery(scope, scopeId, itemId, paymentId, attemptId, actor);
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        var recovery = recovery(scope, scopeId, itemId, paymentId, attemptId, actor, false);
         var binding = recoveryBinding(scope, scopeId, actor, recovery.snapshot(), recovery.attempt());
         UUID approvalId = approvals.prepare(binding);
         quotes.saveRecovery(approvalId, actor, paymentId, recovery.snapshot().charge(), vault.hash(binding.toString()), recovery.attempt().getId());
@@ -179,7 +179,7 @@ public class MemberRefundApprovalService {
                                UUID approvalId, PaymentApprovalActor actor) {
         var draft = quotes.require(approvalId, actor, paymentId);
         if (draft.recoveryAttemptId() == null) throw required();
-        var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor);
+        var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor, true);
         var binding = recoveryBinding(scope, scopeId, actor, recovery.snapshot(), recovery.attempt());
         String hash = vault.hash(binding.toString());
         if (!draft.bindingHash().equals(hash)) throw required();
@@ -210,10 +210,11 @@ public class MemberRefundApprovalService {
     }
 
     private Recovery recovery(Scope scope, Long scopeId, Long itemId, Long paymentId, UUID attemptId,
-                              PaymentApprovalActor actor) {
+                              PaymentApprovalActor actor, boolean lock) {
         var item = authorize(scope, scopeId, itemId, actor);
-        var payment = lockPaymentAndEscrow(paymentId, itemId);
-        var candidates = attempts.findCurrentForUpdate(paymentId, MemberRefundAttemptEntity.Status.FAILED);
+        var payment = lock ? lockPaymentAndEscrow(paymentId, itemId) : readPaymentAndEscrow(paymentId, itemId);
+        var candidates = lock ? attempts.findCurrentForUpdate(paymentId, MemberRefundAttemptEntity.Status.FAILED)
+                : attempts.findByMemberPaymentIdAndStatusNot(paymentId, MemberRefundAttemptEntity.Status.FAILED);
         if (candidates.size() != 1) throw required();
         var attempt = candidates.get(0);
         if (attemptId != null && !attempt.getId().equals(attemptId)) throw required();
@@ -260,6 +261,20 @@ public class MemberRefundApprovalService {
         var b = binding(scope, scopeId, actor, snapshot);
         return new PaymentApprovalStore.Binding(b.user(), b.session(), "MEMBER_REFUND_RECOVERY", b.scope(),
                 attempt.getId().toString(), b.amount(), b.currency(), b.contents() + ":" + attempt.getId(), b.paymentMethod());
+    }
+
+    private MemberPaymentEntity readPaymentAndEscrow(Long paymentId, Long itemId) {
+        var payment = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+        UUID escrowId = payment.getEscrowTransactionId();
+        if (escrowId != null) {
+            var escrow = escrows.findById(escrowId).orElseThrow(this::required);
+            if (!Objects.equals(payment.getStripePaymentIntentId(), escrow.getStripePaymentIntentId())
+                    || escrowRefundAttempts.existsByEscrowIdAndStatus(escrowId, EscrowRefundAttempt.Status.RESERVED)) {
+                throw required();
+            }
+        }
+        return payment;
     }
 
     /** 両返金入口で escrow → member payment の順にロックし、他方の実行中試行を拒否する。 */
