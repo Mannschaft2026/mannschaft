@@ -1,6 +1,7 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPaymentGateway;
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -61,6 +63,7 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     @Autowired private BillingPayerHandoverService service;
     @Autowired private BillingPayerHandoverTxService handoverTxService;
     @Autowired private Clock clock;
+    @Autowired private AuthTokenService tokens;
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
     private long owner;
     private long candidate;
@@ -87,6 +90,29 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         verifyBoundary(EntitlementScopeKind.ORG);
     }
 
+    @Test
+    void 承認前の引継承諾は新契約を予約せずStripeに接続しない() throws Exception {
+        EntitlementScopeKind kind = EntitlementScopeKind.TEAM;
+        grantAdmin(owner, kind, SCOPE_A);
+        grantAdmin(candidate, kind, SCOPE_A);
+        em.flush();
+        UUID contractId = createContract(kind, "sub_acceptance_" + UUID.randomUUID());
+        UUID handoverId = service.requestHandover(kind, SCOPE_A, contractId, owner).handoverRequestId();
+        String token = tokens.issueAccessToken(candidate, List.of("USER"));
+
+        mvc.perform(post(path(kind, SCOPE_A, handoverId).replaceFirst("/resume$", "/acceptance"))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+
+        em.flush();
+        em.clear();
+        var handover = requests.findById(handoverId).orElseThrow();
+        assertThat(handover.getStatus()).isEqualTo(PayerHandoverStatus.REQUESTED);
+        assertThat(handover.getNewContractId()).isNull();
+        verifyNoInteractions(billingPaymentGateway);
+    }
+
     private void verifyBoundary(EntitlementScopeKind kind) throws Exception {
         grantAdmin(owner, kind, SCOPE_A);
         grantAdmin(candidate, kind, SCOPE_A);
@@ -96,13 +122,7 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         em.flush();
         String oldSubscriptionRef = "sub_resume_old_" + UUID.randomUUID();
         String newSubscriptionRef = "sub_resume_new_" + UUID.randomUUID();
-        UUID contractId = contracts.saveAndFlush(BillingContractEntity.builder()
-                .scopeKind(kind).scopeId(SCOPE_A).contractKind(ContractKind.PLAN)
-                .planKey("FULL").status(ContractStatus.ACTIVE).priceJpySnapshot(3800)
-                .contractedAt(LocalDateTime.now(clock).minusDays(30))
-                .currentPeriodEnd(LocalDateTime.now(clock).plusDays(30))
-                .createdBy(owner).payerUserId(owner)
-                .pspSubscriptionRef(oldSubscriptionRef).build()).getId();
+        UUID contractId = createContract(kind, oldSubscriptionRef);
         UUID handoverId = service.requestHandover(kind, SCOPE_A, contractId, owner).handoverRequestId();
         when(billingPaymentGateway.hasUsablePaymentMethod(candidate)).thenReturn(true);
         when(billingPaymentGateway.findHandoverSubscriptionRef(candidate, handoverId)).thenReturn(Optional.empty());
@@ -139,6 +159,16 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         assertThat(resumed.getNewContractId()).isEqualTo(accepted.newContractId());
         assertThat(resumed.getPspNewSubscriptionRef()).isEqualTo(newSubscriptionRef);
         verifyNoInteractions(billingPaymentGateway);
+    }
+
+    private UUID createContract(EntitlementScopeKind kind, String subscriptionRef) {
+        return contracts.saveAndFlush(BillingContractEntity.builder()
+                .scopeKind(kind).scopeId(SCOPE_A).contractKind(ContractKind.PLAN)
+                .planKey("FULL").status(ContractStatus.ACTIVE).priceJpySnapshot(3800)
+                .contractedAt(LocalDateTime.now(clock).minusDays(30))
+                .currentPeriodEnd(LocalDateTime.now(clock).plusDays(30))
+                .createdBy(owner).payerUserId(owner)
+                .pspSubscriptionRef(subscriptionRef).build()).getId();
     }
 
     private static String path(EntitlementScopeKind kind, long scopeId, UUID handoverId) {
