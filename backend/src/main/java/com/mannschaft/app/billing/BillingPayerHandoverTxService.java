@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.payment.api.SavedPaymentIdentityLock;
 import com.mannschaft.app.payment.service.PaymentMethodService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,7 +57,7 @@ public class BillingPayerHandoverTxService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final PaymentApprovalService approvals;
-    private final PaymentMethodService paymentMethods;
+    private final SavedPaymentIdentityLock paymentIdentityLock;
     private final SecretTokenVault approvalContents;
 
     // ============================================================
@@ -454,7 +455,7 @@ public class BillingPayerHandoverTxService {
                 || !approval.terms().equals(acceptanceTerms(contract, handover.getId()))
                 || (handover.getCheckoutApprovalTermsHash() != null
                     && !approvalContents.matches(approval.binding().contents(), handover.getCheckoutApprovalTermsHash()))
-                || !Objects.equals(approval.payer(), paymentMethods.lockSavedPaymentIdentity(operatorUserId).orElse(null))) {
+                || !Objects.equals(approval.payer(), paymentIdentityLock.lockSavedPaymentIdentity(operatorUserId).orElse(null))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         if (approval.approvalId().equals(handover.getCheckoutApprovalId())

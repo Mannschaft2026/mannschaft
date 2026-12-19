@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.payment.api.SavedPaymentIdentityLock;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
@@ -49,7 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class PaymentMethodService {
+public class PaymentMethodService implements SavedPaymentIdentityLock {
 
     private final StripeCustomerRepository stripeCustomerRepository;
     private final StripePaymentProvider stripePaymentProvider;
@@ -140,6 +141,7 @@ public class PaymentMethodService {
         return stripeCustomerRepository.findByUserId(userId).map(this::savedPaymentIdentity);
     }
 
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public java.util.Optional<SavedPaymentIdentity> lockSavedPaymentIdentity(Long userId) {
         return stripeCustomerRepository.lockByUserId(userId).map(this::savedPaymentIdentity);
