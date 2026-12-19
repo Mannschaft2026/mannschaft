@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -43,6 +45,9 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import javax.sql.DataSource;
 
 /** 承認済み第2段階の試練。実 Security・実 MySQL で未実装の運営 API を red にする。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -60,6 +65,7 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     @Autowired PlatformTransactionManager tm;
     @Autowired JdbcTemplate jdbc;
     @Autowired UserService users;
+    @Autowired DataSource dataSource;
 
     @Autowired
     @Qualifier("event-pool")
@@ -102,6 +108,7 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         var executor = events.getThreadPoolExecutor();
         await().atMost(Duration.ofSeconds(30))
                 .until(() -> executor.getActiveCount() == 0 && executor.getQueue().isEmpty());
+        jdbc.execute("DROP TRIGGER IF EXISTS cmp2235_platform_outcome_gate");
         jdbc.execute("DROP TRIGGER IF EXISTS cmp2235_platform_history_failure");
         jdbc.execute("DROP TRIGGER IF EXISTS cmp2235_platform_intake_failure");
         for (String id : ids) {
@@ -676,6 +683,174 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                                 Integer.class,
                                 id))
                 .isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {ACTOR, TARGET})
+    @DisplayName("AC7 対応PATCH先行は当事者退会が案件ロックを待ち結果を保持して匿名化")
+    void platformOutcomeBeforeParticipantWithdrawal(long withdrawingUser) throws Exception {
+        String id = fixture(ACTOR, TARGET, "PLATFORM", 0);
+        // PATCHが案件・履歴を書いた後、commit直前に専用利用者の行で待機させる。
+        jdbc.execute(
+                "CREATE TRIGGER cmp2235_platform_outcome_gate AFTER UPDATE ON person_reports "
+                        + "FOR EACH ROW BEGIN DECLARE gate_id BIGINT; IF NEW.id=UNHEX('"
+                        + id.replace("-", "")
+                        + "') AND NEW.status='RESOLVED' THEN "
+                        + "SELECT id INTO gate_id FROM users WHERE id="
+                        + OTHER
+                        + " FOR UPDATE; END IF; END");
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            try (var gate = dataSource.getConnection()) {
+                gate.setAutoCommit(false);
+                try {
+                    long gateConnection;
+                    try (var statement = gate.createStatement()) {
+                        try (var rows = statement.executeQuery("SELECT CONNECTION_ID()")) {
+                            rows.next();
+                            gateConnection = rows.getLong(1);
+                        }
+                        try (var rows =
+                                statement.executeQuery(
+                                        "SELECT id FROM users WHERE id=" + OTHER + " FOR UPDATE")) {
+                            assertThat(rows.next()).isTrue();
+                        }
+                    }
+                    var patch =
+                            pool.submit(
+                                    () ->
+                                            outcome(ADMIN, id, "RESOLVED")
+                                                    .andExpect(status().isOk())
+                                                    .andReturn()
+                                                    .getResponse()
+                                                    .getStatus());
+                    long patchConnection = awaitWaitingConnection(gateConnection, "users");
+                    var withdrawal =
+                            pool.submit(
+                                    () ->
+                                            users.requestWithdrawal(
+                                                    withdrawingUser,
+                                                    new RequestWithdrawalRequest(null)));
+                    awaitWaitingConnection(
+                            patchConnection, "person_reports", "person_report_history");
+                    gate.commit();
+                    assertThat(patch.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+                    withdrawal.get(30, TimeUnit.SECONDS);
+                } finally {
+                    gate.rollback();
+                }
+            }
+        } finally {
+            jdbc.execute("DROP TRIGGER cmp2235_platform_outcome_gate");
+        }
+        assertAnonymousOutcomeHistory(id, "RESOLVED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {ACTOR, TARGET})
+    @DisplayName("AC7 当事者退会先行は対応PATCHが案件ロックを待ち409で消去情報を復元しない")
+    void participantWithdrawalBeforePlatformOutcome(long withdrawingUser) throws Exception {
+        String id = fixture(ACTOR, TARGET, "PLATFORM", 0);
+        var holding = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var connection = new AtomicLong();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var withdrawal =
+                    pool.submit(
+                            () ->
+                                    new TransactionTemplate(tm)
+                                            .executeWithoutResult(
+                                                    tx -> {
+                                                        users.requestWithdrawal(
+                                                                withdrawingUser,
+                                                                new RequestWithdrawalRequest(null));
+                                                        connection.set(
+                                                                jdbc.queryForObject(
+                                                                        "SELECT CONNECTION_ID()",
+                                                                        Long.class));
+                                                        holding.countDown();
+                                                        awaitRelease(release);
+                                                    }));
+            try {
+                assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+                var patch =
+                        pool.submit(
+                                () ->
+                                        outcome(ADMIN, id, "RESOLVED")
+                                                .andExpect(status().isConflict())
+                                                .andReturn()
+                                                .getResponse()
+                                                .getStatus());
+                awaitWaitingConnection(connection.get(), "person_reports");
+                release.countDown();
+                withdrawal.get(30, TimeUnit.SECONDS);
+                assertThat(patch.get(30, TimeUnit.SECONDS)).isEqualTo(409);
+            } finally {
+                release.countDown();
+            }
+        }
+        assertAnonymousOutcomeHistory(id, "WITHDRAWN");
+    }
+
+    private static void awaitRelease(CountDownLatch release) {
+        try {
+            if (!release.await(60, TimeUnit.SECONDS)) throw new AssertionError("release timeout");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /** 保持側接続の専用gate行、共有案件、同案件の履歴への待機辺を照合する。 */
+    private long awaitWaitingConnection(long blockingConnection, String... tables) {
+        var parameters = new ArrayList<Object>();
+        parameters.add(blockingConnection);
+        parameters.addAll(List.of(tables));
+        String tableSlots = String.join(",", java.util.Collections.nCopies(tables.length, "?"));
+        var waitingConnection = new AtomicLong();
+        await().atMost(Duration.ofSeconds(30))
+                .until(
+                        () -> {
+                            var connections =
+                                    jdbc.queryForList(
+                                            """
+SELECT requesting.PROCESSLIST_ID
+FROM performance_schema.data_lock_waits w
+JOIN performance_schema.threads blocking ON blocking.THREAD_ID=w.BLOCKING_THREAD_ID
+JOIN performance_schema.threads requesting ON requesting.THREAD_ID=w.REQUESTING_THREAD_ID
+JOIN performance_schema.data_locks b
+  ON b.ENGINE=w.ENGINE AND b.ENGINE_LOCK_ID=w.BLOCKING_ENGINE_LOCK_ID
+WHERE blocking.PROCESSLIST_ID=? AND b.OBJECT_SCHEMA=DATABASE()
+  AND b.OBJECT_NAME IN (%s) AND b.INDEX_NAME='PRIMARY' AND b.LOCK_TYPE='RECORD'
+"""
+                                                    .formatted(tableSlots),
+                                            Long.class,
+                                            parameters.toArray());
+                            if (connections.isEmpty()) return false;
+                            waitingConnection.set(connections.get(0));
+                            return true;
+                        });
+        return waitingConnection.get();
+    }
+
+    private void assertAnonymousOutcomeHistory(String id, String state) {
+        assertAnonymous(id, state);
+        var history =
+                jdbc.queryForList(
+                        "SELECT action,actor_user_id FROM person_report_history "
+                                + "WHERE report_id=UNHEX(REPLACE(?,'-',''))",
+                        id);
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).get("action")).isEqualTo(state);
+        assertThat(history.get(0).get("actor_user_id"))
+                .isEqualTo("RESOLVED".equals(state) ? ADMIN : null);
+        var reviewedAt =
+                jdbc.queryForMap(
+                                "SELECT reviewed_at FROM person_reports WHERE"
+                                        + " id=UNHEX(REPLACE(?,'-',''))",
+                                id)
+                        .get("reviewed_at");
+        if ("RESOLVED".equals(state)) assertThat(reviewedAt).isNotNull();
+        else assertThat(reviewedAt).isNull();
     }
 
     private void assertAnonymous(String id, String state) {
