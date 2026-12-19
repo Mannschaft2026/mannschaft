@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -249,7 +250,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             assertThat(amount()).isZero();
             var key = new ExecutionKey(executionId, scheduleId, GENERATION);
             var event = new ShiftBudgetPublicationRequestedEvent(executionId, scheduleId, teamId, GENERATION,
-                    ACTOR, SLOT_DATE.atTime(10, 0));
+                    ACTOR, Instant.parse("2026-12-09T01:00:00Z"));
             var cleanupOnly = effects.readCommitted(key);
             assertThat(cleanupOnly.completion()).isEmpty();
             assertThat(cleanupOnly.cleanup().orElseThrow().cancelledByOrganization())

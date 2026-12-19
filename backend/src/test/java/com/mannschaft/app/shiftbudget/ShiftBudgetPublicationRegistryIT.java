@@ -9,7 +9,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -42,7 +42,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
     private static final long TEAM_ID = 81721L;
     private static final long GENERATION = 41;
     private static final Long ACTOR = 81722L;
-    private static final LocalDateTime OCCURRED_AT = LocalDateTime.of(2026, 12, 8, 13, 12, 11, 123_456_000);
+    private static final Instant OCCURRED_AT = Instant.parse("2026-12-08T04:12:11.123456Z");
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final String OWNED_DELIVERY = """
             p.listener_id = ? AND JSON_UNQUOTE(JSON_EXTRACT(p.serialized_event, '$.executionId')) = ?
@@ -91,7 +91,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void 購読失敗後に公式再配信しても固定実行IDと公開世代を保持する() throws Exception {
+    void 購読失敗後に公式再配信しても固定実行IDと公開世代と発生時刻を保持する() throws Exception {
         var fixture = fixture(GENERATION, ACTOR);
         byte[] publicationId = publish(fixture);
         awaitPending(publicationId);
@@ -103,6 +103,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
         assertThat(names).containsExactlyInAnyOrder(
                 "executionId", "scheduleId", "teamId", "publicationGenerationId", "triggeredByUserId", "occurredAt");
         assertThat(payload.path("executionId").asText()).isEqualTo(fixture.execution().toString());
+        assertThat(payload.path("occurredAt").textValue()).isEqualTo(OCCURRED_AT.toString());
         assertThat(fixture.probe().deliveries).hasSize(1);
         var initial = fixture.probe().deliveries.getFirst();
         assertThat(initial.transactionActive()).isFalse();
@@ -123,6 +124,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
                 fixture.execution(), SCHEDULE_ID, TEAM_ID, GENERATION, ACTOR, OCCURRED_AT));
         assertThat(retried.event().executionId()).isEqualTo(fixture.execution());
         assertThat(retried.event().publicationGenerationId()).isEqualTo(GENERATION);
+        assertThat(retried.event().occurredAt()).isEqualTo(OCCURRED_AT);
         assertThat(payload.path("publicationGenerationId").asLong()).isEqualTo(GENERATION);
         assertThat(retried.transactionActive()).isFalse();
 

@@ -1,7 +1,7 @@
 package com.mannschaft.app.shift.api;
 
 import com.mannschaft.app.common.event.ReliableEvent;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -17,7 +17,7 @@ public record ShiftBudgetPublicationRequestedEvent(
         Long teamId,
         long publicationGenerationId,
         Long triggeredByUserId,
-        LocalDateTime occurredAt) implements ReliableEvent {
+        Instant occurredAt) implements ReliableEvent {
 
     public ShiftBudgetPublicationRequestedEvent {
         Objects.requireNonNull(executionId, "executionId");
