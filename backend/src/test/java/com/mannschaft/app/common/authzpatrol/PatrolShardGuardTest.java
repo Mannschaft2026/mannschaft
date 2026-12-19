@@ -26,10 +26,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PatrolShardGuardTest {
 
     private static final Set<String> CLASSES = Set.of("PUBLIC", "SELF", "SCOPE_MEMBER", "ADMIN", "DELEGATED", "UNDETERMINED");
-    private static final Set<String> INVARIANTS = Set.of("UNAUTH_2XX", "OUTSIDER_2XX", "CROSS_TENANT_ADMIN_2XX",
-            "MEMBER_ON_ADMIN_2XX", "NON_SYSADMIN_2XX", "SERVER_5XX", "EXISTENCE_HIDING", "TYPE_CONFUSION_2XX", "WRITE_ROWS_CHANGED");
-    private static final Set<String> SUBJECTS = Set.of("UNAUTH", "OUTSIDER", "MEMBER", "ADMIN", "CROSS_TENANT_ADMIN",
-            "CONFUSION_TEAM_ADMIN", "CONFUSION_ORG_ADMIN", "-");
+    /** 違反型の既知一覧は {@link PatrolEngine#INVARIANTS}（正本）を引く。写しを持たない（登録漏れを起こさない。Codex 5回目の検分の指摘3）。 */
+    private static final Set<String> INVARIANTS = PatrolEngine.INVARIANTS;
+    /** 主体の既知一覧は {@link PatrolEngine.Subject} から引く（{@code -} は主体を持たない行数の比較 {@code WRITE_ROWS_CHANGED}）。 */
+    private static final Set<String> SUBJECTS = java.util.stream.Stream.concat(
+            java.util.Arrays.stream(PatrolEngine.Subject.values()).map(Enum::name), java.util.stream.Stream.of("-"))
+            .collect(Collectors.toUnmodifiableSet());
 
     @Test
     @DisplayName("分類台帳のキー集合は、元 TSV の scope=in のキー集合と完全一致し、重複しない")
@@ -93,5 +95,45 @@ class PatrolShardGuardTest {
             }
         }
         assertThat(bad).isEmpty();
+    }
+
+    /** 巡回のソース（違反を生成し得るのはこのパッケージの試験側の本体）。 */
+    private static final String PATROL_SOURCE_DIR = "backend/src/test/java/com/mannschaft/app/common/authzpatrol";
+
+    @Test
+    @DisplayName("巡回の本体が書く違反型らしい名前（_2XX・_5XX・_HIDING・_CHANGED・_TENANT・_DENIED・_PATH で終わる大文字の文字列）は、すべて PatrolEngine.INVARIANTS に登録されている")
+    void 巡回が生成しうる違反型は既知一覧にある() throws IOException {
+        java.util.regex.Pattern literal = java.util.regex.Pattern.compile(
+                "\"([A-Z][A-Z0-9_]*(?:_2XX|_5XX|_HIDING|_CHANGED|_TENANT|_DENIED|_PATH))\"");
+        Set<String> found = new TreeSet<>();
+        java.nio.file.Path dir = PatrolRow.resolveFromRepoRoot(PATROL_SOURCE_DIR);
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(dir)) {
+            for (java.nio.file.Path f : files.filter(p -> p.toString().endsWith(".java"))
+                    .filter(p -> !p.getFileName().toString().endsWith("Test.java")).toList()) {
+                java.util.regex.Matcher m = literal.matcher(java.nio.file.Files.readString(f));
+                while (m.find()) {
+                    found.add(m.group(1));
+                }
+            }
+        }
+        assertThat(found).as("巡回の本体のソースに現れる違反型").isNotEmpty().contains("DELEGATED_AUTHOR_PATH", "UNAUTH_2XX");
+        assertThat(INVARIANTS).as("PatrolEngine.INVARIANTS が巡回の本体の違反型をすべて含む").containsAll(found);
+        // 逆向き: 既知一覧にあって本体のどこにも現れない名前（消し忘れ）も無い
+        assertThat(found).as("PatrolEngine.INVARIANTS の名前がすべて本体に現れる").containsAll(INVARIANTS);
+    }
+
+    @Test
+    @DisplayName("未登録の違反型の違反・網羅は作れない（登録漏れは出た時点で例外になり、巡回が赤になる）")
+    void 未登録の違反型は作れない() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new PatrolEngine.Violation("GET", "/x", PatrolEngine.Subject.ADMIN,
+                "NEW_UNREGISTERED_2XX", "e")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("未登録の違反型");
+        PatrolEngine.Result r = new PatrolEngine.Result();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> r.target("NEW_UNREGISTERED_2XX"))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> r.skip("NEW_UNREGISTERED_2XX", "理由"))
+                .isInstanceOf(IllegalArgumentException.class);
+        for (String inv : INVARIANTS) {
+            new PatrolEngine.Violation("GET", "/x", PatrolEngine.Subject.ADMIN, inv, "e");
+        }
     }
 }

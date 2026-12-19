@@ -178,6 +178,7 @@ class PatrolEngineDetectionTest {
                 case A -> REAL_TEAM;
                 case MISSING -> MISSING_TEAM;
                 case C -> "7";
+                case B -> "2";
             };
             return row.path().replace("{teamId}", team);
         }
@@ -298,14 +299,15 @@ class PatrolEngineDetectionTest {
     }
 
     @Test
-    @DisplayName("主体の割り当て: PUBLIC は拒否主体なし、運営専用は運営以外すべて、ADMIN 行だけ MEMBER を含む")
+    @DisplayName("主体の割り当て: PUBLIC は拒否主体なし、運営専用は運営以外すべて、ADMIN 行だけ MEMBER・SUPPORTER・GUEST を含む")
     void 拒否主体の割り当て() {
         assertThat(PatrolEngine.deniedSubjects(row("GET", "/p", "a.B", "m", "PUBLIC"))).isEmpty();
         assertThat(PatrolEngine.deniedSubjects(row("GET", "/s", "a.B", "m", "SELF")).keySet()).containsExactly(Subject.UNAUTH);
         assertThat(PatrolEngine.deniedSubjects(row("GET", "/m", "a.B", "m", "SCOPE_MEMBER")).keySet())
                 .containsExactly(Subject.UNAUTH, Subject.OUTSIDER, Subject.CROSS_TENANT_ADMIN);
         assertThat(PatrolEngine.deniedSubjects(row("GET", "/a", "a.B", "m", "ADMIN")).keySet())
-                .containsExactly(Subject.UNAUTH, Subject.OUTSIDER, Subject.CROSS_TENANT_ADMIN, Subject.MEMBER);
+                .containsExactly(Subject.UNAUTH, Subject.OUTSIDER, Subject.CROSS_TENANT_ADMIN, Subject.MEMBER,
+                        Subject.SUPPORTER, Subject.GUEST);
         PatrolRow sys = new PatrolRow("GET", "/sys", "a.B#m", "ADMIN", "NONE", "MARKER", "SYSTEM_ADMIN: hasRole");
         assertThat(PatrolEngine.deniedSubjects(sys).keySet())
                 .containsExactly(Subject.UNAUTH, Subject.OUTSIDER, Subject.MEMBER, Subject.ADMIN, Subject.CROSS_TENANT_ADMIN);
