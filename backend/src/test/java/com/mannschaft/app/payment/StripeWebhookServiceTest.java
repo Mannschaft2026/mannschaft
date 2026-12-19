@@ -36,6 +36,7 @@ class StripeWebhookServiceTest {
 
     @Mock private MemberPaymentRepository memberPaymentRepository;
     @Mock private PaymentItemService paymentItemService;
+    @Mock private com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptRepository teamAttempts;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService notificationCreditCheckoutService;
     @Mock private com.mannschaft.app.payment.escrow.EscrowWebhookService escrowWebhookService;
@@ -52,7 +53,7 @@ class StripeWebhookServiceTest {
 
     @BeforeEach
     void setUp() {
-        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamAttempts);
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
                 billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
@@ -91,6 +92,52 @@ class StripeWebhookServiceTest {
             verify(memberPaymentRepository, never()).save(any());
             // 非 PI event は escrow へ流れないこと（既存 checkout 処理に行く・委譲分岐の非破壊担保）。
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
+        void チーム大会費の未入金completedはPAIDにしない() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_team", "JPY", 1000L,
+                    "unpaid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            var attempt = org.mockito.Mockito.mock(com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptEntity.class);
+            given(attempt.getApprovalId()).willReturn(approval);
+            given(attempt.getStripeCustomerId()).willReturn("cus_team");
+            given(attempt.getStripeSessionId()).willReturn("cs_team");
+            given(teamAttempts.findByMemberPaymentId(1L)).willReturn(Optional.of(attempt));
+            service.handleWebhook("payload", "sig");
+            verify(memberPaymentRepository, never()).save(any());
+        }
+
+        @Test
+        void チーム大会費の非同期入金成功だけを照合してPAIDにする() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_team", "JPY", 1000L,
+                    "paid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.async_payment_succeeded", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            var attempt = org.mockito.Mockito.mock(com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptEntity.class);
+            given(attempt.getApprovalId()).willReturn(approval);
+            given(attempt.getStripeCustomerId()).willReturn("cus_team");
+            given(attempt.getStripeSessionId()).willReturn("cs_team");
+            given(teamAttempts.findByMemberPaymentId(1L)).willReturn(Optional.of(attempt));
+            var item = com.mannschaft.app.payment.entity.PaymentItemEntity.builder().name("大会費")
+                    .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build();
+            given(paymentItemService.findByIdOrThrow(2L)).willReturn(item);
+            service.handleWebhook("payload", "sig");
+            org.assertj.core.api.Assertions.assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAID);
+            verify(memberPaymentRepository).save(payment);
         }
 
         @Test
