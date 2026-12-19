@@ -8,9 +8,11 @@ import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import lombok.Getter;
 
 /** 大会チーム費の一意な決済試行。 */
 @Entity
+@Getter
 @Table(name = "tournament_team_fee_approval_attempts", uniqueConstraints = {
         @UniqueConstraint(name = "uk_tournament_team_active_fee", columnNames = "active_obligation"),
         @UniqueConstraint(name = "uk_tournament_team_member_payment", columnNames = "member_payment_id"),

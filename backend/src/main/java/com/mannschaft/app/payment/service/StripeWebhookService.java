@@ -148,6 +148,13 @@ public class StripeWebhookService {
             case "checkout.session.async_payment_succeeded" -> {
                 if (event.notificationCreditPurchaseId() != null) {
                     handleNotificationCreditPayment(event);
+                } else if (event.paymentDetails() != null && event.memberPaymentId() != null) {
+                    memberPayments.handleCheckoutCompleted(event);
+                }
+            }
+            case "checkout.session.async_payment_failed" -> {
+                if (event.notificationCreditPurchaseId() == null && event.paymentDetails() != null) {
+                    memberPayments.handleTeamAsyncFailed(event);
                 }
             }
             case "checkout.session.expired" -> {
