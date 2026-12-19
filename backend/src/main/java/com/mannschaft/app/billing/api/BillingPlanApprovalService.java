@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 /** 見積りと現在の契約・価格・Customer から本人確認の内容を再構成する。 */
 @Service
 @RequiredArgsConstructor
-class BillingPlanApprovalService {
+public class BillingPlanApprovalService {
     private final BillingContractRepository contracts;
     private final BillingChangePreviewRepository previews;
     private final BillingPriceBandVersionRepository bands;
@@ -41,7 +41,7 @@ class BillingPlanApprovalService {
     private final ObjectMapper mapper;
     private final Clock clock;
 
-    record Details(UUID contractId, UUID previewId, long contractVersion, String fromPlan, String toPlan,
+    public record Details(UUID contractId, UUID previewId, long contractVersion, String fromPlan, String toPlan,
                    UUID fromBand, UUID toBand, String stripePrice, long fromAmount, long nextAmount,
                    long initialAmount, String currency, long amountExcludingTax, long taxAmount, String invoiceTaxName, Integer invoiceTaxRate,
                    Instant stripePeriodStart, Instant stripePeriodEnd,
@@ -143,10 +143,38 @@ class BillingPlanApprovalService {
     }
 
     void record(PaymentApprovalActor actor, UUID approvalId, UUID previewId, UUID contractId, UUID changeId, Details details) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("承認済み見積りの保存には予約 transaction が必要です");
+        }
+        if (details == null || !Objects.equals(details.contractId(), contractId)
+                || !Objects.equals(details.previewId(), previewId)) throw required();
+        String approvedJson = json(details);
+        requireSafeSnapshot(approvedJson);
         attempts.saveAndFlush(BillingPlanApprovalAttemptEntity.builder().approvalId(approvalId).previewId(previewId)
                 .contractId(contractId).changeId(changeId).billingCustomerId(details.customerId())
-                .stripeCustomerRef(details.stripeCustomer()).paymentMethodRef(details.paymentMethod()).actorId(actor.userId()).sessionHash(actor.sessionHash())
+                .stripeCustomerRef(details.stripeCustomer()).paymentMethodRef(details.paymentMethod()).approvedDetailsJson(approvedJson).actorId(actor.userId()).sessionHash(actor.sessionHash())
                 .createdAt(clock.instant()).build());
+    }
+
+    /** 内部決済処理専用。旧行の欠落・破損と試行正本との不一致は失敗にする。 */
+    public Details requireApprovedDetails(UUID changeId) {
+        if (changeId == null) throw required();
+        var attempt = attempts.findByChangeId(changeId).orElseThrow(BillingPlanApprovalService::required);
+        if (attempt.getApprovedDetailsJson() == null || attempt.getApprovedDetailsJson().isBlank()) throw required();
+        requireSafeSnapshot(attempt.getApprovedDetailsJson());
+        final Details details;
+        try { details = mapper.readValue(attempt.getApprovedDetailsJson(), Details.class); }
+        catch (JsonProcessingException | IllegalArgumentException e) { throw required(); }
+        if (details == null || !Objects.equals(details.contractId(), attempt.getContractId())
+                || !Objects.equals(details.previewId(), attempt.getPreviewId())
+                || !Objects.equals(details.customerId(), attempt.getBillingCustomerId())
+                || !Objects.equals(details.stripeCustomer(), attempt.getStripeCustomerRef())
+                || !Objects.equals(details.paymentMethod(), attempt.getPaymentMethodRef())
+                || details.lines() == null || details.nextInvoice() == null || details.nextInvoice().lines() == null
+                || details.stripePrice() == null || details.stripePrice().isBlank()
+                || details.subscription() == null || details.subscription().isBlank()
+                || details.currency() == null || details.currency().isBlank()) throw required();
+        return details;
     }
 
     void requireAttempt(PaymentApprovalActor actor, UUID contractId, UUID changeId, UUID approvalId, UUID previewId) {
@@ -176,6 +204,24 @@ class BillingPlanApprovalService {
     @org.springframework.transaction.annotation.Transactional
     public void pinPaymentIntent(UUID changeId, String intentRef) {
         if (attempts.pinPaymentIntent(changeId, intentRef) != 1) throw required();
+    }
+
+    /** 任意明細文言を含むため、秘密・URL・カード番号らしい文字列は保存せず停止する。 */
+    private void requireSafeSnapshot(String value) {
+        try { validateSnapshotNode(mapper.readTree(value)); }
+        catch (JsonProcessingException | IllegalArgumentException e) { throw required(); }
+    }
+    private void validateSnapshotNode(com.fasterxml.jackson.databind.JsonNode node) {
+        if (node == null) throw required();
+        if (node.isTextual()) {
+            String value = node.textValue();
+            String lower = value.toLowerCase(Locale.ROOT);
+            if (value.contains("://") || lower.contains("www.") || lower.contains("client_secret")
+                    || lower.contains("_secret_") || lower.contains("sk_live_") || lower.contains("sk_test_")
+                    || value.matches("(?s).*(?<![0-9])(?:[0-9][ -]?){13,19}(?![0-9]).*")) throw required();
+        } else if (node.isContainerNode()) {
+            node.elements().forEachRemaining(this::validateSnapshotNode);
+        }
     }
 
     private BillingPlanChangePreviewService.AmountSnapshot readAmount(String value) {

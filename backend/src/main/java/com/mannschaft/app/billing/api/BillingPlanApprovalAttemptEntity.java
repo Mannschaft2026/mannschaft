@@ -32,6 +32,8 @@ class BillingPlanApprovalAttemptEntity extends UuidV7Entity {
     @Column(name = "stripe_customer_ref", nullable = false, length = 255) private String stripeCustomerRef;
     @Column(name = "payment_method_ref", nullable = false, length = 255) private String paymentMethodRef;
     @Column(name = "payment_intent_ref", length = 255) private String paymentIntentRef;
+    /** 旧行は NULL。新規予約は承認した取引内容を保存する。 */
+    @Column(name = "approved_details_json", columnDefinition = "JSON") private String approvedDetailsJson;
     @Column(name = "actor_id", nullable = false) private Long actorId;
     @Column(name = "session_hash", nullable = false, length = 64) private String sessionHash;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
