@@ -49,7 +49,9 @@ class PublicDtoLeakageTest {
             PublicPostSummary.class,
             PublicPostDetail.class,
             PublicAuthorIdentity.class,
-            PublicScopeRef.class
+            PublicScopeRef.class,
+            // CMP-261218-1621 AC-1: 公開コメントも作者の生 ID を返さない（mine で本人判定を返す）
+            PublicPostCommentResponse.class
     );
 
     @Test

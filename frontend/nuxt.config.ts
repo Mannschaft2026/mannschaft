@@ -325,6 +325,14 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
+        // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
+        // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
+        {
+          urlPattern: /\/api\/v1\/public\/blog-posts\/[^/?#]+\/comments(?=[/?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // ─────────────────────────────────────────────────────────────────
         // API キャッシュポリシー（セキュリティ上重要）
         //
@@ -335,6 +343,7 @@ export default defineNuxtConfig({
         // 限定し、それ以外は必ず NetworkOnly（キャッシュ禁止）とする。
         //
         // workbox は先勝ちマッチのため、以下の順序が重要:
+        //   0. 公開コメント一覧（閲覧者ごとに mine が変わる）→ NetworkOnly（共有キャッシュ禁止）
         //   1. /api/v1/public/** → NetworkFirst（公開コンテンツ・鮮度優先）
         //   2. /api/v1/recruitment-categories → SWR（静的マスタ・鮮度不要）
         //   3. その他 /api/v1/** → NetworkOnly（セーフガード）
