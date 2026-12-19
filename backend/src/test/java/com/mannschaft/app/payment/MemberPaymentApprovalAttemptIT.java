@@ -42,11 +42,11 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
             "acct_test", null, false, 50L, FeePolicy.defaultPolicy(), 0L);
 
     @BeforeEach
-    void clean() { jdbc.update("DELETE FROM member_payment_approval_attempts"); }
+    void clean() { jdbc.update("DELETE FROM member_payment_approval_attempts WHERE payer_user_id = ?", actor.userId()); }
 
     @AfterEach
     void cleanPaymentFixture() {
-        jdbc.update("DELETE FROM member_payment_approval_attempts");
+        jdbc.update("DELETE FROM member_payment_approval_attempts WHERE payer_user_id = ?", actor.userId());
         if (createdPayment != null) payments.deleteById(createdPayment);
         if (createdItem != null) items.deleteById(createdItem);
     }
@@ -65,7 +65,7 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
         attempts.startSending(first, attempt -> { });
         attempts.recordPayment(first, createdPayment);
         attempts.reserve(UUID.randomUUID(), createdItem, 100002L, actor, "cancelled-2", binding, snapshot, false);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts WHERE payer_user_id = 100001", Integer.class)).isEqualTo(2);
     }
 
     @Test
@@ -82,7 +82,7 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
         attempts.startSending(first, attempt -> { });
         attempts.recordPayment(first, createdPayment);
         attempts.reserve(UUID.randomUUID(), createdItem, 100002L, actor, "expired-2", binding, snapshot, false);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts WHERE payer_user_id = 100001", Integer.class)).isEqualTo(2);
     }
 
     @Test
@@ -96,7 +96,7 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
         createdPayment = payment.getId();
         assertThatThrownBy(() -> attempts.reserve(UUID.randomUUID(), createdItem, 100002L, actor,
                 "pending", binding, snapshot, false)).isInstanceOf(BusinessException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts WHERE payer_user_id = 100001", Integer.class)).isZero();
     }
 
     @Test
@@ -179,7 +179,7 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
             int successes = 0;
             for (var task : tasks) if (task.get(30, TimeUnit.SECONDS)) successes++;
             assertThat(successes).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts", Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts WHERE payer_user_id = 100001", Integer.class)).isEqualTo(1);
         }
     }
 
@@ -187,6 +187,6 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
     void 寄付は別の承認で再び支払える() {
         attempts.reserve(UUID.randomUUID(), 100003L, 100002L, actor, "donation-1", binding, snapshot, true);
         attempts.reserve(UUID.randomUUID(), 100003L, 100002L, actor, "donation-2", binding, snapshot, true);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_payment_approval_attempts WHERE payer_user_id = 100001", Integer.class)).isEqualTo(2);
     }
 }
