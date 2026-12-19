@@ -136,11 +136,13 @@ public class BillingContractCancelResumeController {
         if (request.transactionId() == null || request.approvalContext() == null) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
+        String reservationHash = requestHash(actorId, METHOD_RESUME, String.format(CANCEL_PATH_FORMAT, contractId),
+                java.util.List.of(request, actor.sessionHash(), idempotencyKey));
         return idempotent(authorization, actorId, METHOD_RESUME, contractId, idempotencyKey, request,
                 () -> {
                     resumeApproval.consume(actor, contractId, request.version(), idempotencyKey,
                             request.transactionId(), request.approvalContext());
-                    return cancelApplicationService.resume(actorId, contractId, request.version());
+                    return cancelApplicationService.resume(actorId, contractId, request.version(), reservationHash);
                 }, () -> resumeApproval.requireConsumed(actor, contractId, idempotencyKey,
                         request.transactionId(), request.approvalContext()));
     }

@@ -150,6 +150,10 @@ public class BillingContractCancelService {
      * @return 撤回後の見え方
      */
     public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId) {
+        return resumeCancel(contractId, expectedVersion, actorUserId, null);
+    }
+
+    public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId, String requestHash) {
         BillingContractEntity contract = loadPaidContract(contractId);
         requireNoActiveHandover(contractId);
         if (contract.getCancelledAt() == null) {
@@ -161,7 +165,7 @@ public class BillingContractCancelService {
 
         OperationReservation reservation = sagaService.reserve(new ReserveCommand(
                 contractId, BillingOperationKind.RESUME, expectedVersion,
-                BillingOperationActorKind.USER, actorUserId, null));
+                BillingOperationActorKind.USER, actorUserId, requestHash));
 
         // AC-46: 撤回できるのは期末まで。期末を跨いでいれば（webhook 未達で status が ACTIVE のままでも）409。
         // ここでも判定に使うのは【変更前】の値であり、弾く場合 Stripe の変更系は呼ばれない。

@@ -152,12 +152,16 @@ public class BillingContractCancelApplicationService {
      * @return 撤回後の応答
      */
     public BillingContractCancelResponse resume(long actorId, UUID contractId, Long version) {
+        return resume(actorId, contractId, version, null);
+    }
+
+    public BillingContractCancelResponse resume(long actorId, UUID contractId, Long version, String requestHash) {
         BillingContractEntity contract = loadManageable(actorId, contractId);
         audit(AuditEventType.BILLING_CANCEL_RESUME_REQUESTED, actorId, contract, null);
 
         try {
             BillingContractCancelResponse response =
-                    toResponse(billingContractCancelService.resumeCancel(contractId, version, actorId));
+                    toResponse(billingContractCancelService.resumeCancel(contractId, version, actorId, requestHash));
             audit(AuditEventType.BILLING_CANCEL_RESUME_APPLIED, actorId, contract, null);
             return response;
         } catch (RuntimeException e) {
