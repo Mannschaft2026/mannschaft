@@ -161,7 +161,7 @@ public class BillingPlanChangePreviewService {
     private BillingPriceBandVersionEntity resolveToBand(
             String toProductKey, BillingContractEntity contract, int memberCount, Instant now) {
         pricePromotionService.promoteDue(BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), now);
-        BillingPriceBandVersionEntity band = currentBandResolver.resolveCurrentBand(
+        BillingPriceBandVersionEntity band = currentBandResolver.resolveActiveBand(
                         BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), memberCount, now)
                 .orElseThrow(() -> conflict(Reason.CHANGE_CONFLICT, null));
         if (band.getStripePriceRef() == null || band.getStripePriceRef().isBlank()) {

@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /** 昇格commit後のACTIVE親・bandを一つの読取りtransactionで取得する。 */
@@ -44,6 +45,19 @@ public class BillingPriceSnapshotReader {
     private static boolean isEffectiveAt(BillingPriceBandVersionEntity band, Instant at) {
         return !band.getEffectiveFrom().isAfter(at)
                 && (band.getEffectiveUntil() == null || at.isBefore(band.getEffectiveUntil()));
+    }
+
+    /** 価格版とその全bandの状態・適用範囲・有効期間が揃っているかを判定する。 */
+    public static boolean bandsMatch(
+            BillingPriceVersionEntity revision, List<BillingPriceBandVersionEntity> bands) {
+        return !bands.isEmpty() && bands.stream().allMatch(band ->
+                band.getStatus() == revision.getStatus()
+                && revision.getId().equals(band.getPriceVersionId())
+                && revision.getProductKind() == band.getProductKind()
+                && revision.getProductKey().equals(band.getProductKey())
+                && revision.getScopeKind() == band.getScopeKind()
+                && Objects.equals(revision.getEffectiveFrom(), band.getEffectiveFrom())
+                && Objects.equals(revision.getEffectiveUntil(), band.getEffectiveUntil()));
     }
 
     public record Candidate(

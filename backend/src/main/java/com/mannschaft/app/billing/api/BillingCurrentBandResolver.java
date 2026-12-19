@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -58,26 +59,35 @@ public class BillingCurrentBandResolver {
     public Optional<BillingPriceBandVersionEntity> resolveCurrentBand(
             BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
             int memberCount, Instant now) {
-        return resolveBand(productKind, productKey, scopeKind, memberCount, now,
-                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED));
-    }
-
-    private Optional<BillingPriceBandVersionEntity> resolveBand(
-            BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
-            int memberCount, Instant now, List<BillingPriceVersionStatus> statuses) {
-        Optional<BillingPriceVersionEntity> revision = priceVersionRepository.findEffectiveCandidates(
-                        productKind, productKey, scopeKind, statuses, now)
-                .stream().findFirst();
-        if (revision.isEmpty()) {
+        List<BillingPriceVersionEntity> candidates = priceVersionRepository.findEffectiveCandidates(
+                productKind, productKey, scopeKind,
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), now);
+        if (candidates.size() != 1) {
             return Optional.empty();
         }
+        BillingPriceVersionEntity revision = candidates.getFirst();
+        List<BillingPriceBandVersionEntity> bands =
+                bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId());
+        if (!BillingPriceSnapshotReader.bandsMatch(revision, bands)) {
+            return Optional.empty();
+        }
+        return bands.stream().filter(band -> coversMemberCount(band, memberCount)).findFirst();
+    }
 
-        return bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.get().getId())
-                .stream()
-                .filter(band -> band.getStatus() == revision.get().getStatus())
-                .filter(band -> isEffectiveAt(band, now))
-                .filter(band -> coversMemberCount(band, memberCount))
-                .findFirst();
+    /** 昇格後の見積りと既存契約の旧fallbackでは、従来どおり現行ACTIVE版を指定する。 */
+    @Transactional(readOnly = true)
+    public Optional<BillingPriceBandVersionEntity> resolveActiveBand(
+            BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
+            int memberCount, Instant now) {
+        return priceVersionRepository.findEffectiveCandidates(
+                        productKind, productKey, scopeKind, List.of(BillingPriceVersionStatus.ACTIVE), now)
+                .stream().findFirst()
+                .flatMap(revision -> bandRepository
+                        .findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId()).stream()
+                        .filter(band -> band.getStatus() == BillingPriceVersionStatus.ACTIVE)
+                        .filter(band -> isEffectiveAt(band, now))
+                        .filter(band -> coversMemberCount(band, memberCount))
+                        .findFirst());
     }
 
     /**
@@ -91,9 +101,8 @@ public class BillingCurrentBandResolver {
         if (contract.getPriceBandVersionId() != null) {
             return bandRepository.findByIdAndDeletedAtIsNull(contract.getPriceBandVersionId());
         }
-        return resolveBand(
-                BillingProductKind.PLAN, contract.getPlanKey(), contract.getScopeKind(), memberCount, now,
-                List.of(BillingPriceVersionStatus.ACTIVE));
+        return resolveActiveBand(
+                BillingProductKind.PLAN, contract.getPlanKey(), contract.getScopeKind(), memberCount, now);
     }
 
     private static boolean isEffectiveAt(BillingPriceBandVersionEntity band, Instant at) {

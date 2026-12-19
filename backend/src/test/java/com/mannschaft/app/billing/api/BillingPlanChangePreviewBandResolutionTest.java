@@ -121,7 +121,7 @@ class BillingPlanChangePreviewBandResolutionTest {
         // 現行 revision の解決結果は「最新1本」。band を直接横断検索していたら stale が混ざる。
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
                 .willReturn(List.of(currentFullRevision, staleRevision));
         givenBands(staleRevision, staleBand);
 
@@ -148,6 +148,17 @@ class BillingPlanChangePreviewBandResolutionTest {
 
         assertThat(currentFullBand.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
         assertThat(savedPreview().getToPriceBandVersionId()).isEqualTo(currentFullBand.getId());
+    }
+
+    @Test
+    void refusesPreviewWhenTheDueTargetCannotBePromoted() {
+        given(priceVersionRepository.findEffectiveCandidates(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
+                List.of(BillingPriceVersionStatus.ACTIVE), NOW)).willReturn(List.of());
+
+        assertThatThrownBy(() -> service.preview(ACTOR_ID, CONTRACT_ID, request("FULL"), "{}"))
+                .isInstanceOf(BillingConflictException.class);
+        verify(planChangeGateway, never()).previewPlanChange(any());
     }
 
     @Test
@@ -234,10 +245,6 @@ class BillingPlanChangePreviewBandResolutionTest {
     }
 
     private void givenActiveRevision(String productKey, BillingPriceVersionEntity revision) {
-        given(priceVersionRepository.findEffectiveCandidates(
-                BillingProductKind.PLAN, productKey, EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
-                .willReturn(List.of(revision));
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, productKey, EntitlementScopeKind.USER,
                 List.of(BillingPriceVersionStatus.ACTIVE), NOW))

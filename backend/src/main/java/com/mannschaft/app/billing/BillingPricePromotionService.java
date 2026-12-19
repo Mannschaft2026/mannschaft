@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /** 開始時刻を迎えた価格版を、公開参照に先立って原子的に昇格する。 */
 @Service
@@ -51,7 +50,7 @@ public class BillingPricePromotionService {
         for (BillingPriceVersionEntity revision : due) {
             List<BillingPriceBandVersionEntity> bands =
                     priceBandVersionRepository.findAllByPriceVersionIdForUpdate(revision.getId());
-            if (!bandsMatch(revision, bands)) {
+            if (!BillingPriceSnapshotReader.bandsMatch(revision, bands)) {
                 return false;
             }
             // A→B→C の切替時刻を一度に過ぎた場合、Bは区間を保ったまま履歴へ進める。
@@ -65,7 +64,7 @@ public class BillingPricePromotionService {
             if (!effective.isEmpty() || !isEffectiveAt(current, now)) {
                 List<BillingPriceBandVersionEntity> bands =
                         priceBandVersionRepository.findAllByPriceVersionIdForUpdate(current.getId());
-                if (!bandsMatch(current, bands)) {
+                if (!BillingPriceSnapshotReader.bandsMatch(current, bands)) {
                     return false;
                 }
                 transitions.add(new PriceTransition(current, bands, BillingPriceVersionStatus.RETIRED));
@@ -87,15 +86,4 @@ public class BillingPricePromotionService {
                 && (revision.getEffectiveUntil() == null || at.isBefore(revision.getEffectiveUntil()));
     }
 
-    private static boolean bandsMatch(
-            BillingPriceVersionEntity revision, List<BillingPriceBandVersionEntity> bands) {
-        return !bands.isEmpty() && bands.stream().allMatch(band ->
-                band.getStatus() == revision.getStatus()
-                && revision.getId().equals(band.getPriceVersionId())
-                && revision.getProductKind() == band.getProductKind()
-                && revision.getProductKey().equals(band.getProductKey())
-                && revision.getScopeKind() == band.getScopeKind()
-                && Objects.equals(revision.getEffectiveFrom(), band.getEffectiveFrom())
-                && Objects.equals(revision.getEffectiveUntil(), band.getEffectiveUntil()));
-    }
 }
