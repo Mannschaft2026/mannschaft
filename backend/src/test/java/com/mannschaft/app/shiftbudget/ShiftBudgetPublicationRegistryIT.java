@@ -124,7 +124,7 @@ public class ShiftBudgetPublicationRegistryIT extends AbstractMySqlIntegrationTe
                 fixture.execution(), SCHEDULE_ID, TEAM_ID, GENERATION, ACTOR, OCCURRED_AT));
         assertThat(retried.event().executionId()).isEqualTo(fixture.execution());
         assertThat(retried.event().publicationGenerationId()).isEqualTo(GENERATION);
-        assertThat(retried.event().occurredAt()).isEqualTo(OCCURRED_AT);
+        assertThat(retried.event().occurredAtInstant()).isEqualTo(OCCURRED_AT);
         assertThat(payload.path("publicationGenerationId").asLong()).isEqualTo(GENERATION);
         assertThat(retried.transactionActive()).isFalse();
 

@@ -1,7 +1,10 @@
 package com.mannschaft.app.shift.api;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.common.event.ReliableEvent;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -17,15 +20,21 @@ public record ShiftBudgetPublicationRequestedEvent(
         Long teamId,
         long publicationGenerationId,
         Long triggeredByUserId,
-        Instant occurredAt) implements ReliableEvent {
+        @JsonProperty("occurredAt") Instant occurredAtInstant) implements ReliableEvent {
 
     public ShiftBudgetPublicationRequestedEvent {
         Objects.requireNonNull(executionId, "executionId");
         Objects.requireNonNull(scheduleId, "scheduleId");
         Objects.requireNonNull(teamId, "teamId");
-        Objects.requireNonNull(occurredAt, "occurredAt");
+        Objects.requireNonNull(occurredAtInstant, "occurredAtInstant");
         if (scheduleId <= 0 || teamId <= 0 || publicationGenerationId < 0) {
             throw new IllegalArgumentException("公開予約依頼の識別子または公開世代が不正です");
         }
+    }
+
+    /** 旧 DomainEvent の壁時計契約。保存するイベントには UTC の瞬間を使用する。 */
+    @Override
+    public LocalDateTime occurredAt() {
+        return LocalDateTime.ofInstant(occurredAtInstant, UserZoneLocalDateTimeParser.SERVER_ZONE);
     }
 }

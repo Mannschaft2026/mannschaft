@@ -685,7 +685,7 @@ class ShiftScheduleServiceTest {
             assertThat(requested.getValue().teamId()).isEqualTo(TEAM_ID);
             assertThat(requested.getValue().triggeredByUserId()).isEqualTo(USER_ID);
             assertThat(requested.getValue().publicationGenerationId()).isEqualTo(1L);
-            assertThat(requested.getValue().occurredAt()).isEqualTo(wallClock.instant());
+            assertThat(requested.getValue().occurredAtInstant()).isEqualTo(wallClock.instant());
         }
 
         @Test
@@ -714,7 +714,7 @@ class ShiftScheduleServiceTest {
             assertThat(requested.getValue().teamId()).isEqualTo(TEAM_ID);
             assertThat(requested.getValue().triggeredByUserId()).isEqualTo(USER_ID);
             assertThat(requested.getValue().publicationGenerationId()).isEqualTo(5L);
-            assertThat(requested.getValue().occurredAt()).isEqualTo(wallClock.instant());
+            assertThat(requested.getValue().occurredAtInstant()).isEqualTo(wallClock.instant());
         }
 
         @Test
