@@ -25,7 +25,7 @@ public class TournamentTeamFeeApprovalService {
     private final ObjectMapper json;
 
     public record Prepared(UUID transactionId, String tournamentName, String feeTitle, String teamName,
-                           String recipient, long amount, String currency) { }
+                           String organizerName, String recipient, long amount, String currency) { }
     public record Quote(PaymentApprovalStore.Binding binding, Prepared prepared,
                         TournamentFeeService.TeamApprovalContext context) { }
 
@@ -33,7 +33,7 @@ public class TournamentTeamFeeApprovalService {
         var quote = quote(orgId, tournamentId, feeId, teamId, actor);
         var p = quote.prepared();
         return new Prepared(approvals.prepare(quote.binding()), p.tournamentName(), p.feeTitle(), p.teamName(),
-                p.recipient(), p.amount(), p.currency());
+                p.organizerName(), p.recipient(), p.amount(), p.currency());
     }
     public Object begin(Long org, Long tournament, UUID fee, Long team, PaymentApprovalActor actor, UUID id) {
         return approvals.beginPasskey(id, quote(org, tournament, fee, team, actor).binding());
@@ -56,15 +56,17 @@ public class TournamentTeamFeeApprovalService {
                 || price.unitAmount().compareTo(context.amount()) != 0 || !context.stripePriceId().equals(price.priceId())) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
-        String recipient = names.resolveScopeName("ORGANIZATION", org);
+        String organizerName = names.resolveScopeName("ORGANIZATION", org);
+        // この旧 hosted Checkout は Connect destination ではなく、プラットフォームが直接集金する。
+        String recipient = "Mannschaft";
         String teamName = names.resolveScopeName("TEAM", team);
         String contents;
-        try { contents = json.writeValueAsString(java.util.List.of(context, recipient, teamName)); }
+        try { contents = json.writeValueAsString(java.util.List.of(context, organizerName, recipient, teamName)); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
         long amount = context.amount().longValueExact();
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
                 "TOURNAMENT_TEAM_FEE_CHECKOUT", "TEAM:" + team, fee.toString(), amount, "JPY", contents, "STRIPE_CHECKOUT");
         return new Quote(binding, new Prepared(null, context.tournamentName(), context.feeTitle(), teamName,
-                recipient, amount, "JPY"), context);
+                organizerName, recipient, amount, "JPY"), context);
     }
 }

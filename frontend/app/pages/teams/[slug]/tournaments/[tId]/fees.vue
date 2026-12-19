@@ -225,7 +225,7 @@ onMounted(async () => {
     </template>
     <PurchaseReauthDialog
       :open="Boolean(prepared)" :organization="prepared?.recipient ?? ''"
-      :item="prepared ? `${prepared.tournamentName} — ${prepared.feeTitle} — ${prepared.teamName}` : ''"
+      :item="prepared ? `${prepared.tournamentName} — ${prepared.feeTitle} — ${prepared.teamName} — ${prepared.organizerName}` : ''"
       :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"
       :passkey-available="passkeyAvailable" :email-available="true"
       :authenticate-passkey="authenticatePasskey" :send-email-code="sendEmailCode" :authenticate-email="authenticateEmail"

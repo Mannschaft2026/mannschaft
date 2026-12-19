@@ -49,7 +49,7 @@ export function useTournamentFee(orgId: string, tournamentId: number) {
 
   async function prepareApproval(feeId: string, teamId: string) {
     return api<{ data: { transactionId: string; tournamentName: string; feeTitle: string; teamName: string;
-      recipient: string; amount: number; currency: string } }>(
+      organizerName: string; recipient: string; amount: number; currency: string } }>(
       `${base}/${feeId}/teams/${teamId}/checkout/approvals/prepare`, { method: 'POST' })
   }
   async function approvalStep<T>(feeId: string, teamId: string, step: string, body: Record<string, unknown>) {
