@@ -12,12 +12,15 @@ import com.mannschaft.app.payment.FeePolicyResolver;
 import com.mannschaft.app.payment.PaymentFeeCalculator;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PaymentRequestStatus;
+import com.mannschaft.app.payment.PaymentRequestPaymentAttemptStatus;
+import com.mannschaft.app.payment.entity.PaymentRequestPaymentAttemptEntity;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
 import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
 import com.mannschaft.app.payment.escrow.EscrowSourceKind;
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
+import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptRepository;
 import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
 import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
 import java.util.List;
@@ -31,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PaymentRequestApprovalService {
     private final PaymentRequestRepository requests;
+    private final PaymentRequestPaymentAttemptRepository attempts;
     private final ConnectAccountRepository accounts;
     private final OrganizationRepository organizations;
     private final AccessControlService access;
@@ -91,8 +95,48 @@ public class PaymentRequestApprovalService {
     }
 
     public Prepared prepare(Long teamId, UUID id, Long userId, String session) {
-        Details d = details(teamId, id, userId, session, false);
+        Details d = confirmationDetails(teamId, id, userId, session);
         return new Prepared(approvals.prepare(d.binding()), d.title(), d.payeeName(), d.faceAmount(),
                 d.payerFee(), d.binding().amount(), d.binding().currency());
+    }
+
+    @Transactional(readOnly = true)
+    public Details confirmationDetails(Long teamId, UUID id, Long userId, String session) {
+        Details current = details(teamId, id, userId, session, true);
+        PaymentRequestEntity request = requests.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
+        if (request.getStatus() == PaymentRequestStatus.PROCESSING && request.getCurrentPaymentAttemptId() != null) {
+            return resumeDetails(current, attempts.findById(request.getCurrentPaymentAttemptId())
+                    .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED)), userId, session);
+        }
+        if (request.getStatus() == PaymentRequestStatus.PAID || request.getStatus() == PaymentRequestStatus.PROCESSING) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+        }
+        return current;
+    }
+
+    Details resumeDetails(Details current, PaymentRequestPaymentAttemptEntity attempt, Long userId, String session) {
+        if (!userId.equals(attempt.getPayerUserId()) || attempt.getStatus() != PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION
+                || attempt.getEscrowTransactionId() == null || attempt.getStripePaymentIntentId() == null
+                || attempt.getApprovedChargeSnapshot() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        try {
+            ApprovedChargeSnapshot snapshot = mapper.readValue(attempt.getApprovedChargeSnapshot(), ApprovedChargeSnapshot.class);
+            if (!"JPY".equals(snapshot.currency()) || snapshot.chargeAmount() < current.faceAmount()
+                    || !snapshot.payeeConnectAccountId().equals(current.snapshot().payeeConnectAccountId())
+                    || !snapshot.stripeAccountId().equals(current.snapshot().stripeAccountId())) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            String contents = mapper.writeValueAsString(List.of(current.identity(), snapshot, attempt.getStripePaymentIntentId(),
+                    attempt.getEscrowTransactionId()));
+            var binding = new PaymentApprovalStore.Binding(userId.toString(), session, "TEAM_PAYMENT_REQUEST_RESUME",
+                    current.binding().scope(), attempt.getId().toString(), snapshot.chargeAmount(), snapshot.currency(),
+                    contents, "STRIPE_ELEMENT_EXISTING");
+            return new Details(binding, snapshot, current.title(), current.payeeName(), current.faceAmount(),
+                    snapshot.chargeAmount() - current.faceAmount(), current.identity());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("再開する決済の承認情報を復元できません", e);
+        }
     }
 }

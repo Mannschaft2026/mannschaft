@@ -16,8 +16,10 @@ import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
 import com.mannschaft.app.payment.entity.PaymentRequestPaymentAttemptEntity;
+import com.mannschaft.app.payment.entity.PaymentRequestResumeGrantEntity;
 import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptRepository;
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
+import com.mannschaft.app.payment.repository.PaymentRequestResumeGrantRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,7 @@ public class PaymentRequestPaymentTransactionService {
 
     private final PaymentRequestRepository paymentRequestRepository;
     private final PaymentRequestPaymentAttemptRepository attemptRepository;
+    private final PaymentRequestResumeGrantRepository resumeGrants;
     private final ConnectAccountRepository connectAccountRepository;
     private final AccessControlService accessControlService;
     private final PaymentRequestApprovalService approvalDetails;
@@ -54,7 +57,7 @@ public class PaymentRequestPaymentTransactionService {
         requirePayerTeamAndAdmin(request, teamId, actorUserId);
 
         var details = approvalDetails.details(teamId, requestId, actorUserId, session, true);
-        String bindingHash = stableRequestHash(teamId, requestId, details);
+        String bindingHash = sha256(details.identity());
         String clientKeyHash = sha256(clientKey);
         Optional<PaymentRequestPaymentAttemptEntity> existing =
                 attemptRepository.findByPaymentRequestIdAndClientKeyHash(requestId, clientKeyHash);
@@ -74,7 +77,7 @@ public class PaymentRequestPaymentTransactionService {
         }
         ConnectAccountEntity payee = requireReadyPayee(request);
         if (request.getStatus() == PaymentRequestStatus.PROCESSING) {
-            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+            return resume(request, actorUserId, session, clientKeyHash, approvalId, details, bindingHash);
         }
         if (request.getStatus() == PaymentRequestStatus.PAID) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_ALREADY_PAID);
@@ -105,6 +108,31 @@ public class PaymentRequestPaymentTransactionService {
         paymentRequestRepository.save(request);
         attemptRepository.save(attempt);
         return prepared(request, payee.getId(), attempt, details.snapshot());
+    }
+
+    private PreparedPayment resume(PaymentRequestEntity request, Long actorUserId, String session,
+            String clientKeyHash, UUID approvalId, PaymentRequestApprovalService.Details current, String bindingHash) {
+        if (approvalId == null || request.getCurrentPaymentAttemptId() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        // Webhook は試行を先にロックする。再開承認は請求行のロックで直列化し、逆順の二重ロックを避ける。
+        PaymentRequestPaymentAttemptEntity attempt = attemptRepository.findById(request.getCurrentPaymentAttemptId())
+                .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
+        if (!request.getId().equals(attempt.getPaymentRequestId()) || !bindingHash.equals(attempt.getApprovalBindingHash())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        var details = approvalDetails.resumeDetails(current, attempt, actorUserId, session);
+        var prior = resumeGrants.findByAttemptIdAndClientKeyHash(attempt.getId(), clientKeyHash);
+        if (prior.isPresent()) {
+            if (!approvalId.equals(prior.get().getApprovalId()) || !session.equals(prior.get().getSessionHash())) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            approvals.requireConsumed(approvalId, details.binding());
+        } else {
+            approvals.consume(approvalId, details.binding());
+            resumeGrants.save(new PaymentRequestResumeGrantEntity(approvalId, attempt.getId(), session, clientKeyHash));
+        }
+        return prepared(request, request.getPayeeConnectAccountId(), attempt, details.snapshot());
     }
 
     @Transactional
@@ -162,10 +190,6 @@ public class PaymentRequestPaymentTransactionService {
                 attempt.getStatus(),
                 attempt.getStripePaymentIntentId(),
                 attempt.getEscrowTransactionId(), snapshot);
-    }
-
-    private String stableRequestHash(Long teamId, UUID requestId, PaymentRequestApprovalService.Details details) {
-        return sha256(details.identity());
     }
 
     private String writeJson(Object value) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
+import { parseApiError } from '~/utils/apiError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 definePageMeta({ middleware: 'auth', layout: 'default' })
@@ -28,7 +29,7 @@ const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKey
 function approvalStorageKey() { return `mannschaft:payment-request-approval:${teamId.value}:${requestId.value}` }
 function currentApprovalId() { return prepared.value?.transactionId ?? (import.meta.client ? sessionStorage.getItem(approvalStorageKey()) : null) }
 async function beginApproval() {
-  if (!teamId.value || !canPay.value || startingPayment.value) return
+  if (!teamId.value || (!canPay.value && !canResume.value) || startingPayment.value || approvalOpen.value) return
   const generation = paymentGeneration
   startingPayment.value = true
   try {
@@ -68,10 +69,12 @@ async function authenticateEmail(code: string) {
   return generation === paymentGeneration
 }
 async function approved() {
-  if (!prepared.value) return
+  if (!prepared.value || !teamId.value) return
   if (import.meta.client) sessionStorage.setItem(approvalStorageKey(), prepared.value.transactionId)
+  paymentRequestApi.clearPaymentRequestIdempotencyKey(teamId.value, requestId.value)
   approvalOpen.value = false
-  await startPayment()
+  if (canResume.value) await resumePayment()
+  else await startPayment()
 }
 const polling = ref(false)
 const clientSecret = ref<string | null>(null)
@@ -82,6 +85,7 @@ let paymentGeneration = 0
 
 const returnUrl = computed(() => import.meta.client ? window.location.href : '')
 const canPay = computed(() => isAdminOrDeputy.value && ['SENT', 'VIEWED', 'OVERDUE'].includes(request.value?.status ?? ''))
+const canResume = computed(() => isAdminOrDeputy.value && request.value?.status === 'PROCESSING')
 
 function amountLabel(): string {
   return new Intl.NumberFormat(locale.value, {
@@ -175,28 +179,42 @@ async function startPayment(): Promise<void> {
 }
 
 async function resumePayment(): Promise<void> {
-  if (!teamId.value || request.value?.status !== 'PROCESSING' || startingPayment.value) return
-  if (!isAdminOrDeputy.value) return
+  if (!teamId.value || !canResume.value || startingPayment.value) return
+  const approvalId = currentApprovalId()
+  if (!approvalId) {
+    await beginApproval()
+    return
+  }
   const slug = teamSlug.value
   const detailId = requestId.value
   const id = teamId.value
   const generation = paymentGeneration
   const isCurrent = () => generation === paymentGeneration && !unmounted && slug === teamSlug.value && detailId === requestId.value && id === teamId.value
+  let needsApproval = false
   startingPayment.value = true
   try {
-    const approvalId = currentApprovalId()
-    if (!approvalId) throw new Error('approval missing')
     const response = await paymentRequestApi.payPaymentRequest(id, detailId, approvalId)
     if (!isCurrent()) return
-    if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
+    if (!response.data.clientSecret) {
+      if ((await fetchDetail())?.status === 'PAID') return
+      throw new Error('payment request client secret is missing')
+    }
     clientSecret.value = response.data.clientSecret
     paymentDialogVisible.value = true
   } catch (error: unknown) {
     if (!isCurrent()) return
-    fail(error)
+    if (parseApiError(error).code === 'PAYMENT_APPROVAL_001') {
+      prepared.value = null
+      if (import.meta.client) sessionStorage.removeItem(approvalStorageKey())
+      paymentRequestApi.clearPaymentRequestIdempotencyKey(id, detailId)
+      needsApproval = true
+    } else {
+      handleApiError(error, 'payment-request.team.pay')
+    }
   } finally {
     if (isCurrent()) startingPayment.value = false
   }
+  if (needsApproval && isCurrent()) await beginApproval()
 }
 
 function onPaymentDialogVisible(visible: boolean): void {

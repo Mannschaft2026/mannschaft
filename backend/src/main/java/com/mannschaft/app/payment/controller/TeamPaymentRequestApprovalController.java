@@ -44,7 +44,7 @@ public class TeamPaymentRequestApprovalController {
     }
     private com.mannschaft.app.auth.service.PaymentApprovalStore.Binding binding(Long teamId, UUID id,
                                                                                  PaymentApprovalActor actor) {
-        return details.details(teamId, id, actor.userId(), actor.sessionHash(), false).binding();
+        return details.confirmationDetails(teamId, id, actor.userId(), actor.sessionHash()).binding();
     }
     @PostMapping("/prepare")
     public ApiResponse<PaymentRequestApprovalService.Prepared> prepare(@PathVariable Long teamId, @PathVariable UUID id,
