@@ -136,7 +136,15 @@ public class BillingPlanChangeService {
             throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         }
         // 外部の Customer 接続処理より前にも、承認対象の正本と現在の権限を確認する。
-        approval.resolve(paymentActor, contractId, request.previewId());
+        var confirmation = approval.resolve(paymentActor, contractId, request.previewId());
+        var terms = confirmation.details();
+        approvals.consume(request.transactionId(), confirmation.binding());
+        // DB予約より前に、元と同じ按分時点で Stripe の請求明細を再見積もりする。
+        var refreshed = planChangeGateway.previewPlanChange(new BillingPlanChangeGateway.PlanChangePreviewCommand(
+                terms.subscription(), terms.stripePrice(), terms.members(), terms.prorationAt()));
+        if (!matchesApprovedPreview(terms, refreshed)) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
 
         PreparationAttempt firstAttempt = newTransactionTemplate.execute(
                 tx -> prepare(actorId, contractId, request, requestBody, null, true, paymentActor));
@@ -189,6 +197,18 @@ public class BillingPlanChangeService {
 
         BillingPlanChangeGateway.PlanChangeApplyResult finalResult = result;
         return newTransactionTemplate.execute(tx -> finalizeChange(prepared.changeId(), finalResult));
+    }
+
+    /** Stripe の再見積りは承認時の金額・期間・明細と全て一致する必要がある。 */
+    static boolean matchesApprovedPreview(BillingPlanApprovalService.Details terms,
+                                          BillingPlanChangeGateway.PlanChangeQuote refreshed) {
+        return refreshed != null && refreshed.currency() != null && terms.currency().equalsIgnoreCase(refreshed.currency())
+                && terms.initialAmount() == refreshed.amountDueNow()
+                && terms.amountExcludingTax() == refreshed.amountExcludingTax() && terms.taxAmount() == refreshed.taxAmount()
+                && java.util.Objects.equals(terms.stripePeriodStart(), refreshed.periodStart())
+                && java.util.Objects.equals(terms.stripePeriodEnd(), refreshed.periodEnd())
+                && java.util.Objects.equals(terms.prorationAt(), refreshed.prorationAt())
+                && java.util.Objects.equals(terms.lines(), refreshed.lines());
     }
 
     // ============================================================
@@ -281,9 +301,9 @@ public class BillingPlanChangeService {
                                 contract.getOrganizationId(), contract.getPspCustomerRef()));
         }
 
-        // 購入内容を現状態から再構成し、変更予約・Stripe より前に単回消費する。
+        // 消費した承認が、再ロック後も同じ取引に対応することを確認する。
         var approved = approval.resolve(paymentActor, contractId, request.previewId());
-        approvals.consume(request.transactionId(), approved.binding());
+        approvals.requireConsumed(request.transactionId(), approved.binding());
 
         // AC-7/AC-8: 一回消費の CAS（実 DB の並行実行に対する唯一の防波堤）。
         int updated = changePreviewRepository.consumeIfValid(preview.getId(), now, preview.getVersion());

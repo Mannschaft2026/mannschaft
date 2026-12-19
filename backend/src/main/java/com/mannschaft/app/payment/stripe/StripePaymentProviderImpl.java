@@ -1869,7 +1869,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     previewTaxDisplayName(preview),
                     previewTaxPercentage(preview),
                     preview.getPeriodStart(),
-                    preview.getPeriodEnd());
+                    preview.getPeriodEnd(), previewLines(preview));
             log.info("PR6b-1: プラン変更の見積り取得: subscriptionId={}, targetPrice={}, amountDue={}, currency={}",
                     subscriptionId, targetPriceRef, info.amountDue(), info.currency());
             return info;
@@ -1878,6 +1878,20 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     subscriptionId, targetPriceRef, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
+    }
+
+    /** 見積明細を比較可能な形で保持し、途中ページの欠落を拒否する。 */
+    private java.util.List<InvoicePreviewLine> previewLines(Invoice preview) {
+        if (preview.getLines() == null || preview.getLines().getData() == null
+                || Boolean.TRUE.equals(preview.getLines().getHasMore())) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return preview.getLines().getData().stream().map(line -> new InvoicePreviewLine(
+                line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
+                line.getPeriod() == null ? null : line.getPeriod().getStart(),
+                line.getPeriod() == null ? null : line.getPeriod().getEnd(),
+                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription()))
+                .sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
     }
 
     @Override

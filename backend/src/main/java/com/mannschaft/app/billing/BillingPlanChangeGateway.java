@@ -106,7 +106,11 @@ public interface BillingPlanChangeGateway {
      * @param targetStripePriceRef 変更後 band の Stripe Price（{@code price_xxx}）
      * @param quantity             数量（人数band課金。個人契約は 1）
      */
-    record PlanChangePreviewCommand(String subscriptionRef, String targetStripePriceRef, Integer quantity) {
+    record PlanChangePreviewCommand(String subscriptionRef, String targetStripePriceRef, Integer quantity,
+                                    Instant prorationAt) {
+        public PlanChangePreviewCommand(String subscriptionRef, String targetStripePriceRef, Integer quantity) {
+            this(subscriptionRef, targetStripePriceRef, quantity, null);
+        }
     }
 
     /**
@@ -127,7 +131,14 @@ public interface BillingPlanChangeGateway {
      */
     record PlanChangeQuote(String currency, long amountDueNow, long amountExcludingTax, long taxAmount,
                            String taxName, Integer taxRateBasisPoints,
-                           Instant periodStart, Instant periodEnd, Instant prorationAt) {
+                           Instant periodStart, Instant periodEnd, Instant prorationAt,
+                           java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+        public PlanChangeQuote(String currency, long amountDueNow, long amountExcludingTax, long taxAmount,
+                               String taxName, Integer taxRateBasisPoints,
+                               Instant periodStart, Instant periodEnd, Instant prorationAt) {
+            this(currency, amountDueNow, amountExcludingTax, taxAmount, taxName, taxRateBasisPoints,
+                    periodStart, periodEnd, prorationAt, java.util.List.of());
+        }
     }
 
     /**

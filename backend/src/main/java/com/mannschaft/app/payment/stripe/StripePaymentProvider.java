@@ -1089,9 +1089,18 @@ public interface StripePaymentProvider {
      * @param periodStartEpochSec 見積り対象期間の開始（null 可）
      * @param periodEndEpochSec   見積り対象期間の終了（null 可）
      */
+    record InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
+                              Long periodStart, Long periodEnd, Boolean proration, String type, String priceRef, String description) {}
     record InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
                               String taxDisplayName, BigDecimal taxPercentage,
-                              Long periodStartEpochSec, Long periodEndEpochSec) {}
+                              Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines) {
+        public InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
+                                  String taxDisplayName, BigDecimal taxPercentage,
+                                  Long periodStartEpochSec, Long periodEndEpochSec) {
+            this(currency, amountDue, totalExcludingTax, taxAmount, taxDisplayName, taxPercentage,
+                    periodStartEpochSec, periodEndEpochSec, java.util.List.of());
+        }
+    }
 
     /**
      * Billing Center PR6b-1（AC-32/AC-33）: プラン変更適用の結果。
