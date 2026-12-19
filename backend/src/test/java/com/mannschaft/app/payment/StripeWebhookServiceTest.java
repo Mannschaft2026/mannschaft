@@ -36,7 +36,7 @@ class StripeWebhookServiceTest {
 
     @Mock private MemberPaymentRepository memberPaymentRepository;
     @Mock private PaymentItemService paymentItemService;
-    @Mock private com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptRepository teamAttempts;
+    @Mock private com.mannschaft.app.tournament.fee.TournamentTeamFeeWebhookVerifier teamCheckoutVerifier;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService notificationCreditCheckoutService;
     @Mock private com.mannschaft.app.payment.escrow.EscrowWebhookService escrowWebhookService;
@@ -53,7 +53,7 @@ class StripeWebhookServiceTest {
 
     @BeforeEach
     void setUp() {
-        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamAttempts);
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamCheckoutVerifier);
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
                 billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
@@ -106,11 +106,8 @@ class StripeWebhookServiceTest {
                     .currency("JPY").status(PaymentStatus.PENDING).build();
             org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
             given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
-            var attempt = org.mockito.Mockito.mock(com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptEntity.class);
-            given(attempt.getApprovalId()).willReturn(approval);
-            given(attempt.getStripeCustomerId()).willReturn("cus_team");
-            given(attempt.getStripeSessionId()).willReturn("cs_team");
-            given(teamAttempts.findByMemberPaymentId(1L)).willReturn(Optional.of(attempt));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_team", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(true);
             service.handleWebhook("payload", "sig");
             verify(memberPaymentRepository, never()).save(any());
         }
@@ -127,11 +124,8 @@ class StripeWebhookServiceTest {
                     .currency("JPY").status(PaymentStatus.PENDING).build();
             org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
             given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
-            var attempt = org.mockito.Mockito.mock(com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptEntity.class);
-            given(attempt.getApprovalId()).willReturn(approval);
-            given(attempt.getStripeCustomerId()).willReturn("cus_team");
-            given(attempt.getStripeSessionId()).willReturn("cs_team");
-            given(teamAttempts.findByMemberPaymentId(1L)).willReturn(Optional.of(attempt));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_team", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(true);
             var item = com.mannschaft.app.payment.entity.PaymentItemEntity.builder().name("大会費")
                     .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build();
             given(paymentItemService.findByIdOrThrow(2L)).willReturn(item);

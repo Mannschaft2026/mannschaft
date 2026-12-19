@@ -24,7 +24,7 @@ public class MemberPaymentWebhookService {
     private final PaymentItemService paymentItemService;
     @Qualifier("wallClock")
     private final Clock wallClock;
-    private final com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptRepository teamAttempts;
+    private final com.mannschaft.app.tournament.fee.TournamentTeamFeeWebhookVerifier teamCheckoutVerifier;
 
     /**
      * checkout.session.completed を処理する。
@@ -127,15 +127,9 @@ public class MemberPaymentWebhookService {
 
     /** 従来のCheckoutには適用せず、新チーム試行の署名済み実額・顧客・参照を照合する。 */
     private void requireMatchingTeamCheckout(StripePaymentProvider.WebhookEventInfo event, MemberPaymentEntity payment) {
-        var attempt = teamAttempts.findByMemberPaymentId(payment.getId())
-                .orElseThrow(() -> new StripeWebhookRetryableException("チーム大会費の試行がありません"));
         var details = event.paymentDetails();
-        boolean sameSession = attempt.getStripeSessionId() == null || attempt.getStripeSessionId().equals(event.sessionId());
-        boolean sameAmount = details.amount() != null && payment.getAmountPaid() != null
-                && payment.getAmountPaid().compareTo(java.math.BigDecimal.valueOf(details.amount())) == 0;
-        if (!sameSession || !sameAmount || !"JPY".equalsIgnoreCase(details.currency())
-                || !java.util.Objects.equals(attempt.getStripeCustomerId(), details.customerId())
-                || !java.util.Objects.equals("team-fee-" + attempt.getApprovalId(), details.checkoutReference())) {
+        if (!teamCheckoutVerifier.matches(payment.getId(), payment.getAmountPaid(), event.sessionId(),
+                details.customerId(), details.currency(), details.amount(), details.checkoutReference())) {
             throw new StripeWebhookRetryableException("チーム大会費のCheckout内容が一致しません");
         }
     }

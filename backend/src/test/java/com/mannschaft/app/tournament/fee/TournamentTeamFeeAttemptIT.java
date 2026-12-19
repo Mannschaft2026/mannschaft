@@ -25,6 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
     @Autowired TournamentTeamFeeAttemptService attempts;
+    @Autowired TournamentTeamFeeWebhookVerifier verifier;
     @Autowired MemberPaymentRepository payments;
     @Autowired PaymentItemRepository items;
     @Autowired JdbcTemplate jdbc;
@@ -70,6 +71,20 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
         assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
         attempts.reserve(UUID.randomUUID(), context, new PaymentApprovalActor(100015L, "other-session"), "other", binding);
     }
+    @Test void webhookは保存された会計額顧客セッションと参照を全て照合する() {
+        UUID id = UUID.randomUUID();
+        attempts.reserve(id, context, actor, "key", binding);
+        attempts.start(id, locked -> "cus_test");
+        attempts.recordSession(id, "cs_test");
+        Long paymentId = attempts.find(id).paymentId();
+        String ref = "team-fee-" + id;
+        assertThat(verifier.matches(paymentId, BigDecimal.valueOf(1000), "cs_test", "cus_test", "JPY", 1000L, ref)).isTrue();
+        assertThat(verifier.matches(paymentId, BigDecimal.valueOf(1000), "cs_other", "cus_test", "JPY", 1000L, ref)).isFalse();
+        assertThat(verifier.matches(paymentId, BigDecimal.valueOf(1000), "cs_test", "cus_other", "JPY", 1000L, ref)).isFalse();
+        assertThat(verifier.matches(paymentId, BigDecimal.valueOf(1000), "cs_test", "cus_test", "USD", 1000L, ref)).isFalse();
+        assertThat(verifier.matches(paymentId, BigDecimal.valueOf(1000), "cs_test", "cus_test", "JPY", 999L, ref)).isFalse();
+    }
+
     @Test void 期限切れが確定した元セッションだけを閉じて新規支払いを許す() {
         UUID id = UUID.randomUUID();
         attempts.reserve(id, context, actor, "key", binding);
