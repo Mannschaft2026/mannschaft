@@ -132,12 +132,19 @@ public interface BillingPlanChangeGateway {
     record PlanChangeQuote(String currency, long amountDueNow, long amountExcludingTax, long taxAmount,
                            String taxName, Integer taxRateBasisPoints,
                            Instant periodStart, Instant periodEnd, Instant prorationAt,
-                           java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+                           java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                           com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview nextInvoice) {
         public PlanChangeQuote(String currency, long amountDueNow, long amountExcludingTax, long taxAmount,
                                String taxName, Integer taxRateBasisPoints,
                                Instant periodStart, Instant periodEnd, Instant prorationAt) {
             this(currency, amountDueNow, amountExcludingTax, taxAmount, taxName, taxRateBasisPoints,
-                    periodStart, periodEnd, prorationAt, java.util.List.of());
+                    periodStart, periodEnd, prorationAt, java.util.List.of(), null);
+        }
+        public PlanChangeQuote(String currency, long amountDueNow, long amountExcludingTax, long taxAmount,
+                               String taxName, Integer taxRateBasisPoints, Instant periodStart, Instant periodEnd,
+                               Instant prorationAt, java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+            this(currency, amountDueNow, amountExcludingTax, taxAmount, taxName, taxRateBasisPoints,
+                    periodStart, periodEnd, prorationAt, lines, null);
         }
     }
 

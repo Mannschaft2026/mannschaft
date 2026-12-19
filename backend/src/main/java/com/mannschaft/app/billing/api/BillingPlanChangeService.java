@@ -203,7 +203,8 @@ public class BillingPlanChangeService {
                 && java.util.Objects.equals(terms.stripePeriodStart(), refreshed.periodStart())
                 && java.util.Objects.equals(terms.stripePeriodEnd(), refreshed.periodEnd())
                 && java.util.Objects.equals(terms.prorationAt(), refreshed.prorationAt())
-                && java.util.Objects.equals(terms.lines(), refreshed.lines());
+                && java.util.Objects.equals(terms.lines(), refreshed.lines())
+                && java.util.Objects.equals(terms.nextInvoice(), refreshed.nextInvoice());
     }
 
     // ============================================================

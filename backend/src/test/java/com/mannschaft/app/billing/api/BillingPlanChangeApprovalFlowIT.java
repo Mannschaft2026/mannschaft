@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -69,10 +70,17 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
             Instant start = Instant.parse("2026-12-01T00:00:00Z");
             Instant end = Instant.parse("2026-12-31T00:00:00Z");
             long value = amount.get();
+            Instant renewal = billingContractRepository.findById(contractId).orElseThrow().getCurrentPeriodEnd()
+                    .atZone(clock.getZone()).toInstant();
+            var nextLine = new InvoicePreviewLine("jpy", 3300L, 3000L, 1L,
+                    renewal.getEpochSecond(), renewal.plusSeconds(2592000).getEpochSecond(), false,
+                    "subscription", TO_STRIPE_PRICE_REF, "Full");
+            var next = new FutureInvoicePreview("jpy", 3300L, 3000L, 300L,
+                    start.getEpochSecond(), end.getEpochSecond(), List.of(nextLine));
             return new BillingPlanChangeGateway.PlanChangeQuote("JPY", value, value - 70, 70,
                     "消費税", 1000, start, end, at,
                     List.of(new InvoicePreviewLine("jpy", value, value - 70, 1L,
-                            start.getEpochSecond(), end.getEpochSecond(), true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade")));
+                            start.getEpochSecond(), end.getEpochSecond(), true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade")), next);
         });
     }
     @AfterEach void teardown() {

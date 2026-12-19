@@ -45,12 +45,14 @@ class BillingPlanApprovalService {
                    long initialAmount, String currency, long amountExcludingTax, long taxAmount, String invoiceTaxName, Integer invoiceTaxRate,
                    Instant stripePeriodStart, Instant stripePeriodEnd,
                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                   com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview nextInvoice,
                    String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
                    Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription) { }
     record Resolved(PaymentApprovalStore.ApprovalBinding binding, Details details) { }
     record Prepared(UUID transactionId, UUID contractId, UUID previewId, String fromPlan, String toPlan,
                     long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt,
-                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) { }
+                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> nextLines) { }
 
     BillingContractEntity authorize(long actorId, UUID contractId) {
         var contract = contracts.findByIdAndDeletedAtIsNull(contractId)
@@ -97,6 +99,13 @@ class BillingPlanApprovalService {
                 || amount.fromAmountIncludingTax() != from.getAmountIncludingTax()
                 || amount.toAmountIncludingTax() != to.getAmountIncludingTax()
                 || to.getCurrency() == null || !amount.currency().equalsIgnoreCase(to.getCurrency())) throw required();
+        var next = amount.nextInvoice();
+        if (next == null || next.currency() == null || !next.currency().equalsIgnoreCase(amount.currency())
+                || next.amountDue() == null || next.amountDue() < 0 || next.totalExcludingTax() == null
+                || next.taxAmount() == null || next.lines() == null || next.lines().isEmpty()
+                || preview.getPeriodEnd() == null
+                || next.lines().stream().anyMatch(line -> line.periodStart() == null
+                        || line.periodStart().longValue() != preview.getPeriodEnd().getEpochSecond())) throw required();
         var tax = readTax(preview.getTaxSnapshot());
         if (!Objects.equals(tax.taxName(), to.getTaxNameSnapshot())
                 || !Objects.equals(tax.taxRateBasisPoints(), to.getTaxRateBasisPoints())) throw required();
@@ -104,7 +113,7 @@ class BillingPlanApprovalService {
         var details = new Details(contractId, previewId, preview.getContractVersion(), contract.getPlanKey(), preview.getProductKey(),
                 from.getId(), to.getId(), to.getStripePriceRef(), amount.fromAmountIncludingTax(), amount.toAmountIncludingTax(),
                 amount.stripeAmountDueNow(), currency, amount.amountExcludingTax(), amount.taxAmount(),
-                amount.invoiceTaxName(), amount.invoiceTaxRate(), amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(),
+                amount.invoiceTaxName(), amount.invoiceTaxRate(), amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(), next,
                 preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
                 preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef());
@@ -124,7 +133,7 @@ class BillingPlanApprovalService {
         var d = resolved.details();
         var expiry = previews.findByIdAndContractIdAndDeletedAtIsNull(previewId, contractId).orElseThrow(BillingPlanApprovalService::required).getExpiresAt();
         return new Prepared(approvals.prepare(resolved.binding()), contractId, previewId, d.fromPlan(), d.toPlan(),
-                d.initialAmount(), d.currency(), d.nextAmount(), d.nextAt(), expiry, d.lines());
+                d.initialAmount(), d.currency(), d.nextInvoice().amountDue(), d.nextAt(), expiry, d.lines(), d.nextInvoice().lines());
     }
 
     void record(PaymentApprovalActor actor, UUID approvalId, UUID previewId, UUID contractId, UUID changeId, Details details) {
