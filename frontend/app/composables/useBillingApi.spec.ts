@@ -29,18 +29,26 @@ describe('useBillingApi — 解約予約・撤回（AC-51〜57）', () => {
     expect((options.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
   })
 
-  it('resumeContractCancellation は DELETE …/cancel を Idempotency-Key 付き・{version} 本文で呼ぶ', async () => {
+  it('resumeContractCancellation は承認と同じ冪等キーを DELETE に送る', async () => {
     mockApi.mockResolvedValueOnce({ data: { contractId: 'c1', status: 'ACTIVE', version: 2 } })
 
     const api = useBillingApi()
-    await api.resumeContractCancellation('c1', 1)
+    await api.resumeContractCancellation('c1', 1, 'approval-1', 'context-1', 'key-1')
 
     expect(mockApi).toHaveBeenCalledTimes(1)
     const [url, options] = mockApi.mock.calls[0] as [string, Record<string, unknown>]
     expect(url).toBe('/api/v1/me/billing/contracts/c1/cancel')
     expect(options.method).toBe('DELETE')
-    expect(options.body).toEqual({ version: 1 })
-    expect((options.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
+    expect(options.body).toEqual({ version: 1, transactionId: 'approval-1', approvalContext: 'context-1' })
+    expect((options.headers as Record<string, string>)['Idempotency-Key']).toBe('key-1')
+  })
+
+  it('解約撤回の再送は同じ承認と冪等キーを保持する', async () => {
+    mockApi.mockResolvedValue({ data: {} })
+    const api = useBillingApi()
+    await api.resumeContractCancellation('c1', 1, 'approval-1', 'context-1', 'key-1')
+    await api.resumeContractCancellation('c1', 1, 'approval-1', 'context-1', 'key-1')
+    expect(mockApi.mock.calls[0]).toEqual(mockApi.mock.calls[1])
   })
 
   it('連続呼び出しごとに異なる Idempotency-Key を発行する（連打の二重発行防止）', async () => {

@@ -138,6 +138,7 @@
       "cancelReservationTitle": "要预约解约吗？",
       "cancelReservationBody": "可使用至 {endDate}。自 {nextBillingDate} 起不再收费。",
       "resumeCancelCta": "撤销预约解约",
+      "resumePaymentNotice": "此操作不会立即扣款。下次账单将使用当时设置的默认支付方式。",
       "resumeSuccess": "已撤销预约解约，您可继续使用",
       "sourceBadge": {
         "plan": "套餐",

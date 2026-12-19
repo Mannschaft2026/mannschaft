@@ -138,6 +138,7 @@
       "cancelReservationTitle": "¿Programar la cancelación?",
       "cancelReservationBody": "Podrá usarlo hasta el {endDate}. No se le facturará a partir del {nextBillingDate}.",
       "resumeCancelCta": "Deshacer la cancelación programada",
+      "resumePaymentNotice": "Esta acción no genera un cobro inmediato. En la próxima facturación se utilizará el método de pago predeterminado de ese momento.",
       "resumeSuccess": "Se ha deshecho la cancelación programada. Puede seguir usando el servicio",
       "sourceBadge": {
         "plan": "Plan",

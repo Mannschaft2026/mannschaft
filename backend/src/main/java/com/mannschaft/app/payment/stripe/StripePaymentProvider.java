@@ -1370,4 +1370,20 @@ public interface StripePaymentProvider {
             priceMetadata = priceMetadata == null ? Map.of() : Map.copyOf(priceMetadata);
         }
     }
+    /** 解約撤回時の次回請求を Stripe から読み取る。見積り以外の変更は行わない。 */
+    CancelResumeQuote previewCancelResume(String subscriptionId, String customerId);
+
+    record CancelResumeLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
+                            Long periodStart, Long periodEnd, Boolean proration, String priceId,
+                            String description) { }
+    record CancelResumeQuote(String subscriptionId, String customerId, String paymentMethodId,
+                             String cardBrand, String cardLast4, String currency, Long amountDue,
+                             Long amountExcludingTax, Long taxAmount, Long periodStart, Long periodEnd,
+                             java.util.List<CancelResumeLine> lines) { }
+
+    /** 既存 RESUME 操作の撤回済み証拠。Stripe への変更は行わない。 */
+    java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId);
+    record BillingResumeEvidence(String subscriptionId, String customerId, java.util.UUID operationId, long periodEnd) { }
+
 }

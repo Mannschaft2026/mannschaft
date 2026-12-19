@@ -117,6 +117,10 @@ class BillingDurableIdempotencyService {
         }
     }
 
+    void completeRecoveredResume(UUID id, String requestHash, int responseStatus, String responseJson) {
+        repository.completeRecoveredResume(id, requestHash, responseStatus, responseJson, clock.instant());
+    }
+
     /**
      * 確定済みでない（＝処理が例外で終わった）冪等レコードを FAILED へ確定する。
      *

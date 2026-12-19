@@ -609,6 +609,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             currentPeriodEndEpochSec = invoice.getPeriodEnd();
         } else if (stripeObject instanceof Subscription subscription) {
             subscriptionId = subscription.getId();
+            customerId = subscription.getCustomer();
             currentPeriodEndEpochSec = subscription.getCurrentPeriodEnd();
             // PR6b-1 AC-40: pending_update_expired 等は invoice を経由せずに change を解決する必要が
             // あるため、subscription 側の metadata.billingOperationId をここで直接読む。
@@ -2597,4 +2598,71 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             default -> false;
         };
     }
+    @Override
+    public CancelResumeQuote previewCancelResume(String subscriptionId, String customerId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            if (!customerId.equals(subscription.getCustomer()) || !Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                    || !("active".equals(subscription.getStatus()) || "past_due".equals(subscription.getStatus()))
+                    || subscription.getSchedule() != null || subscription.getPendingUpdate() != null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            Customer customer = Customer.retrieve(customerId);
+            String methodId = subscription.getDefaultPaymentMethod();
+            if (methodId == null && subscription.getDefaultSource() != null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            if (methodId == null && customer.getInvoiceSettings() != null) {
+                methodId = customer.getInvoiceSettings().getDefaultPaymentMethod();
+            }
+            if (methodId == null || methodId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            PaymentMethod method = PaymentMethod.retrieve(methodId);
+            if (!customerId.equals(method.getCustomer()) || method.getCard() == null
+                    || method.getCard().getBrand() == null || method.getCard().getLast4() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var details = InvoiceCreatePreviewParams.SubscriptionDetails.builder().setCancelAtPeriodEnd(false).build();
+            Invoice next = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId)
+                    .setSubscriptionDetails(details).setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.NEXT).build());
+            Invoice recurring = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId)
+                    .setSubscriptionDetails(details).setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.RECURRING).build());
+            CancelResumeQuote a = cancelResumeQuote(subscriptionId, customerId, methodId, method, next);
+            CancelResumeQuote b = cancelResumeQuote(subscriptionId, customerId, methodId, method, recurring);
+            if (!a.equals(b)) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return a;
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private CancelResumeQuote cancelResumeQuote(String subscriptionId, String customerId, String methodId,
+                                                 PaymentMethod method, Invoice invoice) {
+        Long tax = previewTaxAmount(invoice);
+        if (invoice.getCurrency() == null || invoice.getAmountDue() == null || invoice.getTotalExcludingTax() == null
+                || tax == null || invoice.getPeriodStart() == null || invoice.getPeriodEnd() == null
+                || invoice.getLines() == null || invoice.getLines().getData() == null || invoice.getLines().getData().isEmpty()
+                || !Boolean.FALSE.equals(invoice.getLines().getHasMore())) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        var lines = invoice.getLines().getData().stream().map(line -> new CancelResumeLine(
+                line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
+                line.getPeriod() == null ? null : line.getPeriod().getStart(),
+                line.getPeriod() == null ? null : line.getPeriod().getEnd(), line.getProration(),
+                line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription()))
+                .sorted(java.util.Comparator.comparing(CancelResumeLine::toString)).toList();
+        return new CancelResumeQuote(subscriptionId, customerId, methodId, method.getCard().getBrand(),
+                method.getCard().getLast4(), invoice.getCurrency(), invoice.getAmountDue(),
+                invoice.getTotalExcludingTax(), tax, invoice.getPeriodStart(), invoice.getPeriodEnd(), lines);
+    }
+
+    @Override
+    public java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId) {
+        try {
+            return new BillingResumeEvidenceReader(Subscription::retrieve).read(subscriptionId, customerId, operationId);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
 }

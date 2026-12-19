@@ -6,6 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.api.BillingContractCancelApplicationService.CancelAuthorization;
 import com.mannschaft.app.billing.api.dto.BillingCancelRequest;
+import com.mannschaft.app.billing.api.dto.BillingResumeRequest;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.billing.api.dto.BillingContractCancelResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -79,6 +83,7 @@ public class BillingContractCancelResumeController {
 
     private final BillingContractCancelApplicationService cancelApplicationService;
     private final BillingContractCancelRateLimiter cancelRateLimiter;
+    private final BillingCancelResumeApprovalService resumeApproval;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
 
@@ -103,7 +108,7 @@ public class BillingContractCancelResumeController {
         Long actorId = SecurityUtils.getCurrentUserId();
         CancelAuthorization authorization = authorizeAndMeter(actorId, contractId);
         return idempotent(authorization, actorId, METHOD_CANCEL, contractId, idempotencyKey, request,
-                () -> cancelApplicationService.cancel(actorId, contractId, request.version()));
+                () -> cancelApplicationService.cancel(actorId, contractId, request.version()), null);
     }
 
     /**
@@ -122,12 +127,33 @@ public class BillingContractCancelResumeController {
             description = "期末を跨ぐ前に限り、cancel_at_period_end を解除して契約を継続させる。Idempotency-Key 必須。")
     public ResponseEntity<ApiResponse<BillingContractCancelResponse>> resume(
             @PathVariable UUID contractId,
-            @Valid @RequestBody BillingCancelRequest request,
-            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 36) String idempotencyKey) {
-        Long actorId = SecurityUtils.getCurrentUserId();
+            @Valid @RequestBody BillingResumeRequest request,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 36) String idempotencyKey,
+            HttpServletRequest servletRequest) {
+        var actor = PaymentApprovalActor.require(servletRequest);
+        Long actorId = actor.userId();
         CancelAuthorization authorization = authorizeAndMeter(actorId, contractId);
-        return idempotent(authorization, actorId, METHOD_RESUME, contractId, idempotencyKey, request,
-                () -> cancelApplicationService.resume(actorId, contractId, request.version()));
+        if (request.transactionId() == null || request.approvalContext() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        String reservationHash = requestHash(actorId, METHOD_RESUME, String.format(CANCEL_PATH_FORMAT, contractId),
+                java.util.List.of(request, actor.sessionHash(), idempotencyKey));
+        resumeApproval.requireMatchingReservation(actor, contractId, reservationHash);
+        // 予約とHTTP台帳には承認を消費した元の試行を確定する。承認の短いTTLを過ぎても、
+        // 同じセッションはこの証拠でStripeの既存操作を照合できる。
+        Supplier<BillingContractCancelResponse> recover =
+                () -> cancelApplicationService.recoverResume(actorId, contractId, reservationHash);
+        return idempotent(authorization, actorId, METHOD_RESUME, contractId, idempotencyKey, reservationHash,
+                () -> {
+                    if (cancelApplicationService.hasResumeAttempt(actorId, contractId, reservationHash)) {
+                        return recover.get();
+                    }
+                    resumeApproval.consume(actor, contractId, request.version(), idempotencyKey,
+                            request.transactionId(), request.approvalContext());
+                    return cancelApplicationService.resume(actorId, contractId, request.version(), reservationHash,
+                            () -> resumeApproval.requireCurrentQuote(actor, contractId, request.version(),
+                                    idempotencyKey, request.approvalContext()));
+                }, recover);
     }
 
     // ============================================================
@@ -152,7 +178,8 @@ public class BillingContractCancelResumeController {
     private ResponseEntity<ApiResponse<BillingContractCancelResponse>> idempotent(
             CancelAuthorization authorization,
             Long actorId, String method, UUID contractId, String idempotencyKey,
-            BillingCancelRequest request, Supplier<BillingContractCancelResponse> action) {
+            Object request, Supplier<BillingContractCancelResponse> action,
+            Supplier<BillingContractCancelResponse> recoverFailed) {
 
         // 認可済みであることの証。null で呼べばここで落ちる（順序を人手の規律に委ねない）。
         if (authorization == null) {
@@ -168,6 +195,12 @@ public class BillingContractCancelResumeController {
             throw new BillingIdempotencyProcessingException(decision.retryAfterSeconds());
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
+            if (decision.responseStatus() == null && recoverFailed != null) {
+                var recovered = ApiResponse.of(recoverFailed.get());
+                idempotencyService.completeRecoveredResume(decision.id(), requestHash, HttpStatus.OK.value(),
+                        writeJson(recovered));
+                return ResponseEntity.ok(recovered);
+            }
             return replay(decision);
         }
 

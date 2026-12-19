@@ -152,18 +152,36 @@ public class BillingContractCancelApplicationService {
      * @return 撤回後の応答
      */
     public BillingContractCancelResponse resume(long actorId, UUID contractId, Long version) {
+        return resume(actorId, contractId, version, null, () -> {});
+    }
+
+    public BillingContractCancelResponse resume(long actorId, UUID contractId, Long version, String requestHash,
+            Runnable validateBeforeSend) {
         BillingContractEntity contract = loadManageable(actorId, contractId);
         audit(AuditEventType.BILLING_CANCEL_RESUME_REQUESTED, actorId, contract, null);
 
         try {
             BillingContractCancelResponse response =
-                    toResponse(billingContractCancelService.resumeCancel(contractId, version, actorId));
+                    toResponse(billingContractCancelService.resumeCancel(contractId, version, actorId, requestHash,
+                            validateBeforeSend));
             audit(AuditEventType.BILLING_CANCEL_RESUME_APPLIED, actorId, contract, null);
             return response;
         } catch (RuntimeException e) {
             audit(AuditEventType.BILLING_CANCEL_RESUME_FAILED, actorId, contract, errorCodeOf(e));
             throw e;
         }
+    }
+
+    boolean hasResumeAttempt(long actorId, UUID contractId, String requestHash) {
+        return billingContractCancelService.hasResumeAttempt(contractId, actorId, requestHash);
+    }
+
+    BillingContractCancelResponse recoverResume(long actorId, UUID contractId, String requestHash) {
+        var contract = loadManageable(actorId, contractId);
+        var response = toResponse(billingContractCancelService.recoverResume(contractId, actorId, requestHash,
+                () -> loadManageable(actorId, contractId)));
+        audit(AuditEventType.BILLING_CANCEL_RESUME_APPLIED, actorId, contract, null);
+        return response;
     }
 
     // ============================================================

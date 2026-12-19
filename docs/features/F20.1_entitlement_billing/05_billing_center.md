@@ -322,6 +322,10 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **D8 プロセス停止窓の回収**（正本に記載が無かった事項）: D1 は既存の「期末 deleted による自己修復」を外すため、次の3つの停止窓を回収する仕組みを持つ。(a) tx1 commit 後〜Stripe 呼出前、(b) Stripe 成功後〜tx2 開始前、(c) tx2 失敗後〜検疫記録前。手段は「Stripe の subscription metadata に `operationId` を保存する」＋「stale な `CREATED`/`CALLING_STRIPE` を定期走査して Stripe と再照合する」である。metadata が保存されなければ回収は原理的に成立しないため、Stripe 呼出は metadata を書く形で行う。走査は stale 判定のしきい値（経過時間）を持ち、進行中の正常な operation を横取りしない。回収は status 一致を条件とする条件付き UPDATE の更新件数だけを「自分が勝った」根拠とし、二重に pointer を解放しない。`customer.subscription.updated` は回収の入口として受け取る（プラン変更の `APPLIED` 判定は後続 PR の担当）。**回収経路自身は operation を作らない**（D2 と同じ扱い）。
 
+**承認済み解約撤回の照合（CMP-261215-0852）**: 撤回時に即時請求は発生しない。確認画面には現時点の次回請求額・内税・日付・既定手段を示し、送信直前に現在の契約・権限・見積りとの一致を再確認する。決済手段は契約に固定せず、請求時点でStripeが実際に使う既定手段を適用する。
+
+撤回の応答が不明なときは既存の操作とポインタを検疫に保持する。同じ現役の操作者・署名済みセッションが、同じ承認情報と冪等キーで要求を再送した場合、Stripe の subscription を読み、同じ customer・subscription・operation id と撤回済みフラグ、現在の期末を確認する。確証が揃った場合だけ、元の契約と権利を更新して同じキーへ成功応答を保存する。回収時にStripeへ変更を再送しない。未適用か不明かを区別できない応答や照合不一致では、別の操作を作らずポインタを保持する。運用照合には元の操作IDとStripeの要求・購読履歴を用い、Stripeに届かなかったことを確認できるまで検疫を解放しない。
+
 **引継との排他（正本に記載が無かった事項）**: 解約・撤回は `billing_payer_handover_requests.old_contract_id = {contractId}` かつ status が非終端なら 409 とする。判定は**旧契約基準**で行う —— `PENDING_HANDOVER` は引継の**新**契約の状態であり、利用者が操作するのは**旧**契約なので、契約の状態だけを見ると素通りする。
 
 **`step` 列の値集合（正本に記載が無かった事項）**: `billing_contract_operations.step VARCHAR(32) NOT NULL` は、operation の進行位置を kind ごとの遷移列として持つ。予約直後の初期値は `RECEIVED` であり、NOT NULL を満たす。status の遷移は `CREATED → CALLING_STRIPE`、`CALLING_STRIPE → {APPLIED | FAILED | RECONCILIATION_REQUIRED | CANCELLED}`、`RECONCILIATION_REQUIRED → {APPLIED | FAILED | CANCELLED}`（reconcile による確定）、`CREATED → CANCELLED`（Stripe を呼ぶ前に停止窓の回収で取り消される場合）の各辺だけを許し、逆行・飛び越しを拒否する。

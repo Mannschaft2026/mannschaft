@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("PR6a 解約/撤回 認可（D群 AC-50〜56・試練C red）")
-class BillingCancelResumeAuthzRedIT extends AbstractBillingCancelResumeApiIT {
+class BillingCancelResumeAuthzRedIT extends AbstractApprovedBillingResumeApiIT {
 
     private static final AtomicInteger SEQ = new AtomicInteger();
     private static final long TEAM_ID = 883_501L;
