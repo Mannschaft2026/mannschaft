@@ -136,6 +136,13 @@ async function verifyResult() {
         await loadFees()
         return
       }
+      if (result.data.status === 'CANCELLED' || result.data.status === 'REFUNDED') {
+        activeAttempt.value = null
+        sessionStorage.removeItem(STORAGE_KEY)
+        notification.error(t('tournament.fees.error_checkout'))
+        await loadFees()
+        return
+      }
       await new Promise(resolve => setTimeout(resolve, 500))
     }
     notification.info(t('payment.guardianBulkPayment.webhookPending'))
