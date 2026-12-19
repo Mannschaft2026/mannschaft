@@ -18,6 +18,7 @@ const { t } = useI18n()
 const busy = ref(false)
 const emailSent = ref(false)
 const emailUnavailable = ref(false)
+const passkeyFailed = ref(false)
 const code = ref('')
 const error = ref(false)
 const errorDetail = ref('')
@@ -27,6 +28,7 @@ watch(() => [props.open, props.organization, props.item, props.amount, props.pay
   generation++
   emailSent.value = false
   emailUnavailable.value = false
+  passkeyFailed.value = false
   code.value = ''
   error.value = false
   errorDetail.value = ''
@@ -66,6 +68,12 @@ function authenticated() {
   code.value = ''
   emit('authenticated')
 }
+async function tryPasskey() {
+  if (busy.value || completed.value || !props.open) return
+  const current = generation
+  await run(props.authenticatePasskey, authenticated)
+  if (current === generation && props.open && !completed.value) passkeyFailed.value = true
+}
 function sendEmail() {
   return run(async () => { await props.sendEmailCode(); return true }, () => { emailSent.value = true })
 }
@@ -89,8 +97,8 @@ function cancel() {
     </dl>
     <slot />
     <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>
-    <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="run(authenticatePasskey, authenticated)">{{ t('payment.purchaseReauth.passkey') }}</button>
-    <button v-if="emailAvailable && !emailUnavailable && !emailSent" type="button" data-testid="email" :disabled="busy || completed" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
+    <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="tryPasskey">{{ t('payment.purchaseReauth.passkey') }}</button>
+    <button v-if="emailAvailable && (!passkeyAvailable || passkeyFailed) && !emailUnavailable && !emailSent && !completed" type="button" data-testid="email" :disabled="busy" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>
     <form v-if="emailSent" @submit.prevent="run(() => authenticateEmail(code), authenticated)">
       <label for="purchase-reauth-code">{{ t('payment.purchaseReauth.code') }}</label>
       <input id="purchase-reauth-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" :disabled="busy || completed">

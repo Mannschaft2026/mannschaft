@@ -29,6 +29,7 @@ vi.mock('~/composables/useApi', () => ({ useApi: () => mockApi }))
 const confirmPaymentAction = vi.fn()
 
 mockNuxtImport('useI18n', () => () => ({
+  locale: { value: 'ja' },
   t: (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }))
@@ -54,6 +55,7 @@ mockNuxtImport('usePlanChangePolling', () => () => ({
 const CONTRACT_ID = '00000000-0000-7000-8000-000000000001'
 const PREVIEW_ID = '00000000-0000-7000-8000-000000000010'
 const CHANGE_ID = '00000000-0000-7000-8000-000000000020'
+const APPROVAL_ID = '00000000-0000-7000-8000-000000000030'
 const CLIENT_SECRET = 'pi_test_secret_value'
 
 function activePlanFixture(overrides: Record<string, unknown> = {}) {
@@ -119,6 +121,17 @@ function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION') {
       }
     }
     if (String(url).includes('/change-previews')) return previewResponse()
+    if (String(url).endsWith('/changes/approvals/prepare')) {
+      return { data: {
+        transactionId: APPROVAL_ID, contractId: CONTRACT_ID, previewId: PREVIEW_ID, fromPlan: 'BASIC', toPlan: 'FULL',
+        amount: 1500, currency: 'JPY', nextAmount: 2000, nextAt: '2026-10-01T00:00:00Z',
+        expiresAt: '2026-09-16T00:10:00Z',
+        lines: [{ amount: 1500, currency: 'JPY', description: '変更分' }],
+        nextLines: [{ amount: 2000, currency: 'JPY', description: '次月分' }],
+      } }
+    }
+    if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')
+    if (String(url).includes('/changes/approvals/email/')) return { data: {} }
     if (String(url).includes('/payment-action')) {
       return { data: { paymentAction: { type: 'use_stripe_sdk', clientSecret: CLIENT_SECRET, expiresAt: '2026-09-16T00:15:00Z' } } }
     }
@@ -143,6 +156,25 @@ async function openDialogAndSelectTarget(scopeKind: 'USER' | 'TEAM' | 'ORG', sco
   await flushPromises()
 
   return wrapper
+}
+
+async function confirmWithEmail(wrapper: Awaited<ReturnType<typeof openDialogAndSelectTarget>>) {
+  await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
+  await flushPromises()
+  expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+
+  const passkey = wrapper.find('[data-testid="passkey"]')
+  if (passkey.exists()) {
+    await passkey.trigger('click')
+    await flushPromises()
+  }
+  await wrapper.get('[data-testid="email"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('#purchase-reauth-code').setValue('123456')
+  const form = wrapper.findAll('form').find(candidate => candidate.find('#purchase-reauth-code').exists())
+  expect(form).toBeDefined()
+  await form?.trigger('submit')
+  await flushPromises()
 }
 
 beforeEach(() => {
@@ -174,15 +206,14 @@ describe.each([
     expect(wrapper.get('[data-testid="plan-change-amount-due-now"]').text()).toContain('1500')
 
     // 確定（AC-29〜31）: ここが no-op だった欠陥の本体
-    await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
-    await flushPromises()
+    await confirmWithEmail(wrapper)
 
     const changeCall = mockApi.mock.calls.find(([url]) => String(url).endsWith('/changes'))
     expect(changeCall).toBeDefined()
     expect(String(changeCall?.[0])).toBe(`/api/v1/me/billing/contracts/${CONTRACT_ID}/changes`)
     expect(changeCall?.[1]).toMatchObject({
       method: 'POST',
-      body: { previewId: PREVIEW_ID, version: 3 },
+      body: { previewId: PREVIEW_ID, version: 3, transactionId: APPROVAL_ID },
     })
   })
 })
@@ -192,8 +223,7 @@ describe('番人: REQUIRES_ACTION では payment-action を取得して 3DS を�
     installApiRouter('REQUIRES_ACTION')
     const wrapper = await openDialogAndSelectTarget('USER', '')
 
-    await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
-    await flushPromises()
+    await confirmWithEmail(wrapper)
 
     const actionCall = mockApi.mock.calls.find(([url]) => String(url).includes('/payment-action'))
     expect(actionCall).toBeDefined()
@@ -208,8 +238,7 @@ describe('番人: REQUIRES_ACTION では payment-action を取得して 3DS を�
     installApiRouter('REQUIRES_ACTION')
     const wrapper = await openDialogAndSelectTarget('USER', '')
 
-    await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
-    await flushPromises()
+    await confirmWithEmail(wrapper)
 
     expect(wrapper.html()).not.toContain(CLIENT_SECRET)
     expect(window.location.href).not.toContain(CLIENT_SECRET)
