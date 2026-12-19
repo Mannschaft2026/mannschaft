@@ -82,10 +82,11 @@ class BillingCheckoutApprovedFlow {
         } catch (IllegalArgumentException e) { throw unavailable(); }
     }
     private Map<String,String> expectedMetadata(BillingCheckoutAttemptTransactionService.Dispatch d) {
-        return Map.of("billingCheckoutAttemptId", d.attemptId().toString(), "billingContractId", d.contractId().toString(),
-                "billingQuoteId", d.quoteId().toString(), "billingApprovalId", d.approvalId().toString(),
-                "scopeKind", d.scopeKind(), "scopeId", Long.toString(d.scopeId()), "initialAmount", Long.toString(d.initialAmount()),
-                "monthlyAmount", Long.toString(d.monthlyAmount()), "nextStart", Long.toString(d.nextStart().getEpochSecond()), "stripePrice", d.stripePrice());
+        return Map.ofEntries(Map.entry("billingCheckoutAttemptId", d.attemptId().toString()), Map.entry("billingContractId", d.contractId().toString()),
+                Map.entry("billingQuoteId", d.quoteId().toString()), Map.entry("billingApprovalId", d.approvalId().toString()),
+                Map.entry("scopeKind", d.scopeKind()), Map.entry("scopeId", Long.toString(d.scopeId())), Map.entry("initialAmount", Long.toString(d.initialAmount())),
+                Map.entry("monthlyAmount", Long.toString(d.monthlyAmount())), Map.entry("nextStart", Long.toString(d.nextStart().getEpochSecond())), Map.entry("stripePrice", d.stripePrice()),
+                Map.entry("stripeTaxRate", d.stripeTaxRate()), Map.entry("taxBasisPoints", Integer.toString(d.taxBasisPoints())), Map.entry("taxName", d.taxName()));
     }
     private boolean blank(String s) { return s == null || s.isBlank(); }
     private BusinessException unavailable() { return new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE); }

@@ -34,9 +34,10 @@ class BillingCheckoutApprovedFlowTest {
         when(actual.getAmountTotal()).thenReturn(852L); when(actual.getCurrency()).thenReturn("jpy");
         when(actual.getExpiresAt()).thenReturn(d.expiresAt().getEpochSecond()); when(actual.getUrl()).thenReturn("https://checkout.stripe.com/c/pay/cs_fixed");
         when(actual.getSuccessUrl()).thenReturn("https://example.test/s"); when(actual.getCancelUrl()).thenReturn("https://example.test/c");
-        var metadata = Map.of("billingCheckoutAttemptId", attempt.toString(), "billingContractId", contract.toString(),
-                "billingQuoteId", quote.toString(), "billingApprovalId", approval.toString(), "scopeKind", "TEAM", "scopeId", "42",
-                "initialAmount", "852", "monthlyAmount", "3300", "nextStart", Long.toString(d.nextStart().getEpochSecond()), "stripePrice", "price_fixed");
+        var metadata = Map.ofEntries(Map.entry("billingCheckoutAttemptId", attempt.toString()), Map.entry("billingContractId", contract.toString()),
+                Map.entry("billingQuoteId", quote.toString()), Map.entry("billingApprovalId", approval.toString()), Map.entry("scopeKind", "TEAM"), Map.entry("scopeId", "42"),
+                Map.entry("initialAmount", "852"), Map.entry("monthlyAmount", "3300"), Map.entry("nextStart", Long.toString(d.nextStart().getEpochSecond())),
+                Map.entry("stripePrice", "price_fixed"), Map.entry("stripeTaxRate", "txr_fixed"), Map.entry("taxBasisPoints", "1000"), Map.entry("taxName", "消費税"));
         when(actual.getMetadata()).thenReturn(metadata);
         var response = service.create(5L, "session", quote, approval, approval.toString());
         assertThat(response.checkoutUrl()).isEqualTo("https://checkout.stripe.com/c/pay/cs_fixed");

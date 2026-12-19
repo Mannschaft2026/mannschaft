@@ -120,11 +120,12 @@ class BillingApprovedCheckoutStripeGateway {
         return match;
     }
     private Map<String,String> metadata(Terms t) {
-        return Map.of("billingCheckoutAttemptId", t.attemptId().toString(), "billingContractId", t.contractId().toString(),
-                "billingQuoteId", t.quoteId().toString(), "billingApprovalId", t.approvalId().toString(),
-                "scopeKind", t.scopeKind(), "scopeId", Long.toString(t.scopeId()),
-                "initialAmount", Long.toString(t.initialAmount()), "monthlyAmount", Long.toString(t.monthlyAmount()),
-                "nextStart", Long.toString(t.nextStart().getEpochSecond()), "stripePrice", t.price());
+        return Map.ofEntries(Map.entry("billingCheckoutAttemptId", t.attemptId().toString()), Map.entry("billingContractId", t.contractId().toString()),
+                Map.entry("billingQuoteId", t.quoteId().toString()), Map.entry("billingApprovalId", t.approvalId().toString()),
+                Map.entry("scopeKind", t.scopeKind()), Map.entry("scopeId", Long.toString(t.scopeId())),
+                Map.entry("initialAmount", Long.toString(t.initialAmount())), Map.entry("monthlyAmount", Long.toString(t.monthlyAmount())),
+                Map.entry("nextStart", Long.toString(t.nextStart().getEpochSecond())), Map.entry("stripePrice", t.price()),
+                Map.entry("stripeTaxRate", t.taxRate()), Map.entry("taxBasisPoints", Integer.toString(t.taxBasisPoints())), Map.entry("taxName", t.taxName()));
     }
     private RequestOptions options(String kind, UUID attempt) {
         return RequestOptions.builder().setIdempotencyKey("billing-approved-" + kind + "-" + attempt).build();
