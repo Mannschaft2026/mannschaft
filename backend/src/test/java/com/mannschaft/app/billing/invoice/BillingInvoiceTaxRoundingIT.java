@@ -22,6 +22,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BillingInvoiceTaxRoundingIT extends AbstractBillingInvoiceWebhookIT {
 
     @Test
+    void Stripeの内税請求書を実額で投影する() throws Exception {
+        String line = StripeWebhookPayloadFixture.lineObject("il_inclusive_852", "初回", 1L, 852L, 0L, 77L, true, 1000);
+        postSigned(StripeWebhookPayloadFixture.event("evt_inclusive_852", "invoice.paid",
+                StripeWebhookPayloadFixture.invoiceObject("in_inclusive_852", BILLING_CUSTOMER_REF,
+                        BILLING_SUBSCRIPTION_REF, "paid", "jpy", 852L, 0L, 77L, 852L, line)));
+        var invoice = requireInvoice("in_inclusive_852");
+        assertThat(invoice.getSubtotalAmount()).isEqualTo(852L);
+        assertThat(invoice.getTotalAmount()).isEqualTo(852L);
+        var stored = linesOf("in_inclusive_852").get(0);
+        assertThat(stored.getAmountExcludingTax()).isEqualTo(775L);
+        assertThat(stored.getTaxAmount()).isEqualTo(77L);
+        assertThat(stored.getAmountIncludingTax()).isEqualTo(852L);
+    }
+
+    @Test
     @DisplayName("AC34: 非 JPY の invoice は fail-closed で投影を拒否する")
     void AC34_非JPYはfailClosedで拒否する() throws Exception {
         String line = StripeWebhookPayloadFixture.lineObject(

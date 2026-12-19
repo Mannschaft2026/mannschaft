@@ -54,20 +54,15 @@ class BillingCheckoutInitialInvoiceTransactionService {
                         || !"paid".equals(invoice.status()) || invoice.subscriptionRef() != null
                         || !"JPY".equalsIgnoreCase(invoice.currency()) || attempt.getInitialAmount() <= 0
                         || invoice.total() != initial.path("amountIncludingTax").asLong()
-                        || invoice.tax() != initial.path("taxAmount").asLong()
-                        || invoice.total() - invoice.tax() != initial.path("amountExcludingTax").asLong()
                         || invoice.discount() != 0 || !invoice.linesComplete() || invoice.lines().size() != 1) {
                     throw new StripeWebhookRetryableException("初回 invoice と承認・契約・税額の照合に失敗しました");
                 }
                 var line = invoice.lines().get(0);
-                if (line.discountAmount() != 0 || line.taxAmount() != initial.path("taxAmount").asLong()
+                if (!line.taxInclusive() || line.amount() != invoice.total() || line.discountAmount() != 0
+                        || line.taxAmount() != invoice.tax()
                         || !Objects.equals(line.taxName(), initial.path("taxName").asText())
                         || !Objects.equals(line.taxRateBasisPoints(), initial.path("taxRateBasisPoints").intValue())) {
                     throw new StripeWebhookRetryableException("初回 invoice の税明細が承認内容と一致しません");
-                }
-                // 既存投影の内税ヘッダー検証を修正するまでは、実際の内税 invoice を恒久拒否させない。
-                if (invoice.subtotal() - invoice.discount() + invoice.tax() != invoice.total()) {
-                    throw new StripeWebhookRetryableException("内税 invoice の既存投影対応が未完了です");
                 }
                 projection.project(invoice, new BillingInvoiceOwner(customerId, contract.getId(),
                         customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId()),

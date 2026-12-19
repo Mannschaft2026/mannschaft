@@ -335,7 +335,8 @@ public class BillingInvoiceProjectionService {
         if (invoice.subtotal() < 0 || invoice.discount() < 0 || invoice.tax() < 0 || invoice.total() < 0) {
             throw reject("金額が負の invoice は投影しない: invoice=%s".formatted(invoice.id()));
         }
-        if (invoice.subtotal() - invoice.discount() + invoice.tax() != invoice.total()) {
+        long netSubtotal = invoice.subtotal() - invoice.discount();
+        if (invoice.total() < netSubtotal || invoice.total() - netSubtotal > invoice.tax()) {
             throw reject(("金額恒等式が破れているため投影しない: invoice=%s, subtotal=%d, discount=%d, tax=%d, total=%d")
                     .formatted(invoice.id(), invoice.subtotal(), invoice.discount(), invoice.tax(), invoice.total()));
         }
@@ -354,6 +355,9 @@ public class BillingInvoiceProjectionService {
         }
 
         long lineIncludingSum = 0L;
+        long lineTaxSum = 0L;
+        long exclusiveTaxSum = 0L;
+        boolean hasInclusiveTax = false;
         for (InvoiceLineView line : invoice.lines()) {
             if (line.id() == null || line.description() == null) {
                 throw reject("line の識別子/名称が欠けているため投影しない: invoice=%s".formatted(invoice.id()));
@@ -383,6 +387,17 @@ public class BillingInvoiceProjectionService {
             lineIncludingSum += line.taxInclusive()
                     ? line.amount() - line.discountAmount()
                     : line.amount() - line.discountAmount() + line.taxAmount();
+            lineTaxSum += line.taxAmount();
+            if (line.taxInclusive()) hasInclusiveTax = true;
+            else exclusiveTaxSum += line.taxAmount();
+        }
+        if (hasInclusiveTax && (lineTaxSum != invoice.tax()
+                || (invoice.subtotal() - invoice.discount() + exclusiveTaxSum != invoice.total()
+                    && invoice.subtotal() - invoice.discount() + invoice.tax() != invoice.total()))) {
+            throw reject("内税 invoice の税明細がヘッダと一致しません: invoice=" + invoice.id());
+        }
+        if (!hasInclusiveTax && invoice.subtotal() - invoice.discount() + invoice.tax() != invoice.total()) {
+            throw reject("金額恒等式が破れているため投影しない: invoice=" + invoice.id());
         }
         if (lineIncludingSum != invoice.total()) {
             throw reject("line の税込合計が invoice total と一致しないため投影しない: invoice=%s, lineSum=%d, total=%d"

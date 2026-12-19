@@ -114,6 +114,17 @@ class BillingInvoiceProjectionServiceTest {
     }
 
     @Test
+    void 内税のStripe実額を受理し税明細の不一致は拒否する() {
+        var inclusive = new InvoiceLineView("il_inclusive", "初回", BigDecimal.ONE,
+                852, 0, 77, true, false, 1000, "消費税", null, null, null);
+        service.validate(invoice("jpy", 852, 0, 77, 852, List.of(inclusive)));
+        assertThatThrownBy(() -> service.validate(invoice("jpy", 852, 0, 78, 852, List.of(inclusive))))
+                .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
+        assertThatThrownBy(() -> service.validate(invoice("jpy", 852, 0, 77, 929, List.of(inclusive))))
+                .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
+    }
+
+    @Test
     @DisplayName("上位変更の旧プラン控除だけを負額明細として受理する")
     void 上位変更の日割り控除だけを許可する() {
         String payload = """
