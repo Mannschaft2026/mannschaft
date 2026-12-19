@@ -2,6 +2,7 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
@@ -20,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,9 +55,7 @@ class ShiftBudgetSummaryRateBreakdownTest {
                 List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED)))
                 .willReturn(List.of(row("1300", "2"), row("1200.00", "1"), row("1200.0", "2"), row("0", "8")));
         var response = service.getConsumptionSummary(1L, 42L, true);
-        ObjectMapper mapper = new ObjectMapper();
-        JsonNode user = mapper.readTree(mapper.writerWithView(BudgetView.BudgetAdmin.class)
-                .writeValueAsString(response)).path("by_user").get(0);
+        JsonNode user = byUser(response).get(0);
         assertThat(user.path("amount").decimalValue()).isEqualByComparingTo("6200");
         assertThat(user.path("hours").decimalValue()).isEqualByComparingTo("13");
         JsonNode rates = user.path("rate_breakdown");
@@ -95,8 +95,46 @@ class ShiftBudgetSummaryRateBreakdownTest {
         assertThat(rates.get(1).path("amount").decimalValue()).isEqualByComparingTo("20");
     }
 
+    @Test
+    void 閲覧権限では人別の勤務日と金額を返し記録時給を出さない() throws Exception {
+        LocalDate firstDay = LocalDate.of(2026, 6, 1);
+        LocalDate secondDay = firstDay.plusDays(1);
+        given(consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(42L,
+                List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED)))
+                .willReturn(List.of(row(6L, "1000", "3", "JPY", secondDay),
+                        row(7L, "1000", "3", "JPY", secondDay),
+                        row(6L, "1300", "2", "JPY", firstDay),
+                        row(6L, "1200", "1", "JPY", firstDay),
+                        row(6L, "10", "1", "USD", firstDay)));
+
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        JsonNode users = mapper.readTree(mapper.writerWithView(BudgetView.BudgetViewer.class)
+                .writeValueAsString(service.getConsumptionSummary(1L, 42L, false))).path("by_user");
+        assertThat(users.size()).isEqualTo(2);
+        assertThat(users.get(0).path("user_id").longValue()).isEqualTo(6L);
+        assertThat(users.get(0).path("currency").isNull()).isTrue();
+        assertThat(users.get(0).has("rate_breakdown")).isFalse();
+        JsonNode days = users.get(0).path("work_date_breakdown");
+        assertThat(days.size()).isEqualTo(3);
+        assertThat(days.get(0).path("work_date").asText()).isEqualTo("2026-06-01");
+        assertThat(days.get(0).path("currency").asText()).isEqualTo("JPY");
+        assertThat(days.get(0).path("amount").decimalValue()).isEqualByComparingTo("3800");
+        assertThat(days.get(0).path("hours").decimalValue()).isEqualByComparingTo("3");
+        assertThat(days.get(0).has("hourly_rate_snapshot")).isFalse();
+        assertThat(days.get(1).path("currency").asText()).isEqualTo("USD");
+        assertThat(days.get(2).path("work_date").asText()).isEqualTo("2026-06-02");
+        assertThat(days.get(2).path("amount").decimalValue()).isEqualByComparingTo("3000");
+        assertThat(users.get(1).path("user_id").longValue()).isEqualTo(7L);
+        assertThat(users.get(1).path("hours").decimalValue()).isEqualByComparingTo("3");
+        assertThat(users.get(1).path("amount").decimalValue()).isEqualByComparingTo("3000");
+        assertThat(users.get(1).path("work_date_breakdown").get(0).path("work_date").asText())
+                .isEqualTo("2026-06-02");
+    }
+
     private JsonNode byUser(Object response) throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         return mapper.readTree(mapper.writerWithView(BudgetView.BudgetAdmin.class)
                 .writeValueAsString(response)).path("by_user");
     }
@@ -106,9 +144,14 @@ class ShiftBudgetSummaryRateBreakdownTest {
     }
 
     private ShiftBudgetConsumptionEntity row(String rate, String hours, String currency) {
+        return row(6L, rate, hours, currency, LocalDate.of(2026, 6, 1));
+    }
+
+    private ShiftBudgetConsumptionEntity row(Long userId, String rate, String hours, String currency,
+                                             LocalDate workDate) {
         BigDecimal r = new BigDecimal(rate);
         BigDecimal h = new BigDecimal(hours);
-        return ShiftBudgetConsumptionEntity.builder().userId(6L).hourlyRateSnapshot(r)
+        return ShiftBudgetConsumptionEntity.builder().userId(userId).workDate(workDate).hourlyRateSnapshot(r)
                 .hours(h).amount(r.multiply(h)).currency(currency).build();
     }
 }

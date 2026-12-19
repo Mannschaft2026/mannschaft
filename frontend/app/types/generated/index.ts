@@ -42041,7 +42041,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み) */
+        /** シフト予算消化サマリの人別・勤務日別の内訳を取得 */
         get: operations["getConsumptionSummary"];
         put?: never;
         post?: never;
@@ -85184,7 +85184,7 @@ export interface components {
             allocated_amount?: number;
             /** Format: int64 */
             allocation_id?: number;
-            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            /** @description 人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。 */
             by_user?: components["schemas"]["UserConsumptionDto"][];
             confirmed_amount?: number;
             consumed_amount?: number;
@@ -85204,9 +85204,18 @@ export interface components {
             amount?: number;
             currency?: string | null;
             hours?: number;
+            /** @description 記録時給別の内訳。予算管理権限を持つ場合に返す。 */
             rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
             /** Format: int64 */
             user_id?: number;
+            work_date_breakdown?: components["schemas"]["WorkDateConsumptionDto"][];
+        };
+        WorkDateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hours?: number;
+            /** Format: date */
+            work_date?: string;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];

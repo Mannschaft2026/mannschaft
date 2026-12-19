@@ -41,7 +41,7 @@ const budgetAccess = useShiftBudgetAdminAccess()
  * BE は権限が無ければ 403 を返す（その防御は外していない）。ここでは弾かれる操作を
  * そもそも画面に出さないために使う。CMP-260913-1251。
  */
-const { canManageBudget } = budgetAccess
+const { canManageBudget, canViewBudget } = budgetAccess
 const { ready } = useShiftBudgetViewGuard(budgetAccess)
 
 
@@ -438,8 +438,9 @@ watch(organizationId, () => {
   resetMonthlyClose()
   load()
 })
-watch(canManageBudget, (allowed) => {
-  if (!allowed) summaryAllocation.value = null
+watch([canViewBudget, canManageBudget], () => {
+  // 権限が変わった後は、以前の権限で読み込んだ明細を表示し続けない。
+  summaryAllocation.value = null
 })
 whenAdminGuardReady(ready, load)
 </script>
@@ -563,12 +564,12 @@ whenAdminGuardReady(ready, load)
                 <ConsumptionRateBadge :rate="consumptionRate(data)" />
               </template>
             </Column>
-            <!-- 列幅の下限を持たせる。mobile の共通 CSS がボタン文言の折返しを許すため、自動幅の表では
-                 「人別内訳」が 1 文字ずつ縦に並んでいた（CMP-260910-1559 アリシゼーション、390/360px） -->
-            <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="min-width: 8rem">
+            <!-- 列幅の下限を持たせる。mobile の共通 CSS では自動幅の表でボタン文言が
+                 1 文字ずつ折り返すため（CMP-260910-1559 アリシゼーション、390/360px） -->
+            <Column v-if="canViewBudget" :header="t('shiftBudget.allocation.actions')" style="min-width: 8rem">
               <template #body="{ data }: { data: AllocationResponse }">
                 <Button
-                  :label="t('shiftBudget.consumption.openByUser')"
+                  :label="t('shiftBudget.consumption.openSummary')"
                   :data-testid="`consumption-summary-open-${data.id}`"
                   severity="secondary"
                   class="min-h-11 min-w-11"
@@ -616,9 +617,10 @@ whenAdminGuardReady(ready, load)
     </template>
 
     <ConsumptionSummaryDialog
-      v-if="organizationId && canManageBudget"
+      v-if="organizationId && canViewBudget"
       :organization-id="organizationId"
       :allocation="summaryAllocation"
+      :show-recorded-rates="canManageBudget"
       @close="summaryAllocation = null"
     />
 
