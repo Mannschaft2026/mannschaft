@@ -705,6 +705,11 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     log.warn("Charge 取得失敗（receipt_url 省略）: chargeId={}", pi.getLatestCharge());
                 }
             }
+        } else if (stripeObject instanceof Charge charge && "charge.refunded".equals(eventType)) {
+            // charge.refunded は Refund ではなく Charge が正本。累計と実キャプチャ額で全額か判定する。
+            paymentIntentId = charge.getPaymentIntent();
+            refundAmount = charge.getAmountRefunded() == null ? null : BigDecimal.valueOf(charge.getAmountRefunded());
+            paymentIntentAmount = charge.getAmountCaptured() == null ? null : BigDecimal.valueOf(charge.getAmountCaptured());
         } else if (stripeObject instanceof Refund refundObj) {
             refundId = refundObj.getId();
             paymentIntentId = refundObj.getPaymentIntent();

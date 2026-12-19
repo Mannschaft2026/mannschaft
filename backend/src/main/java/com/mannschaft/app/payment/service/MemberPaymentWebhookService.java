@@ -123,9 +123,14 @@ public class MemberPaymentWebhookService {
             return;
         }
 
+        // 判定に必要な額が不明なイベントを全額返金として扱わず、Stripe に再送を要求する。
+        if (event.refundAmount() == null || event.paymentIntentAmount() == null
+                || event.refundAmount().signum() < 0 || event.paymentIntentAmount().signum() <= 0
+                || event.refundAmount().compareTo(event.paymentIntentAmount()) > 0) {
+            throw new StripeWebhookRetryableException("会費返金イベントの確定額を検証できません");
+        }
         // 全額返金か部分返金かを判定
-        if (event.refundAmount() != null && event.paymentIntentAmount() != null
-                && event.refundAmount().compareTo(event.paymentIntentAmount()) < 0) {
+        if (event.refundAmount().compareTo(event.paymentIntentAmount()) < 0) {
             // 部分返金: status は PAID のまま維持
             log.info("部分返金検知: paymentIntentId={}, refundAmount={}, totalAmount={}",
                     event.paymentIntentId(), event.refundAmount(), event.paymentIntentAmount());

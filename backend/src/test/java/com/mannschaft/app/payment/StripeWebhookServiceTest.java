@@ -235,6 +235,22 @@ class StripeWebhookServiceTest {
         }
 
         @Test
+        @DisplayName("会費返金イベントの金額が不明なら完了とせず再送を要求")
+        void 返金額不明は再送要求() {
+            var event = new StripePaymentProvider.WebhookEventInfo(
+                    "charge.refunded", null, "pi_refund", null, null,
+                    null, null, null, null, new BigDecimal("5000"), null);
+            given(stripePaymentProvider.constructEvent(any(), any())).willReturn(event);
+            given(escrowWebhookService.handleChargeRefunded("payload", "sig")).willReturn(false);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(1L)
+                    .status(PaymentStatus.PAID).build();
+            given(memberPaymentRepository.findByStripePaymentIntentId("pi_refund")).willReturn(Optional.of(payment));
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verify(memberPaymentRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("F22.1 charge.refunded: escrow 対象（謝礼）なら escrow が処理し会員費返金処理には行かない")
         void charge_refunded_謝礼はescrowが処理() {
             StripePaymentProvider.WebhookEventInfo event = new StripePaymentProvider.WebhookEventInfo(
