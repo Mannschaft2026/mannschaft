@@ -6,9 +6,11 @@ import java.util.Objects;
 /** 支払前の判定。Stripe の確定済み invoice と全ページの明細を呼出側が取得する。 */
 final class ApprovedPlanInvoiceVerifier {
     private ApprovedPlanInvoiceVerifier() { }
-    record Tax(String rateId, long amount) { }
+    record Tax(String rateId, long amount, boolean inclusive) {
+        Tax(String rateId, long amount) { this(rateId, amount, true); }
+    }
     record Discount(String discountId, long amount) { }
-    record Line(String description, long gross, long net, long tax, String currency,
+    record Line(String description, long amount, long net, long tax, String currency,
                 List<Tax> taxes, List<Discount> discounts) {
         Line { taxes = taxes == null ? null : List.copyOf(taxes); discounts = discounts == null ? null : List.copyOf(discounts); }
     }

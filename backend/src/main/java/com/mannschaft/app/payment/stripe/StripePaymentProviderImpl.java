@@ -1844,6 +1844,50 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
     }
 
+    @Override
+    public PreparedManualPlanInvoice prepareManualPlanInvoice(ManualPlanInvoiceTerms approval) {
+        var adapter = new ManualPlanInvoiceAdapter(new StripeManualPlanInvoiceIo());
+        var prepared = adapter.prepare(approvedManualPlanInvoice(approval));
+        return new PreparedManualPlanInvoice(prepared.invoiceId(), prepared.paymentIntentId());
+    }
+
+    @Override
+    public void payManualPlanInvoice(ManualPlanInvoiceTerms approval, PreparedManualPlanInvoice prepared) {
+        if (prepared == null) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        var adapter = new ManualPlanInvoiceAdapter(new StripeManualPlanInvoiceIo());
+        adapter.pay(approvedManualPlanInvoice(approval),
+                new ManualPlanInvoiceAdapter.Prepared(prepared.invoiceRef(), prepared.intentRef()));
+    }
+
+    private ApprovedPlanInvoiceVerifier.Terms approvedManualPlanInvoice(ManualPlanInvoiceTerms approval) {
+        if (approval == null || approval.amount() <= 0 || approval.lines() == null || approval.lines().isEmpty()
+                || approval.currency() == null || approval.currency().isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        String currency = approval.currency().toLowerCase(java.util.Locale.ROOT);
+        var lines = approval.lines().stream().map(line -> {
+            if (!currency.equalsIgnoreCase(line.currency()) || line.amount() == null || line.amountExcludingTax() == null
+                    || line.taxes() == null || line.discounts() == null
+                    || line.taxes().stream().anyMatch(tax -> tax.amount() == null || tax.taxRateRef() == null
+                            || tax.taxRateRef().isBlank() || tax.inclusive() == null)
+                    || line.discounts().stream().anyMatch(discount -> discount.amount() == null
+                            || discount.discountRef() == null || discount.discountRef().isBlank())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var taxes = line.taxes().stream().map(tax ->
+                    new ApprovedPlanInvoiceVerifier.Tax(tax.taxRateRef(), tax.amount(), tax.inclusive()))
+                    .sorted(java.util.Comparator.comparing(ApprovedPlanInvoiceVerifier.Tax::toString)).toList();
+            var discounts = line.discounts().stream().map(discount ->
+                    new ApprovedPlanInvoiceVerifier.Discount(discount.discountRef(), discount.amount()))
+                    .sorted(java.util.Comparator.comparing(ApprovedPlanInvoiceVerifier.Discount::toString)).toList();
+            return new ApprovedPlanInvoiceVerifier.Line(line.description(), line.amount(), line.amountExcludingTax(),
+                    taxes.stream().mapToLong(ApprovedPlanInvoiceVerifier.Tax::amount).sum(), currency, taxes, discounts);
+        }).toList();
+        return new ApprovedPlanInvoiceVerifier.Terms(approval.operationId(), approval.contractId(), approval.customerRef(),
+                approval.subscriptionRef(), approval.paymentMethodRef(), currency, approval.amount(),
+                approval.amountExcludingTax(), approval.taxAmount(), lines);
+    }
+
     private FutureInvoicePreview futureInvoice(Invoice invoice) {
         Long tax = previewTaxAmount(invoice);
         if (invoice.getCurrency() == null || invoice.getAmountDue() == null
@@ -1864,7 +1908,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
                 line.getPeriod() == null ? null : line.getPeriod().getStart(),
                 line.getPeriod() == null ? null : line.getPeriod().getEnd(),
-                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription()))
+                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(),
+                line.getDescription(),
+                line.getTaxAmounts() == null ? java.util.List.of() : line.getTaxAmounts().stream()
+                        .map(tax -> new InvoicePreviewTax(tax.getTaxRate(), tax.getAmount(), tax.getInclusive()))
+                        .sorted(java.util.Comparator.comparing(InvoicePreviewTax::toString)).toList(),
+                line.getDiscountAmounts() == null ? java.util.List.of() : line.getDiscountAmounts().stream()
+                        .map(discount -> new InvoicePreviewDiscount(discount.getDiscount(), discount.getAmount()))
+                        .sorted(java.util.Comparator.comparing(InvoicePreviewDiscount::toString)).toList()))
                 .sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
     }
 

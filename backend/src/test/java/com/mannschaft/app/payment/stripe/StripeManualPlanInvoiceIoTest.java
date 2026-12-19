@@ -146,6 +146,7 @@ class StripeManualPlanInvoiceIoTest {
         var tax = new InvoiceLineItem.TaxAmount();
         tax.setTaxRate("txr_approved");
         tax.setAmount(100L);
+        tax.setInclusive(true);
         invoiceLine.setTaxAmounts(List.of(tax));
         var lines = mock(InvoiceLineItemCollection.class);
         when(lines.autoPagingIterable()).thenReturn(List.of(invoiceLine));

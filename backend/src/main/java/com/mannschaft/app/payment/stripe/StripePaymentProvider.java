@@ -1120,8 +1120,30 @@ public interface StripePaymentProvider {
      * @param periodStartEpochSec 見積り対象期間の開始（null 可）
      * @param periodEndEpochSec   見積り対象期間の終了（null 可）
      */
+    record ManualPlanInvoiceTerms(String operationId, String contractId, String customerRef, String subscriptionRef,
+                                  String paymentMethodRef, String currency, long amount, long amountExcludingTax,
+                                  long taxAmount, java.util.List<InvoicePreviewLine> lines) {}
+    record PreparedManualPlanInvoice(String invoiceRef, String intentRef) {}
+
+    /** 確定した請求書と PaymentIntent を返す。自動回収やこの呼び出しでの支払は行わない。 */
+    PreparedManualPlanInvoice prepareManualPlanInvoice(ManualPlanInvoiceTerms approval);
+
+    /** 永続化した同じ請求書・PaymentIntentと承認内容が一致する場合に指定カードへ送信する。 */
+    void payManualPlanInvoice(ManualPlanInvoiceTerms approval, PreparedManualPlanInvoice prepared);
+
+    record InvoicePreviewTax(String taxRateRef, Long amount, Boolean inclusive) {}
+    record InvoicePreviewDiscount(String discountRef, Long amount) {}
     record InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
-                              Long periodStart, Long periodEnd, Boolean proration, String type, String priceRef, String description) {}
+                              Long periodStart, Long periodEnd, Boolean proration, String type, String priceRef,
+                              String description, java.util.List<InvoicePreviewTax> taxes,
+                              java.util.List<InvoicePreviewDiscount> discounts) {
+        public InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
+                                  Long periodStart, Long periodEnd, Boolean proration, String type,
+                                  String priceRef, String description) {
+            this(currency, amount, amountExcludingTax, quantity, periodStart, periodEnd, proration, type, priceRef,
+                    description, null, null);
+        }
+    }
     record FutureInvoicePreview(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
                                 Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines) {}
     record InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,

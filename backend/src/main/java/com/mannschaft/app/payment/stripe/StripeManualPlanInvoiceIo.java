@@ -55,7 +55,7 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
     public void addLine(String invoiceId, ApprovedPlanInvoiceVerifier.Terms terms,
             ApprovedPlanInvoiceVerifier.Line line, int index, String key) {
         var request = InvoiceItemCreateParams.builder().setInvoice(invoiceId).setCustomer(terms.customer())
-                .setCurrency(line.currency()).setAmount(line.gross()).setDescription(line.description())
+                .setCurrency(line.currency()).setAmount(line.amount()).setDescription(line.description())
                 .setDiscountable(!line.discounts().isEmpty())
                 .putMetadata(LINE_INDEX, Integer.toString(index));
         line.taxes().forEach(tax -> request.addTaxRate(tax.rateId()));
@@ -143,10 +143,13 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
     private ApprovedPlanInvoiceVerifier.Line readLine(InvoiceLineItem line) {
         List<ApprovedPlanInvoiceVerifier.Tax> taxes = line.getTaxAmounts() == null ? List.of()
                 : line.getTaxAmounts().stream()
-                        .map(tax -> new ApprovedPlanInvoiceVerifier.Tax(tax.getTaxRate(), tax.getAmount())).toList();
+                        .map(tax -> new ApprovedPlanInvoiceVerifier.Tax(tax.getTaxRate(), tax.getAmount(),
+                                Objects.requireNonNull(tax.getInclusive())))
+                        .sorted(Comparator.comparing(ApprovedPlanInvoiceVerifier.Tax::toString)).toList();
         List<ApprovedPlanInvoiceVerifier.Discount> discounts = line.getDiscountAmounts() == null ? List.of()
                 : line.getDiscountAmounts().stream().map(discount ->
-                        new ApprovedPlanInvoiceVerifier.Discount(discount.getDiscount(), discount.getAmount())).toList();
+                        new ApprovedPlanInvoiceVerifier.Discount(discount.getDiscount(), discount.getAmount()))
+                        .sorted(Comparator.comparing(ApprovedPlanInvoiceVerifier.Discount::toString)).toList();
         long tax = taxes.stream().mapToLong(ApprovedPlanInvoiceVerifier.Tax::amount).sum();
         return new ApprovedPlanInvoiceVerifier.Line(line.getDescription(), line.getAmount(), line.getAmountExcludingTax(),
                 tax, line.getCurrency(), taxes, discounts);
