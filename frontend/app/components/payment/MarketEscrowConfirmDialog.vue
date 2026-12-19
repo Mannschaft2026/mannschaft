@@ -26,6 +26,7 @@ import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import type { StripeElements, Stripe } from '@stripe/stripe-js'
 import type { RecruitmentPaymentResponse } from '~/types/marketPayment'
+import { parseApiError } from '~/utils/apiError'
 
 interface Props {
   /** ダイアログ表示状態（v-model:visible）。 */
@@ -47,6 +48,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const marketPaymentApi = useMarketPaymentApi()
 const { mountPaymentElement, confirmPayment } = useStripeSetup()
+const approval = useEscrowPaymentApproval()
+const reauthOpen = ref(false)
+const approvalVerified = ref(false)
+const awaitingWebhook = ref(false)
+let approvalGeneration = 0
 
 const loading = ref(false)
 const view = ref<RecruitmentPaymentResponse | null>(null)
@@ -68,7 +74,7 @@ const needsConfirm = computed(() => !!view.value?.clientSecret)
 /** 既に与信確定済み（再 confirm 不要）。 */
 const alreadyAuthorized = computed(
   () => view.value != null
-    && !view.value.clientSecret
+    && !view.value.confirmationRequired
     && view.value.status !== 'PENDING_CONFIRMATION'
     && view.value.status !== 'DEFERRED'
     && view.value.status !== 'HELD',
@@ -94,6 +100,10 @@ function teardownElement() {
 }
 
 async function load() {
+  approvalGeneration++
+  approval.prepared.value = null
+  approvalVerified.value = false
+  reauthOpen.value = false
   loading.value = true
   errorMessage.value = null
   notReady.value = false
@@ -105,10 +115,12 @@ async function load() {
       props.participantId,
     )
     view.value = res.data
-    // manual/automatic とも、clientSecret が払い手本人へ返った場合は PaymentElement をマウント。
-    if (view.value.clientSecret) {
-      await mountElement(view.value.clientSecret)
+    if (awaitingWebhook.value && !res.data.confirmationRequired && ['AUTHORIZED', 'CAPTURED'].includes(res.data.status)) {
+      emit('confirmed', res.data.escrowTransactionId)
+      awaitingWebhook.value = false
+      close()
     }
+
   } catch (e: unknown) {
     // 404（escrow 未準備）はリトライ案内、それ以外は明示エラー（握り潰さない）。
     const status = extractHttpStatus(e)
@@ -120,6 +132,42 @@ async function load() {
     }
   } finally {
     loading.value = false
+  }
+}
+
+
+async function startApproval() {
+  if (!view.value || loading.value) return
+  const generation = ++approvalGeneration
+  loading.value = true
+  errorMessage.value = null
+  try {
+    await approval.prepare(view.value.escrowTransactionId)
+    if (generation !== approvalGeneration || !props.visible) return
+    reauthOpen.value = true
+  } catch (e: unknown) {
+    errorMessage.value = e instanceof Error ? e.message : t('market.payment.confirm.loadFailed')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function approved() {
+  reauthOpen.value = false
+  if (submitting.value || !view.value) return
+  approvalVerified.value = true
+  const generation = approvalGeneration
+  submitting.value = true
+  try {
+    const secret = await approval.paymentIntent()
+    if (generation !== approvalGeneration || !props.visible || !view.value) return
+    view.value = { ...view.value, clientSecret: secret }
+    await mountElement(secret)
+  } catch (e: unknown) {
+    if (parseApiError(e).code === 'PAYMENT_APPROVAL_001') approvalVerified.value = false
+    errorMessage.value = e instanceof Error ? e.message : t('market.payment.confirm.loadFailed')
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -148,11 +196,22 @@ async function onConfirmPayment() {
     const returnUrl = window.location.href
     const result = await confirmPayment({ stripe, elements, returnUrl })
     if (result.status === 'succeeded') {
-      emit('confirmed', view.value!.escrowTransactionId)
-      close()
+      awaitingWebhook.value = true
+      const current = await marketPaymentApi.getRecruitmentPaymentIntent(props.listingId, props.participantId)
+      view.value = current.data
+      if (!current.data.confirmationRequired && ['AUTHORIZED', 'CAPTURED'].includes(current.data.status)) {
+        awaitingWebhook.value = false
+        emit('confirmed', current.data.escrowTransactionId)
+        close()
+      } else {
+        awaitingWebhook.value = true
+        errorMessage.value = t('market.payment.confirm.preparing')
+      }
     } else {
       errorMessage.value = result.message
     }
+  } catch (e: unknown) {
+    errorMessage.value = e instanceof Error ? e.message : t('market.payment.confirm.loadFailed')
   } finally {
     // 3DS リダイレクト時はこの行に到達しない。
     submitting.value = false
@@ -174,6 +233,11 @@ watch(
     if (v) {
       void load()
     } else {
+      approvalGeneration++
+      approval.prepared.value = null
+      approvalVerified.value = false
+      awaitingWebhook.value = false
+      reauthOpen.value = false
       teardownElement()
     }
   },
@@ -276,6 +340,8 @@ function extractHttpStatus(e: unknown): number | null {
         </p>
       </template>
 
+      <p v-if="errorMessage && !needsConfirm" class="text-sm text-red-600" role="alert">{{ errorMessage }}</p>
+
       <!-- DEFERRED: 7日超 fallback -->
       <p v-else-if="isDeferred" class="text-sm text-surface-700">
         {{ t('market.payment.confirm.deferredNotice') }}
@@ -304,6 +370,18 @@ function extractHttpStatus(e: unknown): number | null {
         :disabled="submitting"
         @click="close"
       />
+      <Button
+        v-if="view?.confirmationRequired && !needsConfirm && !awaitingWebhook"
+        :label="t('market.payment.confirm.submit')"
+        :disabled="loading || submitting"
+        @click="approvalVerified ? approved() : startApproval()"
+      />
+      <Button
+        v-if="awaitingWebhook"
+        :label="t('market.payment.confirm.retry')"
+        :disabled="loading || submitting"
+        @click="load"
+      />
       <!-- clientSecret あり: 与信・即時徴収確認 -->
       <Button
         v-if="needsConfirm"
@@ -316,10 +394,24 @@ function extractHttpStatus(e: unknown): number | null {
       />
       <!-- DEFERRED / AUTHORIZED 等: 確認不要なので閉じる -->
       <Button
-        v-else-if="view && !isHeld && !notReady"
+        v-else-if="view && !view.confirmationRequired && !isHeld && !notReady"
         :label="t('button.close')"
         @click="onProceedWithoutConfirm"
       />
     </template>
   </Dialog>
+  <PurchaseReauthDialog
+    v-if="approval.prepared.value"
+    :open="reauthOpen"
+    :organization="approval.prepared.value.payeeName"
+    :item="approval.prepared.value.listingTitle"
+    :amount="`${approval.prepared.value.amount.toLocaleString()} ${approval.prepared.value.currency}`"
+    :passkey-available="approval.passkeyAvailable.value"
+    :email-available="true"
+    :authenticate-passkey="approval.authenticatePasskey"
+    :send-email-code="approval.sendEmailCode"
+    :authenticate-email="approval.authenticateEmail"
+    @cancel="reauthOpen = false"
+    @authenticated="approved"
+  />
 </template>

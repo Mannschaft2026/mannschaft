@@ -24,7 +24,7 @@ import type {
  *
  * 第二陣（EscrowPaymentController）で札主の決済確認 EP が実装されたため、従来「BE 欠落」として
  * 対象外にしていた謝礼決済確認 UI（札主のカード confirm）を本配線で有効化する。
- * clientSecret は GET payment-intent が支払者本人 × PENDING_CONFIRMATION 時のみ返す。
+ * clientSecret は承認済みの専用 API から取得する。
  *
  * フォロー Wave A（#1452）で受取側のエスクロー一覧 EP（GET /escrow/received）が実装されたため、
  * 受取側 ADMIN 向けの返金管理画面（一覧→返金）を本格化できる。一覧は scopeKind/scopeId で受取 scope を
@@ -55,7 +55,7 @@ export function useMarketPaymentApi() {
 
   /**
    * 札主の決済確認ビューを取得する（謝礼エスクローの clientSecret＋手数料内訳＋状態・第二陣 #1443）。
-   * clientSecret は支払者本人 × PENDING_CONFIRMATION 時のみ非 null。
+   * 通常照会で clientSecret は返さない。
    * escrow 未準備（成立リスナ @Async 遅延）の場合 BE は 404 を返すため、呼び出し側でリトライ案内する。
    */
   async function getRecruitmentPaymentIntent(listingId: number, participantId: number) {
@@ -88,7 +88,7 @@ export function useMarketPaymentApi() {
     return api<ReceivedEscrowPage>('/api/v1/payment/escrow/received', { query })
   }
 
-  /** エスクロー状態を照会する（支払者本人=clientSecret 含む / 受取側 ADMIN=状態・金額のみ）。 */
+  /** エスクロー状態を照会する（支払者本人 / 受取側 ADMIN の状態・金額）。 */
   async function getEscrow(escrowId: string) {
     return api<{ data: RecruitmentPaymentResponse }>(
       `/api/v1/payment/escrow/${escrowId}`,

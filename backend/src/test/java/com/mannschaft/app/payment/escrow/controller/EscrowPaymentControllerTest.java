@@ -83,18 +83,19 @@ class EscrowPaymentControllerTest {
     }
 
     @Test
-    @DisplayName("GET 決済確認: 札主本人×PENDING_CONFIRMATION→200・clientSecret＋手数料内訳（camelCase）")
-    void recruitmentPaymentIntent_payer_returnsClientSecret() throws Exception {
+    @DisplayName("GET 決済確認: 札主本人×PENDING_CONFIRMATION→200・手数料内訳と承認要否")
+    void recruitmentPaymentIntent_payer_returnsApprovalRequirement() throws Exception {
         // 引数個数を Controller の呼び出し（sourceKind, listingId, participantId, actorUserId の 4 個）に一致させる。
         given(escrowQueryService.getRecruitmentPaymentView(
                 eq(EscrowSourceKind.RECRUITMENT), eq(100L), eq(200L), eq(PAYER_USER_ID)))
                 .willReturn(new EscrowQueryService.PaymentView(
-                        ESCROW_ID, EscrowStatus.PENDING_CONFIRMATION, "pi_abc_secret",
-                        10_000L, 10_250L, 500L));
+                        ESCROW_ID, EscrowStatus.PENDING_CONFIRMATION, null,
+                        10_000L, 10_250L, 500L, true));
 
         mockMvc.perform(get("/api/v1/payment/escrow/recruitment/100/200/payment-intent"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.clientSecret").value("pi_abc_secret"))
+                .andExpect(jsonPath("$.data.clientSecret").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.confirmationRequired").value(true))
                 .andExpect(jsonPath("$.data.status").value("PENDING_CONFIRMATION"))
                 .andExpect(jsonPath("$.data.escrowTransactionId").value(ESCROW_ID.toString()))
                 .andExpect(jsonPath("$.data.faceAmount").value(10_000))
@@ -111,7 +112,7 @@ class EscrowPaymentControllerTest {
         given(escrowQueryService.getEscrowView(eq(ESCROW_ID), eq(PAYER_USER_ID)))
                 .willReturn(new EscrowQueryService.PaymentView(
                         ESCROW_ID, EscrowStatus.PENDING_CONFIRMATION, null,
-                        10_000L, 10_250L, 500L));
+                        10_000L, 10_250L, 500L, false));
 
         mockMvc.perform(get("/api/v1/payment/escrow/" + ESCROW_ID))
                 .andExpect(status().isOk())
