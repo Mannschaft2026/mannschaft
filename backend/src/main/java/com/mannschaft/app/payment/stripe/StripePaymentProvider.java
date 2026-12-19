@@ -1146,6 +1146,17 @@ public interface StripePaymentProvider {
     /** 永続化した同じ請求書・PaymentIntentと承認内容が一致する場合に指定カードへ送信する。 */
     void payManualPlanInvoice(ManualPlanInvoiceTerms approval, PreparedManualPlanInvoice prepared);
 
+    /** 権限・承認・送信済み予約の照合後、同じ請求書に必要な追加認証を読み取る。 */
+    java.util.Optional<ManualPlanInvoiceAction> findManualPlanInvoiceAction(
+            ManualPlanInvoiceTerms approval, PreparedManualPlanInvoice prepared, java.time.Instant expiresAt);
+
+    record ManualPlanInvoiceAction(String clientSecret, java.time.Instant expiresAt) {
+        @Override
+        public String toString() {
+            return "ManualPlanInvoiceAction[clientSecret=redacted, expiresAt=" + expiresAt + "]";
+        }
+    }
+
     record InvoicePreviewTax(String taxRateRef, Long amount, Boolean inclusive) {}
     record InvoicePreviewDiscount(String discountRef, Long amount) {}
     record InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,

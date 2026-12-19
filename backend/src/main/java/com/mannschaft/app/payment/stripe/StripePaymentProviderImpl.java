@@ -1860,6 +1860,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public java.util.Optional<ManualPlanInvoiceAction> findManualPlanInvoiceAction(
+            ManualPlanInvoiceTerms approval, PreparedManualPlanInvoice prepared, java.time.Instant expiresAt) {
+        if (prepared == null) return java.util.Optional.empty();
+        return new StripeManualPlanInvoiceIo().findAction(prepared.invoiceRef(), prepared.intentRef(),
+                approvedManualPlanInvoice(approval), expiresAt, java.time.Clock.systemUTC());
+    }
+
+    @Override
     public ManualPlanInvoiceRefund refundManualPlanInvoice(ManualPlanRefundTerms terms, String idempotencyKey) {
         return new StripeManualPlanInvoiceRefund().submit(terms, idempotencyKey);
     }
