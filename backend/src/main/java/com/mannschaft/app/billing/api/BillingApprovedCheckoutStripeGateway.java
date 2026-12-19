@@ -4,6 +4,9 @@ import com.stripe.exception.StripeException;
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
 import com.stripe.model.SubscriptionSchedule;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.SetupIntent;
+import com.stripe.model.PaymentMethod;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
@@ -29,6 +32,9 @@ class BillingApprovedCheckoutStripeGateway {
         if (blank(sessionId)) throw new IllegalArgumentException("session required");
         return Session.retrieve(sessionId);
     }
+    PaymentIntent retrievePaymentIntent(String id) throws StripeException { return PaymentIntent.retrieve(id); }
+    SetupIntent retrieveSetupIntent(String id) throws StripeException { return SetupIntent.retrieve(id); }
+    PaymentMethod retrievePaymentMethod(String id) throws StripeException { return PaymentMethod.retrieve(id); }
 
     Session createCheckout(Terms t) throws StripeException {
         validate(t);

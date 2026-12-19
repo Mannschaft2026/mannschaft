@@ -12,6 +12,7 @@ import com.mannschaft.app.common.UuidV7;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -52,7 +53,7 @@ class BillingCheckoutAttemptTransactionService {
     record VerifiedCheckoutEvidence(String eventId, String sessionId, String sessionStatus, String mode,
             String paymentStatus, String customer, String currency, Long amountTotal, String intentId,
             String intentStatus, String intentCustomer, String intentUsage, String intentCurrency, Long intentAmountReceived,
-            String invoiceId, String paymentMethodId,
+            String invoiceId, Map<String, String> sessionMetadata, Map<String, String> intentMetadata, String paymentMethodId,
             String paymentMethodCustomer) { }
     /** Stripe API から取得した Schedule。未検証の Webhook payload を直接使わない。 */
     record VerifiedScheduleEvidence(String scheduleId, String scheduleStatus, String customer, String paymentMethodId,
@@ -141,11 +142,12 @@ class BillingCheckoutAttemptTransactionService {
                 || !Objects.equals(e.sessionId(), attempt.getStripeSessionRef())
                 || !"complete".equals(e.sessionStatus())
                 || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
+                || !attempt.getCurrency().equalsIgnoreCase(e.currency())
                 || !Objects.equals(e.intentCustomer(), attempt.getStripeCustomerRef())
                 || !Objects.equals(e.paymentMethodCustomer(), attempt.getStripeCustomerRef())
+                || !checkoutMetadata(attempt).equals(e.sessionMetadata()) || !checkoutMetadata(attempt).equals(e.intentMetadata())
                 || !"succeeded".equals(e.intentStatus()) || !"off_session".equals(e.intentUsage())
                 || (paid && (!"payment".equals(e.mode()) || !"paid".equals(e.paymentStatus())
-                    || !attempt.getCurrency().equalsIgnoreCase(e.currency())
                     || !Objects.equals(e.amountTotal(), attempt.getInitialAmount())
                     || !attempt.getCurrency().equalsIgnoreCase(e.intentCurrency())
                     || !Objects.equals(e.intentAmountReceived(), attempt.getInitialAmount()) || blank(e.invoiceId())))
@@ -154,6 +156,25 @@ class BillingCheckoutAttemptTransactionService {
             throw conflict();
         }
         attempt.recordInitial(e.eventId(), e.intentId(), e.invoiceId(), e.paymentMethodId(), clock.instant());
+    }
+
+    private Map<String, String> checkoutMetadata(BillingCheckoutAttemptEntity attempt) {
+        try {
+            var snapshot = mapper.readTree(attempt.getQuoteSnapshot());
+            var monthly = snapshot.path("monthly");
+            if (!snapshot.path("scopeKind").isTextual() || !snapshot.path("scopeId").isIntegralNumber()
+                    || !snapshot.path("stripeTaxRate").isTextual() || !monthly.path("taxName").isTextual()
+                    || !monthly.path("taxRateBasisPoints").isIntegralNumber()) throw conflict();
+            return Map.ofEntries(Map.entry("billingCheckoutAttemptId", attempt.getId().toString()),
+                    Map.entry("billingContractId", attempt.getContractId().toString()), Map.entry("billingQuoteId", attempt.getQuoteId().toString()),
+                    Map.entry("billingApprovalId", attempt.getApprovalId().toString()), Map.entry("scopeKind", snapshot.path("scopeKind").asText()),
+                    Map.entry("scopeId", snapshot.path("scopeId").asText()), Map.entry("initialAmount", attempt.getInitialAmount().toString()),
+                    Map.entry("monthlyAmount", attempt.getMonthlyAmount().toString()), Map.entry("nextStart", Long.toString(attempt.getNextStartAt().getEpochSecond())),
+                    Map.entry("stripePrice", attempt.getStripePriceRef()), Map.entry("stripeTaxRate", snapshot.path("stripeTaxRate").asText()),
+                    Map.entry("taxBasisPoints", monthly.path("taxRateBasisPoints").asText()), Map.entry("taxName", monthly.path("taxName").asText()));
+        } catch (JsonProcessingException | NullPointerException e) {
+            throw conflict();
+        }
     }
 
     @Transactional
