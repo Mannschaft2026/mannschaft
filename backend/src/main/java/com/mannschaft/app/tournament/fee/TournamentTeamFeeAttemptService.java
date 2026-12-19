@@ -127,7 +127,8 @@ public class TournamentTeamFeeAttemptService {
             if (!"SENDING".equals(a.state()) || (a.stripeSessionId() != null && !a.stripeSessionId().equals(sessionId))) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
-            var payment = payments.findById(a.paymentId()).orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
+            var payment = payments.findByIdAndPaymentItemId(a.paymentId(), a.item())
+                    .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
             if (payment.getStripeCheckoutSessionId() != null && !payment.getStripeCheckoutSessionId().equals(sessionId)) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
