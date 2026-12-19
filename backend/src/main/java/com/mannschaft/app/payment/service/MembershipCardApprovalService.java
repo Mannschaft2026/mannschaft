@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
 import com.mannschaft.app.auth.service.UserEligibilityQueryService;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.entity.MembershipCardSetupEntity;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.MembershipCardSetupRepository;
@@ -58,8 +59,9 @@ public class MembershipCardApprovalService {
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional(readOnly = true)
+    /** 承認用の表示情報を読み取る。カード登録の開始と確定では行ロック下で再照合する。 */
     public ActionBinding binding(PaymentApprovalActor actor) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (!eligibility.findEligibleUserIds(List.of(actor.userId())).contains(actor.userId())) {
             throw approvalRequired();
         }

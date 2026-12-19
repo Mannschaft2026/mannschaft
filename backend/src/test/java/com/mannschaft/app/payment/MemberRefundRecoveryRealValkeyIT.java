@@ -2,6 +2,7 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
@@ -11,6 +12,7 @@ import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
 import com.mannschaft.app.payment.repository.MemberRefundReauthorizationRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
+import com.mannschaft.app.payment.service.MemberRefundApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
@@ -36,6 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -62,6 +65,7 @@ class MemberRefundRecoveryRealValkeyIT extends AbstractMySqlIntegrationTest {
     @Autowired private MemberRefundAttemptRepository attempts;
     @Autowired private MemberRefundReauthorizationRepository reauthorizations;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private MemberRefundApprovalService refunds;
     @Autowired private EntityManager em;
     @MockitoBean private StripePaymentProvider stripe;
 
@@ -69,6 +73,16 @@ class MemberRefundRecoveryRealValkeyIT extends AbstractMySqlIntegrationTest {
         String path() {
             return "/api/v1/organizations/" + scope.parentOrgId + "/payment-items/" + itemId + "/payments/" + paymentId + "/refund";
         }
+    }
+
+    @Test
+    void 返金見積りは他のトランザクション内で開始できない() {
+        var actor = new PaymentApprovalActor(1L, "session");
+        var transaction = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transaction.execute(status -> refunds.prepare(
+                MemberRefundApprovalService.Scope.ORGANIZATION, 1L, 2L, 3L, actor)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test

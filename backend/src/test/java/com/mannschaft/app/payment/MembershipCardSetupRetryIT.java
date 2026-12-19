@@ -20,9 +20,12 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
@@ -45,7 +48,17 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
     @Autowired private MembershipCardApprovalService cards;
     @Autowired private PaymentApprovalService approvals;
     @Autowired private PaymentApprovalStore approvalStore;
+    @Autowired private PlatformTransactionManager transactionManager;
     @MockitoBean private StripePaymentProvider stripe;
+
+    @Test
+    void rejectsReadingCardApprovalInsideAnotherTransaction() {
+        var actor = new PaymentApprovalActor(1L, "session");
+        var transaction = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transaction.execute(status -> cards.binding(actor)))
+                .isInstanceOf(IllegalStateException.class);
+    }
 
     @Test
     void resumesSetupWithTheSameProviderKeyAfterAResponseFailure() throws Exception {

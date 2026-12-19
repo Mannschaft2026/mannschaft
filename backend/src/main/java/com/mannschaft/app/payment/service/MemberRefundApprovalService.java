@@ -8,6 +8,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.PaymentMethod;
 import com.mannschaft.app.payment.PaymentStatus;
@@ -54,8 +55,9 @@ public class MemberRefundApprovalService {
     private record Snapshot(MemberPaymentEntity payment, PaymentItemEntity item,
                             StripePaymentProvider.RefundableCharge charge) { }
 
-    @Transactional(readOnly = true)
+    /** 見積の取得だけを行い、返金実行時に同じ条件を行ロック下で再照合する。 */
     public Prepared prepare(Scope scope, Long scopeId, Long itemId, Long paymentId, PaymentApprovalActor actor) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         var item = authorize(scope, scopeId, itemId, actor);
         var payment = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
