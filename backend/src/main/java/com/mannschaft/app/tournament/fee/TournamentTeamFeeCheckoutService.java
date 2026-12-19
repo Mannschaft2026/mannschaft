@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class TournamentTeamFeeCheckoutService {
     private final TournamentTeamFeeApprovalService quotes;
+    private final TournamentFeeService tournaments;
     private final TournamentTeamFeeAttemptService attempts;
     private final PaymentApprovalService approvals;
     private final StripeCustomerRepository customers;
@@ -115,8 +116,8 @@ public class TournamentTeamFeeCheckoutService {
         }
         var attempt = attempts.find(approvalId);
         if (attempt == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        var quote = quotes.quote(org, tournament, fee, team, actor);
-        attempts.requireSame(attempt, actor, key, quote.binding());
+        tournaments.requireTeamFeeAccess(org, tournament, fee, team, actor.userId());
+        attempts.requireOwner(attempt, actor, key, fee, team);
         var payment = payments.findById(attempt.paymentId())
                 .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
         return new Status(payment.getStatus().name());

@@ -169,6 +169,14 @@ public class TournamentFeeService {
     // 支払い導線（自チーム ADMIN/DEPUTY_ADMIN）
     // ========================================================================
 
+    /** 現在も当該チームの代表であり、この大会費の対象であることを確認する。 */
+    public void requireTeamFeeAccess(Long organizationId, Long tournamentId, UUID feeId, Long teamId, Long userId) {
+        findTournamentInOrgOrThrow(organizationId, tournamentId);
+        TournamentFeeEntity fee = findFeeInScopeOrThrow(feeId, organizationId, tournamentId);
+        requireTeamRepresentative(userId, teamId);
+        requireTeamIsTarget(fee, teamId);
+    }
+
     /** 自チームの代表資格と、大会・主催者・支払項目の対応を確認する。 */
     public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
                                       UUID feeId, Long teamId, String teamSlug, Long paymentItemId, String feeTitle,

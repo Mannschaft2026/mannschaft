@@ -78,6 +78,14 @@ public class TournamentTeamFeeAttemptService {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
     }
+    public void requireOwner(Attempt a, PaymentApprovalActor actor, String clientKey, UUID feeId, Long teamId) {
+        if (!a.payer().equals(actor.userId()) || !a.session().equals(actor.sessionHash())
+                || !a.keyHash().equals(vault.hash(clientKey)) || !a.team().equals(teamId)
+                || !a.binding().purchaseKey().equals(feeId.toString())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
+
     /** 行ロック中に全資格・取引内容を再検証し、送信開始を確定する。 */
     public Attempt start(UUID id, Function<Attempt, String> validateAndCustomer) {
         return tx.execute(status -> {
