@@ -93,7 +93,7 @@ test('CMP-260930-2356 同一商品の2本の価格改定を画面から作成し
   await expect(page.getByRole('button', { name: 'cancel-price-revision', exact: true })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'back-to-list', exact: true }).click()
-  for (const [id, time] of [[firstId, firstStart], [secondId, secondStart]]) {
+  for (const [id, time] of [[firstId, firstStart], [secondId, secondStart]] as const) {
     const row = revisionRow(page, id)
     await expect(row).toContainText('BASIC')
     await expect(row).toContainText('TEAM')
