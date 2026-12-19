@@ -77874,8 +77874,25 @@ export interface components {
             /** Format: int64 */
             stampLogId?: number;
         };
-        ApiResponseListFollowResponse: {
-            data?: components["schemas"]["FollowResponse"][];
+        CursorPagedResponseFollowListResponse: {
+            data?: components["schemas"]["FollowListResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        FollowListResponse: {
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string | null;
+            /** Format: int64 */
+            followedId: number;
+            followedType: string;
+            /** Format: int64 */
+            followerId: number;
+            followerType: string;
+            handle: string | null;
+            /** Format: int64 */
+            id: number;
+            slug: string | null;
         };
         ApiResponseFollowStateResponse: {
             data?: components["schemas"]["FollowStateResponse"];
@@ -78132,6 +78149,9 @@ export interface components {
             ipAddress?: string;
             method?: string;
             userAgent?: string;
+        };
+        ApiResponseListFollowResponse: {
+            data?: components["schemas"]["FollowResponse"][];
         };
         ApiResponseFollowListVisibilityResponse: {
             data?: components["schemas"]["FollowListVisibilityResponse"];
@@ -161671,6 +161691,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -161686,7 +161707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -161695,7 +161716,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -161704,6 +161725,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -161719,7 +161741,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -161728,7 +161750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -170325,6 +170347,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -170338,7 +170361,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -170347,6 +170370,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -170360,7 +170384,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
