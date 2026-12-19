@@ -55,7 +55,8 @@ class BillingHandoverAcceptanceApprovalService {
     }
 
     private Terms resolve(EntitlementScopeKind kind, Long scopeId, UUID handoverId, PaymentApprovalActor actor) {
-        var contract = handovers.loadAcceptanceTerms(kind, scopeId, handoverId, actor.userId());
+        var contract = handovers.validateAcceptable(kind, scopeId, handoverId, actor.userId())
+                .requireQuotedTerms();
         return new Terms(contract, paymentMethods.findSavedPaymentIdentity(actor.userId()).orElse(null));
     }
 

@@ -360,7 +360,7 @@ class BillingPayerHandoverServiceTest {
 
         private AcceptValidation validation(String existingRef) {
             return new AcceptValidation(handoverId, EntitlementScopeKind.TEAM, TEAM_ID,
-                    oldContractId, PayerHandoverStatus.REQUESTED, existingRef, null);
+                    oldContractId, PayerHandoverStatus.REQUESTED, existingRef, null, null);
         }
 
         private AcceptTransition transition(String existingRef) {

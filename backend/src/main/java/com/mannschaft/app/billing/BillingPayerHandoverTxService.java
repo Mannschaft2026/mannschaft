@@ -117,33 +117,30 @@ public class BillingPayerHandoverTxService {
         //   期末後の cancel_at_period_end=false は終了済みサブスクを復旧できないため、
         //   「期末より前に FAILED として差し戻す」という安全条件が成立しない。
         //   承諾は Stripe に新サブスクを作る不可逆な一歩なので、その直前に必ず見る。
-        requirePeriodEndHeadroom(billingContractRepository
-                .findByIdAndDeletedAtIsNull(handover.getOldContractId())
-                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND)),
-                handoverRequestId);
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        requirePeriodEndHeadroom(contract, handoverRequestId);
 
         return new AcceptValidation(handover.getId(), handover.getScopeKind(), handover.getScopeId(),
                 handover.getOldContractId(), handover.getStatus(), handover.getPspNewSubscriptionRef(),
-                handover.getNewContractId());
-    }
-
-    /** 承諾の見積と認証段階では、現行の契約内容と承諾可否を一緒に確かめる。 */
-    @Transactional(noRollbackFor = HandoverExpiredException.class)
-    public AcceptanceTerms loadAcceptanceTerms(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
-        AcceptValidation validation = validateAcceptable(scopeKind, scopeId, handoverRequestId, operatorUserId);
-        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(validation.oldContractId())
-                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
-        return acceptanceTerms(contract, handoverRequestId);
+                handover.getNewContractId(), quoteAcceptanceTerms(contract));
     }
 
     private AcceptanceTerms acceptanceTerms(BillingContractEntity contract, UUID handoverRequestId) {
         requirePeriodEndHeadroom(contract, handoverRequestId);
+        AcceptanceTerms terms = quoteAcceptanceTerms(contract);
+        if (terms == null) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+        }
+        return terms;
+    }
+
+    private AcceptanceTerms quoteAcceptanceTerms(BillingContractEntity contract) {
         Integer price = contract.getPriceJpySnapshot();
         Instant firstChargeAt = toInstant(contract.getCurrentPeriodEnd());
         // Stripe Checkout が要求する試用期間終了までの猶予も確認する。
         if (price == null || price <= 0 || firstChargeAt.isBefore(clock.instant().plus(Duration.ofHours(48)))) {
-            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+            return null;
         }
         return new AcceptanceTerms(contract.getId(), contract.getPspSubscriptionRef(), buildDisplayName(contract),
                 price, firstChargeAt);
@@ -1320,7 +1317,13 @@ public class BillingPayerHandoverTxService {
     public record AcceptValidation(
             UUID handoverRequestId, EntitlementScopeKind scopeKind, Long scopeId,
             UUID oldContractId, PayerHandoverStatus status,
-            String existingNewSubscriptionRef, UUID existingNewContractId) {
+            String existingNewSubscriptionRef, UUID existingNewContractId, AcceptanceTerms quotedTerms) {
+        public AcceptanceTerms requireQuotedTerms() {
+            if (quotedTerms == null) {
+                throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+            }
+            return quotedTerms;
+        }
     }
 
     /** {@code ACCEPTED} 遷移の結果（{@link #transitionToAccepted}）。 */
