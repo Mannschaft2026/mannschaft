@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.dto.PayerHandoverAcceptResponse;
 import com.mannschaft.app.billing.api.dto.PayerHandoverRequestResponse;
@@ -12,6 +13,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,6 +55,7 @@ import java.util.UUID;
 public class BillingPayerHandoverController {
 
     private final BillingPayerHandoverApplicationService payerHandoverApplicationService;
+    private final BillingHandoverAcceptanceApprovalService acceptanceApproval;
 
     // ============================================================
     // TEAM スコープ
@@ -76,10 +80,13 @@ public class BillingPayerHandoverController {
     @Operation(summary = "チーム契約の請求担当引継を承諾",
             description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForTeam(
-            @PathVariable Long teamId, @PathVariable UUID handoverRequestId) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
+            @PathVariable Long teamId, @PathVariable UUID handoverRequestId,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest request) {
+        PaymentApprovalActor actor = PaymentApprovalActor.require(request);
+        var approval = acceptanceApproval.authorize(EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor, approvalId);
         return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.TEAM, teamId, handoverRequestId, operatorUserId)));
+                EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor.userId(), approval)));
     }
 
     // ============================================================
@@ -105,10 +112,13 @@ public class BillingPayerHandoverController {
     @Operation(summary = "組織契約の請求担当引継を承諾",
             description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForOrganization(
-            @PathVariable Long organizationId, @PathVariable UUID handoverRequestId) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
+            @PathVariable Long organizationId, @PathVariable UUID handoverRequestId,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest request) {
+        PaymentApprovalActor actor = PaymentApprovalActor.require(request);
+        var approval = acceptanceApproval.authorize(EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor, approvalId);
         return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.ORG, organizationId, handoverRequestId, operatorUserId)));
+                EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor.userId(), approval)));
     }
 
     // ============================================================

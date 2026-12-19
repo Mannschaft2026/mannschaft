@@ -1,6 +1,7 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingPayerHandoverService;
+import com.mannschaft.app.billing.BillingPayerHandoverTxService.ApprovedAcceptance;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.dto.PayerHandoverAcceptResponse;
 import com.mannschaft.app.billing.api.dto.PayerHandoverRequestResponse;
@@ -67,10 +68,11 @@ public class BillingPayerHandoverApplicationService {
      * @return 承諾結果
      */
     public PayerHandoverAcceptResponse accept(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId,
+            ApprovedAcceptance approval) {
 
         BillingPayerHandoverService.HandoverAcceptResult result =
-                payerHandoverService.acceptHandover(scopeKind, scopeId, handoverRequestId, operatorUserId);
+                payerHandoverService.acceptHandover(scopeKind, scopeId, handoverRequestId, operatorUserId, approval);
 
         return PayerHandoverAcceptResponse.builder()
                 .handoverRequestId(result.handoverRequestId().toString())

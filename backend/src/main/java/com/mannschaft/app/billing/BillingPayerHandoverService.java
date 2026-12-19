@@ -3,10 +3,12 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptTransition;
+import com.mannschaft.app.billing.BillingPayerHandoverTxService.ApprovedAcceptance;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.CheckoutCompletion;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.ReconcileTarget;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.SwitchContext;
 import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -431,23 +433,37 @@ public class BillingPayerHandoverService {
      */
     public HandoverAcceptResult acceptHandover(EntitlementScopeKind scopeKind, Long scopeId,
             UUID handoverRequestId, Long operatorUserId) {
+        return acceptHandover(scopeKind, scopeId, handoverRequestId, operatorUserId, null);
+    }
+
+    public HandoverAcceptResult acceptHandover(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, Long operatorUserId, ApprovedAcceptance approval) {
 
         // tx1: 行ロック下でスコープ一致・認可・期限・状態を検証する。
         handoverTxService.validateAcceptable(scopeKind, scopeId, handoverRequestId, operatorUserId);
 
         // 二段検証の1段目（AC-16）。Stripe 参照は tx の外で行う。
         if (!billingPaymentGateway.hasUsablePaymentMethod(operatorUserId)) {
-            handoverTxService.transitionToRequiresPaymentMethod(
-                    scopeKind, scopeId, handoverRequestId, operatorUserId);
+            if (approval == null) {
+                handoverTxService.transitionToRequiresPaymentMethod(scopeKind, scopeId, handoverRequestId, operatorUserId);
+            } else {
+                handoverTxService.transitionToRequiresPaymentMethod(scopeKind, scopeId, handoverRequestId, operatorUserId, approval);
+            }
             log.info("柱③-B: 支払い手段が未登録のため承諾を差し戻しました（旧契約は無傷）"
                     + " handoverRequestId={}, operatorUserId={}", handoverRequestId, operatorUserId);
             return new HandoverAcceptResult(handoverRequestId,
                     PayerHandoverStatus.REQUIRES_PAYMENT_METHOD, null, null);
         }
+        if (approval != null && (approval.payer() == null || approval.payer().stripeCustomerId() == null
+                || approval.payer().stripeCustomerId().isBlank() || approval.payer().paymentMethodId() == null
+                || approval.payer().paymentMethodId().isBlank())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
 
         // tx2: ACCEPTED へ遷移し、新契約を PENDING_HANDOVER で先行作成（pointer は作らない）。
-        AcceptTransition accepted = handoverTxService.transitionToAccepted(
-                scopeKind, scopeId, handoverRequestId, operatorUserId);
+        AcceptTransition accepted = approval == null
+                ? handoverTxService.transitionToAccepted(scopeKind, scopeId, handoverRequestId, operatorUserId)
+                : handoverTxService.transitionToAccepted(scopeKind, scopeId, handoverRequestId, operatorUserId, approval);
 
         // ★§3.2 回復順序（この順序が二重サブスク＝二重課金を防ぐ一次防衛。入れ替えてはならない）。
         // (i) DB に psp_new_subscription_ref が既にあれば作成をスキップ。
@@ -466,8 +482,9 @@ public class BillingPayerHandoverService {
             //   （A が戻らなければ猶予期限で EXPIRED となり §5.3 の purge fallback に渡る。
             //     これは設計書が「誰も承諾しなかった場合」に定める既存の挙動そのものであり、
             //     新しい状態も新しい遷移も増やさない。）
-            subscriptionRef = billingPaymentGateway
-                    .findHandoverSubscriptionRef(accepted.newPayerUserId(), handoverRequestId)
+            subscriptionRef = (approval == null
+                    ? billingPaymentGateway.findHandoverSubscriptionRef(accepted.newPayerUserId(), handoverRequestId)
+                    : billingPaymentGateway.findHandoverSubscriptionForCustomer(approval.payer().stripeCustomerId(), handoverRequestId))
                     .orElse(null);
             if (subscriptionRef != null) {
                 handoverTxService.persistNewSubscriptionRef(handoverRequestId, subscriptionRef);
@@ -494,22 +511,23 @@ public class BillingPayerHandoverService {
         // 例外は握りつぶさず必ず再送出する（呼び出し元・監視に失敗を正しく伝える）。
         CheckoutSessionInfo info;
         try {
-            info = billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    accepted.newPayerUserId(),
-                    accepted.priceJpy(),
-                    accepted.displayName(),
-                    accepted.newContractId(),
-                    accepted.oldContractId(),
-                    handoverRequestId,
-                    // ★AC-5: trial_end は旧契約の current_period_end と同一 unix 秒（隙間も重複も生じない）。
-                    accepted.oldPeriodEnd(),
-                    appBaseUrl + "/billing/plans?handover=success",
-                    appBaseUrl + "/billing/plans?handover=cancelled");
+            String success = appBaseUrl + "/billing/plans?handover=success";
+            String cancelled = appBaseUrl + "/billing/plans?handover=cancelled";
+            // ★AC-5: trial_end は旧契約の current_period_end と同一 unix 秒（隙間も重複も生じない）。
+            info = approval == null
+                    ? billingPaymentGateway.createHandoverSubscriptionCheckout(accepted.newPayerUserId(),
+                            accepted.priceJpy(), accepted.displayName(), accepted.newContractId(), accepted.oldContractId(),
+                            handoverRequestId, accepted.oldPeriodEnd(), success, cancelled)
+                    : billingPaymentGateway.createApprovedHandoverSubscriptionCheckout(approval.payer().stripeCustomerId(),
+                            accepted.priceJpy(), accepted.displayName(), accepted.newContractId(), accepted.oldContractId(),
+                            handoverRequestId, accepted.oldPeriodEnd(), success, cancelled);
         } catch (RuntimeException ex) {
             // 自分自身が実行した承諾試行の巻き戻しであり、対象は今作った新契約に限る。
-            handoverTxService.rollbackAcceptanceToRequested(
-                    handoverRequestId, accepted.newContractId(),
-                    "Checkout Session の作成に失敗: " + ex.getClass().getSimpleName());
+            if (approval == null) {
+                handoverTxService.rollbackAcceptanceToRequested(
+                        handoverRequestId, accepted.newContractId(),
+                        "Checkout Session の作成に失敗: " + ex.getClass().getSimpleName());
+            }
             throw ex;
         }
 

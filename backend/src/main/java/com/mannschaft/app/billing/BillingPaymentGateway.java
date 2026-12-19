@@ -134,6 +134,11 @@ public interface BillingPaymentGateway {
             UUID newContractId, UUID oldContractId, UUID handoverRequestId,
             Instant trialEnd, String successUrl, String cancelUrl);
 
+    CheckoutSessionInfo createApprovedHandoverSubscriptionCheckout(
+            String stripeCustomerId, int priceJpy, String displayName,
+            UUID newContractId, UUID oldContractId, UUID handoverRequestId,
+            Instant trialEnd, String successUrl, String cancelUrl);
+
     /**
      * 承諾確定と同時に旧サブスクを期末解約予約する（{@code cancel_at_period_end=true}・設計書 §2.3 R3-P1-3）。
      *
@@ -197,6 +202,8 @@ public interface BillingPaymentGateway {
      * @return 既存サブスクの ID（無ければ空）
      */
     java.util.Optional<String> findHandoverSubscriptionRef(Long newPayerUserId, UUID handoverRequestId);
+
+    java.util.Optional<String> findHandoverSubscriptionForCustomer(String stripeCustomerId, UUID handoverRequestId);
 
     /**
      * 新 payer が有効な支払い手段（既定 PaymentMethod）を持つかを判定する（設計書 §3.6・AC-16/AC-19）。

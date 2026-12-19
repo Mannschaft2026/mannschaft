@@ -141,13 +141,28 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
             Instant trialEnd, String successUrl, String cancelUrl) {
 
         String stripeCustomerId = paymentMethodService.getOrCreateStripeCustomerId(newPayerUserId);
+        return createHandoverCheckoutForCustomer(stripeCustomerId, priceJpy, displayName, newContractId,
+                oldContractId, handoverRequestId, trialEnd, successUrl, cancelUrl, KEY_CREATE + handoverRequestId);
+    }
 
+    @Override
+    public CheckoutSessionInfo createApprovedHandoverSubscriptionCheckout(String stripeCustomerId, int priceJpy,
+            String displayName, UUID newContractId, UUID oldContractId, UUID handoverRequestId,
+            Instant trialEnd, String successUrl, String cancelUrl) {
+        return createHandoverCheckoutForCustomer(stripeCustomerId, priceJpy, displayName, newContractId,
+                oldContractId, handoverRequestId, trialEnd, successUrl, cancelUrl,
+                KEY_CREATE + handoverRequestId + '-' + newContractId);
+    }
+
+    private CheckoutSessionInfo createHandoverCheckoutForCustomer(String stripeCustomerId, int priceJpy,
+            String displayName, UUID newContractId, UUID oldContractId, UUID handoverRequestId,
+            Instant trialEnd, String successUrl, String cancelUrl, String idempotencyKey) {
         StripePaymentProvider.CheckoutSessionInfo info =
                 stripePaymentProvider.createBillingHandoverSubscriptionCheckoutSession(
                         stripeCustomerId, priceJpy, displayName,
                         newContractId.toString(), handoverRequestId.toString(), oldContractId.toString(),
                         trialEnd.getEpochSecond(), successUrl, cancelUrl,
-                        KEY_CREATE + handoverRequestId);
+                        idempotencyKey);
         return new CheckoutSessionInfo(info.sessionId(), info.checkoutUrl());
     }
 
@@ -192,6 +207,11 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     @Override
     public java.util.Optional<String> findHandoverSubscriptionRef(Long newPayerUserId, UUID handoverRequestId) {
         String stripeCustomerId = paymentMethodService.getOrCreateStripeCustomerId(newPayerUserId);
+        return findHandoverSubscriptionForCustomer(stripeCustomerId, handoverRequestId);
+    }
+
+    @Override
+    public java.util.Optional<String> findHandoverSubscriptionForCustomer(String stripeCustomerId, UUID handoverRequestId) {
         String expected = handoverRequestId.toString();
         return stripePaymentProvider.listSubscriptionsByCustomer(stripeCustomerId).stream()
                 .filter(d -> !DEAD_SUBSCRIPTION_STATUSES.contains(d.status()))

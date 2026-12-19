@@ -1,6 +1,10 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.service.PaymentMethodService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -13,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -48,6 +53,8 @@ public class BillingPayerHandoverTxService {
     private final com.mannschaft.app.auth.service.WithdrawalStateQueryService withdrawalStateQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final PaymentApprovalService approvals;
+    private final PaymentMethodService paymentMethods;
 
     // ============================================================
     // 承諾（AC-11 / AC-12 / AC-16）
@@ -116,6 +123,33 @@ public class BillingPayerHandoverTxService {
                 handover.getNewContractId());
     }
 
+    /** 承諾の見積と認証段階では、現行の契約内容と承諾可否を一緒に確かめる。 */
+    @Transactional(noRollbackFor = HandoverExpiredException.class)
+    public AcceptanceTerms loadAcceptanceTerms(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+        AcceptValidation validation = validateAcceptable(scopeKind, scopeId, handoverRequestId, operatorUserId);
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(validation.oldContractId())
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        return acceptanceTerms(contract, handoverRequestId);
+    }
+
+    private AcceptanceTerms acceptanceTerms(BillingContractEntity contract, UUID handoverRequestId) {
+        requirePeriodEndHeadroom(contract, handoverRequestId);
+        Integer price = contract.getPriceJpySnapshot();
+        if (price == null || price <= 0) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+        }
+        return new AcceptanceTerms(contract.getId(), contract.getPspSubscriptionRef(), buildDisplayName(contract),
+                price, toInstant(contract.getCurrentPeriodEnd()));
+    }
+
+    public record AcceptanceTerms(UUID oldContractId, String oldSubscriptionRef, String productName,
+                                  int monthlyJpy, Instant firstChargeAt) { }
+
+    /** 承認後の書込みで照合する、サーバー側で取得した引継ぎ内容。 */
+    public record ApprovedAcceptance(UUID approvalId, PaymentApprovalStore.Binding binding, AcceptanceTerms terms,
+                                     PaymentMethodService.SavedPaymentIdentity payer) { }
+
     /**
      * 引継要求の発行を対象スコープの他 ADMIN 全員へ通知する（設計書 §5.2・AC-9）。
      *
@@ -140,11 +174,22 @@ public class BillingPayerHandoverTxService {
     @Transactional
     public void transitionToRequiresPaymentMethod(
             EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+        transitionToRequiresPaymentMethod(scopeKind, scopeId, handoverRequestId, operatorUserId, null);
+    }
+
+    @Transactional
+    public void transitionToRequiresPaymentMethod(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, Long operatorUserId, ApprovedAcceptance approval) {
 
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
         requireEligibleAcceptor(handover, operatorUserId);
         requireAcceptableStatus(handover, operatorUserId);
+        if (approval != null) {
+            BillingContractEntity contract = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                    .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+            requireApproval(handover, contract, operatorUserId, approval);
+        }
         handover.setStatus(PayerHandoverStatus.REQUIRES_PAYMENT_METHOD);
         handoverRequestRepository.save(handover);
 
@@ -318,6 +363,12 @@ public class BillingPayerHandoverTxService {
     @Transactional
     public AcceptTransition transitionToAccepted(
             EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+        return transitionToAccepted(scopeKind, scopeId, handoverRequestId, operatorUserId, null);
+    }
+
+    @Transactional
+    public AcceptTransition transitionToAccepted(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, Long operatorUserId, ApprovedAcceptance approval) {
 
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
@@ -341,6 +392,7 @@ public class BillingPayerHandoverTxService {
         //   不可逆な一歩】へ進んでしまう。第2〜3巡で繰り返した「CAS を取ってから外部呼び出し」と
         //   同じ原則であり、実際に書き込むこの TX が最後の防衛線である。
         requirePeriodEndHeadroom(oldContract, handover.getId());
+        if (approval != null) requireApproval(handover, oldContract, operatorUserId, approval);
 
         Instant now = clock.instant();
         handover.setStatus(PayerHandoverStatus.ACCEPTED);
@@ -377,6 +429,18 @@ public class BillingPayerHandoverTxService {
                 oldContract.getId(), oldContract.getPriceJpySnapshot(),
                 buildDisplayName(oldContract), toInstant(oldContract.getCurrentPeriodEnd()),
                 handover.getPspNewSubscriptionRef());
+    }
+
+    private void requireApproval(BillingPayerHandoverRequestEntity handover, BillingContractEntity contract,
+                                 Long operatorUserId, ApprovedAcceptance approval) {
+        billingOperationAuthorizer.requireCanManage(operatorUserId, handover.getScopeKind(), handover.getScopeId());
+        if (!operatorUserId.toString().equals(approval.binding().user())
+                || !handover.getId().toString().equals(approval.binding().purchaseKey())
+                || !approval.terms().equals(acceptanceTerms(contract, handover.getId()))
+                || !Objects.equals(approval.payer(), paymentMethods.lockSavedPaymentIdentity(operatorUserId).orElse(null))) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        approvals.consume(approval.approvalId(), approval.binding());
     }
 
     /**

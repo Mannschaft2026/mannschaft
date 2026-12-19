@@ -8,6 +8,7 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -132,6 +133,23 @@ public class PaymentMethodService {
                 .filter(pm -> !pm.isBlank())
                 .isPresent();
     }
+
+    /** 認められた請求引継ぎで、候補者の保存先と現在の既定手段を照合する。 */
+    @Transactional(readOnly = true)
+    public java.util.Optional<SavedPaymentIdentity> findSavedPaymentIdentity(Long userId) {
+        return stripeCustomerRepository.findByUserId(userId).map(this::savedPaymentIdentity);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public java.util.Optional<SavedPaymentIdentity> lockSavedPaymentIdentity(Long userId) {
+        return stripeCustomerRepository.lockByUserId(userId).map(this::savedPaymentIdentity);
+    }
+
+    private SavedPaymentIdentity savedPaymentIdentity(StripeCustomerEntity customer) {
+        return new SavedPaymentIdentity(customer.getStripeCustomerId(), customer.getDefaultPaymentMethod());
+    }
+
+    public record SavedPaymentIdentity(String stripeCustomerId, String paymentMethodId) { }
 
     /**
      * ユーザーの Stripe Customer を取得、無ければ作成する。
