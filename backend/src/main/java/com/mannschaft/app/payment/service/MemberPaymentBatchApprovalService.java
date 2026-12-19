@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class MemberPaymentBatchApprovalService {
     private final MemberPaymentApprovalService singles;
+    private final BatchPurchasability purchasability;
     private final PaymentApprovalService approvals;
     private final ObjectMapper json;
     private final FeeRecoveryBalanceRepository recoveryBalances;
@@ -73,6 +74,7 @@ public class MemberPaymentBatchApprovalService {
         }
         List<Selection> sorted = unique.stream().sorted(Comparator.comparing(Selection::beneficiaryUserId)
                 .thenComparing(Selection::paymentItemId)).toList();
+        var authorizedScopes = purchasability.require(sorted, actor.userId());
         List<MemberPaymentApprovalService.BatchLine> lines = new ArrayList<>();
         Map<UUID, Long> remainingRecovery = new HashMap<>();
         long total = 0;
@@ -81,12 +83,14 @@ public class MemberPaymentBatchApprovalService {
                 if (savedRecovery != null) {
                     Long recovery = savedRecovery.get(selection);
                     if (recovery == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                    var line = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, recovery);
+                    var line = singles.quoteAuthorizedBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, recovery);
+                    if (!line.binding().scope().equals(authorizedScopes.get(selection))) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
                     lines.add(line);
                     total = Math.addExact(total, line.prepared().amount());
                     continue;
                 }
-                var current = singles.quoteBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, null);
+                var current = singles.quoteAuthorizedBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, null);
+                if (!current.binding().scope().equals(authorizedScopes.get(selection))) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
                 var snapshot = current.snapshot();
                 long remaining = remainingRecovery.computeIfAbsent(snapshot.payeeConnectAccountId(), accountId ->
                         recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(accountId, "JPY")

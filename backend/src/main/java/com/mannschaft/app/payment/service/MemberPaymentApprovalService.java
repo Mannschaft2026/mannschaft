@@ -182,6 +182,11 @@ public class MemberPaymentApprovalService {
         return new BatchLine(q.prepared(), q.binding(), q.snapshot(), q.donation());
     }
 
+    BatchLine quoteAuthorizedBatchLine(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride) {
+        Quote q = quote(itemId, beneficiary, actor, recoveryOverride, null, false);
+        return new BatchLine(q.prepared(), q.binding(), q.snapshot(), q.donation());
+    }
+
     /** 照会済み明細の回収配分だけを置換し、認可や価格を二重照会しない。 */
     public BatchLine withRecovery(BatchLine line, long recovery) {
         if (recovery < 0) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
@@ -207,7 +212,12 @@ public class MemberPaymentApprovalService {
     }
 
     private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride, String context) {
-        access.requirePurchasable(itemId, beneficiary, actor.userId());
+        return quote(itemId, beneficiary, actor, recoveryOverride, context, true);
+    }
+
+    private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride, String context,
+                        boolean requireAuthorization) {
+        if (requireAuthorization) access.requirePurchasable(itemId, beneficiary, actor.userId());
         PaymentItemEntity item = items.findByIdOrThrow(itemId);
         if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
                 || item.getAmount() == null || (item.getTermEndsOn() != null
