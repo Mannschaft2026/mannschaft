@@ -2,7 +2,6 @@ package com.mannschaft.app.payment.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
@@ -16,8 +15,8 @@ import lombok.NoArgsConstructor;
         @UniqueConstraint(name = "uk_member_payment_batch_result", columnNames = "member_payment_id")
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class MemberPaymentBatchApprovalLineEntity {
-    @Id @Column(name = "line_id", length = 36, columnDefinition = "CHAR(36)") private String lineId;
+public class MemberPaymentBatchApprovalLineEntity extends com.mannschaft.app.common.entity.UuidV7Entity {
+    @Column(name = "line_id", nullable = false, unique = true, length = 36, columnDefinition = "CHAR(36)") private String lineId;
     @Column(name = "approval_id", nullable = false, length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "beneficiary_user_id", nullable = false) private Long beneficiaryUserId;
     @Column(name = "payment_item_id", nullable = false) private Long paymentItemId;

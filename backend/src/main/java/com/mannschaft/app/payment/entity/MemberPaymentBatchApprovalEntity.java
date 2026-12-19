@@ -2,7 +2,6 @@ package com.mannschaft.app.payment.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
@@ -12,8 +11,8 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "member_payment_batch_approval_attempts")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class MemberPaymentBatchApprovalEntity {
-    @Id @Column(name = "approval_id", length = 36, columnDefinition = "CHAR(36)") private String approvalId;
+public class MemberPaymentBatchApprovalEntity extends com.mannschaft.app.common.entity.UuidV7Entity {
+    @Column(name = "approval_id", nullable = false, unique = true, length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "payer_user_id", nullable = false) private Long payerUserId;
     @Column(name = "session_hash", nullable = false, length = 128) private String sessionHash;
     @Column(name = "binding_json", nullable = false, columnDefinition = "TEXT") private String bindingJson;

@@ -387,18 +387,16 @@ public class MemberPaymentService {
     @Transactional
     public ConnectCheckoutResponse createConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
                                                          Long payerUserId, String idempotencyKey) {
-        return createApprovedConnectCheckout(paymentItemId, beneficiaryUserId, payerUserId, idempotencyKey, null);
+        PayerRelationship relationship = paymentAuthorizationService.authorizePayment(
+                payerUserId, beneficiaryUserId, paymentItemId, false);
+        return createApprovedConnectCheckout(paymentItemId, beneficiaryUserId, payerUserId, idempotencyKey, null, relationship);
     }
 
     @Transactional
     public ConnectCheckoutResponse createApprovedConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
             Long payerUserId, String idempotencyKey,
-            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot) {
+            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot, PayerRelationship relationship) {
         PaymentItemEntity paymentItem = paymentItemService.findByIdOrThrow(paymentItemId);
-
-        // 1-2. 払い手分離の権原検証（P1 では SELF のみ通過・他は 403）。manualRecordByAdmin=false（Connect 即時決済）。
-        PayerRelationship relationship = paymentAuthorizationService.authorizePayment(
-                payerUserId, beneficiaryUserId, paymentItemId, false);
 
         // 同じキーの完了後再送だけは既存結果を返す。新しいキーによる重複支払いは外部I/Oより前に拒否する。
         boolean idempotentReplay = connectChargeService.hasExistingIdempotencyKey(idempotencyKey);

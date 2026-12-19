@@ -52,6 +52,7 @@ public class TournamentFeeController {
 
     private final TournamentFeeService feeService;
     private final TournamentTeamFeeCheckoutService teamCheckout;
+    private final TournamentTeamFeeAccessService teamAccess;
     public record TeamCheckoutRequest(UUID approvalId, String idempotencyKey) { }
 
     @PostMapping
@@ -80,7 +81,7 @@ public class TournamentFeeController {
     @Operation(summary = "自チームに適用される大会参加費一覧")
     public ResponseEntity<ApiResponse<List<TournamentFeeResponse>>> listForTeam(
             @PathVariable Long orgId, @PathVariable Long tournamentId, @PathVariable Long teamId) {
-        return ResponseEntity.ok(ApiResponse.of(feeService.listFeesForTeam(orgId, tournamentId, teamId,
+        return ResponseEntity.ok(ApiResponse.of(teamAccess.listFeesForTeam(orgId, tournamentId, teamId,
                 SecurityUtils.getCurrentUserId())));
     }
 

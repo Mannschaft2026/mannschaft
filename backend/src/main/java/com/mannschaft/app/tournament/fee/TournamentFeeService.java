@@ -62,7 +62,6 @@ public class TournamentFeeService {
     private final PaymentItemService paymentItemService;
     private final MemberPaymentService memberPaymentService;
     private final MemberPaymentRepository memberPaymentRepository;
-    private final com.mannschaft.app.common.NameResolverService names;
 
     // ========================================================================
     // 参加費の作成・一覧・削除（主催組織 ADMIN）
@@ -134,22 +133,6 @@ public class TournamentFeeService {
                 .toList();
     }
 
-    /** 対象チームの代表へ、自チームに適用される参加費だけを返す。 */
-    public List<TournamentFeeResponse> listFeesForTeam(Long organizationId, Long tournamentId, Long teamId, Long userId) {
-        findTournamentInOrgOrThrow(organizationId, tournamentId);
-        requireTeamRepresentative(userId, teamId);
-        return feeRepository.findByTournamentIdOrderByCreatedAtAsc(tournamentId).stream()
-                .filter(fee -> organizationId.equals(fee.getOrganizationId()))
-                .filter(fee -> fee.getTargetScope() != TournamentFeeTargetScope.SPECIFIC_TEAMS
-                        || feeTargetRepository.existsByFeeIdAndTeamId(fee.getId(), teamId))
-                .map(fee -> {
-                    var item = paymentItemService.findByIdOrThrow(fee.getPaymentItemId());
-                    var ownTarget = fee.getTargetScope() == TournamentFeeTargetScope.SPECIFIC_TEAMS
-                            ? List.of(teamId) : List.<Long>of();
-                    return TournamentFeeResponse.of(fee, ownTarget, item.getAmount(), item.getCurrency());
-                }).toList();
-    }
-
     /**
      * 大会参加費を論理削除する（主催組織 ADMIN / SYSTEM_ADMIN）。対象チーム明細も連鎖削除する。
      */
@@ -168,42 +151,6 @@ public class TournamentFeeService {
     // ========================================================================
     // 支払い導線（自チーム ADMIN/DEPUTY_ADMIN）
     // ========================================================================
-
-    /** 現在も当該チームの代表であり、この大会費の対象であることを確認する。 */
-    public void requireTeamFeeAccess(Long organizationId, Long tournamentId, UUID feeId, Long teamId, Long userId) {
-        findTournamentInOrgOrThrow(organizationId, tournamentId);
-        TournamentFeeEntity fee = findFeeInScopeOrThrow(feeId, organizationId, tournamentId);
-        requireTeamRepresentative(userId, teamId);
-        requireTeamIsTarget(fee, teamId);
-    }
-
-    /** 自チームの代表資格と、大会・主催者・支払項目の対応を確認する。 */
-    public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
-                                      UUID feeId, Long teamId, String teamSlug, Long paymentItemId, String feeTitle,
-                                      Long divisionId, TournamentFeeTargetScope targetScope, java.time.LocalDateTime paymentDue,
-                                      java.math.BigDecimal amount, String currency, String stripePriceId) { }
-
-    public TeamApprovalContext resolveTeamApprovalContext(Long organizationId, Long tournamentId, UUID feeId,
-                                                          Long teamId, Long userId) {
-        TournamentEntity tournament = findTournamentInOrgOrThrow(organizationId, tournamentId);
-        TournamentFeeEntity fee = findFeeInScopeOrThrow(feeId, organizationId, tournamentId);
-        requireTeamRepresentative(userId, teamId);
-        requireTeamIsTarget(fee, teamId);
-        PaymentItemEntity item = requireOrganizationPaymentItem(fee.getPaymentItemId(), organizationId);
-        if (item.getTeamId() != null || !Boolean.TRUE.equals(item.getIsActive())
-                || item.getStripePriceId() == null || item.getStripePriceId().isBlank()
-                || item.getAmount() == null || item.getAmount().signum() <= 0
-                || !"JPY".equalsIgnoreCase(item.getCurrency())) {
-            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-        }
-        try { item.getAmount().longValueExact(); }
-        catch (ArithmeticException ex) { throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED); }
-        String teamSlug = names.resolveTeamSlugs(List.of(teamId)).get(teamId);
-        if (teamSlug == null || teamSlug.isBlank()) throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-        return new TeamApprovalContext(organizationId, tournamentId, tournament.getName(), feeId, teamId, teamSlug,
-                item.getId(), fee.getTitle(), fee.getDivisionId(), fee.getTargetScope(), fee.getPaymentDue(),
-                item.getAmount(), item.getCurrency(), item.getStripePriceId());
-    }
 
     /**
      * 自チーム分の参加費を Stripe Checkout で支払う（自チーム ADMIN/DEPUTY_ADMIN のみ）。
@@ -324,7 +271,7 @@ public class TournamentFeeService {
         return distinct;
     }
 
-    private TournamentEntity findTournamentInOrgOrThrow(Long organizationId, Long tournamentId) {
+    public TournamentEntity findTournamentInOrgOrThrow(Long organizationId, Long tournamentId) {
         TournamentEntity tournament = tournamentRepository.findById(tournamentId)
                 .orElseThrow(() -> new BusinessException(TournamentErrorCode.TOURNAMENT_NOT_FOUND));
         // 他組織の大会は存在を隠して 404（IDOR 対策）
@@ -350,7 +297,7 @@ public class TournamentFeeService {
         return item;
     }
 
-    private TournamentFeeEntity findFeeInScopeOrThrow(UUID feeId, Long organizationId, Long tournamentId) {
+    public TournamentFeeEntity findFeeInScopeOrThrow(UUID feeId, Long organizationId, Long tournamentId) {
         TournamentFeeEntity fee = feeRepository.findByIdAndOrganizationId(feeId, organizationId)
                 .orElseThrow(() -> new BusinessException(TournamentErrorCode.FEE_NOT_FOUND));
         if (!fee.getTournamentId().equals(tournamentId)) {
@@ -369,13 +316,13 @@ public class TournamentFeeService {
         throw new BusinessException(TournamentErrorCode.FEE_MANAGE_FORBIDDEN);
     }
 
-    private void requireTeamRepresentative(Long userId, Long teamId) {
+    public void requireTeamRepresentative(Long userId, Long teamId) {
         if (userId == null || !accessControlService.isAdminOrAbove(userId, teamId, "TEAM")) {
             throw new BusinessException(TournamentErrorCode.FEE_PAY_FORBIDDEN);
         }
     }
 
-    private void requireTeamIsTarget(TournamentFeeEntity fee, Long teamId) {
+    public void requireTeamIsTarget(TournamentFeeEntity fee, Long teamId) {
         if (fee.getTargetScope() == TournamentFeeTargetScope.SPECIFIC_TEAMS
                 && !feeTargetRepository.existsByFeeIdAndTeamId(fee.getId(), teamId)) {
             throw new BusinessException(TournamentErrorCode.FEE_TEAM_NOT_TARGET);

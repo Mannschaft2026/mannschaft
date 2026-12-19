@@ -14,41 +14,41 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class TournamentFeeApprovalService {
-    private final TournamentFeePaymentService tournaments;
+    private final TournamentFeePersonalApprovalAccess tournaments;
     private final MemberPaymentApprovalService approvals;
     private final ObjectMapper json;
 
     public record Prepared(MemberPaymentApprovalService.Prepared payment, String tournamentName, String feeTitle) { }
 
-    private String serialize(TournamentFeePaymentService.ApprovalContext context) {
+    private String serialize(TournamentFeePersonalApprovalAccess.ApprovalContext context) {
         try { return json.writeValueAsString(context); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
     }
     public Prepared prepare(UUID feeId, PaymentApprovalActor actor) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         return new Prepared(approvals.prepareWithContext(context.paymentItemId(), actor.userId(), actor,
                 serialize(context)), context.tournamentName(), context.title());
     }
     public Object begin(UUID feeId, PaymentApprovalActor actor, UUID id) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         return approvals.beginWithContext(context.paymentItemId(), actor.userId(), actor, id, serialize(context));
     }
     public void complete(UUID feeId, PaymentApprovalActor actor, UUID id, WebAuthnReauthenticateCompleteRequest assertion) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         approvals.completeWithContext(context.paymentItemId(), actor.userId(), actor, id, assertion, serialize(context));
     }
     public Object sendEmail(UUID feeId, PaymentApprovalActor actor, UUID id) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         return approvals.sendEmailWithContext(context.paymentItemId(), actor.userId(), actor, id, serialize(context));
     }
     public void verifyEmail(UUID feeId, PaymentApprovalActor actor, UUID id, String code) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         approvals.verifyEmailWithContext(context.paymentItemId(), actor.userId(), actor, id, code, serialize(context));
     }
     public TournamentFeeCheckoutResponse checkout(UUID feeId, PaymentApprovalActor actor, UUID id, String key) {
-        var context = tournaments.resolveApprovalContext(feeId, actor.userId());
+        var context = tournaments.resolve(feeId, actor.userId());
         var result = approvals.checkoutWithContext(context.paymentItemId(), actor.userId(), actor, id, key,
-                serialize(context), () -> serialize(tournaments.resolveApprovalContext(feeId, actor.userId())));
+                serialize(context), () -> serialize(tournaments.resolve(feeId, actor.userId())));
         return new TournamentFeeCheckoutResponse(result.getClientSecret(), result.getMemberPaymentId(), result.getEscrowTransactionId());
     }
 }

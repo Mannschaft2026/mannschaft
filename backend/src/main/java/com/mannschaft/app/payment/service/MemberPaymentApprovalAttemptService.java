@@ -110,9 +110,9 @@ public class MemberPaymentApprovalAttemptService {
                     }
                 }
                 jdbc.update("INSERT INTO member_payment_approval_attempts "
-                                + "(approval_id, active_obligation, payer_user_id, beneficiary_user_id, payment_item_id, "
-                                + "session_hash, client_key_hash, binding_json, snapshot_json) VALUES (?,?,?,?,?,?,?,?,?)",
-                        approvalId.toString(), obligation, actor.userId(), beneficiary, itemId, actor.sessionHash(),
+                                + "(id, approval_id, active_obligation, payer_user_id, beneficiary_user_id, payment_item_id, "
+                                + "session_hash, client_key_hash, binding_json, snapshot_json) VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)",
+                        com.mannschaft.app.common.UuidV7.generate().toString(), approvalId.toString(), obligation, actor.userId(), beneficiary, itemId, actor.sessionHash(),
                         vault.hash(clientKey), write(binding), write(snapshot));
             });
         } catch (DataIntegrityViolationException conflict) {

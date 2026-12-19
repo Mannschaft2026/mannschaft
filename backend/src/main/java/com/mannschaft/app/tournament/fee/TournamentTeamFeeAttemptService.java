@@ -7,10 +7,8 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
-import com.mannschaft.app.payment.PaymentMethod;
 import com.mannschaft.app.payment.PaymentStatus;
-import com.mannschaft.app.payment.entity.MemberPaymentEntity;
-import com.mannschaft.app.payment.repository.MemberPaymentRepository;
+import com.mannschaft.app.payment.service.TeamHostedPaymentFacade;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -28,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class TournamentTeamFeeAttemptService {
     private final JdbcTemplate jdbc;
-    private final MemberPaymentRepository payments;
+    private final TeamHostedPaymentFacade payments;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
     private final SecretTokenVault vault = new SecretTokenVault();
@@ -41,7 +39,7 @@ public class TournamentTeamFeeAttemptService {
             read(rs.getString("binding_json")), rs.getLong("member_payment_id"), rs.getString("stripe_customer_id"),
             rs.getString("stripe_session_id"), rs.getString("attempt_state"),
             rs.getObject("sending_started_at", LocalDateTime.class));
-    public TournamentTeamFeeAttemptService(JdbcTemplate jdbc, MemberPaymentRepository payments,
+    public TournamentTeamFeeAttemptService(JdbcTemplate jdbc, TeamHostedPaymentFacade payments,
             ObjectMapper json, PlatformTransactionManager manager) {
         this.jdbc = jdbc; this.payments = payments; this.json = json;
         tx = new TransactionTemplate(manager);
@@ -52,7 +50,7 @@ public class TournamentTeamFeeAttemptService {
         return rows.isEmpty() ? null : rows.get(0);
     }
     /** 厳格消費後のみ呼ぶ。PENDING記録と義務枠を同一トランザクションで確保する。 */
-    public void reserve(UUID id, TournamentFeeService.TeamApprovalContext context, PaymentApprovalActor actor,
+    public void reserve(UUID id, TournamentTeamFeeAccessService.TeamApprovalContext context, PaymentApprovalActor actor,
                         String clientKey, PaymentApprovalStore.Binding binding) {
         if (!actor.userId().toString().equals(binding.user()) || !actor.sessionHash().equals(binding.session())
                 || !"TOURNAMENT_TEAM_FEE_CHECKOUT".equals(binding.operation())
@@ -64,17 +62,14 @@ public class TournamentTeamFeeAttemptService {
         try {
             tx.executeWithoutResult(status -> {
                 releaseFinished(obligation);
-                if (payments.existsValidPaidPaymentByTeamRepresentative(context.teamId(), context.paymentItemId())
-                        || payments.countPendingByTeamRepresentative(context.teamId(), context.paymentItemId()) > 0) {
+                if (payments.hasBlockingPayment(context.teamId(), context.paymentItemId())) {
                     throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
                 }
-                var payment = payments.saveAndFlush(MemberPaymentEntity.builder().userId(actor.userId())
-                        .paymentItemId(context.paymentItemId()).amountPaid(context.amount()).currency("JPY")
-                        .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PENDING).payerUserId(actor.userId()).build());
-                jdbc.update("INSERT INTO tournament_team_fee_approval_attempts (approval_id, active_obligation, "
+                Long paymentId = payments.createPending(actor.userId(), context.paymentItemId(), context.amount());
+                jdbc.update("INSERT INTO tournament_team_fee_approval_attempts (id, approval_id, active_obligation, "
                                 + "payer_user_id, team_id, payment_item_id, session_hash, client_key_hash, binding_json, member_payment_id) "
-                                + "VALUES (?,?,?,?,?,?,?,?,?)", id.toString(), obligation, actor.userId(), context.teamId(),
-                        context.paymentItemId(), actor.sessionHash(), vault.hash(clientKey), write(binding), payment.getId());
+                                + "VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)", com.mannschaft.app.common.UuidV7.generate().toString(), id.toString(), obligation, actor.userId(), context.teamId(),
+                        context.paymentItemId(), actor.sessionHash(), vault.hash(clientKey), write(binding), paymentId);
             });
         } catch (DataIntegrityViolationException conflict) { throw new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
     }
@@ -127,13 +122,7 @@ public class TournamentTeamFeeAttemptService {
             if (!"SENDING".equals(a.state()) || (a.stripeSessionId() != null && !a.stripeSessionId().equals(sessionId))) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
-            var payment = payments.findByIdAndPaymentItemId(a.paymentId(), a.item())
-                    .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
-            if (payment.getStripeCheckoutSessionId() != null && !payment.getStripeCheckoutSessionId().equals(sessionId)) {
-                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-            }
-            payment.setStripeCheckoutSessionId(sessionId);
-            payments.saveAndFlush(payment);
+            payments.recordSession(a.paymentId(), a.item(), sessionId);
             jdbc.update("UPDATE tournament_team_fee_approval_attempts SET stripe_session_id=? WHERE approval_id=?", sessionId, id.toString());
         });
     }
@@ -144,12 +133,7 @@ public class TournamentTeamFeeAttemptService {
             if (!"SENDING".equals(a.state()) || !sessionId.equals(a.stripeSessionId())) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
-            var payment = payments.findByStripeCheckoutSessionId(sessionId)
-                    .filter(p -> p.getId().equals(a.paymentId()))
-                    .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
-            if (payment.getStatus() != PaymentStatus.PENDING) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-            payment.markAsCancelled();
-            payments.saveAndFlush(payment);
+            payments.expireSession(a.paymentId(), sessionId);
             jdbc.update("UPDATE tournament_team_fee_approval_attempts SET active_obligation=NULL, attempt_state='EXPIRED' "
                     + "WHERE approval_id=? AND attempt_state='SENDING' AND stripe_session_id=?", id.toString(), sessionId);
         });
@@ -166,16 +150,14 @@ public class TournamentTeamFeeAttemptService {
             jdbc.update("UPDATE tournament_team_fee_approval_attempts SET active_obligation=NULL, attempt_state='ABANDONED' WHERE approval_id=?", a.id().toString());
             return;
         }
-        var p = payments.findById(a.paymentId()).orElse(null);
-        if (p != null && (p.getStatus() == PaymentStatus.CANCELLED || p.getStatus() == PaymentStatus.REFUNDED
-                || (p.getStatus() == PaymentStatus.PAID && !payments.existsValidPaidPayment(p.getUserId(), a.item())))) {
+        var p = payments.find(a.paymentId());
+        if (p != null && (p.status() == PaymentStatus.CANCELLED || p.status() == PaymentStatus.REFUNDED
+                || (p.status() == PaymentStatus.PAID && !payments.hasValidPaid(p.userId(), a.item())))) {
             jdbc.update("UPDATE tournament_team_fee_approval_attempts SET active_obligation=NULL WHERE approval_id=?", a.id().toString());
         }
     }
     private void cancelPending(Long id) {
-        var p = payments.findById(id).orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
-        if (p.getStatus() != PaymentStatus.PENDING) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        p.markAsCancelled(); payments.saveAndFlush(p);
+        payments.cancelPending(id);
     }
     private Attempt lock(UUID id) {
         List<Attempt> rows = jdbc.query("SELECT * FROM tournament_team_fee_approval_attempts WHERE approval_id=? FOR UPDATE", mapper, id.toString());

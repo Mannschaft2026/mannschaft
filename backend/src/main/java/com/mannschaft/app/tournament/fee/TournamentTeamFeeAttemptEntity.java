@@ -2,7 +2,6 @@ package com.mannschaft.app.tournament.fee;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
@@ -19,8 +18,8 @@ import lombok.Getter;
         @UniqueConstraint(name = "uk_tournament_team_stripe_session", columnNames = "stripe_session_id")
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class TournamentTeamFeeAttemptEntity {
-    @Id @Column(name = "approval_id", length = 36, columnDefinition = "CHAR(36)") private String approvalId;
+public class TournamentTeamFeeAttemptEntity extends com.mannschaft.app.common.entity.UuidV7Entity {
+    @Column(name = "approval_id", nullable = false, unique = true, length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "active_obligation", length = 80) private String activeObligation;
     @Column(name = "payer_user_id", nullable = false) private Long payerUserId;
     @Column(name = "team_id", nullable = false) private Long teamId;

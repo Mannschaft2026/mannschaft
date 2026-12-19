@@ -72,11 +72,10 @@ public class PayableDuesService {
      */
     public PayableDuesResponse getPayableDues(Long payerUserId) {
         List<Long> beneficiaryIds = collectBeneficiaryIds(payerUserId);
-        FeePolicy feePolicy = feePolicyResolver.resolve(EscrowSourceKind.MEMBERSHIP, null);
 
         List<PayableDueItem> items = new ArrayList<>();
         for (Long beneficiaryId : beneficiaryIds) {
-            items.addAll(buildItemsForBeneficiary(payerUserId, beneficiaryId, feePolicy));
+            items.addAll(buildItemsForBeneficiary(payerUserId, beneficiaryId));
         }
         return new PayableDuesResponse(items);
     }
@@ -132,7 +131,7 @@ public class PayableDuesService {
      * 各項目について払い手の権原を {@link PaymentAuthorizationService#authorizePayment} で評価する。
      * 権原が成立しない（403）項目はスキップする（IDOR 防止・他人の子は権原がなければ列挙されない）。</p>
      */
-    private List<PayableDueItem> buildItemsForBeneficiary(Long payerUserId, Long beneficiaryId, FeePolicy feePolicy) {
+    private List<PayableDueItem> buildItemsForBeneficiary(Long payerUserId, Long beneficiaryId) {
         List<PayableDueItem> items = new ArrayList<>();
         List<PaymentRequirementResponse> requirements =
                 paymentRequirementService.getPaymentRequirements(beneficiaryId);
@@ -151,7 +150,7 @@ public class PayableDuesService {
                 continue;
             }
 
-            items.add(toPayableDueItem(beneficiaryId, beneficiaryName, req, relationship, feePolicy));
+            items.add(toPayableDueItem(beneficiaryId, beneficiaryName, req, relationship));
         }
         return items;
     }
@@ -161,7 +160,8 @@ public class PayableDuesService {
      * 念のため有効 PAID を再確認して整合性情報（paidBy/paidAt）も埋められるようにする。
      */
     private PayableDueItem toPayableDueItem(Long beneficiaryId, String beneficiaryName,
-                                            PaymentRequirementResponse req, PayerRelationship relationship, FeePolicy feePolicy) {
+                                            PaymentRequirementResponse req, PayerRelationship relationship) {
+        FeePolicy feePolicy = feePolicyResolver.resolve(EscrowSourceKind.MEMBERSHIP, null);
         PaymentRequirementResponse.PaymentItemRequirement item = req.getPaymentItem();
         Long paymentItemId = item.getId();
         String scopeType = req.getScope().getType();

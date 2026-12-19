@@ -126,8 +126,9 @@ public class PaymentItemAccessFacade {
             Long payerUserId, String idempotencyKey,
             com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot) {
         requirePurchasable(itemId, beneficiaryUserId, payerUserId);
+        var relationship = paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
         return memberPaymentService.createApprovedConnectCheckout(itemId, beneficiaryUserId, payerUserId,
-                idempotencyKey, snapshot);
+                idempotencyKey, snapshot, relationship);
     }
 
     /**

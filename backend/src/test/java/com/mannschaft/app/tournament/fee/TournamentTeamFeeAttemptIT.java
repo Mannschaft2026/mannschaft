@@ -32,14 +32,14 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
     private final PaymentApprovalActor actor = new PaymentApprovalActor(100011L, "team-session");
     private final UUID feeId = UUID.randomUUID();
     private Long itemId;
-    private TournamentFeeService.TeamApprovalContext context;
+    private TournamentTeamFeeAccessService.TeamApprovalContext context;
     private PaymentApprovalStore.Binding binding;
 
     @BeforeEach void setup() {
         var item = items.saveAndFlush(PaymentItemEntity.builder().organizationId(100012L).name("大会費")
                 .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build());
         itemId = item.getId();
-        context = new TournamentFeeService.TeamApprovalContext(100012L, 100013L, "大会", feeId, 100014L, "team-test",
+        context = new TournamentTeamFeeAccessService.TeamApprovalContext(100012L, 100013L, "大会", feeId, 100014L, "team-test",
                 itemId, "参加費", null, TournamentFeeTargetScope.ALL_TEAMS, null, BigDecimal.valueOf(1000), "JPY", "price_test");
         binding = new PaymentApprovalStore.Binding("100011", "team-session", "TOURNAMENT_TEAM_FEE_CHECKOUT",
                 "TEAM:100014", feeId.toString(), 1000L, "JPY", "approved-context", "STRIPE_CHECKOUT");

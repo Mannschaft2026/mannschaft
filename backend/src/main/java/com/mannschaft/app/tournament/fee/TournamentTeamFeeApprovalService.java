@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class TournamentTeamFeeApprovalService {
-    private final TournamentFeeService tournaments;
+    private final TournamentTeamFeeAccessService tournaments;
     private final PaymentApprovalService approvals;
     private final StripePaymentProvider stripe;
     private final NameResolverService names;
@@ -27,7 +27,7 @@ public class TournamentTeamFeeApprovalService {
     public record Prepared(UUID transactionId, String tournamentName, String feeTitle, String teamName,
                            String organizerName, String recipient, long amount, String currency) { }
     public record Quote(PaymentApprovalStore.Binding binding, Prepared prepared,
-                        TournamentFeeService.TeamApprovalContext context) { }
+                        TournamentTeamFeeAccessService.TeamApprovalContext context) { }
 
     public Prepared prepare(Long orgId, Long tournamentId, UUID feeId, Long teamId, PaymentApprovalActor actor) {
         var quote = quote(orgId, tournamentId, feeId, teamId, actor);

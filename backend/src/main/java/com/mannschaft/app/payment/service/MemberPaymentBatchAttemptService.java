@@ -43,12 +43,12 @@ public class MemberPaymentBatchAttemptService {
         try {
             transaction.executeWithoutResult(status -> {
                 jdbc.update("INSERT INTO member_payment_batch_approval_attempts "
-                                + "(approval_id, payer_user_id, session_hash, binding_json) VALUES (?,?,?,?)",
-                        id.toString(), actor.userId(), actor.sessionHash(), write(cart.binding()));
+                                + "(id, approval_id, payer_user_id, session_hash, binding_json) VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?)",
+                        UuidV7.generate().toString(), id.toString(), actor.userId(), actor.sessionHash(), write(cart.binding()));
                 for (var line : cart.lines()) {
                     jdbc.update("INSERT INTO member_payment_batch_approval_lines "
-                                    + "(line_id, approval_id, beneficiary_user_id, payment_item_id, line_json) VALUES (?,?,?,?,?)",
-                            UuidV7.generate().toString(), id.toString(), line.prepared().beneficiaryUserId(),
+                                    + "(id, line_id, approval_id, beneficiary_user_id, payment_item_id, line_json) VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?)",
+                            UuidV7.generate().toString(), UuidV7.generate().toString(), id.toString(), line.prepared().beneficiaryUserId(),
                             line.prepared().itemId(), write(line));
                 }
             });

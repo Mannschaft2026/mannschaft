@@ -4,10 +4,8 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.payment.repository.MemberPaymentRepository;
+import com.mannschaft.app.payment.service.TeamHostedPaymentFacade;
 import com.mannschaft.app.payment.dto.CheckoutResponse;
-import com.mannschaft.app.payment.entity.StripeCustomerEntity;
-import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -23,13 +21,12 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class TournamentTeamFeeCheckoutService {
     private final TournamentTeamFeeApprovalService quotes;
-    private final TournamentFeeService tournaments;
+    private final TournamentTeamFeeAccessService tournaments;
     private final TournamentTeamFeeAttemptService attempts;
     private final PaymentApprovalService approvals;
-    private final StripeCustomerRepository customers;
     private final StripePaymentProvider stripe;
     private final StringRedisTemplate redis;
-    private final MemberPaymentRepository payments;
+    private final TeamHostedPaymentFacade payments;
     @Value("${app.base-url}") private String baseUrl;
 
     public CheckoutResponse checkout(Long org, Long tournament, UUID fee, Long team, PaymentApprovalActor actor,
@@ -52,12 +49,7 @@ public class TournamentTeamFeeCheckoutService {
                 if ("RESERVED".equals(locked.state())) {
                     approvals.requireConsumed(approvalId, locked.binding());
                     requireRedis();
-                    String customer = customers.findByUserId(actor.userId()).map(StripeCustomerEntity::getStripeCustomerId)
-                            .orElseGet(() -> {
-                                String customerId = stripe.createCustomer("user@example.com", actor.userId());
-                                return customers.saveAndFlush(StripeCustomerEntity.builder().userId(actor.userId())
-                                        .stripeCustomerId(customerId).build()).getStripeCustomerId();
-                            });
+                    String customer = payments.customer(actor.userId());
                     startedNow[0] = true;
                     return customer;
                 }
@@ -118,9 +110,7 @@ public class TournamentTeamFeeCheckoutService {
         if (attempt == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         tournaments.requireTeamFeeAccess(org, tournament, fee, team, actor.userId());
         attempts.requireOwner(attempt, actor, key, fee, team);
-        var payment = payments.findById(attempt.paymentId())
-                .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
-        return new Status(payment.getStatus().name());
+        return new Status(payments.status(attempt.paymentId()));
     }
 
     private String returnUrl(Long org, Long tournament, String slug, String result) {

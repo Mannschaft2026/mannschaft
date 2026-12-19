@@ -13,7 +13,7 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
-import com.mannschaft.app.tournament.fee.TournamentFeeService;
+import com.mannschaft.app.tournament.fee.TournamentTeamFeeAccessService;
 import com.mannschaft.app.tournament.fee.TournamentFeeTargetScope;
 import com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptService;
 import java.util.UUID;
@@ -52,7 +52,7 @@ class MemberPaymentCheckoutWebhookConcurrencyIT extends AbstractMySqlIntegration
         UUID fee = UUID.randomUUID();
         teamApprovalId = UUID.randomUUID();
         var actor = new PaymentApprovalActor(100022L, "team-webhook-session");
-        var context = new TournamentFeeService.TeamApprovalContext(100021L, 100023L, "大会", fee, 100024L,
+        var context = new TournamentTeamFeeAccessService.TeamApprovalContext(100021L, 100023L, "大会", fee, 100024L,
                 "team-test", itemId, "参加費", null, TournamentFeeTargetScope.ALL_TEAMS, null,
                 BigDecimal.valueOf(1000), "JPY", "price_test");
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
