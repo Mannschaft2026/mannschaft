@@ -21,6 +21,7 @@ import BillingCancelReservationDialog from '~/components/billing/BillingCancelRe
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+import { parseApiError } from '~/utils/apiError'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 
 /**
@@ -42,7 +43,7 @@ const props = defineProps<{
   canManage: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
@@ -270,6 +271,43 @@ const planChangeDialogOpen = ref(false)
 const planChangePlans = ref<{ planKey: string; displayNameKey?: string }[]>([])
 const planChangeTargetPlanKey = ref('')
 const planChangePreview = ref<PlanChangePreviewView | null>(null)
+interface PlanChangeApprovalQuote {
+  transactionId: string
+  contractId: string
+  previewId: string
+  fromPlan: string
+  toPlan: string
+  amount: number
+  currency: string
+  nextAmount: number
+  nextAt: string
+  expiresAt: string
+  lines?: Array<{
+    amount: number
+    currency: string
+    description?: string | null
+    periodStart?: number | null
+    periodEnd?: number | null
+  }>
+}
+
+const planChangeApproval = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeAuthorized = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeApprovalFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${planChangeTarget.value?.contractId}/changes/approvals`,
+  () => ({ previewId: planChangePreview.value?.previewId }),
+  'transactionId',
+)
+
+function resetPlanChangeApproval() {
+  planChangeApproval.value = null
+  planChangeAuthorized.value = null
+}
+
+function planChangeAmount(amount: number, currency: string) {
+  return new Intl.NumberFormat(locale.value, { style: 'currency', currency }).format(amount)
+}
+
 const planChangePreviewError = ref<string | null>(null)
 const planChangeError = ref<string | null>(null)
 const planChangeSubmitting = ref(false)
@@ -355,6 +393,7 @@ const planChangeVersion = computed<number | undefined>(() => {
 })
 
 function openPlanChange(contract: BillingActiveContract) {
+  resetPlanChangeApproval()
   planChangeTarget.value = contract
   planChangeTargetPlanKey.value = ''
   planChangePreview.value = null
@@ -368,6 +407,7 @@ function openPlanChange(contract: BillingActiveContract) {
 
 function closePlanChangeDialog() {
   planChangeDialogOpen.value = false
+  resetPlanChangeApproval()
 }
 
 /**
@@ -403,6 +443,7 @@ async function loadPlanChangeCandidates() {
 
 /** 変更先が選ばれたら事前見積りを取り直す（AC-126: 確定前に必ず金額を見せるため）。 */
 async function onPlanChangeTargetSelected(planKey: string) {
+  resetPlanChangeApproval()
   planChangeTargetPlanKey.value = planKey
   planChangePreview.value = null
   planChangePreviewError.value = null
@@ -459,11 +500,51 @@ async function onPlanChangeTargetSelected(planKey: string) {
   }
 }
 
-/** 確定（AC-25〜31）。ここが no-op だった欠陥の本体。 */
-async function confirmPlanChange() {
+/** 表示済みの見積りから、支払いを確定する本人確認を準備する。 */
+async function preparePlanChangeApproval() {
   const contractId = planChangeTarget.value?.contractId
   const preview = planChangePreview.value
-  if (!contractId || !preview) return
+  if (!contractId || !preview || !planChangeDialogOpen.value
+    || planChangeSubmitting.value || planChangeApproval.value) return
+  if (planChangeAuthorized.value?.previewId === preview.previewId) {
+    await executeApprovedPlanChange(planChangeAuthorized.value)
+    return
+  }
+
+  planChangeSubmitting.value = true
+  try {
+    const { data } = await planChangeApprovalFlow.prepare<PlanChangeApprovalQuote>()
+    if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
+      || preview.previewId !== planChangePreview.value?.previewId) return
+    if (data.contractId !== contractId || data.previewId !== preview.previewId
+      || !data.transactionId || !Number.isSafeInteger(data.amount) || data.amount < 0
+      || !Number.isSafeInteger(data.nextAmount) || data.nextAmount < 0 || data.currency !== 'JPY') {
+      planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
+      return
+    }
+    planChangeApproval.value = data
+  }
+  catch (err) {
+    handleApiError(err, 'billing.manage.planChange.preview')
+  }
+  finally {
+    planChangeSubmitting.value = false
+  }
+}
+
+async function confirmPlanChangeApproval() {
+  const selection = planChangeApproval.value
+  if (!selection) return
+  planChangeApproval.value = null
+  planChangeAuthorized.value = selection
+  await executeApprovedPlanChange(selection)
+}
+
+/** 承認と同じ見積りについて、再送にも同じ試行のキーを使う。 */
+async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
+  const contractId = planChangeTarget.value?.contractId
+  const preview = planChangePreview.value
+  if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId) return
   if (planChangeVersion.value === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
     return
@@ -475,6 +556,7 @@ async function confirmPlanChange() {
     const res = await billingApi.executePlanChange(contractId, {
       previewId: preview.previewId,
       version: planChangeVersion.value,
+      transactionId: approval.transactionId,
     })
     const { changeId, status, effectiveAt } = res.data
     // 生成型では changeId/status/effectiveAt がすべて optional。欠けたまま「受理できた」と
@@ -488,6 +570,7 @@ async function confirmPlanChange() {
       await refreshPlanChangeTarget()
       return
     }
+    planChangeAuthorized.value = null
     planChangeId.value = changeId
     planChangeLatest.value = {
       changeId,
@@ -502,6 +585,7 @@ async function confirmPlanChange() {
     await afterPlanChangeAccepted(status)
   }
   catch (err) {
+    if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') planChangeAuthorized.value = null
     // 症状を隠さない: 失敗は明示し（AC-129）、再取得の完了まで確定ボタンを解除しない（AC-130）。
     planChangeError.value = 'PLAN_CHANGE_FAILED'
     handleApiError(err, 'billing.manage.planChange.execute')
@@ -806,6 +890,36 @@ defineExpose({ load })
       @update:open="closeCancelReservationDialog"
     />
 
+    <PurchaseReauthDialog
+      v-if="planChangeApproval"
+      :open="true"
+      :item="planChangeApproval.toPlan"
+      :amount="planChangeAmount(planChangeApproval.amount, planChangeApproval.currency)"
+      :passkey-available="planChangeApprovalFlow.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => planChangeApprovalFlow.passkey(planChangeApproval!.transactionId)"
+      :send-email-code="() => planChangeApprovalFlow.sendEmail(planChangeApproval!.transactionId)"
+      :authenticate-email="(code) => planChangeApprovalFlow.verifyEmail(planChangeApproval!.transactionId, code)"
+      @cancel="planChangeApproval = null"
+      @authenticated="confirmPlanChangeApproval"
+    >
+      <dl>
+        <dt>{{ t('payment.membership.subscription.nextBilling') }}</dt>
+        <dd>{{ formatDate(planChangeApproval.nextAt) }} · {{ planChangeAmount(planChangeApproval.nextAmount, planChangeApproval.currency) }}</dd>
+      </dl>
+      <ul v-if="planChangeApproval.lines?.length" class="mt-3 grid gap-2 text-sm">
+        <li v-for="(line, index) in planChangeApproval.lines" :key="index">
+          <div class="flex justify-between gap-4">
+            <span>{{ line.description || planChangeApproval.toPlan }}</span>
+            <span>{{ planChangeAmount(line.amount, line.currency) }}</span>
+          </div>
+          <div v-if="line.periodStart && line.periodEnd" class="text-surface-500">
+            {{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}
+          </div>
+        </li>
+      </ul>
+    </PurchaseReauthDialog>
+
     <!-- プラン変更確認ダイアログ（Billing Center PR6b-1・AC-125〜132） -->
     <BillingPlanChangeDialog
       v-if="planChangeTarget"
@@ -819,7 +933,7 @@ defineExpose({ load })
       :change-error="planChangeError"
       :submitting="planChangeSubmitting"
       :refetching="planChangeRefetching"
-      :on-confirm="confirmPlanChange"
+      :on-confirm="preparePlanChangeApproval"
       :on-resume-payment-action="runPaymentAction"
       @update:target-plan-key="onPlanChangeTargetSelected"
       @cancel="closePlanChangeDialog"
