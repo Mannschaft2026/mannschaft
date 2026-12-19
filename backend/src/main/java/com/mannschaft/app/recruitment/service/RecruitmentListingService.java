@@ -243,6 +243,14 @@ public class RecruitmentListingService {
                 entity.getStatus(), entity.getVisibility());
     }
 
+    /**
+     * 決済承認に結び付いた募集タイトルを返す。
+     * 呼出元は先に対象エスクローの正本と払い手本人を認可する。
+     */
+    public String getTitleForPaymentApproval(Long listingId) {
+        return findOrThrow(listingId).getTitle();
+    }
+
     /** Service 内部用: ID で取得 (アプリ側ヘルパー)。 */
     public RecruitmentListingEntity findOrThrow(Long listingId) {
         return listingRepository.findById(listingId)

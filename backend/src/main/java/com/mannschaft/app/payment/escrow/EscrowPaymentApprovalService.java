@@ -101,7 +101,7 @@ public class EscrowPaymentApprovalService {
     }
 
     private String listingTitle(EscrowTransactionEntity e) {
-        return listings.findOrThrow(e.getSourceId()).getTitle();
+        return listings.getTitleForPaymentApproval(e.getSourceId());
     }
 
     private String payeeName(EscrowTransactionEntity e) {
