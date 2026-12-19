@@ -159,7 +159,9 @@ public class MemberPaymentApprovalService {
                 .filter(a -> Boolean.TRUE.equals(a.getPayoutsEnabled()))
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
         var policy = policies.resolve(EscrowSourceKind.MEMBERSHIP, null);
-        var fee = calculator.calculate(face, policy);
+        com.mannschaft.app.payment.FeeBreakdown fee;
+        try { fee = calculator.calculate(face, policy); }
+        catch (IllegalArgumentException ex) { throw new BusinessException(ConnectPaymentErrorCode.FEE_EXCEEDS_FACE_AMOUNT); }
         long outstanding = recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(account.getId(), "JPY")
                 .map(b -> b.getOutstandingAmount() == null ? 0L : b.getOutstandingAmount()).orElse(0L);
         long recovery = recoveryOverride != null ? recoveryOverride

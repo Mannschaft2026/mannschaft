@@ -96,8 +96,9 @@ public class PaymentCheckoutController {
     @PostMapping("/checkout/approvals/passkey/complete")
     public ResponseEntity<?> completeApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                                HttpServletRequest request) {
+        var actor = limitedActor(request);
         if (body.assertion() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        approvalService.complete(itemId, body.beneficiaryUserId(), limitedActor(request), body.transactionId(), body.assertion());
+        approvalService.complete(itemId, body.beneficiaryUserId(), actor, body.transactionId(), body.assertion());
         return ResponseEntity.ok(ApiResponse.of("success"));
     }
 
@@ -113,8 +114,9 @@ public class PaymentCheckoutController {
     @PostMapping("/checkout/approvals/email/verify")
     public ResponseEntity<?> verifyApprovalEmail(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
                                                   HttpServletRequest request) {
+        var actor = limitedActor(request);
         if (body.code() == null || body.code().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        approvalService.verifyEmail(itemId, body.beneficiaryUserId(), limitedActor(request), body.transactionId(), body.code());
+        approvalService.verifyEmail(itemId, body.beneficiaryUserId(), actor, body.transactionId(), body.code());
         return ResponseEntity.ok(ApiResponse.of("success"));
     }
 
