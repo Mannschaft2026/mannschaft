@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -52,17 +52,18 @@ function fixture(t) {
   git(seed, 'config', 'user.email', 'test@example.invalid');
   git(seed, 'config', 'user.name', 'Test');
   writeFileSync(join(seed, 'version'), 'first\n');
-  git(seed, 'add', 'version');
+  mkdirSync(join(seed, 'backend'));
+  writeFileSync(join(seed, 'backend', 'gradlew'), `#!/bin/sh\n${gitPath} rev-parse HEAD >> "$STARTS"\nwhile [ ! -f "$STOP" ]; do sleep 0.05; done\n`, { mode: 0o644 });
+  git(seed, 'add', 'version', 'backend/gradlew');
   git(seed, 'commit', '-m', 'first');
   git(seed, 'push', '-u', 'origin', 'main');
   git(root, 'clone', remote, repo);
-  mkdirSync(backend);
   git(repo, 'config', 'user.email', 'test@example.invalid');
   git(repo, 'config', 'user.name', 'Test');
-  writeFileSync(join(backend, 'gradlew'), `#!/bin/sh\n${gitPath} rev-parse HEAD >> "$STARTS"\nwhile [ ! -f "$STOP" ]; do sleep 0.05; done\n`, { mode: 0o755 });
+  chmodSync(join(backend, 'gradlew'), 0o755);
   writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$CALLS"\ncase "$1" in fetch|pull) if [ -f "$HOLD" ]; then touch "$ENTERED"; while [ -f "$HOLD" ]; do sleep 0.05; done; fi ;; esac\nexec ${gitPath} "$@"\n`, { mode: 0o755 });
   const isolatedScript = join(root, 'backend-loop.sh');
-  writeFileSync(isolatedScript, script.replaceAll('/home/kenta', home).replaceAll('/mnt/c/Claude/mannschaft', windows));
+  writeFileSync(isolatedScript, script.replaceAll('/home/kenta', home).replaceAll('/mnt/c/Claude/mannschaft', windows).replaceAll('sleep 5', 'sleep 0.2'));
   let child;
   t.after(async () => {
     if (child && child.exitCode === null && child.signalCode === null) {
@@ -95,8 +96,7 @@ function fixture(t) {
 }
 
 async function attemptedSync(f) {
-  await until(() => contents(f.calls) !== '', '同期が試行されなかった');
-  await delay(1000);
+  await until(() => contents(f.starts) !== '' || contents(f.log).includes('sync failed:'), '同期失敗または起動を観測できなかった');
 }
 
 async function stopAndWait(f, child) {
@@ -108,6 +108,8 @@ async function stopAndWait(f, child) {
 test('fast-forward 後の最新 SHA で起動し停止する', { timeout: 12000 }, async t => {
   const f = fixture(t);
   const expected = f.advance();
+  assert.match(git(f.repo, 'ls-files', '--stage', 'backend/gradlew'), /^100644 /);
+  assert.match(git(f.repo, 'status', '--porcelain', 'backend/gradlew'), /^M backend\/gradlew/);
   const child = f.start();
   await until(() => contents(f.starts).trim() !== '', '起動しなかった');
   assert.deepEqual(contents(f.starts).trim().split('\n'), [expected]);
@@ -143,6 +145,7 @@ for (const scenario of ['diverged', 'ahead', 'other-branch']) {
     await attemptedSync(f);
     assert.equal(contents(f.starts), '', `${scenario} で起動した`);
     await stopAndWait(f, child);
+    assert.equal(contents(f.starts), '', `${scenario} の停止後に起動した`);
   });
 }
 
@@ -156,6 +159,7 @@ test('未コミットの競合変更を保持し、同期できない場合は�
   assert.equal(contents(join(f.repo, 'version')), 'local changes\n');
   assert.equal(contents(f.starts), '', '未コミット変更があるまま旧版を起動した');
   await stopAndWait(f, child);
+  assert.equal(contents(f.starts), '', '停止後に起動した');
 });
 
 test('同期中の停止要求を受けたら同期完了後に起動せず終了する', { timeout: 12000 }, async t => {
