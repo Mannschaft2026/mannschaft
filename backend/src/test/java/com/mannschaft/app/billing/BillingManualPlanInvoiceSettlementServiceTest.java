@@ -4,6 +4,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -41,8 +42,9 @@ class BillingManualPlanInvoiceSettlementServiceTest {
     private final BillingPlanCompensationStore store = mock(BillingPlanCompensationStore.class);
     private final StripePaymentProvider provider = mock(StripePaymentProvider.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final BillingManualPlanInvoiceSettlementService service = new BillingManualPlanInvoiceSettlementService(
-            operations, changes, contracts, prices, confirmation, store, provider, transactions);
+            operations, changes, contracts, prices, confirmation, store, provider, transactions, events);
     private BillingContractChangeEntity change;
 
     @BeforeEach
@@ -56,7 +58,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         when(store.read(operationRef)).thenReturn(new BillingPlanCompensationStore.Snapshot("PAID", "evt_invoice_paid",
                 null, null, null));
         change = BillingContractChangeEntity.builder().contractId(contractId).stripeSubscriptionRef("sub_test")
-                .fromPriceBandVersionId(oldBand).toPriceBandVersionId(newBand).build();
+                .fromPriceBandVersionId(oldBand).toPriceBandVersionId(newBand).createdBy(42L).build();
         when(changes.findByOperationIdAndDeletedAtIsNull(operation)).thenReturn(Optional.of(change));
         when(contracts.findByIdAndDeletedAtIsNull(contractId)).thenReturn(Optional.of(
                 BillingContractEntity.builder().pspCustomerRef("cus_test").pspSubscriptionRef("sub_test").build()));
@@ -76,7 +78,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         verify(store).switchUnknown(operationRef, switchKey);
         verify(store, never()).startRefund(anyString(), anyString());
         verify(provider, never()).refundManualPlanInvoice(any(), anyString());
-        verifyNoInteractions(confirmation);
+        verifyNoInteractions(confirmation, events);
     }
 
     @Test
@@ -107,6 +109,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         assertThat(service.reconcile(invoice, terms)).isEqualTo(BillingManualPlanInvoiceSettlementService.Result.REFUNDED);
         verify(provider).refundManualPlanInvoice(refundTerms, refundKey);
         verify(confirmation).confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
+        verify(events).publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(42L));
         verify(confirmation, never()).confirmManualPaid(operation, "in_test", "pi_test", switchKey, store);
     }
 

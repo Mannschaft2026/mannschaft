@@ -5,6 +5,7 @@ import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.PaidPlanSwitchTerms;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,19 +25,23 @@ public class BillingManualPlanInvoiceSettlementService {
     private final BillingPlanCompensationStore attempts;
     private final StripePaymentProvider stripe;
     private final TransactionTemplate transaction;
+    private final ApplicationEventPublisher events;
 
     @Autowired
     public BillingManualPlanInvoiceSettlementService(BillingContractOperationSagaService operations,
             BillingContractChangeRepository changes, BillingContractRepository contracts,
             BillingPriceBandVersionRepository prices, BillingPlanChangeConfirmationService confirmation,
-            JdbcTemplate jdbc, StripePaymentProvider stripe, PlatformTransactionManager manager) {
-        this(operations, changes, contracts, prices, confirmation, new BillingPlanCompensationStore(jdbc), stripe, manager);
+            JdbcTemplate jdbc, StripePaymentProvider stripe, PlatformTransactionManager manager,
+            ApplicationEventPublisher events) {
+        this(operations, changes, contracts, prices, confirmation, new BillingPlanCompensationStore(jdbc), stripe,
+                manager, events);
     }
 
     BillingManualPlanInvoiceSettlementService(BillingContractOperationSagaService operations,
             BillingContractChangeRepository changes, BillingContractRepository contracts,
             BillingPriceBandVersionRepository prices, BillingPlanChangeConfirmationService confirmation,
-            BillingPlanCompensationStore attempts, StripePaymentProvider stripe, PlatformTransactionManager manager) {
+            BillingPlanCompensationStore attempts, StripePaymentProvider stripe, PlatformTransactionManager manager,
+            ApplicationEventPublisher events) {
         this.operations = operations;
         this.changes = changes;
         this.contracts = contracts;
@@ -45,6 +50,7 @@ public class BillingManualPlanInvoiceSettlementService {
         this.attempts = attempts;
         this.stripe = stripe;
         this.transaction = new TransactionTemplate(manager);
+        this.events = events;
     }
 
     public enum Result { APPLIED, REFUNDED, AWAITING_RESULT }
@@ -131,6 +137,7 @@ public class BillingManualPlanInvoiceSettlementService {
                     reservation.currency())) return Result.AWAITING_RESULT;
             var change = changes.findByOperationIdAndDeletedAtIsNull(invoice.operationId()).orElseThrow(this::conflict);
             confirmation.confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
+            events.publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(change.getCreatedBy()));
             return Result.REFUNDED;
         });
     }
