@@ -11,6 +11,13 @@ import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.tournament.fee.TournamentFeeService;
+import com.mannschaft.app.tournament.fee.TournamentFeeTargetScope;
+import com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptService;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -26,12 +33,48 @@ class MemberPaymentCheckoutWebhookConcurrencyIT extends AbstractMySqlIntegration
     @Autowired MemberPaymentWebhookService webhook;
     @Autowired MemberPaymentRepository payments;
     @Autowired PaymentItemRepository items;
+    @Autowired TournamentTeamFeeAttemptService teamAttempts;
+    @Autowired JdbcTemplate jdbc;
     private Long itemId;
     private Long paymentId;
+    private UUID teamApprovalId;
 
     @AfterEach void clean() {
+        if (teamApprovalId != null) jdbc.update("DELETE FROM tournament_team_fee_approval_attempts WHERE approval_id = ?", teamApprovalId.toString());
         if (paymentId != null) payments.deleteById(paymentId);
         if (itemId != null) items.deleteById(itemId);
+    }
+
+    @Test void チームcheckoutのsession保存と早着webhookはPAIDを保持する() throws Exception {
+        var item = items.saveAndFlush(PaymentItemEntity.builder().organizationId(100021L).name("並行大会チーム費")
+                .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build());
+        itemId = item.getId();
+        UUID fee = UUID.randomUUID();
+        teamApprovalId = UUID.randomUUID();
+        var actor = new PaymentApprovalActor(100022L, "team-webhook-session");
+        var context = new TournamentFeeService.TeamApprovalContext(100021L, 100023L, "大会", fee, 100024L,
+                "team-test", itemId, "参加費", null, TournamentFeeTargetScope.ALL_TEAMS, null,
+                BigDecimal.valueOf(1000), "JPY", "price_test");
+        var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
+                "TOURNAMENT_TEAM_FEE_CHECKOUT", "TEAM:100024", fee.toString(), 1000, "JPY", "contents", "STRIPE_CHECKOUT");
+        teamAttempts.reserve(teamApprovalId, context, actor, "key", binding);
+        teamAttempts.start(teamApprovalId, locked -> "cus_team");
+        paymentId = teamAttempts.find(teamApprovalId).paymentId();
+        var details = new StripePaymentProvider.WebhookPaymentDetails("cus_team", "JPY", 1000L, "paid", "payment",
+                "team-fee-" + teamApprovalId);
+        var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_team", "pi_team",
+                paymentId.toString(), null, null, null, null, null, null, null, details);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var one = executor.submit(() -> { start.await(); teamAttempts.recordSession(teamApprovalId, "cs_team"); return null; });
+            var two = executor.submit(() -> { start.await(); webhook.handleCheckoutCompleted(event); return null; });
+            start.countDown();
+            one.get(30, TimeUnit.SECONDS);
+            two.get(30, TimeUnit.SECONDS);
+        }
+        var saved = payments.findById(paymentId).orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(saved.getStripeCheckoutSessionId()).isEqualTo("cs_team");
     }
 
     @Test void checkout完了と期限切れの並行配送は支払い済みに収束する() throws Exception {
