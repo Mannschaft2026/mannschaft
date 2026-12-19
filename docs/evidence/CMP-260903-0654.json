@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260903-0654",
+  "scope": "app",
+  "implementation": { "pr": 5869, "sha": "d414ecadb8755f0e9f8e2ee4894f7a8abc74c7f4" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "未公開シフト表の変更依頼の一覧・作成は閲覧権限の無い一般メンバーに不在と同じ404を返し、拒否時はDB不変。DRAFTへの作成は閲覧権限があっても受付対象外。本人の既存依頼があっても一覧を新規許可しない",
+      "tests": [
+        { "name": "ShiftUnpublishedReadConcealmentContractIT AC-1〜7・AC-9（6状態・主体別の一覧/作成、不在との本文/Content-Type一致、拒否時DB不変）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存依頼の本人詳細200・OPENの取下げ204を維持する。本人以外の閲覧権限の無いメンバーには未公開依頼の詳細・審査・取下げを不在同値404 SHIFT_030とし、DBを変更しない。親詳細や他人の割当を新規許可しない",
+      "tests": [
+        { "name": "ShiftUnpublishedReadConcealmentContractIT AC-10・AC-11（本人例外と非本人の不在同値・DB不変）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentContractIT.java" },
+        { "name": "ShiftChangeRequestReviewAndRequesterContractIT（審査・本人・越境の既存契約）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftChangeRequestReviewAndRequesterContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "SUPPORTER・越境の既存境界、閲覧切替ONのDEPUTY・ADMINの正常系を維持する。未認証401の実測は既存実機の取下げ4対象に限り、一覧・詳細・審査の未認証境界を確認したものではない。公開側の非本人取下げは403 SHIFT_019を維持し、追加の認可読取は未公開経路だけに限る",
+      "tests": [
+        { "name": "ShiftUnpublishedReadConcealmentContractIT AC-1〜7・AC-11対照・AC-12〜14（ロール/越境、切替ON、管理者）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentContractIT.java" },
+        { "name": "既存実機：未認証の取下げ4対象（COLLECTING・DRAFT戻し・未公開ARCHIVED・不在ID）は401", "evidence": "docs/evidence/CMP-261216-1415-real.md" },
+        { "name": "ShiftTxFacadeRaceAndQueryIT AC-18c（非本人取下げの応答と公開側の在籍再読取なし）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "採用済み実機・探索による可視性境界と通常導線の確認。2026-12-16のmerge6ab89915上の実BE/FE/専用DBで取下げ48件・参照440件・1440/375px画面、3ペルソナ探索を引用する。今回の新規実行ではない。承認/却下の画面確定と本人導線課題の解消は含めない",
+      "tests": [
+        { "name": "#5869実機E2E（APIマトリクス・SQL本数・画面）", "evidence": "docs/evidence/CMP-261216-1415-real.md" },
+        { "name": "#5869探索（3ペルソナ・観測の裏取り）", "evidence": "docs/evidence/CMP-261216-1415-exploratory.md" },
+        { "name": "#5700先行検証（下書きの受付停止・受付中の画面送信201・独立探索）", "evidence": "docs/evidence/CMP-260905-1630-verification.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49730274381, "note": "#5869 exact head d414ecadのBackend CI。既存CMP-261216-1415.jsonは契約IT（shard2）・関連Facade単体（shard3）・競合/SQL IT（shard6）の対象classとArchUnit成功を記録。GitHub APIで当runのsuccess・head一致を確認" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5869" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261216-1415-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261216-1415-exploratory.md" }
+  },
+  "regressions": []
+}
