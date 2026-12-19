@@ -145,6 +145,7 @@ function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION') {
 async function openDialogAndSelectTarget(scopeKind: 'USER' | 'TEAM' | 'ORG', scopeId: string) {
   const wrapper = await mountSuspended(BillingManagePanel, {
     props: { scopeKind, scopeId, canManage: true },
+    global: { stubs: { teleport: true } },
   })
   await flushPromises()
 
