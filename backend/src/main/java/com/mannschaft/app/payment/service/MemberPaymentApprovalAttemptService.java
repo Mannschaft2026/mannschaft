@@ -129,6 +129,7 @@ public class MemberPaymentApprovalAttemptService {
     }
 
     public void recordPayment(UUID id, Long paymentId) {
+        if (paymentId == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         transaction.executeWithoutResult(status -> {
             var found = jdbc.query("SELECT * FROM member_payment_approval_attempts WHERE approval_id = ? FOR UPDATE",
                     attemptMapper, id.toString());

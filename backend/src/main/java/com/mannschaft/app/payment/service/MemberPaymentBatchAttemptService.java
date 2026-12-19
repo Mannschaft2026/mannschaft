@@ -72,6 +72,7 @@ public class MemberPaymentBatchAttemptService {
 
     /** 成功済み明細の支払いIDを一度だけ記録し、同一結果の再送は許容する。 */
     public void recordPayment(UUID approvalId, UUID lineId, Long paymentId, PaymentApprovalActor actor) {
+        if (paymentId == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         try {
             transaction.executeWithoutResult(status -> {
                 var rows = jdbc.query("SELECT l.member_payment_id FROM member_payment_batch_approval_lines l "
