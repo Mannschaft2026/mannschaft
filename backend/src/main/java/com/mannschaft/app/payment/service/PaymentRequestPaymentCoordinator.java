@@ -41,7 +41,8 @@ public class PaymentRequestPaymentCoordinator {
         }
 
         StripeCustomerEntity customer = getOrCreateStripeCustomer(payment.payerUserId());
-        MembershipChargeResult charge = connectChargeService.chargePaymentRequest(new MembershipChargeCommand(
+        UUID dispatchOwner = transactionService.reserveDispatch(payment, teamId, customer.getStripeCustomerId());
+        MembershipChargeCommand command = new MembershipChargeCommand(
                 payment.faceAmount(),
                 payment.payeeConnectAccountId(),
                 customer.getStripeCustomerId(),
@@ -55,8 +56,20 @@ public class PaymentRequestPaymentCoordinator {
                 null,
                 Map.of(
                         "paymentRequestId", payment.paymentRequestId().toString(),
-                        "paymentAttemptId", payment.attemptId().toString()), payment.snapshot()));
-        transactionService.attach(payment.attemptId(), charge.paymentIntentId(), charge.escrowTransactionId());
+                        "paymentAttemptId", payment.attemptId().toString()), payment.snapshot());
+        MembershipChargeResult charge;
+        try {
+            charge = connectChargeService.chargePaymentRequest(command,
+                    () -> transactionService.markStripeCall(payment, teamId, dispatchOwner));
+            transactionService.attach(payment.attemptId(), dispatchOwner, charge.paymentIntentId(), charge.escrowTransactionId());
+        } catch (RuntimeException failure) {
+            try {
+                transactionService.dispatchFailed(payment.attemptId(), dispatchOwner);
+            } catch (RuntimeException recoveryFailure) {
+                failure.addSuppressed(recoveryFailure);
+            }
+            throw failure;
+        }
 
         String clientSecret = charge.clientSecret();
         if (clientSecret == null) {

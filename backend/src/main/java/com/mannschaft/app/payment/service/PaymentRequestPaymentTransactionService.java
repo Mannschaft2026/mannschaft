@@ -27,6 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,6 +43,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class PaymentRequestPaymentTransactionService {
+    private static final Duration SEND_LEASE = Duration.ofMinutes(2);
+    private static final Duration STRIPE_RETRY_WINDOW = Duration.ofHours(23);
 
     private final PaymentRequestRepository paymentRequestRepository;
     private final PaymentRequestPaymentAttemptRepository attemptRepository;
@@ -48,6 +54,7 @@ public class PaymentRequestPaymentTransactionService {
     private final PaymentRequestApprovalService approvalDetails;
     private final PaymentApprovalService approvals;
     private final ObjectMapper mapper;
+    private final Clock clock;
 
     @Transactional
     public PreparedPayment prepare(Long teamId, UUID requestId, Long actorUserId, String session,
@@ -136,14 +143,57 @@ public class PaymentRequestPaymentTransactionService {
     }
 
     @Transactional
-    PaymentRequestPaymentAttemptEntity attach(UUID attemptId, String paymentIntentId, UUID escrowId) {
-        PaymentRequestPaymentAttemptEntity attempt = attemptRepository.findByIdForUpdate(attemptId)
-                .orElseThrow(() -> new IllegalStateException("決済試行が見つかりません"));
-        PaymentRequestEntity request = paymentRequestRepository
-                .findByIdAndDeletedAtIsNullForUpdate(attempt.getPaymentRequestId())
-                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
-        if (!attemptId.equals(request.getCurrentPaymentAttemptId())) {
-            throw new IllegalStateException("現在の決済試行ではありません");
+    UUID reserveDispatch(PreparedPayment payment, Long teamId, String stripeCustomerId) {
+        PaymentRequestPaymentAttemptEntity attempt = lockAttempt(payment.attemptId());
+        PaymentRequestEntity request = lockRequest(attempt);
+        requirePayerTeamAndAdmin(request, teamId, payment.payerUserId());
+        Instant now = clock.instant();
+        if (!payment.payerUserId().equals(attempt.getPayerUserId()) || !request.getId().equals(payment.paymentRequestId())
+                || !attempt.getId().equals(request.getCurrentPaymentAttemptId())
+                || attempt.getStatus() != PaymentRequestPaymentAttemptStatus.CREATING
+                || (attempt.getDispatchExpiresAt() != null && attempt.getDispatchExpiresAt().isAfter(now))
+                || (attempt.getFirstStripeCallAt() != null && !attempt.getFirstStripeCallAt().plus(STRIPE_RETRY_WINDOW).isAfter(now))
+                || (attempt.getDispatchStripeCustomer() != null && !attempt.getDispatchStripeCustomer().equals(stripeCustomerId))) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+        }
+        UUID owner = UuidV7.generate();
+        attempt.reserveDispatch(owner, now.plus(SEND_LEASE), stripeCustomerId);
+        return owner;
+    }
+
+    @Transactional
+    void markStripeCall(PreparedPayment payment, Long teamId, UUID owner) {
+        PaymentRequestPaymentAttemptEntity attempt = lockAttempt(payment.attemptId());
+        PaymentRequestEntity request = lockRequest(attempt);
+        requirePayerTeamAndAdmin(request, teamId, payment.payerUserId());
+        Instant now = clock.instant();
+        if (!Objects.equals(owner, attempt.getDispatchOwnerId()) || !attempt.getId().equals(request.getCurrentPaymentAttemptId())
+                || attempt.getDispatchExpiresAt() == null || !attempt.getDispatchExpiresAt().isAfter(now)
+                || attempt.getStatus() != PaymentRequestPaymentAttemptStatus.CREATING) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+        }
+        attempt.markStripeCall(now);
+    }
+
+    @Transactional
+    void dispatchFailed(UUID attemptId, UUID owner) {
+        PaymentRequestPaymentAttemptEntity attempt = lockAttempt(attemptId);
+        if (!Objects.equals(owner, attempt.getDispatchOwnerId())
+                || attempt.getStatus() != PaymentRequestPaymentAttemptStatus.CREATING) return;
+        PaymentRequestEntity request = lockRequest(attempt);
+        attempt.closeDispatch();
+        if (attempt.getFirstStripeCallAt() == null) {
+            attempt.fail("PRE_DISPATCH");
+            request.restoreAfterFailedPaymentAttempt(attemptId, attempt.getPreviousStatus());
+        }
+    }
+
+    @Transactional
+    PaymentRequestPaymentAttemptEntity attach(UUID attemptId, UUID owner, String paymentIntentId, UUID escrowId) {
+        PaymentRequestPaymentAttemptEntity attempt = lockAttempt(attemptId);
+        PaymentRequestEntity request = lockRequest(attempt);
+        if (!attemptId.equals(request.getCurrentPaymentAttemptId()) || !Objects.equals(owner, attempt.getDispatchOwnerId())) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
         }
         if (attempt.getStatus() == PaymentRequestPaymentAttemptStatus.CREATING) {
             attempt.attachStripe(paymentIntentId, escrowId);
@@ -151,6 +201,17 @@ public class PaymentRequestPaymentTransactionService {
         request.markAsProcessing(attemptId, escrowId);
         paymentRequestRepository.save(request);
         return attemptRepository.save(attempt);
+    }
+
+    private PaymentRequestPaymentAttemptEntity lockAttempt(UUID attemptId) {
+        return attemptRepository.findByIdForUpdate(attemptId)
+                .orElseThrow(() -> new IllegalStateException("決済試行が見つかりません"));
+    }
+
+    private PaymentRequestEntity lockRequest(PaymentRequestPaymentAttemptEntity attempt) {
+        return paymentRequestRepository
+                .findByIdAndDeletedAtIsNullForUpdate(attempt.getPaymentRequestId())
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
     }
 
     private void requirePayerTeamAndAdmin(PaymentRequestEntity request, Long teamId, Long actorUserId) {

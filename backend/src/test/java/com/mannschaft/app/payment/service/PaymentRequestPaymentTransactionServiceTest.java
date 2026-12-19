@@ -17,6 +17,7 @@ import com.mannschaft.app.payment.entity.PaymentRequestEntity;
 import com.mannschaft.app.payment.entity.PaymentRequestPaymentAttemptEntity;
 import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptRepository;
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
+import com.mannschaft.app.payment.repository.PaymentRequestResumeGrantRepository;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,8 @@ class PaymentRequestPaymentTransactionServiceTest {
 
     @Mock
     private PaymentRequestPaymentAttemptRepository attemptRepository;
+    @Mock
+    private PaymentRequestResumeGrantRepository resumeGrants;
 
     @Mock
     private ConnectAccountRepository connectAccountRepository;
@@ -131,6 +134,40 @@ class PaymentRequestPaymentTransactionServiceTest {
         verify(paymentRequestRepository, never()).save(request);
     }
 
+    @Test
+    void Stripe送信前の失敗は請求を元の状態へ戻し再承認を可能にする() {
+        UUID owner = UUID.randomUUID();
+        prepareDispatchFailure(owner);
+        given(attempt.getPreviousStatus()).willReturn(PaymentRequestStatus.SENT);
+
+        service().dispatchFailed(ATTEMPT_ID, owner);
+
+        verify(attempt).closeDispatch();
+        verify(attempt).fail("PRE_DISPATCH");
+        verify(request).restoreAfterFailedPaymentAttempt(ATTEMPT_ID, PaymentRequestStatus.SENT);
+    }
+
+    @Test
+    void Stripe送信後の結果不明は元試行のままにして新しい起票を許可しない() {
+        UUID owner = UUID.randomUUID();
+        prepareDispatchFailure(owner);
+        given(attempt.getFirstStripeCallAt()).willReturn(java.time.Instant.now());
+
+        service().dispatchFailed(ATTEMPT_ID, owner);
+
+        verify(attempt).closeDispatch();
+        verify(attempt, never()).fail(any());
+        verify(request, never()).restoreAfterFailedPaymentAttempt(any(), any());
+    }
+
+    private void prepareDispatchFailure(UUID owner) {
+        given(attemptRepository.findByIdForUpdate(ATTEMPT_ID)).willReturn(Optional.of(attempt));
+        given(attempt.getDispatchOwnerId()).willReturn(owner);
+        given(attempt.getStatus()).willReturn(PaymentRequestPaymentAttemptStatus.CREATING);
+        given(attempt.getPaymentRequestId()).willReturn(REQUEST_ID);
+        given(paymentRequestRepository.findByIdAndDeletedAtIsNullForUpdate(REQUEST_ID)).willReturn(Optional.of(request));
+    }
+
     private void prepareExistingAttemptRequest() {
         prepareAuthorizedRequest();
         given(request.getPayeeConnectAccountId()).willReturn(PAYEE_ID);
@@ -158,7 +195,8 @@ class PaymentRequestPaymentTransactionServiceTest {
         return new PaymentRequestPaymentTransactionService(
                 paymentRequestRepository,
                 attemptRepository,
+                resumeGrants,
                 connectAccountRepository,
-                accessControlService, approvalDetails, approvals, mapper);
+                accessControlService, approvalDetails, approvals, mapper, java.time.Clock.systemUTC());
     }
 }

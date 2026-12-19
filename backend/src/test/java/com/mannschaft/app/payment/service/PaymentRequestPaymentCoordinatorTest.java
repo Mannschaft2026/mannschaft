@@ -46,6 +46,7 @@ class PaymentRequestPaymentCoordinatorTest {
         UUID requestId = UUID.randomUUID();
         UUID payeeId = UUID.randomUUID();
         UUID escrowId = UUID.randomUUID();
+        UUID dispatchOwner = UUID.randomUUID();
         PaymentRequestPaymentTransactionService.PreparedPayment prepared =
                 new PaymentRequestPaymentTransactionService.PreparedPayment(
                         attemptId, requestId, 1L, 3000L, "JPY", payeeId, 7L, "prpay-" + attemptId,
@@ -53,8 +54,12 @@ class PaymentRequestPaymentCoordinatorTest {
         given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL)).willReturn(prepared);
         given(stripeCustomerRepository.findByUserId(7L)).willReturn(Optional.of(StripeCustomerEntity.builder()
                 .userId(7L).stripeCustomerId("cus_123").build()));
-        given(connectChargeService.chargePaymentRequest(org.mockito.ArgumentMatchers.any()))
-                .willReturn(new MembershipChargeResult(escrowId, "secret", "pi_123", EscrowStatus.AUTHORIZED));
+        given(transactionService.reserveDispatch(prepared, 2L, "cus_123")).willReturn(dispatchOwner);
+        given(connectChargeService.chargePaymentRequest(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .willAnswer(invocation -> {
+                    invocation.getArgument(1, Runnable.class).run();
+                    return new MembershipChargeResult(escrowId, "secret", "pi_123", EscrowStatus.AUTHORIZED);
+                });
 
         PaymentRequestPaymentCoordinator coordinator = new PaymentRequestPaymentCoordinator(
                 transactionService, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
@@ -62,15 +67,17 @@ class PaymentRequestPaymentCoordinatorTest {
         PaymentRequestPayResult result = coordinator.pay(2L, requestId, 7L, "session", "client-key", APPROVAL);
 
         ArgumentCaptor<MembershipChargeCommand> command = ArgumentCaptor.forClass(MembershipChargeCommand.class);
-        verify(connectChargeService).chargePaymentRequest(command.capture());
+        verify(connectChargeService).chargePaymentRequest(command.capture(), org.mockito.ArgumentMatchers.any());
         assertThat(command.getValue().idempotencyKey()).isEqualTo("prpay-" + attemptId);
         assertThat(command.getValue().metadata()).containsEntry("paymentRequestId", requestId.toString())
                 .containsEntry("paymentAttemptId", attemptId.toString());
         assertThat(result.escrowTransactionId()).isEqualTo(escrowId);
         InOrder order = inOrder(transactionService, connectChargeService);
         order.verify(transactionService).prepare(2L, requestId, 7L, "session", "client-key", APPROVAL);
-        order.verify(connectChargeService).chargePaymentRequest(org.mockito.ArgumentMatchers.any());
-        order.verify(transactionService).attach(attemptId, "pi_123", escrowId);
+        order.verify(transactionService).reserveDispatch(prepared, 2L, "cus_123");
+        order.verify(connectChargeService).chargePaymentRequest(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        order.verify(transactionService).markStripeCall(prepared, 2L, dispatchOwner);
+        order.verify(transactionService).attach(attemptId, dispatchOwner, "pi_123", escrowId);
         assertThat(PaymentRequestPaymentCoordinator.class.isAnnotationPresent(Transactional.class)).isFalse();
     }
 

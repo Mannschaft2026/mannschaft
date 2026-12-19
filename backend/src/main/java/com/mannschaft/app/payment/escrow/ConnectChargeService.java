@@ -359,7 +359,16 @@ public class ConnectChargeService {
         return chargeInternal(cmd);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public MembershipChargeResult chargePaymentRequest(MembershipChargeCommand cmd, Runnable beforeStripe) {
+        return chargeInternal(cmd, Objects.requireNonNull(beforeStripe));
+    }
+
     private MembershipChargeResult chargeInternal(MembershipChargeCommand cmd) {
+        return chargeInternal(cmd, () -> { });
+    }
+
+    private MembershipChargeResult chargeInternal(MembershipChargeCommand cmd, Runnable beforeStripe) {
         if (cmd.faceAmount() <= 0L) {
             throw new IllegalArgumentException("faceAmount must be positive (会費・円整数): " + cmd.faceAmount());
         }
@@ -435,6 +444,7 @@ public class ConnectChargeService {
         // server-side off-session 即時確定する（succeeded webhook が CAPTURED 化＋記帳）。false（P1/P7）は従来どおり
         // 未 confirm の PI を作成し FE の on-session confirm に委ねる（後方互換・無破壊）。
         StripePaymentProvider.PaymentIntentInfo pi;
+        beforeStripe.run();
         if (cmd.confirmImmediately()) {
             if (cmd.paymentMethodId() == null || cmd.paymentMethodId().isBlank()) {
                 // 即時確定要求なのに PM が無いのは呼び出し側の契約違反（症状を隠さず拒否）。

@@ -56,6 +56,18 @@ public class PaymentRequestPaymentAttemptEntity extends UuidV7Entity {
     @Column(name = "escrow_transaction_id")
     private UUID escrowTransactionId;
 
+    @Column(name = "dispatch_owner_id")
+    private UUID dispatchOwnerId;
+
+    @Column(name = "dispatch_expires_at")
+    private Instant dispatchExpiresAt;
+
+    @Column(name = "first_stripe_call_at")
+    private Instant firstStripeCallAt;
+
+    @Column(name = "dispatch_stripe_customer", length = 100)
+    private String dispatchStripeCustomer;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "previous_status", nullable = false, length = 12)
     private PaymentRequestStatus previousStatus;
@@ -83,7 +95,23 @@ public class PaymentRequestPaymentAttemptEntity extends UuidV7Entity {
         this.stripePaymentIntentId = paymentIntentId;
         this.escrowTransactionId = escrowId;
         this.status = PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION;
+        closeDispatch();
         this.updatedAt = Instant.now();
+    }
+
+    public void reserveDispatch(UUID dispatchOwnerId, Instant expiresAt, String stripeCustomer) {
+        this.dispatchOwnerId = dispatchOwnerId;
+        this.dispatchExpiresAt = expiresAt;
+        this.dispatchStripeCustomer = stripeCustomer;
+    }
+
+    public void markStripeCall(Instant now) {
+        if (firstStripeCallAt == null) firstStripeCallAt = now;
+    }
+
+    public void closeDispatch() {
+        dispatchOwnerId = null;
+        dispatchExpiresAt = null;
     }
 
     public void succeed() {
