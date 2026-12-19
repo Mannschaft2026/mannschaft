@@ -3,7 +3,7 @@ import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration, waitForSpinnerGone } from '../helpers/wait'
 import { dismissPermissionSetupDialogIfShown } from '../helpers/circulation-real'
 
-// 実 API・実 DB・実ブラウザ。専用 DB では組織副管理者の MANAGE_CONTENT 既定付与を除外する。
+// 実 API・実 DB・実ブラウザ。副管理者の実効権限はグループの付与と空設定で検証する。
 const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const tag = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const credentials = {
@@ -182,7 +182,7 @@ test.beforeAll(async () => {
       const value = (await response.json()).data as { roleName: string; permissions: string[] }
       expect(value.roleName).toBe('DEPUTY_ADMIN')
       if (actor === 'delegated') expect(value.permissions).toContain('MANAGE_CONTENT')
-      else expect(value.permissions, '専用 DB の既定権限を除外する必要がある').not.toContain('MANAGE_CONTENT')
+      else expect(value.permissions, '権限グループを空にした副管理者の実効権限').not.toContain('MANAGE_CONTENT')
     }
     const crossInvite = await api('outsider').post(`/api/v1/organizations/${otherOrg.slug}/invite-tokens`, { data: { roleId: 4, expiresIn: '1d', maxUses: 1 } })
     expect(crossInvite.status()).toBe(201)
@@ -222,12 +222,26 @@ for (const actor of ['admin', 'delegated', 'plain', 'outsider', 'crossDeputy'] a
       const values = (await list.json()).data as { id: number }[]
       expect(values.some(p => p.id === draftId)).toBe(allowed)
       expect(values.some(p => p.id === publishedId)).toBe(true)
+      const pagedIds: number[] = []
+      for (let index = 0; index < values.length; index++) {
+        const one = await api(actor).get(`/api/v1/team/pages?organizationId=${org.numericId}&size=1&page=${index}`)
+        expect(one.status()).toBe(200)
+        const body = (await one.json()) as { data: { id: number }[]; meta: { total: number; page: number; size: number; totalPages: number } }
+        expect(body.meta).toMatchObject({ total: values.length, page: index, size: 1, totalPages: values.length })
+        expect(body.data).toHaveLength(1)
+        pagedIds.push(body.data[0]!.id)
+      }
+      expect(pagedIds.sort((a, b) => a - b)).toEqual(values.map(p => p.id).sort((a, b) => a - b))
     }
     for (const path of [`/api/v1/team/pages/${draftId}`, `/api/v1/team/members?teamPageId=${draftId}`, `/api/v1/team/members/${draftProfile}`]) {
       const response = await api(actor).get(path)
       expect(response.status(), path).toBe(allowed ? 200 : 404)
       if (allowed) expect(JSON.stringify(await response.json())).toContain(path.includes('/pages/') ? draftTitle : draftBio)
     }
+    const draftSections = await api(actor).get(`/api/v1/team/pages/${draftId}/sections`)
+    expect(draftSections.status()).toBe(allowed ? 200 : 404)
+    const publishedSections = await api(actor).get(`/api/v1/team/pages/${publishedId}/sections`)
+    expect(publishedSections.status()).toBe((actor === 'outsider' || actor === 'crossDeputy') ? 404 : 200)
     for (const path of [`/api/v1/team/pages/${publishedId}`, `/api/v1/team/members?teamPageId=${publishedId}`, `/api/v1/team/members/${publishedProfile}`]) {
       const response = await api(actor).get(path)
       expect(response.status(), path).toBe((actor === 'outsider' || actor === 'crossDeputy') ? 404 : 200)
