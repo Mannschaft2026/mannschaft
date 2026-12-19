@@ -56,7 +56,7 @@ public class MemberPaymentApprovalService {
     private record Contents(Long itemId, String itemName, PaymentItemType itemType, java.time.LocalDate startsOn,
                             java.time.LocalDate endsOn, Long beneficiary, String beneficiaryName,
                             String recipient, String stripeAccount, long faceAmount, long payerFee,
-                            ApprovedChargeSnapshot snapshot) { }
+                            ApprovedChargeSnapshot snapshot, String tournamentContext) { }
 
     public Prepared prepare(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
         Quote quote = quote(itemId, beneficiary, actor);
@@ -86,10 +86,47 @@ public class MemberPaymentApprovalService {
 
     public ConnectCheckoutResponse checkout(Long itemId, Long beneficiary, PaymentApprovalActor actor,
             UUID id, String idempotencyKey) {
+        return checkoutWithContext(itemId, beneficiary, actor, id, idempotencyKey, null);
+    }
+
+    public Prepared prepareWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor, String context) {
+        Quote quote = quote(itemId, beneficiary, actor, null, context);
+        Prepared p = quote.prepared();
+        return new Prepared(approvals.prepare(quote.binding()), p.itemId(), p.itemName(), p.beneficiaryUserId(),
+                p.beneficiaryName(), p.recipient(), p.faceAmount(), p.payerFee(), p.amount(), p.currency());
+    }
+
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> beginWithContext(Long itemId, Long beneficiary,
+            PaymentApprovalActor actor, UUID id, String context) {
+        return approvals.beginPasskey(id, quote(itemId, beneficiary, actor, null, context).binding());
+    }
+
+    public void completeWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor, UUID id,
+            WebAuthnReauthenticateCompleteRequest assertion, String context) {
+        approvals.completePasskey(id, quote(itemId, beneficiary, actor, null, context).binding(), assertion);
+    }
+
+    public MfaEmailSendResponse sendEmailWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor,
+            UUID id, String context) {
+        return approvals.sendEmail(id, quote(itemId, beneficiary, actor, null, context).binding());
+    }
+
+    public void verifyEmailWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor, UUID id,
+            String code, String context) {
+        approvals.verifyEmail(id, quote(itemId, beneficiary, actor, null, context).binding(), code);
+    }
+
+    public ConnectCheckoutResponse checkoutWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor,
+            UUID id, String idempotencyKey, String context) {
+        return checkoutWithContext(itemId, beneficiary, actor, id, idempotencyKey, context, () -> context);
+    }
+
+    public ConnectCheckoutResponse checkoutWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor,
+            UUID id, String idempotencyKey, String context, java.util.function.Supplier<String> freshContext) {
         if (id == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         var existing = attempts.find(id);
         if (existing == null) {
-            Quote current = quote(itemId, beneficiary, actor);
+            Quote current = quote(itemId, beneficiary, actor, null, context);
             approvals.consume(id, current.binding());
             attempts.reserve(id, itemId, beneficiary, actor, idempotencyKey,
                     current.binding(), current.snapshot(), current.donation());
@@ -101,7 +138,7 @@ public class MemberPaymentApprovalService {
             attempt = attempts.startSending(id, locked -> {
                 boolean reserved = "RESERVED".equals(locked.state());
                 Quote current = quote(itemId, beneficiary, actor,
-                        reserved ? null : locked.snapshot().recoveryAmount());
+                        reserved ? null : locked.snapshot().recoveryAmount(), freshContext.get());
                 attempts.requireSame(locked, id, itemId, beneficiary, actor, idempotencyKey, current.binding());
                 if (reserved) {
                     approvals.requireConsumed(id, locked.binding());
@@ -137,10 +174,10 @@ public class MemberPaymentApprovalService {
     }
 
     private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor) {
-        return quote(itemId, beneficiary, actor, null);
+        return quote(itemId, beneficiary, actor, null, null);
     }
 
-    private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride) {
+    private Quote quote(Long itemId, Long beneficiary, PaymentApprovalActor actor, Long recoveryOverride, String context) {
         access.requirePurchasable(itemId, beneficiary, actor.userId());
         PaymentItemEntity item = items.findByIdOrThrow(itemId);
         if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
@@ -173,10 +210,10 @@ public class MemberPaymentApprovalService {
         String contents;
         try { contents = json.writeValueAsString(new Contents(itemId, item.getName(), item.getType(),
                 item.getTermStartsOn(), item.getTermEndsOn(), beneficiary, beneficiaryName, recipient,
-                account.getStripeAccountId(), face, fee.payerFee(), snapshot)); }
+                account.getStripeAccountId(), face, fee.payerFee(), snapshot, context)); }
         catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
         var binding = new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
-                "MEMBERSHIP_CHECKOUT", kind + ":" + scopeId, itemId.toString(), fee.chargeAmount(), "JPY",
+                context == null ? "MEMBERSHIP_CHECKOUT" : "TOURNAMENT_FEE_CHECKOUT", kind + ":" + scopeId, itemId.toString(), fee.chargeAmount(), "JPY",
                 contents, "STRIPE_ELEMENT_ONE_TIME");
         return new Quote(binding, new Prepared(null, itemId, item.getName(), beneficiary, beneficiaryName,
                 recipient, face, fee.payerFee(), fee.chargeAmount(), "JPY"), snapshot,

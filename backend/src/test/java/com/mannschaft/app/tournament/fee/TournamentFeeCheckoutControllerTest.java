@@ -49,6 +49,8 @@ class TournamentFeeCheckoutControllerTest {
     @Mock
     private TournamentFeePaymentService tournamentFeePaymentService;
 
+    @Mock private TournamentFeeApprovalService approvalService;
+    @Mock private com.mannschaft.app.auth.service.PaymentApprovalRateLimit approvalRateLimit;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockedStatic<SecurityUtils> securityUtilsMock;
@@ -57,7 +59,7 @@ class TournamentFeeCheckoutControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         TournamentFeeCheckoutController controller =
-                new TournamentFeeCheckoutController(tournamentFeePaymentService);
+                new TournamentFeeCheckoutController(tournamentFeePaymentService, approvalService, approvalRateLimit);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(new StaticMessageSource()))

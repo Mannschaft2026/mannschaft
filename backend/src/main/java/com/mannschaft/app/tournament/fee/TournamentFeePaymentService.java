@@ -177,6 +177,30 @@ public class TournamentFeePaymentService {
         return new MyTournamentFeesResponse(result);
     }
 
+    /** 大会と対象資格を毎回再評価し、承認へ束縛する表示・取引情報を返す。 */
+    public record ApprovalContext(UUID feeId, Long tournamentId, String tournamentName, Long organizationId,
+                                  Long divisionId, Long paymentItemId, String title,
+                                  TournamentFeeTargetScope targetScope, java.time.LocalDateTime paymentDue,
+                                  List<Long> targetTeams) { }
+
+    public ApprovalContext resolveApprovalContext(UUID feeId, Long userId) {
+        TournamentFeeEntity fee = tournamentFeeRepository.findById(feeId)
+                .orElseThrow(() -> new BusinessException(TournamentErrorCode.FEE_NOT_FOUND));
+        requireEligible(fee, userId);
+        PaymentItemEntity item = paymentItemService.findByIdOrThrow(fee.getPaymentItemId());
+        if (item.getTeamId() != null || !fee.getOrganizationId().equals(item.getOrganizationId())) {
+            throw new BusinessException(TournamentErrorCode.FEE_PAYMENT_ITEM_SCOPE_MISMATCH);
+        }
+        TournamentEntity tournament = tournamentRepository.findById(fee.getTournamentId())
+                .filter(t -> fee.getOrganizationId().equals(t.getOrganizationId()))
+                .orElseThrow(() -> new BusinessException(TournamentErrorCode.FEE_NOT_FOUND));
+        var targetTeams = tournamentFeeTargetRepository.findByFeeId(feeId).stream()
+                .map(TournamentFeeTargetEntity::getTeamId).sorted().toList();
+        return new ApprovalContext(feeId, fee.getTournamentId(), tournament.getName(), fee.getOrganizationId(),
+                fee.getDivisionId(), fee.getPaymentItemId(), fee.getTitle(), fee.getTargetScope(),
+                fee.getPaymentDue(), targetTeams);
+    }
+
     /**
      * 大会参加費の Connect 決済チェックアウトを実行する。
      *

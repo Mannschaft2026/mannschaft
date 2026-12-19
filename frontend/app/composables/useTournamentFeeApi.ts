@@ -21,5 +21,14 @@ export function useTournamentFeeApi() {
     )
   }
 
-  return { getMyTournamentFees, checkoutFee }
+  async function prepareApproval(feeId: string) {
+    return api<{ data: { payment: { transactionId: string; itemId: number; itemName: string;
+      beneficiaryUserId: number; beneficiaryName: string; recipient: string; faceAmount: number;
+      payerFee: number; amount: number; currency: string }; tournamentName: string; feeTitle: string } }>(
+      `/api/v1/tournament-fees/${feeId}/checkout/approvals/prepare`, { method: 'POST' })
+  }
+  async function approvalStep<T>(feeId: string, step: string, body: Record<string, unknown>) {
+    return api<{ data: T }>(`/api/v1/tournament-fees/${feeId}/checkout/approvals/${step}`, { method: 'POST', body })
+  }
+  return { getMyTournamentFees, checkoutFee, prepareApproval, approvalStep }
 }
