@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.billing.ContractStatus;
+import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiIT {
     private static final String SUB = "sub_resume_retry_test";
     @Autowired AuthTokenService tokens;
+    @Autowired ActiveBillingContractOperationPointerRepository pointers;
     @MockitoBean BillingCancelResumeApprovalService approval;
     private long userId;
     private UUID contractId;
@@ -50,6 +52,7 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body));
         long calls = stripeCallsFor("revertCancelAtPeriodEnd", SUB);
         assertThat(calls).as("初回は実際にStripe変更を試みる").isEqualTo(1);
+        assertThat(pointers.findById(contractId)).as("結果不明の間は既存予約を保持する").isPresent();
         mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().is4xxClientError());
