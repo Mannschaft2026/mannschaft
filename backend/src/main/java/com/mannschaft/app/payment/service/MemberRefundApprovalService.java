@@ -92,7 +92,7 @@ public class MemberRefundApprovalService {
             requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
             return result(attempt);
         }
-        if (attempts.existsByMemberPaymentIdAndStatusNot(paymentId, MemberRefundAttemptEntity.Status.FAILED)) {
+        if (!attempts.findCurrentForUpdate(paymentId, MemberRefundAttemptEntity.Status.FAILED).isEmpty()) {
             throw required();
         }
         var snapshot = snapshotFromDraft(payment, item, draft.charge());

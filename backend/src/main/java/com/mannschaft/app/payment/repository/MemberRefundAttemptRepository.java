@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.repository;
 import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -14,7 +15,10 @@ public interface MemberRefundAttemptRepository extends JpaRepository<MemberRefun
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberRefundAttemptEntity> findByApprovalId(UUID approvalId);
 
-    boolean existsByMemberPaymentIdAndStatusNot(Long memberPaymentId, MemberRefundAttemptEntity.Status status);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM MemberRefundAttemptEntity a WHERE a.memberPaymentId = :paymentId AND a.status <> :failed")
+    List<MemberRefundAttemptEntity> findCurrentForUpdate(@Param("paymentId") Long paymentId,
+                                                        @Param("failed") MemberRefundAttemptEntity.Status failed);
 
     @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM MemberRefundAttemptEntity a, MemberPaymentEntity p "
             + "WHERE p.id = a.memberPaymentId AND p.escrowTransactionId = :escrowId AND a.status <> :failed")
