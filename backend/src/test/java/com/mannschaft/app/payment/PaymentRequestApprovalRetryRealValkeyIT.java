@@ -88,16 +88,18 @@ class PaymentRequestApprovalRetryRealValkeyIT {
     ScopeContentFixture fixture;
     UUID requestId;
     String token;
+    String payeeStripeAccountId;
 
     @BeforeEach
     void seed() {
         new TransactionTemplate(tm).executeWithoutResult(tx -> {
             fixture = ScopeContentFixture.create(em);
+            payeeStripeAccountId = "acct_approval_retry_" + fixture.parentOrgId;
             em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id")
                     .setParameter("id", fixture.user(Actor.ADMIN)).executeUpdate();
             UUID payee = accounts.save(ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG)
                     .scopeId(fixture.parentOrgId).organizationId(fixture.parentOrgId)
-                    .stripeAccountId("acct_approval_retry").onboardingStatus(OnboardingStatus.READY)
+                    .stripeAccountId(payeeStripeAccountId).onboardingStatus(OnboardingStatus.READY)
                     .chargesEnabled(true).payoutsEnabled(true).country("JP").defaultCurrency("JPY").build()).getId();
             requestId = requests.save(PaymentRequestEntity.builder().organizationId(fixture.parentOrgId)
                     .issuerScopeKind(ScopeKind.ORG).issuerScopeId(fixture.parentOrgId)
@@ -146,7 +148,7 @@ class PaymentRequestApprovalRetryRealValkeyIT {
 
         assertThat(attempts.findAll().stream().filter(a -> requestId.equals(a.getPaymentRequestId()))).hasSize(1);
         verify(stripe, times(1)).createDestinationPaymentIntent(eq(10250L), eq("JPY"), eq("cus_approval_retry"),
-                anyLong(), eq("acct_approval_retry"), any(), anyString(), anyMap());
+                anyLong(), eq(payeeStripeAccountId), any(), anyString(), anyMap());
     }
 
     private String approveByEmail(String path, String token) throws Exception {
