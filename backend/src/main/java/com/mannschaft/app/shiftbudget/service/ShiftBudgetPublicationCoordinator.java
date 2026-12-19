@@ -6,6 +6,10 @@ import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.Outcome;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservationState;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Attempt;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.AttemptNotFoundException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionAlreadyFinishedException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State;
@@ -81,6 +85,20 @@ public class ShiftBudgetPublicationCoordinator {
         assertNoActiveTransaction();
         Objects.requireNonNull(budgetWrite, "budgetWrite");
         Attempt attempt = journal.begin(key, UuidV7.generate());
+        try {
+            return executeAttempt(key, budgetWrite, attempt);
+        } catch (AttemptNotFoundException missing) {
+            // 先行する再配送が解放・終端確定まで済ませた場合は、退会消去との競合を通常の終端として返す。
+            if (!attempt.id().equals(missing.attemptId())) {
+                throw missing;
+            }
+            throw journal.findExecutionCompletion(key.execution())
+                    .<RuntimeException>map(ExecutionAlreadyFinishedException::new)
+                    .orElse(missing);
+        }
+    }
+
+    private Result executeAttempt(OperationKey key, Supplier<JsonNode> budgetWrite, Attempt attempt) {
         if (attempt.state().isTerminal()) {
             return finish(attempt, Status.BUSY);
         }
@@ -93,6 +111,18 @@ public class ShiftBudgetPublicationCoordinator {
             case ABORTED -> finish(readMatchingTerminal(key, attempt.id(), State.ABORTED), Status.BUSY);
             case COMMITTED -> finish(readMatchingTerminal(key, attempt.id(), State.COMMITTED), Status.BUSY);
         };
+    }
+
+    /** 同じ業務実行の再配送を終了させるため、個人IDを含まない永続結果を取得する。 */
+    public Optional<Completion> findExecutionCompletion(ExecutionKey key) {
+        assertNoActiveTransaction();
+        return journal.findExecutionCompletion(key);
+    }
+
+    /** 業務処理と引き継ぎを確定した呼び出し元が、すべての予約解放を確認してから公開実行を閉じる。 */
+    public boolean tryFinishExecution(ExecutionKey key, Completion completion) {
+        assertNoActiveTransaction();
+        return journal.tryFinishExecution(key, completion);
     }
 
     private Result writeGranted(UUID attemptId, Supplier<JsonNode> budgetWrite) {
@@ -168,12 +198,12 @@ public class ShiftBudgetPublicationCoordinator {
         List<RuntimeException> failures = new ArrayList<>();
         List<Attempt> terminal = cursor.terminalDone ? List.of() : journal.findUnreleasedAfter(cursor.terminalAfter, limit);
         for (Attempt candidate : terminal) {
-            recoverOne(candidate.id(), () -> journal.readForRecovery(candidate.id()), releaseAttempted, failures);
+            recoverOne(candidate, () -> journal.readForRecovery(candidate.id()), releaseAttempted, failures);
         }
         List<Attempt> stale = cursor.staleDone ? List.of()
                 : journal.findStaleOpenAfter(cursor.cutoff, cursor.staleAfter, limit);
         for (Attempt candidate : stale) {
-            recoverOne(candidate.id(), () -> journal.abortIfStale(candidate.id(), cursor.cutoff), releaseAttempted, failures);
+            recoverOne(candidate, () -> journal.abortIfStale(candidate.id(), cursor.cutoff), releaseAttempted, failures);
         }
 
         boolean terminalDone = terminal.size() < limit;
@@ -194,8 +224,9 @@ public class ShiftBudgetPublicationCoordinator {
         }
     }
 
-    private void recoverOne(UUID attemptId, Supplier<Attempt> readOrAbort, Set<UUID> releaseAttempted,
+    private void recoverOne(Attempt candidate, Supplier<Attempt> readOrAbort, Set<UUID> releaseAttempted,
                             List<RuntimeException> failures) {
+        UUID attemptId = candidate.id();
         if (releaseAttempted.contains(attemptId)) {
             return;
         }
@@ -206,6 +237,15 @@ public class ShiftBudgetPublicationCoordinator {
                 release(attempt);
             }
         } catch (RuntimeException failure) {
+            if (failure instanceof AttemptNotFoundException missing && attemptId.equals(missing.attemptId())) {
+                try {
+                    if (journal.findExecutionCompletion(candidate.key().execution()).isPresent()) {
+                        return;
+                    }
+                } catch (RuntimeException lookupFailure) {
+                    failure.addSuppressed(lookupFailure);
+                }
+            }
             failures.add(new IllegalStateException("公開予算試行の回復に失敗しました: " + attemptId, failure));
         }
     }

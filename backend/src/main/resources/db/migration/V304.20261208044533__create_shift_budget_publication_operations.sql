@@ -1,3 +1,21 @@
+-- 業務実行の終端を保持し、退会者の操作行を消去した後も同じ実行の再開始を禁止する。
+CREATE TABLE shift_budget_publication_executions (
+    execution_id BINARY(16) NOT NULL,
+    shift_schedule_id BIGINT UNSIGNED NOT NULL,
+    publication_generation BIGINT NOT NULL,
+    terminal_outcome VARCHAR(10) NULL,
+    finished_at DATETIME(6) NULL COMMENT '公開予算の業務実行を閉じた時刻（UTC）',
+    PRIMARY KEY (execution_id),
+    CONSTRAINT ck_shift_budget_publication_execution_target CHECK (
+        shift_schedule_id > 0 AND publication_generation >= 0
+    ),
+    CONSTRAINT ck_shift_budget_publication_execution_outcome CHECK (
+        (terminal_outcome IS NULL AND finished_at IS NULL)
+        OR (terminal_outcome IS NOT NULL AND terminal_outcome IN ('SUCCEEDED', 'STALE', 'HANDED_OFF')
+            AND finished_at IS NOT NULL)
+    )
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
 -- 公開世代の消化・清掃について試行と確定結果を保持し、予約解放を再開できるようにする。
 CREATE TABLE shift_budget_publication_operations (
     id BINARY(16) NOT NULL,
@@ -17,6 +35,7 @@ CREATE TABLE shift_budget_publication_operations (
         UNIQUE (execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id, user_id, current_key),
     INDEX idx_shift_budget_publication_operations_release (released_at, state, id),
     INDEX idx_shift_budget_publication_operations_recovery (state, touched_at, id),
+    INDEX idx_shift_budget_publication_operations_user (user_id, execution_id),
     CONSTRAINT ck_shift_budget_publication_operations_key CHECK (
         shift_schedule_id > 0 AND publication_generation >= 0 AND
         ((operation_kind = 'CLEANUP' AND slot_id = 0 AND user_id = 0)

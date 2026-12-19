@@ -6,6 +6,8 @@ import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationCoordinator;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Erasure;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -93,9 +95,41 @@ class ShiftBudgetPublicationCoordinatorIT extends AbstractMySqlIntegrationTest {
         for (long schedule : schedules) {
             jdbc.update("DELETE FROM it_4308_coordinator_budget WHERE schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_budget_publication_operations WHERE shift_schedule_id = ?", schedule);
+            jdbc.update("DELETE FROM shift_budget_publication_executions WHERE shift_schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_publication_reservations WHERE shift_schedule_id = ?", schedule);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
         }
+    }
+
+    @Test
+    void 回復候補が解放され実行終端後に消去された場合は失敗にしない() {
+        var cleanup = publishedOperation();
+        assertThat(coordinator.execute(cleanup, () -> record(cleanup.scheduleId())).status()).isEqualTo(COMMITTED);
+        long withdrawn = 83001;
+        var key = OperationKey.record(cleanup.executionId(), cleanup.scheduleId(), cleanup.generation(), 82001, withdrawn);
+        var lossy = spy(reservations);
+        doThrow(new IllegalStateException("解放要求が未配送"))
+                .when(lossy).close(eq(key.scheduleId()), eq(key.generation()), any(), any());
+        assertThatIllegalStateException().isThrownBy(() -> coordinatorWith(lossy)
+                .execute(key, () -> record(key.scheduleId()))).withMessage("解放要求が未配送");
+        UUID candidate = journal.findUnreleased(100).stream().filter(row -> row.key().equals(key))
+                .findFirst().orElseThrow().id();
+
+        var racingJournal = mock(ShiftBudgetPublicationOperationJournal.class, delegatesTo(journal));
+        doAnswer(invocation -> {
+            assertThat(coordinator.execute(key, () -> {
+                throw new AssertionError("確定済みの予算を書き込もうとした");
+            }).status()).isEqualTo(COMMITTED);
+            assertThat(coordinator.tryFinishExecution(key.execution(), Completion.SUCCEEDED)).isTrue();
+            assertThat(journal.eraseWithdrawnUserOperations(withdrawn)).isEqualTo(new Erasure(1, false));
+            return journal.readForRecovery(candidate);
+        }).when(racingJournal).readForRecovery(candidate);
+
+        var recovering = new ShiftBudgetPublicationCoordinator(racingJournal, reservations, transactionManager);
+        assertThat(recovering.recoverPage(Instant.now(), 100).failures()).isEmpty();
+        assertThat(journal.find(candidate)).isEmpty();
+        assertThat(coordinator.findExecutionCompletion(key.execution())).contains(Completion.SUCCEEDED);
+        assertThat(writes(key.scheduleId())).isEqualTo(2);
     }
 
     @AfterAll

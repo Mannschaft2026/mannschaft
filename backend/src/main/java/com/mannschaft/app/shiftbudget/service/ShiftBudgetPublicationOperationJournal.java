@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ShiftBudgetPublicationOperationJournal {
 
     private static final String TABLE = "shift_budget_publication_operations";
+    private static final String EXECUTION_TABLE = "shift_budget_publication_executions";
     private static final String SELECT_ATTEMPT = """
             SELECT BIN_TO_UUID(id) AS attempt_id, BIN_TO_UUID(execution_id) AS execution_id,
                    shift_schedule_id, publication_generation, operation_kind, slot_id, user_id,
@@ -44,6 +45,36 @@ public class ShiftBudgetPublicationOperationJournal {
     private final ObjectMapper objectMapper;
 
     public enum Kind { CLEANUP, RECORD }
+
+    /** 個人を識別しない公開実行全体の結果。 */
+    public enum Completion { SUCCEEDED, STALE, HANDED_OFF }
+
+    /** 公開世代に対する一つの業務実行。他の親・世代と実行IDを共有しない。 */
+    public record ExecutionKey(UUID executionId, long scheduleId, long generation) {
+        public ExecutionKey {
+            Objects.requireNonNull(executionId);
+            if (scheduleId <= 0 || generation < 0) {
+                throw new IllegalArgumentException("公開予算実行のキーが不正です");
+            }
+        }
+    }
+
+    /** 明示的に閉じた実行の再配送。終端結果から再配送を確認できる。 */
+    public static final class ExecutionAlreadyFinishedException extends IllegalStateException {
+        private final Completion completion;
+
+        ExecutionAlreadyFinishedException(Completion completion) {
+            super("公開予算実行は既に終端に達しています");
+            this.completion = completion;
+        }
+
+        public Completion completion() {
+            return completion;
+        }
+    }
+
+    /** 実際に消去した行数と、安全条件が揃わず残っている行の有無。 */
+    public record Erasure(int erased, boolean remaining) {}
 
     public enum State {
         PENDING, GRANTED, COMMITTED, ABORTED;
@@ -75,6 +106,10 @@ public class ShiftBudgetPublicationOperationJournal {
         public static OperationKey record(UUID executionId, long scheduleId, long generation, long slotId, long userId) {
             return new OperationKey(executionId, scheduleId, generation, Kind.RECORD, slotId, userId);
         }
+
+        public ExecutionKey execution() {
+            return new ExecutionKey(executionId, scheduleId, generation);
+        }
     }
 
     public record Attempt(
@@ -86,6 +121,10 @@ public class ShiftBudgetPublicationOperationJournal {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Attempt begin(OperationKey key, UUID attemptId) {
+        Completion completion = lockOrRegisterExecution(key.execution());
+        if (completion != null) {
+            throw new ExecutionAlreadyFinishedException(completion);
+        }
         if (key.kind() == Kind.RECORD) {
             OperationKey cleanup = OperationKey.cleanup(key.executionId(), key.scheduleId(), key.generation());
             if (findCurrent(cleanup, false).filter(attempt -> attempt.state() == State.COMMITTED).isEmpty()) {
@@ -110,6 +149,108 @@ public class ShiftBudgetPublicationOperationJournal {
             return attempt;
         }
         return findCurrent(key, true).orElseThrow(() -> new IllegalStateException("競合した公開予算操作がありません"));
+    }
+
+    /**
+     * 終端は単調なので、再配送の事前確認にはロックは不要。開始時は改めて同じ実行行をロックする。
+     * レプリカ上の古い結果に依存しないよう、終端の確認もPRIMARYの独立TXで行う。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<Completion> findExecutionCompletion(ExecutionKey key) {
+        return findExecution(key, false).map(row -> completionFor(key, row));
+    }
+
+    /**
+     * 業務処理と必要な引き継ぎが確定した後にだけ呼ぶ。未解放の試行があれば閉じない。
+     * 試行開始と同じ実行行を最初にロックするため、検査と終端の間に新しい試行が割り込めない。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean tryFinishExecution(ExecutionKey key, Completion completion) {
+        Objects.requireNonNull(completion);
+        Completion previous = lockOrRegisterExecution(key);
+        if (previous != null) {
+            if (previous != completion) {
+                throw new IllegalStateException("公開予算実行の終端結果を上書きできません");
+            }
+            return true;
+        }
+        if (exists("""
+                SELECT 1 FROM shift_budget_publication_operations
+                 WHERE execution_id = UUID_TO_BIN(?1)
+                   AND (released_at IS NULL OR state NOT IN ('COMMITTED', 'ABORTED'))
+                 LIMIT 1 FOR UPDATE
+                """, key.executionId().toString())) {
+            return false;
+        }
+        mutate("""
+                UPDATE shift_budget_publication_executions
+                   SET terminal_outcome = ?2, finished_at = UTC_TIMESTAMP(6)
+                 WHERE execution_id = UUID_TO_BIN(?1)
+                """, key.executionId().toString(), completion.name());
+        return true;
+    }
+
+    /**
+     * 退会者の個人IDを持つ操作行だけを消去する。業務実行の終端と試行の解放の両方を確認する。
+     * 再配送を止める終端記録は残す。退会者への新規試行の受付を閉じたうえで、残存時は再試行する。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Erasure eraseWithdrawnUserOperations(long userId) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("退会者のIDが不正です");
+        }
+        int erased = mutate("""
+                DELETE FROM shift_budget_publication_operations
+                 WHERE user_id = ?1 AND operation_kind = 'RECORD'
+                   AND released_at IS NOT NULL AND state IN ('COMMITTED', 'ABORTED')
+                   AND EXISTS (
+                       SELECT 1 FROM shift_budget_publication_executions e
+                        WHERE e.execution_id = shift_budget_publication_operations.execution_id
+                          AND e.shift_schedule_id = shift_budget_publication_operations.shift_schedule_id
+                          AND e.publication_generation = shift_budget_publication_operations.publication_generation
+                          AND e.terminal_outcome IS NOT NULL
+                   )
+                """, userId);
+        boolean remaining = exists("""
+                SELECT 1 FROM shift_budget_publication_operations
+                 WHERE user_id = ?1 AND operation_kind = 'RECORD' LIMIT 1
+                """, userId);
+        return new Erasure(erased, remaining);
+    }
+
+    private Completion lockOrRegisterExecution(ExecutionKey key) {
+        mutate("""
+                INSERT INTO shift_budget_publication_executions (execution_id, shift_schedule_id, publication_generation)
+                VALUES (UUID_TO_BIN(?1), ?2, ?3)
+                ON DUPLICATE KEY UPDATE execution_id = execution_id
+                """, key.executionId().toString(), key.scheduleId(), key.generation());
+        Tuple row = findExecution(key, true)
+                .orElseThrow(() -> new IllegalStateException("公開予算実行の登録を確認できません"));
+        return completionFor(key, row);
+    }
+
+    private Optional<Tuple> findExecution(ExecutionKey key, boolean lock) {
+        String sql = """
+                SELECT shift_schedule_id, publication_generation, terminal_outcome
+                  FROM shift_budget_publication_executions
+                 WHERE execution_id = UUID_TO_BIN(?1)
+                """;
+        NativeQuery<Tuple> query = entityManager.unwrap(Session.class)
+                .createNativeQuery(sql + (lock ? " FOR UPDATE" : ""), Tuple.class)
+                .addScalar("shift_schedule_id", Long.class)
+                .addScalar("publication_generation", Long.class)
+                .addScalar("terminal_outcome", String.class);
+        prepare(query, key.executionId().toString());
+        return query.getResultList().stream().findFirst();
+    }
+
+    private static Completion completionFor(ExecutionKey key, Tuple row) {
+        if (key.scheduleId() != row.get("shift_schedule_id", Long.class)
+                || key.generation() != row.get("publication_generation", Long.class)) {
+            throw new IllegalArgumentException("公開予算実行IDが別の親または公開世代に使用済みです");
+        }
+        String outcome = row.get("terminal_outcome", String.class);
+        return outcome == null ? null : Completion.valueOf(outcome);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
@@ -286,8 +427,21 @@ public class ShiftBudgetPublicationOperationJournal {
         return limit;
     }
 
+    static final class AttemptNotFoundException extends IllegalArgumentException {
+        private final UUID attemptId;
+
+        AttemptNotFoundException(UUID attemptId) {
+            super("公開予算操作の試行が見つかりません: " + attemptId);
+            this.attemptId = attemptId;
+        }
+
+        UUID attemptId() {
+            return attemptId;
+        }
+    }
+
     private Attempt lockAttempt(UUID attemptId) {
-        return findById(attemptId, true).orElseThrow(() -> new IllegalArgumentException("公開予算操作の試行が見つかりません"));
+        return findById(attemptId, true).orElseThrow(() -> new AttemptNotFoundException(attemptId));
     }
 
     private Optional<Attempt> findById(UUID attemptId, boolean lock) {
@@ -319,15 +473,22 @@ public class ShiftBudgetPublicationOperationJournal {
         return query.getResultList().stream().map(this::read).toList();
     }
 
-    private void mutate(String sql, Object... parameters) {
+    private boolean exists(String sql, Object... parameters) {
         NativeQuery<?> query = entityManager.createNativeQuery(sql).unwrap(NativeQuery.class);
         prepare(query, parameters);
-        query.executeUpdate();
+        return !query.getResultList().isEmpty();
     }
 
-    private static void prepare(NativeQuery<?> query, Object[] parameters) {
+    private int mutate(String sql, Object... parameters) {
+        NativeQuery<?> query = entityManager.createNativeQuery(sql).unwrap(NativeQuery.class);
+        prepare(query, parameters);
+        return query.executeUpdate();
+    }
+
+    private static void prepare(NativeQuery<?> query, Object... parameters) {
         // 台帳には管理エンティティがない。関係ない予算エンティティを途中でflushせず、従来同様に所有TXの確定に任せる。
         query.addSynchronizedQuerySpace(TABLE);
+        query.addSynchronizedQuerySpace(EXECUTION_TABLE);
         for (int i = 0; i < parameters.length; i++) {
             query.setParameter(i + 1, parameters[i]);
         }
