@@ -47,4 +47,22 @@ class BatchPurchasabilityTest {
         doThrow(mock(BusinessException.class)).when(eligibility).requireBeneficiaryEligible(1L,null,7L);
         assertThrows(BusinessException.class, () -> gate.require(List.of(line(1,10)), 1L));
     }
+    @Test void rejectsItemScopeChangedBetweenAuthorizationAndQuote() {
+        var singles = mock(MemberPaymentApprovalService.class);
+        var batchGate = mock(BatchPurchasability.class);
+        var approvals = mock(com.mannschaft.app.auth.service.PaymentApprovalService.class);
+        var balances = mock(com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository.class);
+        var service = new MemberPaymentBatchApprovalService(singles, batchGate, approvals,
+                new com.fasterxml.jackson.databind.ObjectMapper(), balances);
+        var selection = line(1,10);
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(1L, "session");
+        when(batchGate.require(List.of(selection), 1L)).thenReturn(java.util.Map.of(selection, "TEAM:4"));
+        var quoted = mock(MemberPaymentApprovalService.BatchLine.class);
+        var binding = mock(com.mannschaft.app.auth.service.PaymentApprovalStore.Binding.class);
+        when(quoted.binding()).thenReturn(binding);
+        when(binding.scope()).thenReturn("ORG:7");
+        when(singles.quoteAuthorizedBatchLine(10L,1L,actor,null)).thenReturn(quoted);
+        assertThrows(BusinessException.class, () -> service.quote(List.of(selection), actor));
+        verifyNoInteractions(balances);
+    }
 }
