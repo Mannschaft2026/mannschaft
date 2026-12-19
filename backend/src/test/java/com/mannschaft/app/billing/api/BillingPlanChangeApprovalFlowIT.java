@@ -143,7 +143,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         var outcome = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_plan_continuation_test",
                 "cus_pr6b1_" + userId, subscriptionRef, storedChange.getOperationId().toString(), "open",
                 "subscription_update", "requires_action", 777L, "jpy", storedChange.getPendingUpdateExpiresAt().getEpochSecond(),
-                TO_STRIPE_PRICE_REF, 1L, List.of(line));
+                TO_STRIPE_PRICE_REF, 1L, List.of(line), true, 777L, "jpy");
         when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(outcome));
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
                 new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
@@ -187,7 +187,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade");
         var outcome = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_recovered",
                 "cus_pr6b1_" + userId, subscriptionRef, change.getOperationId().toString(), "open",
-                "subscription_update", "requires_action", 777L, "jpy", expires, TO_STRIPE_PRICE_REF, 1L, List.of(line));
+                "subscription_update", "requires_action", 777L, "jpy", expires, TO_STRIPE_PRICE_REF, 1L, List.of(line), true, 777L, "jpy");
         when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(outcome));
         when(planChangeGateway.retrievePaymentAction(any(), any())).thenReturn(java.util.Optional.of(
                 new BillingPlanChangeGateway.PaymentAction("payment_intent", "pi_test_secret_example", Instant.now(clock).plusSeconds(900),
@@ -201,7 +201,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         assertThat(changesOf()).hasSize(1);
     }
 
-    @Test void 応答喪失後の支払済みinvoiceを同じoperationへ反映する() throws Exception {
+    @Test void 応答喪失後の支払済みinvoiceを同じoperationへ束縛し署名付き通知を待つ() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);
         when(planChangeGateway.applyPlanChange(any())).thenThrow(new RuntimeException("simulated timeout"));
@@ -213,16 +213,17 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade");
         var paid = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_paid_recovery",
                 "cus_pr6b1_" + userId, subscriptionRef, change.getOperationId().toString(), "paid",
-                "subscription_update", "succeeded", 777L, "jpy", null, TO_STRIPE_PRICE_REF, 1L, List.of(line), false);
+                "subscription_update", "succeeded", 777L, "jpy", null, TO_STRIPE_PRICE_REF, 1L, List.of(line), false, 777L, "jpy");
         when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(paid));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("PAID"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("AWAITING_WEBHOOK"));
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("PAID"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("AWAITING_WEBHOOK"));
         assertThat(changesOf()).hasSize(1);
-        assertThat(changesOf().get(0).getStatus()).isEqualTo(com.mannschaft.app.billing.BillingContractChangeStatus.APPLIED);
-        assertThat(billingContractRepository.findById(contractId).orElseThrow().getPlanKey()).isEqualTo(TO_PLAN_KEY);
+        assertThat(changesOf().get(0).getStatus()).isEqualTo(com.mannschaft.app.billing.BillingContractChangeStatus.PENDING_PAYMENT);
+        assertThat(changesOf().get(0).getStripeInvoiceRef()).isEqualTo("in_paid_recovery");
+        assertThat(billingContractRepository.findById(contractId).orElseThrow().getPlanKey()).isEqualTo(FROM_PLAN_KEY);
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }
 
@@ -235,7 +236,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         var wrong = new PendingPlanOutcome(subscriptionRef, "cus_pr6b1_" + userId, "in_wrong",
                 "cus_pr6b1_" + userId, subscriptionRef, UUID.randomUUID().toString(), "open", "subscription_update",
                 "requires_action", 777L, "jpy", Instant.now(clock).plusSeconds(3600).getEpochSecond(),
-                TO_STRIPE_PRICE_REF, 1L, List.of());
+                TO_STRIPE_PRICE_REF, 1L, List.of(), true, 777L, "jpy");
         when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(wrong));
         String action = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + change.getId() + "/payment-action";
         mockMvc.perform(post(action + "/recovery").header("Authorization", auth()))

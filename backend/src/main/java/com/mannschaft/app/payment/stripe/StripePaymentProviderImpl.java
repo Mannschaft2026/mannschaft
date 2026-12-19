@@ -2058,7 +2058,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     invoice.getId(), invoice.getCustomer(), invoice.getSubscription(), metadata.get("billingOperationId"),
                     invoice.getStatus(), invoice.getBillingReason(), intent == null ? null : intent.getStatus(), invoice.getAmountDue(),
                     invoice.getCurrency(), pending == null ? null : pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(),
-                    previewLines(invoice), pending != null));
+                    previewLines(invoice), pending != null, intent == null ? null : intent.getAmount(),
+                    intent == null ? null : intent.getCurrency()));
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }

@@ -1054,7 +1054,8 @@ public interface StripePaymentProvider {
                               String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
                               String invoiceStatus, String billingReason, String paymentIntentStatus,
                               Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
-                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending) {
+                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending,
+                              Long intentAmount, String intentCurrency) {
         public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
                                   String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
                                   String invoiceStatus, String billingReason, String paymentIntentStatus,
@@ -1062,7 +1063,16 @@ public interface StripePaymentProvider {
                                   Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines) {
             this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
                     operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
-                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, true);
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, true, null, null);
+        }
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, pending, null, null);
         }
     }
 
