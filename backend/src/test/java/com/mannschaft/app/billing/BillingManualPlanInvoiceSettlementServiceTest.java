@@ -114,6 +114,26 @@ class BillingManualPlanInvoiceSettlementServiceTest {
     }
 
     @Test
+    void 返金送信結果不明は元のStripe記録を照合し再送せず確定する() {
+        when(store.read(operationRef)).thenReturn(new BillingPlanCompensationStore.Snapshot(
+                "REFUND_CALLING", "evt_invoice_paid", switchKey, refundKey, null));
+        var refundTerms = new StripePaymentProvider.ManualPlanRefundTerms(
+                operationRef, "in_test", "pi_test", "cus_test", "pm_test", 1100, "JPY");
+        when(provider.findManualPlanInvoiceRefund(refundTerms)).thenReturn(Optional.empty(), Optional.of(
+                new StripePaymentProvider.ManualPlanInvoiceRefund("re_test", "pi_test", 1100, "jpy", "succeeded")));
+        when(store.refundConfirmed(operationRef, refundKey, "re_test", "pi_test", 1100, "JPY")).thenReturn(true);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        assertThat(service.reconcile(invoice, terms)).isEqualTo(BillingManualPlanInvoiceSettlementService.Result.AWAITING_RESULT);
+        verifyNoInteractions(confirmation, events);
+        assertThat(service.reconcile(invoice, terms)).isEqualTo(BillingManualPlanInvoiceSettlementService.Result.REFUNDED);
+        verify(provider, never()).refundManualPlanInvoice(any(), anyString());
+        verify(provider, never()).switchPaidPlanWithoutProration(terms, true);
+        verify(confirmation).confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
+        verify(events).publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(42L));
+    }
+
+    @Test
     void 署名入金を保存していない試行ではStripeに接続しない() {
         when(store.read(operationRef)).thenReturn(new BillingPlanCompensationStore.Snapshot("PAY_CALLING", null, null, null, null));
 

@@ -1865,6 +1865,11 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public java.util.Optional<ManualPlanInvoiceRefund> findManualPlanInvoiceRefund(ManualPlanRefundTerms terms) {
+        return new StripeManualPlanInvoiceRefund().find(terms);
+    }
+
+    @Override
     public PaidPlanSwitchOutcome switchPaidPlanWithoutProration(PaidPlanSwitchTerms approved, boolean firstAttempt) {
         if (approved == null) return PaidPlanSwitchOutcome.UNKNOWN;
         var command = new StripePaidPlanSwitch.Command(approved.operationId(), approved.subscriptionRef(),

@@ -63,7 +63,11 @@ public class BillingManualPlanInvoiceSettlementService {
         var state = attempts.read(terms.operationId());
         if ("SWITCH_APPLIED".equals(state.state())) return Result.APPLIED;
         if ("REFUNDED".equals(state.state())) return Result.REFUNDED;
-        if ("REFUND_CALLING".equals(state.state())) return Result.AWAITING_RESULT;
+        if ("REFUND_CALLING".equals(state.state())) {
+            if (!refundKey(invoice).equals(state.refundKey())) throw conflict();
+            return stripe.findManualPlanInvoiceRefund(refundTerms(invoice, reservation))
+                    .map(refund -> confirmRefund(invoice, reservation, refund)).orElse(Result.AWAITING_RESULT);
+        }
         if ("SWITCH_IMPOSSIBLE".equals(state.state())) return refund(invoice, reservation);
 
         String switchKey = "billing-plan-switch:" + terms.operationId();
@@ -123,18 +127,30 @@ public class BillingManualPlanInvoiceSettlementService {
 
     private Result refund(PaidInvoice invoice, BillingPlanCompensationStore.Reservation reservation) {
         String id = invoice.operationId().toString();
-        String refundKey = "plan-invoice:" + id + ":refund";
-        if (!attempts.startRefund(id, refundKey)) return Result.AWAITING_RESULT;
-        var refundTerms = new StripePaymentProvider.ManualPlanRefundTerms(id, invoice.invoiceRef(), invoice.intentRef(),
-                reservation.customer(), reservation.paymentMethod(), reservation.amount(), reservation.currency());
-        var refund = stripe.refundManualPlanInvoice(refundTerms, refundKey);
-        if (!"succeeded".equals(refund.status()) || !Objects.equals(refund.intentRef(), invoice.intentRef())
+        if (!attempts.startRefund(id, refundKey(invoice))) return Result.AWAITING_RESULT;
+        var refund = stripe.refundManualPlanInvoice(refundTerms(invoice, reservation), refundKey(invoice));
+        return confirmRefund(invoice, reservation, refund);
+    }
+
+    private String refundKey(PaidInvoice invoice) {
+        return "plan-invoice:" + invoice.operationId() + ":refund";
+    }
+
+    private StripePaymentProvider.ManualPlanRefundTerms refundTerms(PaidInvoice invoice,
+            BillingPlanCompensationStore.Reservation reservation) {
+        return new StripePaymentProvider.ManualPlanRefundTerms(invoice.operationId().toString(), invoice.invoiceRef(),
+                invoice.intentRef(), reservation.customer(), reservation.paymentMethod(), reservation.amount(), reservation.currency());
+    }
+
+    private Result confirmRefund(PaidInvoice invoice, BillingPlanCompensationStore.Reservation reservation,
+            StripePaymentProvider.ManualPlanInvoiceRefund refund) {
+        if (refund == null || !"succeeded".equals(refund.status()) || !Objects.equals(refund.intentRef(), invoice.intentRef())
                 || refund.amount() != reservation.amount() || !reservation.currency().equalsIgnoreCase(refund.currency())) {
             return Result.AWAITING_RESULT;
         }
         return transaction.execute(status -> {
-            if (!attempts.refundConfirmed(id, refundKey, refund.refundRef(), refund.intentRef(), refund.amount(),
-                    reservation.currency())) return Result.AWAITING_RESULT;
+            if (!attempts.refundConfirmed(invoice.operationId().toString(), refundKey(invoice), refund.refundRef(),
+                    refund.intentRef(), refund.amount(), reservation.currency())) return Result.AWAITING_RESULT;
             var change = changes.findByOperationIdAndDeletedAtIsNull(invoice.operationId()).orElseThrow(this::conflict);
             confirmation.confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
             events.publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(change.getCreatedBy()));

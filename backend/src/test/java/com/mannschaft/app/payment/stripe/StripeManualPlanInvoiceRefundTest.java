@@ -4,11 +4,16 @@ import com.mannschaft.app.common.BusinessException;
 import com.stripe.model.Charge;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
+import com.stripe.model.RefundCollection;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.RefundCreateParams;
+import com.stripe.param.RefundListParams;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class StripeManualPlanInvoiceRefundTest {
@@ -57,6 +63,38 @@ class StripeManualPlanInvoiceRefundTest {
                     .thenReturn(payment);
             assertThatThrownBy(() -> refunds.submit(terms("pm_other"), KEY)).isInstanceOf(BusinessException.class);
             api.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void 結果不明の照合は元のChargeと操作IDの返金だけを読み新規返金を送らない() throws Exception {
+        var unrelated = new Refund();
+        unrelated.setMetadata(Map.of("billingOperationId", "other"));
+        var recovered = new Refund();
+        recovered.setId("re_original");
+        recovered.setAmount(1100L);
+        recovered.setCurrency("jpy");
+        recovered.setCharge("ch_approved");
+        recovered.setPaymentIntent("pi_approved");
+        recovered.setStatus("succeeded");
+        recovered.setMetadata(Map.of("billingOperationId", "operation"));
+        var list = mock(RefundCollection.class);
+        when(list.autoPagingIterable()).thenReturn(List.of(unrelated, recovered));
+        var payment = capturedPayment();
+        try (var intents = mockStatic(PaymentIntent.class); var api = mockStatic(Refund.class)) {
+            intents.when(() -> PaymentIntent.retrieve(eq("pi_approved"), any(PaymentIntentRetrieveParams.class), isNull()))
+                    .thenReturn(payment);
+            api.when(() -> Refund.list(any(RefundListParams.class))).thenReturn(list);
+            assertThat(refunds.find(terms("pm_approved"))).contains(
+                    new StripePaymentProvider.ManualPlanInvoiceRefund(
+                            "re_original", "pi_approved", 1100L, "jpy", "succeeded"));
+            var query = ArgumentCaptor.forClass(RefundListParams.class);
+            api.verify(() -> Refund.list(query.capture()));
+            assertThat(query.getValue().getCharge()).isEqualTo("ch_approved");
+            api.verify(() -> Refund.create(any(RefundCreateParams.class), any(RequestOptions.class)), never());
+
+            recovered.setAmount(700L);
+            assertThatThrownBy(() -> refunds.find(terms("pm_approved"))).isInstanceOf(BusinessException.class);
         }
     }
 

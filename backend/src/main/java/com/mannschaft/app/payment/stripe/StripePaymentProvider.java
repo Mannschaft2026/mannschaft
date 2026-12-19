@@ -1129,6 +1129,8 @@ public interface StripePaymentProvider {
     record ManualPlanInvoiceRefund(String refundRef, String intentRef, long amount, String currency, String status) {}
 
     ManualPlanInvoiceRefund refundManualPlanInvoice(ManualPlanRefundTerms terms, String idempotencyKey);
+    java.util.Optional<ManualPlanInvoiceRefund> findManualPlanInvoiceRefund(ManualPlanRefundTerms terms);
+
 
     record PaidPlanSwitchTerms(String operationId, String subscriptionRef, String customerRef,
                                String oldPriceRef, String newPriceRef, long quantity, long periodStart,
