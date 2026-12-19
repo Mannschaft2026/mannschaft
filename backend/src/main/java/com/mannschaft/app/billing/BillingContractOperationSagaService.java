@@ -120,6 +120,7 @@ public class BillingContractOperationSagaService {
      * @param actorKind               USER / SYSTEM（AC-13）
      * @param actorUserId             {@code actorKind=USER} のとき必須・{@code SYSTEM} のとき {@code null}
      * @param requestHash             冪等キー使い回し検出用の request body ハッシュ（SHA-256 hex 64桁）
+     * @param manualPlanInvoice       承認された差額を独立した請求書で決済するか
      */
     public record ReserveCommand(
             UUID contractId,
@@ -127,7 +128,24 @@ public class BillingContractOperationSagaService {
             Long expectedContractVersion,
             BillingOperationActorKind actorKind,
             Long actorUserId,
-            String requestHash) {
+            String requestHash,
+            boolean manualPlanInvoice) {
+        public ReserveCommand(UUID contractId, BillingOperationKind kind, Long expectedContractVersion,
+                BillingOperationActorKind actorKind, Long actorUserId, String requestHash) {
+            this(contractId, kind, expectedContractVersion, actorKind, actorUserId, requestHash, false);
+        }
+
+        public ReserveCommand {
+            if (manualPlanInvoice && (kind != BillingOperationKind.PLAN_CHANGE
+                    || actorKind != BillingOperationActorKind.USER)) {
+                throw new IllegalArgumentException("manual invoice requires a user plan change");
+            }
+        }
+    }
+
+    boolean isManualPlanInvoice(UUID operationId) {
+        return operationId != null && operationRepository.findByIdAndDeletedAtIsNull(operationId)
+                .map(BillingContractOperationEntity::isManualPlanInvoice).orElse(false);
     }
 
     /**
@@ -289,6 +307,7 @@ public class BillingContractOperationSagaService {
                     .billingCustomerId(billingCustomerId)
                     .organizationId(contract.getOrganizationId())
                     .kind(command.kind())
+                    .manualPlanInvoice(command.manualPlanInvoice())
                     .status(BillingOperationStatus.CREATED)
                     .step(BillingOperationTransitions.stepFor(
                             command.kind(), BillingOperationStatus.CREATED))

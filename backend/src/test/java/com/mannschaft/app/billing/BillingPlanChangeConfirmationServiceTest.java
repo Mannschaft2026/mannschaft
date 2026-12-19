@@ -73,6 +73,16 @@ class BillingPlanChangeConfirmationServiceTest {
     // ═════════ AC-137: change の確定（invoice.paid）が監査イベントとして記録される ═════════
 
     @Test
+    void 手動請求の入金を従来のプラン確定へ振り分けない() {
+        UUID contractId = UUID.randomUUID();
+        var change = changeFixture(contractId, BillingContractChangeStatus.PENDING_PAYMENT);
+        given(changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull("in_manual")).willReturn(Optional.of(change));
+        given(sagaService.isManualPlanInvoice(change.getOperationId())).willReturn(true);
+
+        assertThat(service.resolveByInvoice("in_manual", null)).isEmpty();
+    }
+
+    @Test
     void AC137_paid確定はBILLING_PLAN_CHANGE_APPLIEDを1回だけ記録する() {
         UUID contractId = UUID.randomUUID();
         BillingContractChangeEntity change = changeFixture(

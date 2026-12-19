@@ -108,6 +108,7 @@ public class BillingPlanChangeCancellationService {
                 || change.getKind() != BillingContractChangeKind.UPGRADE
                 || !PENDING.contains(change.getStatus())
                 || original == null || original.getKind() != BillingOperationKind.PLAN_CHANGE
+                || original.isManualPlanInvoice()
                 || !contractId.equals(original.getContractId())
                 || !Objects.equals(change.getBillingCustomerId(), original.getBillingCustomerId())
                 || !Objects.equals(change.getStripeSubscriptionRef(), contract.getPspSubscriptionRef())

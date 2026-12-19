@@ -79,6 +79,10 @@ public class BillingContractOperationEntity extends UuidV7Entity {
     @Column(name = "kind", nullable = false, length = 24)
     private BillingOperationKind kind;
 
+    /** 独立した請求書の確定・支払いを待つ操作。予約時に設定し、処理中に切り替えない。 */
+    @Column(name = "manual_plan_invoice", nullable = false, updatable = false)
+    private boolean manualPlanInvoice;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 24)
     private BillingOperationStatus status;

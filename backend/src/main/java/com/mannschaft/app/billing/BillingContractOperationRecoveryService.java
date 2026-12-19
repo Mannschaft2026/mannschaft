@@ -377,7 +377,7 @@ public class BillingContractOperationRecoveryService {
     private Optional<RecoveryWindow> recoverInternal(UUID operationId) {
         BillingContractOperationEntity operation =
                 operationRepository.findByIdAndDeletedAtIsNull(operationId).orElse(null);
-        if (operation == null || !SCAN_STATUSES.contains(operation.getStatus())) {
+        if (operation == null || operation.isManualPlanInvoice() || !SCAN_STATUSES.contains(operation.getStatus())) {
             // 既に terminal／検疫。再入で二度触らない（AC-82）。
             return Optional.empty();
         }
@@ -594,7 +594,7 @@ public class BillingContractOperationRecoveryService {
             BillingContractOperationEntity locked = entityManager.find(BillingContractOperationEntity.class,
                     operation.getId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             entityManager.refresh(locked);
-            if (locked.getVersion() != observedVersion
+            if (locked.isManualPlanInvoice() || locked.getVersion() != observedVersion
                     || locked.getStatus() != observedStatus || hasCancellation(locked)) {
                 return Optional.empty();
             }

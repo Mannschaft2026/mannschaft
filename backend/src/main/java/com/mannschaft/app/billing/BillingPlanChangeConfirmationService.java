@@ -107,7 +107,8 @@ public class BillingPlanChangeConfirmationService {
             return Optional.empty();
         }
         if (subscriptionRef != null && !subscriptionRef.isBlank()) {
-            Optional<BillingContractChangeEntity> viaSubscription = resolveViaSubscription(subscriptionRef);
+            Optional<BillingContractChangeEntity> viaSubscription = resolveViaSubscription(subscriptionRef)
+                    .filter(change -> !sagaService.isManualPlanInvoice(change.getOperationId()));
             if (viaSubscription.isPresent()) {
                 BillingContractChangeEntity change = viaSubscription.get();
                 if (invoiceRef.equals(change.getStripeInvoiceRef())
@@ -117,7 +118,12 @@ public class BillingPlanChangeConfirmationService {
             }
         }
         return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
+                .filter(change -> !sagaService.isManualPlanInvoice(change.getOperationId()))
                 .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
+    }
+
+    boolean isManualPlanInvoice(UUID operationId) {
+        return sagaService.isManualPlanInvoice(operationId);
     }
 
     enum PaymentFailureDisposition {

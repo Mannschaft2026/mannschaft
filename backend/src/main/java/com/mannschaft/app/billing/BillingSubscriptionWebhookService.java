@@ -210,6 +210,9 @@ public class BillingSubscriptionWebhookService {
     private boolean handlePendingUpdateExpired(BillingSubscriptionWebhookEventInfo event) {
         UUID operationId = event.billingOperationId() == null || event.billingOperationId().isBlank()
                 ? null : UUID.fromString(event.billingOperationId());
+        if (operationId != null && planChangeConfirmationService.isManualPlanInvoice(operationId)) {
+            return true;
+        }
         Optional<BillingContractChangeEntity> change =
                 planChangeConfirmationService.resolveByOperationId(operationId);
         if (change.isEmpty()) {
@@ -232,6 +235,9 @@ public class BillingSubscriptionWebhookService {
     private boolean handlePendingUpdateApplied(BillingSubscriptionWebhookEventInfo event, String payload) {
         UUID operationId = event.billingOperationId() == null || event.billingOperationId().isBlank()
                 ? null : UUID.fromString(event.billingOperationId());
+        if (operationId != null && planChangeConfirmationService.isManualPlanInvoice(operationId)) {
+            return true;
+        }
         Optional<BillingContractChangeEntity> change =
                 planChangeConfirmationService.resolveByOperationId(operationId);
         if (change.isEmpty()) {
