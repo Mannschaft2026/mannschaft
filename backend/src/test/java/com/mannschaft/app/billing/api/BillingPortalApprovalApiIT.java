@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
     private Long actorId;
+    private String customerRef;
     private static final String PATH = "/api/v1/me/billing/portal-sessions";
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -84,13 +85,14 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
                     'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())
                 """, email);
         actorId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        customerRef = "cus_portal_approval_" + actorId;
         UUID id = UUID.randomUUID();
         byte[] bytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
         jdbc.update("""
                 INSERT INTO billing_customers (id, scope_kind, scope_id, psp_customer_ref, status,
                     provision_attempts, version, created_at, updated_at)
-                VALUES (?, 'USER', ?, 'cus_portal_approval_test', 'ACTIVE', 0, 0, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
-                """, bytes, actorId);
+                VALUES (?, 'USER', ?, ?, 'ACTIVE', 0, 0, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
+                """, bytes, actorId, customerRef);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -124,9 +126,9 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
         mvc.perform(request(token, key, id)).andExpect(status().isCreated());
         mvc.perform(request(token, key, id)).andExpect(status().isCreated());
         mvc.perform(request(secondToken, key, id)).andExpect(status().is4xxClientError());
-        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_changed' WHERE scope_kind='USER' AND scope_id=?", actorId);
+        jdbc.update("UPDATE billing_customers SET psp_customer_ref=? WHERE scope_kind='USER' AND scope_id=?", customerRef + "_changed", actorId);
         mvc.perform(request(token, key, id)).andExpect(status().is4xxClientError());
-        jdbc.update("UPDATE billing_customers SET psp_customer_ref='cus_portal_approval_test' WHERE scope_kind='USER' AND scope_id=?", actorId);
+        jdbc.update("UPDATE billing_customers SET psp_customer_ref=? WHERE scope_kind='USER' AND scope_id=?", customerRef, actorId);
         realRedis.delete(realRedis.keys("mannschaft:payment-approval:*"));
         mvc.perform(request(token, key, id)).andExpect(status().is4xxClientError());
         verify(stripe, times(1)).createSession(any());
