@@ -1,7 +1,7 @@
 package com.mannschaft.app.support.test;
 
 import com.mysql.cj.MysqlConnection;
-import com.mysql.cj.ClientPreparedQuery;
+import com.mysql.cj.jdbc.JdbcPreparedStatement;
 import com.mysql.cj.Query;
 import com.mysql.cj.interceptors.QueryInterceptor;
 import com.mysql.cj.log.Log;
@@ -66,7 +66,7 @@ public class BoundSqlCapture implements QueryInterceptor {
     }
 
     /** 値を展開した実SQLと、Connector/Jが保持するパラメータ型の対応。 */
-    public record BoundStatement(String sql, List<String> parameterTypes) {}
+    public record BoundStatement(String sql, List<String> parameterTypes, String queryClass) {}
 
     @Override
     public QueryInterceptor init(MysqlConnection conn, Properties props, Log log) {
@@ -80,14 +80,15 @@ public class BoundSqlCapture implements QueryInterceptor {
             String rendered = sql.get();
             window.statements.add(rendered);
             List<String> types = new ArrayList<>();
-            if (interceptedQuery instanceof ClientPreparedQuery prepared) {
+            if (interceptedQuery instanceof JdbcPreparedStatement prepared) {
                 for (var value : prepared.getQueryBindings().getBindValues()) {
                     types.add(value.getMysqlType() == null ? "UNKNOWN" : value.getMysqlType().name());
                 }
             } else {
                 types.add("UNKNOWN");
             }
-            window.boundStatements.add(new BoundStatement(rendered, List.copyOf(types)));
+            window.boundStatements.add(new BoundStatement(rendered, List.copyOf(types),
+                    interceptedQuery == null ? "null" : interceptedQuery.getClass().getName()));
         }
         return null;
     }

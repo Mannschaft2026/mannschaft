@@ -367,7 +367,7 @@ class FollowListCursorContractIT extends AbstractMySqlIntegrationTest {
 
     private void capturePageSql(Api api, String mode) throws Exception {
         add(api, 21, FollowerType.USER, AT);
-        var observed = new ArrayList<java.util.Map<String, Object>>();
+        var observed = new ArrayList<PageSqlObservation>();
         String cursor;
         try (BoundSqlCapture.Window capture = BoundSqlCapture.open()) {
             JsonNode first = page(api, owner, "20", null);
@@ -384,18 +384,23 @@ class FollowListCursorContractIT extends AbstractMySqlIntegrationTest {
         java.nio.file.Files.createDirectories(output.getParent());
         java.nio.file.Files.writeString(output, mapper.writerWithDefaultPrettyPrinter()
                 .writeValueAsString(java.util.Map.of("api", api.name(), "targetId", owner, "statements", observed)));
+        // 型が取得不能でも実SQLと実Query classを先に残し、未知値を成功に読み替えない。
+        for (PageSqlObservation statement : observed) {
+            String sql = statement.sql().toLowerCase(java.util.Locale.ROOT);
+            assertThat(sql).contains("created_at desc", "id desc", "limit 21").doesNotContain(" offset ", " is null");
+            assertThat(statement.parameterTypes()).isNotEmpty().doesNotContain("UNKNOWN");
+        }
     }
 
-    private java.util.Map<String, Object> pageStatement(String phase, BoundSqlCapture.Window capture) {
+    private PageSqlObservation pageStatement(String phase, BoundSqlCapture.Window capture) {
         var statement = capture.boundStatements().stream()
                 .filter(item -> item.sql().toLowerCase(java.util.Locale.ROOT).contains(" from follows "))
                 .filter(item -> item.sql().toLowerCase(java.util.Locale.ROOT).contains(" order by "))
                 .findFirst().orElseThrow();
-        String sql = statement.sql().toLowerCase(java.util.Locale.ROOT);
-        assertThat(sql).contains("created_at desc", "id desc", "limit 21").doesNotContain(" offset ", " is null");
-        assertThat(statement.parameterTypes()).doesNotContain("UNKNOWN");
-        return java.util.Map.of("phase", phase, "sql", statement.sql(), "parameterTypes", statement.parameterTypes());
+        return new PageSqlObservation(phase, statement.sql(), statement.parameterTypes(), statement.queryClass());
     }
+
+    private record PageSqlObservation(String phase, String sql, List<String> parameterTypes, String queryClass) {}
 
     private static boolean displaySelect(String sql) {
         String normalized = sql.toLowerCase(java.util.Locale.ROOT);
