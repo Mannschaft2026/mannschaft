@@ -7,7 +7,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.payment.FeePolicyResolver;
 import com.mannschaft.app.payment.PaymentFeeCalculator;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
@@ -24,6 +24,7 @@ import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptReposit
 import com.mannschaft.app.payment.recovery.FeeRecoveryBalanceRepository;
 import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -36,7 +37,7 @@ public class PaymentRequestApprovalService {
     private final PaymentRequestRepository requests;
     private final PaymentRequestPaymentAttemptRepository attempts;
     private final ConnectAccountRepository accounts;
-    private final OrganizationRepository organizations;
+    private final NameResolverService names;
     private final AccessControlService access;
     private final FeePolicyResolver policies;
     private final PaymentFeeCalculator calculator;
@@ -73,7 +74,8 @@ public class PaymentRequestApprovalService {
                 .filter(a -> a.getScopeKind() == ScopeKind.ORG && request.getIssuerScopeId().equals(a.getScopeId()))
                 .filter(a -> Boolean.TRUE.equals(a.getPayoutsEnabled()) && a.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
-        String name = organizations.findById(request.getIssuerScopeId()).map(o -> o.getName())
+        String name = Optional.ofNullable(names.resolveOrganizationNames(List.of(request.getIssuerScopeId()))
+                .get(request.getIssuerScopeId()))
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
         var policy = policies.resolve(EscrowSourceKind.MEMBERSHIP, null);
         var fee = calculator.calculate(request.getFaceAmount().longValue(), policy);
