@@ -100,7 +100,7 @@ function teardownElement() {
 }
 
 async function load() {
-  approvalGeneration++
+  const generation = ++approvalGeneration
   approval.prepared.value = null
   approvalVerified.value = false
   reauthOpen.value = false
@@ -114,6 +114,7 @@ async function load() {
       props.listingId,
       props.participantId,
     )
+    if (generation !== approvalGeneration || !props.visible) return
     view.value = res.data
     if (awaitingWebhook.value && !res.data.confirmationRequired && ['AUTHORIZED', 'CAPTURED'].includes(res.data.status)) {
       emit('confirmed', res.data.escrowTransactionId)
@@ -122,6 +123,7 @@ async function load() {
     }
 
   } catch (e: unknown) {
+    if (generation !== approvalGeneration || !props.visible) return
     // 404（escrow 未準備）はリトライ案内、それ以外は明示エラー（握り潰さない）。
     const status = extractHttpStatus(e)
     if (status === 404) {
@@ -172,10 +174,15 @@ async function approved() {
 }
 
 async function mountElement(clientSecret: string) {
+  const generation = approvalGeneration
   // DOM 描画後にマウントするため nextTick を挟む。
   await nextTick()
   try {
     const mounted = await mountPaymentElement(clientSecret, elementDomId)
+    if (generation !== approvalGeneration || !props.visible) {
+      mounted.unmount()
+      return
+    }
     stripe = mounted.stripe
     elements = mounted.elements
     unmountElement = mounted.unmount
@@ -193,11 +200,14 @@ async function onConfirmPayment() {
   submitting.value = true
   errorMessage.value = null
   try {
+    const generation = approvalGeneration
     const returnUrl = window.location.href
     const result = await confirmPayment({ stripe, elements, returnUrl })
+    if (generation !== approvalGeneration || !props.visible) return
     if (result.status === 'succeeded') {
       awaitingWebhook.value = true
       const current = await marketPaymentApi.getRecruitmentPaymentIntent(props.listingId, props.participantId)
+      if (generation !== approvalGeneration || !props.visible) return
       view.value = current.data
       if (!current.data.confirmationRequired && ['AUTHORIZED', 'CAPTURED'].includes(current.data.status)) {
         awaitingWebhook.value = false
