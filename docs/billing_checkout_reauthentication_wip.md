@@ -1,5 +1,7 @@
 # Billing Checkout 本人確認の作業メモ
 
+ユーザー承認済み 1A: 初月・翌月の税込合計を維持し、内税の内訳と受領書表示は実際の Stripe invoice を正本とする。初月0円では初回請求書を新設しない。以下は実装前の調査記録であり、この方針の承認だけでは未接続の決済を有効化しない。
+
 この変更は未完成であり、出荷可能な決済実装ではない。署名済みアクセストークン、見積の所有者・現在のスコープ権限、価格版、Customer、税込金額、月次期間を照合して本人確認を準備する。検証時にも同じ見積を再照合し、初回0円・次回有料の見積にも将来の月額を含めて承認する。無料契約の既存経路は維持する。
 
 承認準備は `POST /api/v1/me/billing/checkout-sessions/approvals/prepare` に `{ "quoteId": "..." }` を渡す。戻り値の `transactionId` と `quoteId` を `passkey/begin`、`passkey/complete`、`email/send`、`email/verify` に渡す。実行の入力契約は `{ "quoteId": "...", "approvalId": "..." }` である。
