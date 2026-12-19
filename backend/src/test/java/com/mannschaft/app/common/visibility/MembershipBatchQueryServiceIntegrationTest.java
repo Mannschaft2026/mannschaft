@@ -249,8 +249,8 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("SystemAdmin → forSystemAdmin() を返し SQL 1 回で完結")
-    void SystemAdmin_早期return_SQL1回() {
+    @DisplayName("SystemAdmin でも早期 return せず通常の SQL を発行し、所属が無ければ全判定 false（systemAdmin 値は true）")
+    void SystemAdmin_早期returnしない() {
         insertUserRole(userId, systemAdminRoleId, null, null);
         em.flush();
         em.clear();
@@ -263,14 +263,55 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
                 Set.of(new ScopeKey("TEAM", teamId1)));
 
         assertThat(stats.getPrepareStatementCount())
-                .as("SystemAdmin は existsSystemAdminByUserId のみで完結すべし")
-                .isEqualTo(1L);
+                .as("SystemAdmin でも existsSystemAdminByUserId のみでは完結せず、通常の所属解決 SQL も発行する")
+                .isGreaterThan(1L);
 
         assertThat(snapshot.isSystemAdmin()).isTrue();
-        // SystemAdmin は 全スコープに対して true を返す
-        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isTrue();
+        // 所属の無い SystemAdmin は全スコープに対して false（非所属と同じ）
+        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Z-A PR4 AC5: 所属の無い SYSTEM_ADMIN も一般利用者と同じ本数の SQL を発行し（8 本以下。CMP-261124-0159 非公開チーム判定 +1）、全判定が false")
+    void ZaPr4_所属の無いSystemAdminは通常判定_一般利用者と同じSQL本数() {
+        Set<ScopeKey> direct = Set.of(new ScopeKey("TEAM", teamId1), new ScopeKey("ORGANIZATION", orgId1));
+        Set<ScopeKey> parentOrgOf = Set.of(new ScopeKey("TEAM", teamId1));
+        Set<ScopeKey> orgChain = Set.of(new ScopeKey("ORGANIZATION", orgId1));
+
+        // 同じ利用者が SYSTEM_ADMIN を持たない状態（一般の非所属者）での SQL 本数を基準にする
+        em.flush();
+        em.clear();
+        Statistics generalStats = statisticsCleared();
+        service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
+        long generalCount = generalStats.getPrepareStatementCount();
+
+        insertUserRole(userId, systemAdminRoleId, null, null);
+        em.flush();
+        em.clear();
+
+        Statistics stats = statisticsCleared();
+
+        UserScopeRoleSnapshot snapshot = service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
+
+        // 上限は従来の 7 に、main の CMP-261124-0159（F00 §20.2 規則 5: direct に TEAM があるとき
+        // 非公開チームの判定が 1 本増える）を足した 8。基準は「一般利用者と同じ本数」で締める。
+        assertThat(stats.getPrepareStatementCount())
+                .as("SYSTEM_ADMIN も一般利用者と同じ経路（同じ SQL 本数）")
+                .isEqualTo(generalCount)
+                .isGreaterThan(1L)
+                .isLessThanOrEqualTo(8L);
+
+        assertThat(snapshot.isSystemAdmin()).as("値は正しく計算し続ける").isTrue();
+        ScopeKey team1 = new ScopeKey("TEAM", teamId1);
+        ScopeKey org1 = new ScopeKey("ORGANIZATION", orgId1);
+        assertThat(snapshot.isMemberOf(team1)).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(team1)).isFalse();
+        assertThat(snapshot.hasParentOrgRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isDescendantMemberOf(org1)).isFalse();
+        assertThat(snapshot.hasDescendantRoleOrAbove(org1, "SUPPORTER")).isFalse();
     }
 
     @Test

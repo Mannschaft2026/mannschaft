@@ -128,7 +128,7 @@
 /public/organizations/*/posts/*                                  # api: 機械判定
 /public/teams/*                                                  # rule: 公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）
 /public/teams/*/posts/*                                          # api: 機械判定
-/public/users/*                                                  # api: 機械判定
+/public/users/*                                                  # rule: 公開プロフィール（publicview）。人への通報の入口は画面内で閉じる
 /quick-memos                                                     # api: 機械判定
 /quick-memos/settings                                            # api: 機械判定
 /quick-memos/trash                                               # api: 機械判定
@@ -153,6 +153,7 @@
 /settings/password                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/profile                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/profile-visibility                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/seals                                                  # rule: A4-5 Q1 裁可: 印鑑の一覧・再生成のみ範囲内。既定・押印履歴は画面内で閉鎖中に隠す
 /settings/security                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/social-profiles                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/storage                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる

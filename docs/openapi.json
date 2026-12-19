@@ -139,10 +139,6 @@
       "description": "非公開村への招待の発行・失効・受諾"
     },
     {
-      "name": "個人ブログ",
-      "description": "F06.1 個人ブログ記事CRUD・共有・セルフレビュー設定"
-    },
-    {
       "name": "フレンドコンテンツ転送",
       "description": "F01.5 Phase 1 フレンド投稿転送・取消・透明性API"
     },
@@ -1051,6 +1047,10 @@
       "description": "F06.4 活動記録CRUD・参加者管理"
     },
     {
+      "name": "ブログ掲載申請",
+      "description": "F06.1 個人ブログ記事のチーム・組織への掲載申請と審査"
+    },
+    {
       "name": "チーム施設管理",
       "description": "F09.5 チーム共用施設CRUD・ルール・料金・備品管理"
     },
@@ -1379,6 +1379,10 @@
       "description": "F09.16 居住実態管理 - 見守り委員訪問記録 API"
     },
     {
+      "name": "活動記録の添付",
+      "description": "F06.4 活動記録の添付の閲覧（一括メタ・DL URL）"
+    },
+    {
       "name": "システム管理 - 通報",
       "description": "F10.1 システム管理者向け通報一覧"
     },
@@ -1573,6 +1577,10 @@
     {
       "name": "大会連絡スペース",
       "description": "F08.7.1 参加者向け連絡スペース一覧"
+    },
+    {
+      "name": "個人ブログ",
+      "description": "F06.1 個人ブログ記事CRUD・セルフレビュー設定"
     },
     {
       "name": "フレンド通知",
@@ -14311,7 +14319,19 @@
         },
         "responses": {
           "200": {
-            "description": "割当成功"
+            "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -14337,6 +14357,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -14417,6 +14449,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -18909,7 +18953,19 @@
         },
         "responses": {
           "200": {
-            "description": "割当成功"
+            "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -19007,6 +19063,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -19087,6 +19155,18 @@
         "responses": {
           "200": {
             "description": "表示設定全件",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -24831,6 +24911,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -24860,6 +24952,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28401,6 +28505,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28623,6 +28739,18 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -28671,6 +28799,18 @@
         "responses": {
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -37463,13 +37603,13 @@
         }
       }
     },
-    "/api/v1/users/me/blog/posts/{id}/share": {
+    "/api/v1/users/me/blog/posts/{id}/publication-requests": {
       "post": {
         "tags": [
-          "個人ブログ"
+          "ブログ掲載申請"
         ],
-        "summary": "個人ブログ記事共有",
-        "operationId": "sharePost",
+        "summary": "掲載申請",
+        "operationId": "applyBlogPublicationRequest",
         "parameters": [
           {
             "name": "id",
@@ -37485,7 +37625,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SharePostRequest"
+                "$ref": "#/components/schemas/PublicationRequestApplyRequest"
               }
             }
           },
@@ -37493,11 +37633,11 @@
         },
         "responses": {
           "201": {
-            "description": "共有成功",
+            "description": "申請成功（承認不要なら即掲載）",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSharePostResponse"
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
                 }
               }
             }
@@ -44389,7 +44529,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForTeam",
         "parameters": [
           {
@@ -55888,6 +56028,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -55937,6 +56089,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -65459,6 +65623,36 @@
         }
       }
     },
+    "/api/v1/person-reports": {
+      "post": {
+        "tags": [
+          "person-report-controller"
+        ],
+        "operationId": "createPersonReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pdf-signatures/verify": {
       "post": {
         "tags": [
@@ -66746,6 +66940,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -66795,6 +67001,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -74857,7 +75075,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレートから募集枠作成",
-        "description": "ADMIN/DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForOrg",
         "parameters": [
           {
@@ -76109,6 +76327,223 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}/confirm": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "法人カードの組織での継続利用を確認",
+        "operationId": "confirmNotificationCreditOrganizationCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用カードの保存登録開始",
+        "operationId": "startNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSetup"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/setups/{setupId}/complete": {
+      "post": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用カードの保存登録完了",
+        "operationId": "completeNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "setupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "本人確認済みの通知クレジット購入を開始",
+        "operationId": "startNotificationCreditPayment",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditPaymentIntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseNotificationCreditPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/{purchaseId}/confirm": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "カードの追加認証後に通知クレジット購入を再確認",
+        "operationId": "confirmNotificationCreditPayment",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "purchaseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseNotificationCreditPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/notification-credits/checkout": {
       "post": {
         "tags": [
@@ -76144,6 +76579,216 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseNotificationCreditCheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/prepare": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジット購入の本人確認を準備する",
+        "operationId": "prepareNotificationCreditApproval",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditCheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジット購入のパスキー確認完了",
+        "operationId": "completeNotificationCreditApprovalPasskey",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditApprovalPasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジット購入のパスキー確認開始",
+        "operationId": "beginNotificationCreditApprovalPasskey",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジット購入の確認コード照合",
+        "operationId": "verifyNotificationCreditApprovalEmail",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditApprovalEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/approvals/email/send": {
+      "post": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジット購入の確認コード送信",
+        "operationId": "sendNotificationCreditApprovalEmail",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCreditApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -83521,6 +84166,67 @@
         }
       }
     },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel": {
+      "post": {
+        "tags": [
+          "billing-plan-change-cancel-controller"
+        ],
+        "summary": "未確定の上位プラン変更を取り消す",
+        "operationId": "cancelPendingBillingPlanChange",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPlanChangeCancellationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/contracts/{contractId}/change-previews": {
       "post": {
         "tags": [
@@ -85101,11 +85807,13 @@
           "写真アルバム"
         ],
         "summary": "アルバム一覧",
+        "description": "teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field\u003dpage）。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total\u003d0）。",
         "operationId": "listAlbums",
         "parameters": [
           {
             "name": "teamId",
             "in": "query",
+            "description": "チーム ID。organizationId と排他（どちらか一方が必須）",
             "required": false,
             "schema": {
               "type": "integer",
@@ -85115,6 +85823,7 @@
           {
             "name": "organizationId",
             "in": "query",
+            "description": "組織 ID。teamId と排他（どちらか一方が必須）",
             "required": false,
             "schema": {
               "type": "integer",
@@ -85158,21 +85867,25 @@
           {
             "name": "page",
             "in": "query",
+            "description": "ページ番号（0 始まり）",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 0
+              "default": 0,
+              "minimum": 0
             }
           },
           {
             "name": "size",
             "in": "query",
+            "description": "1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める）",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 20
+              "default": 20,
+              "minimum": 1
             }
           }
         ],
@@ -85183,6 +85896,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseAlbumResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "teamId と organizationId の両方指定・どちらも無し、page が負、size が 1 未満（COMMON_001）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -91318,6 +92041,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       }
@@ -91339,6 +92065,83 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-factor": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証（パスワード／2FA／メールOTP）",
+        "operationId": "reauthenticateByFactor",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyManageReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "再認証成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateCompleteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/webauthn/reauthenticate-email-otp": {
+      "post": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証用メールOTP送信",
+        "operationId": "sendReauthenticateEmailOtp",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "送信成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -91348,7 +92151,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証完了（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証完了",
         "operationId": "completeReauthenticate",
         "requestBody": {
           "content": {
@@ -91379,7 +92182,7 @@
         "tags": [
           "WebAuthn"
         ],
-        "summary": "WebAuthn 再認証開始（提示モード追加保護用）",
+        "summary": "WebAuthn 再認証開始（用途: POINTCARD_PRESENT / PASSKEY_MANAGE）",
         "operationId": "beginReauthenticate",
         "requestBody": {
           "content": {
@@ -91446,7 +92249,7 @@
           {
             "name": "email",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -93988,6 +94791,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -94036,6 +94851,18 @@
         "responses": {
           "201": {
             "description": "作成成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -94068,6 +94895,18 @@
         "responses": {
           "201": {
             "description": "複製成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -103649,6 +104488,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -103931,6 +104782,55 @@
           },
           "403": {
             "description": "当該チームの ADMIN/DEPUTY でない"
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{scope}/person-reports/{id}/outcome": {
+      "patch": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "recordTeamPersonReportOutcome",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Outcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
+                }
+              }
+            }
           }
         }
       }
@@ -108195,6 +109095,18 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -108477,6 +109389,55 @@
           },
           "403": {
             "description": "当該組織の ADMIN/DEPUTY でない"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{scope}/person-reports/{id}/outcome": {
+      "patch": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "recordOrganizationPersonReportOutcome",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Outcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
+                }
+              }
+            }
           }
         }
       }
@@ -114901,6 +115862,88 @@
         }
       }
     },
+    "/api/v1/blog/publication-requests/{requestId}/reject": {
+      "patch": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請の却下",
+        "operationId": "rejectBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequestRejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "却下成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blog/publication-requests/{requestId}/approve": {
+      "patch": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載申請の承認",
+        "operationId": "approveBlogPublicationRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequestApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "承認成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicationRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/blog/posts/{id}/publish": {
       "patch": {
         "tags": [
@@ -115080,6 +116123,9 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "403": {
+            "description": "再認証が必要または期限切れ（AUTH_087）"
           }
         }
       },
@@ -116164,6 +117210,18 @@
         "responses": {
           "200": {
             "description": "解除成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -116222,6 +117280,18 @@
         "responses": {
           "200": {
             "description": "割当成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -119378,6 +120448,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListFollowResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{userId}/follow-state": {
+      "get": {
+        "tags": [
+          "ユーザーフォロー可視化"
+        ],
+        "summary": "ユーザーへのフォロー状態取得",
+        "operationId": "getFollowState",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFollowStateResponse"
                 }
               }
             }
@@ -128265,6 +129367,38 @@
         }
       }
     },
+    "/api/v1/teams/{teamId}/charts/staff-candidates": {
+      "get": {
+        "tags": [
+          "カルテ"
+        ],
+        "summary": "カルテの担当者候補取得",
+        "operationId": "listStaffCandidates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListChartStaffCandidateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}/charts/customer/{userId}": {
       "get": {
         "tags": [
@@ -130154,6 +131288,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -130185,6 +131331,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -130608,6 +131766,95 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePageViewAnalyticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{scope}/person-reports": {
+      "get": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "listTeamPersonReports",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{scope}/person-reports/{id}": {
+      "get": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "getTeamPersonReport",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
                 }
               }
             }
@@ -139341,6 +140588,64 @@
         }
       }
     },
+    "/api/v1/person-reports/eligible-scopes": {
+      "get": {
+        "tags": [
+          "person-report-controller"
+        ],
+        "operationId": "listEligiblePersonReportScopes",
+        "parameters": [
+          {
+            "name": "targetType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetKey",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageScopeOption"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/permissions": {
       "get": {
         "tags": [
@@ -139370,6 +140675,18 @@
         "responses": {
           "200": {
             "description": "取得成功（名前順）",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -140261,6 +141578,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -140292,6 +141621,18 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -140721,6 +142062,95 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePageViewAnalyticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{scope}/person-reports": {
+      "get": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "listOrganizationPersonReports",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{scope}/person-reports/{id}": {
+      "get": {
+        "tags": [
+          "person-report-admin-controller"
+        ],
+        "operationId": "getOrganizationPersonReport",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
                 }
               }
             }
@@ -144477,6 +145907,38 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards": {
+      "get": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジットの保存カード一覧",
+        "operationId": "listNotificationCreditSavedCards",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/notification-credits/purchases": {
       "get": {
         "tags": [
@@ -144502,6 +145964,38 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListNotificationCreditPurchaseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/notification-credits/payment-intents/configuration": {
+      "get": {
+        "tags": [
+          "通知クレジット"
+        ],
+        "summary": "通知クレジットの決済画面を確認",
+        "operationId": "getNotificationCreditPaymentConfiguration",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseConfiguration"
                 }
               }
             }
@@ -148129,7 +149623,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseMemberPaymentResponse"
+                  "$ref": "#/components/schemas/PagedResponseMyPaymentListResponse"
                 }
               }
             }
@@ -154348,6 +155842,38 @@
         }
       }
     },
+    "/api/v1/auth/webauthn/reauthenticate-method": {
+      "get": {
+        "tags": [
+          "WebAuthn"
+        ],
+        "summary": "パスキー登録・削除前の再認証手段取得",
+        "operationId": "getReauthenticateMethod",
+        "parameters": [
+          {
+            "name": "forRegistration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePasskeyManageReauthMethodResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/webauthn/credentials": {
       "get": {
         "tags": [
@@ -156529,6 +158055,79 @@
         }
       }
     },
+    "/api/v1/activities/{activityId}/attachments": {
+      "get": {
+        "tags": [
+          "活動記録の添付"
+        ],
+        "summary": "活動記録の添付一覧（一括メタ）",
+        "operationId": "listActivityAttachments",
+        "parameters": [
+          {
+            "name": "activityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListActivityAttachmentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activities/{activityId}/attachments/{fileId}/download-url": {
+      "get": {
+        "tags": [
+          "活動記録の添付"
+        ],
+        "summary": "活動記録の添付の DL URL",
+        "operationId": "getActivityAttachmentDownloadUrl",
+        "parameters": [
+          {
+            "name": "activityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseActivityAttachmentDownloadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activities/stats": {
       "get": {
         "tags": [
@@ -157498,30 +159097,20 @@
         }
       }
     },
-    "/api/v1/users/me/blog/posts/{id}/shares/{shareId}": {
+    "/api/v1/users/me/blog/publication-requests/{requestId}": {
       "delete": {
         "tags": [
-          "個人ブログ"
+          "ブログ掲載申請"
         ],
-        "summary": "共有取消",
-        "operationId": "revokeShare",
+        "summary": "掲載申請の取消",
+        "operationId": "cancelBlogPublicationRequest",
         "parameters": [
           {
-            "name": "id",
+            "name": "requestId",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "shareId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           }
         ],
@@ -159798,6 +161387,40 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/notification-credits/saved-cards/{cardId}": {
+      "delete": {
+        "tags": [
+          "通知クレジット保存カード"
+        ],
+        "summary": "通知クレジット用保存カードの削除または法人継続確認の取消",
+        "operationId": "revokeNotificationCreditSavedCard",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/matches/{matchId}/attachments/{attachmentId}": {
       "delete": {
         "tags": [
@@ -160598,6 +162221,31 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/blog/publications/{postId}": {
+      "delete": {
+        "tags": [
+          "ブログ掲載申請"
+        ],
+        "summary": "掲載の取り下げ",
+        "operationId": "withdrawBlogPublication",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "取り下げ成功"
           }
         }
       }
@@ -164497,6 +166145,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "identity": {
+            "type": "string"
           },
           "meta": {
             "$ref": "#/components/schemas/BlogPostMetaDto"
@@ -182194,7 +183845,9 @@
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "maxItems": 10,
+            "minItems": 0
           },
           "participantUserIds": {
             "type": "array",
@@ -187236,45 +188889,132 @@
           }
         }
       },
-      "SharePostRequest": {
+      "PublicationRequestApplyRequest": {
         "type": "object",
         "properties": {
           "organizationId": {
             "type": "integer",
             "format": "int64"
           },
+          "requestedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
           "teamId": {
             "type": "integer",
             "format": "int64"
           }
-        }
+        },
+        "required": [
+          "requestedVisibility"
+        ]
       },
-      "ApiResponseSharePostResponse": {
+      "ApiResponsePublicationRequestResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/SharePostResponse"
+            "$ref": "#/components/schemas/PublicationRequestResponse"
           }
         }
       },
-      "SharePostResponse": {
+      "PublicationRequestResponse": {
         "type": "object",
         "properties": {
-          "blogPostId": {
+          "approvedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
+          "autoApproved": {
+            "type": "boolean"
+          },
+          "canCancel": {
+            "type": "boolean"
+          },
+          "copyPostId": {
             "type": "integer",
             "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
           },
           "organizationId": {
             "type": "integer",
             "format": "int64"
           },
-          "shareId": {
+          "rejectionReason": {
+            "type": "string"
+          },
+          "requestedVisibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourcePostId": {
             "type": "integer",
             "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "CANCELLED",
+              "WITHDRAWN"
+            ]
           },
           "teamId": {
             "type": "integer",
             "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -208231,6 +209971,66 @@
           }
         }
       },
+      "Create": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SPAM",
+              "HARASSMENT",
+              "INAPPROPRIATE",
+              "VIOLENCE",
+              "MISINFORMATION",
+              "COPYRIGHT",
+              "OTHER"
+            ]
+          },
+          "scopeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scopeType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetType": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ApiResponseCreated": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Created"
+          }
+        }
+      },
+      "Created": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "PdfSignatureVerifyRequest": {
         "type": "object",
         "properties": {
@@ -211461,12 +213261,185 @@
           }
         }
       },
+      "ConfirmationRequest": {
+        "type": "object",
+        "properties": {
+          "delegated": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "CONTRACT",
+              "PORTAL"
+            ]
+          },
+          "noIndividualRestriction": {
+            "type": "boolean"
+          },
+          "organizationContractHolder": {
+            "type": "boolean"
+          },
+          "successorUseApproved": {
+            "type": "boolean"
+          },
+          "uniquelyMatched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "ApiResponseCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "ownership": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "ORGANIZATION"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "REGISTERING",
+              "PENDING",
+              "CONFIRMED",
+              "REVOKED"
+            ]
+          }
+        }
+      },
+      "SetupRequest": {
+        "type": "object",
+        "properties": {
+          "acceptedConsent": {
+            "type": "boolean"
+          },
+          "ownership": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "ORGANIZATION"
+            ]
+          }
+        },
+        "required": [
+          "ownership"
+        ]
+      },
+      "ApiResponseSetup": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Setup"
+          }
+        }
+      },
+      "Setup": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "setupId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NotificationCreditPaymentIntentRequest": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentMethodId": {
+            "type": "string",
+            "pattern": "pm_[A-Za-z0-9_]{1,197}"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "packageId",
+          "transactionId"
+        ]
+      },
+      "ApiResponseNotificationCreditPaymentIntentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/NotificationCreditPaymentIntentResponse"
+          }
+        }
+      },
+      "NotificationCreditPaymentIntentResponse": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "purchaseId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requires_action",
+              "processing",
+              "succeeded",
+              "requires_payment_method",
+              "canceled"
+            ]
+          }
+        }
+      },
       "NotificationCreditCheckoutRequest": {
         "type": "object",
         "properties": {
           "packageId": {
             "type": "integer",
             "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -211489,6 +213462,203 @@
           },
           "sessionId": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponsePrepared": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Prepared"
+          }
+        }
+      },
+      "Prepared": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stripePriceId": {
+            "type": "string"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NotificationCreditApprovalPasskeyRequest": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "packageId",
+          "transactionId"
+        ]
+      },
+      "WebAuthnReauthenticateCompleteRequest": {
+        "type": "object",
+        "properties": {
+          "authenticatorData": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientDataJson": {
+            "type": "string",
+            "minLength": 1
+          },
+          "credentialId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "signCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "signature": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "NotificationCreditApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "packageId",
+          "transactionId"
+        ]
+      },
+      "ApiResponseWebAuthnReauthenticateBeginResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateBeginResponse"
+          }
+        }
+      },
+      "WebAuthnReauthenticateBeginResponse": {
+        "type": "object",
+        "properties": {
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NotificationCreditApprovalEmailRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\d{6}"
+          },
+          "packageId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "savedCardId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "packageId",
+          "transactionId"
+        ]
+      },
+      "ApiResponseMfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MfaEmailSendResponse"
+          }
+        }
+      },
+      "MfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maskedEmail": {
+            "type": "string"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -215157,6 +217327,52 @@
           }
         }
       },
+      "BillingCancelRequest": {
+        "type": "object",
+        "description": "解約・解約撤回リクエスト",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "契約の version（楽観ロックの期待値）",
+            "example": 0
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "ApiResponseBillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse"
+          }
+        }
+      },
+      "BillingPlanChangeCancellationResponse": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROCESSING",
+              "CANCELLED",
+              "PAID",
+              "EXPIRED",
+              "RETRY_REQUIRED"
+            ]
+          }
+        }
+      },
       "BillingChangePreviewRequest": {
         "type": "object",
         "properties": {
@@ -215215,21 +217431,6 @@
             "format": "uuid"
           }
         }
-      },
-      "BillingCancelRequest": {
-        "type": "object",
-        "description": "解約・解約撤回リクエスト",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "契約の version（楽観ロックの期待値）",
-            "example": 0
-          }
-        },
-        "required": [
-          "version"
-        ]
       },
       "ApiResponseBillingContractCancelResponse": {
         "type": "object",
@@ -220441,28 +222642,22 @@
           }
         }
       },
-      "WebAuthnReauthenticateCompleteRequest": {
+      "PasskeyManageReauthRequest": {
         "type": "object",
         "properties": {
-          "authenticatorData": {
-            "type": "string",
-            "minLength": 1
+          "code": {
+            "type": "string"
           },
-          "clientDataJson": {
-            "type": "string",
-            "minLength": 1
+          "currentPassword": {
+            "type": "string"
           },
-          "credentialId": {
+          "method": {
             "type": "string",
-            "minLength": 1
-          },
-          "signCount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "signature": {
-            "type": "string",
-            "minLength": 1
+            "enum": [
+              "TOTP",
+              "BACKUP_CODE",
+              "EMAIL"
+            ]
           }
         }
       },
@@ -220488,47 +222683,18 @@
         "properties": {
           "purpose": {
             "type": "string",
+            "description": "再認証の用途（POINTCARD_PRESENT\u003dポイントカード提示モード / PASSKEY_MANAGE\u003dパスキーの登録・削除）",
             "enum": [
-              "POINTCARD_PRESENT"
+              "POINTCARD_PRESENT",
+              "PASSKEY_MANAGE",
+              "PASSKEY_REGISTER",
+              "PAYMENT_APPROVAL"
             ]
           }
         },
         "required": [
           "purpose"
         ]
-      },
-      "ApiResponseWebAuthnReauthenticateBeginResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/WebAuthnReauthenticateBeginResponse"
-          }
-        }
-      },
-      "WebAuthnReauthenticateBeginResponse": {
-        "type": "object",
-        "properties": {
-          "allowCredentials": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "challenge": {
-            "type": "string"
-          },
-          "rpId": {
-            "type": "string"
-          },
-          "timeout": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
       },
       "WebAuthnLoginCompleteRequest": {
         "type": "object",
@@ -220545,6 +222711,10 @@
             "type": "string",
             "minLength": 1
           },
+          "loginChallenge": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{43}"
+          },
           "signCount": {
             "type": "integer",
             "format": "int64"
@@ -220552,6 +222722,10 @@
           "signature": {
             "type": "string",
             "minLength": 1
+          },
+          "userHandle": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_-]{11}"
           }
         }
       },
@@ -220858,30 +223032,6 @@
         "properties": {
           "token": {
             "type": "string"
-          }
-        }
-      },
-      "ApiResponseMfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/MfaEmailSendResponse"
-          }
-        }
-      },
-      "MfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "expiresInSeconds": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "maskedEmail": {
-            "type": "string"
-          },
-          "resendAfterSeconds": {
-            "type": "integer",
-            "format": "int64"
           }
         }
       },
@@ -222114,7 +224264,9 @@
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "maxItems": 10,
+            "minItems": 0
           },
           "participantUserIds": {
             "type": "array",
@@ -226163,6 +228315,75 @@
           }
         }
       },
+      "Outcome": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ApiResponseItem": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Item"
+          }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetAlreadyBlocked": {
+            "type": "boolean"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          },
+          "targetUserId": {
+            "type": "string"
+          }
+        }
+      },
       "UpdatePaymentItemRequest": {
         "type": "object",
         "properties": {
@@ -226986,7 +229207,7 @@
           },
           "slotVersion": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           }
         },
         "required": [
@@ -227076,7 +229297,7 @@
           },
           "version": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           }
         },
         "required": [
@@ -229353,6 +231574,55 @@
           "endDate",
           "scopeId",
           "startDate"
+        ]
+      },
+      "PublicationRequestRejectRequest": {
+        "type": "object",
+        "properties": {
+          "rejectionReason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "PublicationRequestApproveRequest": {
+        "type": "object",
+        "properties": {
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "MEMBERS_ONLY",
+              "SUPPORTERS_AND_ABOVE",
+              "MEMBERS_AND_ABOVE",
+              "ADMINS_AND_ABOVE",
+              "SCOPE_AFFILIATED",
+              "FOLLOWERS_ONLY",
+              "PRIVATE",
+              "CUSTOM_TEMPLATE",
+              "CUSTOM"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "visibility"
         ]
       },
       "UpdatePublicVisibleRequest": {
@@ -232049,6 +234319,28 @@
             "items": {
               "$ref": "#/components/schemas/FollowResponse"
             }
+          }
+        }
+      },
+      "ApiResponseFollowStateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FollowStateResponse"
+          }
+        }
+      },
+      "FollowStateResponse": {
+        "type": "object",
+        "properties": {
+          "canFollow": {
+            "type": "boolean"
+          },
+          "following": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -238519,6 +240811,10 @@
             "$ref": "#/components/schemas/BillingPendingChange",
             "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
           },
+          "pendingChangeCancellation": {
+            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
+            "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+          },
           "planKey": {
             "type": "string",
             "description": "プランキー（PLAN 契約時）。ADDON 時は null",
@@ -238602,6 +240898,10 @@
         "type": "object",
         "description": "F20.1 進行中のプラン変更（upgrade）の内容",
         "properties": {
+          "canCancelPendingChange": {
+            "type": "boolean",
+            "description": "呼び出し元がこの変更を取り消せるか"
+          },
           "changeId": {
             "type": "string",
             "description": "変更 ID（UUID）。GET …/changes/{changeId}/payment-action に使う",
@@ -238625,6 +240925,10 @@
             "type": "string",
             "description": "変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）",
             "example": "REQUIRES_ACTION"
+          },
+          "toPlanKey": {
+            "type": "string",
+            "description": "変更先のプランキー"
           }
         }
       },
@@ -239687,6 +241991,29 @@
             "items": {
               "$ref": "#/components/schemas/ChartFormulaResponse"
             }
+          }
+        }
+      },
+      "ApiResponseListChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartStaffCandidateResponse"
+            }
+          }
+        }
+      },
+      "ChartStaffCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -241686,6 +244013,9 @@
       "EffectivePermissionsResponse": {
         "type": "object",
         "properties": {
+          "canCreateVoteSession": {
+            "type": "boolean"
+          },
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
@@ -241925,6 +244255,60 @@
           "uniqueVisitors": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponsePageItem": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PageItem"
+          }
+        }
+      },
+      "PageItem": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "first": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "numberOfElements": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageable": {
+            "$ref": "#/components/schemas/PageableObject"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SortObject"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -250805,6 +253189,74 @@
           }
         }
       },
+      "ApiResponsePageScopeOption": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PageScopeOption"
+          }
+        }
+      },
+      "PageScopeOption": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeOption"
+            }
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "first": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "numberOfElements": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageable": {
+            "$ref": "#/components/schemas/PageableObject"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SortObject"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ScopeOption": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseListPermissionCatalogItemResponse": {
         "type": "object",
         "properties": {
@@ -253027,6 +255479,17 @@
           }
         }
       },
+      "ApiResponseListCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            }
+          }
+        }
+      },
       "ApiResponseListNotificationCreditPurchaseResponse": {
         "type": "object",
         "properties": {
@@ -253071,6 +255534,25 @@
           },
           "priceJpy": {
             "type": "number"
+          }
+        }
+      },
+      "ApiResponseConfiguration": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Configuration"
+          }
+        }
+      },
+      "Configuration": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "savedCardRegistrationEnabled": {
+            "type": "boolean"
           }
         }
       },
@@ -255706,6 +258188,132 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "MyPaymentListMoney": {
+        "type": "object",
+        "properties": {
+          "amountPaid": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "MyPaymentListResponse": {
+        "type": "object",
+        "properties": {
+          "audit": {
+            "$ref": "#/components/schemas/PaymentAuditDto"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "money": {
+            "$ref": "#/components/schemas/MyPaymentListMoney"
+          },
+          "paymentItem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentItemDisplay",
+                "description": "項目が物理削除済みの歴史行ではnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentMethod": {
+            "type": "string"
+          },
+          "refund": {
+            "$ref": "#/components/schemas/PaymentRefundDto"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeDisplay",
+                "description": "項目文脈が無い歴史行ではnull。削除済みなど名前未取得のスコープはtype/idを保持し、nameだけnullにする"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statusInfo": {
+            "$ref": "#/components/schemas/PaymentStatusDto"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "paymentItem",
+          "scope"
+        ]
+      },
+      "PagedResponseMyPaymentListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyPaymentListResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PaymentItemDisplay": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "ScopeDisplay": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "削除済みスコープではnull"
+          },
+          "type": {
             "type": "string"
           }
         }
@@ -261433,6 +264041,31 @@
           }
         }
       },
+      "ApiResponsePasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PasskeyManageReauthMethodResponse"
+          }
+        }
+      },
+      "PasskeyManageReauthMethodResponse": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "再認証手段（PASSKEY / PASSWORD / PASSWORD_AND_SECOND_FACTOR / SECOND_FACTOR / EMAIL_OTP）",
+            "enum": [
+              "PASSKEY",
+              "PASSWORD",
+              "PASSWORD_AND_EMAIL_OTP",
+              "PASSWORD_AND_SECOND_FACTOR",
+              "SECOND_FACTOR",
+              "EMAIL_OTP"
+            ]
+          }
+        }
+      },
       "ApiResponseListWebAuthnCredentialResponse": {
         "type": "object",
         "properties": {
@@ -261860,8 +264493,12 @@
             "format": "date-time"
           },
           "changedBy": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "変更者のユーザーID。変更者が退会して強匿名化された履歴では null"
           },
           "confirmed": {
             "type": "boolean"
@@ -262677,6 +265314,79 @@
             "items": {
               "$ref": "#/components/schemas/ActivityCommentResponse"
             }
+          }
+        }
+      },
+      "ActivityAttachmentResponse": {
+        "type": "object",
+        "description": "活動記録の添付 1 件",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "閲覧できるか"
+          },
+          "downloadDisabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "DL 禁止（閲覧できるときだけ）"
+          },
+          "fileId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "添付のファイル ID（記録の保存順）"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ファイル名（閲覧できるときだけ）"
+          }
+        },
+        "required": [
+          "available",
+          "downloadDisabled",
+          "fileId",
+          "name"
+        ]
+      },
+      "ApiResponseListActivityAttachmentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityAttachmentResponse"
+            }
+          }
+        }
+      },
+      "ActivityAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "description": "活動記録の添付の DL 用署名 URL",
+        "properties": {
+          "downloadUrl": {
+            "type": "string",
+            "description": "署名付き URL"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有効期限（秒）"
+          }
+        },
+        "required": [
+          "downloadUrl",
+          "expiresInSeconds"
+        ]
+      },
+      "ApiResponseActivityAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActivityAttachmentDownloadUrlResponse"
           }
         }
       },

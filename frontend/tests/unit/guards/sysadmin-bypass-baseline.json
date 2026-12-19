@@ -7,9 +7,6 @@
     "SYSTEM_ADMIN:#-": 1
   },
   "components/admin/AdminSettingsHub.vue": {
-    "isSystemAdmin#-": 2,
-    "'SYSTEM_ADMIN'#-": 1,
-    "isSystemAdmin#links": 1,
     "'SYSTEM_ADMIN'#sequence": 1
   },
   "components/dashboard/DashboardActionPanel.vue": {
@@ -24,9 +21,6 @@
   "components/recruitment/ScopeWaiverLink.vue": {
     "isSystemAdmin#-": 6,
     "isSystemAdmin#resolveScope": 1
-  },
-  "composables/useAdminScopeGuard.ts": {
-    "SYSTEM_ADMIN:#-": 1
   },
   "composables/useLoginSession.ts": {
     "isSystemAdmin#useLoginSession": 1

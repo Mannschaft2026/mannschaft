@@ -7,6 +7,7 @@
       "hiddenContent": "This content is not available",
       "loading": "Checking access...",
       "notPayable": "This content is covered by a membership fee for members. Once you become a member, you can pay and view it. For details, please contact an administrator.",
+      "purchaseUnavailable": "Payment is not available at the moment. For details, please contact an administrator.",
       "goToTeam": "View the team page",
       "goToOrganization": "View the organization page"
     },
@@ -221,7 +222,9 @@
       "pending": "Pending",
       "noReceipts": "No receipts",
       "loadError": "Failed to load payment records",
-      "loadReceiptError": "Failed to load receipt"
+      "loadReceiptError": "Failed to load receipt",
+      "unknownPaymentItem": "Unknown payment item",
+      "unknownScope": "Unknown group"
     },
     "summary": {
       "expired": "Expired",
@@ -297,6 +300,22 @@
     },
     "ticket": {
       "create_success": "Product added"
+    },
+    "purchaseReauth": {
+      "paymentMethod": "Payment method",
+      "verifiedEmailRequired": "Email verification requires a verified account address. Verify your identity with a passkey.",
+      "verifiedEmailOrPasskeyRequired": "Verify your account email address in settings, or use a passkey to verify your identity.",
+      "title": "Verify purchase",
+      "organization": "Organization",
+      "item": "Item",
+      "amount": "Amount",
+      "passkey": "Verify with passkey",
+      "email": "Send code to registered email",
+      "code": "Verification code",
+      "verify": "Verify",
+      "error": "Verification failed. Please try again.",
+      "unavailable": "No verification method is available.",
+      "cancel": "Cancel"
     }
   }
 }

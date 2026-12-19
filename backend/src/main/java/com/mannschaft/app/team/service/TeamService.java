@@ -1027,7 +1027,7 @@ public class TeamService {
      * <p>設計書: docs/features/F00.5_membership_basis.md §7 / §13.6.4</p>
      */
     public PagedResponse<MemberResponse> getMembers(Long teamId, Pageable pageable) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         // F00.5 Phase 3: MemberQueryDispatcher 経由で memberships 参照に完全切替
         //
@@ -1041,6 +1041,15 @@ public class TeamService {
         // ページ位置で切り出してから hydrate で表示名・アバターを 1 クエリで解決する。
         // 色解決もページ内のユーザーに限定する。API のレスポンス形状・並び順・総件数は不変。
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         long totalElements = identities.size();
         int page = pageable.isPaged() ? pageable.getPageNumber() : 0;
         int size = pageable.isPaged() ? pageable.getPageSize() : (int) totalElements;
@@ -1096,9 +1105,18 @@ public class TeamService {
      * @return チームの全メンバー（並び順は {@link #getMembers} と同一）
      */
     public List<MemberResponse> getAllMembers(Long teamId) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         var memberDtos = memberQueryDispatcher.hydrate(identities);
         var colorsByUserId = scopeMemberCalendarSettingService.resolveColors(
                 ScopeType.TEAM, teamId, memberDtos.stream().map(dto -> dto.userId()).toList());

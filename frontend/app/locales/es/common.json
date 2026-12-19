@@ -267,7 +267,9 @@
     "noFollowers": "Aún no tienes seguidores",
     "loadMore": "Cargar más",
     "unfollow": "Dejar de seguir",
-    "advanced_settings": "Ajustes avanzados"
+    "advanced_settings": "Ajustes avanzados",
+    "follow": "Seguir",
+    "followFailed": "No se pudo completar la acción de seguir. Inténtalo de nuevo más tarde."
   },
   "dialog": {
     "confirm_delete": "¿Está seguro de que desea eliminar esto? Esta acción no se puede deshacer.",
@@ -503,6 +505,14 @@
     "load_error": "Error al cargar el plan anual de eventos",
     "copy_error": "Error al copiar eventos",
     "copy_success": "Se han copiado los eventos del año anterior"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}",
+    "defaultUserName": "Usuario"
+  },
+  "teamChat": {
+    "pageTitle": "Chat",
+    "selectChannel": "Selecciona un canal"
   },
   "greeting": {
     "earlyMorning": "Buenos días",
@@ -1034,6 +1044,20 @@
       "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
       "success": "Entrada duplicada. Abriendo el nuevo borrador.",
       "failed": "No se pudo duplicar la entrada"
+    },
+    "visibility": {
+      "label": "Visibilidad",
+      "option": {
+        "PUBLIC": "Público",
+        "FOLLOWERS_ONLY": "Solo seguidores",
+        "PRIVATE": "Solo yo (privado)",
+        "MEMBERS_ONLY": "Solo miembros",
+        "OTHER": "Otro (mantener la configuración actual)"
+      },
+      "downgradedNotice": "Esta entrada usa una identidad anónima, por lo que no puede ser solo para seguidores. La visibilidad se cambió a \"Solo yo (privado)\". Guarda para aplicar el cambio.",
+      "followersOnlyRealNameOnly": "\"Solo seguidores\" solo está disponible para entradas de blog personal escritas con tu nombre real.",
+      "followersOnlyNotAllowed": "\"Solo seguidores\" solo está disponible para entradas de blog personal con nombre real. Cambia la visibilidad.",
+      "lockedWhileBusy": "La visibilidad no se puede cambiar hasta que termine el guardado o la publicación."
     }
   },
   "todo": {
@@ -2316,6 +2340,40 @@
     }
   },
   "notificationCredit": {
+    "cardUnavailable": "Los datos de la tarjeta en Stripe no están disponibles.",
+    "retrySamePurchase": "Volver a intentar la misma compra",
+    "paymentMethod": "Método de pago",
+    "oneTimeCard": "Usar una tarjeta solo esta vez",
+    "maskedCard": "{brand} •••• {last4}",
+    "verifyPurchase": "Verificar identidad",
+    "cardFormFailed": "El formulario de tarjeta no está disponible. Vuelve a intentarlo.",
+    "paymentDeclined": "No se pudo completar el pago. Revisa tu tarjeta.",
+    "paymentAccepted": "Se ha enviado el pago. Consulta el resultado en el historial de compras.",
+    "paymentCheckNeeded": "No se pudo comprobar el resultado del pago. Consulta la misma transacción.",
+    "checkPayment": "Consultar el pago",
+    "savedCards": "Tarjetas guardadas",
+    "registerCard": "Registrar tarjeta",
+    "managerCard": "Vincular a mi cuenta de administración",
+    "organizationCard": "Vincular a la organización",
+    "cardConsent": "Acepto guardar esta tarjeta en Stripe con la opción elegida para que los administradores de esta organización puedan comprar créditos de notificaciones.",
+    "saveCard": "Guardar tarjeta",
+    "cardPending": "Pendiente de verificación por la organización",
+    "verifyOrganizationCard": "Verificar tarjeta corporativa",
+    "removeCard": "Eliminar tarjeta",
+    "confirmRemoveCard": "¿Quitar esta tarjeta de los métodos de pago de la organización?",
+    "savedCardOperationFailed": "No se pudo gestionar la tarjeta guardada. Inténtalo más tarde.",
+    "cardEvidence": "Documento del emisor usado para verificar",
+    "cardContract": "Contrato de la tarjeta",
+    "cardPortal": "Portal del emisor",
+    "cardDelegated": "La organización me ha autorizado a verificar esta tarjeta.",
+    "cardUniquelyMatched": "He cotejado de forma inequívoca la tarjeta registrada con el documento del emisor.",
+    "cardOrganizationHolder": "La organización es la titular del contrato de la tarjeta y no figura ninguna persona como titular de la tarjeta.",
+    "cardNoIndividualRestriction": "El uso no está limitado a una persona en particular.",
+    "cardSuccessorApproved": "La organización autoriza su uso a futuros administradores.",
+    "cardEvidenceHelp": "Coteja los cuatro últimos dígitos u otros datos del emisor. No introduzcas números de tarjeta ni subas documentos.",
+    "closeCardForm": "Cerrar",
+    "enterCardDetails": "Introducir datos de la tarjeta",
+    "cardRegistered": "La tarjeta se ha registrado.",
     "title": "Gestión de créditos de notificación",
     "balanceTitle": "Saldo y uso",
     "packageTitle": "Comprar créditos",
@@ -2463,6 +2521,7 @@
       "noParticipants": "No hay participantes registrados",
       "attachments": "Archivos adjuntos",
       "attachment": "Archivo adjunto {id}",
+      "attachmentUnavailable": "Archivo adjunto no disponible",
       "sourceSchedule": "Evento original",
       "openSchedule": "Abrir evento",
       "scheduleUnavailable": "No se puede ver el evento original",
@@ -2780,7 +2839,54 @@
   },
   "entity_create": {
     "error_heading": "Revise los datos introducidos",
-    "supporter_label": "Activar la función de simpatizantes"
+    "supporter_label": "Activar la función de simpatizantes",
+    "supporter_help_title": "¿Qué es un simpatizante?",
+    "supporter_help_description": "Los simpatizantes siguen y apoyan al equipo sin ser miembros. Pueden ver los anuncios y otros contenidos que se comparten con ellos.",
+    "supporter_help_creation": "Actualmente, el ajuste de esta pantalla no se aplica al crear un equipo.",
+    "create_team": "Crear equipo",
+    "create_organization": "Crear organización",
+    "team": "equipo",
+    "organization": "organización",
+    "team_created": "Equipo creado",
+    "organization_created": "Organización creada",
+    "name": "Nombre",
+    "name_kana": "Nombre (kana)",
+    "nickname": "Apodo",
+    "genre": "Categoría",
+    "visibility": "Visibilidad",
+    "prefecture": "Prefectura",
+    "city": "Ciudad",
+    "description": "Descripción",
+    "select": "Seleccionar",
+    "search_prefecture": "Buscar prefecturas",
+    "select_prefecture_first": "Seleccione primero una prefectura",
+    "search_city": "Buscar ciudades",
+    "team_types": {
+      "CLUB": "Club",
+      "CLINIC": "Clínica",
+      "CLASS": "Clase",
+      "COMMUNITY": "Comunidad",
+      "COMPANY": "Empresa",
+      "FAMILY": "Familia",
+      "RESTAURANT": "Restaurante",
+      "BEAUTY": "Salón de belleza",
+      "STORE": "Comercio",
+      "VOLUNTEER": "Voluntariado / ONG",
+      "NEIGHBORHOOD": "Asociación vecinal",
+      "CONDO": "Comunidad de propietarios",
+      "OTHER": "Otro"
+    },
+    "org_types": {
+      "GOVERNMENT": "Gobierno",
+      "MUNICIPALITY": "Municipio",
+      "COMPANY": "Empresa",
+      "HOSPITAL": "Hospital",
+      "ASSOCIATION": "Asociación",
+      "SCHOOL": "Escuela",
+      "NPO": "ONG",
+      "COMMUNITY": "Comunidad",
+      "OTHER": "Otro"
+    }
   },
   "module_settings": {
     "enabled_count": "Funciones activas: {count} / {limit}",
@@ -3037,6 +3143,7 @@
     "roleChangeFailed": "No se pudo cambiar el rol",
     "removed": "Miembro eliminado",
     "removeFailed": "No se pudo eliminar el miembro",
+    "removeAria": "Quitar a {name} de los miembros",
     "remove": {
       "confirmTitle": "Eliminar miembro",
       "confirmMessage": "¿Eliminar a {name} de los miembros?"
@@ -3330,6 +3437,7 @@
       "CLUB": "Club o círculo",
       "CLINIC": "Clínica",
       "CLASS": "Clase",
+      "SCHOOL": "Escuela",
       "COMMUNITY": "Comunidad",
       "COMPANY": "Empresa",
       "FAMILY": "Familia",

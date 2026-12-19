@@ -49,6 +49,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>期待値の書式: ロール順（U1, U2s, U2, U3, U4）に {@code "404"}（不在と同一の 404）、{@code "200T"}（200・accessible=true）、
  * {@code "200F"}（200・accessible=false・titleHidden=false・requiredItems 1 件以上）。</p>
+ *
+ * <p>戦役 Z-A PR4（docs/security/03 §3.6）: 可視性判定の SYSTEM_ADMIN 短絡を撤去したため、非所属の SYSTEM_ADMIN（U4）は
+ * スコープの門・可視性では非所属（U1）と同じ扱いになる。U4 の期待が U1 と同じ行は、U4 の応答が U1 の応答と
+ * status・本文まで完全一致することも確かめる（{@link #assertMatrix}）。アーカイブ済みスコープは、PR4 のマスター決定
+ * （2026-11-27）どおりスコープの DEPUTY_ADMIN 以上（U3）だけが見られる。公開スコープの鍵付き記事（P2・P15・N12）で
+ * U4 が 200 true になるのは課金ゲートの管理者素通し（{@code ContentGateAccessService#isStrictAdmin}）で、
+ * 基準線に載った後続陣の撤去対象のため本 IT では現状を固定する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -64,8 +71,12 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
 
     private static final String[] ALL_404 = {"404", "404", "404", "404", "404"};
     private static final String[] ALL_200T = {"200T", "200T", "200T", "200T", "200T"};
-    private static final String[] ONLY_SYSADMIN = {"404", "404", "404", "404", "200T"};
-    private static final String[] AFFILIATED = {"404", "200T", "200T", "200T", "200T"};
+    /** アーカイブ済みスコープ: スコープの DEPUTY_ADMIN 以上（U3）だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] SCOPE_ADMIN_ONLY = {"404", "404", "404", "200T", "404"};
+    /** 所属者だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] AFFILIATED = {"404", "200T", "200T", "200T", "404"};
+    /** MEMBER 以上だけ。非所属の SYSTEM_ADMIN（U4）は U1 と同一（§3.6）。 */
+    private static final String[] MEMBERS_UP = {"404", "404", "200T", "200T", "404"};
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
@@ -134,10 +145,10 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("[P5] アーカイブ済みのチーム／組織の記事は U4（SYSTEM_ADMIN）だけ 200、他は 404")
+    @DisplayName("[P5] アーカイブ済みのチーム／組織の記事はスコープ ADMIN の U3 だけ 200、他は 404（非所属の SYSTEM_ADMIN の U4 は U1 と同一応答＝§3.6）")
     void p5_アーカイブ済みスコープ() throws Exception {
-        assertMatrix("POST", teamPost(insertScopedTeam("PUBLIC", "ACTIVE", true, false), PostStatus.PUBLISHED), ONLY_SYSADMIN);
-        assertMatrix("POST", orgPost(insertScopedOrg("PUBLIC", "ACTIVE", true, false), PostStatus.PUBLISHED), ONLY_SYSADMIN);
+        assertMatrix("POST", teamPost(insertScopedTeam("PUBLIC", "ACTIVE", true, false), PostStatus.PUBLISHED), SCOPE_ADMIN_ONLY);
+        assertMatrix("POST", orgPost(insertScopedOrg("PUBLIC", "ACTIVE", true, false), PostStatus.PUBLISHED), SCOPE_ADMIN_ONLY);
     }
 
     @Test
@@ -148,28 +159,28 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("[P7] SUPPORTERS_AND_ABOVE のチームの PUBLIC 記事: U1 は 404、U2s 以上は 200")
+    @DisplayName("[P7] SUPPORTERS_AND_ABOVE のチームの PUBLIC 記事: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void p7_サポーター以上のチーム() throws Exception {
         assertMatrix("POST", teamPost(insertScopedTeam("SUPPORTERS_AND_ABOVE", "ACTIVE", false, false),
                 PostStatus.PUBLISHED), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[P8] GUESTS_AND_ABOVE のチームの PUBLIC 記事: U1 は 404、U2s 以上は 200")
+    @DisplayName("[P8] GUESTS_AND_ABOVE のチームの PUBLIC 記事: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void p8_ゲスト以上のチーム() throws Exception {
         assertMatrix("POST", teamPost(insertScopedTeam("GUESTS_AND_ABOVE", "ACTIVE", false, false),
                 PostStatus.PUBLISHED), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[P9] MEMBERS_AND_ABOVE のチームの PUBLIC 記事: U1・U2s は 404、U2 以上は 200")
+    @DisplayName("[P9] MEMBERS_AND_ABOVE のチームの PUBLIC 記事: U1・U2s は 404、所属する U2 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void p9_メンバー以上のチーム() throws Exception {
         assertMatrix("POST", teamPost(insertScopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false),
-                PostStatus.PUBLISHED), new String[] {"404", "404", "200T", "200T", "200T"});
+                PostStatus.PUBLISHED), MEMBERS_UP);
     }
 
     @Test
-    @DisplayName("[P10] PRIVATE の組織の PUBLIC 記事: U1 は 404、U2s 以上は 200")
+    @DisplayName("[P10] PRIVATE の組織の PUBLIC 記事: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void p10_非公開組織() throws Exception {
         assertMatrix("POST", orgPost(insertScopedOrg("PRIVATE", "ACTIVE", false, false), PostStatus.PUBLISHED), AFFILIATED);
     }
@@ -184,18 +195,18 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("[P12] titleHidden=true のゲート（未課金）: U1/U2s/U2 は 404、U3/U4 は 200 true")
+    @DisplayName("[P12] titleHidden=true のゲート（未課金）: U1/U2s/U2 は 404、スコープ ADMIN の U3 は 200 true、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void p12_タイトル非表示ゲート() throws Exception {
         Long team = insertScopedTeam("PUBLIC", "ACTIVE", false, false);
         long post = teamPost(team, PostStatus.PUBLISHED);
         insertGate(team, null, "POST", post, true);
-        assertMatrix("POST", post, new String[] {"404", "404", "404", "200T", "200T"});
+        assertMatrix("POST", post, SCOPE_ADMIN_ONLY);
     }
 
     @Test
-    @DisplayName("[P13] 下書き記事（作者以外）: U4 だけ 200、他は 404")
+    @DisplayName("[P13] 下書き記事（作者以外）: 全ロール 404（非所属の SYSTEM_ADMIN の U4 も U1 と同一応答＝§3.6）")
     void p13_下書き記事() throws Exception {
-        assertMatrix("POST", teamPost(insertScopedTeam("PUBLIC", "ACTIVE", false, false), PostStatus.DRAFT), ONLY_SYSADMIN);
+        assertMatrix("POST", teamPost(insertScopedTeam("PUBLIC", "ACTIVE", false, false), PostStatus.DRAFT), ALL_404);
     }
 
     @Test
@@ -239,34 +250,34 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("[N4] アーカイブ済みのチーム／組織のお知らせは U4 だけ 200、他は 404")
+    @DisplayName("[N4] アーカイブ済みのチーム／組織のお知らせはスコープ ADMIN の U3 だけ 200、他は 404（非所属の SYSTEM_ADMIN の U4 は U1 と同一応答＝§3.6）")
     void n4_アーカイブ済みスコープ() throws Exception {
-        assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("PUBLIC", "ACTIVE", true, false)), ONLY_SYSADMIN);
-        assertMatrix("ANNOUNCEMENT", orgFeed(insertScopedOrg("PUBLIC", "ACTIVE", true, false)), ONLY_SYSADMIN);
+        assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("PUBLIC", "ACTIVE", true, false)), SCOPE_ADMIN_ONLY);
+        assertMatrix("ANNOUNCEMENT", orgFeed(insertScopedOrg("PUBLIC", "ACTIVE", true, false)), SCOPE_ADMIN_ONLY);
     }
 
     @Test
-    @DisplayName("[N5] SUPPORTERS_AND_ABOVE のチームの PUBLIC お知らせ: U1 は 404、U2s 以上は 200")
+    @DisplayName("[N5] SUPPORTERS_AND_ABOVE のチームの PUBLIC お知らせ: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void n5_サポーター以上のチーム() throws Exception {
         assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("SUPPORTERS_AND_ABOVE", "ACTIVE", false, false)),
                 AFFILIATED);
     }
 
     @Test
-    @DisplayName("[N6] PRIVATE の組織の PUBLIC お知らせ: U1 は 404、U2s 以上は 200")
+    @DisplayName("[N6] PRIVATE の組織の PUBLIC お知らせ: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void n6_非公開組織() throws Exception {
         assertMatrix("ANNOUNCEMENT", orgFeed(insertScopedOrg("PRIVATE", "ACTIVE", false, false)), AFFILIATED);
     }
 
     @Test
-    @DisplayName("[N10] MEMBERS_AND_ABOVE のチームの PUBLIC お知らせ: U1・U2s は 404、U2 以上は 200")
+    @DisplayName("[N10] MEMBERS_AND_ABOVE のチームの PUBLIC お知らせ: U1・U2s は 404、所属する U2 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void n10_メンバー以上のチーム() throws Exception {
         assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("MEMBERS_AND_ABOVE", "ACTIVE", false, false)),
-                new String[] {"404", "404", "200T", "200T", "200T"});
+                MEMBERS_UP);
     }
 
     @Test
-    @DisplayName("[N11] GUESTS_AND_ABOVE のチームの PUBLIC お知らせ: U1 は 404、U2s 以上は 200")
+    @DisplayName("[N11] GUESTS_AND_ABOVE のチームの PUBLIC お知らせ: U1 は 404、所属する U2s 以上は 200、非所属の SYSTEM_ADMIN の U4 は U1 と同一応答（§3.6）")
     void n11_ゲスト以上のチーム() throws Exception {
         assertMatrix("ANNOUNCEMENT", teamFeed(insertScopedTeam("GUESTS_AND_ABOVE", "ACTIVE", false, false)),
                 AFFILIATED);
@@ -322,7 +333,10 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
     // 判定ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
-    /** 全ロール＋未ログインを判定し、食い違いをまとめて報告する。 */
+    /**
+     * 全ロール＋未ログインを判定し、食い違いをまとめて報告する。U4（非所属の SYSTEM_ADMIN）の期待が U1（非所属）と
+     * 同じときは、U4 の応答が U1 の応答と status・本文まで完全一致することも確かめる（§3.6: 非所属と同一応答）。
+     */
     private void assertMatrix(String contentType, long contentId, String[] expected) throws Exception {
         Long[] viewers = {u1, u2s, u2, u3, u4};
         List<String> failures = new ArrayList<>();
@@ -330,6 +344,15 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
             String failure = judge(contentType, contentId, viewers[i], expected[i]);
             if (failure != null) {
                 failures.add(ROLE_NAMES[i] + ": " + failure);
+            }
+        }
+        if (expected[4].equals(expected[0])) {
+            MockHttpServletResponse outsider = perform(contentType, contentId, u1);
+            MockHttpServletResponse sysAdmin = perform(contentType, contentId, u4);
+            if (sysAdmin.getStatus() != outsider.getStatus()
+                    || !sysAdmin.getContentAsString().equals(outsider.getContentAsString())) {
+                failures.add("U4: U1（非所属）の応答と完全一致しない（§3.6）: U4=" + sysAdmin.getStatus() + " "
+                        + sysAdmin.getContentAsString() + " U1=" + outsider.getStatus() + " " + outsider.getContentAsString());
             }
         }
         MockHttpServletResponse anonymous = perform(contentType, contentId, null);

@@ -9,6 +9,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.PrePersist;
@@ -19,9 +20,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Check;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * ブログ記事・お知らせエンティティ。
@@ -33,8 +36,17 @@ import java.time.LocalDateTime;
                 @UniqueConstraint(name = "uq_bp_slug_team_active", columnNames = {"team_id", "slug", "active_unique_key"}),
                 @UniqueConstraint(name = "uq_bp_slug_org_active",
                         columnNames = {"organization_id", "slug", "active_unique_key"}),
-                @UniqueConstraint(name = "uq_bp_slug_user_active", columnNames = {"user_id", "slug", "active_unique_key"})
-        })
+                @UniqueConstraint(name = "uq_bp_slug_user_active", columnNames = {"user_id", "slug", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_source_team_active",
+                        columnNames = {"source_post_id", "team_id", "active_unique_key"}),
+                @UniqueConstraint(name = "uq_bp_source_org_active",
+                        columnNames = {"source_post_id", "organization_id", "active_unique_key"})
+        },
+        indexes = @Index(name = "idx_bp_publication_request", columnList = "publication_request_id"))
+@Check(name = "chk_bp_publication_pair",
+        constraints = "(source_post_id IS NULL) = (publication_request_id IS NULL)")
+@Check(name = "chk_bp_publication_scope", constraints = "source_post_id IS NULL OR (user_id IS NULL "
+        + "AND social_profile_id IS NULL AND (team_id IS NOT NULL OR organization_id IS NOT NULL))")
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -169,8 +181,13 @@ public class BlogPostEntity extends BaseEntity {
      * F19.1 Phase 2: 投稿時の本名スナップショット。
      * 投稿者が属するチーム/組織の supporter_name_disclosure = REAL_NAME の場合のみ格納する。
      * DISPLAY_NAME モード時は NULL。
+     *
+     * <p>{@code updatable = false}（CMP-261217-1530 検分 P1）: 退会30日後の匿名化はネイティブ UPDATE で
+     * 「退会済みユーザー」に上書きし version を進めない。通常の更新（全列 UPDATE）にこの列を含めると、匿名化の前に
+     * 読んだエンティティを保存したときに古い本名を書き戻す（楽観ロックでも検出されない）。作成後に本名を正規に
+     * 書き換える経路は再申請の承認で写しの本名を取り直す1つだけで、それは写しの行ロックの下で {@code BlogPostRepository#replaceAuthorRealNameSnapshot} が明示的に書くため、通常の更新から外して匿名化の後に本名が復活しないようにする。</p>
      */
-    @Column(name = "author_real_name_snapshot", length = 100)
+    @Column(name = "author_real_name_snapshot", length = 100, updatable = false)
     private String authorRealNameSnapshot;
 
     /**
@@ -192,6 +209,105 @@ public class BlogPostEntity extends BaseEntity {
     private Short seriesOrder;
 
     private LocalDateTime deletedAt;
+
+    /**
+     * 掲載版の行（写し）の掲載元の個人記事（{@code blog_posts.id}。CMP-261207-0834）。
+     * NULL = 直接書かれた記事（スコープの公式記事・個人記事）。{@link #publicationRequestId} と同時に非 NULL。
+     */
+    @Column(name = "source_post_id")
+    private Long sourcePostId;
+
+    /**
+     * 写しの今の中身を出した掲載申請（{@code blog_post_publication_requests.id}。CMP-261207-0834）。
+     * 再申請の承認で差し替わる。{@link #sourcePostId} と同時に非 NULL。
+     */
+    @Column(name = "publication_request_id")
+    private UUID publicationRequestId;
+
+    /**
+     * 掲載版の行（写し）か（CMP-261207-0834）。写しは誰も編集・状態変更・復元・複製・プレビュー発行・一括操作できない
+     * （書込可の者には 409 {@code CMS_008}。仕様 F06.1「5. ビジネスロジック」3a）。
+     */
+    public boolean isPublicationCopy() {
+        return sourcePostId != null;
+    }
+
+    /**
+     * 承認した掲載申請のスナップショットから写し（掲載版の行）を作る（CMP-261207-0834。仕様 F06.1「写しの不変条件」）。
+     *
+     * <p>{@code post_type = BLOG}・{@code author_id} は申請者・個人・ソーシャル名義の列は NULL・牧場の報酬対象外
+     * （{@code ranchPublicationHistorical = true}）・タイムライン投稿なし。{@code allow_comments}・{@code public_visible} は
+     * 列の既定値。状態と公開日時は呼び出し側が {@link #publish} で決める（未来なら予約の DRAFT）。</p>
+     *
+     * @param teamId                 掲載先チーム（組織なら NULL）
+     * @param organizationId         掲載先組織（チームなら NULL）
+     * @param applicantId            申請者（写しの作者）
+     * @param sourcePostId           掲載元の個人記事
+     * @param publicationRequestId   写しの中身を出した申請
+     * @param slug                   掲載先で一意の slug
+     * @param title                  スナップショットの題名
+     * @param body                   スナップショットの本文
+     * @param excerpt                スナップショットの要約
+     * @param coverImageUrl          スナップショットのカバー画像
+     * @param visibility             承認者が決めた閲覧範囲
+     * @param authorRealNameSnapshot 掲載先の名義の設定で決めた申請者の本名（不要なら NULL）
+     * @return 未保存の写し
+     */
+    public static BlogPostEntity newPublicationCopy(Long teamId, Long organizationId, Long applicantId,
+                                                    Long sourcePostId, UUID publicationRequestId, String slug,
+                                                    String title, String body, String excerpt, String coverImageUrl,
+                                                    Visibility visibility, String authorRealNameSnapshot) {
+        return BlogPostEntity.builder()
+                .teamId(teamId)
+                .organizationId(organizationId)
+                .authorId(applicantId)
+                .sourcePostId(sourcePostId)
+                .publicationRequestId(publicationRequestId)
+                .slug(slug)
+                .title(title)
+                .body(body)
+                .excerpt(excerpt)
+                .coverImageUrl(coverImageUrl)
+                .postType(PostType.BLOG)
+                .visibility(visibility)
+                .status(PostStatus.DRAFT)
+                .ranchPublicationHistorical(true)
+                .crossPostToTimeline(false)
+                .readingTimeMinutes(readingTimeOf(body))
+                .authorRealNameSnapshot(authorRealNameSnapshot)
+                .build();
+    }
+
+    /**
+     * 再申請の承認で、写しの中身を新しい申請のスナップショットに差し替える（CMP-261207-0834）。
+     * 行 ID・slug・状態・公開日時（予約を含む）・リアクション等の紐付けは変えず、version は必ず進める。
+     * 本名の写し {@code author_real_name_snapshot} は通常の更新に含めない列なので、ここでは扱わず
+     * {@code BlogPostRepository#replaceAuthorRealNameSnapshot} で書く（CMP-261217-1530 検分 P1）。
+     *
+     * @param publicationRequestId   新しい申請
+     * @param title                  スナップショットの題名
+     * @param body                   スナップショットの本文
+     * @param excerpt                スナップショットの要約
+     * @param coverImageUrl          スナップショットのカバー画像
+     * @param visibility             承認者が決めた閲覧範囲
+     */
+    public void replacePublicationContent(UUID publicationRequestId, String title, String body, String excerpt,
+                                          String coverImageUrl, Visibility visibility) {
+        this.publicationRequestId = publicationRequestId;
+        this.title = title;
+        this.body = body;
+        this.excerpt = excerpt;
+        this.coverImageUrl = coverImageUrl;
+        this.visibility = visibility;
+        this.readingTimeMinutes = readingTimeOf(body);
+        forceVersionIncrement();
+    }
+
+    /** 読了目安（500 文字で 1 分、最低 1 分。{@code BlogPostService} の算出と同じ）。 */
+    private static Short readingTimeOf(String body) {
+        int chars = body == null ? 0 : body.length();
+        return (short) Math.max(1, (int) Math.ceil((double) chars / 500));
+    }
 
     /**
      * 他に変更する列が無くても（タグだけの変更など）、次の flush で必ず version が加算されるようにする。

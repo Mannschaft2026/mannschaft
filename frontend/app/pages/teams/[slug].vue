@@ -91,6 +91,9 @@ const {
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
+/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+
 const {
   settings: widgetVisibilitySettings,
   fetch: fetchWidgetVisibility,
@@ -605,7 +608,17 @@ watch(
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
-const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
+/**
+ * 機能の表示設定（feature-display-policies）は、シェルの判定（チーム詳細の取得）が終わって閲覧できると決まってから取得する
+ * （CMP-261124-0159 PR-E2EFIX・AC-0159-98: 拒否のとき子の API は 0 本）。判定前・拒否（team=null）の間は実ロールを渡さない
+ * （渡すと SUPPORTER 等の実ロールだけで取得が走り、拒否されるチームに要求を撃つ）。
+ */
+const featureVisibility = useScopeFeatureVisibility(
+  'team',
+  teamSlug,
+  () => (team.value !== null ? roleName.value : null),
+  () => !adminLens.value,
+)
 
 /**
  * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
@@ -616,6 +629,19 @@ const canViewMemberProfiles = computed(() =>
   && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
 )
 const canViewMembers = computed(() => featureVisibility.isVisible('members'))
+
+/**
+ * 子ページ（NuxtPage）を描かずに、シェルが最終的な表示を出しているか（テンプレートの分岐と同じ条件）。
+ * 非シェルルートは子の拒否（ScopeNotFound）のとき。シェルルートは読み込みを終えて、詳細の拒否・取得失敗（team=null）
+ * または子の拒否のとき。このとき遷移の読み込み表示をシェルが終える（CMP-261124-0159 PR-E2EFIX）。
+ */
+const childPageSkipped = computed(() => {
+  if (!isShellRoute.value) return childNotFound.value
+  // シェルの読み込みを始める前（setup 直後）と読み込み中は、まだ判定していない
+  if (!teamLoaded.value || loading.value || roleLoading.value) return false
+  return team.value === null || childNotFound.value
+})
+useSettleNavigationWithoutChildPage(() => childPageSkipped.value)
 const memberTabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
   return [
@@ -809,7 +835,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
+        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
@@ -823,6 +849,7 @@ provideTeamShellContext({
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
             :can-post-blog="canPostBlog"
+            :can-create-listing="canCreateListing"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

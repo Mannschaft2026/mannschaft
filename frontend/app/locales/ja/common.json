@@ -267,7 +267,9 @@
     "noFollowers": "フォロワーはいません",
     "loadMore": "もっと見る",
     "unfollow": "フォロー解除",
-    "advanced_settings": "詳細設定"
+    "advanced_settings": "詳細設定",
+    "follow": "フォロー",
+    "followFailed": "フォロー操作に失敗しました。時間をおいて再度お試しください"
   },
   "dialog": {
     "confirm_delete": "本当に削除しますか？この操作は取り消せません。",
@@ -503,6 +505,14 @@
     "load_error": "年間行事計画の取得に失敗しました",
     "copy_error": "コピーに失敗しました",
     "copy_success": "前年度の行事をコピーしました"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}、{name}さん",
+    "defaultUserName": "ユーザー"
+  },
+  "teamChat": {
+    "pageTitle": "チャット",
+    "selectChannel": "チャンネルを選択してください"
   },
   "greeting": {
     "earlyMorning": "おはようございます",
@@ -1034,6 +1044,20 @@
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
       "success": "記事を複製しました。新しい下書きを開きます",
       "failed": "記事の複製に失敗しました"
+    },
+    "visibility": {
+      "label": "公開範囲",
+      "option": {
+        "PUBLIC": "全体に公開",
+        "FOLLOWERS_ONLY": "フォロワーのみ",
+        "PRIVATE": "自分だけ(非公開)",
+        "MEMBERS_ONLY": "メンバーのみ",
+        "OTHER": "その他(現在の設定を維持)"
+      },
+      "downgradedNotice": "この記事は匿名名義のため、フォロワー限定にはできません。公開範囲を「自分だけ(非公開)」に変更しました。保存すると反映されます。",
+      "followersOnlyRealNameOnly": "「フォロワーのみ」は、実名で書く個人ブログの記事だけ選べます。",
+      "followersOnlyNotAllowed": "「フォロワーのみ」は、実名の個人ブログ記事だけ選べます。公開範囲を変更してください。",
+      "lockedWhileBusy": "保存・公開の処理が終わるまで、公開範囲は変更できません。"
     }
   },
   "todo": {
@@ -2316,6 +2340,40 @@
     }
   },
   "notificationCredit": {
+    "cardUnavailable": "Stripeのカード情報を確認できません。",
+    "retrySamePurchase": "同じ購入を再試行する",
+    "paymentMethod": "支払い方法",
+    "oneTimeCard": "今回だけ使うカード",
+    "maskedCard": "{brand} •••• {last4}",
+    "verifyPurchase": "本人確認へ進む",
+    "cardFormFailed": "カード入力欄を利用できません。再度お試しください。",
+    "paymentDeclined": "決済を完了できませんでした。カードを確認してください。",
+    "paymentAccepted": "決済を受け付けました。結果は購入履歴でご確認ください。",
+    "paymentCheckNeeded": "決済結果を確認できませんでした。同じ取引を確認してください。",
+    "checkPayment": "決済を確認する",
+    "savedCards": "保存済みカード",
+    "registerCard": "カードを登録",
+    "managerCard": "管理者本人に紐づける",
+    "organizationCard": "法人に紐づける",
+    "cardConsent": "この組織の管理者が通知クレジットの購入に使えるよう、選んだ方法でカードをStripeに保存することに同意します。",
+    "saveCard": "カードを保存する",
+    "cardPending": "法人確認待ち",
+    "verifyOrganizationCard": "法人カードを確認する",
+    "removeCard": "カードを削除",
+    "confirmRemoveCard": "このカードを組織の購入方法から削除しますか？",
+    "savedCardOperationFailed": "保存カードを処理できませんでした。時間をおいて再度お試しください。",
+    "cardEvidence": "照合した発行会社の資料",
+    "cardContract": "カード契約書",
+    "cardPortal": "発行会社の管理画面",
+    "cardDelegated": "組織から確認を任されています。",
+    "cardUniquelyMatched": "登録したカードと資料の対象を一意に照合しました。",
+    "cardOrganizationHolder": "法人がカード契約の主体で、カードには個人名義人が指定されていません。",
+    "cardNoIndividualRestriction": "特定の個人に使用が限定されていません。",
+    "cardSuccessorApproved": "組織が後任管理者による使用を許可しています。",
+    "cardEvidenceHelp": "該当するカードを登録済みカードの下4桁などで照合してください。書類の画像やカード番号は入力不要です。",
+    "closeCardForm": "閉じる",
+    "enterCardDetails": "カード入力へ進む",
+    "cardRegistered": "カード登録が完了しました。",
     "title": "通知クレジット管理",
     "balanceTitle": "残高・使用状況",
     "packageTitle": "クレジットを購入",
@@ -2463,6 +2521,7 @@
       "noParticipants": "参加者は登録されていません",
       "attachments": "添付ファイル",
       "attachment": "添付ファイル {id}",
+      "attachmentUnavailable": "閲覧できない添付ファイル",
       "sourceSchedule": "元の予定",
       "openSchedule": "予定を開く",
       "scheduleUnavailable": "元の予定は閲覧できません",
@@ -2780,7 +2839,54 @@
   },
   "entity_create": {
     "error_heading": "入力内容を確認してください",
-    "supporter_label": "サポーター機能を有効にする"
+    "supporter_label": "サポーター機能を有効にする",
+    "supporter_help_title": "サポーターとは？",
+    "supporter_help_description": "サポーターは、チームに所属せずにフォローして応援する人です。サポーター向けに公開されたお知らせなどを見られます。",
+    "supporter_help_creation": "現在は、作成画面のこの設定は新しいチームに反映されません。",
+    "create_team": "チームを作成",
+    "create_organization": "組織を作成",
+    "team": "チーム",
+    "organization": "組織",
+    "team_created": "チームを作成しました",
+    "organization_created": "組織を作成しました",
+    "name": "名前",
+    "name_kana": "名前（カナ）",
+    "nickname": "ニックネーム",
+    "genre": "ジャンル",
+    "visibility": "公開設定",
+    "prefecture": "都道府県",
+    "city": "市区町村",
+    "description": "説明",
+    "select": "選択してください",
+    "search_prefecture": "都道府県を検索",
+    "select_prefecture_first": "都道府県を先に選択",
+    "search_city": "市区町村を検索",
+    "team_types": {
+      "CLUB": "クラブ・サークル",
+      "CLINIC": "クリニック",
+      "CLASS": "クラス",
+      "COMMUNITY": "コミュニティ",
+      "COMPANY": "企業",
+      "FAMILY": "家族",
+      "RESTAURANT": "飲食店",
+      "BEAUTY": "美容院・サロン",
+      "STORE": "店舗・小売",
+      "VOLUNTEER": "ボランティア・NPO",
+      "NEIGHBORHOOD": "自治会",
+      "CONDO": "マンション管理組合",
+      "OTHER": "その他"
+    },
+    "org_types": {
+      "GOVERNMENT": "行政・官公庁",
+      "MUNICIPALITY": "自治体（市区町村）",
+      "COMPANY": "会社・企業",
+      "HOSPITAL": "病院・医療機関",
+      "ASSOCIATION": "協会・連盟",
+      "SCHOOL": "学校・教育機関",
+      "NPO": "NPO・非営利団体",
+      "COMMUNITY": "コミュニティ",
+      "OTHER": "その他"
+    }
   },
   "module_settings": {
     "enabled_count": "有効な機能: {count} / {limit}",
@@ -3037,6 +3143,7 @@
     "roleChangeFailed": "ロール変更に失敗しました",
     "removed": "メンバーを除外しました",
     "removeFailed": "メンバー除外に失敗しました",
+    "removeAria": "{name}をメンバーから除外",
     "remove": {
       "confirmTitle": "メンバーの除外",
       "confirmMessage": "{name} をメンバーから除外しますか？"
@@ -3330,6 +3437,7 @@
       "CLUB": "クラブ・サークル",
       "CLINIC": "クリニック",
       "CLASS": "クラス",
+      "SCHOOL": "学校",
       "COMMUNITY": "コミュニティ",
       "COMPANY": "企業",
       "FAMILY": "家族",

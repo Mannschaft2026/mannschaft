@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * API の mapped method が feature gate または明示的な常時到達理由を宣言することを監査する番人。
- * HTTP は 3,793 件（総数の内訳は下記の定数コメント）、
+ * HTTP の総数は下記の実測値と対応する、
  * STOMP は Chat の 2 件と VillageLobbyPresenceController の 3 件、計 5 件を走査する。
  */
 class ApiGateDeclarationGuardTest {
@@ -44,7 +44,28 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3819);   // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
+                .isEqualTo(3851);   // 3851 = 3850 + CMP-261008-1704 USER フォロー状態 GET /users/{id}/follow-state 1本
+                                    //   （UserFollowController。同クラスの既存フォロー API と同じく feature gate 未宣言の流儀で 4|5 → 5|6。
+                                    //   @SelfScopedEndpoint＋契約テスト UserFollowBlockContractIT で自己スコープを固定）。
+                                    // 3850 = 3852 − CMP-261216-1649 旧共有 API の共有 POST・取消 DELETE の2本
+                                    //   （PersonalBlogController。掲載申請へ移行済みの旧経路を撤去。13|13 → 11|11）。
+                                    // 3852 = 3850 + CMP-261201-2347 陣 A4-5 T7 活動記録の添付の一括メタ GET・DL URL GET の2本
+                                    //   （ActivityAttachmentController。両メソッドとも @AlwaysReachable(CORE) で宣言済み、新規 0|2。
+                                    //   汎用の /files/* は閉鎖のまま、範囲内の activity の口から添付だけを見せる）。
+                                    // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
+                                    //   一覧・再生成の 2 本に @AlwaysReachable(CORE)、残り 6 本にメソッド単位の閉鎖キーを付けた。
+                                    //   本数は増えず（3850 のまま）、未宣言も 0 のまま（SealController 0|8 不変）。
+                                    // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
+                                    //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
+                                    //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
+                                    // 3845 = 3844 + CMP-261207-0105 カルテの担当者候補 GET 1本
+                                    //   （ChartRecordController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|11 → 0|12）。
+                                    // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。
+                                    //   新規13本は閉鎖キーを宣言済み。通知クレジット既存4本で未宣言の2本は維持。
+                                    // 3831 = 3823 + CMP-260929-2235 人通報の候補・受付2本とスコープ管理6本。
+                                    // 3823 = 3820 + CMP-261021-1338 パスキー管理再認証の手段取得・要素確認・メールOTP発行3本。
+                                    // 3820 = 3819 + CMP-260916-0336 上位プラン変更の取消 POST 1本。
+                                    // 3819 = 3817 + CMP-260904-1003 受領者の入力候補 GET・手動確定発行 POST 各1本。
                                     //   （ReceiptAdminController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|15 → 0|17）。
                                     // 3817 = 3816 + CMP-261001-0631 児童別学校出欠 GET 1本。
                                     // 3816 = 3812 (main) + CMP-261207-0833 チーム・組織のブログ設定 GET/PUT 各2本

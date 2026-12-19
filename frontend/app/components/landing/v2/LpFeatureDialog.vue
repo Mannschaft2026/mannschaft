@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isLpUnderConstructionItem } from '~/utils/lpUnderConstruction'
+
 export interface LpFeature {
   key: string
   icon: string
@@ -52,8 +54,18 @@ const points = computed(() => {
   return []
 })
 
+// 先行リリースの閉鎖中・未取得は、範囲外に触れる「できること」に工事中の札を付ける（A4-5 T10）。
+const scopeOpen = useExtendedScopeOpen()
+const pointsPath = computed(() => (props.feature ? `landing.v2.features.items.${props.feature.key}.points` : ''))
+function pointUnderConstruction(idx: number): boolean {
+  return !scopeOpen.value && isLpUnderConstructionItem(pointsPath.value, idx)
+}
+
+// 閉じた /features/{slug}（例: survey の forms）の旧データ展開は、閉鎖中・未取得のあいだ出さない（中身が範囲外の紹介のため）。
+const { isRouteAvailable } = useRouteAvailability()
 const legacyIndex = computed<number | null>(() => {
   if (!props.feature?.slug) return null
+  if (!isRouteAvailable(`/features/${props.feature.slug}`)) return null
   const idx = LEGACY_SLUG_INDEX[props.feature.slug]
   return idx === undefined ? null : idx
 })
@@ -106,10 +118,11 @@ const hasMoreDetail = computed(() => keyFeatures.value.length > 0 || useCases.va
           <li
             v-for="(point, idx) in points"
             :key="idx"
+            data-testid="lp-feature-point"
             class="flex items-start gap-2 text-sm text-surface-700 dark:text-surface-300"
           >
             <i class="pi pi-check-circle mt-0.5 shrink-0 text-xs text-primary" />
-            <span>{{ point }}</span>
+            <span>{{ point }} <UnderConstructionBadge v-if="pointUnderConstruction(idx)" /></span>
           </li>
         </ul>
       </div>

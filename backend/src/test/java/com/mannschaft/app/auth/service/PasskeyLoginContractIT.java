@@ -44,6 +44,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -249,6 +251,32 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
         assertThat(ttl).isBetween(295L, 300L);
         realRedis.expire(CHALLENGE_PREFIX + user.getId(), Duration.ZERO);
         assertRejected(complete(assertion(challenge, 5, 1, 1)));
+    }
+
+    @Test
+    void メール無しで開始し署名済みパスキーで一度だけログインできる() throws Exception {
+        MvcResult started = beginResult(null);
+        assertThat(started.getResponse().getStatus()).isEqualTo(200);
+        JsonNode options = data(started);
+        assertThat(options.path("allowCredentials").isArray()).isTrue();
+        assertThat(options.path("allowCredentials").size()).isZero();
+        String challenge = options.path("challenge").asText();
+        WebAuthnLoginCompleteRequest request = discoverableAssertion(challenge, user.getId());
+
+        assertSuccess(complete(request));
+        MvcResult replay = complete(request);
+        assertThat(replay.getResponse().getStatus()).isBetween(400, 499);
+        assertThat(replay.getResponse().getHeaders("Set-Cookie")).isEmpty();
+        assertThat(refreshTokens.countByUserId(user.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void メール無しのログインで資格情報と別のユーザーハンドルを拒否する() throws Exception {
+        String challenge = data(beginResult(null)).path("challenge").asText();
+        UserEntity other = createUser(UserEntity.UserStatus.ACTIVE);
+
+        assertRejected(complete(discoverableAssertion(challenge, other.getId())));
+        assertSuccess(complete(discoverableAssertion(challenge, user.getId())));
     }
 
     @Test
@@ -520,7 +548,11 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private MvcResult beginResult(String email) throws Exception {
-        return mockMvc.perform(post(BEGIN).param("email", email).with(r -> {
+        var request = post(BEGIN);
+        if (email != null) {
+            request.param("email", email);
+        }
+        return mockMvc.perform(request.with(r -> {
             r.setRemoteAddr(ip); return r;
         })).andReturn();
     }
@@ -528,6 +560,14 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     private WebAuthnLoginCompleteRequest assertion(String challenge, int flags, long signed, long reported)
             throws Exception {
         return authenticator.assertion(challenge, origin, rpId, flags, signed, reported);
+    }
+
+    private WebAuthnLoginCompleteRequest discoverableAssertion(String challenge, long handleUserId) throws Exception {
+        var signed = assertion(challenge, 5, 1, 1);
+        String userHandle = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(handleUserId).array());
+        return new WebAuthnLoginCompleteRequest(signed.getCredentialId(), signed.getAuthenticatorData(),
+                signed.getClientDataJson(), signed.getSignature(), signed.getSignCount(), challenge, userHandle);
     }
 
     private MvcResult complete(WebAuthnLoginCompleteRequest request) throws Exception {

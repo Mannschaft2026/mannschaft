@@ -75,3 +75,10 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: ALLOW
+  - id: R-chart-11
+    method: GET
+    path: /api/v1/teams/{teamId}/charts/staff-candidates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403

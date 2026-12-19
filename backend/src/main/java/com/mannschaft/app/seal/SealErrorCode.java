@@ -39,7 +39,9 @@ public enum SealErrorCode implements ErrorCode {
     SEAL_DELETED("SEAL_009", "この電子印鑑は削除されています", Severity.WARN),
 
     /** 不正な対象種別（throw元なし・未使用） */
-    INVALID_TARGET_TYPE("SEAL_010", "不正な押印対象種別です", Severity.ERROR);
+    INVALID_TARGET_TYPE("SEAL_010", "不正な押印対象種別です", Severity.ERROR),
+    /** 印鑑の再生成の回数制限（1 時間に 3 回）を超えた（429）。先行リリース 陣 A4-5 T9。 */
+    REGENERATE_RATE_LIMITED("SEAL_011", "印鑑の再生成は1時間に3回までです", Severity.WARN);
 
     private final String code;
     private final String message;

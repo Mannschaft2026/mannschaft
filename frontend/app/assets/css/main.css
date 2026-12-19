@@ -131,14 +131,15 @@ body {
 @layer components {
   /*
    * アプリ共通の枠線スタイル「field-bordered」。
-   * - 既定で 2px の外枠（色は surface-400 = 旧ホバー時の色に統一。薄さを解消）
+   * - 既定で 3px の外枠（色は surface-400、ダークは surface-500）。
+   *   枠の太さ・色はここだけで管理し、画面側で border-[3px] 等を直書きしない
    * - ホバー時に影を付けて浮き上がらせる
    * フォーム入力・タブ・カードなどの既定の外枠として再利用する。
    * クラス名を二重指定して PrimeVue コンポーネント（.p-inputtext 等）の
    * 単一クラスセレクタより詳細度を高め、確実に上書きする。
    */
   .field-bordered.field-bordered {
-    border-width: 2px;
+    border-width: 3px;
     border-color: var(--p-surface-400, #9ca3af);
     transition:
       box-shadow 0.15s ease,
@@ -146,6 +147,9 @@ body {
   }
   .field-bordered.field-bordered:hover {
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+  }
+  .dark .field-bordered.field-bordered {
+    border-color: var(--p-surface-500, #6b7280);
   }
 }
 

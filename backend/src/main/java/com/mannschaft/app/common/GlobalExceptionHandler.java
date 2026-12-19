@@ -358,6 +358,7 @@ public class GlobalExceptionHandler {
             // 兄弟の SCHEDULE_KEEP_006 等と同じく 409 Conflict が正準（入力不備の 400 ではない）。
             Map.entry("AUTH_032", HttpStatus.CONFLICT), // 退会申請が存在しない状態での取消要求 → 409
             // CMP-261012-0910 多要素認証(2FA)の穴埋め（AUTH_073/074/080/081 は Severity.WARN 既定の 400 のまま）
+            Map.entry("PAYMENT_APPROVAL_001", HttpStatus.CONFLICT), // 購入内容に束縛した再認証の要求
             Map.entry("AUTH_075", HttpStatus.TOO_MANY_REQUESTS), // MFA 試行回数上限 → 429
             Map.entry("AUTH_076", HttpStatus.TOO_MANY_REQUESTS), // メールOTP 再送待ち → 429
             Map.entry("AUTH_077", HttpStatus.TOO_MANY_REQUESTS), // メールOTP 送信回数上限 → 429
@@ -368,6 +369,8 @@ public class GlobalExceptionHandler {
             Map.entry("AUTH_084", HttpStatus.NOT_FOUND),         // 自分の保留が無い → 404
             Map.entry("AUTH_085", HttpStatus.CONFLICT),          // 保留の状態不正 → 409
             Map.entry("AUTH_086", HttpStatus.CONFLICT),          // 保留の参加処理が進行中 → 409
+            // CMP-261021-1339/1338 パスキー再認証
+            Map.entry("AUTH_087", HttpStatus.FORBIDDEN),         // 再認証が必要（未実施・期限切れ・別セッション・別用途）→ 403
             Map.entry("AUTH_088", HttpStatus.CONFLICT),          // 保護者招待は同意待ちの本人のみ → 409
             Map.entry("AUTH_089", HttpStatus.FORBIDDEN),         // 承認者は招待先メールのアカウントのみ → 403
             // F03.3 カレンダー同期: 非メンバーの同期トグルは IDOR 対策で 403 ではなく 404（存在秘匿）
@@ -464,6 +467,7 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_007", HttpStatus.NOT_FOUND),         // FOLLOW_NOT_FOUND
             Map.entry("SOCIAL_009", HttpStatus.FORBIDDEN),         // FOLLOW_LIST_NOT_PUBLIC（対象ユーザーの存在は既知・一覧のみ非公開）
             Map.entry("SOCIAL_010", HttpStatus.NOT_FOUND),         // FOLLOW_USER_NOT_FOUND
+            Map.entry("SOCIAL_011", HttpStatus.FORBIDDEN),         // FOLLOW_BLOCKED_BY_SELF（自分がブロックしている相手。CMP-261008-1704）
             // F04.10 組織委員会
             Map.entry("COMMITTEE_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("COMMITTEE_MEMBER_NOT_FOUND", HttpStatus.NOT_FOUND),
@@ -1797,15 +1801,14 @@ public class GlobalExceptionHandler {
             Map.entry("TRANSLATION_002", HttpStatus.NOT_FOUND),          // TRANSLATION_NOT_FOUND（scope束縛・IDOR秘匿→404）
             Map.entry("TRANSLATION_009", HttpStatus.NOT_FOUND),          // ASSIGNMENT_NOT_FOUND（translation/scope束縛・IDOR秘匿→404）
             // 認可根治戦役 Wave3-B7: cms（ブログ）の *_NOT_FOUND は、対象エンティティが自スコープ外
-            // （BOLA・revisionId/shareId が postId 配下でない場合を含む）でも同一コードで返す存在秘匿の要。
+            // （BOLA・revisionId が postId 配下でない場合を含む）でも同一コードで返す存在秘匿の要。
             // Severity.WARN 既定の 400 のままだと IDOR 秘匿の慣例（他ドメイン同様）に反するため 404 へ上書きする。
             Map.entry("CMS_001", HttpStatus.NOT_FOUND),                  // POST_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_002", HttpStatus.NOT_FOUND),                  // TAG_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_003", HttpStatus.NOT_FOUND),                  // SERIES_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_004", HttpStatus.NOT_FOUND),                  // REVISION_NOT_FOUND（親post不一致BOLA → 404）
-            Map.entry("CMS_019", HttpStatus.NOT_FOUND),                  // SHARE_NOT_FOUND（親post不一致BOLA → 404）
             // 認可監査 Wave6 ロットC: F06.1 CMS・ブログの残り未登録分。
-            //  - CMS_006/008/010/013/021 は重複・状態遷移違反・既に公開済み・既にリアクション済み等の状態競合 → 409
+            //  - CMS_006/008/010/021 は重複・状態遷移違反・既に公開済み・既にリアクション済み等の状態競合 → 409
             //  - CMS_012（ソーシャルプロフィール名義記事の共有不可）は書込禁止リソースへの操作拒否 → 403
             //    （TODO_073 SYSTEM_LABEL_IMMUTABLE と同じ流儀）
             //  - CMS_022（リアクション不在）/024（チーム不在）/025（組織不在）は not-found → 404
@@ -1816,14 +1819,12 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_009", HttpStatus.CONFLICT),                   // VERSION_CONFLICT（記事の楽観ロック。PUT・自動保存）
             Map.entry("CMS_010", HttpStatus.CONFLICT),
             Map.entry("CMS_012", HttpStatus.FORBIDDEN),
-            Map.entry("CMS_013", HttpStatus.CONFLICT),
             Map.entry("CMS_021", HttpStatus.CONFLICT),
             Map.entry("CMS_022", HttpStatus.NOT_FOUND),
             Map.entry("CMS_023", HttpStatus.CONFLICT),
             Map.entry("CMS_024", HttpStatus.NOT_FOUND),
             Map.entry("CMS_025", HttpStatus.NOT_FOUND),
-            // CMS_026（予約公開待ち記事の共有不可・issue #2616）は記事の状態と操作の競合 → 409
-            Map.entry("CMS_026", HttpStatus.CONFLICT),
+            // CMS_013・019・026（旧共有 API）は欠番（CMP-261216-1649 で撤去。番号は再利用しない）
             // CMS_027（自動採番 slug の割り当てが同時作成と競合し続けた）は再送で解消する競合 → 409
             Map.entry("CMS_027", HttpStatus.CONFLICT),
             // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
@@ -1832,6 +1833,13 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_029", HttpStatus.CONFLICT),
             // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
             Map.entry("CMS_030", HttpStatus.CONFLICT),
+            // CMP-261207-0834 掲載申請: CMS_031（有料記事の申請不可）・CMS_032（審査待ちの重複）・
+            // CMS_034（承認時に申請者が掲載先を脱退済み）は状態と操作の競合 → 409、
+            // CMS_033（申請の不存在。他人・審査権の無い申請も同一に畳む）は存在秘匿の 404
+            Map.entry("CMS_031", HttpStatus.CONFLICT),
+            Map.entry("CMS_032", HttpStatus.CONFLICT),
+            Map.entry("CMS_033", HttpStatus.NOT_FOUND),
+            Map.entry("CMS_034", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
             // Severity.WARN 既定の 400 のままだと存在有無が漏れる（他ドメイン同様の慣例に合わせて上書き）。
             // CMP-260923-0954 W3b: 他スコープの通知 ID は不在 ID と同一の NOT_FOUND に畳むため、
@@ -1887,6 +1895,9 @@ public class GlobalExceptionHandler {
             Map.entry("SERVICE_RECORD_014", HttpStatus.FORBIDDEN),       // REACTION_NOT_ENABLED
             // 自分以外の記録へのリアクションは対象の存在を知った上での権限不足 → 403
             Map.entry("SERVICE_RECORD_015", HttpStatus.FORBIDDEN),       // NOT_OWN_RECORD
+            // CMP-261216-1048: 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない → 422
+            //（カルテの CHART_022 と同じ判定・同じ扱い。存在しない利用者も同じ 422 にして利用者の有無を漏らさない）。
+            Map.entry("SERVICE_RECORD_023", HttpStatus.UNPROCESSABLE_ENTITY), // STAFF_NOT_IN_TEAM
             // 認可根治戦役 Wave7: proxyvote（F08.3 議案の投票開始/終了）は motionId → session の
             // entity 由来スコープで認可する。存在しない／越境の議案・セッションは同一コードで
             // 秘匿するため 404（Severity.WARN 既定の 400 を上書き）。
@@ -2062,6 +2073,7 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_020", HttpStatus.CONFLICT),           // ATTACHMENT_NOT_DELETABLE
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
+            Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2076,6 +2088,9 @@ public class GlobalExceptionHandler {
             Map.entry("ACTIVITY_009", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_022", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_023", HttpStatus.CONFLICT),
+            // CMP-261201-2347 A4-5: 添付の検証。他スコープ・不在・閲覧不可の添付は 403、記録の添付外は 404（重複 ACTIVITY_028 は既定 400）
+            Map.entry("ACTIVITY_026", HttpStatus.FORBIDDEN),             // ATTACHMENT_NOT_ALLOWED
+            Map.entry("ACTIVITY_027", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND
 
             // F02.2 ダッシュボード: チャットフォルダの不在/所有者不一致・アイテム不在は 404/403、
             // 同名フォルダ重複は 409（Severity.WARN 既定 400 を上書き）
@@ -2232,6 +2247,7 @@ public class GlobalExceptionHandler {
             Map.entry("SEAL_005", HttpStatus.NOT_FOUND),                    // STAMP_LOG_NOT_FOUND
             Map.entry("SEAL_006", HttpStatus.CONFLICT),                     // ALREADY_REVOKED
             Map.entry("SEAL_009", HttpStatus.CONFLICT),                     // SEAL_DELETED
+            Map.entry("SEAL_011", HttpStatus.TOO_MANY_REQUESTS),            // REGENERATE_RATE_LIMITED（1 時間 3 回。A4-5 T9）
 
             // F04.3 プッシュ通知: 通知/購読不在は404。購読の重複登録は409。
             Map.entry("NOTIFICATION_001", HttpStatus.NOT_FOUND),            // NOTIFICATION_NOT_FOUND
@@ -2564,6 +2580,8 @@ public class GlobalExceptionHandler {
             Map.entry("NC_002", HttpStatus.PAYMENT_REQUIRED),            // CREDIT_INSUFFICIENT（残高不足・課金ゲート）
             Map.entry("NC_003", HttpStatus.NOT_FOUND),                   // PURCHASE_NOT_FOUND
             // NC_004（Stripe Checkout Session 作成失敗）は Severity.ERROR 既定の 500 のため変更なし。
+            Map.entry("NC_005", HttpStatus.NOT_FOUND),
+            Map.entry("NC_006", HttpStatus.CONFLICT),
 
             // 村コミュニティ機能（VillageErrorCode）: VILLAGE_003（村名重複）/ VILLAGE_005
             // （スラッグ重複）を 409 に統一する。従来は設計書 F17.1_village_community.md §10 が
@@ -2581,6 +2599,7 @@ public class GlobalExceptionHandler {
             // ユーザーブロック機能（UserErrorCode）。
             Map.entry("USER_001", HttpStatus.CONFLICT),                  // 既にブロック済み
             Map.entry("USER_002", HttpStatus.NOT_FOUND),                 // ブロックが見つからない
+            Map.entry("USER_004", HttpStatus.NOT_FOUND),                 // ブロック相手が有効でない（不在・退会申請中・凍結など。CMP-261008-1704）
             // USER_003（自分自身はブロック不可）は入力制約寄りのため見送り（既定 400 のまま）。
 
             // 施設機能（VenueErrorCode）。
@@ -2634,6 +2653,9 @@ public class GlobalExceptionHandler {
             // Gate 基盤工事③: @RequireFeature ゲート拒否は Severity.WARN 既定の 400 ではなく
             // 403 FORBIDDEN（マスター裁可済み）。
             Map.entry("FEATURE_GATE_001", HttpStatus.FORBIDDEN),
+            // 陣 A4-7: 範囲外機能の表示版。取得時と保存時で開閉が違えば 409、ヘッダの欠落・不正は 400。
+            Map.entry("FEATURE_GATE_002", HttpStatus.CONFLICT),
+            Map.entry("FEATURE_GATE_003", HttpStatus.BAD_REQUEST),
 
             // 柱②-2 販促プロビジョニング（試練・.claude/campaigns/2026-09-01-org-governance.md）:
             // 招待不在／メール不一致は状態秘匿のため404/403、期限切れ・取消済・二重承諾競合は409、

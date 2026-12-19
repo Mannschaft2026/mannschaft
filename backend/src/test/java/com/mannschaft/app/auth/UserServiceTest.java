@@ -19,7 +19,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
 import com.mannschaft.app.gdpr.GdprErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.auth.dto.ChangePasswordRequest;
 import com.mannschaft.app.auth.dto.MessageResponse;
 import com.mannschaft.app.auth.dto.RequestEmailChangeRequest;
@@ -44,7 +43,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -95,9 +97,6 @@ class UserServiceTest {
     private EncryptionService encryptionService;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
-
-    @Mock
     private ParentalConsentService parentalConsentService;
 
     @Mock
@@ -130,6 +129,11 @@ class UserServiceTest {
 
     // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
     @Mock private UserRowLockService userRowLockService;
+
+    private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
+
+    @Spy
+    private Clock clock = Clock.fixed(EMAIL_CONFIRMED_AT, ZoneOffset.UTC);
 
     @InjectMocks
     private UserService userService;
@@ -405,6 +409,10 @@ class UserServiceTest {
 
             // Then
             assertThat(user.getDeletedAt()).isNotNull();
+            var lockOrder = org.mockito.Mockito.inOrder(userRowLockService, userRepository, eventPublisher);
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+            lockOrder.verify(userRepository).findById(USER_ID);
+            lockOrder.verify(eventPublisher).publish(any());
             verify(userRepository).save(user);
             verify(authTokenService).setUserInvalidationTimestamp(USER_ID);
             verify(eventPublisher).publish(any());
@@ -618,6 +626,8 @@ class UserServiceTest {
 
             // Then
             assertThat(response.getData().getMessage()).contains("メールアドレスを変更しました");
+            assertThat(user.getEmail()).isEqualTo("new@example.com");
+            assertThat(user.getEmailVerifiedAt()).isEqualTo(EMAIL_CONFIRMED_AT);
             verify(userRepository).save(any(UserEntity.class));
             verify(authTokenService).setUserInvalidationTimestamp(any());
             verify(eventPublisher).publish(any());

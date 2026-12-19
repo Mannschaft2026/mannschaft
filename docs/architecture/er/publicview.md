@@ -28,9 +28,9 @@ erDiagram
     teams
     users
     organizations ||..o{ organization_name_disclosure_change_logs : "ID参照(FKなし) organization_id"
-    users ||..o{ organization_name_disclosure_change_logs : "ID参照(FKなし) changed_by"
+    users |o..o{ organization_name_disclosure_change_logs : "ID参照(FKなし) changed_by"
     teams ||..o{ team_name_disclosure_change_logs : "ID参照(FKなし) team_id"
-    users ||..o{ team_name_disclosure_change_logs : "ID参照(FKなし) changed_by"
+    users |o..o{ team_name_disclosure_change_logs : "ID参照(FKなし) changed_by"
 ```
 
 ## 被参照（他ドメインから）
@@ -54,7 +54,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `organization_id` | `bigint unsigned` | NO | （なし） |  |
-| `changed_by` | `bigint` | NO | （なし） |  |
+| `changed_by` | `bigint` | YES | NULL |  |
 | `old_mode` | `enum('DISPLAY_NAME','REAL_NAME')` | NO | （なし） |  |
 | `new_mode` | `enum('DISPLAY_NAME','REAL_NAME')` | NO | （なし） |  |
 | `confirmed` | `tinyint(1)` | NO | `0` |  |
@@ -78,7 +78,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `team_id` | `bigint unsigned` | NO | （なし） |  |
-| `changed_by` | `bigint` | NO | （なし） |  |
+| `changed_by` | `bigint` | YES | NULL |  |
 | `old_mode` | `enum('DISPLAY_NAME','REAL_NAME')` | NO | （なし） |  |
 | `new_mode` | `enum('DISPLAY_NAME','REAL_NAME')` | NO | （なし） |  |
 | `confirmed` | `tinyint(1)` | NO | `0` |  |

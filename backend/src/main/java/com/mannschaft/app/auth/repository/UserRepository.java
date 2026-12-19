@@ -35,6 +35,16 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "FROM UserEntity u WHERE u.id IN :ids")
     List<ActiveDisplayStateRow> findActiveDisplayStateRows(@Param("ids") Collection<Long> ids);
 
+    /**
+     * 「有効なユーザー」（{@code status = ACTIVE} かつ {@code deleted_at IS NULL}）の ID だけを 1 本の SQL で返す
+     * （CMP-261008-1704 軍議案 §1.3）。条件は {@link #findByIdForUpdate} と同一（{@code deleted_at IS NULL} は
+     * {@code @SQLRestriction} でも付くが、条件の一致を読み手に示すため明記する）。読み取り専用・ロックなし。
+     */
+    @Query("select u.id from UserEntity u where u.id in :ids "
+            + "and u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "and u.deletedAt is null")
+    List<Long> findEligibleIds(@Param("ids") Collection<Long> ids);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UserEntity u where u.id = :id "
             + "and u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE")

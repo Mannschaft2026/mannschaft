@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MyPaymentResponse, MemberPaymentReceiptResponse } from '~/types/payment'
+import type { MyPaymentListResponse, MemberPaymentReceiptResponse } from '~/types/payment'
 
 /**
  * F08.9 P8: 領収書一覧ページ（払い手・受益者向け）。
@@ -13,7 +13,7 @@ const api = usePaymentApi()
 const notification = useNotification()
 const { formatDate } = useDatetime()
 
-const payments = ref<MyPaymentResponse[]>([])
+const payments = ref<MyPaymentListResponse[]>([])
 const loading = ref(false)
 /** memberPaymentId → MemberPaymentReceiptResponse のキャッシュ */
 const receiptCache = ref<Map<number, MemberPaymentReceiptResponse>>(new Map())
@@ -33,7 +33,7 @@ async function load() {
 }
 
 /** 領収書をダウンロード / 表示する。receiptUrl があれば新規タブで開く。 */
-async function openReceipt(payment: MyPaymentResponse) {
+async function openReceipt(payment: MyPaymentListResponse) {
   const cached = receiptCache.value.get(payment.id)
   if (cached) {
     if (cached.receiptUrl) {
@@ -95,14 +95,14 @@ onMounted(() => load())
           <div class="flex items-start justify-between gap-3">
             <div class="flex-1">
               <div class="font-semibold">
-                {{ payment.paymentItem.name }}
+                {{ payment.paymentItem?.name ?? t('payment.receipt.unknownPaymentItem') }}
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-surface-500">
                 <!-- 金額 -->
                 <span>{{ formatAmount(payment.money.amountPaid, payment.money.currency) }}</span>
                 <!-- スコープ（所属チーム/組織） -->
                 <span aria-hidden="true">·</span>
-                <span>{{ payment.scope.name }}</span>
+                <span>{{ payment.scope?.name ?? t('payment.receipt.unknownScope') }}</span>
                 <!-- 支払い日 -->
                 <template v-if="payment.statusInfo.paidAt">
                   <span aria-hidden="true">·</span>

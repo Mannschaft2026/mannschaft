@@ -5,6 +5,7 @@ import type {
   ChartPhotoType,
   ChartPinResponse,
   ChartShareResponse,
+  ChartStaffCandidatesResponse,
   CopyChartRequest,
   PinChartRequest,
   CreateChartRecordRequest,
@@ -53,6 +54,11 @@ export function useChartApi() {
       method: 'PUT',
       body,
     })
+  }
+
+  /** 担当者候補（CMP-261207-0105）。作成・更新・コピーで担当者に指定できる人と完全一致する。カルテの管理者専用 */
+  async function listStaffCandidates(teamId: string) {
+    return api<ChartStaffCandidatesResponse>(`/api/v1/teams/${teamId}/charts/staff-candidates`)
   }
 
   async function remove(teamId: string, chartId: number) {
@@ -273,6 +279,7 @@ export function useChartApi() {
     getCustomerProgress,
     updateBodyMarks,
     copyChart,
+    listStaffCandidates,
     getFormulas,
     createFormula,
     updateFormula,

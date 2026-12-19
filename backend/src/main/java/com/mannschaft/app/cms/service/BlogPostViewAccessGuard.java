@@ -19,7 +19,7 @@ import com.mannschaft.app.common.visibility.VisibilityErrorCode;
  * 記事の不存在と同一の {@link CmsErrorCode#POST_NOT_FOUND}（404 CMS_001）に畳む。
  * それ以外の {@link BusinessException}（{@code VISIBILITY_002}/{@code 003} 等）はそのまま伝播させる。</p>
  *
- * <p><b>書込の門</b>（{@link #assertWritableOrHide}）: 編集・削除・公開・共有など書込系の ID 経路は、
+ * <p><b>書込の門</b>（{@link #assertWritableOrHide}）: 編集・削除・公開・プレビュートークンなど書込系の ID 経路は、
  * 判定を次の3段で行う（順序厳守）。</p>
  * <ol>
  *   <li>書込可（個人記事は作者本人、チーム/組織記事はそのスコープの ADMIN と {@code MANAGE_CONTENT} を持つ
@@ -122,6 +122,11 @@ final class BlogPostViewAccessGuard {
     /**
      * 書込の門。書込可なら通し、書込不可なら閲覧可否で 404 CMS_001（閲覧不可）か 403 COMMON_002（閲覧可）を投げる。
      *
+     * <p><b>写しの書込封鎖</b>（CMP-261207-0834。F06.1「5. ビジネスロジック」3a）: 書込可の者でも、対象が掲載版の行
+     * （写し）なら 409 {@code CMS_008} にする（{@link #assertNotPublicationCopy}）。封鎖は書込可の判定の<b>後</b>に置く。
+     * 書けない者には従来どおり 403／404 を返し、写しかどうかを漏らさない（AC-46b）。写しの取り下げは本メソッドを使わず、
+     * 書込可否を渡す下位版で判定する（取り下げは写しに対して許す唯一の書込）。</p>
+     *
      * @param checker              F00 可視性判定
      * @param accessControlService ロール判定
      * @param post                 対象記事
@@ -131,6 +136,21 @@ final class BlogPostViewAccessGuard {
                                      BlogPostEntity post, Long actorUserId) {
         assertWritableOrHide(checker, post, actorUserId,
                 canWrite(accessControlService, post, actorUserId), CommonErrorCode.COMMON_002);
+        assertNotPublicationCopy(post);
+    }
+
+    /**
+     * 写し（掲載版の行）への書込を封鎖する（CMP-261207-0834。AC-44・45・46a）。写しの中身は承認・再申請の承認だけが
+     * 変え、編集・状態変更・復元・複製・プレビュー発行・公開ページ表示の切替・削除・画像のアップロード・一括操作は、
+     * 書込可の者でも 409 {@code CMS_008}。<b>書込の門を通った後に呼ぶ</b>（書けない者に 409 を返して写しかどうかを
+     * 漏らさないため）。
+     *
+     * @param post 対象記事
+     */
+    static void assertNotPublicationCopy(BlogPostEntity post) {
+        if (post.isPublicationCopy()) {
+            throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
+        }
     }
 
     /**
@@ -162,7 +182,8 @@ final class BlogPostViewAccessGuard {
 
     /**
      * 一括操作用の書込の門。書込可なら true、書込不可で閲覧不可なら false（呼び出し側は不存在 ID と同じく
-     * skipped に入れる）、書込不可で閲覧可なら 403 COMMON_002 を投げて全体を中断させる。
+     * skipped に入れる）、書込不可で閲覧可なら 403 COMMON_002 を投げて全体を中断させる。書込可でも写しなら
+     * 409 {@code CMS_008} を投げて全体を中断させる（CMP-261207-0834。AC-46a。先に処理した記事の変更も巻き戻る）。
      *
      * @param checker              F00 可視性判定
      * @param accessControlService ロール判定
@@ -173,6 +194,7 @@ final class BlogPostViewAccessGuard {
     static boolean writableOrSkipHidden(ContentVisibilityChecker checker, AccessControlService accessControlService,
                                         BlogPostEntity post, Long actorUserId) {
         if (canWrite(accessControlService, post, actorUserId)) {
+            assertNotPublicationCopy(post);
             return true;
         }
         if (!isViewable(checker, post, actorUserId)) {

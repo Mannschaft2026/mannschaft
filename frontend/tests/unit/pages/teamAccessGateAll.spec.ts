@@ -60,6 +60,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "admin/reservations.vue": { ui: ["team-reservations-panel-stub"] },
   "admin/settings.vue": { ui: ["admin-settings-hub-stub"] },
   "admin/matching.vue": { api: ["/teams/42/matching/requests"], ui: ["team-admin-matching-received"] },
+  "admin/person-reports.vue": { ui: ["person-report-admin-stub", 'scope="teams"', 'slug="a"'] },
   "advertiser/campaigns/[campaignId].vue": { api: ["/teams/a/advertiser/campaigns/1/performance","/teams/a/advertiser/campaigns/1/creatives","/teams/a/advertiser/campaigns/1/breakdown"] },
   "advertiser/creatives/index.vue": { api: ["/teams/a/advertiser/ad-campaigns/7/creatives"] },
   "advertiser/credit-limit-requests.vue": { api: ["/teams/a/advertiser/credit-limit-requests"] },
@@ -121,6 +122,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
   "parking.vue": { ui: ["parking-scope-page-stub"] },
   "recruitment-templates.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"templates\""] },
+  "settings/blog.vue": { ui: ["blog-scope-settings-panel-stub","scopeid=\"a\""] },
   "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
@@ -206,6 +208,7 @@ mockNuxtImport('useNotification', () => () => ({
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
     team: { value: null }, displayName: { value: '' }, effectiveViewerRole: { value: null },
+    roleResolved: { value: false }, roleLoadFailed: { value: false },
     adminLens: { value: false }, isAdminOrDeputy: { value: false }, widgetVisibilitySettings: { value: null },
   }),
 }))
@@ -249,7 +252,7 @@ beforeEach(() => {
   // 本文の描画に成功応答が必要な一覧は空の結果を返し、それ以外の本文 API は呼び出しだけを観測する。
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
-      return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+      return { data: { roleName: 'ADMIN', permissions: ['MANAGE_RECRUITMENTS'], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
     }
     if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/permissions')) {
       return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }

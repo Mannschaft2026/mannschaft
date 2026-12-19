@@ -90,7 +90,7 @@ CLAUDE.md 原則 1（クロスドメイン FK 禁止）・原則 5（@Transactio
 | `two_factor_auth` | ❌ `AuthAnonymizationEventListener`（同上） | ✅ `AccountPurgeService` (#9) | 同上 |
 | `push_subscriptions` 等 | ❌ `NotificationAnonymizationEventListener`（同上） | （`AccountPurgeService` 未削除） | **完全に未 clean**（リスナー休眠 × バッチ未実装） |
 | `user_favorites` | ❌ `FavoriteAnonymizationEventListener`（同上） | （`AccountPurgeService` 未削除） | 同上 |
-| `follows`, `user_social_profiles` | ❌ `SocialAnonymizationEventListener`（同上） | （`AccountPurgeService` 未削除） | 同上 |
+| `follows`, `user_social_profiles` | ❌ `SocialAnonymizationEventListener`（同上） | `follows` のみ ✅ `SocialAnonymizationEventListener#onAccountPurged`（完了トラッキング `social`。CMP-261008-1704） | `user_social_profiles` は同上 |
 | `user_google_calendar_connections` | ❌ `IntegrationAnonymizationEventListener`（schedule・同上） | （`AccountPurgeService` 未削除） | 同上 |
 | `user_village_*` | ❌ `VillageUserCleanerEventListener`（同上） | （`AccountPurgeService` 未削除） | 同上 |
 
@@ -727,7 +727,7 @@ Phase D 設計書冒頭に「孤児検出は差分方式・フルスキャン禁
 | 2026-05-18 | Phase B-3 実装 PR `_TBD_`：`PaymentPurgeEventListener` 新設（payment.event、`@Async("event-pool")` + `@TransactionalEventListener(AFTER_COMMIT)` + `@Transactional(REQUIRES_NEW)` 三重防御）。`AccountPurgedEvent` を購読し **2 操作混在パターン** を実行: (1) `memberPaymentRepository.anonymizeUserId(userId, SENTINEL_USER_ID)` でセンチネル化（GDPR Art.17 と会計税法 7 年保持の両立、once-only ターゲット選択型）/ (2) `stripeCustomerRepository.findByUserId().ifPresent(delete)` で Stripe 顧客行物理削除（Stripe API 側顧客は本 PR スコープ外）。2 操作はそれぞれ独立 try-catch で囲み 1 操作失敗時も他継続。既存越境 DML（`AccountPurgeService.java:177-183`）は Phase C-2 まで併走。テスト追加: `PaymentPurgeEventListenerTest`（5 件、正常両操作 / 0 件両方 / センチネル失敗→Stripe 継続 / Stripe 不在で delete 未呼出 / Stripe 削除失敗で例外伝播なし）。Phase B シリーズ最終陣。PR #837（B-1 role）/ #845（B-2 team）/ #850（B-4 chart）/ #851 (B-5 proxy) / #847（B-6 errorreport）と同型 | 足軽（Phase B-3）|
 | 2026-05-19 | **Phase D-1 実装 PR #XXX（purge-pool 専用プール新設 + 6 リスナー切り替え）**: 意思決定 ①②③ を設計書に記録（案 A/不採用/案 A）。`AsyncConfig.java` に `purge-pool` Bean を追加（corePoolSize=2 / maxPoolSize=10 / queueCapacity=500）。6 本の `*PurgeEventListener` の `@Async("event-pool")` を `@Async("purge-pool")` に切り替え。退会バッチ 100 件 × 6 ドメイン = 600 タスクが `event-pool`（queueCapacity=100）を枯渇させる問題を根治 | 足軽（Phase D-1）|
 | 2026-05-19 | **Phase C 実装 PR #858（越境 DML 一括撤去）**: `AccountPurgeService#purgeUser()` から 6 ドメイン越境 DML を全廃。削除した import: `ChartRecordRepository` / `UserRoleRepository` / `TeamOrgMembershipRepository` / `MemberPaymentRepository` / `StripeCustomerRepository` / `ProxyInputConsentRepository` / `ProxyInputRecordRepository` / `ErrorReportOccurrenceRepository` / `UserConstants`。削除したフィールド: 上記 8 Repository 注入。削除した DML 呼び出し: B-1〜B-6 の各 PurgeEventListener が担う全操作（chart匿名化 / role DELETE / team NULL化 / payment センチネル+Stripe削除 / proxy 物理・論理削除 / errorreport 匿名化）。`AccountPurgeServiceTest` を Phase C 後の状態に更新（越境 @Mock 8 フィールド削除・stubAuthAndGdprMocks ヘルパー抽出・data_exports S3削除継続確認テスト追加）。設計書 §4 Phase B PR# 確定・Phase C 完了を記録 | 足軽（Phase C）|
-
+| 2026-12-18 | CMP-261008-1704: `SocialAnonymizationEventListener#onAccountPurged`（`@Async("purge-pool")` + `@TransactionalEventListener(AFTER_COMMIT)` + `@Transactional(REQUIRES_NEW)`）を新設し、物理削除された利用者が絡む USER 型の `follows` を両方向とも削除する。`AccountPurgeService` の `purgeTargetDomains` と `GdprSettingsPurgeRetryService`（手動再試行 `retryPurge`）に `social` を登録。完了はコミット後にだけ `markDomainSuccess(userId, "social")` で記録し、失敗時は PENDING が残る | 足軽（CMP-261008-1704 BE①）|
 
 ## CMP-260822-1243: 本人設定の30日後強消去
 
@@ -840,6 +840,8 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 番人 `WithdrawalPersonalDataListenerCoverageGuardTest` が、所有列（`user_id` / `owner_user_id` / `*_user_id`）
 を持つ表がこの一覧に無い場合と、一覧に残った表が実装から消えた場合の両方を CI で失敗させる。新しい表を
 追加したら、判断と理由を添えて一覧へ1行足すこと。
+
+通知クレジットの `notification_credit_card_registrations.actor_id` はカード保存に同意した操作者の内部参照である。退会受付・即時匿名化の同じ取引内で、期限内かつカード紐付け予約前の登録を取り消し、紐付け予約済みで登録中のカードは失効・取り外しの対象にする。同意の版と Stripe SetupIntent・カード行の対応は、登録の監査と取り外しの再試行に使うため保持する。カード番号・セキュリティコード・SetupIntent のクライアントシークレットは保存しない。`actor_id` は機械照合対象の `*_user_id` に該当しないため、ここに取扱いを記録する。
 
 <!-- PERSONAL_OWNER_TABLE_LEDGER_START -->
 | 表 | 所有列 | 判断 | 理由・経路 |
@@ -972,6 +974,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `monitoring_committee_visits` | `subject_user_id` / `visitor_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `my_scope_folders` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_credit_purchases` | `purchased_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `notification_credit_saved_cards` | `registered_by_user_id` / `owner_id` / `confirmed_by_user_id` / `revoked_by_user_id` | 保持 | CMP-260902-1454。登録・法人確認・失効の監査と Stripe 取り外しの再試行に必要。退会者に紐づくカードと退会者が登録中のカードは退会受付または即時匿名化と同じ取引内で失効し、Stripe からの取り外しを予約する。継続確認済みの組織名義カードは後任管理者が利用でき、確認・失効の証跡を残す |
 | `notification_labels` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_preferences` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
 | `notification_settings` | `user_id` | 強消去 | CMP-260822-1243 第1陣の本人設定38親表（上表）。各domainの強消去リスナー |
@@ -1196,4 +1199,6 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `yabai_unflag_requests` | `user_id` | 保持 | 通報・モデレーション証跡（被通報者・通報者の記録は運営判断の根拠） |
 | `receipt_recipient_defaults` | `recipient_user_id` | 弱消去 | 退会申請コミット後に次回入力用の宛名を削除し、匿名化・強消去時にも再削除。領収書原本は法定保存する |
 | `receipt_manual_requests` | `recipient_user_id` | 弱消去 | 退会申請コミット後に手動発行の再送照合記録を削除し、匿名化・強消去時にも再削除する。領収書原本は法定保存する |
+| `person_reports` | `reporter_user_id`, `target_user_id` | 匿名化 | 退会受付と同じトランザクションで双方のID・理由・補足を消し、未対応を受付終了。対応済みの結果は保持し、取消時に復元しない |
+| `person_report_history` | `actor_user_id` | 匿名化 | 退会者の対応者IDを退会受付時に消し、操作と時刻を保持する |
 <!-- PERSONAL_OWNER_TABLE_LEDGER_END -->

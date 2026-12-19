@@ -12,7 +12,18 @@ set -euo pipefail
 REPO="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_FILE="${SCRIPT_DIR}/../src/test/resources/shard-weights.properties"
-python3 - "$REPO" "${1:-}" "${2:-nightly-full}" "$OUT_FILE" <<'PYEOF'
+GROUPS_FILE="${SCRIPT_DIR}/../src/test/resources/shard-context-groups.properties"
+# 重み表と対応表は同じ run・attempt の計測から作り、両方の生成が成功してから置換する（Codex 検分 2026-12-16 の指摘①）。
+# 新しい重み表をいったん一時ファイルへ書き、それを来歴に対応表を一時ファイルへ作る。どちらかが失敗したら
+# 一時ファイルを消して終わり、既存の両表は変わらない。
+WEIGHTS_TMP="$(mktemp "${OUT_FILE}.XXXXXX.tmp")"
+GROUPS_TMP="$(mktemp "${GROUPS_FILE}.XXXXXX.tmp")"
+trap 'rm -f "$WEIGHTS_TMP" "$GROUPS_TMP"' EXIT
+# シグナルで終わっても EXIT の後始末（一時ファイルの削除・下の置換途中の復元）を必ず通す
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+python3 - "$REPO" "${1:-}" "${2:-nightly-full}" "$WEIGHTS_TMP" <<'PYEOF'
 import collections
 import datetime
 import hashlib
@@ -281,7 +292,28 @@ if __name__ == '__main__':
         print('[ERROR] ' + str(error), file=sys.stderr)
         sys.exit(1)
 PYEOF
-# 重み表を置き換えたら、同じ run から Spring テストコンテキストの対応表も作り直す（CMP-261108-1103）。
-# 割り当ては「重み − そのクラスで観測した読み込み秒」を使うため、両表は同じ run の計測でなければならない
+# 新しい重み表と同じ run・attempt から Spring テストコンテキストの対応表も作る（CMP-261108-1103）。
+# 割り当ては「重み − そのクラスで観測した読み込み秒」を使うため、両表は同じ run・attempt の計測でなければならない
 # （scripts/test_regen_shard_context_groups.py の WeightsAndGroupsSameRunTest が CI で照合する）。
-GITHUB_REPOSITORY="$REPO" python3 "${SCRIPT_DIR}/regen-shard-context-groups.py"
+GITHUB_REPOSITORY="$REPO" python3 "${SCRIPT_DIR}/regen-shard-context-groups.py" --weights "$WEIGHTS_TMP" --out "$GROUPS_TMP"
+# 両方そろったので置換する（同じディレクトリ内の mv は原子的。対応表を先に置き、重み表を後に置く）。
+# 対応表を置いてから重み表を置くまでの間に失敗・中断（SIGINT/SIGTERM/SIGHUP を含む）したら、退避しておいた元の
+# 対応表へ戻し、両表を古い世代のまま揃える。SWAP_STATE で置換の進み具合を持ち、後始末（trap）がそれを見て戻す。
+GROUPS_BACKUP="$(mktemp "${GROUPS_FILE}.XXXXXX.bak")"
+SWAP_STATE=prepared
+restore_or_cleanup() {
+  # 重み表の mv（同じディレクトリ内の rename）が済んでいれば一時ファイルはもう無い。その直後に中断されても
+  # 両表とも新しい世代で揃っているので戻さない（SWAP_STATE=done の代入前のシグナルでも世代を揃えるため）。
+  if [ "$SWAP_STATE" = groups-replaced ] && [ -e "$WEIGHTS_TMP" ]; then
+    if [ "$HAD_GROUPS" = 1 ]; then mv -f "$GROUPS_BACKUP" "$GROUPS_FILE"; else rm -f "$GROUPS_FILE"; fi
+    echo '[ERROR] 重み表を置換する前に終了したため、対応表を元に戻した（両表とも変更なし）' >&2
+  fi
+  rm -f "$WEIGHTS_TMP" "$GROUPS_TMP" "$GROUPS_BACKUP"
+}
+HAD_GROUPS=0
+trap restore_or_cleanup EXIT
+if [ -e "$GROUPS_FILE" ]; then HAD_GROUPS=1; cp -p "$GROUPS_FILE" "$GROUPS_BACKUP"; fi
+SWAP_STATE=groups-replaced
+mv -f "$GROUPS_TMP" "$GROUPS_FILE"
+mv -f "$WEIGHTS_TMP" "$OUT_FILE"
+SWAP_STATE=done

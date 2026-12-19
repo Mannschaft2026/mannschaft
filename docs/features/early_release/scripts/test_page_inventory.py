@@ -295,6 +295,11 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         # マスター裁可 2026-12-06 で要判断は 0 件。増やすときは理由を添えてこの上限を見直す
         self.assertLessEqual(len(und), 0)
 
+    def test_人への通報の閉鎖で公開プロフィールまで閉じない(self):
+        self.assertIn("/public/users/*", self.in_pats)
+        self.assertIn("/teams/*/admin/person-reports", self.out_pats)
+        self.assertIn("/organizations/*/admin/person-reports", self.out_pats)
+
     def test_裁可の反映(self):
         v = {r: g[0] for r, g in self.grouped.items()}
         self.assertEqual(v["/pricing"], OUT)

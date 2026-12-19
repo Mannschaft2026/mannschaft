@@ -285,10 +285,14 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     }
 
     protected UUID insertCustomer(Long ownerId) {
+        return insertCustomer(EntitlementScopeKind.USER, ownerId);
+    }
+
+    protected UUID insertCustomer(EntitlementScopeKind scopeKind, Long ownerId) {
         return transactionTemplate.execute(tx -> {
             Instant now = Instant.now();
             BillingCustomerEntity c = BillingCustomerEntity.builder()
-                    .scopeKind(EntitlementScopeKind.USER)
+                    .scopeKind(scopeKind)
                     .scopeId(ownerId)
                     .pspCustomerRef("cus_pr6b1_" + ownerId)
                     .status("ACTIVE")
@@ -312,12 +316,19 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     protected UUID insertBand(String productKey, long amountIncludingTax,
                               BillingPriceVersionStatus status, String stripePriceRef,
                               int minMembers, Integer maxMembers) {
+        return insertBand(productKey, amountIncludingTax, status, stripePriceRef, minMembers, maxMembers,
+                EntitlementScopeKind.USER);
+    }
+
+    protected UUID insertBand(String productKey, long amountIncludingTax,
+                              BillingPriceVersionStatus status, String stripePriceRef,
+                              int minMembers, Integer maxMembers, EntitlementScopeKind scopeKind) {
         return transactionTemplate.execute(tx -> {
             Instant now = Instant.now();
             BillingPriceVersionEntity version = BillingPriceVersionEntity.builder()
                     .productKind(BillingProductKind.PLAN)
                     .productKey(productKey)
-                    .scopeKind(EntitlementScopeKind.USER)
+                    .scopeKind(scopeKind)
                     .catalogRevision("pr6b1-" + productKey + "-" + System.nanoTime())
                     .revisionNo(System.nanoTime())
                     .status(status)
@@ -335,7 +346,7 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
             BillingPriceBandVersionEntity band = BillingPriceBandVersionEntity.builder()
                     .productKind(BillingProductKind.PLAN)
                     .productKey(productKey)
-                    .scopeKind(EntitlementScopeKind.USER)
+                    .scopeKind(scopeKind)
                     .bandNo(1)
                     .minMembers(minMembers)
                     .maxMembers(maxMembers)

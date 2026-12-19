@@ -75,7 +75,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -180,6 +182,8 @@ public class ServiceRecordService {
                                                CreateServiceRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
         requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
+        // CMP-261216-1048: 担当者は null でなければ検証する（不成立は 422 SERVICE_RECORD_023。権限の 403 の後）
+        requireStaffInTeam(request.getStaffUserId(), teamId);
         return createRecordAuthorized(teamId, request);
     }
 
@@ -222,6 +226,9 @@ public class ServiceRecordService {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
         requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        // CMP-261216-1048: 送られた担当者は、変えていなくても null でなければ毎回検証する
+        //（カルテと同じ裁定。不成立は 422 SERVICE_RECORD_023 で行は変えない。記録の 404・権限の 403 の後）
+        requireStaffInTeam(request.getStaffUserId(), entity.getTeamId());
 
         entity.update(
                 request.getMemberUserId(),
@@ -297,6 +304,9 @@ public class ServiceRecordService {
                 ? request.getServiceDate() : LocalDate.now();
         Long staffUserId = request != null && request.getStaffUserId() != null
                 ? request.getStaffUserId() : currentUserId;
+        // CMP-261216-1048: 省略時に入る操作者も含めて検証する（操作者が担当者になれない人なら 422 SERVICE_RECORD_023。
+        // 担当者を黙って外したり別人に差し替えたりしない。設計書 F07.1「担当者（staff_user_id）の条件」）
+        requireStaffInTeam(staffUserId, teamId);
 
         ServiceRecordEntity duplicate = ServiceRecordEntity.builder()
                 .teamId(teamId)
@@ -342,10 +352,20 @@ public class ServiceRecordService {
 
         BulkCreateMode mode = EnumInputParser.parse(BulkCreateMode.class, request.getMode(), "mode");
 
+        // CMP-261216-1048: 担当者の検証は入口で 1 回の一括判定にまとめる（ループで 1 件ずつ DB を引かない）。
+        // records の要素は @NotNull でないため null が混ざりうる。集計では null 要素を除き、その行の失敗は従来どおり
+        // 行ごとの処理に任せる（BEST_EFFORT はその行だけ FAILED、ALL_OR_NOTHING は全体が失敗して 1 行も残らない）。
+        Set<Long> eligibleStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId,
+                request.getRecords().stream().filter(Objects::nonNull)
+                        .map(CreateServiceRecordRequest::getStaffUserId).toList());
+
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
+            // 1 件でも担当者になれない人がいれば、1 行も保存せずに 422
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
-            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords());
+            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff);
         }
     }
 
@@ -889,13 +909,18 @@ public class ServiceRecordService {
     }
 
     private BulkCreateResponse bulkCreateBestEffort(Long teamId, Long currentUserId,
-                                                     List<CreateServiceRecordRequest> records) {
+                                                     List<CreateServiceRecordRequest> records,
+                                                     Set<Long> eligibleStaff) {
         List<BulkCreateResponse.BulkResultEntry> results = new ArrayList<>();
         int created = 0;
         int failed = 0;
 
         for (int i = 0; i < records.size(); i++) {
             try {
+                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
+                if (records.get(i) != null) {
+                    requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
+                }
                 ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
                 results.add(BulkCreateResponse.BulkResultEntry.builder()
                         .index(i)
@@ -919,6 +944,32 @@ public class ServiceRecordService {
                 .failedCount(failed)
                 .results(results)
                 .build();
+    }
+
+    /**
+     * 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN であることを要求する（CMP-261216-1048）。
+     * 満たさなければ 422（SERVICE_RECORD_023）。存在しない利用者・他チーム・脱退・SUPPORTER・MEMBER・ACTIVE でない利用者も
+     * 同じ 422 にし、利用者の有無や理由を漏らさない。null は「担当者なし」として照会せずに通す。
+     *
+     * <p>判定はカルテの担当者と同じ {@link ScopeContentAccessGate#isActiveTeamStaff}（マスター裁定 2026-12-16。判定を二重に書かない）。
+     * 判定から保存までの間に担当者の在籍・ロールが変わる競合（TOCTOU）は扱わない（設計書 F07.1「担当者（staff_user_id）の条件」）。</p>
+     */
+    private void requireStaffInTeam(Long staffUserId, Long teamId) {
+        if (staffUserId == null) {
+            return;
+        }
+        if (!scopeContentAccessGate.isActiveTeamStaff(staffUserId, teamId)) {
+            throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
+
+    /**
+     * 一括判定の結果（{@link ScopeContentAccessGate#filterActiveTeamStaff}）で担当者を検証する（一括作成用。照会しない）。
+     */
+    private static void requireStaffIn(Set<Long> eligibleStaff, Long staffUserId) {
+        if (staffUserId != null && !eligibleStaff.contains(staffUserId)) {
+            throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
     }
 
     /**

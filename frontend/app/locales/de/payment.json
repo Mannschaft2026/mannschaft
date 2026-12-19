@@ -7,6 +7,7 @@
       "hiddenContent": "Dieser Inhalt ist nicht verfügbar",
       "loading": "Zugriff wird überprüft...",
       "notPayable": "Dieser Inhalt ist Teil eines Mitgliedsbeitrags für Mitglieder. Sobald du Mitglied bist, kannst du bezahlen und ihn ansehen. Weitere Informationen erhältst du bei einem Administrator.",
+      "purchaseUnavailable": "Die Zahlung ist derzeit nicht verfügbar. Weitere Informationen erhältst du bei einem Administrator.",
       "goToTeam": "Teamseite ansehen",
       "goToOrganization": "Organisationsseite ansehen"
     },
@@ -221,7 +222,9 @@
       "pending": "In Vorbereitung",
       "noReceipts": "Keine Quittungen",
       "loadError": "Zahlungsdatensätze konnten nicht geladen werden",
-      "loadReceiptError": "Quittung konnte nicht geladen werden"
+      "loadReceiptError": "Quittung konnte nicht geladen werden",
+      "unknownPaymentItem": "Unbekannter Zahlungsartikel",
+      "unknownScope": "Unbekannte Gruppe"
     },
     "summary": {
       "expired": "Abgelaufen",
@@ -297,6 +300,22 @@
     },
     "ticket": {
       "create_success": "Produkt hinzugefügt"
+    },
+    "purchaseReauth": {
+      "paymentMethod": "Zahlungsmethode",
+      "verifiedEmailRequired": "Für die Bestätigung per E-Mail ist eine verifizierte Kontoadresse erforderlich. Bestätigen Sie Ihre Identität mit einem Passkey.",
+      "verifiedEmailOrPasskeyRequired": "Bestätigen Sie Ihre E-Mail-Adresse in den Einstellungen oder verwenden Sie einen Passkey.",
+      "title": "Kauf bestätigen",
+      "organization": "Organisation",
+      "item": "Artikel",
+      "amount": "Betrag",
+      "passkey": "Mit Passkey bestätigen",
+      "email": "Code an registrierte E-Mail senden",
+      "code": "Bestätigungscode",
+      "verify": "Bestätigen",
+      "error": "Bestätigung fehlgeschlagen. Bitte erneut versuchen.",
+      "unavailable": "Keine Bestätigungsmethode verfügbar.",
+      "cancel": "Abbrechen"
     }
   }
 }

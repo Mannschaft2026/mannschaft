@@ -77,7 +77,15 @@ public enum CirculationErrorCode implements ErrorCode {
 
     /** エクスポートがまだリクエストされていない（状態不整合・409） (Phase 11 4-C) */
     EXPORT_NOT_REQUESTED("CIRCULATION_022",
-            "エクスポートはリクエストされていません", Severity.WARN);
+            "エクスポートはリクエストされていません", Severity.WARN),
+
+    /**
+     * 押印に使えない印鑑（400）。先行リリース 陣 A4-5 T9（CMP-261201-2347）。
+     *
+     * <p>押印される受信者行の所有者の有効な印鑑でないとき（他人の印鑑・存在しない ID・論理削除済み）に、
+     * 区別せず同じ応答で拒否する（存在のオラクルを作らないため）。</p>
+     */
+    INVALID_SEAL("CIRCULATION_023", "押印に使える印鑑ではありません", Severity.WARN);
 
     private final String code;
     private final String message;

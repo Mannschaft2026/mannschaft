@@ -156,7 +156,6 @@ NO_ARG_NOW|com.mannschaft.app.cms.entity.BlogMediaUploadEntity|1
 NO_ARG_NOW|com.mannschaft.app.cms.entity.BlogPostEntity|1
 NO_ARG_NOW|com.mannschaft.app.cms.entity.BlogPostReactionEntity|1
 NO_ARG_NOW|com.mannschaft.app.cms.entity.BlogPostRevisionEntity|1
-NO_ARG_NOW|com.mannschaft.app.cms.entity.BlogPostShareEntity|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogFeedService|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaOrphanCleanupRunner|1
 NO_ARG_NOW|com.mannschaft.app.cms.service.BlogMediaService|1
@@ -458,7 +457,6 @@ NO_ARG_NOW|com.mannschaft.app.payment.service.MemberPaymentService|2
 NO_ARG_NOW|com.mannschaft.app.payment.service.MembershipSubscriptionService|3
 NO_ARG_NOW|com.mannschaft.app.payment.service.MembershipSubscriptionWebhookService|4
 NO_ARG_NOW|com.mannschaft.app.payment.service.PaymentSummaryService|1
-NO_ARG_NOW|com.mannschaft.app.payment.service.StripeWebhookService|1
 NO_ARG_NOW|com.mannschaft.app.performance.controller.PerformanceRecordController|1
 NO_ARG_NOW|com.mannschaft.app.performance.service.PerformanceBatchService|1
 NO_ARG_NOW|com.mannschaft.app.performance.service.PerformanceRecordService|1
