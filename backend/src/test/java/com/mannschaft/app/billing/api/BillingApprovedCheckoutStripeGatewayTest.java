@@ -24,7 +24,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
     private BillingApprovedCheckoutStripeGateway.Terms terms(long initial) {
         return new BillingApprovedCheckoutStripeGateway.Terms(attempt, contract, UUID.fromString("00000000-0000-0000-0000-000000000001"),
                 UUID.fromString("00000000-0000-0000-0000-000000000002"), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000,
-                initial, 3300, "jpy", Instant.parse("2026-12-31T15:00:00Z"), "プラン", "https://example.test/s", "https://example.test/c");
+                initial, 3300, "jpy", Instant.parse("2026-12-31T15:00:00Z"), Instant.parse("2026-12-30T15:00:00Z"), "プラン", "https://example.test/s", "https://example.test/c");
     }
     @Test void 固定金額とmetadataを支払と継続予約へ送る() throws Exception {
         var price = mock(Price.class); var recurring = mock(Price.Recurring.class); var rate = mock(TaxRate.class);

@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 class BillingApprovedCheckoutStripeGateway {
     record Terms(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, String scopeKind, long scopeId,
                  String customer, String price, String taxRate, String taxName, int taxBasisPoints,
-                 long initialAmount, long monthlyAmount, String currency, Instant nextStart,
+                 long initialAmount, long monthlyAmount, String currency, Instant nextStart, Instant expiresAt,
                  String productName, String successUrl, String cancelUrl) { }
 
     Session createCheckout(Terms t) throws StripeException {
@@ -30,7 +30,7 @@ class BillingApprovedCheckoutStripeGateway {
         verifyStripeTerms(t);
         Map<String, String> metadata = metadata(t);
         var params = SessionCreateParams.builder().setCustomer(t.customer()).setCurrency("jpy")
-                .setSuccessUrl(t.successUrl()).setCancelUrl(t.cancelUrl()).putAllMetadata(metadata);
+                .setSuccessUrl(t.successUrl()).setCancelUrl(t.cancelUrl()).setExpiresAt(t.expiresAt().getEpochSecond()).putAllMetadata(metadata);
         if (t.initialAmount() == 0) {
             params.setMode(SessionCreateParams.Mode.SETUP)
                     .setSetupIntentData(SessionCreateParams.SetupIntentData.builder().putAllMetadata(metadata).build());
@@ -80,7 +80,8 @@ class BillingApprovedCheckoutStripeGateway {
                 || blank(t.customer()) || blank(t.price())
                 || blank(t.taxRate()) || blank(t.taxName()) || t.taxBasisPoints() <= 0 || t.taxBasisPoints() > 10000
                 || blank(t.productName()) || blank(t.successUrl()) || blank(t.cancelUrl())
-                || t.initialAmount() < 0 || t.monthlyAmount() <= 0 || !"JPY".equalsIgnoreCase(t.currency()) || t.nextStart() == null)
+                || t.initialAmount() < 0 || t.monthlyAmount() <= 0 || !"JPY".equalsIgnoreCase(t.currency()) || t.nextStart() == null
+                || t.expiresAt() == null || !t.expiresAt().isBefore(t.nextStart()))
             throw new IllegalArgumentException("invalid approved checkout terms");
         var start = t.nextStart().atZone(ZoneId.of("Asia/Tokyo"));
         if (start.getDayOfMonth() != 1 || !start.toLocalTime().equals(java.time.LocalTime.MIDNIGHT))

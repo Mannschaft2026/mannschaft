@@ -39,6 +39,10 @@ class BillingCheckoutAttemptTransactionService {
     @Qualifier("wallClock") private final Clock clock;
 
     record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
+    record Dispatch(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, String scopeKind, long scopeId,
+                    String stripeCustomer, String stripePrice, String stripeTaxRate, String taxName, int taxBasisPoints,
+                    long initialAmount, long monthlyAmount, String currency, Instant nextStart, Instant expiresAt,
+                    String productName, String existingSession) { }
     private record QuoteSnapshot(UUID quoteId, long actorId, String scopeKind, long scopeId, UUID customerId,
             String stripeCustomer, String productKind, String productKey, UUID priceBandVersionId, String stripePrice,
             Integer memberCount, BillingMoney initial, BillingMoney monthly, String tax, String stripeTaxRate, Instant periodStart,
@@ -93,6 +97,30 @@ class BillingCheckoutAttemptTransactionService {
         var attempt = lock(attemptId);
         attempt.attachSession(sessionId, clock.instant());
         contracts.attachStripeSession(attempt.getContractId(), sessionId);
+    }
+
+    /** 起票直前の現権限・顧客・価格・保存見積を再照合し、I/O 用の不変値を返す。 */
+    @Transactional
+    Dispatch dispatch(UUID attemptId, long actorId, String session, UUID approvalId) {
+        var attempt = lock(attemptId);
+        requireOwner(attempt, actorId, session, approvalId);
+        verifyCurrentQuoteForReplay(attempt, actorId);
+        if (attempt.getStatus() != BillingCheckoutAttemptStatus.RESERVED
+                && attempt.getStatus() != BillingCheckoutAttemptStatus.CHECKOUT_READY) throw required();
+        BillingQuoteSnapshot q = quotes.findById(attempt.getQuoteId()).orElseThrow(this::required);
+        String taxRate = quoteRows.findByIdAndDeletedAtIsNull(q.quoteId())
+                .map(BillingQuoteEntity::getStripeTaxRateRef).filter(value -> !value.isBlank()).orElseThrow(this::required);
+        Instant expires = attempt.getCreatedAt().plusSeconds(23 * 3600L);
+        Instant beforeNextMonth = attempt.getNextStartAt().minusSeconds(60);
+        if (expires.isAfter(beforeNextMonth)) expires = beforeNextMonth;
+        if ((attempt.getStatus() == BillingCheckoutAttemptStatus.RESERVED && !expires.isAfter(clock.instant().plusSeconds(30 * 60L)))
+                || !attempt.getCreatedAt().plusSeconds(23 * 3600L).isAfter(clock.instant())) throw required();
+        if (q.nextMonthlyTotal().taxRateBasisPoints() == null) throw required();
+        return new Dispatch(attempt.getId(), attempt.getContractId(), q.quoteId(), approvalId,
+                q.scopeKind().name(), q.scopeId(), attempt.getStripeCustomerRef(), attempt.getStripePriceRef(), taxRate,
+                q.nextMonthlyTotal().taxName(), q.nextMonthlyTotal().taxRateBasisPoints(), attempt.getInitialAmount(),
+                attempt.getMonthlyAmount(), attempt.getCurrency(), attempt.getNextStartAt(), expires, q.productKey(),
+                attempt.getStripeSessionRef());
     }
 
     @Transactional
