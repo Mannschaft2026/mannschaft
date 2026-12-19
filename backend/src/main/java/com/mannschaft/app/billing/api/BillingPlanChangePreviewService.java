@@ -20,6 +20,7 @@ import com.mannschaft.app.billing.api.dto.BillingChangePreviewResponse;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,7 +63,8 @@ public class BillingPlanChangePreviewService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // 契約を読んだ後に別要求が価格を昇格しても、見積りは昇格後のACTIVEを参照する。
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public BillingChangePreviewResponse preview(
             long actorId, UUID contractId, BillingChangePreviewRequest request, String requestBody) {
         BillingContractEntity contract = loadManageable(actorId, contractId);
