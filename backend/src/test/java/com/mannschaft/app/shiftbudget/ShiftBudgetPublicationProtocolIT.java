@@ -37,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -368,11 +369,10 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     void reservedRecordUsesCurrentSlotDateHoursAndAssignedUsersAndReplaysTheStoredResult() {
         var executionId = UUID.randomUUID();
         var workDate = SLOT_DATE.plusDays(1);
-        jdbc.update("""
-                UPDATE shift_slots SET slot_date = ?, start_time = '22:00:00', end_time = '01:30:00',
-                    ends_next_day = TRUE WHERE id = ?
-                """, workDate, slotId);
-        reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId));
+        tx.executeWithoutResult(status -> slots.findById(slotId).orElseThrow().applyUpdate(
+                workDate, LocalTime.of(22, 0), LocalTime.of(1, 30), null, null, null, null, true));
+        assertThat(reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
 
         var first = reservedRecord.execute(recordKey(executionId, ACTOR), teamId, date -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
@@ -399,18 +399,21 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void reservedRecordSkipsDeletedMissingAndUnassignedSlotsWithoutResolvingBudgetInputs() {
-        var missing = OperationKey.record(UUID.randomUUID(), scheduleId, GENERATION, Long.MAX_VALUE, ACTOR);
+        var executionId = UUID.randomUUID();
+        assertThat(reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
+        var missing = OperationKey.record(executionId, scheduleId, GENERATION, Long.MAX_VALUE, ACTOR);
         assertThat(reservedRecord.execute(missing, teamId, date -> {
             throw new AssertionError("存在しない勤務枠の計上入力を解決した");
         }).outcome()).isEqualTo(Outcome.SLOT_UNAVAILABLE);
 
-        var unassigned = recordKey(UUID.randomUUID(), ACTOR + 1);
+        var unassigned = recordKey(executionId, ACTOR + 1);
         assertThat(reservedRecord.execute(unassigned, teamId, date -> {
             throw new AssertionError("割当されていない利用者の計上入力を解決した");
         }).outcome()).isEqualTo(Outcome.USER_UNASSIGNED);
 
         jdbc.update("UPDATE shift_slots SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", slotId);
-        var deleted = recordKey(UUID.randomUUID(), ACTOR);
+        var deleted = recordKey(executionId, ACTOR);
         assertThat(reservedRecord.execute(deleted, teamId, date -> {
             throw new AssertionError("削除済み勤務枠の計上入力を解決した");
         }).outcome()).isEqualTo(Outcome.SLOT_UNAVAILABLE);
@@ -422,7 +425,10 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void rateFailureRollsBackWithItsJournalAndHandoffIsWrittenOnceAfterRetry() {
-        var key = recordKey(UUID.randomUUID(), ACTOR);
+        var executionId = UUID.randomUUID();
+        assertThat(reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
+        var key = recordKey(executionId, ACTOR);
         assertThatThrownBy(() -> reservedRecord.execute(key, teamId, date -> {
             throw new IllegalStateException("時給の読み取りに失敗");
         })).isInstanceOf(IllegalStateException.class).hasMessage("時給の読み取りに失敗");
@@ -454,7 +460,10 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         })).isEqualTo(committed);
         assertThat(failureReasons()).containsExactly("MISSING");
 
-        var another = reservedRecord.execute(recordKey(UUID.randomUUID(), ACTOR), teamId,
+        var anotherExecution = UUID.randomUUID();
+        assertThat(reservedCleanup.execute(anotherExecution, scheduleId, GENERATION, Set.of(organizationId)).accepted())
+                .isTrue();
+        var another = reservedRecord.execute(recordKey(anotherExecution, ACTOR), teamId,
                 date -> Optional.of(new Input(allocationId, organizationId, BigDecimal.ZERO)));
         assertThat(another.outcome()).isEqualTo(Outcome.HANDED_OFF);
         assertThat(another.rateProblem()).isEqualTo(ShiftBudgetReservedPublicationRecord.RateProblem.NON_POSITIVE);
