@@ -1,6 +1,8 @@
 package com.mannschaft.app.tournament.fee;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.CheckoutResponse;
@@ -86,8 +88,7 @@ public class TournamentFeeController {
             @PathVariable Long tournamentId,
             @PathVariable UUID feeId,
             @PathVariable Long teamId) {
-        CheckoutResponse response =
-                feeService.checkout(orgId, tournamentId, feeId, teamId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        // 金額・Stripe Price・対象チームに結び付く承認と一意試行が揃うまで旧入口を停止する。
+        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 }
