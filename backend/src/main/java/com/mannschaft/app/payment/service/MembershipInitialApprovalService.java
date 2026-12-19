@@ -64,6 +64,8 @@ public class MembershipInitialApprovalService {
                 || attempt.beneficiaryId() != beneficiaryId) throw required();
         var saved = parse(attempt.snapshot());
         if (!java.util.Objects.equals(saved.anchorDay(), anchorDay)) throw required();
+        quotes.requireProxyPayment(actor.userId());
+        quotes.requireSameProxyContext(saved);
         access.requireSubscriptionPurchase(itemId, actor.userId(), beneficiaryId);
         var binding = binding(actor, saved, attempt.snapshot());
         String stage = attempt.stage();

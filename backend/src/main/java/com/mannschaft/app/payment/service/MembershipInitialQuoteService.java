@@ -21,6 +21,7 @@ import com.mannschaft.app.payment.recovery.FeeRecoveryCalculator;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.proxy.ProxyInputContext;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -40,18 +41,38 @@ public class MembershipInitialQuoteService {
     private final PaymentFeeCalculator calculator;
     private final FeeRecoveryBalanceRepository balances;
     private final StripePaymentProvider stripe;
+    private final ProxyInputContext proxy;
 
     public record Quote(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, String itemName,
                         ScopeKind scopeKind, Long scopeId, Long organizationId, String customerId,
                         String paymentMethodId, String productId, String oneTimePriceId,
                         BillingInterval interval, long nextChargeAt, FeeBreakdown fee,
-                        FeePolicy policy, ApprovedChargeSnapshot charge) { }
+                        FeePolicy policy, ApprovedChargeSnapshot charge, boolean proxyMode,
+                        Long proxySubjectId, Long proxyConsentId, String proxyInputSource) { }
+
+    /** 代理入力の場合も署名済み払い手と検証済み PAYMENT スコープを一致させる。 */
+    public void requireProxyPayment(Long payerId) {
+        if (proxy.isProxy() && (!java.util.Objects.equals(proxy.getValidatedActorUserId(), payerId)
+                || !proxy.hasScope("PAYMENT"))) {
+            throw new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
+        }
+    }
+
+    public void requireSameProxyContext(Quote saved) {
+        if (proxy.isProxy() != saved.proxyMode()
+                || !java.util.Objects.equals(proxy.getSubjectUserId(), saved.proxySubjectId())
+                || !java.util.Objects.equals(proxy.getConsentId(), saved.proxyConsentId())
+                || !java.util.Objects.equals(proxy.getInputSource(), saved.proxyInputSource())) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
 
     public Quote resolve(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, Long fixedNextChargeAt) {
         return resolve(itemId, beneficiaryId, payerId, anchorDay, fixedNextChargeAt, false);
     }
 
     public Quote resolve(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, Long fixedNextChargeAt, boolean retry) {
+        requireProxyPayment(payerId);
         access.requireSubscriptionPurchase(itemId, payerId, beneficiaryId);
         var item = items.findByIdOrThrow(itemId);
         if (!Boolean.TRUE.equals(item.getIsRecurring())) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING);
@@ -94,6 +115,7 @@ public class MembershipInitialQuoteService {
         if (next <= java.time.Instant.now().getEpochSecond()) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
         return new Quote(itemId, beneficiaryId, payerId, anchorDay, item.getName(), scope, scopeId,
                 item.getOrganizationId(), customer.getStripeCustomerId(), customer.getDefaultPaymentMethod(),
-                item.getStripeProductId(), item.getStripePriceId(), interval, next, fee, policy, charge);
+                item.getStripeProductId(), item.getStripePriceId(), interval, next, fee, policy, charge,
+                proxy.isProxy(), proxy.getSubjectUserId(), proxy.getConsentId(), proxy.getInputSource());
     }
 }

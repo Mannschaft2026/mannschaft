@@ -437,6 +437,13 @@ public class MembershipSubscriptionService {
     /** 永続化済みの同一加入意図だけを起票し、外部応答喪失後も同じキーで回収する。 */
     @Transactional
     public MembershipSubscriptionEntity subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
+        // 退会側と同じ users → subscription の順で固定する。2人の順序も固定しデッドロックを避ける。
+        Long first = Math.min(quote.payerId(), quote.beneficiaryId());
+        Long second = Math.max(quote.payerId(), quote.beneficiaryId());
+        if (!withdrawalStateQueryService.lockIsActive(first)
+                || (!first.equals(second) && !withdrawalStateQueryService.lockIsActive(second))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
         initialAttempts.lockStarted(attemptId);
         var item = paymentItemRepository.findByIdForUpdate(quote.itemId())
                 .orElseThrow(() -> new BusinessException(com.mannschaft.app.payment.PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));

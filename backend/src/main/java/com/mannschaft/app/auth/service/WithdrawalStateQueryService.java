@@ -102,6 +102,12 @@ public class WithdrawalStateQueryService {
         return UUID.fromString(dashed.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /** 呼出元の書込トランザクション終了までユーザー行をロックして ACTIVE を判定する。 */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public boolean lockIsActive(Long userId) {
+        return userId != null && userRepository.findActiveFlagForUpdateIncludingDeleted(userId).orElse(0) == 1;
+    }
+
     /**
      * 退会申請中のユーザー ID を返す（PR-4 の再照合バッチの起点・Codex 検分2巡目 P1-2）。
      *
