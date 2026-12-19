@@ -317,7 +317,7 @@ GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&s
 - 価格の有効期間は半開区間 `[effectiveFrom, effectiveUntil)`。直前の確定版の終了日時が未設定の場合だけ次版の開始日時で閉じ、同時にその版のすべての band の終期を揃える。明示終了と次版の開始の間に空白がある場合、空白期間の販売は不可とする。旧価格、旧カタログ、無料への自動切替は行わない。
 - 開始未来の確定版は `SCHEDULED`。通常の切替ではA→B→Cの順に `ACTIVE` が変わる。BとCの開始を過ぎてから初めて価格を読み取る場合も、初回の読み取りでその時刻に有効な版だけを選択する。期限切れの予約は `SCHEDULED` に残さず履歴化する。繰り返しの読み取りや同時操作で切替や履歴を重複させない。
 - 取消の対象は `DRAFT`・`READY`・`PROVISION_FAILED` の対象版だけ。確定済みの `SCHEDULED` および `ACTIVE` の取消は従来どおり409。既存契約と遅着した請求の価格 FK、Stripe Price 参照、保存済み金額・税 snapshot は保持し、新規販売・見積もりと既存契約の次周期では、それぞれの価格確定時点に有効な版を選ぶ。
-- 旧版が価格の読み書きを行う間は複数予約を許可しない。DB 移行と全読み書き経路の配備が揃った後の解禁条件、および旧版へ戻すときの条件は [データモデル](01_data_model.md)の移行条件に従う。
+- 複数予約の追加作成は `mannschaft.billing.multiple-future-reservations-enabled=true` で解禁する（既定は `false`）。未移行の系列は設定が無効な間、旧規則に従う。解禁後に設定を戻しても、許可印のある系列の価格の読取・確定には新規則を適用する。解禁と旧版へ戻す条件は[データモデル](01_data_model.md)を参照。
 
 - **バリデーション（マスタ整合の一次防御・01 §7）**:
   - `plan_features` 置換: 各 featureKey が `feature_catalog` に実在しなければ 400。
