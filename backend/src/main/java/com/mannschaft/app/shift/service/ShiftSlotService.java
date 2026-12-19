@@ -68,6 +68,7 @@ public class ShiftSlotService {
     private final ShiftSlotRepository slotRepository;
     private final ShiftPositionRepository positionRepository;
     private final ShiftScheduleRepository scheduleRepository;
+    private final ShiftPublicationReservationService publicationReservations;
     /** 手動割当の操作履歴（誰がいつ割り当て・解除したか）を記録するための履歴表。 */
     private final ShiftAssignmentRepository assignmentRepository;
     private final ShiftRequestRepository requestRepository;
@@ -259,7 +260,7 @@ public class ShiftSlotService {
         //  - 割当を置換するとき: 新しく入る人
         //  - 日付・時刻・日跨ぎを変えるとき: 変更後に枠にいる全員（もともといる人も、変更後の時刻で）
         //  - note だけの更新・既存の重なりが残る人だけの置換は判定しない（既存の重なりを理由に止めない）
-        requireNoOverlapAfterUpdate(entity, req, before);
+        guardUpdatedSlotInputs(entity, req, before);
 
         if (req.getSlotDate() != null && !req.getSlotDate().equals(entity.getSlotDate())) {
             if (!Boolean.TRUE.equals(req.getMoveRequestsConfirmed())
@@ -352,6 +353,9 @@ public class ShiftSlotService {
         // 判定は書き込みより前。重なれば 409 SHIFT_042 で何も保存しない。
         List<Long> addedUserIds = currentUserIds.stream().filter(id -> !before.contains(id)).toList();
         requireNoOverlap(entity, addedUserIds, List.of());
+        if (!currentUserIds.equals(before)) {
+            publicationReservations.requireNoActiveReservationForSlotMutation(parent.getId());
+        }
 
         // managed entity を直接ミューテート（toBuilder().build() 行重複バグ回避）。
         entity.updateAssignedUserIds(serializeUserIds(currentUserIds));
@@ -396,6 +400,7 @@ public class ShiftSlotService {
         // 同じシフト表の時間が重なる枠に受諾者がいれば拒否する（部分重なりも。CMP-261125-2115 AC-16）。
         // 交代は承認時にだけ判定する。交代依頼・枠・履歴のどれも変えずに 409 を返す。
         requireNoOverlap(slot, List.of(accepterId), List.of());
+        publicationReservations.requireNoActiveReservationForSlotMutation(slot.getScheduleId());
 
         List<Long> after = new ArrayList<>(before);
         after.set(requesterIndex, accepterId);
@@ -441,11 +446,11 @@ public class ShiftSlotService {
     }
 
     /**
-     * 枠更新（E3/E4）の重なり判定。変更後の日付・時刻・日跨ぎで判定する。呼び出しは {@code applyUpdate} の前。
+     * 枠の入力が変わるときは公開予約を照合し、変更後の日付・時刻・日跨ぎで重なりを判定する。
      *
      * @param before 更新前（親・枠のロック後の現在値）の割当
      */
-    private void requireNoOverlapAfterUpdate(ShiftSlotEntity entity, UpdateShiftSlotRequest req, List<Long> before) {
+    private void guardUpdatedSlotInputs(ShiftSlotEntity entity, UpdateShiftSlotRequest req, List<Long> before) {
         java.time.LocalDate date = req.getSlotDate() != null ? req.getSlotDate() : entity.getSlotDate();
         java.time.LocalTime start = req.getStartTime() != null ? req.getStartTime() : entity.getStartTime();
         java.time.LocalTime end = req.getEndTime() != null ? req.getEndTime() : entity.getEndTime();
@@ -455,6 +460,9 @@ public class ShiftSlotService {
                 || !end.equals(entity.getEndTime())
                 || endsNextDay != entity.isEndsNextDay();
         List<Long> after = req.getAssignedUserIds() != null ? req.getAssignedUserIds() : before;
+        if (timeChanged || !after.equals(before)) {
+            publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
+        }
 
         List<Long> toCheck;
         if (timeChanged) {
@@ -576,6 +584,7 @@ public class ShiftSlotService {
         }
         // 時間が重なる枠への移動は 409 で拒否する（書き換え前に判定する）。移動元は外す当人なので突き合わせない。
         requireNoOverlap(target, List.of(movingUserId), List.of(source.getId()));
+        publicationReservations.requireNoActiveReservationForSlotMutation(scheduleId);
 
         List<Long> sourceAfter = new ArrayList<>(sourceBefore);
         sourceAfter.remove(movingUserId);
@@ -611,6 +620,7 @@ public class ShiftSlotService {
     public void deleteSlot(Long slotId) {
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
         lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
         // 枠で削除日時を一度だけ確定し、配下の希望・割当へ同じDB値をコピーする。
         if (slotRepository.softDeleteById(slotId) != 1) {
             throw new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
