@@ -41,44 +41,44 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
     @Test void 期限切れの未消費見積だけを消し不確定試行は残す() {
         UUID approval = UUID.randomUUID();
         UUID id = UUID.randomUUID();
-        var prepared = new MembershipApprovalAttemptStore.Attempt(id, approval, "RESUME", 99998L,
+        var prepared = new MembershipApprovalAttemptStore.Attempt(id, approval, "SUBSCRIBE", 99998L,
                 99999L, 2002L, "b".repeat(64), "snapshot", "PREPARED", null, null);
         store.prepare(prepared);
         UUID activeId = UUID.randomUUID();
-        var active = new MembershipApprovalAttemptStore.Attempt(activeId, UUID.randomUUID(), "RESUME", 99997L,
+        var active = new MembershipApprovalAttemptStore.Attempt(activeId, UUID.randomUUID(), "SUBSCRIBE", 99997L,
                 99999L, 2002L, "d".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(active);
         jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 6 MINUTE WHERE id IN (?, ?)", id.toString(), activeId.toString());
         assertThat(store.findByApproval(approval)).isEmpty();
-        var next = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "RESUME", 99998L,
+        var next = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 99998L,
                 99999L, 2002L, "c".repeat(64), "snapshot", "PREPARED", null, null);
         store.prepare(next);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = ?", Integer.class, id.toString())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = ?", Integer.class, activeId.toString())).isOne();
     }
 
-    @Test void 二つの承認済み見積から実行できるのは一件だけ() {
+    @Test void 二つの加入見積から実行できるのは一件だけ() {
         long itemId = 900000000000000000L + Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 1000000000L);
         UUID firstId = UUID.randomUUID();
         UUID secondId = UUID.randomUUID();
-        store.prepare(new MembershipApprovalAttemptStore.Attempt(firstId, UUID.randomUUID(), "RESUME", itemId,
+        store.prepare(new MembershipApprovalAttemptStore.Attempt(firstId, UUID.randomUUID(), "SUBSCRIBE", itemId,
                 1001L, 2002L, "a".repeat(64), "first", "PREPARED", null, null));
-        store.prepare(new MembershipApprovalAttemptStore.Attempt(secondId, UUID.randomUUID(), "RESUME", itemId,
+        store.prepare(new MembershipApprovalAttemptStore.Attempt(secondId, UUID.randomUUID(), "SUBSCRIBE", itemId,
                 1001L, 2002L, "a".repeat(64), "second", "PREPARED", null, null));
         assertThat(store.advance(firstId, "PREPARED", "RESERVED", null, null)).isTrue();
         assertThatThrownBy(() -> store.advance(secondId, "PREPARED", "RESERVED", null, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    @Test void 古い不確定試行は自動再送せず排他も維持する() {
+    @Test void 古い加入試行は自動再送せず排他も維持する() {
         UUID id = UUID.randomUUID();
-        var attempt = new MembershipApprovalAttemptStore.Attempt(id, UUID.randomUUID(), "RESUME", 88881L,
+        var attempt = new MembershipApprovalAttemptStore.Attempt(id, UUID.randomUUID(), "SUBSCRIBE", 88881L,
                 88882L, 2002L, "a".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(attempt);
         assertThat(store.withinRetryWindow(id)).isTrue();
         jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 13 HOUR WHERE id = ?", id.toString());
         assertThat(store.withinRetryWindow(id)).isFalse();
-        var replacement = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "RESUME", 88881L,
+        var replacement = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 88881L,
                 88882L, 2002L, "b".repeat(64), "snapshot", "RESERVED", null, null);
         assertThatThrownBy(() -> store.reserve(replacement)).isInstanceOf(DataIntegrityViolationException.class);
     }
