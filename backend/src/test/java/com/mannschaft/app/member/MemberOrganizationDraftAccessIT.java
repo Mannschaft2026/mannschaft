@@ -305,7 +305,9 @@ class MemberOrganizationDraftAccessIT extends AbstractMySqlIntegrationTest {
     private Long actor(String name, String role, Long scope) {
         Long id = saveUser(name);
         MembershipTestHelper.insertMembership(em, id, ScopeType.ORGANIZATION, scope, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, id, role, null, scope);
+        if (!"MEMBER".equals(role)) {
+            MembershipTestHelper.insertUserRole(em, id, role, null, scope);
+        }
         return id;
     }
 
