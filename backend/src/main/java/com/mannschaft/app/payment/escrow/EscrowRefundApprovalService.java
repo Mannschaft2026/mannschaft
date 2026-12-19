@@ -29,6 +29,7 @@ public class EscrowRefundApprovalService {
     private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Request(Long amount, FeeBearer feeBearer, String reason, String reasonDetail) { }
+    public record LockedAttempt(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote) { }
     public record Prepared(UUID transactionId, UUID escrowId, String operation, String currency,
                            FeeBearer feeBearer, Long settlementAmount, Long stripeRefundAmount, Long residualBefore,
                            String payerName, String payeeName, boolean explicitTransferReversal,
@@ -82,7 +83,7 @@ public class EscrowRefundApprovalService {
 
     /** 返金送信 transaction で既存試行と現在の認可・正本をロックして再照合する。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public EscrowRefundAttempt lockApproved(UUID escrowId, UUID approvalId, Request request, PaymentApprovalActor actor) {
+    public LockedAttempt lockApproved(UUID escrowId, UUID approvalId, Request request, PaymentApprovalActor actor) {
         var normalized = normalize(request);
         var current = charges.previewRefundForUpdate(escrowId, null, normalized.feeBearer(), actor.userId());
         if (memberRefundAttempts.existsActiveForEscrow(escrowId, MemberRefundAttemptEntity.Status.FAILED)) throw required();
@@ -91,7 +92,7 @@ public class EscrowRefundApprovalService {
         var quote = attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
                 ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId()) : current;
         validateExisting(attempt, quote, normalized, actor);
-        return attempt;
+        return new LockedAttempt(attempt, quote);
     }
 
     private void validateExisting(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote,

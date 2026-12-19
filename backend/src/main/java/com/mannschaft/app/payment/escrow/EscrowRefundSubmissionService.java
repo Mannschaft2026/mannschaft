@@ -18,13 +18,14 @@ public class EscrowRefundSubmissionService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ConnectChargeService.RefundResult submit(UUID escrowId, UUID approvalId,
             EscrowRefundApprovalService.Request request, PaymentApprovalActor actor) {
-        var attempt = approvals.lockApproved(escrowId, approvalId, request, actor);
+        var locked = approvals.lockApproved(escrowId, approvalId, request, actor);
+        var attempt = locked.attempt();
         if (attempt.getStatus() == EscrowRefundAttempt.Status.COMPLETED) {
             return new ConnectChargeService.RefundResult(escrowId, attempt.getResultStatus(),
                     attempt.getRefundedAmount(), attempt.getResidualAmount());
         }
         var result = charges.refundInApprovedTransaction(escrowId, attempt.getRequestedAmount(),
-                attempt.getFeeBearer(), attempt.getReason(), attempt.getReasonDetail(), actor.userId());
+                attempt.getFeeBearer(), attempt.getReason(), attempt.getReasonDetail(), actor.userId(), locked.quote());
         attempt.complete(result);
         attempts.saveAndFlush(attempt);
         return result;

@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.escrow;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.FeeBreakdown;
 import com.mannschaft.app.payment.FeePolicy;
@@ -857,18 +858,20 @@ public class ConnectChargeService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                String reason, String reasonDetail, Long actorUserId) {
-        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId);
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, null);
     }
 
     /** 承認予約・試行更新と同じ transaction に既存の返金処理を参加させる。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public RefundResult refundInApprovedTransaction(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
-                                                     String reason, String reasonDetail, Long actorUserId) {
-        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId);
+                                                     String reason, String reasonDetail, Long actorUserId,
+                                                     RefundQuote approvedQuote) {
+        if (approvedQuote == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, approvedQuote);
     }
 
     private RefundResult refundInternal(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
-                                        String reason, String reasonDetail, Long actorUserId) {
+                                        String reason, String reasonDetail, Long actorUserId, RefundQuote approvedQuote) {
         EscrowTransactionEntity escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
@@ -877,6 +880,9 @@ public class ConnectChargeService {
 
         // 承認時と実行時で同じ計算を使う。エスクロー行ロック下で残額を再評価する。
         RefundQuote quote = quoteRefund(escrow, amountMinor, feeBearer);
+        if (approvedQuote != null && !approvedQuote.equals(quote)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
 
         // 冪等: 既に終端状態（全額返金/取消済み）なら no-op（Stripe を呼ばない・二重返金しない）。
         if ("NO_OP".equals(quote.operation())) {
