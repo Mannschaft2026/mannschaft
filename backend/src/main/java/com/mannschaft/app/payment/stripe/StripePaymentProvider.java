@@ -135,7 +135,7 @@ public interface StripePaymentProvider {
     ExplicitRefundDetails retrieveExplicitRefund(String refundId);
 
     record ExplicitRefundDetails(String refundId, String status, String paymentIntentId, String chargeId,
-                                 long amountMinor, String currency, String attemptKey) { }
+                                 long amountMinor, String currency, String attemptKey, String memberPaymentId, String refundedBy) { }
 
 
     /**

@@ -38,4 +38,16 @@ describe('MemberRefundDialog', () => {
     expect(execute).toHaveBeenCalledOnce()
     expect(wrapper.emitted('submitted')).toHaveLength(1)
   })
+  it('既存返金の確認では復旧用の承認を準備する', async () => {
+    prepare.mockImplementation(async () => {
+      prepared.value = { transactionId: 'b', paymentId: 3, itemName: 'fee', recipientName: 'payer', scopeName: 'team', amountMinor: 1025, currency: 'JPY', feeBearer: 'PLATFORM' }
+    })
+    await mountSuspended(MemberRefundDialog, {
+      props: { visible: true, scopeType: 'team', scopeId: '1', itemId: 2, paymentId: 3, recovery: true }, global: { stubs },
+    })
+    await flushPromises()
+    expect(prepare).toHaveBeenCalledWith('team', '1', 2, 3, true)
+    expect(execute).not.toHaveBeenCalled()
+  })
+
 })

@@ -1,6 +1,9 @@
 {
   "payment": {
     "refundApproval": {
+      "recoveryButton": "查询退款状态",
+      "recoveryTitle": "查询退款状态",
+      "recoveryRecipient": "查询 {item} — {recipient} 的现有退款",
       "succeeded": "退款已确认。",
       "button": "退款",
       "title": "确认退款内容",

@@ -3,7 +3,7 @@ import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import { parseApiError } from '~/utils/apiError'
 
-const props = defineProps<{ visible: boolean, scopeType: 'team' | 'organization', scopeId: string, itemId: number, paymentId: number }>()
+const props = defineProps<{ visible: boolean, scopeType: 'team' | 'organization', scopeId: string, itemId: number, paymentId: number, recovery?: boolean }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; submitted: [status: 'SUBMITTED' | 'SUCCEEDED'] }>()
 const { t } = useI18n()
 const approval = useMemberRefundApproval()
@@ -21,7 +21,7 @@ async function prepare() {
   error.value = ''
   approval.clear()
   try {
-    await approval.prepare(props.scopeType, props.scopeId, props.itemId, props.paymentId)
+    await approval.prepare(props.scopeType, props.scopeId, props.itemId, props.paymentId, props.recovery)
     if (current === generation && props.visible) reauthOpen.value = true
   } catch (e: unknown) {
     if (current === generation) error.value = parseApiError(e).message || t('payment.refundApproval.error')
@@ -50,7 +50,7 @@ async function execute() {
 }
 async function authenticated() { reauthOpen.value = false; verified.value = true; await execute() }
 function close() { emit('update:visible', false) }
-watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.paymentId], () => {
+watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.paymentId, props.recovery], () => {
   generation++
   approval.clear()
   reauthOpen.value = false
@@ -62,7 +62,7 @@ watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.
 </script>
 
 <template>
-  <Dialog :visible="visible && !reauthOpen" modal :header="t('payment.refundApproval.title')" @update:visible="v => { if (!v) close() }">
+  <Dialog :visible="visible && !reauthOpen" modal :header="t(props.recovery ? 'payment.refundApproval.recoveryTitle' : 'payment.refundApproval.title')" @update:visible="v => { if (!v) close() }">
     <LoadingBounce v-if="loading" />
     <template v-else>
       <p>{{ t('payment.refundApproval.fee') }}</p>
@@ -75,7 +75,7 @@ watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.
     v-if="approval.prepared.value"
     :open="reauthOpen"
     :organization="approval.prepared.value.scopeName"
-    :item="`${t('payment.refundApproval.recipient', { item: approval.prepared.value.itemName, recipient: approval.prepared.value.recipientName })} — ${t('payment.refundApproval.fee')}`"
+    :item="`${t(props.recovery ? 'payment.refundApproval.recoveryRecipient' : 'payment.refundApproval.recipient', { item: approval.prepared.value.itemName, recipient: approval.prepared.value.recipientName })} — ${t('payment.refundApproval.fee')}`"
     :amount="t('payment.refundApproval.amount', { amount: approval.prepared.value.amountMinor.toLocaleString(), currency: approval.prepared.value.currency })"
     :passkey-available="approval.passkeyAvailable.value"
     :email-available="true"

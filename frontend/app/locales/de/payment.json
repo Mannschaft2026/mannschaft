@@ -1,6 +1,9 @@
 {
   "payment": {
     "refundApproval": {
+      "recoveryButton": "Erstattungsstatus prüfen",
+      "recoveryTitle": "Erstattungsstatus prüfen",
+      "recoveryRecipient": "Bestehende Erstattung für {item} — {recipient} prüfen",
       "succeeded": "Die Erstattung wurde bestätigt.",
       "button": "Erstatten",
       "title": "Erstattung prüfen",

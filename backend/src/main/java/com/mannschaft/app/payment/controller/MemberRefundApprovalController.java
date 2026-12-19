@@ -36,6 +36,7 @@ public class MemberRefundApprovalController {
     private final PaymentApprovalRateLimit limit;
 
     public record Transaction(@NotNull UUID transactionId) { }
+    public record Recovery(UUID attemptId) { }
     public record Passkey(@NotNull UUID transactionId, @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion) { }
     public record Email(@NotNull UUID transactionId, @NotBlank String code) { }
 
@@ -59,6 +60,24 @@ public class MemberRefundApprovalController {
             @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId, HttpServletRequest request) {
         var actor = actor(request);
         return ApiResponse.of(refunds.prepare(scope(scopeType), scopeId, itemId, paymentId, actor));
+    }
+
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
+    @PostMapping("/recovery/prepare")
+    public ApiResponse<MemberRefundApprovalService.Prepared> prepareRecovery(@PathVariable String scopeType,
+            @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
+            @RequestBody @Valid Recovery body, HttpServletRequest request) {
+        var actor = actor(request);
+        return ApiResponse.of(refunds.prepareRecovery(scope(scopeType), scopeId, itemId, paymentId, body.attemptId(), actor));
+    }
+
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")
+    @PostMapping("/recovery/complete")
+    public ApiResponse<MemberRefundApprovalService.Reservation> recover(@PathVariable String scopeType,
+            @PathVariable Long scopeId, @PathVariable Long itemId, @PathVariable Long paymentId,
+            @RequestBody @Valid Transaction body, HttpServletRequest request) {
+        var actor = actor(request);
+        return ApiResponse.of(refunds.recover(scope(scopeType), scopeId, itemId, paymentId, body.transactionId(), actor));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存決済の返金義務を履行するため")

@@ -1,6 +1,9 @@
 {
   "payment": {
     "refundApproval": {
+      "recoveryButton": "返金状況を確認",
+      "recoveryTitle": "返金状況の確認",
+      "recoveryRecipient": "{item} — {recipient} の既存の返金を確認",
       "succeeded": "返金が確定しました。",
       "button": "返金",
       "title": "返金内容の確認",

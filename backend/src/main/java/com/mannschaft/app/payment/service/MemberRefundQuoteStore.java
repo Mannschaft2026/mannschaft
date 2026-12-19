@@ -24,15 +24,25 @@ public class MemberRefundQuoteStore {
     private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Draft(Long userId, String sessionHash, Long paymentId,
-                        StripePaymentProvider.RefundableCharge charge, String bindingHash) { }
+                        StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID recoveryAttemptId) { }
 
     public void save(UUID approvalId, PaymentApprovalActor actor, Long paymentId,
                      StripePaymentProvider.RefundableCharge charge, String bindingHash) {
         try {
-            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash));
+            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, null));
             if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key(approvalId), value, LIFETIME))) throw required();
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("会費返金見積を保存できません", e);
+        }
+    }
+
+    public void saveRecovery(UUID approvalId, PaymentApprovalActor actor, Long paymentId,
+                             StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID attemptId) {
+        try {
+            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, attemptId));
+            if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key(approvalId), value, LIFETIME))) throw required();
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("返金復旧見積を保存できません", e);
         }
     }
 

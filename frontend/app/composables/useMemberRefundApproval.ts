@@ -17,17 +17,19 @@ export function useMemberRefundApproval() {
   const api = useApi()
   const prepared = ref<PreparedMemberRefund | null>(null)
   const root = ref('')
+  const recovering = ref(false)
   const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
   function transaction() {
     if (!prepared.value || !root.value) throw new Error('refund_not_prepared')
     return { transactionId: prepared.value.transactionId }
   }
-  async function prepare(scope: ScopeType, scopeId: string, itemId: number, paymentId: number) {
+  async function prepare(scope: ScopeType, scopeId: string, itemId: number, paymentId: number, recovery = false) {
     const path = `/api/v1/${scope === 'team' ? 'teams' : 'organizations'}/${scopeId}/payment-items/${itemId}/payments/${paymentId}/refund`
-    const response = await api<{ data: PreparedMemberRefund }>(`${path}/approvals/prepare`, { method: 'POST' })
+    const response = await api<{ data: PreparedMemberRefund }>(`${path}/approvals/${recovery ? 'recovery/prepare' : 'prepare'}`, { method: 'POST', ...(recovery ? { body: {} } : {}) })
     if (response.data.paymentId !== paymentId || !response.data.transactionId || !response.data.currency
       || !Number.isSafeInteger(response.data.amountMinor) || response.data.amountMinor <= 0) throw new Error('invalid_refund_snapshot')
     root.value = path
+    recovering.value = recovery
     prepared.value = response.data
   }
   async function authenticatePasskey() {
@@ -52,8 +54,8 @@ export function useMemberRefundApproval() {
     return true
   }
   async function execute() {
-    return api<{ data: { attemptId: string, status: string } }>(root.value, { method: 'POST', body: transaction() })
+    return api<{ data: { attemptId: string, status: string } }>(recovering.value ? `${root.value}/approvals/recovery/complete` : root.value, { method: 'POST', body: transaction() })
   }
-  function clear() { prepared.value = null; root.value = '' }
+  function clear() { prepared.value = null; root.value = ''; recovering.value = false }
   return { prepared, passkeyAvailable, prepare, authenticatePasskey, sendEmailCode, authenticateEmail, execute, clear }
 }

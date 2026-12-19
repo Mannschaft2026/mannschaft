@@ -106,7 +106,9 @@ public class MemberRefundSubmissionService {
                 || !attempt.getStripeChargeId().equals(refund.chargeId())
                 || attempt.getAmountMinor() != refund.amountMinor()
                 || !attempt.getCurrency().equalsIgnoreCase(refund.currency())
-                || !attemptKey(attempt).equals(refund.attemptKey())) {
+                || !attemptKey(attempt).equals(refund.attemptKey())
+                || !attempt.getMemberPaymentId().toString().equals(refund.memberPaymentId())
+                || !attempt.getActorUserId().toString().equals(refund.refundedBy())) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
     }

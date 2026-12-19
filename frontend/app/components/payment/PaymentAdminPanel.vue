@@ -284,9 +284,17 @@ async function onCancel(p: MemberPaymentResponse) {
 
 const refundDialogVisible = ref(false)
 const refundPaymentId = ref<number | null>(null)
+const refundRecovery = ref(false)
 function openRefund(payment: MemberPaymentResponse) {
   if (payment.paymentMethod !== 'STRIPE' || payment.statusInfo.status !== 'PAID') return
   refundPaymentId.value = payment.id
+  refundRecovery.value = false
+  refundDialogVisible.value = true
+}
+function openRefundRecovery(payment: MemberPaymentResponse) {
+  if (payment.paymentMethod !== 'STRIPE' || !['PAID', 'REFUNDED'].includes(payment.statusInfo.status)) return
+  refundPaymentId.value = payment.id
+  refundRecovery.value = true
   refundDialogVisible.value = true
 }
 function onRefundSubmitted(status: 'SUBMITTED' | 'SUCCEEDED') {
@@ -414,6 +422,15 @@ onMounted(() => {
             :data-testid="`payment-refund-${p.id}`"
             @click="openRefund(p)"
           />
+          <Button
+            v-if="p.paymentMethod === 'STRIPE' && ['PAID', 'REFUNDED'].includes(p.statusInfo.status)"
+            :label="t('payment.refundApproval.recoveryButton')"
+            icon="pi pi-search"
+            text
+            size="small"
+            :data-testid="`payment-refund-recovery-${p.id}`"
+            @click="openRefundRecovery(p)"
+          />
           <!-- AC-19: 取消（PAID 行のみ操作可） -->
           <Button
             v-if="canCancel(p)"
@@ -437,6 +454,7 @@ onMounted(() => {
       :scope-id="props.scopeId"
       :item-id="selectedItem.id"
       :payment-id="refundPaymentId"
+      :recovery="refundRecovery"
       @submitted="onRefundSubmitted"
     />
     <!-- AC-16/AC-17: 手動入金 記録ダイアログ -->

@@ -1,6 +1,9 @@
 {
   "payment": {
     "refundApproval": {
+      "recoveryButton": "Check refund status",
+      "recoveryTitle": "Check refund status",
+      "recoveryRecipient": "Check the existing refund for {item} — {recipient}",
       "succeeded": "The refund was confirmed.",
       "button": "Refund",
       "title": "Review refund",

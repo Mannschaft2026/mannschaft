@@ -1,6 +1,9 @@
 {
   "payment": {
     "refundApproval": {
+      "recoveryButton": "Consultar reembolso",
+      "recoveryTitle": "Consultar estado del reembolso",
+      "recoveryRecipient": "Consultar el reembolso existente de {item} — {recipient}",
       "succeeded": "El reembolso se ha confirmado.",
       "button": "Reembolsar",
       "title": "Revisar reembolso",

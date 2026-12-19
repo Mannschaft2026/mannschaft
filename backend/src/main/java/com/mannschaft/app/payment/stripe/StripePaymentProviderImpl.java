@@ -688,7 +688,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
         return new ExplicitRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(), refund.getCharge(),
-                refund.getAmount(), refund.getCurrency(), refund.getMetadata().get("mannschaftRefundAttemptKey"));
+                refund.getAmount(), refund.getCurrency(), refund.getMetadata().get("mannschaftRefundAttemptKey"),
+                refund.getMetadata().get("memberPaymentId"), refund.getMetadata().get("refundedBy"));
     }
 
     @Override
