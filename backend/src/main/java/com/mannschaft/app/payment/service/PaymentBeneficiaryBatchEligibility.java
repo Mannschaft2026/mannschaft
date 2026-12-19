@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 /** 単発受益者判定と同じ条件を、要求内の複数スコープへ適用する。 */
 @Service
 @RequiredArgsConstructor
-class PaymentBeneficiaryBatchEligibility {
+public class PaymentBeneficiaryBatchEligibility {
     private final PaymentBeneficiarySettingRepository settings;
     private final PaymentDirectEligibilityQuery direct;
     private final PaymentOrgAudienceBatchQuery audience;

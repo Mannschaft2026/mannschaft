@@ -87,6 +87,7 @@ class MemberPaymentConnectCheckoutServiceTest {
     void wireEligibilityGate() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
+                        org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
                         accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
                         null, null));
     }
@@ -230,7 +231,6 @@ class MemberPaymentConnectCheckoutServiceTest {
         @Test
         @DisplayName("異常系: 無権原(他人)は 403 で起票しない")
         void 無権原は403() {
-            given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             given(paymentAuthorizationService.authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false))
                     .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
 
