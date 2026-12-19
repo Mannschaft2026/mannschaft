@@ -784,11 +784,13 @@ public class ConnectChargeService {
      * 返金承認のため、既存返金方式が送る額・フラグを副作用なく確定する。
      * 実行時は行ロックの下で同じ内容を再計算し、変化した場合は承認を使わない。
      */
+    @Transactional(propagation = Propagation.NEVER)
     public RefundQuote previewRefund(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
         return verifyRefundTransfer(previewRefundWithoutTransfer(escrowId, amountMinor, feeBearer, actorUserId), null);
     }
 
     /** 承認済み見積との照合に用いる DB 読取。Stripe には接続しない。 */
+    @Transactional(propagation = Propagation.NEVER)
     public RefundQuote previewRefundWithoutTransfer(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         var escrow = escrowTransactionRepository.findById(escrowId)
