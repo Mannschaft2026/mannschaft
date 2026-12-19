@@ -1237,6 +1237,44 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey) {
+        try {
+            SetupIntent intent = SetupIntent.create(SetupIntentCreateParams.builder()
+                            .setCustomer(customerId)
+                            .setUsage(SetupIntentCreateParams.Usage.OFF_SESSION)
+                            .build(),
+                    RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new SetupIntentInfo(intent.getId(), intent.getClientSecret(), intent.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public CompletedSetupIntent inspectMembershipSetupIntent(String setupIntentId) {
+        try {
+            SetupIntent intent = SetupIntent.retrieve(setupIntentId);
+            return new CompletedSetupIntent(intent.getCustomer(), intent.getPaymentMethod(), intent.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public void setApprovedMembershipDefault(String customerId, String paymentMethodId, String idempotencyKey) {
+        try {
+            Customer customer = Customer.retrieve(customerId);
+            customer.update(CustomerUpdateParams.builder()
+                            .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder()
+                                    .setDefaultPaymentMethod(paymentMethodId).build())
+                            .build(),
+                    RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public void attachPaymentMethodAndSetDefault(String customerId, String paymentMethodId) {
         try {
             // (1) confirm 済み PM を Customer に attach（既に attach 済みでも冪等・Stripe が no-op 化）。

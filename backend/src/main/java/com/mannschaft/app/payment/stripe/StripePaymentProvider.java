@@ -451,6 +451,14 @@ public interface StripePaymentProvider {
      */
     SetupIntentInfo createSetupIntent(String customerId);
 
+    SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey);
+
+    CompletedSetupIntent inspectMembershipSetupIntent(String setupIntentId);
+
+    void setApprovedMembershipDefault(String customerId, String paymentMethodId, String idempotencyKey);
+
+    record CompletedSetupIntent(String customerId, String paymentMethodId, String status) {}
+
     /**
      * confirm 済みの PaymentMethod を Customer に attach し、既定（invoice の default_payment_method）に設定する
      * （設計書 F08.9 02 §4.1）。

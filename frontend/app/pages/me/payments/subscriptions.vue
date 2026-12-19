@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  MembershipApprovalPreview,
   MembershipSubscriptionListItem,
   MembershipSubscriptionStatus,
 } from '~/types/membershipSubscription'
@@ -21,7 +22,7 @@ import {
  */
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const api = useMembershipSubscriptionApi()
 const notification = useNotification()
 const { formatDate } = useDatetime()
@@ -32,9 +33,16 @@ const loading = ref(false)
 // 確認ダイアログの種別。
 type DialogAction = 'cancel' | 'skip' | 'resume'
 const dialogVisible = ref(false)
-const dialogAction = ref<DialogAction | null>(null)
+const dialogAction = ref<Exclude<DialogAction, 'resume'> | null>(null)
 const target = ref<MembershipSubscriptionListItem | null>(null)
 const processing = ref(false)
+const resumeQuote = ref<MembershipApprovalPreview | null>(null)
+const resumeTarget = ref<MembershipSubscriptionListItem | null>(null)
+const resumeApproval = usePaymentApprovalChallenges(
+  () => `/api/v1/membership-subscriptions/${resumeTarget.value?.id}/resume/approvals`,
+  () => ({}),
+  'transactionId',
+)
 /**
  * 解約 API が 5xx・通信失敗で終わった契約の ID（CMP-261203-2043）。BE は Stripe の解約予約の後で DB の確定に
  * 失敗することがあり、そのときは解約が受け付けられている可能性がある。一覧で予約が確認できるまで案内を出す。
@@ -112,6 +120,10 @@ function amountLabel(sub: MembershipSubscriptionListItem): string {
 }
 
 function openDialog(action: DialogAction, sub: MembershipSubscriptionListItem) {
+  if (action === 'resume') {
+    void prepareResume(sub)
+    return
+  }
   dialogAction.value = action
   target.value = sub
   dialogVisible.value = true
@@ -124,8 +136,6 @@ const dialogTitle = computed(() => {
       return t('payment.membership.subscription.cancelAtPeriodEnd')
     case 'skip':
       return t('payment.membership.subscription.skip')
-    case 'resume':
-      return t('payment.membership.subscription.resume')
     default:
       return ''
   }
@@ -144,8 +154,6 @@ const dialogMessage = computed(() => {
       return t('payment.membership.subscription.skipConfirm', {
         date: formatDate(sub.nextBillingDate) || '-',
       })
-    case 'resume':
-      return t('payment.membership.subscription.resumeConfirm')
     default:
       return ''
   }
@@ -185,9 +193,6 @@ async function confirmAction() {
     } else if (action === 'skip') {
       await api.skipSubscription(sub.id)
       notification.success(t('payment.membership.subscription.skipSuccess'))
-    } else {
-      await api.resumeSubscription(sub.id)
-      notification.success(t('payment.membership.subscription.resumeSuccess'))
     }
     dialogVisible.value = false
     await load()
@@ -203,6 +208,42 @@ async function confirmAction() {
       notification.error(actionErrorMessage(action, err))
     }
   } finally {
+    processing.value = false
+  }
+}
+
+async function prepareResume(sub: MembershipSubscriptionListItem) {
+  if (processing.value || resumeQuote.value) return
+  resumeTarget.value = sub
+  processing.value = true
+  try {
+    resumeQuote.value = (await resumeApproval.prepare<MembershipApprovalPreview>()).data
+  } catch (err) {
+    resumeTarget.value = null
+    if (!isSubscriptionServerError(err)) notification.error(actionErrorMessage('resume', err))
+  } finally {
+    processing.value = false
+  }
+}
+
+function closeResume() {
+  resumeQuote.value = null
+  resumeTarget.value = null
+}
+
+async function executeResume() {
+  const sub = resumeTarget.value
+  const quote = resumeQuote.value
+  if (!sub || !quote || processing.value) return
+  processing.value = true
+  try {
+    await api.resumeSubscription(sub.id, quote.transactionId)
+    notification.success(t('payment.membership.subscription.resumeSuccess'))
+  } catch (err) {
+    if (!isSubscriptionServerError(err)) notification.error(actionErrorMessage('resume', err))
+  } finally {
+    closeResume()
+    await load()
     processing.value = false
   }
 }
@@ -377,7 +418,25 @@ onMounted(() => load())
       </div>
     </template>
 
-    <!-- 確認ダイアログ（誤操作防止・解約/スキップ/再開で共用） -->
+    <PurchaseReauthDialog
+      v-if="resumeQuote"
+      :open="true"
+      :item="resumeQuote.itemName"
+      :organization="resumeQuote.payeeName || undefined"
+      :amount="new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY' }).format(resumeQuote.amount)"
+      :passkey-available="resumeApproval.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => resumeApproval.passkey(resumeQuote!.transactionId)"
+      :send-email-code="() => resumeApproval.sendEmail(resumeQuote!.transactionId)"
+      :authenticate-email="(code) => resumeApproval.verifyEmail(resumeQuote!.transactionId, code)"
+      @cancel="closeResume"
+      @authenticated="executeResume"
+    >
+      <MembershipApprovalTerms :quote="resumeQuote" />
+    </PurchaseReauthDialog>
+
+    <!-- 解約とスキップの確認 -->
+
     <Dialog
       v-model:visible="dialogVisible"
       :header="dialogTitle"

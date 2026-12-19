@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ConnectAccountEntity;
@@ -8,9 +9,11 @@ import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.OnboardingStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
+import com.mannschaft.app.payment.entity.MembershipCardSetupEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
+import com.mannschaft.app.payment.repository.MembershipCardSetupRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
@@ -20,6 +23,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -37,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,6 +59,7 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private StripeCustomerRepository customers;
     @Autowired private PaymentItemRepository items;
     @Autowired private MembershipSubscriptionRepository subscriptions;
+    @Autowired private MembershipCardSetupRepository cardSetups;
     @Autowired private ConnectAccountRepository connectAccounts;
     @PersistenceContext private EntityManager em;
     @MockitoBean private StripePaymentProvider stripe;
@@ -108,6 +114,48 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
         em.clear();
         assertThat(customers.findByUserId(actor).orElseThrow().getDefaultPaymentMethod())
                 .isEqualTo(ORIGINAL_METHOD);
+    }
+
+    @Test
+    @DisplayName("同じセッションでStripeが確認したカードだけを既定にし、再送では更新し直さない")
+    void confirmsOnlyTheVerifiedStripeCard() throws Exception {
+        UUID approval = approvedCardSetup();
+        String confirmed = "pm_membership_confirmed";
+        when(stripe.inspectMembershipSetupIntent("seti_membership_fixture"))
+                .thenReturn(new StripePaymentProvider.CompletedSetupIntent(CUSTOMER, confirmed, "succeeded"));
+
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post("/api/v1/me/payment-methods/confirm").header("Authorization", authorization)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"setupIntentId":"seti_membership_fixture","paymentMethodId":"pm_ignored"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.defaultPaymentMethod").value(confirmed));
+        }
+
+        verify(stripe).inspectMembershipSetupIntent("seti_membership_fixture");
+        verify(stripe).setApprovedMembershipDefault(CUSTOMER, confirmed, "membership-card-default-" + approval);
+        em.flush();
+        em.clear();
+        assertThat(customers.findByUserId(actor).orElseThrow().getDefaultPaymentMethod()).isEqualTo(confirmed);
+    }
+
+    @Test
+    @DisplayName("登録の本人確認に使ったトークンと異なる場合は既定カードを更新しない")
+    void rejectsConfirmationFromAnotherSession() throws Exception {
+        approvedCardSetup();
+        String differentAuthorization = "Bearer " + accessTokens.issueAccessToken(actor, List.of("USER"));
+
+        mvc.perform(post("/api/v1/me/payment-methods/confirm").header("Authorization", differentAuthorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"setupIntentId":"seti_membership_fixture"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+
+        verifyNoInteractions(stripe);
     }
 
     @Test
@@ -179,5 +227,13 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
                 .teamId(team).name("月会費").type(PaymentItemType.MONTHLY_FEE)
                 .amount(BigDecimal.valueOf(3_000)).currency("JPY")
                 .isRecurring(true).billingInterval(BillingInterval.MONTHLY).build());
+    }
+
+    private UUID approvedCardSetup() {
+        UUID id = UUID.randomUUID();
+        String jti = accessTokens.parseAccessToken(authorization.substring("Bearer ".length())).getId();
+        cardSetups.saveAndFlush(new MembershipCardSetupEntity(id, "seti_membership_fixture", actor,
+                SessionHashUtil.hash(jti), CUSTOMER, ORIGINAL_METHOD, Instant.now().plusSeconds(600)));
+        return id;
     }
 }
