@@ -44,6 +44,7 @@ public class PersonReportService {
     private final MembershipService memberships;
     private final ScopeContentAccessGate gate;
     private final AccessControlService access;
+    private final PlatformPersonReportAccess platformAccess;
     private final NameResolverService names;
     private final PublicUserProfileQueryService publicProfiles;
     private final SocialProfileService socialProfiles;
@@ -123,8 +124,7 @@ public class PersonReportService {
     }
 
     private void authorizePlatform(Long actor) {
-        access.checkSystemAdmin(actor);
-        if (!access.isActiveUser(actor)) throw new BusinessException(CommonErrorCode.COMMON_002);
+        platformAccess.check(actor);
     }
 
     public Page<Item> platformList(Long actor, int page, int size) {

@@ -8,7 +8,7 @@ import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.security.access.prepost.PreAuthorize;
+import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import org.springframework.web.bind.annotation.*;
 import static com.mannschaft.app.moderation.person.PersonReportDtos.*;
 
@@ -16,7 +16,7 @@ import static com.mannschaft.app.moderation.person.PersonReportDtos.*;
 @RestController
 @RequestMapping("/api/v1/admin/moderation/person-reports")
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
-@PreAuthorize("hasRole('SYSTEM_ADMIN')")
+@AuthorizedByPathConfig("/api/v1/admin/moderation/**")
 @RequiredArgsConstructor
 public class PlatformPersonReportAdminController {
     private final PersonReportService service;

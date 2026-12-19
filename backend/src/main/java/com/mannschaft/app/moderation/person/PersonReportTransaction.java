@@ -2,11 +2,11 @@ package com.mannschaft.app.moderation.person;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.RetryAfterBusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.moderation.ReportReason;
 import com.mannschaft.app.moderation.ModerationErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
@@ -38,7 +38,7 @@ public class PersonReportTransaction {
         if (reports.existsByScopeTypeAndScopeIdAndReporterUserIdAndTargetUserIdAndStatus(PLATFORM, PLATFORM_SCOPE, actor, target, "OPEN"))
             throw new BusinessException(ModerationErrorCode.REPORT_ALREADY_EXISTS);
         Instant now = clock.instant();
-        var dates = reports.findRecentPlatformDates(actor, now.minus(PLATFORM_WINDOW), PageRequest.of(0, PLATFORM_LIMIT));
+        var dates = reports.findRecentPlatformDates(actor, now.minus(PLATFORM_WINDOW), PageRequests.of(0, PLATFORM_LIMIT, PLATFORM_LIMIT));
         if (dates.size() >= PLATFORM_LIMIT) {
             var remaining = Duration.between(now, dates.get(0).plus(PLATFORM_WINDOW));
             long seconds = remaining.getSeconds() + (remaining.getNano() > 0 ? 1 : 0);
