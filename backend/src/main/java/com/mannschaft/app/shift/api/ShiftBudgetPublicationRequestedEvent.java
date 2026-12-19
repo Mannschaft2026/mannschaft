@@ -2,7 +2,7 @@ package com.mannschaft.app.shift.api;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.common.event.ReliableEvent;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.shift.ShiftArchivePolicy;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -35,6 +35,6 @@ public record ShiftBudgetPublicationRequestedEvent(
     /** 旧 DomainEvent の壁時計契約。保存するイベントには UTC の瞬間を使用する。 */
     @Override
     public LocalDateTime occurredAt() {
-        return LocalDateTime.ofInstant(occurredAtInstant, UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return LocalDateTime.ofInstant(occurredAtInstant, ShiftArchivePolicy.ZONE);
     }
 }
