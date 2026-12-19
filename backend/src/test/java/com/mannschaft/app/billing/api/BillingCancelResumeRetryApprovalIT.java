@@ -1,0 +1,58 @@
+package com.mannschaft.app.billing.api;
+
+import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.billing.ContractStatus;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Stripe の結果が不明な撤回を、別操作として再実行しない。 */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiIT {
+    private static final String SUB = "sub_resume_retry_test";
+    @Autowired AuthTokenService tokens;
+    @MockitoBean BillingCancelResumeApprovalService approval;
+    private long userId;
+    private UUID contractId;
+    private String token;
+    private LocalDateTime end;
+
+    @BeforeEach void setUp() {
+        userId = insertUser("resume-retry");
+        end = LocalDateTime.now(clock).plusDays(20).withNano(0);
+        contractId = insertContract(userId, ContractStatus.ACTIVE, PRICE_JPY, SUB, end, LocalDateTime.now(clock).minusDays(1));
+        stubStripeSubscription(SUB, true, end);
+        token = tokens.issueAccessToken(userId, List.of("USER"));
+    }
+    @AfterEach void tearDown() { cleanupScope(userId); }
+
+    @Test void 結果不明の同一試行の再送では新しいStripe変更を作らない() throws Exception {
+        when(billingPaymentGateway.revertCancelAtPeriodEnd(eq(SUB), any(UUID.class)))
+                .thenThrow(new IllegalStateException("transport outcome unknown"));
+        String key = UUID.randomUUID().toString();
+        String body = "{\"version\":0,\"transactionId\":\"" + UUID.randomUUID()
+                + "\",\"approvalContext\":\"confirmed\"}";
+        mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body));
+        long calls = stripeCallsFor("revertCancelAtPeriodEnd", SUB);
+        assertThat(calls).as("初回は実際にStripe変更を試みる").isEqualTo(1);
+        mockMvc.perform(delete(String.format(CANCEL_PATH, contractId)).header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is4xxClientError());
+        assertThat(stripeCallsFor("revertCancelAtPeriodEnd", SUB)).isEqualTo(calls);
+    }
+}
