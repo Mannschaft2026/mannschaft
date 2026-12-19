@@ -114,7 +114,7 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     @Autowired private com.mannschaft.app.payment.connect.ConnectAccountRepository accountRepositoryForTest;
     private final List<UUID> createdAccounts = new ArrayList<>();
     @Autowired private com.mannschaft.app.payment.service.MembershipApprovalAttemptStore approvalAttempts;
-    @Autowired private com.mannschaft.app.payment.service.MembershipSubscriptionService subscriptionService;
+    @Autowired private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
     @PersistenceContext private EntityManager em;
 
     private final List<UUID> createdContracts = new ArrayList<>();
@@ -218,12 +218,12 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             assertThat(failed.getStatus()).as(failed.getContentAsString()).isEqualTo(500);
             assertThat(find(subId).getUserCancelIntentId()).isNotNull();
             verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq(stripeId), anyString());
-            assertThatThrownBy(() -> subscriptionService.resumeApproved(subId, parent, expected, "resume-priority-test"))
+            assertThatThrownBy(() -> paymentItemAccessFacade.resumeApproved(subId, parent, expected, "resume-priority-test"))
                     .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
             dropFailTrigger();
             deliver("customer.subscription.updated", stripeId);
             assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
-            assertThatThrownBy(() -> subscriptionService.resumeApproved(subId, parent, expected, "resume-priority-test"))
+            assertThatThrownBy(() -> paymentItemAccessFacade.resumeApproved(subId, parent, expected, "resume-priority-test"))
                     .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
             verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
             assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
@@ -273,7 +273,7 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             if (!release.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("resume timeout");
             return null;
         }).when(stripePaymentProvider).resumeSubscriptionCollection(eq(stripeId), anyString());
-        CompletableFuture<?> resuming = CompletableFuture.runAsync(() -> subscriptionService.resumeApproved(
+        CompletableFuture<?> resuming = CompletableFuture.runAsync(() -> paymentItemAccessFacade.resumeApproved(
                 subId, parent, expected, "resume-priority-inflight"));
         try {
             assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();

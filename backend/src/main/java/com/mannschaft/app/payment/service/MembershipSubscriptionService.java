@@ -119,6 +119,7 @@ public class MembershipSubscriptionService {
     private final MembershipPayerWithdrawalCancellationRepository payerWithdrawalCancellationRepository;
     /** 柱③-B PR-3: 退会申請の現在状態（auth ドメインへは Service 経由でのみ触れる）。 */
     private final WithdrawalStateQueryService withdrawalStateQueryService;
+    private final com.mannschaft.app.auth.service.UserRowLockService userRowLockService;
     private MembershipApprovalAttemptStore initialAttempts;
     private com.mannschaft.app.payment.escrow.EscrowTransactionRepository initialEscrows;
     private org.springframework.context.ApplicationEventPublisher initialEvents;
@@ -431,7 +432,7 @@ public class MembershipSubscriptionService {
         }
     }
 
-    public MembershipSubscriptionEntity findApprovedInitialReplay(UUID id, MembershipInitialQuoteService.Quote quote) {
+    MembershipSubscriptionEntity findApprovedInitialReplay(UUID id, MembershipInitialQuoteService.Quote quote) {
         var found = membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED));
         if (!java.util.Objects.equals(found.getPaymentItemId(), quote.itemId())
@@ -444,12 +445,12 @@ public class MembershipSubscriptionService {
 
     /** 永続化済みの同一加入意図だけを起票し、外部応答喪失後も同じキーで回収する。 */
     @Transactional
-    public MembershipSubscriptionEntity subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
+    MembershipSubscriptionEntity subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
         // 退会側と同じ users → subscription の順で固定する。2人の順序も固定しデッドロックを避ける。
-        Long first = Math.min(quote.payerId(), quote.beneficiaryId());
-        Long second = Math.max(quote.payerId(), quote.beneficiaryId());
-        if (!withdrawalStateQueryService.lockIsActive(first)
-                || (!first.equals(second) && !withdrawalStateQueryService.lockIsActive(second))) {
+        var userStates = userRowLockService.lockAll(quote.payerId(), quote.beneficiaryId());
+        if (quote.payerId() == null || quote.beneficiaryId() == null
+                || userStates.values().stream().anyMatch(state ->
+                state != com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE)) {
             throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         }
         initialAttempts.lockStarted(attemptId);
@@ -1109,7 +1110,7 @@ public class MembershipSubscriptionService {
         return subscription;
     }
 
-    public MembershipSubscriptionEntity findResumeReplay(UUID subscriptionId, Long actorUserId) {
+    MembershipSubscriptionEntity findResumeReplay(UUID subscriptionId, Long actorUserId) {
         findOwnedOrThrow(subscriptionId, actorUserId);
         return membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(subscriptionId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
@@ -1117,14 +1118,14 @@ public class MembershipSubscriptionService {
 
     /** 永続化済み再開意図だけが呼べる Stripe 操作。同じ意図の再送は同じキーを使う。 */
     @Transactional
-    public MembershipSubscriptionEntity resumeApproved(UUID subscriptionId, Long actorUserId,
+    MembershipSubscriptionEntity resumeApproved(UUID subscriptionId, Long actorUserId,
                                                          ResumeTerms expected, String idempotencyKey) {
         // 退会処理と同じ users → subscription の順。本人・払い手・受益者を重複なく昇順にロックする。
-        var userIds = new java.util.TreeSet<Long>(List.of(actorUserId, expected.payerId(), expected.beneficiaryId()));
-        for (Long userId : userIds) {
-            if (!withdrawalStateQueryService.lockIsActive(userId)) {
-                throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-            }
+        var userStates = userRowLockService.lockAll(actorUserId, expected.payerId(), expected.beneficiaryId());
+        if (actorUserId == null || expected.payerId() == null || expected.beneficiaryId() == null
+                || userStates.values().stream().anyMatch(state ->
+                state != com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE)) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         }
         // 項目変更と直列化する一方、契約行は外部呼出しの間保持しない。
         paymentItemRepository.findByIdForUpdate(expected.itemId())
