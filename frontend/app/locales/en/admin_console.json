@@ -149,6 +149,16 @@
       }
     },
     "personReports": {
+    "destination": "Destination",
+    "platform": "Platform",
+    "loading": "Loading",
+    "retry": "Retry",
+    "rateLimited": "Report limit reached. Please try again later.",
+    "rateLimitedSeconds": "Report limit reached. Try again in about {seconds} seconds.",
+    "conflict": "Another administrator updated this report. Reload and try again.",
+    "contentTab": "Content reports",
+    "personTab": "Person reports",
+
       "title": "Person reports",
       "description": "Review and handle reports",
       "report": "Report person",
