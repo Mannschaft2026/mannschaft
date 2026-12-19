@@ -42,11 +42,14 @@ class BillingPlanApprovalService {
 
     record Details(UUID contractId, UUID previewId, long contractVersion, String fromPlan, String toPlan,
                    UUID fromBand, UUID toBand, String stripePrice, long fromAmount, long nextAmount,
-                   long initialAmount, String currency, String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
+                   long initialAmount, String currency, long amountExcludingTax, long taxAmount, Instant stripePeriodStart, Instant stripePeriodEnd,
+                   java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                   String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
                    Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription) { }
     record Resolved(PaymentApprovalStore.ApprovalBinding binding, Details details) { }
     record Prepared(UUID transactionId, UUID contractId, UUID previewId, String fromPlan, String toPlan,
-                    long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt) { }
+                    long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt,
+                    java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) { }
 
     BillingContractEntity authorize(long actorId, UUID contractId) {
         var contract = contracts.findByIdAndDeletedAtIsNull(contractId)
@@ -89,7 +92,7 @@ class BillingPlanApprovalService {
                 .filter(b -> b.getScopeKind() == contract.getScopeKind() && Objects.equals(b.getProductKey(), preview.getProductKey()))
                 .orElseThrow(BillingPlanApprovalService::required);
         BillingPlanChangePreviewService.AmountSnapshot amount = readAmount(preview.getAmountSnapshot());
-        if (amount.stripeAmountDueNow() < 0 || amount.currency() == null || amount.currency().isBlank()
+        if (amount.stripeAmountDueNow() < 0 || amount.lines() == null || amount.currency() == null || amount.currency().isBlank()
                 || amount.fromAmountIncludingTax() != from.getAmountIncludingTax()
                 || amount.toAmountIncludingTax() != to.getAmountIncludingTax()
                 || to.getCurrency() == null || !amount.currency().equalsIgnoreCase(to.getCurrency())) throw required();
@@ -99,7 +102,9 @@ class BillingPlanApprovalService {
         String currency = amount.currency().toUpperCase(Locale.ROOT);
         var details = new Details(contractId, previewId, preview.getContractVersion(), contract.getPlanKey(), preview.getProductKey(),
                 from.getId(), to.getId(), to.getStripePriceRef(), amount.fromAmountIncludingTax(), amount.toAmountIncludingTax(),
-                amount.stripeAmountDueNow(), currency, preview.getTaxSnapshot(), to.getPriceVersionId(),
+                amount.stripeAmountDueNow(), currency, amount.amountExcludingTax(), amount.taxAmount(),
+                amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(),
+                preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
                 preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef());
         String contents = json(details);
@@ -118,7 +123,7 @@ class BillingPlanApprovalService {
         var d = resolved.details();
         var expiry = previews.findByIdAndContractIdAndDeletedAtIsNull(previewId, contractId).orElseThrow(BillingPlanApprovalService::required).getExpiresAt();
         return new Prepared(approvals.prepare(resolved.binding()), contractId, previewId, d.fromPlan(), d.toPlan(),
-                d.initialAmount(), d.currency(), d.nextAmount(), d.nextAt(), expiry);
+                d.initialAmount(), d.currency(), d.nextAmount(), d.nextAt(), expiry, d.lines());
     }
 
     void record(PaymentApprovalActor actor, UUID approvalId, UUID previewId, UUID contractId, UUID changeId, Details details) {

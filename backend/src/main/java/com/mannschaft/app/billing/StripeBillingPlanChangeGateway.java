@@ -88,7 +88,7 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
     public PlanChangeQuote previewPlanChange(PlanChangePreviewCommand command) {
         // 按分の基準日時をここで1回だけ決め、Stripe へ渡し、同じ値を呼び出し側へ返す
         // （呼び出し側が preview 行へ保存し、適用時に proration_date として戻す）。
-        Instant prorationAt = clock.instant();
+        Instant prorationAt = command.prorationAt() == null ? clock.instant() : command.prorationAt();
         StripePaymentProvider.InvoicePreviewInfo preview =
                 stripePaymentProvider.previewSubscriptionPlanChange(
                         command.subscriptionRef(),
@@ -97,16 +97,20 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
                         PRORATION_BEHAVIOR_ALWAYS_INVOICE,
                         prorationAt.getEpochSecond());
 
+        if (preview.currency() == null || preview.currency().isBlank() || preview.amountDue() == null
+                || preview.totalExcludingTax() == null || preview.taxAmount() == null || preview.lines() == null) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.billing.EntitlementErrorCode.STRIPE_UNAVAILABLE);
+        }
         return new PlanChangeQuote(
                 preview.currency(),
-                zeroIfNull(preview.amountDue()),
-                zeroIfNull(preview.totalExcludingTax()),
-                zeroIfNull(preview.taxAmount()),
+                preview.amountDue(),
+                preview.totalExcludingTax(),
+                preview.taxAmount(),
                 preview.taxDisplayName(),
                 toBasisPoints(preview.taxPercentage()),
                 toInstant(preview.periodStartEpochSec()),
                 toInstant(preview.periodEndEpochSec()),
-                prorationAt);
+                prorationAt, preview.lines());
     }
 
     /**
@@ -224,7 +228,4 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
      * @param value Stripe の金額（null 可）
      * @return 最小貨幣単位の金額
      */
-    private long zeroIfNull(Long value) {
-        return value == null ? 0L : value;
-    }
 }
