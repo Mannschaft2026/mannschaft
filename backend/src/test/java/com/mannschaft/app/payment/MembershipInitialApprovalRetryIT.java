@@ -127,9 +127,9 @@ class MembershipInitialApprovalRetryIT {
                 .andExpect(status().isConflict());
         verify(stripe, times(1)).createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq("cus_initial_retry"),
                 anyLong(), eq("acct_initial_retry"), any(), eq("pm_initial_retry"), anyString());
-        assertThat(new TransactionTemplate(tm).execute(tx -> ((Number) em.createNativeQuery(
-                "SELECT count(*) FROM membership_subscriptions WHERE payment_item_id = :id").setParameter("id", itemId).getSingleResult()).longValue()))
-                .isEqualTo(1L);
+        Long count = new TransactionTemplate(tm).execute(tx -> ((Number) em.createNativeQuery(
+                "SELECT count(*) FROM membership_subscriptions WHERE payment_item_id = :id").setParameter("id", itemId).getSingleResult()).longValue());
+        assertThat(count).isEqualTo(1L);
     }
     private String bearer(String value) { return "Bearer " + value; }
 }
