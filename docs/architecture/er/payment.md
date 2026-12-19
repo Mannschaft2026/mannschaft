@@ -104,7 +104,7 @@ erDiagram
         bigint actor_user_id "ID参照"
     }
     membership_approval_attempts {
-        char id PK
+        binary id PK
         char approval_id UK
     }
     membership_beneficiary_withdrawal_cancellations {
@@ -646,7 +646,7 @@ erDiagram
 
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
-| `id` | `char(36)` | NO | （なし） |  |
+| `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
 | `operation` | `varchar(16)` | NO | （なし） |  |
 | `item_id` | `bigint` | NO | （なし） |  |
