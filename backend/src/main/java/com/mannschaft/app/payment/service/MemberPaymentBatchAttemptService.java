@@ -1,0 +1,81 @@
+package com.mannschaft.app.payment.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.UuidV7;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** まとめ承認を消費した後、全明細の試行IDを単一トランザクションで確保する。 */
+@Service
+public class MemberPaymentBatchAttemptService {
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+    private final TransactionTemplate transaction;
+    public record Batch(UUID approvalId, Long payerId, String sessionHash, PaymentApprovalStore.Binding binding,
+                        List<Line> lines) { }
+    public record Line(UUID lineId, Long beneficiaryId, Long itemId,
+                       MemberPaymentApprovalService.BatchLine original, Long memberPaymentId) { }
+
+    public MemberPaymentBatchAttemptService(JdbcTemplate jdbc, ObjectMapper json, PlatformTransactionManager manager) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.transaction = new TransactionTemplate(manager);
+        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /** 利用者の承認を厳格消費してから呼ぶ。全明細の登録失敗時は親もロールバックする。 */
+    public void reserve(UUID id, PaymentApprovalActor actor, MemberPaymentBatchApprovalService.Cart cart) {
+        try {
+            transaction.executeWithoutResult(status -> {
+                jdbc.update("INSERT INTO member_payment_batch_approval_attempts "
+                                + "(approval_id, payer_user_id, session_hash, binding_json) VALUES (?,?,?,?)",
+                        id.toString(), actor.userId(), actor.sessionHash(), write(cart.binding()));
+                for (var line : cart.lines()) {
+                    jdbc.update("INSERT INTO member_payment_batch_approval_lines "
+                                    + "(line_id, approval_id, beneficiary_user_id, payment_item_id, line_json) VALUES (?,?,?,?,?)",
+                            UuidV7.generate().toString(), id.toString(), line.prepared().beneficiaryUserId(),
+                            line.prepared().itemId(), write(line));
+                }
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
+
+    public Batch findOwned(UUID id, PaymentApprovalActor actor) {
+        var parents = jdbc.query("SELECT * FROM member_payment_batch_approval_attempts WHERE approval_id = ?",
+                (rs, row) -> new Batch(id, rs.getLong("payer_user_id"), rs.getString("session_hash"),
+                        read(rs.getString("binding_json"), PaymentApprovalStore.Binding.class), List.of()), id.toString());
+        if (parents.isEmpty()) return null;
+        Batch parent = parents.get(0);
+        if (!parent.payerId().equals(actor.userId()) || !parent.sessionHash().equals(actor.sessionHash())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        var lines = jdbc.query("SELECT * FROM member_payment_batch_approval_lines WHERE approval_id = ? "
+                        + "ORDER BY beneficiary_user_id, payment_item_id",
+                (rs, row) -> new Line(UUID.fromString(rs.getString("line_id")), rs.getLong("beneficiary_user_id"),
+                        rs.getLong("payment_item_id"), read(rs.getString("line_json"), MemberPaymentApprovalService.BatchLine.class),
+                        rs.getObject("member_payment_id", Long.class)), id.toString());
+        return new Batch(id, parent.payerId(), parent.sessionHash(), parent.binding(), List.copyOf(lines));
+    }
+
+    private String write(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
+    }
+    private <T> T read(String value, Class<T> type) {
+        try { return json.readValue(value, type); }
+        catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
+    }
+}
