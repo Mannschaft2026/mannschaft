@@ -82,7 +82,7 @@ public class MembershipApprovalAttemptStore {
             case "PREPARED" -> "RESERVED".equals(next) || "ABANDONED".equals(next);
             case "RESERVED" -> "CONSUMING".equals(next) || "ABANDONED".equals(next);
             case "CONSUMING" -> "AUTHORIZED".equals(next) || "ABANDONED".equals(next);
-            case "AUTHORIZED" -> "STARTED".equals(next) || "CHARGED".equals(next) || "UNCERTAIN".equals(next);
+            case "AUTHORIZED" -> "STARTED".equals(next) || "CHARGED".equals(next) || "UNCERTAIN".equals(next) || "ABANDONED".equals(next);
             case "STARTED" -> "COMPLETED".equals(next) || "UNCERTAIN".equals(next);
             case "CHARGED" -> "SUBSCRIBED".equals(next) || "UNCERTAIN".equals(next);
             case "SUBSCRIBED" -> "COMPLETED".equals(next) || "UNCERTAIN".equals(next);

@@ -93,7 +93,13 @@ public class MembershipInitialApprovalService {
             stage = "AUTHORIZED";
         }
         if ("AUTHORIZED".equals(stage)) {
-            if (!serialize(quotes.resolve(itemId, beneficiaryId, actor.userId(), anchorDay, saved.nextChargeAt())).equals(attempt.snapshot())) throw required();
+            try {
+                if (!serialize(quotes.resolve(itemId, beneficiaryId, actor.userId(), anchorDay, saved.nextChargeAt())).equals(attempt.snapshot())) throw required();
+            } catch (BusinessException e) {
+                // STARTED 前なので外部起票はなく、新しい見積と本人確認でやり直せる。
+                attempts.advance(attempt.id(), "AUTHORIZED", "ABANDONED", null, null);
+                throw e;
+            }
             if (!attempts.advance(attempt.id(), "AUTHORIZED", "STARTED", null, null)) throw required();
             stage = "STARTED";
         }
