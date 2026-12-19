@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @Table(name = "member_payment_batch_approval_attempts")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MemberPaymentBatchApprovalEntity {
-    @Id @Column(name = "approval_id", length = 36) private String approvalId;
+    @Id @Column(name = "approval_id", length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "payer_user_id", nullable = false) private Long payerUserId;
     @Column(name = "session_hash", nullable = false, length = 128) private String sessionHash;
     @Column(name = "binding_json", nullable = false, columnDefinition = "TEXT") private String bindingJson;

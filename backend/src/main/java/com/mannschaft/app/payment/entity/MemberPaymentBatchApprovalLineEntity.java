@@ -17,8 +17,8 @@ import lombok.NoArgsConstructor;
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MemberPaymentBatchApprovalLineEntity {
-    @Id @Column(name = "line_id", length = 36) private String lineId;
-    @Column(name = "approval_id", nullable = false, length = 36) private String approvalId;
+    @Id @Column(name = "line_id", length = 36, columnDefinition = "CHAR(36)") private String lineId;
+    @Column(name = "approval_id", nullable = false, length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "beneficiary_user_id", nullable = false) private Long beneficiaryUserId;
     @Column(name = "payment_item_id", nullable = false) private Long paymentItemId;
     @Column(name = "line_json", nullable = false, columnDefinition = "TEXT") private String lineJson;

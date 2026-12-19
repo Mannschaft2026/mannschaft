@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MemberPaymentApprovalAttemptEntity {
-    @Id @Column(name = "approval_id", length = 36) private String approvalId;
+    @Id @Column(name = "approval_id", length = 36, columnDefinition = "CHAR(36)") private String approvalId;
     @Column(name = "active_obligation", length = 64) private String activeObligation;
     @Column(name = "payer_user_id", nullable = false) private Long payerUserId;
     @Column(name = "beneficiary_user_id", nullable = false) private Long beneficiaryUserId;
