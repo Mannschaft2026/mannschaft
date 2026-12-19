@@ -5,11 +5,16 @@ import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOpera
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State.GRANTED;
 import static com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.State.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.Completion;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionAlreadyFinishedException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.OperationKey;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.StaleCursor;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -77,7 +82,8 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
             // 月次締めの文数試験と同じ統計。共有カウンタは消さず各段階の増分だけを計る。
             long before = statistics.getPrepareStatementCount();
             assertThat(journal.begin(key, id).state()).isEqualTo(PENDING);
-            assertThat(statistics.getPrepareStatementCount() - before).as("INSERTと行ロックによる再読").isEqualTo(2);
+            assertThat(statistics.getPrepareStatementCount() - before)
+                    .as("実行の登録とロック確認、試行のINSERTと行ロックによる再読").isEqualTo(4);
 
             before = statistics.getPrepareStatementCount();
             assertThat(journal.markGranted(id).state()).isEqualTo(GRANTED);
@@ -95,6 +101,113 @@ class ShiftBudgetPublicationOperationJournalIT extends AbstractMySqlIntegrationT
         } finally {
             statistics.setStatisticsEnabled(wasEnabled);
         }
+    }
+
+    @Test
+    void erasesOnlyReleasedOperationsOfTheWithdrawnUserInFinishedExecutions() {
+        var finished = new ExecutionKey(UuidV7.generate(), 118, 2);
+        var open = new ExecutionKey(UuidV7.generate(), 119, 2);
+        long withdrawn = 381;
+        long other = 382;
+        completeAndRelease(OperationKey.cleanup(finished.executionId(), finished.scheduleId(), finished.generation()));
+        var completedKey = OperationKey.record(finished.executionId(), finished.scheduleId(), finished.generation(),
+                281, withdrawn);
+        UUID completed = completeAndRelease(completedKey);
+        UUID unaffected = completeAndRelease(OperationKey.record(finished.executionId(), finished.scheduleId(),
+                finished.generation(), 281, other));
+        assertThat(journal.tryFinishExecution(finished, Completion.SUCCEEDED)).isTrue();
+
+        completeAndRelease(OperationKey.cleanup(open.executionId(), open.scheduleId(), open.generation()));
+        UUID releasedButReplayable = completeAndRelease(OperationKey.record(open.executionId(), open.scheduleId(),
+                open.generation(), 282, withdrawn));
+        UUID pending = journal.begin(OperationKey.record(open.executionId(), open.scheduleId(), open.generation(),
+                283, withdrawn), UuidV7.generate()).id();
+        UUID granted = journal.begin(OperationKey.record(open.executionId(), open.scheduleId(), open.generation(),
+                284, withdrawn), UuidV7.generate()).id();
+        journal.markGranted(granted);
+        UUID unreleased = journal.begin(OperationKey.record(open.executionId(), open.scheduleId(), open.generation(),
+                285, withdrawn), UuidV7.generate()).id();
+        journal.abort(unreleased);
+
+        assertThat(journal.tryFinishExecution(open, Completion.HANDED_OFF)).isFalse();
+        assertThat(journal.findExecutionCompletion(open)).isEmpty();
+        assertThat(journal.eraseWithdrawnUserOperations(withdrawn))
+                .isEqualTo(new ShiftBudgetPublicationOperationJournal.Erasure(1, true));
+        assertThat(journal.find(completed)).isEmpty();
+        assertThat(journal.find(unaffected)).isPresent();
+        assertThat(journal.find(releasedButReplayable)).isPresent();
+        assertThat(journal.find(pending).orElseThrow().state()).isEqualTo(PENDING);
+        assertThat(journal.find(granted).orElseThrow().state()).isEqualTo(GRANTED);
+        assertThat(journal.find(unreleased).orElseThrow().releasedAt()).isNull();
+        assertThatExceptionOfType(ExecutionAlreadyFinishedException.class)
+                .isThrownBy(() -> journal.begin(completedKey, UuidV7.generate()))
+                .satisfies(failure -> assertThat(failure.completion()).isEqualTo(Completion.SUCCEEDED));
+        assertThat(journal.eraseWithdrawnUserOperations(withdrawn))
+                .isEqualTo(new ShiftBudgetPublicationOperationJournal.Erasure(0, true));
+
+        for (UUID attempt : List.of(pending, granted, unreleased)) {
+            journal.abort(attempt);
+            journal.markReleased(attempt);
+        }
+        assertThat(journal.tryFinishExecution(open, Completion.HANDED_OFF)).isTrue();
+        assertThat(journal.eraseWithdrawnUserOperations(withdrawn))
+                .isEqualTo(new ShiftBudgetPublicationOperationJournal.Erasure(4, false));
+        assertThat(journal.eraseWithdrawnUserOperations(withdrawn))
+                .isEqualTo(new ShiftBudgetPublicationOperationJournal.Erasure(0, false));
+    }
+
+    @Test
+    void completionIsIdempotentAndCannotBeReplacedByAnotherScopeOrOutcome() {
+        var execution = new ExecutionKey(UuidV7.generate(), 121, 5);
+
+        assertThat(journal.tryFinishExecution(execution, Completion.STALE)).isTrue();
+        assertThat(journal.tryFinishExecution(execution, Completion.STALE)).isTrue();
+        assertThat(journal.findExecutionCompletion(execution)).contains(Completion.STALE);
+        assertThatIllegalStateException()
+                .isThrownBy(() -> journal.tryFinishExecution(execution, Completion.SUCCEEDED));
+        var otherScope = new ExecutionKey(execution.executionId(), execution.scheduleId(), execution.generation() + 1);
+        assertThatIllegalArgumentException().isThrownBy(() -> journal.findExecutionCompletion(otherScope));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> journal.tryFinishExecution(otherScope, Completion.STALE));
+    }
+
+    @Test
+    void startingAnOperationAndFinishingTheSameExecutionCannotBothWin() throws Exception {
+        var execution = new ExecutionKey(UuidV7.generate(), 122, 5);
+        var operation = OperationKey.cleanup(execution.executionId(), execution.scheduleId(), execution.generation());
+        UUID attemptId = UuidV7.generate();
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var begin = executor.submit(() -> {
+                await(start);
+                try {
+                    journal.begin(operation, attemptId);
+                    return true;
+                } catch (ExecutionAlreadyFinishedException failure) {
+                    assertThat(failure.completion()).isEqualTo(Completion.STALE);
+                    return false;
+                }
+            });
+            var finish = executor.submit(() -> {
+                await(start);
+                return journal.tryFinishExecution(execution, Completion.STALE);
+            });
+            start.countDown();
+            boolean began = begin.get(10, TimeUnit.SECONDS);
+            boolean finished = finish.get(10, TimeUnit.SECONDS);
+            assertThat(began).isNotEqualTo(finished);
+            assertThat(journal.find(attemptId).isPresent()).isEqualTo(began);
+            assertThat(journal.findExecutionCompletion(execution).isPresent()).isEqualTo(finished);
+        }
+    }
+
+    private UUID completeAndRelease(OperationKey key) {
+        UUID attempt = journal.begin(key, UuidV7.generate()).id();
+        journal.markGranted(attempt);
+        tx().executeWithoutResult(status -> journal.completeInCurrentTransaction(attempt,
+                () -> JsonNodeFactory.instance.objectNode().put("count", 1)));
+        journal.markReleased(attempt);
+        return attempt;
     }
 
     @Test
