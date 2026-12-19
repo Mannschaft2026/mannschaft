@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "返金",
+      "title": "返金内容の確認",
+      "recipient": "{item} — {recipient} の元の支払手段へ返金",
+      "amount": "{amount} {currency}（最小通貨単位）",
+      "fee": "返金時の Stripe 手数料は従来どおりプラットフォームが負担します。",
+      "pending": "返金を受け付けました。確定を待っています。",
+      "error": "返金を開始できませんでした。",
+      "retry": "再試行"
+    },
     "paywall": {
       "locked": "このコンテンツは会費のお支払いが必要です",
       "unlock": "お支払いして閲覧する",

@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "Refund",
+      "title": "Review refund",
+      "recipient": "{item} — refund to {recipient}’s original payment method",
+      "amount": "{amount} {currency} (minor units)",
+      "fee": "Stripe fees remain the platform’s responsibility, as before.",
+      "pending": "Refund submitted. Awaiting confirmation.",
+      "error": "Could not start the refund.",
+      "retry": "Retry"
+    },
     "paywall": {
       "locked": "This content requires a membership payment",
       "unlock": "Pay to view",

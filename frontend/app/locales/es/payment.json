@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "Reembolsar",
+      "title": "Revisar reembolso",
+      "recipient": "{item} — reembolso al método de pago original de {recipient}",
+      "amount": "{amount} {currency} (unidades mínimas)",
+      "fee": "Las comisiones de Stripe siguen a cargo de la plataforma.",
+      "pending": "Reembolso solicitado. Pendiente de confirmación.",
+      "error": "No se pudo iniciar el reembolso.",
+      "retry": "Reintentar"
+    },
     "paywall": {
       "locked": "Este contenido requiere el pago de una cuota de membresía",
       "unlock": "Pagar para ver",

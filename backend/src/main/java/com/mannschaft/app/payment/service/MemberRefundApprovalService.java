@@ -45,7 +45,7 @@ public class MemberRefundApprovalService {
 
     public enum Scope { TEAM, ORGANIZATION }
     public record Prepared(UUID transactionId, Long paymentId, String itemName, String recipientName,
-                           long amountMinor, String currency, String feeBearer) { }
+                           String scopeName, long amountMinor, String currency, String feeBearer) { }
     public record Reservation(UUID attemptId, String chargeId, long amountMinor, String refundId,
                               MemberRefundAttemptEntity.Status status) { }
     private record Snapshot(MemberPaymentEntity payment, PaymentItemEntity item,
@@ -62,7 +62,8 @@ public class MemberRefundApprovalService {
         quotes.save(approval, actor, paymentId, snapshot.charge(), vault.hash(binding.toString()));
         Long recipientId = payment.getPayerUserId() == null ? payment.getUserId() : payment.getPayerUserId();
         return new Prepared(approval, paymentId, item.getName(), names.resolveUserDisplayName(recipientId),
-                snapshot.charge().remainingMinor(), snapshot.charge().currency(), "PLATFORM");
+                names.resolveScopeName(scope.name(), scopeId), snapshot.charge().remainingMinor(),
+                snapshot.charge().currency(), "PLATFORM");
     }
 
     @Transactional(readOnly = true)

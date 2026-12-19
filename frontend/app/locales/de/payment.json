@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "Erstatten",
+      "title": "Erstattung prüfen",
+      "recipient": "{item} — Erstattung an das ursprüngliche Zahlungsmittel von {recipient}",
+      "amount": "{amount} {currency} (kleinste Währungseinheiten)",
+      "fee": "Die Stripe-Gebühren trägt wie bisher die Plattform.",
+      "pending": "Erstattung eingereicht. Bestätigung steht aus.",
+      "error": "Die Erstattung konnte nicht gestartet werden.",
+      "retry": "Erneut versuchen"
+    },
     "paywall": {
       "locked": "Dieser Inhalt erfordert eine Mitgliedschaftszahlung",
       "unlock": "Bezahlen und anzeigen",

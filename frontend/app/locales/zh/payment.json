@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "退款",
+      "title": "确认退款内容",
+      "recipient": "{item} — 退回 {recipient} 的原支付方式",
+      "amount": "{amount} {currency}（最小货币单位）",
+      "fee": "Stripe 手续费仍由平台承担。",
+      "pending": "退款已受理，等待确认。",
+      "error": "无法开始退款。",
+      "retry": "重试"
+    },
     "paywall": {
       "locked": "此内容需要支付会费才能查看",
       "unlock": "付款后查看",

@@ -1,5 +1,15 @@
 {
   "payment": {
+    "refundApproval": {
+      "button": "환불",
+      "title": "환불 내용 확인",
+      "recipient": "{item} — {recipient}의 기존 결제 수단으로 환불",
+      "amount": "{amount} {currency} (최소 통화 단위)",
+      "fee": "Stripe 수수료는 이전과 같이 플랫폼이 부담합니다.",
+      "pending": "환불이 접수되었습니다. 확정을 기다리고 있습니다.",
+      "error": "환불을 시작할 수 없습니다.",
+      "retry": "다시 시도"
+    },
     "paywall": {
       "locked": "이 콘텐츠를 보려면 회비 결제가 필요합니다",
       "unlock": "결제하고 보기",

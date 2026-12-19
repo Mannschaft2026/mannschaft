@@ -1,0 +1,59 @@
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+
+type ScopeType = 'team' | 'organization'
+interface PreparedMemberRefund {
+  transactionId: string
+  paymentId: number
+  itemName: string
+  recipientName: string
+  scopeName: string
+  amountMinor: number
+  currency: string
+  feeBearer: string
+}
+
+/** 会費返金の Stripe 実残額を確認し、同じ承認で元決済へ返す。 */
+export function useMemberRefundApproval() {
+  const api = useApi()
+  const prepared = ref<PreparedMemberRefund | null>(null)
+  const root = ref('')
+  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  function transaction() {
+    if (!prepared.value || !root.value) throw new Error('refund_not_prepared')
+    return { transactionId: prepared.value.transactionId }
+  }
+  async function prepare(scope: ScopeType, scopeId: string, itemId: number, paymentId: number) {
+    const path = `/api/v1/${scope === 'team' ? 'teams' : 'organizations'}/${scopeId}/payment-items/${itemId}/payments/${paymentId}/refund`
+    const response = await api<{ data: PreparedMemberRefund }>(`${path}/approvals/prepare`, { method: 'POST' })
+    if (response.data.paymentId !== paymentId || !response.data.transactionId || !response.data.currency
+      || !Number.isSafeInteger(response.data.amountMinor) || response.data.amountMinor <= 0) throw new Error('invalid_refund_snapshot')
+    root.value = path
+    prepared.value = response.data
+  }
+  async function authenticatePasskey() {
+    const tx = transaction()
+    const begin = (await api<{ data: { challenge: string, rpId: string, timeout: number, allowCredentials: string[] } }>(`${root.value}/approvals/passkey/begin`, { method: 'POST', body: tx })).data
+    const credential = await navigator.credentials.get({ publicKey: {
+      challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+      userVerification: 'required', allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
+    } }) as PublicKeyCredential | null
+    if (!credential) return false
+    const assertion = credential.response as AuthenticatorAssertionResponse
+    await api(`${root.value}/approvals/passkey/complete`, { method: 'POST', body: { ...tx, assertion: {
+      credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
+      clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
+      signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
+    } } })
+    return true
+  }
+  async function sendEmailCode() { await api(`${root.value}/approvals/email/send`, { method: 'POST', body: transaction() }) }
+  async function authenticateEmail(code: string) {
+    await api(`${root.value}/approvals/email/verify`, { method: 'POST', body: { ...transaction(), code } })
+    return true
+  }
+  async function execute() {
+    return api<{ data: { attemptId: string, status: string } }>(root.value, { method: 'POST', body: transaction() })
+  }
+  function clear() { prepared.value = null; root.value = '' }
+  return { prepared, passkeyAvailable, prepare, authenticatePasskey, sendEmailCode, authenticateEmail, execute, clear }
+}

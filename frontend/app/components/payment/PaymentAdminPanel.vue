@@ -282,6 +282,18 @@ async function onCancel(p: MemberPaymentResponse) {
   }
 }
 
+const refundDialogVisible = ref(false)
+const refundPaymentId = ref<number | null>(null)
+function openRefund(payment: MemberPaymentResponse) {
+  if (payment.paymentMethod !== 'STRIPE' || payment.statusInfo.status !== 'PAID') return
+  refundPaymentId.value = payment.id
+  refundDialogVisible.value = true
+}
+function onRefundSubmitted() {
+  showSuccess(t('payment.refundApproval.pending'))
+  if (selectedItem.value) void loadPayments(selectedItem.value)
+}
+
 onMounted(() => {
   loadItems()
   loadScopeMembers()
@@ -393,6 +405,15 @@ onMounted(() => {
             rounded
           />
           <span v-if="p.statusInfo.paidAt" class="text-xs text-surface-400">{{ p.statusInfo.paidAt }}</span>
+          <Button
+            v-if="p.paymentMethod === 'STRIPE' && p.statusInfo.status === 'PAID'"
+            :label="t('payment.refundApproval.button')"
+            icon="pi pi-replay"
+            text
+            size="small"
+            :data-testid="`payment-refund-${p.id}`"
+            @click="openRefund(p)"
+          />
           <!-- AC-19: 取消（PAID 行のみ操作可） -->
           <Button
             v-if="canCancel(p)"
@@ -409,6 +430,15 @@ onMounted(() => {
       <div v-else class="py-12 text-center text-surface-400">{{ $t('payment.admin.selectItem') }}</div>
     </div>
 
+    <MemberRefundDialog
+      v-if="selectedItem && refundPaymentId != null"
+      v-model:visible="refundDialogVisible"
+      :scope-type="props.scopeType"
+      :scope-id="props.scopeId"
+      :item-id="selectedItem.id"
+      :payment-id="refundPaymentId"
+      @submitted="onRefundSubmitted"
+    />
     <!-- AC-16/AC-17: 手動入金 記録ダイアログ -->
     <PaymentRecordDialog
       v-if="selectedItem"
