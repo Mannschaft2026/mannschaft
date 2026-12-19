@@ -603,20 +603,21 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
-    public ExplicitRefund createExplicitRefund(String stripeChargeId, long amountMinor, Long memberPaymentId,
-                                               String idempotencyKey) {
-        if (stripeChargeId == null || stripeChargeId.isBlank() || amountMinor <= 0 || memberPaymentId == null
-                || idempotencyKey == null || idempotencyKey.isBlank()) {
+    public ExplicitRefund createExplicitRefund(String stripePaymentIntentId, long amountMinor, Long memberPaymentId,
+                                               Long refundedBy, String idempotencyKey) {
+        if (stripePaymentIntentId == null || stripePaymentIntentId.isBlank() || amountMinor <= 0 || memberPaymentId == null
+                || refundedBy == null || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("返金対象・正の金額・試行キーが必要です");
         }
         try {
-            RefundCreateParams params = RefundCreateParams.builder().setCharge(stripeChargeId)
-                    .setAmount(amountMinor).putMetadata("memberPaymentId", memberPaymentId.toString()).build();
+            RefundCreateParams params = RefundCreateParams.builder().setPaymentIntent(stripePaymentIntentId)
+                    .setAmount(amountMinor).putMetadata("memberPaymentId", memberPaymentId.toString())
+                    .putMetadata("refundedBy", refundedBy.toString()).build();
             RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
             Refund refund = Refund.create(params, options);
             return new ExplicitRefund(refund.getId(), refund.getStatus());
         } catch (StripeException e) {
-            log.error("Stripe 返金作成失敗: chargeId={}, memberPaymentId={}", stripeChargeId, memberPaymentId, e);
+            log.error("Stripe 返金作成失敗: paymentIntentId={}, memberPaymentId={}", stripePaymentIntentId, memberPaymentId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }

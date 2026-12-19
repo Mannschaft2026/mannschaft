@@ -184,10 +184,11 @@ export function usePaymentApi() {
     scopeId: string,
     itemId: number,
     paymentId: number,
+    transactionId: string,
   ) {
-    return api<{ data: MemberPaymentResponse }>(
+    return api<{ data: { attemptId: string, status: string } }>(
       `${base(scopeType, scopeId)}/payment-items/${itemId}/payments/${paymentId}/refund`,
-      { method: 'POST' },
+      { method: 'POST', body: { transactionId } },
     )
   }
 

@@ -91,6 +91,7 @@ public class MemberRefundApprovalService {
                 .memberPaymentId(paymentId).paymentItemId(itemId).actorUserId(actor.userId())
                 .sessionHash(actor.sessionHash()).bindingHash(vault.hash(binding.toString()))
                 .stripePaymentIntentId(charge.paymentIntentId()).stripeChargeId(charge.chargeId())
+                .stripeTransferId(charge.transferId())
                 .amountMinor(charge.remainingMinor()).capturedMinor(charge.capturedMinor())
                 .refundedMinor(charge.refundedMinor()).currency(charge.currency())
                 .status(MemberRefundAttemptEntity.Status.RESERVED).build());
@@ -116,13 +117,13 @@ public class MemberRefundApprovalService {
                 || !attempt.getActorUserId().equals(actor.userId())
                 || !attempt.getSessionHash().equals(actor.sessionHash())
                 || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
-                || payment.getPaymentMethod() != PaymentMethod.STRIPE || payment.getEscrowTransactionId() != null
+                || payment.getPaymentMethod() != PaymentMethod.STRIPE
                 || payment.getCurrency() == null || !payment.getCurrency().equalsIgnoreCase(attempt.getCurrency())
                 || (attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED && payment.getStatus() != PaymentStatus.PAID)
                 || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED) throw required();
         var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(),
                 attempt.getStripeChargeId(), attempt.getCapturedMinor(), attempt.getRefundedMinor(),
-                attempt.getCurrency(), null);
+                attempt.getCurrency(), attempt.getStripeTransferId());
         var binding = binding(scope, scopeId, actor, new Snapshot(payment, item, historical));
         if (!attempt.getBindingHash().equals(vault.hash(binding.toString()))) throw required();
         approvals.requireConsumed(attempt.getApprovalId(), binding);
@@ -141,10 +142,10 @@ public class MemberRefundApprovalService {
             throw new BusinessException(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
         }
         if (payment.getStatus() != PaymentStatus.PAID) throw required();
-        // Connect の返金は送金巻き戻し・手数料配分を伴うため、独立経路の完成まで誤って単純 Refund に通さない。
-        if (payment.getEscrowTransactionId() != null || payment.getStripePaymentIntentId() == null) throw required();
+        // この旧入口は保存済み PI を用いる。PI がない既存取引に新たな返金経路を作らない。
+        if (payment.getStripePaymentIntentId() == null) throw required();
         var charge = stripe.retrieveRefundableCharge(payment.getStripePaymentIntentId());
-        if (charge.transferId() != null || charge.remainingMinor() <= 0 || payment.getCurrency() == null
+        if (charge.remainingMinor() <= 0 || payment.getCurrency() == null
                 || !payment.getCurrency().equalsIgnoreCase(charge.currency())) throw required();
         return new Snapshot(payment, item, charge);
     }
@@ -155,7 +156,8 @@ public class MemberRefundApprovalService {
         String contents = String.join(":", p.getId().toString(), p.getUserId().toString(),
                 Objects.toString(p.getPayerUserId(), "none"), vault.hash(snapshot.item().getName()),
                 c.paymentIntentId(), c.chargeId(), Long.toString(c.capturedMinor()),
-                Long.toString(c.refundedMinor()), "PLATFORM");
+                Long.toString(c.refundedMinor()), Objects.toString(c.transferId(), "none"),
+                "REVERSE_TRANSFER_UNSET", "REFUND_APPLICATION_FEE_UNSET");
         return new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(), "MEMBER_PAYMENT_REFUND",
                 scope.name() + ":" + scopeId, p.getId().toString(), c.remainingMinor(), c.currency(), contents,
                 "ORIGINAL_PAYMENT_METHOD");

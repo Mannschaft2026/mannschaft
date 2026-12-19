@@ -26,8 +26,8 @@ public class MemberRefundSubmissionService {
         var attempt = approvals.lockApprovedAttempt(scope, scopeId, itemId, paymentId, approvalId, actor);
         if (attempt.getStatus() == MemberRefundAttemptEntity.Status.RESERVED) {
             // 通信後に DB が rollback しても同一試行IDのキーで Stripe の結果を照合する。
-            var refund = stripe.createExplicitRefund(attempt.getStripeChargeId(), attempt.getAmountMinor(), paymentId,
-                    "member-refund-" + attempt.getId());
+            var refund = stripe.createExplicitRefund(attempt.getStripePaymentIntentId(), attempt.getAmountMinor(), paymentId,
+                    attempt.getActorUserId(), "member-refund-" + attempt.getId());
             if (refund.refundId() == null || refund.refundId().isBlank() || refund.status() == null
                     || refund.status().isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             // pending/succeeded/failed は同じ受付扱い。確定・失敗は Stripe の正本と Webhook で解決する。

@@ -8,6 +8,7 @@ CREATE TABLE member_refund_attempts (
     binding_hash VARCHAR(64) NOT NULL,
     stripe_payment_intent_id VARCHAR(100) NOT NULL,
     stripe_charge_id VARCHAR(100) NOT NULL,
+    stripe_transfer_id VARCHAR(100) NULL,
     amount_minor BIGINT NOT NULL,
     captured_minor BIGINT NOT NULL,
     refunded_minor BIGINT NOT NULL,

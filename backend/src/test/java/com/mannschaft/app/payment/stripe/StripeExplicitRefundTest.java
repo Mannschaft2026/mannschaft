@@ -53,12 +53,14 @@ class StripeExplicitRefundTest {
                     .thenAnswer(invocation -> {
                         RefundCreateParams params = invocation.getArgument(0);
                         RequestOptions options = invocation.getArgument(1);
-                        assertThat(params.getCharge()).isEqualTo("ch_test");
+                        assertThat(params.getPaymentIntent()).isEqualTo("pi_test");
+                        assertThat(params.getReverseTransfer()).isNull();
+                        assertThat(params.getRefundApplicationFee()).isNull();
                         assertThat(params.getAmount()).isEqualTo(825L);
                         assertThat(options.getIdempotencyKey()).isEqualTo("member-refund-42");
                         return result;
                     });
-            assertThat(provider.createExplicitRefund("ch_test", 825L, 42L, "member-refund-42"))
+            assertThat(provider.createExplicitRefund("pi_test", 825L, 42L, 7L, "member-refund-42"))
                     .isEqualTo(new StripePaymentProvider.ExplicitRefund("re_test", "pending"));
         }
     }

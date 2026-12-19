@@ -39,6 +39,8 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     private String stripePaymentIntentId;
     @Column(name = "stripe_charge_id", nullable = false, length = 100)
     private String stripeChargeId;
+    @Column(name = "stripe_transfer_id", length = 100)
+    private String stripeTransferId;
     @Column(name = "amount_minor", nullable = false)
     private Long amountMinor;
     @Column(name = "captured_minor", nullable = false)

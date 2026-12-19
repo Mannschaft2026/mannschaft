@@ -114,9 +114,9 @@ public interface StripePaymentProvider {
     /** 確定済み Charge の返金可能残額を最小通貨単位で取得する。 */
     RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId);
 
-    /** 承認した Charge・明示額で返金し、同一試行の再送は同じ Stripe 冪等キーを使う。 */
-    ExplicitRefund createExplicitRefund(String stripeChargeId, long amountMinor, Long memberPaymentId,
-                                        String idempotencyKey);
+    /** 承認した PaymentIntent・明示額で返金し、同一試行の再送は同じ Stripe 冪等キーを使う。 */
+    ExplicitRefund createExplicitRefund(String stripePaymentIntentId, long amountMinor, Long memberPaymentId,
+                                        Long refundedBy, String idempotencyKey);
 
     record RefundableCharge(String paymentIntentId, String chargeId, long capturedMinor,
                             long refundedMinor, String currency, String transferId) {
