@@ -309,6 +309,13 @@ R3-P1-3裁定（§2.3・§3.1）は「承諾確定と同時に旧サブスクへ
 **旧契約を継続する場合の本人確認（CMP-261215-0852）**
 `FAILED` と差し戻しを同時に選んだ場合は、正規の課金管理者が Stripe の次回請求額・通貨・期日と現在の実効既定カードを確認する。本人確認は引継 ID、契約の版、操作者、セッション、見積に束縛し、確定取引で権限と状態を再照合したときに消費する。旧契約の既定カードは設定変更せず、承認結果と差し戻し対象を `FAILING_CLEANUP` と同じ取引で保存する。旧契約の予約解除直前に見積を再照合する。Stripe が前回の同じ承認による解除を記録済みなら、後始末の終端化へ進む。条件が変わった未実施の解除は停止し、後始末未了で保持する。旧契約の即時請求は発行しない。
 
+**手動操作APIでの手順（当該スコープの課金管理者）**
+
+1. 手動介入通知の引継 ID を確認する。既存の管理用 `POST /api/v1/{teams|organizations}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume` を基点にする。
+2. 旧契約を継続する場合は、本人の認証済みセッションで同じパスの `/revert-approvals/prepare` を呼ぶ。確認には、今回の請求額0、次回の額・通貨・請求日、確認時点のカードブランドと下4桁を表示する。「次回の請求には、Stripeで請求が行われる時点の既定カードを使います」と伝えた上で継続を選んでもらう。Stripeの見積を確定できない場合は操作を保留する。
+3. 同じセッションで `/revert-approvals/passkey/begin` と `/passkey/complete`、または `/revert-approvals/email/send` と `/email/verify` で本人確認を完了する。各パスは `/resume` の下にあり、準備結果の `transactionId` を使う。
+4. `POST …/resume` に `X-Payment-Approval` として同じ `transactionId` を付け、`{"target":"FAILED","revertOldCancelSchedule":true}` を送る。承認・見積・権限が変わった場合は結果を確認し、手動介入状態なら新しい見積からやり直す。すでに後始末に移っている場合は既存の夜次回収で結果を確認する。
+
 ### 3.7 `hardDeleteBySlot` の contract_id 一致化（P0-3 根治・実装項目）
 
 現行 [`BillingContractService`](../../backend/src/main/java/com/mannschaft/app/billing/BillingContractService.java) は `activeContractPointerRepository.hardDeleteBySlot(scopeKind, scopeId, contractKind, slotAddonKey)` を**スロット単位**（scope+kind+slot）で呼んでいる。旧サブスクの webhook 処理（例: 旧の `customer.subscription.deleted` を受けて旧契約を CANCELLED にする処理）がこの `hardDeleteBySlot` を呼ぶと、**切替TXで既に新契約へ付け替わった pointer まで同一スロット条件でヒットして消えてしまう**（新旧どちらの契約か区別しないため）。

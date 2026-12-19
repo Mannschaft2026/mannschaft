@@ -13,6 +13,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -43,6 +44,9 @@ class BillingHandoverRevertApprovalController {
 
     @PostMapping("/prepare")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @Operation(summary = "引継ぎ失敗時の旧契約継続を確認する",
+            description = "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。"
+                    + "次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。")
     public ApiResponse<BillingHandoverRevertApprovalService.Prepared> prepare(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             HttpServletRequest request) {

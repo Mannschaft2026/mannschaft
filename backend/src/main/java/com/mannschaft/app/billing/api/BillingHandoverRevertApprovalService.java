@@ -8,6 +8,7 @@ import com.mannschaft.app.billing.BillingPaymentGateway;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -22,14 +23,17 @@ class BillingHandoverRevertApprovalService {
     private final PaymentApprovalService approvals;
     private final Clock clock;
 
-    record Prepared(UUID transactionId, long nextAmount, String currency, Instant nextChargeAt,
+    record Prepared(UUID transactionId,
+                    @Schema(description = "今回の請求額。旧契約継続の確定時には請求しない") long amountNow,
+                    long nextAmount, String currency, Instant nextChargeAt,
+                    @Schema(description = "確認時点の既定カード。次回はStripeの請求時点の実効既定カードを使用する")
                     String cardBrand, String cardLast4) { }
 
     Prepared prepare(EntitlementScopeKind kind, Long scopeId, UUID handoverId, PaymentApprovalActor actor) {
         var resolved = resolve(kind, scopeId, handoverId, actor, null);
         var quote = resolved.quote();
         UUID id = approvals.prepare(resolved.binding(kind, scopeId, handoverId));
-        return new Prepared(id, quote.amountDue(), quote.currency(), resolved.nextChargeAt(),
+        return new Prepared(id, 0L, quote.amountDue(), quote.currency(), resolved.nextChargeAt(),
                 quote.cardBrand(), quote.cardLast4());
     }
 
