@@ -25,6 +25,7 @@ public class EscrowRefundApprovalService {
     private final EscrowRefundAttemptRepository attempts;
     private final MemberRefundAttemptRepository memberRefundAttempts;
     private final PaymentApprovalService approvals;
+    private final EscrowRefundQuoteStore quotes;
     private final NameResolverService names;
     private final SecretTokenVault vault = new SecretTokenVault();
 
@@ -40,6 +41,7 @@ public class EscrowRefundApprovalService {
         var normalized = normalize(request);
         var quote = charges.previewRefund(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId());
         UUID id = approvals.prepare(binding(quote, normalized, actor));
+        quotes.save(id, actor, escrowId, quote.transferId(), contents(quote, normalized));
         return new Prepared(id, escrowId, quote.operation(), quote.currency(), quote.feeBearer(),
                 quote.settlementAmount(), quote.stripeRefundAmount(), quote.residualBefore(),
                 scopeName(quote.payerScopeKind(), quote.payerScopeId()), scopeName(quote.payeeScopeKind(), quote.payeeScopeId()),
@@ -47,15 +49,21 @@ public class EscrowRefundApprovalService {
     }
 
     @Transactional(readOnly = true)
-    public PaymentApprovalStore.ApprovalBinding currentBinding(UUID escrowId, Request request, PaymentApprovalActor actor) {
+    public PaymentApprovalStore.ApprovalBinding currentBinding(UUID escrowId, UUID approvalId, Request request,
+                                                                PaymentApprovalActor actor) {
         var normalized = normalize(request);
-        return binding(charges.previewRefund(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId()), normalized, actor);
+        var draft = quotes.require(approvalId, actor, escrowId);
+        var quote = charges.previewRefundWithoutTransfer(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
+                .withTransferId(draft.transferId());
+        requireDraft(draft, quote, normalized);
+        return binding(quote, normalized, actor);
     }
 
     /** 新規予約は外部送信より先に commit し、同じ escrow の同時実行を禁止する。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID reserve(UUID escrowId, UUID approvalId, Request request, PaymentApprovalActor actor) {
         var normalized = normalize(request);
+        var draft = quotes.require(approvalId, actor, escrowId);
         // 先に escrow をロックする。完了後は残額が変わるため、完了結果の再取得には元の額を再適用しない。
         var current = charges.previewRefundForUpdate(escrowId, null, normalized.feeBearer(), actor.userId());
         if (memberRefundAttempts.existsActiveForEscrow(escrowId, MemberRefundAttemptEntity.Status.FAILED)) throw required();
@@ -64,14 +72,22 @@ public class EscrowRefundApprovalService {
         if (existing.isPresent()) {
             var attempt = existing.get();
             var quote = attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
-                    ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId()) : current;
+                    ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
+                            .withTransferId(draft.transferId()) : current;
             validateExisting(attempt, quote, normalized, actor);
+            if (attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED) {
+                requireDraft(draft, quote, normalized);
+                charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
+            }
             return attempt.getId();
         }
         if (attempts.existsByEscrowIdAndStatus(escrowId, EscrowRefundAttempt.Status.RESERVED)) throw required();
-        var quote = charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId());
+        var quote = charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
+                .withTransferId(draft.transferId());
+        requireDraft(draft, quote, normalized);
         var binding = binding(quote, normalized, actor);
         approvals.consume(approvalId, binding);
+        charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
         var attempt = attempts.saveAndFlush(EscrowRefundAttempt.builder().approvalId(approvalId).escrowId(escrowId)
                 .actorUserId(actor.userId()).sessionHash(actor.sessionHash())
                 .bindingHash(contents(quote, normalized)).identityHash(identity(quote))
@@ -85,14 +101,25 @@ public class EscrowRefundApprovalService {
     @Transactional(propagation = Propagation.MANDATORY)
     public LockedAttempt lockApproved(UUID escrowId, UUID approvalId, Request request, PaymentApprovalActor actor) {
         var normalized = normalize(request);
+        var draft = quotes.require(approvalId, actor, escrowId);
         var current = charges.previewRefundForUpdate(escrowId, null, normalized.feeBearer(), actor.userId());
         if (memberRefundAttempts.existsActiveForEscrow(escrowId, MemberRefundAttemptEntity.Status.FAILED)) throw required();
         if (approvalId == null) throw required();
         var attempt = attempts.findByApprovalId(approvalId).orElseThrow(this::required);
         var quote = attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
-                ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId()) : current;
+                ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
+                        .withTransferId(draft.transferId()) : current;
         validateExisting(attempt, quote, normalized, actor);
+        if (attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED) {
+            requireDraft(draft, quote, normalized);
+            quote = charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
+        }
         return new LockedAttempt(attempt, quote);
+    }
+
+    private void requireDraft(EscrowRefundQuoteStore.Draft draft, ConnectChargeService.RefundQuote quote, Request request) {
+        if (("REFUND".equals(quote.operation()) && (draft.transferId() == null || draft.transferId().isBlank()))
+                || !draft.contentsHash().equals(contents(quote, request))) throw required();
     }
 
     private void validateExisting(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote,

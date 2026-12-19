@@ -104,6 +104,7 @@ class ConnectChargeServiceRefundTest {
         given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
         given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
         given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
         var payer = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
         assertThat(payer.settlementAmount()).isEqualTo(100L);
         assertThat(payer.stripeRefundAmount()).isEqualTo(100L);

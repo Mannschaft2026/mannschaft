@@ -390,6 +390,10 @@ public interface StripePaymentProvider {
      */
     String resolveTransferIdFromPaymentIntent(String paymentIntentId);
 
+    /** Stripe Transfer の実際の destination account を照会する。 */
+    String retrieveTransferDestination(String transferId);
+
+
     /**
      * {@link #retrieveChargeProcessingFee} が「balance_transaction が未確定（{@code pending}）で実手数料を
      * まだ取得できない」ことを表す番兵値（{@code -1}・F22.1 §6.3 第二陣 C1）。

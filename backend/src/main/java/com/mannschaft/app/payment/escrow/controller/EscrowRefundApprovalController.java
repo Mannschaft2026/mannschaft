@@ -63,14 +63,14 @@ public class EscrowRefundApprovalController {
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID id,
             @RequestBody @Valid Transaction body, HttpServletRequest request) {
         var actor = actor(request);
-        return approvals.beginPasskey(body.transactionId(), refunds.currentBinding(id, input(body.refund()), actor));
+        return approvals.beginPasskey(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/passkey/complete")
     public ApiResponse<String> complete(@PathVariable UUID id, @RequestBody @Valid Passkey body, HttpServletRequest request) {
         var actor = actor(request);
-        approvals.completePasskey(body.transactionId(), refunds.currentBinding(id, input(body.refund()), actor), body.assertion());
+        approvals.completePasskey(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor), body.assertion());
         return ApiResponse.of("success");
     }
 
@@ -79,14 +79,14 @@ public class EscrowRefundApprovalController {
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID id, @RequestBody @Valid Transaction body,
             HttpServletRequest request) {
         var actor = actor(request);
-        return ApiResponse.of(approvals.sendEmail(body.transactionId(), refunds.currentBinding(id, input(body.refund()), actor)));
+        return ApiResponse.of(approvals.sendEmail(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor)));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")
     @PostMapping("/email/verify")
     public ApiResponse<String> verify(@PathVariable UUID id, @RequestBody @Valid Email body, HttpServletRequest request) {
         var actor = actor(request);
-        approvals.verifyEmail(body.transactionId(), refunds.currentBinding(id, input(body.refund()), actor), body.code());
+        approvals.verifyEmail(body.transactionId(), refunds.currentBinding(id, body.transactionId(), input(body.refund()), actor), body.code());
         return ApiResponse.of("success");
     }
 }

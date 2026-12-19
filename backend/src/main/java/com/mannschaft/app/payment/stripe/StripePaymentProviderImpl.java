@@ -1082,6 +1082,16 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public String retrieveTransferDestination(String transferId) {
+        if (transferId == null || transferId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        try {
+            return Transfer.retrieve(transferId).getDestination();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public String resolveTransferIdFromPaymentIntent(String paymentIntentId) {
         try {
             PaymentIntent intent = PaymentIntent.retrieve(paymentIntentId);

@@ -100,6 +100,18 @@ class EscrowRefundApprovalContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PAYER", "PAYEE"})
+    void 見積のない承認IDではStripe照会や試行作成もしない(String feeBearer) throws Exception {
+        String token = tokens.issueAccessToken(adminId, List.of("USER"));
+        String body = "{\"amount\":100,\"feeBearer\":\"" + feeBearer
+                + "\",\"transactionId\":\"" + UUID.randomUUID() + "\"}";
+        mvc.perform(post("/api/v1/payment/escrow/{id}/refund", escrowId)
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(stripe);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PAYER", "PAYEE"})
     void 管理者も未承認の返金は実行できない(String feeBearer) throws Exception {
         when(stripe.resolveTransferIdFromPaymentIntent(anyString())).thenReturn("tr_test");
         when(stripe.createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString()))
