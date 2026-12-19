@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.payment.service.MembershipInitialApprovalService;
+import com.mannschaft.app.payment.service.MembershipResumeApprovalService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.mannschaft.app.common.SecurityUtils;
@@ -65,10 +66,16 @@ public class MembershipSubscriptionController {
     private final MembershipUserCancelService membershipUserCancelService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
     private MembershipInitialApprovalService membershipInitialApprovalService;
+    private MembershipResumeApprovalService membershipResumeApprovalService;
     @Autowired
     void setMembershipInitialApprovalService(MembershipInitialApprovalService service) {
         this.membershipInitialApprovalService = service;
     }
+    @Autowired
+    void setMembershipResumeApprovalService(MembershipResumeApprovalService service) {
+        this.membershipResumeApprovalService = service;
+    }
+    public record ResumeApprovalRequest(UUID transactionId) { }
 
 
     /**
@@ -172,9 +179,12 @@ public class MembershipSubscriptionController {
     @AuthorizedInService
     @PostMapping("/api/v1/membership-subscriptions/{id}/resume")
     @Operation(summary = "継続課金 スキップ解除・再開（F08.9 P5 第四波）")
-    public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(@PathVariable UUID id) {
-        Long actorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(paymentItemAccessFacade.resume(id, actorUserId)));
+    public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(
+            @PathVariable UUID id, @RequestBody(required = false) ResumeApprovalRequest body,
+            HttpServletRequest request) {
+        var actor = PaymentApprovalActor.require(request);
+        if (body == null || body.transactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        return ResponseEntity.ok(ApiResponse.of(membershipResumeApprovalService.execute(id, actor, body.transactionId())));
     }
 
     /**

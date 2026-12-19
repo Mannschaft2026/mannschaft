@@ -153,7 +153,7 @@ public class PaymentItemAccessFacade {
      *
      * @see MembershipSubscriptionService#resume
      */
-    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
+    public MembershipSubscriptionService.OwnedSubscriptionView requireResumeAllowed(java.util.UUID subscriptionId, Long actorUserId) {
         MembershipSubscriptionService.OwnedSubscriptionView subscription =
                 membershipSubscriptionService.findOwnedOrThrow(subscriptionId, actorUserId);
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(subscription.paymentItemId());
@@ -165,8 +165,31 @@ public class PaymentItemAccessFacade {
         if (subscription.cancelAtPeriodEnd()) {
             throw MembershipSubscriptionService.endingAtPeriodEnd(subscription.currentPeriodEnd());
         }
+        return subscription;
+    }
+
+    public MembershipSubscriptionService.ResumeTerms readResumeTerms(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
+        return membershipSubscriptionService.readResumeTerms(subscriptionId, actorUserId);
+    }
+
+    public MembershipSubscriptionResponse resumeReplay(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
+        return MembershipSubscriptionResponse.from(membershipSubscriptionService.findResumeReplay(subscriptionId, actorUserId));
+    }
+
+    public MembershipSubscriptionResponse resumeApproved(java.util.UUID subscriptionId, Long actorUserId,
+            MembershipSubscriptionService.ResumeTerms expected, String idempotencyKey) {
+        requireResumeAllowed(subscriptionId, actorUserId);
+        return MembershipSubscriptionResponse.from(membershipSubscriptionService.resumeApproved(
+                subscriptionId, actorUserId, expected, idempotencyKey));
+    }
+
+    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
         return MembershipSubscriptionResponse.from(membershipSubscriptionService.resume(subscriptionId, actorUserId));
     }
+
 
     /**
      * 複数の会費をまとめて決済起票する（結果はリクエストの項目順）。

@@ -22,6 +22,8 @@ public interface StripePaymentProvider {
      * @return Stripe Product ID（prod_xxxxxxxxxx）
      */
     String createProduct(String name, Long paymentItemId);
+
+    /** 継続加入の同じ永続試行で再送する Product 作成。 */
     String createProduct(String name, Long paymentItemId, String idempotencyKey);
 
     /**
@@ -48,6 +50,8 @@ public interface StripePaymentProvider {
      */
     String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                 com.mannschaft.app.payment.BillingInterval billingInterval);
+
+    /** 継続加入の同じ永続試行で再送する recurring Price 作成。 */
     String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                 com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey);
 
@@ -948,6 +952,18 @@ public interface StripePaymentProvider {
      * @return Subscription 実物のスナップショット
      */
     SubscriptionDetail retrieveSubscriptionDetail(String subscriptionId);
+
+    /** 再開で確認する Stripe 上の実際の支払条件。金額は最小通貨単位。 */
+    record MembershipRecurringItem(String itemId, String priceId, long quantity, long unitAmount,
+                                   String currency, String interval, long intervalCount) { }
+    record MembershipResumeSnapshot(String subscriptionId, String customerId, String status,
+                                    boolean cancelAtPeriodEnd, String paymentMethodId, String destination,
+                                    String pauseBehavior, Long resumesAt, long nextChargeAt,
+                                    long amountDue, String currency, java.util.List<MembershipRecurringItem> items) {
+        public MembershipResumeSnapshot { items = java.util.List.copyOf(items); }
+    }
+    MembershipResumeSnapshot retrieveMembershipResumeSnapshot(String subscriptionId);
+
 
     /**
      * Customer に紐づく Subscription を<b>全ページ走査</b>して列挙する（設計書 §3.2・R4-P1-1・AC-33）。

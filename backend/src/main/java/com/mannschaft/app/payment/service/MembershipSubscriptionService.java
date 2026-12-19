@@ -913,7 +913,7 @@ public class MembershipSubscriptionService {
     @Transactional
     public MembershipSubscriptionEntity skip(UUID subscriptionId, Long actorUserId) {
         MembershipSubscriptionEntity subscription = membershipSubscriptionRepository
-                .findByIdAndDeletedAtIsNull(subscriptionId)
+                .findByIdForUpdate(subscriptionId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         // 認可: 払い手本人 or 受益者の後見保護者（サブスク所有権・03 §1）。
@@ -934,6 +934,9 @@ public class MembershipSubscriptionService {
             throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
         requireNoUserCancelInProgress(subscription);
+        if (membershipSubscriptionRepository.hasOpenResume(subscription.getPaymentItemId(), subscription.getBeneficiaryUserId())) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
 
         // 二重スキップ防止（Entity 側でも検証済みだが Service 層で先に 409 を返す）。
         if (subscription.getSkipUntil() != null) {
@@ -969,6 +972,70 @@ public class MembershipSubscriptionService {
         log.info("継続課金 今月スキップ: subscriptionId={}, stripeSub={}, resumesAt={}",
                 subscriptionId, subscription.getStripeSubscriptionId(), resumesAt);
         return subscription;
+    }
+
+    /** 再開前の Stripe 実物。本人確認前には支払い手段の内部 ID を画面に返さない。 */
+    public record ResumeTerms(UUID id, Long itemId, Long beneficiaryId, Long payerId, ScopeKind scopeKind,
+                              Long scopeId, UUID payeeId, String itemName, LocalDate skipUntil,
+                              StripePaymentProvider.MembershipResumeSnapshot stripe) { }
+
+    public ResumeTerms readResumeTerms(UUID subscriptionId, Long actorUserId) {
+        findOwnedOrThrow(subscriptionId, actorUserId);
+        MembershipSubscriptionEntity subscription = membershipSubscriptionRepository
+                .findByIdAndDeletedAtIsNull(subscriptionId)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
+        requireNoUserCancelInProgress(subscription);
+        if (subscription.getSkipUntil() == null) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED);
+        if (subscription.getStripeSubscriptionId() == null) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        if (!withdrawalStateQueryService.isActiveForPayment(actorUserId)
+                || !withdrawalStateQueryService.isActiveForPayment(subscription.getPayerUserId())
+                || !withdrawalStateQueryService.isActiveForPayment(subscription.getBeneficiaryUserId())) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        var item = paymentItemService.findByIdOrThrow(subscription.getPaymentItemId());
+        if ((item.getTeamId() != null && (subscription.getScopeKind() != ScopeKind.TEAM
+                    || !java.util.Objects.equals(item.getTeamId(), subscription.getScopeId())))
+                || (item.getTeamId() == null && (subscription.getScopeKind() != ScopeKind.ORG
+                    || !java.util.Objects.equals(item.getOrganizationId(), subscription.getScopeId())))) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        var payee = connectAccountRepository.findById(subscription.getPayeeConnectAccountId())
+                .filter(a -> a.getDeletedAt() == null && Boolean.TRUE.equals(a.getPayoutsEnabled()))
+                .filter(a -> a.getScopeKind() == subscription.getScopeKind()
+                        && java.util.Objects.equals(a.getScopeId(), subscription.getScopeId()))
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
+        var stripe = stripePaymentProvider.retrieveMembershipResumeSnapshot(subscription.getStripeSubscriptionId());
+        long expectedResume = subscription.getSkipUntil().atStartOfDay(UserZoneLocalDateTimeParser.SERVER_ZONE).toEpochSecond();
+        if (!"active".equals(stripe.status()) || stripe.cancelAtPeriodEnd()
+                || !java.util.Objects.equals(stripe.customerId(), subscription.getStripeCustomerId())
+                || !java.util.Objects.equals(stripe.destination(), payee.getStripeAccountId())
+                || !"void".equals(stripe.pauseBehavior()) || !java.util.Objects.equals(stripe.resumesAt(), expectedResume)
+                || !"JPY".equalsIgnoreCase(subscription.getCurrency()) || !"JPY".equalsIgnoreCase(stripe.currency())
+                || stripe.amountDue() <= 0 || stripe.nextChargeAt() <= java.time.Instant.now().getEpochSecond()) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        Set<String> expectedPrices = new java.util.HashSet<>();
+        if (subscription.getStripePriceId() != null) expectedPrices.add(subscription.getStripePriceId());
+        if (subscription.getStripeSurchargePriceId() != null) expectedPrices.add(subscription.getStripeSurchargePriceId());
+        Set<String> actualPrices = stripe.items().stream().map(StripePaymentProvider.MembershipRecurringItem::priceId)
+                .collect(Collectors.toSet());
+        if (subscription.getBillingInterval() == null) throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        String expectedInterval = subscription.getBillingInterval() == BillingInterval.YEARLY ? "year" : "month";
+        if (subscription.getFaceAmount() == null || subscription.getFaceAmount() <= 0
+                || stripe.items().stream().noneMatch(i -> java.util.Objects.equals(i.priceId(), subscription.getStripePriceId())
+                        && i.unitAmount() == subscription.getFaceAmount().longValue())
+                || expectedPrices.isEmpty() || stripe.items().size() != expectedPrices.size() || !expectedPrices.equals(actualPrices)
+                || stripe.items().stream().anyMatch(i -> i.quantity() != 1 || i.intervalCount() != 1
+                        || !expectedInterval.equals(i.interval()) || !"JPY".equalsIgnoreCase(i.currency()))) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        return new ResumeTerms(subscriptionId, subscription.getPaymentItemId(), subscription.getBeneficiaryUserId(),
+                subscription.getPayerUserId(), subscription.getScopeKind(), subscription.getScopeId(),
+                subscription.getPayeeConnectAccountId(), item.getName(), subscription.getSkipUntil(), stripe);
     }
 
     /**
@@ -1032,6 +1099,88 @@ public class MembershipSubscriptionService {
         log.info("継続課金 再開（スキップ解除）: subscriptionId={}, stripeSub={}",
                 subscriptionId, subscription.getStripeSubscriptionId());
         return subscription;
+    }
+
+    public MembershipSubscriptionEntity findResumeReplay(UUID subscriptionId, Long actorUserId) {
+        findOwnedOrThrow(subscriptionId, actorUserId);
+        return membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(subscriptionId)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+    }
+
+    /** 永続化済み再開意図だけが呼べる Stripe 操作。同じ意図の再送は同じキーを使う。 */
+    @Transactional
+    public MembershipSubscriptionEntity resumeApproved(UUID subscriptionId, Long actorUserId,
+                                                         ResumeTerms expected, String idempotencyKey) {
+        // 退会処理と同じ users → subscription の順。本人・払い手・受益者を重複なく昇順にロックする。
+        var userIds = new java.util.TreeSet<Long>(List.of(actorUserId, expected.payerId(), expected.beneficiaryId()));
+        for (Long userId : userIds) {
+            if (!withdrawalStateQueryService.lockIsActive(userId)) {
+                throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+            }
+        }
+        MembershipSubscriptionEntity subscription = membershipSubscriptionRepository.findByIdForUpdate(subscriptionId)
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (!isOwnerOrGuardian(subscription, actorUserId)
+                || !java.util.Objects.equals(subscription.getPaymentItemId(), expected.itemId())
+                || !java.util.Objects.equals(subscription.getBeneficiaryUserId(), expected.beneficiaryId())
+                || !java.util.Objects.equals(subscription.getPayerUserId(), expected.payerId())
+                || subscription.getScopeKind() != expected.scopeKind()
+                || !java.util.Objects.equals(subscription.getScopeId(), expected.scopeId())
+                || !java.util.Objects.equals(subscription.getPayeeConnectAccountId(), expected.payeeId())) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
+        }
+        if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE
+                || Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        requireNoUserCancelInProgress(subscription);
+        var item = paymentItemRepository.findByIdForUpdate(expected.itemId())
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE));
+        if (!java.util.Objects.equals(item.getName(), expected.itemName())
+                || (item.getTeamId() != null && (expected.scopeKind() != ScopeKind.TEAM
+                    || !java.util.Objects.equals(item.getTeamId(), expected.scopeId())))
+                || (item.getTeamId() == null && (expected.scopeKind() != ScopeKind.ORG
+                    || !java.util.Objects.equals(item.getOrganizationId(), expected.scopeId())))) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        initialEligibility.requireBeneficiaryEligible(expected.beneficiaryId(), item.getTeamId(), item.getOrganizationId());
+        var account = connectAccountRepository.findById(expected.payeeId())
+                .filter(a -> a.getDeletedAt() == null && Boolean.TRUE.equals(a.getPayoutsEnabled()))
+                .filter(a -> a.getScopeKind() == expected.scopeKind() && java.util.Objects.equals(a.getScopeId(), expected.scopeId())
+                        && java.util.Objects.equals(a.getStripeAccountId(), expected.stripe().destination()))
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
+        if (subscription.getSkipUntil() != null && !subscription.getSkipUntil().equals(expected.skipUntil())) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        var current = stripePaymentProvider.retrieveMembershipResumeSnapshot(subscription.getStripeSubscriptionId());
+        var approved = expected.stripe();
+        if (!sameResumeTermsExceptPause(approved, current)) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+        }
+        if (current.pauseBehavior() != null) {
+            if (subscription.getSkipUntil() == null || !current.equals(approved)) {
+                throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
+            }
+            stripePaymentProvider.resumeSubscriptionCollection(subscription.getStripeSubscriptionId(), idempotencyKey);
+        }
+        // Stripe は応答済み、または同一意図の前回呼出しで解除済み。DBだけを追いつかせる。
+        if (subscription.getSkipUntil() != null) {
+            subscription.clearSkip();
+            subscription = membershipSubscriptionRepository.save(subscription);
+        }
+        return subscription;
+    }
+
+    private boolean sameResumeTermsExceptPause(StripePaymentProvider.MembershipResumeSnapshot expected,
+                                               StripePaymentProvider.MembershipResumeSnapshot current) {
+        return java.util.Objects.equals(expected.subscriptionId(), current.subscriptionId())
+                && java.util.Objects.equals(expected.customerId(), current.customerId())
+                && java.util.Objects.equals(expected.status(), current.status())
+                && expected.cancelAtPeriodEnd() == current.cancelAtPeriodEnd()
+                && java.util.Objects.equals(expected.paymentMethodId(), current.paymentMethodId())
+                && java.util.Objects.equals(expected.destination(), current.destination())
+                && expected.nextChargeAt() == current.nextChargeAt() && expected.amountDue() == current.amountDue()
+                && java.util.Objects.equals(expected.currency(), current.currency()) && expected.items().equals(current.items());
     }
 
     /**

@@ -92,6 +92,12 @@ public interface MembershipSubscriptionRepository
     @Query("SELECT s FROM MembershipSubscriptionEntity s WHERE s.id = :id AND s.deletedAt IS NULL")
     Optional<MembershipSubscriptionEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /** ロック後に評価する未完了の集金再開意図。 */
+    @Query(value = "SELECT COUNT(*) > 0 FROM membership_approval_attempts WHERE operation = 'RESUME' "
+            + "AND item_id = :itemId AND beneficiary_id = :beneficiaryId "
+            + "AND stage IN ('RESERVED','CONSUMING','AUTHORIZED','STARTED','UNCERTAIN')", nativeQuery = true)
+    boolean hasOpenResume(@Param("itemId") Long itemId, @Param("beneficiaryId") Long beneficiaryId);
+
     /**
      * 払い手視点の継続課金一覧（指定状態・idx_ms_payer で引く）。
      * 「自分が払い手の継続課金一覧」API の本体。

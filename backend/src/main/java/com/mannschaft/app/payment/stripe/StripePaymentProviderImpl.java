@@ -1873,6 +1873,84 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public MembershipResumeSnapshot retrieveMembershipResumeSnapshot(String subscriptionId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            if (subscription.getCustomer() == null || subscription.getItems() == null
+                    || Boolean.TRUE.equals(subscription.getItems().getHasMore())
+                    || subscription.getItems().getData() == null || subscription.getItems().getData().isEmpty()
+                    || subscription.getCurrentPeriodEnd() == null || subscription.getTransferData() == null
+                    || subscription.getTransferData().getDestination() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            // 明細以外の価格変更条件はこの見積りでは表現できないため、現段階では再開を閉じる。
+            if (subscription.getSchedule() != null || subscription.getPendingUpdate() != null
+                    || subscription.getPendingSetupIntent() != null || subscription.getPendingInvoiceItemInterval() != null
+                    || subscription.getDiscount() != null
+                    || (subscription.getDiscounts() != null && !subscription.getDiscounts().isEmpty())
+                    || (subscription.getDefaultTaxRates() != null && !subscription.getDefaultTaxRates().isEmpty())
+                    || (subscription.getAutomaticTax() != null && Boolean.TRUE.equals(subscription.getAutomaticTax().getEnabled()))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            String paymentMethod = subscription.getDefaultPaymentMethod();
+            if (paymentMethod == null || paymentMethod.isBlank()) {
+                Customer customer = Customer.retrieve(subscription.getCustomer());
+                if (customer.getInvoiceSettings() != null) paymentMethod = customer.getInvoiceSettings().getDefaultPaymentMethod();
+            }
+            if (paymentMethod == null || paymentMethod.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            java.util.List<MembershipRecurringItem> items = new java.util.ArrayList<>();
+            for (var item : subscription.getItems().getData()) {
+                Price price = item.getPrice();
+                if (item.getId() == null || price == null || price.getId() == null || price.getUnitAmount() == null || price.getCurrency() == null
+                        || price.getRecurring() == null || price.getRecurring().getInterval() == null
+                        || price.getRecurring().getIntervalCount() == null || item.getQuantity() == null
+                        || item.getQuantity() <= 0 || !"per_unit".equals(price.getBillingScheme())
+                        || !"licensed".equals(price.getRecurring().getUsageType())) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                items.add(new MembershipRecurringItem(item.getId(), price.getId(), item.getQuantity(), price.getUnitAmount(),
+                        price.getCurrency(), price.getRecurring().getInterval(), price.getRecurring().getIntervalCount()));
+            }
+            items.sort(java.util.Comparator.comparing(MembershipRecurringItem::itemId));
+            Invoice invoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId).build());
+            if (invoice.getAmountDue() == null || invoice.getAmountDue() < 0 || invoice.getCurrency() == null
+                    || invoice.getLines() == null || Boolean.TRUE.equals(invoice.getLines().getHasMore())
+                    || invoice.getLines().getData() == null || invoice.getLines().getData().size() != items.size()
+                    || invoice.getDiscount() != null
+                    || (invoice.getDiscounts() != null && !invoice.getDiscounts().isEmpty())
+                    || (invoice.getTotalTaxAmounts() != null && !invoice.getTotalTaxAmounts().isEmpty())
+                    || (invoice.getAutomaticTax() != null && Boolean.TRUE.equals(invoice.getAutomaticTax().getEnabled()))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            long total = 0;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (var line : invoice.getLines().getData()) {
+                var matched = items.stream().filter(i -> i.itemId().equals(line.getSubscriptionItem())).findFirst()
+                        .orElseThrow(() -> new BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
+                long expected = Math.multiplyExact(matched.unitAmount(), matched.quantity());
+                if (!seen.add(matched.itemId()) || !matched.currency().equalsIgnoreCase(invoice.getCurrency())
+                        || line.getAmount() == null || line.getAmount() != expected
+                        || Boolean.TRUE.equals(line.getProration())
+                        || (line.getDiscountAmounts() != null && !line.getDiscountAmounts().isEmpty())
+                        || (line.getTaxAmounts() != null && !line.getTaxAmounts().isEmpty())
+                        || (line.getTaxRates() != null && !line.getTaxRates().isEmpty())) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                total = Math.addExact(total, expected);
+            }
+            if (total != invoice.getAmountDue()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            var pause = subscription.getPauseCollection();
+            return new MembershipResumeSnapshot(subscription.getId(), subscription.getCustomer(), subscription.getStatus(),
+                    Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()), paymentMethod,
+                    subscription.getTransferData().getDestination(), pause == null ? null : pause.getBehavior(),
+                    pause == null ? null : pause.getResumesAt(), subscription.getCurrentPeriodEnd(),
+                    invoice.getAmountDue(), invoice.getCurrency(), items);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public List<SubscriptionDetail> listSubscriptionsByCustomer(String stripeCustomerId) {
         try {
             SubscriptionListParams params = SubscriptionListParams.builder()
