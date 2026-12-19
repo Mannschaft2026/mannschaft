@@ -97,6 +97,28 @@ class ConnectChargeServiceRefundTest {
     }
 
     @Test
+    @DisplayName("承認プレビューは既存の両モードの実Stripe額とフラグを示す")
+    void refundPreview_preservesBothModes() {
+        ConnectChargeService svc = service();
+        givenPayeeResolves();
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        var payer = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
+        assertThat(payer.settlementAmount()).isEqualTo(100L);
+        assertThat(payer.stripeRefundAmount()).isEqualTo(100L);
+        assertThat(payer.residualBefore()).isEqualTo(9750L);
+        assertThat(payer.explicitTransferReversal()).isTrue();
+        assertThat(payer.reverseTransfer()).isFalse();
+        assertThat(payer.refundApplicationFee()).isFalse();
+        var payee = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYEE, ACTOR_USER_ID);
+        assertThat(payee.stripeRefundAmount()).isEqualTo(105L);
+        assertThat(payee.explicitTransferReversal()).isFalse();
+        assertThat(payee.reverseTransfer()).isTrue();
+        assertThat(payee.refundApplicationFee()).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(stripePaymentProvider);
+    }
+
+    @Test
     @DisplayName("CAPTURED 全額返金（支払者負担モデル・decouple）: 支払者へ transferAmount=9,750 返金（reverse_transfer=false/refund_application_fee=false）＋同額の TransferReversal で受取側±0/Mannschaft±0・REFUNDED・refunds PENDING・ledger 借貸一致(9,750)")
     void capturedFullRefund_payerBearsFee_decoupleReversalAndRefund() {
         ConnectChargeService svc = service();

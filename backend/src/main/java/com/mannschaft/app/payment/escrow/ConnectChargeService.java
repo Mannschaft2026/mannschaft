@@ -778,6 +778,52 @@ public class ConnectChargeService {
      * @param reasonDetail 補足（PII 非含意・任意・自社台帳のみ保持）
      * @param actorUserId  操作者ユーザー ID（受取側 scope の ADMIN 認可・監査）
      */
+    /**
+     * 返金承認のため、既存返金方式が送る額・フラグを副作用なく確定する。
+     * 実行時は行ロックの下で同じ内容を再計算し、変化した場合は承認を使わない。
+     */
+    @Transactional(readOnly = true)
+    public RefundQuote previewRefund(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        var escrow = escrowTransactionRepository.findById(escrowId)
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
+        authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, amountMinor, feeBearer);
+    }
+
+    private RefundQuote quoteRefund(EscrowTransactionEntity escrow, Long amountMinor, FeeBearer feeBearer) {
+        FeeBearer bearer = feeBearer == null ? FeeBearer.PAYER : feeBearer;
+        if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
+            return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                    escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                    null, null, null, false, false, false, "NO_OP");
+        }
+        if (escrow.getStatus() == EscrowStatus.DEFERRED || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
+                || escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
+            return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                    escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                    null, null, null, false, false, false, "CANCEL_AUTHORIZATION");
+        }
+        if (escrow.getStripePaymentIntentId() == null) {
+            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
+        }
+        long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
+        long residual = transferAmount - sumRefundedTransferAmount(escrow.getId());
+        if (residual <= 0L) throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
+        long requested = amountMinor == null ? residual : amountMinor;
+        if (requested <= 0L || requested > residual) throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
+        long stripeAmount = bearer == FeeBearer.PAYEE ? grossRefundForPayee(escrow, requested, residual) : requested;
+        return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                requested, stripeAmount, residual, bearer == FeeBearer.PAYER,
+                bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND");
+    }
+
+    /** nullable 金額は未課金の与信取消・終端 no-op を示し、架空の0円返金と区別する。 */
+    public record RefundQuote(UUID escrowId, EscrowStatus status, String currency, String paymentIntentId,
+                              UUID payeeAccountId, FeeBearer feeBearer, Long settlementAmount,
+                              Long stripeRefundAmount, Long residualBefore, boolean explicitTransferReversal,
+                              boolean reverseTransfer, boolean refundApplicationFee, String operation) { }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                String reason, String reasonDetail, Long actorUserId) {
@@ -787,8 +833,11 @@ public class ConnectChargeService {
         // 認可/IDOR: 受取側 scope（payee の TEAM/ORG）の ADMIN のみ。無関係 scope は 404 秘匿（03 §3/§4）。
         authorizePayeeAdmin(escrow, actorUserId);
 
+        // 承認時と実行時で同じ計算を使う。エスクロー行ロック下で残額を再評価する。
+        RefundQuote quote = quoteRefund(escrow, amountMinor, feeBearer);
+
         // 冪等: 既に終端状態（全額返金/取消済み）なら no-op（Stripe を呼ばない・二重返金しない）。
-        if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
+        if ("NO_OP".equals(quote.operation())) {
             log.info("返金/取消は既に終端状態（冪等・no-op）: escrowId={}, status={}", escrowId, escrow.getStatus());
             return new RefundResult(escrowId, escrow.getStatus(), 0L, 0L);
         }
@@ -796,10 +845,7 @@ public class ConnectChargeService {
         // capture 前（DEFERRED/PENDING_CONFIRMATION/AUTHORIZED/HELD）は返金でなく与信取消（支払者に課金なし・02 §6.1）。
         // PENDING_CONFIRMATION（札主未 confirm）も真の与信が立つ前のため、課金は起きておらず取消で足りる。
         // DEFERRED（7日超 fallback・成立時に与信せず PI 未作成）も課金前のため取消で足りる（PI 未作成なら Stripe 呼ばず）。
-        if (escrow.getStatus() == EscrowStatus.DEFERRED
-                || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
-                || escrow.getStatus() == EscrowStatus.AUTHORIZED
-                || escrow.getStatus() == EscrowStatus.HELD) {
+        if ("CANCEL_AUTHORIZATION".equals(quote.operation())) {
             cancelAuthorizationForRefund(escrow);
             return new RefundResult(escrowId, EscrowStatus.CANCELLED, 0L, 0L);
         }
@@ -807,32 +853,12 @@ public class ConnectChargeService {
         // reason は refunds.reason が NOT NULL のため既定値で補完（Stripe へも正規化して渡す）。
         String effectiveReason = (reason != null && !reason.isBlank()) ? reason : "requested_by_customer";
 
-        // ここから capture 後（CAPTURED / PARTIALLY_REFUNDED）の返金。
-        if (escrow.getStripePaymentIntentId() == null) {
-            // capture 後で PI が無いのは整合性異常。症状を隠さず 409 で拒否する。
-            log.warn("CAPTURED だが PaymentIntent 未設定（異常）。返金不能: escrowId={}", escrowId);
-            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
-        }
-
-        // 支払者負担モデル: 返金の上限は「受取側が実際に受け取った正味＝transferAmount（amount − application_fee）」。
-        // 支払者上乗せ 2.5% と Stripe 決済手数料は戻らない。残額管理も transferAmount ベースで行う（02 §6.1）。
+        // Stripe に送る額と残額は、プレビューにも使う同じ正本から得る。
         long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
-        long alreadyRefunded = sumRefundedTransferAmount(escrowId);
-        long residualBefore = transferAmount - alreadyRefunded;
-        if (residualBefore <= 0L) {
-            // 受取側送金全額が既に巻き戻し済み（理論上 status REFUNDED で弾かれるが二重防御）。
-            throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
-        }
-
-        // refundAmount R = 支払者へ戻す額 = 受取側から巻き戻す額（Mannschaft±0・受取側が被る額=支払者戻り）。
-        long refundAmount = (amountMinor != null) ? amountMinor : residualBefore;
-        if (refundAmount <= 0L || refundAmount > residualBefore) {
-            log.warn("返金額が不正/残額超過: escrowId={}, request={}, residual={}（transferベース）",
-                    escrowId, refundAmount, residualBefore);
-            throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
-        }
-
-        FeeBearer effectiveBearer = (feeBearer != null) ? feeBearer : FeeBearer.PAYER;
+        long residualBefore = quote.residualBefore();
+        long alreadyRefunded = transferAmount - residualBefore;
+        long refundAmount = quote.settlementAmount();
+        FeeBearer effectiveBearer = quote.feeBearer();
         // 冪等キーは部分返金の連番（両モード共通）。
         int seq = refundRepository.findByEscrowTransactionId(escrowId).size() + 1;
 
@@ -870,7 +896,7 @@ public class ConnectChargeService {
         } else {
             // ── モードB＝受取側負担（支払者満額返金＋application_fee 返金・02 §6.1）──
             // 支払者へ戻すグロス額: 全額（R==残額全部）なら chargeAmount、部分なら R を支払者上乗せ込みにグロスアップ。
-            long grossRefund = grossRefundForPayee(escrow, refundAmount, residualBefore);
+            long grossRefund = quote.stripeRefundAmount();
             modeBGrossRefund = grossRefund;
             // Refund.create(amount=grossRefund, reverse_transfer=true, refund_application_fee=true)。
             // reverse_transfer=true: 送金を（比例）巻き戻し受取側から回収。refund_application_fee=true: 1.4% を放棄し中立化。
