@@ -2,6 +2,9 @@
 CREATE TABLE billing_plan_compensation_attempts (
     operation_id CHAR(36) NOT NULL PRIMARY KEY,
     state VARCHAR(32) NOT NULL,
+    contract_ref VARCHAR(255) NOT NULL,
+    customer_ref VARCHAR(255) NOT NULL,
+    subscription_ref VARCHAR(255) NOT NULL,
     invoice_ref VARCHAR(255) NOT NULL,
     intent_ref VARCHAR(255) NOT NULL,
     payment_method_ref VARCHAR(255) NOT NULL,

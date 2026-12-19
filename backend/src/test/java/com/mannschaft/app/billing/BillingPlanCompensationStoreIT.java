@@ -14,10 +14,10 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
     @Test void 同一証跡と同一試行だけをCASし不明中は返金しない() {
         var store = new BillingPlanCompensationStore(jdbc);
         String id = UUID.randomUUID().toString();
-        store.create(id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
-        assertThat(store.recordPaid(id, "evt_"+id, "in_wrong", "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
-        assertThat(store.recordPaid(id, "evt_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
-        assertThat(store.recordPaid(id, "evt_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
+        store.create(id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
+        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_wrong", "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
+        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
+        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isFalse();
         assertThat(store.startSwitch(id, "switch_"+id)).isTrue();
         assertThat(store.startSwitch(id, "switch_other")).isFalse();
         assertThat(store.startRefund(id, "refund_"+id)).isFalse();
@@ -36,8 +36,8 @@ class BillingPlanCompensationStoreIT extends AbstractMySqlIntegrationTest {
     @Test void 並行した切替試行は一つだけ予約される() throws Exception {
         var store = new BillingPlanCompensationStore(jdbc);
         String id = UUID.randomUUID().toString();
-        store.create(id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
-        assertThat(store.recordPaid(id, "evt_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
+        store.create(id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY");
+        assertThat(store.recordPaid(id, "evt_"+id, "contract_"+id, "cus_"+id, "sub_"+id, "in_"+id, "pi_"+id, "pm_"+id, 777, "JPY")).isTrue();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         var gate = new java.util.concurrent.CountDownLatch(1);
         try {
