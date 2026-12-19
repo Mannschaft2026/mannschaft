@@ -149,6 +149,16 @@
       }
     },
     "personReports": {
+    "destination": "신고 대상",
+    "platform": "운영팀",
+    "loading": "불러오는 중",
+    "retry": "다시 시도",
+    "rateLimited": "신고 한도에 도달했습니다. 나중에 다시 시도하세요.",
+    "rateLimitedSeconds": "신고 한도에 도달했습니다. 약 {seconds}초 후 다시 시도하세요.",
+    "conflict": "다른 관리자가 신고를 변경했습니다. 다시 불러오세요.",
+    "contentTab": "콘텐츠 신고",
+    "personTab": "사람 신고",
+
       "title": "사람 신고",
       "description": "신고 검토 및 처리",
       "report": "신고하기",
