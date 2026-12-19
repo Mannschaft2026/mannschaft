@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
 import java.util.*;
@@ -223,6 +224,20 @@ class PlatformPersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         mvc.perform(get(INBOX)).andExpect(status().isUnauthorized());
         mvc.perform(get(INBOX+"/"+id)).andExpect(status().isUnauthorized());
         mvc.perform(patch(INBOX+"/"+id+"/outcome").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RESOLVED\"}")).andExpect(status().isUnauthorized());
+    }
+    @Test @ExtendedScopeClosed
+    @DisplayName("AC9 機能閉鎖時も公開プロフィールは200で運営受付・受信箱直指定はゲート403")
+    void closureKeepsProfilePublicAndRejectsPlatformReportApis() throws Exception {
+        String id=fixture(ACTOR,TARGET,"PLATFORM",0);
+        mvc.perform(get("/api/v1/public/users/"+TARGET)).andExpect(status().isOk());
+        submit(ACTOR,TARGET+1,null).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+        mvc.perform(get(INBOX).header("Authorization",token(ADMIN))).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+        mvc.perform(get(INBOX+"/"+id).header("Authorization",token(ADMIN))).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+        outcome(ADMIN,id,"RESOLVED").andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM person_reports WHERE reporter_user_id=? AND scope_type='PLATFORM'",Integer.class,ACTOR)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM person_report_history WHERE report_id=UNHEX(REPLACE(?,'-',''))",Integer.class,id)).isZero();
     }
     private void assertAnonymous(String id,String state) {
         var row=jdbc.queryForMap("SELECT reporter_user_id,target_user_id,reason,description,status FROM person_reports WHERE id=UNHEX(REPLACE(?,'-',''))",id);
