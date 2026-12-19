@@ -1,5 +1,6 @@
 package com.mannschaft.app.moduleevent;
 
+import com.mannschaft.app.shiftbudget.ShiftBudgetPublicationRegistryIT;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
@@ -14,5 +15,10 @@ public class ModuleEventMySqlTestConfiguration {
     @Bean
     ModuleEventReplayTestFixture.Listeners moduleReplayTestListeners() {
         return new ModuleEventReplayTestFixture.Listeners();
+    }
+
+    @Bean
+    ShiftBudgetPublicationRegistryIT.Listener shiftBudgetPublicationRegistryTestListener() {
+        return new ShiftBudgetPublicationRegistryIT.Listener();
     }
 }
