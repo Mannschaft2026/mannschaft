@@ -7,10 +7,10 @@ import java.util.UUID;
 public record SourceOutboxFailureRequest(UUID eventId,UUID leaseToken,Instant serverTime,
         int maxAttempts,int initialBackoffSeconds,int maxBackoffSeconds,String errorCode) {
     public SourceOutboxFailureRequest {
-        SourceOutboxDeliveryInputs.command(eventId,leaseToken,serverTime);
+        SourceOutboxDeliveryDelay.command(eventId,leaseToken,serverTime);
         if(maxAttempts<=0 || initialBackoffSeconds<=0 || maxBackoffSeconds<initialBackoffSeconds
                 || errorCode==null || !errorCode.matches("[A-Z][A-Z0-9_]{0,79}"))
-            throw SourceOutboxDeliveryInputs.invalid();
-        SourceOutboxDeliveryInputs.time(serverTime.plusSeconds(maxBackoffSeconds));
+            throw SourceOutboxDeliveryDelay.invalid();
+        SourceOutboxDeliveryDelay.time(serverTime.plusSeconds(maxBackoffSeconds));
     }
 }

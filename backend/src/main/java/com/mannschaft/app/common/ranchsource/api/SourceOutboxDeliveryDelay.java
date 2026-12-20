@@ -1,23 +1,27 @@
 package com.mannschaft.app.common.ranchsource.api;
 
-import java.time.Duration;
+import com.mannschaft.app.common.annotation.TransitionalBridge;
 import java.time.Instant;
+import java.util.UUID;
 
-/** 保存時計を渡さず、正の有限遅延だけをDB時計へ加算するための純粋変換。 */
+/** 既存の遅延変換呼出を所有側へ委譲する互換入口。 */
+@Deprecated
+@TransitionalBridge(reason = "既存の配送遅延変換呼出を移行まで維持するため", removalLane = "L5")
 public final class SourceOutboxDeliveryDelay {
     private SourceOutboxDeliveryDelay() { }
 
-    /** 小数秒を切り上げる。負値・ゼロ・overflowを補完せず拒否する。 */
-    public static int positiveCeilingSeconds(Instant from,Instant to) {
-        SourceOutboxDeliveryInputs.time(from);
-        SourceOutboxDeliveryInputs.time(to);
-        if(!to.isAfter(from)) throw SourceOutboxDeliveryInputs.invalid();
-        Duration duration=Duration.between(from,to);
-        try {
-            long seconds=Math.addExact(duration.getSeconds(),duration.getNano()==0?0:1);
-            return Math.toIntExact(seconds);
-        } catch(ArithmeticException invalid) {
-            throw SourceOutboxDeliveryInputs.invalid();
-        }
+    public static int positiveCeilingSeconds(Instant from, Instant to) {
+        return com.mannschaft.app.ranch.reward.api.source.SourceOutboxDeliveryDelay.positiveCeilingSeconds(from, to);
+    }
+    static void time(Instant time) {
+        com.mannschaft.app.ranch.reward.api.source.SourceOutboxDeliveryDelay.validateTime(time);
+    }
+
+    static void command(UUID eventId, UUID token, Instant time) {
+        com.mannschaft.app.ranch.reward.api.source.SourceOutboxDeliveryDelay.validateCommand(eventId, token, time);
+    }
+
+    static IllegalArgumentException invalid() {
+        return com.mannschaft.app.ranch.reward.api.source.SourceOutboxDeliveryDelay.invalidInput();
     }
 }
