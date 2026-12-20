@@ -1,5 +1,8 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.auth.entity.UserEmailConverter;
+import com.mannschaft.app.auth.service.UserEmailLookup;
+import com.mannschaft.app.common.EncryptionServiceHolder;
 import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -7,6 +10,9 @@ import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import jakarta.persistence.EntityManager;
+import org.hibernate.Session;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /**
  * 統合テスト用 memberships / user_roles INSERT ヘルパー。
@@ -57,23 +63,30 @@ public final class MembershipTestHelper {
                 .getSingleResult();
         if (existingCount.longValue() > 0) {
             Object row = em.createNativeQuery(
-                            "SELECT CONCAT_WS(' / ', status, deleted_at, email, display_name, created_at) FROM users WHERE id = :id")
+                            "SELECT CONCAT_WS(' / ', status, deleted_at, display_name, created_at) FROM users WHERE id = :id")
                     .setParameter("id", userId)
                     .getSingleResult();
             throw new IllegalStateException("認可契約の固定ユーザーが ACTIVE ではありません: userId=" + userId + " row=" + row);
         }
+        String email = "auth-contract-" + userId + "@example.com";
+        // 固定 ID は IDENTITY の JPA persist で指定できないため、同じ暗号化・照合 API を使う。
+        String lookup = em.unwrap(Session.class).doReturningWork(connection ->
+                new UserEmailLookup(new JdbcTemplate(new SingleConnectionDataSource(connection, true)),
+                        EncryptionServiceHolder.getEncryptionService()).key(email));
+        String ciphertext = new UserEmailConverter().convertToDatabaseColumn(email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                                + "VALUES (:id, :email, '契約', 'テスト', :displayName, 'ACTIVE', "
+                                + "VALUES (:id, :ciphertext, :lookup, '契約', 'テスト', :displayName, 'ACTIVE', "
                                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                 .setParameter("id", userId)
-                .setParameter("email", "auth-contract-" + userId + "@example.com")
+                .setParameter("ciphertext", ciphertext)
+                .setParameter("lookup", lookup)
                 .setParameter("displayName", "認可契約" + userId)
                 .executeUpdate();
     }
