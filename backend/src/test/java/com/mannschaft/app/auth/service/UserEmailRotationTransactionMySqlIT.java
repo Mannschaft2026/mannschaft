@@ -106,6 +106,42 @@ class UserEmailRotationTransactionMySqlIT {
         }
     }
 
+    @Test
+    void userInsertWaitsForEpochTransitionLock() throws Exception {
+        var started = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var tx = new TransactionTemplate(transactionManager);
+            @SuppressWarnings("unchecked")
+            var future = new java.util.concurrent.Future<?>[1];
+            tx.executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata "
+                        + "WHERE singleton_key = 1 FOR UPDATE", Long.class);
+                future[0] = pool.submit(() -> tx.executeWithoutResult(other -> {
+                    started.countDown();
+                    var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                            .email("epoch-" + java.util.UUID.randomUUID() + "@example.test")
+                            .lastName("照合").firstName("試験").displayName("照合試験")
+                            .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                            .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                    entityManager.persist(user);
+                    entityManager.flush();
+                }));
+                try {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    awaitLockWait();
+                    assertThat(future[0].isDone()).isFalse();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            future[0].get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
     private void awaitLockWait() throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         try (var observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
