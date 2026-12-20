@@ -125,6 +125,15 @@ describe('admin 配下ページのガード網羅（番人）', () => {
     expect(unguarded).toEqual([])
   })
 
+  it('旧モジュール価格 URL は認証・運営権限を維持して価格改定画面へ遷移し旧 API を使わない', () => {
+    const src = readFileSync(join(ROOT, 'module-pricing.vue'), 'utf8')
+    expect(src).toMatch(/middleware:\s*\[\s*'auth'\s*,\s*'system-admin'\s*\]/)
+    expect(src).toMatch(/navigateTo\(\s*['"]\/system-admin\/price-revisions['"]/)
+    // SSR では auth / system-admin が早期 return するため、転送はクライアントに限る。
+    expect(src).toMatch(/if\s*\(\s*import\.meta\.client\s*\)\s*\{[^}]*navigateTo/s)
+    expect(src).not.toMatch(/useModulePricingApi|system-admin\/module-pricing/)
+  })
+
   it('全ページが auth ミドルウェアを含む', () => {
     const missing = allPages.filter(
       (p) => !/middleware:\s*(\[[^\]]*)?'auth'/.test(readFileSync(join(ROOT, p), 'utf8')),
