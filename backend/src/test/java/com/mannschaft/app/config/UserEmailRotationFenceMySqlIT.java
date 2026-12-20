@@ -31,13 +31,21 @@ class UserEmailRotationFenceMySqlIT {
                         + ".users TO 'rotation_old_writer'@'%'");
                 try (Connection oldWriter = DriverManager.getConnection(mysql.getJdbcUrl(),
                         "rotation_old_writer", "synthetic-test-password")) {
+                    try (Statement oldStatement = oldWriter.createStatement()) {
+                        oldStatement.executeUpdate("INSERT INTO users (id, email_lookup) VALUES (1, 'old')");
+                    }
                     assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
                             "rotation_old_writer", "%", "v2", "a".repeat(64)))
                             .isInstanceOf(IllegalStateException.class).hasMessageContaining("旧 writer");
                     assertState(s, "SINGLE", 0);
                     s.execute("REVOKE INSERT, UPDATE ON " + mysql.getDatabaseName()
                             + ".users FROM 'rotation_old_writer'@'%'");
-                    // 権限を撤去しても既存接続を明示的に排除するまでは進めない。
+                    // 権限拒否と既存接続の残存は別々に確認する。
+                    assertThatThrownBy(() -> {
+                        try (Statement oldStatement = oldWriter.createStatement()) {
+                            oldStatement.executeUpdate("INSERT INTO users (id, email_lookup) VALUES (2, 'old2')");
+                        }
+                    }).isInstanceOf(java.sql.SQLException.class);
                     assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
                             "rotation_old_writer", "%", "v2", "a".repeat(64)))
                             .isInstanceOf(IllegalStateException.class).hasMessageContaining("旧 writer");
