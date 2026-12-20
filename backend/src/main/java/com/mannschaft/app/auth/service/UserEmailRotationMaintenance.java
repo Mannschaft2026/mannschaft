@@ -99,9 +99,7 @@ public final class UserEmailRotationMaintenance {
                 var snapshot = requireDual(context, epoch);
                 var operation = UserEmailRotationOperation.lock(context.jdbc(), id);
                 requireDirection(snapshot, operation, epoch);
-                if (operation.isActiveIn("VERIFIED") && Long.valueOf(epoch).equals(operation.verifiedEpoch())
-                        && Long.valueOf(expectedCount).equals(operation.verifiedCount())) return;
-                if (!operation.isActiveIn("BACKFILL") || context.jdbc().update(
+                if ((!operation.isActiveIn("BACKFILL") && !operation.isActiveIn("VERIFIED")) || context.jdbc().update(
                         "UPDATE user_email_rotation_operations SET phase = 'VERIFY', updated_at = UTC_TIMESTAMP(6) "
                                 + "WHERE id = UUID_TO_BIN(?) AND active_key = 1", id.toString()) != 1) {
                     throw new IllegalStateException("メール照合の全件検算を開始できません");
@@ -123,8 +121,10 @@ public final class UserEmailRotationMaintenance {
                     context.checkpoints().requirePromotionEvidence(id);
                     return new Ddl(snapshot.slot().other(), true);
                 }
-                if (operation.isActiveIn("VERIFIED")) context.checkpoints().recordIntent(id);
-                else if (!operation.isActiveIn("DDL_INTENT")) {
+                if (operation.isActiveIn("VERIFIED")) {
+                    context.pages().verifyAll(snapshot, false);
+                    context.checkpoints().recordIntent(id);
+                } else if (!operation.isActiveIn("DDL_INTENT")) {
                     throw new IllegalStateException("メール照合の DDL 進捗が一致しません");
                 }
                 return new Ddl(snapshot.slot().other(), false);
@@ -250,8 +250,8 @@ public final class UserEmailRotationMaintenance {
 
     private record Session(Connection connection, JdbcTemplate jdbc, TransactionTemplate transaction,
             UserEmailRotationQuiescence quiescence, UserEmailRotationState rotation,
-            UserEmailRotationPageBackfill backfill, UserEmailRotationFullVerifier verifier,
-            UserEmailRotationDdlCheckpoint checkpoints, UserEmailRotationPromotion promotion,
+            UserEmailRotationPageBackfill backfill, UserEmailRotationPageVerifier pages,
+            UserEmailRotationFullVerifier verifier, UserEmailRotationDdlCheckpoint checkpoints, UserEmailRotationPromotion promotion,
             UserEmailRotationRetirement retirement) { }
 
     private <T> T run(MaintenanceAction<T> action) throws SQLException {
@@ -294,7 +294,7 @@ public final class UserEmailRotationMaintenance {
         var fullVerifier = new UserEmailRotationFullVerifier(quiescence, rotation, pages, jdbc);
         var checkpoints = new UserEmailRotationDdlCheckpoint(quiescence, rotation, jdbc);
         var promotion = new UserEmailRotationPromotion(jdbc, keys, rotation, checkpoints, quiescence, pages);
-        return new Session(connection, jdbc, transaction, quiescence, rotation, backfill, fullVerifier, checkpoints,
+        return new Session(connection, jdbc, transaction, quiescence, rotation, backfill, pages, fullVerifier, checkpoints,
                 promotion, new UserEmailRotationRetirement(jdbc, rotation, quiescence, pages));
     }
 }

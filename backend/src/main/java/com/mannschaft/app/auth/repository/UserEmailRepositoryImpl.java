@@ -119,7 +119,11 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 + "AND m.migration_epoch = :epoch AND m.active_key_id = :keyId AND m.lookup_key_check = :keyCheck "
                 + "AND m.pending_key_id <=> :pendingId AND m.pending_key_check <=> :pendingCheck "
                 + "AND (" + UserEmailRotationState.ACTIVATED_OPERATION + ") = :activatedOperation "
-                + "AND " + MATCH + " AND u.email_lookup <=> :storedA AND u.email_lookup_next <=> :storedB "
+                + "AND " + MATCH
+                + " AND (u.email_lookup <=> :storedA OR (m.migration_state = 'DUAL' AND m.active_slot = 'B' "
+                + "AND :storedA IS NULL AND u.email_lookup = :next)) "
+                + "AND (u.email_lookup_next <=> :storedB OR (m.migration_state = 'DUAL' AND m.active_slot = 'A' "
+                + "AND :storedB IS NULL AND u.email_lookup_next = :next)) "
                 + "AND BINARY u.email_ciphertext = BINARY :ciphertext "
                 + (includingDeleted ? "" : "AND u.deleted_at IS NULL ");
         Query query = entityManager.createNativeQuery(sql).setParameter("id", id)
