@@ -507,6 +507,43 @@ class UserEmailRotationTransactionMySqlIT {
     }
 
     @Test
+    void backfillFromBToAFillsMissingTargetAndRejectsDifferentDirection() {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        var tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            setDualState();
+            jdbc.update("UPDATE user_email_key_metadata SET active_slot = 'B' WHERE singleton_key = 1");
+            insertBackfillOperation(operation, null, 0L);
+            jdbc.execute("CREATE TEMPORARY TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT, "
+                    + "email_lookup VARCHAR(64), email_lookup_next VARCHAR(64))");
+            try {
+                String email = "reverse-backfill@example.test";
+                var expected = emailLookup.dualValues(email, UserEmailLookup.Slot.B);
+                jdbc.update("INSERT INTO users (id, email_ciphertext, email_lookup, email_lookup_next) "
+                        + "VALUES (0, ?, NULL, ?)", encryptionService.encrypt(email), expected.b());
+                assertThatThrownBy(() -> pageBackfill.backfillPage(operation, 1))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("進捗");
+                jdbc.update("UPDATE user_email_rotation_operations SET source_slot = 'B', target_slot = 'A' "
+                        + "WHERE id = UUID_TO_BIN(?)", operation.toString());
+
+                var page = pageBackfill.backfillPage(operation, 1);
+                assertThat(page.count()).isEqualTo(1);
+                assertThat(page.lastId()).isZero();
+                assertThat(page.hasMore()).isFalse();
+                assertThat(jdbc.queryForObject("SELECT email_lookup = ? AND email_lookup_next = ? FROM users WHERE id = 0",
+                        Boolean.class, expected.a(), expected.b())).isTrue();
+                assertThat(pageVerifier.verifyPage(null, 1).count()).isEqualTo(1);
+                assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
+                        + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isZero();
+            } finally {
+                jdbc.execute("DROP TEMPORARY TABLE users");
+            }
+        });
+    }
+
+    @Test
     void fullVerificationPersistsEpochAndTotalOnlyAfterAllPages() {
         UUID operation = UUID.randomUUID();
         org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
