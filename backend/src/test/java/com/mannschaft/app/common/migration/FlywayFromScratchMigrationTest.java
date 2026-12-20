@@ -289,40 +289,6 @@ class FlywayFromScratchMigrationTest {
                 .isPositive();
     }
 
-    /**
-     * <b>Flyway が構築した実スキーマが、全 Entity のマッピング列を備えていることを検証する。</b>
-     *
-     * <h2>守る不変条件</h2>
-     * <p>Entity にフィールドを足したのに migration を書き忘れると、Flyway で構築した環境
-     * （本番 / staging / 新規開発環境）で Hibernate が存在しない列を含む SQL を発行し、
-     * {@code Unknown column} で当該ドメインの API が全滅する。
-     * {@code ddl-auto=create} のテスト環境では Entity からスキーマが生成されるため
-     * この乖離は原理的に見えず、実際に {@code queue_tickets.guest_phone} が
-     * 4 ヶ月間気付かれずに残っていた（2026-03-23 追加 → 2026-07-28 発見）。</p>
-     *
-     * <h2>なぜ {@code ddl-auto=validate} をそのまま使わないのか</h2>
-     * <p>Hibernate の {@code SchemaValidator} は列の<b>型</b>も突き合わせるため、
-     * {@code BIGINT UNSIGNED} / 桁数違いなど「ORM は壊れないが定義がずれている」差分まで
-     * 検出し、720 超のテーブルに対して大量のノイズを生む。
-     * さらに最初の 1 件で例外を投げて打ち切るため、負債の全量を一度に把握できない。</p>
-     *
-     * <p>本テストはそこで、Hibernate 自身が構築した {@link Metadata}
-     * （＝ Spring Boot と同じ {@link CamelCaseToUnderscoresNamingStrategy} /
-     * {@link SpringImplicitNamingStrategy} を適用した、権威ある物理名）を使い、
-     * <b>テーブル・列の存在と、実スキーマで VARCHAR と判明した列の長さ</b>を全件突き合わせる。
-     * VARCHAR 長は Entity の {@link Column#getLength()} が実 VARCHAR 長を超える場合だけ違反とする。
-     * CHAR / TEXT / ENUM 等は長さ比較の対象外だが、型が未取得・解釈不能な場合は診断する。</p>
-     *
-     * <p>CMP-260930-2313 の長さ照合は、既存の {@code Namespace → Table → Column} 物理表巡回が持つ
-     * effective metadata の範囲に限る。将来の複数宣言の最大長保証や別の Value walker は行わない。
-     * 同一物理列の宣言集約等、現在の巡回で表現できない範囲はこの番人の保証外である。</p>
-     *
-     * <h2>Spring コンテキストは起動しない</h2>
-     * <p>{@code MetadataSources} を直接組み立てるため {@code @SpringBootTest} は不要。
-     * MySQL コンテナも本クラスのものを再利用するため、本テストの追加による
-     * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
-     * コンテナ起動も Spring コンテキスト起動も増えない。</p>
-     */
     @Test
     @Order(2)
     @DisplayName("A裁可: 成立返金の操作者を保持し、照合済み情報だけ消去する")
@@ -464,6 +430,40 @@ class FlywayFromScratchMigrationTest {
         }
     }
 
+    /**
+     * <b>Flyway が構築した実スキーマが、全 Entity のマッピング列を備えていることを検証する。</b>
+     *
+     * <h2>守る不変条件</h2>
+     * <p>Entity にフィールドを足したのに migration を書き忘れると、Flyway で構築した環境
+     * （本番 / staging / 新規開発環境）で Hibernate が存在しない列を含む SQL を発行し、
+     * {@code Unknown column} で当該ドメインの API が全滅する。
+     * {@code ddl-auto=create} のテスト環境では Entity からスキーマが生成されるため
+     * この乖離は原理的に見えず、実際に {@code queue_tickets.guest_phone} が
+     * 4 ヶ月間気付かれずに残っていた（2026-03-23 追加 → 2026-07-28 発見）。</p>
+     *
+     * <h2>なぜ {@code ddl-auto=validate} をそのまま使わないのか</h2>
+     * <p>Hibernate の {@code SchemaValidator} は列の<b>型</b>も突き合わせるため、
+     * {@code BIGINT UNSIGNED} / 桁数違いなど「ORM は壊れないが定義がずれている」差分まで
+     * 検出し、720 超のテーブルに対して大量のノイズを生む。
+     * さらに最初の 1 件で例外を投げて打ち切るため、負債の全量を一度に把握できない。</p>
+     *
+     * <p>本テストはそこで、Hibernate 自身が構築した {@link Metadata}
+     * （＝ Spring Boot と同じ {@link CamelCaseToUnderscoresNamingStrategy} /
+     * {@link SpringImplicitNamingStrategy} を適用した、権威ある物理名）を使い、
+     * <b>テーブル・列の存在と、実スキーマで VARCHAR と判明した列の長さ</b>を全件突き合わせる。
+     * VARCHAR 長は Entity の {@link Column#getLength()} が実 VARCHAR 長を超える場合だけ違反とする。
+     * CHAR / TEXT / ENUM 等は長さ比較の対象外だが、型が未取得・解釈不能な場合は診断する。</p>
+     *
+     * <p>CMP-260930-2313 の長さ照合は、既存の {@code Namespace → Table → Column} 物理表巡回が持つ
+     * effective metadata の範囲に限る。将来の複数宣言の最大長保証や別の Value walker は行わない。
+     * 同一物理列の宣言集約等、現在の巡回で表現できない範囲はこの番人の保証外である。</p>
+     *
+     * <h2>Spring コンテキストは起動しない</h2>
+     * <p>{@code MetadataSources} を直接組み立てるため {@code @SpringBootTest} は不要。
+     * MySQL コンテナも本クラスのものを再利用するため、本テストの追加による
+     * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
+     * コンテナ起動も Spring コンテキスト起動も増えない。</p>
+     */
     @Test
     @Order(2)
     @DisplayName("全Entityのマッピング列の存在とVARCHAR長がFlyway実スキーマと一致する")
