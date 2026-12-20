@@ -1,6 +1,6 @@
 # CMP-260911-0109 モジュール価格設定画面の整理
 
-基準 `edcf1f21`。P4 裁可済み・実装待ち（scope `app`）。実装・検証は未実施。
+基準 `edcf1f21`。P4 裁可済み（scope `app`）。実装と検証の結果は[検証記録](../evidence/CMP-260911-0109-verification.md)に記載する。実装は [PR #6055](https://github.com/Mannschaft2026/mannschaft/pull/6055)、着手登録は [PR #6056](https://github.com/Mannschaft2026/mannschaft/pull/6056)。
 
 ## 推奨案と判断
 
