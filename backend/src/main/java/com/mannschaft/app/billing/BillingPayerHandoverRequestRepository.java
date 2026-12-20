@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +23,19 @@ import java.util.UUID;
  */
 public interface BillingPayerHandoverRequestRepository
         extends JpaRepository<BillingPayerHandoverRequestEntity, UUID> {
+
+    @Modifying
+    @Query("""
+            UPDATE BillingPayerHandoverRequestEntity h
+               SET h.cleanupRevertApproverUserId = NULL,
+                   h.cleanupRevertReapprovalRequired = CASE
+                       WHEN h.status = :pending AND h.cleanupRevertDispatched = false THEN true
+                       ELSE h.cleanupRevertReapprovalRequired END,
+                   h.updatedAt = :now
+             WHERE h.cleanupRevertApproverUserId = :userId
+            """)
+    int clearRevertApprover(@Param("userId") Long userId, @Param("pending") PayerHandoverStatus pending,
+                            @Param("now") Instant now);
 
     /**
      * 対象契約に対する進行中（非終端）の引継要求を取得する。

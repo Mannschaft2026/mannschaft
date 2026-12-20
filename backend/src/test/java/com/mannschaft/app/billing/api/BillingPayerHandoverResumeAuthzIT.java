@@ -157,12 +157,17 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
 
         var initial = verifiedApproval(kind, handoverId, owner, due, "pm_old", 3800L);
         handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), true)).isTrue();
+        assertThat(requests.findById(handoverId).orElseThrow().getCleanupRevertApproverUserId()).isEqualTo(owner);
 
         em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id AND team_id = :scope")
                 .setParameter("id", owner).setParameter("scope", SCOPE_A).executeUpdate();
         em.flush();
         em.clear();
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
+        var paused = requests.findById(handoverId).orElseThrow();
+        assertThat(paused.getCleanupRevertDispatched()).isFalse();
+        assertThat(paused.getCleanupRevertReapprovalRequired()).isTrue();
+        assertThat(paused.getCleanupRevertApproverUserId()).isNull();
         assertThatThrownBy(() -> handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, owner))
                 .isInstanceOfSatisfying(BusinessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
@@ -170,15 +175,45 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         var replacement = verifiedApproval(kind, handoverId, candidate, due, "pm_new", 4100L);
         assertThat(replacement.context().previousApprovalId()).isEqualTo(initial.id());
         handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, replacement);
-        assertThat(requests.findById(handoverId).orElseThrow().getStatus())
-                .isEqualTo(PayerHandoverStatus.FAILING_CLEANUP);
+        var rebound = requests.findById(handoverId).orElseThrow();
+        assertThat(rebound.getStatus()).isEqualTo(PayerHandoverStatus.FAILING_CLEANUP);
+        assertThat(rebound.getCleanupRevertApproverUserId()).isEqualTo(candidate);
         assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
         assertThat(handoverTxService.finalizeApprovedReversion(handoverId, initial.id())).isFalse();
         assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isTrue();
+        assertThat(requests.findById(handoverId).orElseThrow().getCleanupRevertApproverUserId()).isNull();
         assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isFalse();
         assertThatThrownBy(() -> handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, candidate))
                 .isInstanceOfSatisfying(BusinessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE));
+        verifyNoInteractions(billingPaymentGateway);
+    }
+
+    @Test
+    void 承認者参照の消去で未送信の差し戻しは再承認待ちになる() {
+        EntitlementScopeKind kind = EntitlementScopeKind.TEAM;
+        grantAdmin(owner, kind, SCOPE_A);
+        grantAdmin(candidate, kind, SCOPE_A);
+        UUID handoverId = prepareManualHandover(kind).handoverId();
+        var handover = requests.findById(handoverId).orElseThrow();
+        var oldContract = contracts.findById(handover.getOldContractId()).orElseThrow();
+        oldContract.setPspCustomerRef("cus_purge_revert_approver");
+        em.flush();
+        Instant due = oldContract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+        var initial = verifiedApproval(kind, handoverId, owner, due, "pm_old", 3800L);
+        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
+        em.flush();
+
+        assertThat(requests.clearRevertApprover(owner, PayerHandoverStatus.FAILING_CLEANUP, clock.instant()))
+                .isEqualTo(1);
+        em.clear();
+        var paused = requests.findById(handoverId).orElseThrow();
+        assertThat(paused.getCleanupRevertApproverUserId()).isNull();
+        assertThat(paused.getCleanupRevertDispatched()).isFalse();
+        assertThat(paused.getCleanupRevertReapprovalRequired()).isTrue();
+        assertThat(paused.getCleanupRevertApprovalId()).isEqualTo(initial.id());
+        assertThat(paused.getOldPayerUserId()).isEqualTo(owner);
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
         verifyNoInteractions(billingPaymentGateway);
     }
 

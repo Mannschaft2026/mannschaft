@@ -873,7 +873,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `attendance_transition_alerts` | `student_user_id` | 保持 | 学校・出欠の業務記録（学籍・法定保存の根拠） |
 | `audit_logs` | `target_user_id` / `user_id` | 保持 | 監査ログ（改ざん防止・説明責任） |
 | `billing_contracts` | `payer_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
-| `billing_payer_handover_requests` | `new_payer_user_id` / `old_payer_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `billing_payer_handover_requests` | `new_payer_user_id` / `old_payer_user_id` / `cleanup_revert_approver_user_id` | 保持 | 新旧の支払担当者は会計・契約記録として保持する。手動の旧契約差し戻しを承認した管理者の参照は、送信直前の権限確認にのみ使い、送信開始・再承認待ちの確定時にNULLにする。退会申請のコミット後と退会確定・再試行では `BillingPurgeEventListener` がこの参照をNULLにし、未送信の世代を再承認待ちへ移す。 |
 | `birth_profile_commands` | `user_id` | 要裁可 | 出生プロフィールの確認・操作記録（diagnosis 強消去の対象外） |
 | `birth_profile_confirmations` | `user_id` | 要裁可 | 出生プロフィールの確認・操作記録（diagnosis 強消去の対象外） |
 | `blog_post_reactions` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |

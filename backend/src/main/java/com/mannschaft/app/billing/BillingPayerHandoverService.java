@@ -1061,8 +1061,7 @@ public class BillingPayerHandoverService {
         // ★終端化・新契約の無効化・AC-20 の再要求を【1つの TX】で確定する（4巡目）。
         //   分けると、その間の停止で「元要求は FAILED・再要求は無し」が残り、
         //   終端は抽出対象外なので夜次バッチからも永久に見えなくなる。
-        handoverTxService.finalizeFailure(handoverRequestId, renotify);
-        return true;
+        return handoverTxService.finalizeFailure(handoverRequestId, renotify);
     }
 
     private boolean applyApprovedReversion(UUID handoverRequestId, BillingPayerHandoverTxService.RevertIntent intent) {

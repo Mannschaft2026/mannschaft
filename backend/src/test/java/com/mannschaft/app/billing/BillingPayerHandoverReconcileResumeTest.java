@@ -385,6 +385,39 @@ class BillingPayerHandoverReconcileResumeTest {
         verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
     }
 
+    @Test
+    void nightCleanupDoesNotSendWhenCurrentPermissionBlocksTheUnsentGeneration() {
+        UUID approvalId = UUID.randomUUID();
+        Instant due = NOW.plusSeconds(86_400);
+        var currentQuote = quote("pm", 3800L);
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, approvalId));
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
+                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus",
+                        quoteHash(currentQuote, due), false, false, due)));
+        given(billingPaymentGateway.retrieveSubscription(OLD_SUB))
+                .willReturn(new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due, null));
+        given(billingPaymentGateway.previewCancelResume(OLD_SUB, "cus")).willReturn(currentQuote);
+        given(handoverTxService.advanceUnsentReversion(handoverId, approvalId, false)).willReturn(false);
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        verify(handoverTxService).advanceUnsentReversion(handoverId, approvalId, false);
+        verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+    }
+
+    @Test
+    void automaticCleanupReturnsItsFinalizationResultToTheBatch() {
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, true, null));
+        given(handoverTxService.finalizeFailure(handoverId, true)).willReturn(false, true);
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        assertThat(service.retryFailureCleanup(handoverId)).isTrue();
+    }
+
     private com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote quote(String method, long amount) {
         return new com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote(
                 OLD_SUB, "cus", method, "visa", "4242", "jpy", amount, amount, 0L, 1L, 2L, java.util.List.of());

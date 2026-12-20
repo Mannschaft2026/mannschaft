@@ -1123,6 +1123,7 @@ public class BillingPayerHandoverTxService {
         handover.setCleanupRevertOldCancel(true);
         handover.setCleanupRenotify(false);
         handover.setCleanupRevertApprovalId(approval.id());
+        handover.setCleanupRevertApproverUserId(approval.actor().userId());
         handover.setCleanupRevertSubscriptionRef(current.subscriptionRef());
         handover.setCleanupRevertCustomerRef(current.customerRef());
         handover.setCleanupRevertDispatched(false);
@@ -1166,14 +1167,27 @@ public class BillingPayerHandoverTxService {
         if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
                 || !approvalId.equals(handover.getCleanupRevertApprovalId())
                 || !Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
-                || Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired())
-                || (!requiresReapproval && !matchesRevertContractForUpdate(handover))) {
+                || Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired())) {
             return false;
         }
-        handover.setCleanupRevertReapprovalRequired(requiresReapproval);
-        handover.setCleanupRevertDispatched(!requiresReapproval);
+        // 予約時と同じ引継ぎ→承認者→旧契約の順でロックする。失権時も後始末状態に記録を残す。
+        boolean awaitingApproval = requiresReapproval || !billingOperationAuthorizer.canManageUnderLock(
+                handover.getCleanupRevertApproverUserId(), handover.getScopeKind(), handover.getScopeId());
+        if (!awaitingApproval && !matchesRevertContractForUpdate(handover)) {
+            return false;
+        }
+        handover.setCleanupRevertReapprovalRequired(awaitingApproval);
+        handover.setCleanupRevertDispatched(!awaitingApproval);
+        handover.setCleanupRevertApproverUserId(null);
         handoverRequestRepository.save(handover);
-        return true;
+        // 送信を取りに来た呼び出し元には、再承認待ちにした場合に送信を許可しない。
+        return requiresReapproval || !awaitingApproval;
+    }
+
+    /** AFTER_COMMIT の退会処理から呼ぶ。未送信の承認は再承認待ちにし、承認者との参照を消す。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void purgeRevertApprover(Long userId) {
+        handoverRequestRepository.clearRevertApprover(userId, PayerHandoverStatus.FAILING_CLEANUP, clock.instant());
     }
 
     private boolean matchesRevertContractForUpdate(BillingPayerHandoverRequestEntity handover) {

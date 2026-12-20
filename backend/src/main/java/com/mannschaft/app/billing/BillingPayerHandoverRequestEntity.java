@@ -165,6 +165,10 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
     @Column(name = "cleanup_revert_dispatched")
     private Boolean cleanupRevertDispatched;
 
+    /** 承認した世代の操作者。移行前の行では推定せず NULL のまま扱う。 */
+    @Column(name = "cleanup_revert_approver_user_id")
+    private Long cleanupRevertApproverUserId;
+
     @Column(name = "cleanup_revert_reapproval_required")
     private Boolean cleanupRevertReapprovalRequired;
 
