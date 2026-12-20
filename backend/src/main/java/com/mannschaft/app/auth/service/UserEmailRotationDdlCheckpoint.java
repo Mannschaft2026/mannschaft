@@ -58,12 +58,11 @@ final class UserEmailRotationDdlCheckpoint {
         if (counts == null || counts.total() != operation.verifiedCount() || counts.populated() != counts.total()) {
             throw new IllegalStateException("メール照合の件数または欠損が一致しません");
         }
-        if (requireSchema) {
-            jdbc.execute((ConnectionCallback<Void>) connection -> {
-                UserEmailRotationSchemaCheck.requireNextConstraint(connection);
-                return null;
-            });
-        }
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            if (requireSchema) UserEmailRotationSchemaCheck.requireNextConstraint(connection);
+            else UserEmailRotationSchemaCheck.requireBeforeDdlConstraint(connection);
+            return null;
+        });
         if (jdbc.update("UPDATE user_email_rotation_operations SET phase = ?, updated_at = UTC_TIMESTAMP(6) "
                         + "WHERE id = UUID_TO_BIN(?) AND active_key = 1 AND phase = ?",
                 nextPhase, operationId.toString(), expectedPhase) != 1) {
