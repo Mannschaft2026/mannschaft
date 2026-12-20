@@ -31,18 +31,19 @@ public final class UserEmailRotationCoordinator {
                 }
             }
         }
-        if (accountExists) {
-            // 識別子を厳格な許可文字で検証済み。SHOW GRANTS は識別子を束縛できない。
-            try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery(
-                    "SHOW GRANTS FOR '" + oldUser + "'@'" + oldHost + "'")) {
-                while (r.next()) {
-                    String grant = r.getString(1);
-                    int on = grant.indexOf(" ON ");
-                    String privileges = on < 0 ? "" : grant.substring(0, on);
-                    // ロール付与や解析できない権限は、書込みを持ち得るため拒否する。
-                    if (!"GRANT USAGE".equals(privileges) && !"GRANT SELECT".equals(privileges)) {
-                        throw new IllegalStateException("旧 writer の書込み権限またはロールが残っています");
-                    }
+        if (!accountExists) {
+            throw new IllegalStateException("旧 writer の登録済みアカウントを確認できません");
+        }
+        // 識別子を厳格な許可文字で検証済み。SHOW GRANTS は識別子を束縛できない。
+        try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery(
+                "SHOW GRANTS FOR '" + oldUser + "'@'" + oldHost + "'")) {
+            while (r.next()) {
+                String grant = r.getString(1);
+                int on = grant.indexOf(" ON ");
+                String privileges = on < 0 ? "" : grant.substring(0, on);
+                // ロール付与や解析できない権限は、書込みを持ち得るため拒否する。
+                if (!"GRANT USAGE".equals(privileges) && !"GRANT SELECT".equals(privileges)) {
+                    throw new IllegalStateException("旧 writer の書込み権限またはロールが残っています");
                 }
             }
         }
@@ -54,7 +55,7 @@ public final class UserEmailRotationCoordinator {
                 if (r.getLong(1) != 0) throw new IllegalStateException("旧 writer の接続が残っています");
             }
         }
-        if (accountExists && !locked) {
+        if (!locked) {
             throw new IllegalStateException("旧 writer の再接続が可能です");
         }
     }
