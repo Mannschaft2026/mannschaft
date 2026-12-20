@@ -38,6 +38,7 @@ class BillingCheckoutAttemptTransactionService {
     private final ScopeMemberCountService memberCount;
     private final ObjectMapper mapper;
     @Qualifier("wallClock") private final Clock clock;
+    private final BillingCheckoutActivationService activation;
 
     record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
     record Dispatch(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, UUID billingCustomerId, String scopeKind, long scopeId,
@@ -50,7 +51,7 @@ class BillingCheckoutAttemptTransactionService {
             Instant periodEnd, Instant prorationAt, Long contractVersion, String requestHash, Instant expiresAt) { }
 
     /** 検証済み署名と Stripe の Session/Intent/PaymentMethod 再取得に基づく内部値。HTTP 入力として公開しない。 */
-    record VerifiedCheckoutEvidence(String eventId, String sessionId, String sessionStatus, String mode,
+    record VerifiedCheckoutEvidence(String eventId, boolean livemode, String sessionId, String sessionStatus, String mode,
             String paymentStatus, String customer, String currency, Long amountTotal, String intentId,
             String intentStatus, String intentCustomer, String intentUsage, String intentCurrency, Long intentAmountReceived,
             String invoiceId, Map<String, String> sessionMetadata, Map<String, String> intentMetadata, String paymentMethodId,
@@ -58,7 +59,10 @@ class BillingCheckoutAttemptTransactionService {
     /** Stripe API から取得した Schedule。未検証の Webhook payload を直接使わない。 */
     record VerifiedScheduleEvidence(String scheduleId, String scheduleStatus, String customer, String paymentMethodId,
                                     String priceId, boolean priceActive, String priceCurrency,
-                                    Long priceAmount, String priceInterval, Instant startAt) { }
+                                    Long priceAmount, String priceInterval, Instant startAt, String taxRate,
+                                    boolean livemode, String subscriptionId, Map<String,String> metadata) { }
+    record ScheduleDispatch(BillingApprovedCheckoutStripeGateway.Terms terms, String paymentMethod,
+                            boolean livemode, String existingSchedule) { }
 
     @Transactional
     Reservation reserve(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey) {
@@ -155,7 +159,7 @@ class BillingCheckoutAttemptTransactionService {
                     || e.invoiceId() != null || (e.amountTotal() != null && e.amountTotal() != 0L)))) {
             throw conflict();
         }
-        attempt.recordInitial(e.eventId(), e.intentId(), e.invoiceId(), e.paymentMethodId(), clock.instant());
+        attempt.recordInitial(e.eventId(), e.intentId(), e.invoiceId(), e.paymentMethodId(), e.livemode(), clock.instant());
     }
 
     private Map<String, String> checkoutMetadata(BillingCheckoutAttemptEntity attempt) {
@@ -178,21 +182,54 @@ class BillingCheckoutAttemptTransactionService {
     }
 
     @Transactional
-    void markScheduleCreating(UUID attemptId) {
-        lock(attemptId).markScheduleCreating(clock.instant());
+    ScheduleDispatch beginSchedule(UUID attemptId) {
+        var attempt = lock(attemptId);
+        Instant now = clock.instant();
+        if (attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULED || attempt.getStatus() == BillingCheckoutAttemptStatus.ACTIVE) return null;
+        if (attempt.getStripeLivemode() == null || blank(attempt.getStripePaymentMethodRef())
+                || attempt.getNextStartAt() == null || !attempt.getNextStartAt().isAfter(now)
+                || attempt.getCreatedAt() == null || blank(attempt.getVerifiedCheckoutEventRef())) throw conflict();
+        if (attempt.getStatus() == BillingCheckoutAttemptStatus.INITIAL_VERIFIED) attempt.markScheduleCreating(now);
+        else if (attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULE_CREATING) {
+            if (attempt.getUpdatedAt() == null || !attempt.getUpdatedAt().plusSeconds(23 * 3600L).isAfter(now)) throw conflict();
+        } else throw conflict();
+        try {
+            var snapshot = mapper.readTree(attempt.getQuoteSnapshot());
+            var monthly = snapshot.path("monthly");
+            if (!Objects.equals(snapshot.path("quoteId").asText(), attempt.getQuoteId().toString())
+                    || !Objects.equals(snapshot.path("stripeCustomer").asText(), attempt.getStripeCustomerRef())
+                    || !Objects.equals(snapshot.path("stripePrice").asText(), attempt.getStripePriceRef())
+                    || snapshot.path("initial").path("amountIncludingTax").asLong(-1) != attempt.getInitialAmount()
+                    || monthly.path("amountIncludingTax").asLong(-1) != attempt.getMonthlyAmount()
+                    || !monthly.path("taxRateBasisPoints").isIntegralNumber()) throw conflict();
+            Instant expiry = attempt.getCreatedAt().plusSeconds(23 * 3600L);
+            Instant boundary = attempt.getNextStartAt().minusSeconds(60);
+            if (expiry.isAfter(boundary)) expiry = boundary;
+            var terms = new BillingApprovedCheckoutStripeGateway.Terms(attempt.getId(), attempt.getContractId(), attempt.getQuoteId(),
+                    attempt.getApprovalId(), snapshot.path("scopeKind").asText(), snapshot.path("scopeId").asLong(),
+                    attempt.getStripeCustomerRef(), attempt.getStripePriceRef(), snapshot.path("stripeTaxRate").asText(),
+                    monthly.path("taxName").asText(), monthly.path("taxRateBasisPoints").asInt(), attempt.getInitialAmount(),
+                    attempt.getMonthlyAmount(), attempt.getCurrency(), attempt.getNextStartAt(), expiry,
+                    snapshot.path("productKey").asText(), null, null);
+            return new ScheduleDispatch(terms, attempt.getStripePaymentMethodRef(), attempt.getStripeLivemode(), attempt.getStripeScheduleRef());
+        } catch (JsonProcessingException | NullPointerException e) { throw conflict(); }
     }
 
     @Transactional
     void acceptVerifiedSchedule(UUID attemptId, VerifiedScheduleEvidence e) {
         var attempt = lock(attemptId);
-        if (e == null || blank(e.scheduleId()) || !("not_started".equals(e.scheduleStatus()) || "active".equals(e.scheduleStatus()))
+        if (e == null || blank(e.scheduleId()) || !"not_started".equals(e.scheduleStatus()) || e.subscriptionId() != null
+                || !attempt.getNextStartAt().isAfter(clock.instant())
+                || !Objects.equals(attempt.getStripeLivemode(), e.livemode()) || !checkoutMetadata(attempt).equals(e.metadata())
                 || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
                 || !Objects.equals(e.paymentMethodId(), attempt.getStripePaymentMethodRef())
                 || !Objects.equals(e.priceId(), attempt.getStripePriceRef()) || !e.priceActive()
                 || !attempt.getCurrency().equalsIgnoreCase(e.priceCurrency())
                 || !Objects.equals(e.priceAmount(), attempt.getMonthlyAmount()) || !"month".equals(e.priceInterval())
-                || !Objects.equals(e.startAt(), attempt.getNextStartAt())) throw conflict();
+                || !Objects.equals(e.startAt(), attempt.getNextStartAt())
+                || !Objects.equals(e.taxRate(), checkoutMetadata(attempt).get("stripeTaxRate"))) throw conflict();
         attempt.attachSchedule(e.scheduleId(), clock.instant());
+        activation.activateIfReady(attempt);
     }
 
     private void verifyCurrentQuoteForReplay(BillingCheckoutAttemptEntity attempt, long actorId) {

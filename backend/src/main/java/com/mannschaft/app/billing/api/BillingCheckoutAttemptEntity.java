@@ -50,6 +50,7 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
     @Column(name = "stripe_schedule_ref", length = 255) private String stripeScheduleRef;
     @Column(name = "stripe_subscription_ref", length = 255) private String stripeSubscriptionRef;
     @Column(name = "verified_checkout_event_ref", length = 255) private String verifiedCheckoutEventRef;
+    @Column(name = "stripe_livemode") private Boolean stripeLivemode;
     @Column(name = "return_success_nonce", length = 36) private String returnSuccessNonce;
     @Column(name = "return_cancel_nonce", length = 36) private String returnCancelNonce;
     @Column(name = "return_signing_key_id", length = 128) private String returnSigningKeyId;
@@ -81,15 +82,16 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
         updatedAt = now;
     }
 
-    void recordInitial(String eventRef, String intentRef, String invoiceRef, String paymentMethodRef, Instant now) {
+    void recordInitial(String eventRef, String intentRef, String invoiceRef, String paymentMethodRef, boolean livemode, Instant now) {
         if ((status == BillingCheckoutAttemptStatus.INITIAL_VERIFIED
                 || status == BillingCheckoutAttemptStatus.SCHEDULE_CREATING
                 || status == BillingCheckoutAttemptStatus.SCHEDULED
                 || status == BillingCheckoutAttemptStatus.ACTIVE)
                 && intentRef.equals(stripeInitialIntentRef) && java.util.Objects.equals(invoiceRef, stripeInitialInvoiceRef)
-                && paymentMethodRef.equals(stripePaymentMethodRef)) return;
+                && paymentMethodRef.equals(stripePaymentMethodRef) && java.util.Objects.equals(stripeLivemode, livemode)) return;
         if (status != BillingCheckoutAttemptStatus.CHECKOUT_READY) throw new IllegalStateException("初回決済の状態が一致しません");
         verifiedCheckoutEventRef = eventRef;
+        stripeLivemode = livemode;
         stripeInitialIntentRef = intentRef;
         stripeInitialInvoiceRef = invoiceRef;
         stripePaymentMethodRef = paymentMethodRef;
@@ -109,6 +111,13 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
         if (status != BillingCheckoutAttemptStatus.SCHEDULE_CREATING || stripeScheduleRef != null) throw new IllegalStateException("継続予約の状態が一致しません");
         stripeScheduleRef = scheduleRef;
         status = BillingCheckoutAttemptStatus.SCHEDULED;
+        updatedAt = now;
+    }
+
+    void markActive(Instant now) {
+        if (status == BillingCheckoutAttemptStatus.ACTIVE) return;
+        if (status != BillingCheckoutAttemptStatus.SCHEDULED || stripeScheduleRef == null) throw new IllegalStateException("Schedule 未確定です");
+        status = BillingCheckoutAttemptStatus.ACTIVE;
         updatedAt = now;
     }
 }

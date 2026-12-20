@@ -20,6 +20,7 @@ public class BillingApprovedCheckoutWebhookDispatcher {
     private final StripePaymentProvider signature;
     private final BillingApprovedCheckoutStripeGateway stripe;
     private final BillingCheckoutAttemptTransactionService transactions;
+    private final BillingCheckoutScheduleFlow schedules;
     private final StripeBillingPayloadParser parser;
     private final ObjectMapper mapper;
 
@@ -61,9 +62,10 @@ public class BillingApprovedCheckoutWebhookDispatcher {
             var method = stripe.retrievePaymentMethod(methodId);
             if (method == null || !methodId.equals(method.getId()) || !Objects.equals(envelope.livemode(), method.getLivemode())) throw retry("payment method mismatch");
             transactions.acceptVerifiedCheckout(attempt, new BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence(
-                    envelope.eventId(), session.getId(), session.getStatus(), session.getMode(), session.getPaymentStatus(),
+                    envelope.eventId(), envelope.livemode(), session.getId(), session.getStatus(), session.getMode(), session.getPaymentStatus(),
                     session.getCustomer(), session.getCurrency(), session.getAmountTotal(), intentId, status, customer, usage,
                     currency, amount, session.getInvoice(), session.getMetadata(), intentMetadata, methodId, method.getCustomer()));
+            schedules.schedule(attempt);
             return true;
         } catch (StripeWebhookRetryableException e) {
             throw e;

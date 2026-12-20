@@ -20,19 +20,21 @@ class BillingApprovedCheckoutWebhookDispatcherTest {
         var provider = mock(StripePaymentProvider.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
+        var schedules = mock(BillingCheckoutScheduleFlow.class);
         var mapper = new ObjectMapper();
-        var dispatcher = new BillingApprovedCheckoutWebhookDispatcher(provider, gateway, tx, new StripeBillingPayloadParser(mapper), mapper);
+        var dispatcher = new BillingApprovedCheckoutWebhookDispatcher(provider, gateway, tx, schedules, new StripeBillingPayloadParser(mapper), mapper);
         when(provider.constructEvent("payload", "bad-signature")).thenThrow(new IllegalArgumentException("invalid signature"));
         assertThatThrownBy(() -> dispatcher.handle("payload", "bad-signature")).isInstanceOf(IllegalArgumentException.class);
-        verifyNoInteractions(gateway, tx);
+        verifyNoInteractions(gateway, tx, schedules);
     }
 
     @Test void 署名済みイベントから正本を再取得し異なるPMやモードを拒否する() throws Exception {
         var provider = mock(StripePaymentProvider.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
+        var schedules = mock(BillingCheckoutScheduleFlow.class);
         var mapper = new ObjectMapper();
-        var dispatcher = new BillingApprovedCheckoutWebhookDispatcher(provider, gateway, tx, new StripeBillingPayloadParser(mapper), mapper);
+        var dispatcher = new BillingApprovedCheckoutWebhookDispatcher(provider, gateway, tx, schedules, new StripeBillingPayloadParser(mapper), mapper);
         UUID attempt = UUID.randomUUID();
         String payload = "{\"id\":\"evt_fixed\",\"type\":\"checkout.session.completed\",\"livemode\":false,\"created\":1,\"data\":{\"object\":{\"object\":\"checkout.session\",\"id\":\"cs_fixed\",\"metadata\":{\"billingCheckoutAttemptId\":\""+attempt+"\"}}}}";
         when(provider.constructEvent(payload, "signature")).thenReturn(new StripePaymentProvider.WebhookEventInfo(
@@ -51,6 +53,7 @@ class BillingApprovedCheckoutWebhookDispatcherTest {
         assertThat(dispatcher.handle(payload, "signature")).isTrue();
         var evidence = ArgumentCaptor.forClass(BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence.class);
         verify(tx).acceptVerifiedCheckout(eq(attempt), evidence.capture());
+        verify(schedules).schedule(attempt);
         assertThat(evidence.getValue().eventId()).isEqualTo("evt_fixed");
         when(method.getId()).thenReturn("pm_other");
         assertThatThrownBy(() -> dispatcher.handle(payload, "signature")).isInstanceOf(StripeWebhookRetryableException.class);

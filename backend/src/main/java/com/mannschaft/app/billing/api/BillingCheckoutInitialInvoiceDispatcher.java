@@ -24,11 +24,14 @@ public class BillingCheckoutInitialInvoiceDispatcher {
     /** 未接続 WIP。metadata が示す本方式の invoice 以外は false で他ドメインへ委ねる。 */
     public boolean handle(String payload, String signature) {
         var verified = stripe.constructEvent(payload, signature);
-        if (!"invoice.paid".equals(verified.type())) return false;
+        if (verified.type() == null || !verified.type().startsWith("invoice.")) return false;
         try {
             JsonNode object = mapper.readTree(payload).path("data").path("object");
             JsonNode metadata = object.path("metadata");
             if (!metadata.hasNonNull("billingCheckoutAttemptId")) return false;
+            // 初回一回払い invoice は subscription を持たない。未払いの先着イベントを旧投影へ流さない。
+            if ("invoice.created".equals(verified.type()) || "invoice.finalized".equals(verified.type())) return true;
+            if (!"invoice.paid".equals(verified.type())) throw new StripeWebhookRetryableException("初回 invoice の未対応イベントです");
             UUID attemptId = UUID.fromString(metadata.path("billingCheckoutAttemptId").asText());
             String invoiceId = object.path("id").asText("");
             if (invoiceId.isBlank()) throw new StripeWebhookRetryableException("初回 invoice ID がありません");

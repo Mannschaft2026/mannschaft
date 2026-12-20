@@ -35,11 +35,14 @@ class BillingApprovedCheckoutStripeGateway {
     PaymentIntent retrievePaymentIntent(String id) throws StripeException { return PaymentIntent.retrieve(id); }
     SetupIntent retrieveSetupIntent(String id) throws StripeException { return SetupIntent.retrieve(id); }
     PaymentMethod retrievePaymentMethod(String id) throws StripeException { return PaymentMethod.retrieve(id); }
+    SubscriptionSchedule retrieveSchedule(String id) throws StripeException { return SubscriptionSchedule.retrieve(id); }
+    void verifyScheduleTerms(Terms terms, boolean livemode) throws StripeException { validate(terms); verifyStripeTerms(terms, livemode); }
 
     Session createCheckout(Terms t) throws StripeException {
         validate(t);
-        verifyStripeTerms(t);
-        Map<String, String> metadata = metadata(t);
+        if (blank(t.successUrl()) || blank(t.cancelUrl())) throw new IllegalArgumentException("return URLs required");
+        verifyStripeTerms(t, null);
+        Map<String, String> metadata = metadataOf(t);
         var params = SessionCreateParams.builder().setCustomer(t.customer()).setCurrency("jpy")
                 .setSuccessUrl(t.successUrl()).setCancelUrl(t.cancelUrl()).setExpiresAt(t.expiresAt().getEpochSecond()).putAllMetadata(metadata);
         if (t.initialAmount() == 0) {
@@ -59,22 +62,23 @@ class BillingApprovedCheckoutStripeGateway {
         return Session.create(params.build(), options("checkout", t.attemptId()));
     }
 
-    SubscriptionSchedule createSchedule(Terms t, String paymentMethod) throws StripeException {
+    SubscriptionSchedule createSchedule(Terms t, String paymentMethod, boolean livemode) throws StripeException {
         validate(t);
         if (paymentMethod == null || paymentMethod.isBlank()) throw new IllegalArgumentException("payment method required");
-        verifyStripeTerms(t);
+        verifyStripeTerms(t, livemode);
         var phase = SubscriptionScheduleCreateParams.Phase.builder().setDefaultPaymentMethod(paymentMethod).setIterations(1L)
-                .putAllMetadata(metadata(t))
+                .putAllMetadata(metadataOf(t))
                 .addItem(SubscriptionScheduleCreateParams.Phase.Item.builder().setPrice(t.price()).setQuantity(1L)
                         .addTaxRate(t.taxRate()).build()).build();
         var params = SubscriptionScheduleCreateParams.builder().setCustomer(t.customer()).setStartDate(t.nextStart().getEpochSecond())
-                .setEndBehavior(SubscriptionScheduleCreateParams.EndBehavior.RELEASE).putAllMetadata(metadata(t)).addPhase(phase).build();
+                .setEndBehavior(SubscriptionScheduleCreateParams.EndBehavior.RELEASE).putAllMetadata(metadataOf(t)).addPhase(phase).build();
         return SubscriptionSchedule.create(params, options("schedule", t.attemptId()));
     }
 
-    private void verifyStripeTerms(Terms t) throws StripeException {
+    private void verifyStripeTerms(Terms t, Boolean livemode) throws StripeException {
         Price p = Price.retrieve(t.price()); TaxRate tax = TaxRate.retrieve(t.taxRate());
-        if (!Boolean.TRUE.equals(p.getActive()) || !"jpy".equalsIgnoreCase(p.getCurrency())
+        if ((livemode != null && (!Objects.equals(livemode, p.getLivemode()) || !Objects.equals(livemode, tax.getLivemode())))
+                || !Boolean.TRUE.equals(p.getActive()) || !"jpy".equalsIgnoreCase(p.getCurrency())
                 || !Objects.equals(p.getUnitAmount(), t.monthlyAmount())
                 || !("inclusive".equals(p.getTaxBehavior()) || "unspecified".equals(p.getTaxBehavior()))
                 || p.getRecurring() == null || !"month".equals(p.getRecurring().getInterval())
@@ -90,7 +94,7 @@ class BillingApprovedCheckoutStripeGateway {
                 || !java.util.Set.of("USER", "TEAM", "ORG").contains(t.scopeKind()) || t.scopeId() <= 0
                 || blank(t.customer()) || blank(t.price())
                 || blank(t.taxRate()) || blank(t.taxName()) || t.taxBasisPoints() <= 0 || t.taxBasisPoints() > 10000
-                || blank(t.productName()) || blank(t.successUrl()) || blank(t.cancelUrl())
+                || blank(t.productName())
                 || t.initialAmount() < 0 || t.monthlyAmount() <= 0 || !"JPY".equalsIgnoreCase(t.currency()) || t.nextStart() == null
                 || t.expiresAt() == null || !t.expiresAt().isBefore(t.nextStart()))
             throw new IllegalArgumentException("invalid approved checkout terms");
@@ -125,7 +129,7 @@ class BillingApprovedCheckoutStripeGateway {
         if (match == null) throw new IllegalStateException("tax rate not found");
         return match;
     }
-    private Map<String,String> metadata(Terms t) {
+    static Map<String,String> metadataOf(Terms t) {
         return Map.ofEntries(Map.entry("billingCheckoutAttemptId", t.attemptId().toString()), Map.entry("billingContractId", t.contractId().toString()),
                 Map.entry("billingQuoteId", t.quoteId().toString()), Map.entry("billingApprovalId", t.approvalId().toString()),
                 Map.entry("scopeKind", t.scopeKind()), Map.entry("scopeId", Long.toString(t.scopeId())),

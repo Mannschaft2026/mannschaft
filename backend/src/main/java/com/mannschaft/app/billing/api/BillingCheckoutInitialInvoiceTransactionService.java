@@ -27,6 +27,7 @@ class BillingCheckoutInitialInvoiceTransactionService {
     private final BillingWebhookEventGate eventGate;
     private final BillingInvoiceProjectionService projection;
     private final ObjectMapper mapper;
+    private final BillingCheckoutActivationService activation;
 
     @Transactional
     boolean project(UUID attemptId, String metadataContractId, EventEnvelope envelope, String payload, InvoiceView invoice) {
@@ -44,6 +45,7 @@ class BillingCheckoutInitialInvoiceTransactionService {
                 if (!initial.path("amountIncludingTax").isIntegralNumber()
                         || !initial.path("amountExcludingTax").isIntegralNumber()
                         || !initial.path("taxAmount").isIntegralNumber()
+                        || attempt.getStripeLivemode() == null || attempt.getStripeLivemode() != envelope.livemode()
                         || !attempt.getContractId().toString().equals(metadataContractId)
                         || !Objects.equals(attempt.getStripeInitialInvoiceRef(), invoice.id())
                         || !Objects.equals(attempt.getStripeCustomerRef(), invoice.customerRef())
@@ -67,6 +69,7 @@ class BillingCheckoutInitialInvoiceTransactionService {
                 projection.project(invoice, new BillingInvoiceOwner(customerId, contract.getId(),
                         customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId()),
                         envelope.type(), envelope.createdEpochSec());
+                activation.activateIfReady(attempt);
             } catch (JsonProcessingException | IllegalArgumentException e) {
                 throw new StripeWebhookRetryableException("初回 invoice の承認内容を復元できません", e);
             }

@@ -18,7 +18,7 @@ class BillingCheckoutDispatchAuthorizationTest {
                 mock(BillingCheckoutApprovalService.class), mock(PaymentApprovalService.class),
                 mock(BillingCheckoutContractRepository.class), mock(BillingCheckoutAccessGuard.class),
                 mock(BillingCheckoutCustomerRepository.class), mock(BillingCheckoutPriceRepository.class),
-                mock(ScopeMemberCountService.class), new ObjectMapper(), Clock.systemUTC());
+                mock(ScopeMemberCountService.class), new ObjectMapper(), Clock.systemUTC(), mock(BillingCheckoutActivationService.class));
         UUID id = UUID.randomUUID(), approval = UUID.randomUUID();
         var attempt = BillingCheckoutAttemptEntity.builder().actorId(5L).sessionHash("session-a").approvalId(approval).build();
         when(attempts.findByIdForUpdate(id)).thenReturn(Optional.of(attempt));

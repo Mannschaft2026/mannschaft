@@ -47,6 +47,8 @@ class StripeWebhookServiceTest {
             billingInvoiceAdjustmentWebhookService;
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
+    @Mock private com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookDispatcher approvedCheckout;
+    @Mock private com.mannschaft.app.billing.api.BillingCheckoutInitialInvoiceDispatcher approvedInitialInvoice;
 
     private StripeWebhookService service;
 
@@ -55,12 +57,47 @@ class StripeWebhookServiceTest {
         var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
-                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, approvedCheckout, approvedInitialInvoice);
     }
 
     @Nested
     @DisplayName("handleWebhook")
     class HandleWebhook {
+
+        @Test
+        void 承認済みCheckoutは旧サブスクや会費へ流さない() {
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_1", null, null,
+                    null, null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedCheckout.handle("payload", "sig")).willReturn(true);
+            service.handleWebhook("payload", "sig");
+            verify(approvedCheckout).handle("payload", "sig");
+            verify(billingSubscriptionWebhookService, never()).handleCheckoutCompletedIfBilling(any(), any());
+            verify(memberPaymentRepository, never()).findById(any());
+        }
+
+        @Test
+        void 専用Checkoutの一時失敗は旧経路へ流さず再送する() {
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_1", null, null,
+                    null, null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedCheckout.handle("payload", "sig")).willThrow(new StripeWebhookRetryableException("retry"));
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig")).isInstanceOf(StripeWebhookRetryableException.class);
+            verify(billingSubscriptionWebhookService, never()).handleCheckoutCompletedIfBilling(any(), any());
+            verify(memberPaymentRepository, never()).findById(any());
+        }
+
+        @Test
+        void 承認済み初回invoiceは通常サブスクinvoiceへ流さない() {
+            var event = new StripePaymentProvider.WebhookEventInfo("invoice.paid", null, null, null,
+                    null, null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedInitialInvoice.handle("payload", "sig")).willReturn(true);
+            service.handleWebhook("payload", "sig");
+            verify(approvedInitialInvoice).handle("payload", "sig");
+            verify(billingSubscriptionWebhookService, never()).handleSubscriptionEventIfBilling(any(), any());
+            verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+        }
 
         @Test
         @DisplayName("異常系: 署名検証失敗時はエラー")

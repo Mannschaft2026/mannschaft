@@ -31,6 +31,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
         when(price.getActive()).thenReturn(true); when(price.getCurrency()).thenReturn("jpy");
         when(price.getUnitAmount()).thenReturn(3300L); when(price.getTaxBehavior()).thenReturn("unspecified");
         when(price.getRecurring()).thenReturn(recurring); when(recurring.getInterval()).thenReturn("month"); when(recurring.getIntervalCount()).thenReturn(1L);
+        when(price.getLivemode()).thenReturn(false); when(rate.getLivemode()).thenReturn(false);
         when(rate.getActive()).thenReturn(true); when(rate.getInclusive()).thenReturn(true); when(rate.getPercentage()).thenReturn(BigDecimal.TEN); when(rate.getCountry()).thenReturn("JP"); when(rate.getDisplayName()).thenReturn("消費税");
         try (var prices = mockStatic(Price.class); var rates = mockStatic(TaxRate.class);
              var sessions = mockStatic(Session.class); var schedules = mockStatic(SubscriptionSchedule.class)) {
@@ -48,7 +49,7 @@ class BillingApprovedCheckoutStripeGatewayTest {
             assertThat(p.getValue().getMetadata()).containsEntry("scopeKind", "TEAM").containsEntry("scopeId", "42")
                     .containsEntry("billingApprovalId", "00000000-0000-0000-0000-000000000002");
             assertThat(opt.getValue().getIdempotencyKey()).contains(attempt.toString());
-            gateway.createSchedule(terms(852), "pm_fixed");
+            gateway.createSchedule(terms(852), "pm_fixed", false);
             var schedule = ArgumentCaptor.forClass(SubscriptionScheduleCreateParams.class);
             schedules.verify(() -> SubscriptionSchedule.create(schedule.capture(), any(RequestOptions.class)));
             assertThat(schedule.getValue().getCustomer()).isEqualTo("cus_fixed");
