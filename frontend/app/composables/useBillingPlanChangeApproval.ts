@@ -1,5 +1,7 @@
 import type { BillingPlanChangeExecuteRequest } from '~/composables/useBillingApi'
 import type { WebAuthnReauthenticateBeginResponse, WebAuthnReauthenticateCompleteRequest } from '~/types/auth'
+import { useApi } from '~/composables/useApi'
+import { useBillingApi } from '~/composables/useBillingApi'
 
 export interface BillingPlanChangeApprovalQuote {
   contractId: string

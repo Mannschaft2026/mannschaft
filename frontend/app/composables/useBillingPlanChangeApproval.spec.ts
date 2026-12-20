@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { matchesPlanChangeApproval, useBillingPlanChangeApproval } from './useBillingPlanChangeApproval'
 
+const { post, executePlanChange } = vi.hoisted(() => ({ post: vi.fn(), executePlanChange: vi.fn() }))
+vi.mock('~/composables/useApi', () => ({ useApi: () => post }))
+vi.mock('~/composables/useBillingApi', () => ({ useBillingApi: () => ({ executePlanChange }) }))
+
 const quote = {
   contractId: 'contract',
   previewId: 'preview',
@@ -29,7 +33,7 @@ const approved = {
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
 describe('プラン変更の支払い承認', () => {
@@ -53,10 +57,8 @@ describe('プラン変更の支払い承認', () => {
   it('本人確認と変更実行には同じ見積りの承認IDを送り、見積りを更新すると旧IDを拒否する', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-15T03:00:00Z'))
-    const post = vi.fn().mockResolvedValue({ data: null })
-    const executePlanChange = vi.fn().mockResolvedValue({ data: { changeId: 'change' } })
-    vi.stubGlobal('useApi', () => post)
-    vi.stubGlobal('useBillingApi', () => ({ executePlanChange }))
+    post.mockResolvedValue({ data: null })
+    executePlanChange.mockResolvedValue({ data: { changeId: 'change' } })
     const api = useBillingPlanChangeApproval()
 
     await api.verify(approved, '123456')
@@ -70,5 +72,6 @@ describe('プラン変更の支払い承認', () => {
     })
     expect(() => api.execute({ ...quote, previewId: 'new-preview' }, approved)).toThrow()
     expect(executePlanChange).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify([...post.mock.calls, ...executePlanChange.mock.calls])).not.toMatch(/clientSecret|client_secret|_secret_/)
   })
 })
