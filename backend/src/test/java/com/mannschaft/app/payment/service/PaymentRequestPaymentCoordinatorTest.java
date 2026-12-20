@@ -31,6 +31,12 @@ class PaymentRequestPaymentCoordinatorTest {
     @Mock
     private PaymentRequestPaymentTransactionService transactionService;
 
+    private static final PaymentRequestApprovalService.IssuerDisplay ISSUER =
+            new PaymentRequestApprovalService.IssuerDisplay(1L, "請求元組織");
+
+    @Mock
+    private PaymentRequestApprovalService approvalDetails;
+
     @Mock
     private StripeCustomerRepository stripeCustomerRepository;
 
@@ -51,7 +57,8 @@ class PaymentRequestPaymentCoordinatorTest {
                 new PaymentRequestPaymentTransactionService.PreparedPayment(
                         attemptId, requestId, 1L, 3000L, "JPY", payeeId, 7L, "prpay-" + attemptId,
                         PaymentRequestPaymentAttemptStatus.CREATING, null, null, null);
-        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL)).willReturn(prepared);
+        given(approvalDetails.issuerDisplayForPayment(2L, requestId, 7L)).willReturn(ISSUER);
+        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL, ISSUER)).willReturn(prepared);
         given(stripeCustomerRepository.findByUserId(7L)).willReturn(Optional.of(StripeCustomerEntity.builder()
                 .userId(7L).stripeCustomerId("cus_123").build()));
         given(transactionService.reserveDispatch(prepared, 2L, "cus_123")).willReturn(dispatchOwner);
@@ -62,7 +69,7 @@ class PaymentRequestPaymentCoordinatorTest {
                 });
 
         PaymentRequestPaymentCoordinator coordinator = new PaymentRequestPaymentCoordinator(
-                transactionService, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
+                transactionService, approvalDetails, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
 
         PaymentRequestPayResult result = coordinator.pay(2L, requestId, 7L, "session", "client-key", APPROVAL);
 
@@ -72,8 +79,9 @@ class PaymentRequestPaymentCoordinatorTest {
         assertThat(command.getValue().metadata()).containsEntry("paymentRequestId", requestId.toString())
                 .containsEntry("paymentAttemptId", attemptId.toString());
         assertThat(result.escrowTransactionId()).isEqualTo(escrowId);
-        InOrder order = inOrder(transactionService, connectChargeService);
-        order.verify(transactionService).prepare(2L, requestId, 7L, "session", "client-key", APPROVAL);
+        InOrder order = inOrder(approvalDetails, transactionService, connectChargeService);
+        order.verify(approvalDetails).issuerDisplayForPayment(2L, requestId, 7L);
+        order.verify(transactionService).prepare(2L, requestId, 7L, "session", "client-key", APPROVAL, ISSUER);
         order.verify(transactionService).reserveDispatch(prepared, 2L, "cus_123");
         order.verify(connectChargeService).chargePaymentRequest(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         order.verify(transactionService).markStripeCall(prepared, 2L, dispatchOwner);
@@ -90,12 +98,13 @@ class PaymentRequestPaymentCoordinatorTest {
                 new PaymentRequestPaymentTransactionService.PreparedPayment(
                         attemptId, requestId, 1L, 3000L, "JPY", UUID.randomUUID(), 7L, "prpay-" + attemptId,
                         PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION, "pi_123", escrowId, null);
-        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL)).willReturn(prepared);
+        given(approvalDetails.issuerDisplayForPayment(2L, requestId, 7L)).willReturn(ISSUER);
+        given(transactionService.prepare(2L, requestId, 7L, "session", "client-key", APPROVAL, ISSUER)).willReturn(prepared);
         given(stripePaymentProvider.retrievePaymentIntentClientSecret("pi_123"))
                 .willReturn(new StripePaymentProvider.PaymentIntentInfo("pi_123", "secret_recovered", "requires_action"));
 
         PaymentRequestPaymentCoordinator coordinator = new PaymentRequestPaymentCoordinator(
-                transactionService, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
+                transactionService, approvalDetails, stripeCustomerRepository, stripePaymentProvider, connectChargeService);
 
         assertThat(coordinator.pay(2L, requestId, 7L, "session", "client-key", APPROVAL).clientSecret()).isEqualTo("secret_recovered");
         verify(stripePaymentProvider).retrievePaymentIntentClientSecret("pi_123");

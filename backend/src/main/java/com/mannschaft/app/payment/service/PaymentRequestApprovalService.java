@@ -49,13 +49,14 @@ public class PaymentRequestApprovalService {
                           String title, String payeeName, long faceAmount, long payerFee, String identity) { }
     public record Prepared(UUID transactionId, String title, String payeeName, long faceAmount,
                            long payerFee, long amount, String currency) { }
+    record IssuerDisplay(Long organizationId, String name) { }
 
     private PaymentRequestEntity loadRequest(UUID id) {
         return requests.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
     }
 
-    Details details(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session, boolean retry) {
+    private void requirePayableRequest(PaymentRequestEntity request, Long teamId, Long userId) {
         if (request.getPayerScopeKind() != ScopeKind.TEAM || !teamId.equals(request.getPayerScopeId())) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOR_THIS_TEAM);
         }
@@ -66,19 +67,43 @@ public class PaymentRequestApprovalService {
         }
         if (request.getStatus() != PaymentRequestStatus.SENT && request.getStatus() != PaymentRequestStatus.VIEWED
                 && request.getStatus() != PaymentRequestStatus.OVERDUE
-                && !(retry && (request.getStatus() == PaymentRequestStatus.PROCESSING || request.getStatus() == PaymentRequestStatus.PAID))) {
+                && request.getStatus() != PaymentRequestStatus.PROCESSING && request.getStatus() != PaymentRequestStatus.PAID) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
         }
         if (request.getIssuerScopeKind() != ScopeKind.ORG || !request.getOrganizationId().equals(request.getIssuerScopeId())) {
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY);
+        }
+    }
+
+    /** 決済の書込みTXへ入る前に、認可済みの発行組織の表示名だけを読む。 */
+    IssuerDisplay issuerDisplayForPayment(Long teamId, UUID id, Long userId) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        var request = loadRequest(id);
+        requirePayableRequest(request, teamId, userId);
+        return readIssuerDisplay(request.getIssuerScopeId());
+    }
+
+    private IssuerDisplay readIssuerDisplay(Long issuerId) {
+        String name = Optional.ofNullable(names.resolveOrganizationNames(List.of(issuerId)).get(issuerId))
+                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
+        return new IssuerDisplay(issuerId, name);
+    }
+
+    Details details(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session, IssuerDisplay display) {
+        requirePayableRequest(request, teamId, userId);
+        return terms(request, teamId, id, userId, session, display);
+    }
+
+    private Details terms(PaymentRequestEntity request, Long teamId, UUID id, Long userId, String session,
+                          IssuerDisplay display) {
+        if (!request.getIssuerScopeId().equals(display.organizationId())) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY);
         }
         var payee = accounts.findById(request.getPayeeConnectAccountId())
                 .filter(a -> a.getScopeKind() == ScopeKind.ORG && request.getIssuerScopeId().equals(a.getScopeId()))
                 .filter(a -> Boolean.TRUE.equals(a.getPayoutsEnabled()) && a.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
-        String name = Optional.ofNullable(names.resolveOrganizationNames(List.of(request.getIssuerScopeId()))
-                .get(request.getIssuerScopeId()))
-                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_CONNECT_NOT_READY));
+        String name = display.name();
         var policy = policies.resolve(EscrowSourceKind.MEMBERSHIP, null);
         var fee = calculator.calculate(request.getFaceAmount().longValue(), policy);
         long outstanding = recoveryBalances.findByConnectAccountIdAndCurrencyAndDeletedAtIsNull(payee.getId(), "jpy")
@@ -108,7 +133,8 @@ public class PaymentRequestApprovalService {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         // 表示条件と再開試行を同じ請求スナップショットから選ぶ。送信時は行ロック下で再照合する。
         PaymentRequestEntity request = loadRequest(id);
-        Details current = details(request, teamId, id, userId, session, true);
+        requirePayableRequest(request, teamId, userId);
+        Details current = terms(request, teamId, id, userId, session, readIssuerDisplay(request.getIssuerScopeId()));
         if (request.getStatus() == PaymentRequestStatus.PROCESSING && request.getCurrentPaymentAttemptId() != null) {
             return resumeDetails(current, attempts.findById(request.getCurrentPaymentAttemptId())
                     .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED)), userId, session);

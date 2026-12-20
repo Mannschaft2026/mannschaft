@@ -57,13 +57,13 @@ public class PaymentRequestPaymentTransactionService {
     private final Clock clock;
 
     @Transactional
-    public PreparedPayment prepare(Long teamId, UUID requestId, Long actorUserId, String session,
-                                   String clientKey, UUID approvalId) {
+    PreparedPayment prepare(Long teamId, UUID requestId, Long actorUserId, String session, String clientKey,
+                            UUID approvalId, PaymentRequestApprovalService.IssuerDisplay issuerDisplay) {
         PaymentRequestEntity request = paymentRequestRepository.findByIdAndDeletedAtIsNullForUpdate(requestId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
         requirePayerTeamAndAdmin(request, teamId, actorUserId);
 
-        var details = approvalDetails.details(request, teamId, requestId, actorUserId, session, true);
+        var details = approvalDetails.details(request, teamId, requestId, actorUserId, session, issuerDisplay);
         String bindingHash = sha256(details.identity());
         String clientKeyHash = sha256(clientKey);
         Optional<PaymentRequestPaymentAttemptEntity> existing =
