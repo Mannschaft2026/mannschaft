@@ -9,7 +9,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 final class UserEmailRotationState {
     record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
-            String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) { }
+            String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) {
+        @Override
+        public String toString() {
+            return "Snapshot[activeSlot=" + activeSlot + ", state=" + state + ", epoch=" + epoch + "]";
+        }
+    }
 
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;

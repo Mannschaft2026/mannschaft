@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -14,6 +15,7 @@ class UserEmailRotationStateTest {
         String check = keys.current("users.email.lookup-key-check:v1");
         var good = new UserEmailRotationState.Snapshot("A", "SINGLE", 0, "v1", check, null, null);
         assertThatCode(() -> UserEmailRotationState.requireSingle(good, keys)).doesNotThrowAnyException();
+        assertThat(good.toString()).doesNotContain(check).doesNotContain("v1");
         var dual = new UserEmailRotationState.Snapshot("A", "DUAL", 1, "v1", check, "v2", "x");
         assertThatThrownBy(() -> UserEmailRotationState.requireSingle(dual, keys))
                 .isInstanceOf(IllegalStateException.class);
