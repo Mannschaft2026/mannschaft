@@ -86,12 +86,15 @@ test.describe('ADMIN-020〜043: 管理画面表示確認（拡張）', () => {
     ).toBeVisible({ timeout: 10_000 })
   })
 
-  test('ADMIN-032: モジュール価格管理ページが表示される', async ({ page }) => {
-    await page.goto('/admin/module-pricing')
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'モジュール価格管理' })).toBeVisible({
-      timeout: 10_000,
+  test('ADMIN-032: 旧モジュール価格 URL は価格改定画面へ遷移し旧 API を呼ばない', async ({ page }) => {
+    const oldApi: string[] = []
+    page.on('request', request => {
+      if (request.url().includes('/api/v1/system-admin/module-pricing')) oldApi.push(request.url())
     })
+    await page.goto('/admin/module-pricing')
+    await expect(page).toHaveURL(/\/system-admin\/price-revisions(?:[?#]|$)/)
+    await waitForHydration(page)
+    expect(oldApi).toEqual([])
   })
 
   // ADMIN-033（旧: 組織数課金設定ページが表示される）は CMP-260909-1141・マスター裁可で
