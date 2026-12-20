@@ -93,6 +93,12 @@ public final class MembershipTestHelper {
         return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email), emailLookup(em, email));
     }
 
+    /** JDBC フィクスチャ用。呼び出し側のトランザクションに紐づく接続を使う。 */
+    public static UserEmailColumns userEmailColumns(JdbcTemplate jdbc, String email) {
+        return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email),
+                new UserEmailLookup(jdbc, EncryptionServiceHolder.getEncryptionService()).key(email));
+    }
+
     public record UserEmailColumns(String ciphertext, String lookup) {
     }
 
