@@ -2,11 +2,13 @@ package com.mannschaft.app.payment.event;
 
 import com.mannschaft.app.auth.UserConstants;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
-import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
+import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
+import com.mannschaft.app.payment.service.PaymentWithdrawalCleanupService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,13 +36,20 @@ class PaymentPurgeEventListenerTest {
     private StripeCustomerRepository stripeCustomerRepository;
 
     @Mock
-    private AccountPurgeCompletionStatusRepository completionStatusRepository;
+    private AccountPurgeCompletionService completion;
 
     @Mock
     private MemberRefundWithdrawalPrivacyService refundPrivacy;
 
     @InjectMocks
+    private PaymentWithdrawalCleanupService cleanup;
+
     private PaymentPurgeEventListener listener;
+
+    @BeforeEach
+    void registerListener() {
+        listener = new PaymentPurgeEventListener(cleanup, completion);
+    }
 
     private static final Long USER_ID = 100L;
 
@@ -121,7 +130,7 @@ class PaymentPurgeEventListenerTest {
         listener.on(new AccountPurgedEvent(USER_ID, "hash"));
         assertThat(listener.retryPurge(USER_ID)).isFalse();
 
-        verify(completionStatusRepository, never()).findByUserIdAndDomainName(USER_ID, "payment");
+        verify(completion, never()).markDomainSuccess(USER_ID, "payment");
         verify(refundPrivacy, org.mockito.Mockito.times(2)).clearResolvedForWithdrawal(USER_ID);
     }
 
@@ -130,6 +139,9 @@ class PaymentPurgeEventListenerTest {
         given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(true);
 
         assertThat(listener.retryPurge(USER_ID)).isTrue();
+        listener.on(new AccountPurgedEvent(USER_ID, "hash"));
+
+        verify(completion).markDomainSuccess(USER_ID, "payment");
     }
 
     @Test
