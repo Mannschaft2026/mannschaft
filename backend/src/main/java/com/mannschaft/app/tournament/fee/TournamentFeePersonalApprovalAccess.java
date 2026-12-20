@@ -4,7 +4,8 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.service.PaymentItemCheckoutReadService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.repository.TournamentRepository;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +22,7 @@ public class TournamentFeePersonalApprovalAccess {
     private final PaymentItemCheckoutReadService items;
     public record ApprovalContext(UUID feeId, Long tournamentId, String tournamentName, Long organizationId,
                                   Long divisionId, Long paymentItemId, String title,
-                                  TournamentFeeTargetScope targetScope, LocalDateTime paymentDue, List<Long> targetTeams) { }
+                                  TournamentFeeTargetScope targetScope, OffsetDateTime paymentDue, List<Long> targetTeams) { }
     public ApprovalContext resolve(UUID feeId, Long userId) {
         boolean eligible = payments.getMyTournamentFees(userId).fees().stream().anyMatch(f -> feeId.equals(f.feeId()));
         if (!eligible) throw new BusinessException(TournamentErrorCode.FEE_NOT_FOUND);
@@ -35,6 +36,6 @@ public class TournamentFeePersonalApprovalAccess {
                 .orElseThrow(() -> new BusinessException(TournamentErrorCode.FEE_NOT_FOUND));
         var teamIds = targets.findByFeeId(feeId).stream().map(TournamentFeeTargetEntity::getTeamId).sorted().toList();
         return new ApprovalContext(feeId, fee.getTournamentId(), tournament.getName(), fee.getOrganizationId(),
-                fee.getDivisionId(), fee.getPaymentItemId(), fee.getTitle(), fee.getTargetScope(), fee.getPaymentDue(), teamIds);
+                fee.getDivisionId(), fee.getPaymentItemId(), fee.getTitle(), fee.getTargetScope(), fee.getPaymentDue() == null ? null : fee.getPaymentDue().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime(), teamIds);
     }
 }

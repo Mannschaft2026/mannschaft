@@ -73,17 +73,17 @@ public class TournamentTeamFeeCheckoutService {
             }
             if ("paid".equals(session.paymentStatus())) {
                 return new CheckoutResponse(returnUrl(org, tournament, current.context().teamSlug(), "success") + "&session_id=" + session.sessionId(),
-                        session.sessionId(), session.expiresAt());
+                        session.sessionId(), LocalDateTime.ofInstant(session.expiresAt(), com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
             }
             if (!"open".equals(session.sessionStatus()) || session.checkoutUrl() == null
-                    || !session.expiresAt().isAfter(LocalDateTime.now(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE))) {
+                    || !session.expiresAt().isAfter(java.time.Instant.now())) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
-            return new CheckoutResponse(session.checkoutUrl(), session.sessionId(), session.expiresAt());
+            return new CheckoutResponse(session.checkoutUrl(), session.sessionId(), LocalDateTime.ofInstant(session.expiresAt(), com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
         }
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        java.time.Instant now = java.time.Instant.now();
         if (attempt.startedAt() == null || attempt.startedAt().isAfter(now)
-                || !attempt.startedAt().isAfter(now.minusHours(23))) {
+                || !attempt.startedAt().isAfter(now.minus(java.time.Duration.ofHours(23)))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         if (!startedNow[0]) requireRedis();

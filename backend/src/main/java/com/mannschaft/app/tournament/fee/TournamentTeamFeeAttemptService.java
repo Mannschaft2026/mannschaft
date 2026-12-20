@@ -10,6 +10,7 @@ import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.PaymentStatus;
 import com.mannschaft.app.payment.service.TeamHostedPaymentFacade;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -32,13 +33,14 @@ public class TournamentTeamFeeAttemptService {
     private final SecretTokenVault vault = new SecretTokenVault();
     public record Attempt(UUID id, Long payer, Long team, Long item, String session, String keyHash,
                           PaymentApprovalStore.Binding binding, Long paymentId, String customerId,
-                          String stripeSessionId, String state, LocalDateTime startedAt) { }
+                          String stripeSessionId, String state, Instant startedAt) { }
     private final RowMapper<Attempt> mapper = (rs, n) -> new Attempt(UUID.fromString(rs.getString("approval_id")),
             rs.getLong("payer_user_id"), rs.getLong("team_id"), rs.getLong("payment_item_id"),
             rs.getString("session_hash"), rs.getString("client_key_hash"),
             read(rs.getString("binding_json")), rs.getLong("member_payment_id"), rs.getString("stripe_customer_id"),
             rs.getString("stripe_session_id"), rs.getString("attempt_state"),
-            rs.getObject("sending_started_at", LocalDateTime.class));
+            rs.getObject("sending_started_at", LocalDateTime.class) == null ? null :
+                    rs.getObject("sending_started_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
     public TournamentTeamFeeAttemptService(JdbcTemplate jdbc, TeamHostedPaymentFacade payments,
             ObjectMapper json, PlatformTransactionManager manager) {
         this.jdbc = jdbc; this.payments = payments; this.json = json;
@@ -100,7 +102,7 @@ public class TournamentTeamFeeAttemptService {
                 jdbc.update("UPDATE tournament_team_fee_approval_attempts SET stripe_customer_id=?, attempt_state='SENDING', "
                         + "sending_started_at=? WHERE approval_id=? AND attempt_state='RESERVED'", customer, now, id.toString());
                 return new Attempt(a.id(), a.payer(), a.team(), a.item(), a.session(), a.keyHash(), a.binding(),
-                        a.paymentId(), customer, a.stripeSessionId(), "SENDING", now);
+                        a.paymentId(), customer, a.stripeSessionId(), "SENDING", now.toInstant(ZoneOffset.UTC));
             }
             return a;
         });

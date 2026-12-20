@@ -7,7 +7,8 @@ import com.mannschaft.app.payment.service.PaymentItemCheckoutReadService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.fee.dto.TournamentFeeResponse;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +25,7 @@ public class TournamentTeamFeeAccessService {
     private final NameResolverService names;
     public record TeamApprovalContext(Long organizationId, Long tournamentId, String tournamentName,
                                       UUID feeId, Long teamId, String teamSlug, Long paymentItemId, String feeTitle,
-                                      Long divisionId, TournamentFeeTargetScope targetScope, LocalDateTime paymentDue,
+                                      Long divisionId, TournamentFeeTargetScope targetScope, OffsetDateTime paymentDue,
                                       BigDecimal amount, String currency, String stripePriceId) { }
 
     public void requireTeamFeeAccess(Long org, Long tournamentId, UUID feeId, Long team, Long user) {
@@ -51,7 +52,7 @@ public class TournamentTeamFeeAccessService {
         String slug = names.resolveTeamSlugs(List.of(team)).get(team);
         if (slug == null || slug.isBlank()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         return new TeamApprovalContext(org, tournamentId, tournament.getName(), feeId, team, slug, item.id(), fee.getTitle(),
-                fee.getDivisionId(), fee.getTargetScope(), fee.getPaymentDue(), item.amount(), item.currency(), item.stripePriceId());
+                fee.getDivisionId(), fee.getTargetScope(), fee.getPaymentDue() == null ? null : fee.getPaymentDue().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime(), item.amount(), item.currency(), item.stripePriceId());
     }
     public List<TournamentFeeResponse> listFeesForTeam(Long org, Long tournament, Long team, Long user) {
         tournaments.findTournamentInOrgOrThrow(org, tournament);

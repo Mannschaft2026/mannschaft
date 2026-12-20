@@ -111,7 +111,7 @@ public interface StripePaymentProvider {
 
     /** 作成済みチーム大会費 Checkout を取得する。 */
     TeamTournamentCheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId);
-    record TeamTournamentCheckoutSessionInfo(String sessionId, String checkoutUrl, java.time.LocalDateTime expiresAt,
+    record TeamTournamentCheckoutSessionInfo(String sessionId, String checkoutUrl, java.time.Instant expiresAt,
                                              String sessionStatus, String paymentStatus, String paymentIntentStatus) { }
 
     /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */

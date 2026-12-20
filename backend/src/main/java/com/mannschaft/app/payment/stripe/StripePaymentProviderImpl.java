@@ -447,8 +447,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             var session = Session.retrieve(sessionId);
             String paymentIntentStatus = session.getPaymentIntent() == null ? null
                     : com.stripe.model.PaymentIntent.retrieve(session.getPaymentIntent()).getStatus();
-            return new TeamTournamentCheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
-                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE),
+            return new TeamTournamentCheckoutSessionInfo(session.getId(), session.getUrl(),
+                    Instant.ofEpochSecond(session.getExpiresAt()),
                     session.getStatus(), session.getPaymentStatus(), paymentIntentStatus);
         } catch (StripeException e) {
             log.error("大会チーム費 Checkout 取得失敗: sessionId={}", sessionId, e);
