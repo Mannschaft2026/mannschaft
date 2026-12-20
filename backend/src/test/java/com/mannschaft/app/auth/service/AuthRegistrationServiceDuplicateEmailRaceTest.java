@@ -83,6 +83,19 @@ class AuthRegistrationServiceDuplicateEmailRaceTest {
     }
 
     @Test
+    @DisplayName("次スロットのメール一意制約違反も AUTH_004 になる")
+    void nextEmailUniqueViolation_becomesAuth004() {
+        passChecks();
+        doThrow(new DataIntegrityViolationException("Duplicate entry for key 'users.uq_users_email_lookup_next'"))
+                .when(userRepository).flush();
+
+        assertThatThrownBy(() -> service.register(request(), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(AuthErrorCode.AUTH_004);
+    }
+
+    @Test
     @DisplayName("他の制約違反は AUTH_004 に写像せずそのまま投げる")
     void otherViolation_isRethrown() {
         passChecks();
