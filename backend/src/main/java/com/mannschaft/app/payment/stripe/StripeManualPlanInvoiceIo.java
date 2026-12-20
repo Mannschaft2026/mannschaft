@@ -50,8 +50,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
                 .build();
         try {
             return Invoice.create(request, options(key)).getId();
-        } catch (StripeException e) {
-            throw stripeFailure(e);
+        } catch (StripeException error) {
+            throw stripeFailure();
         }
     }
 
@@ -67,8 +67,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
                 .setDiscount(discount.discountId()).build()));
         try {
             InvoiceItem.create(request.build(), options(key));
-        } catch (StripeException e) {
-            throw stripeFailure(e);
+        } catch (StripeException error) {
+            throw stripeFailure();
         }
     }
 
@@ -87,8 +87,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
                         InvoiceFinalizeInvoiceParams.builder().setAutoAdvance(false).build(), options(key));
             }
             return readFinalized(current, invoiceId);
-        } catch (StripeException e) {
-            throw stripeFailure(e);
+        } catch (StripeException error) {
+            throw stripeFailure();
         }
     }
 
@@ -105,8 +105,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
             current.pay(InvoicePayParams.builder()
                     .setPaymentMethod(approved.paymentMethod()).setOffSession(false)
                     .build(), options(key));
-        } catch (StripeException e) {
-            throw stripeFailure(e);
+        } catch (StripeException error) {
+            throw stripeFailure();
         }
     }
 
@@ -126,9 +126,8 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
             return Optional.of(new StripePaymentProvider.ManualPlanInvoiceAction(intent.getClientSecret(), expiresAt));
         } catch (IllegalStateException changedInvoice) {
             return Optional.empty();
-        } catch (StripeException e) {
-            // Stripe の応答や例外に含まれ得る client secret を伝播させない。
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        } catch (StripeException error) {
+            throw stripeFailure();
         }
     }
 
@@ -142,7 +141,7 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
         String actionType = intent.getNextAction().getType();
         String prefix = intentId + "_secret_";
         String secret = intent.getClientSecret();
-        return ("use_stripe_sdk".equals(actionType) || "redirect_to_url".equals(actionType))
+        return "use_stripe_sdk".equals(actionType)
                 && secret != null && secret.startsWith(prefix) && !secret.substring(prefix.length()).isBlank();
     }
 
@@ -207,8 +206,9 @@ final class StripeManualPlanInvoiceIo implements ManualPlanInvoiceAdapter.Stripe
         return RequestOptions.builder().setIdempotencyKey(key).build();
     }
 
-    private BusinessException stripeFailure(StripeException error) {
-        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, error);
+    private BusinessException stripeFailure() {
+        // Stripe の402応答は PaymentIntent とその client secret を伴う場合がある。
+        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
     }
 
     private record IndexedLine(int index, ApprovedPlanInvoiceVerifier.Line line) { }

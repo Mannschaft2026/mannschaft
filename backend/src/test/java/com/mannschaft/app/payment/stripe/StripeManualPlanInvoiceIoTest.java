@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment.stripe;
 
+import com.mannschaft.app.common.BusinessException;
+import com.stripe.exception.StripeException;
 import com.stripe.model.Customer;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceItem;
@@ -168,15 +170,34 @@ class StripeManualPlanInvoiceIoTest {
         anotherCurrency.setCurrency("usd");
         var paid = actionIntent();
         paid.setStatus("succeeded");
+        var redirected = actionIntent();
+        redirected.getNextAction().setType("redirect_to_url");
         var now = Instant.parse("2026-12-20T01:00:00Z");
         try (var invoices = mockStatic(Invoice.class); var intents = mockStatic(PaymentIntent.class)) {
             invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(invoice);
             intents.when(() -> PaymentIntent.retrieve("pi_approved"))
-                    .thenReturn(anotherInvoice, anotherCustomer, anotherMethod, anotherAmount, anotherCurrency, paid);
-            for (int attempt = 0; attempt < 6; attempt++) {
+                    .thenReturn(anotherInvoice, anotherCustomer, anotherMethod, anotherAmount, anotherCurrency, paid, redirected);
+            for (int attempt = 0; attempt < 7; attempt++) {
                 assertThat(io.findAction("in_diff", "pi_approved", terms, now.plusSeconds(60),
                         Clock.fixed(now, ZoneOffset.UTC))).isEmpty();
             }
+        }
+    }
+
+    @Test
+    void 支払いエラーに含まれる認証用秘密を例外として返さない() throws Exception {
+        var invoice = openInvoice("pm_approved", 1100L);
+        var stripeError = mock(StripeException.class);
+        when(stripeError.getMessage()).thenReturn("pi_approved_secret_example");
+        when(invoice.pay(any(InvoicePayParams.class), any(RequestOptions.class))).thenThrow(stripeError);
+
+        try (var invoices = mockStatic(Invoice.class)) {
+            invoices.when(() -> Invoice.retrieve("in_diff")).thenReturn(invoice);
+
+            assertThatThrownBy(() -> io.pay("in_diff", "pi_approved", terms, "idempotent-pay"))
+                    .isInstanceOf(BusinessException.class)
+                    .hasNoCause()
+                    .hasMessageNotContaining("pi_approved_secret_example");
         }
     }
 
