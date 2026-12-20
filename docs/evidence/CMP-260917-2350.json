@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-2350",
+  "scope": "app",
+  "implementation": {
+    "pr": 5827,
+    "sha": "0106c630436acbb655d767b59aae6178c4c741a9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "顧客未紐付け契約の初回予約は、外側のトランザクションで接続を保持したまま二本目を要求せず、利用可能な接続が一本でも成立する。",
+      "tests": [
+        {
+          "name": "BillingCustomerLinkConcurrencyIT#firstReservationWithUnlinkedCustomerNeedsOnlyOneConnection",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCustomerLinkConcurrencyIT.java"
+        },
+        {
+          "name": "BillingContractOperationSystemPathIT#legacyPaidCancelWithUnlinkedCustomerUsesOneConnection",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingContractOperationSystemPathIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同一スコープの顧客引き上げが競合しても予約トランザクションを巻き戻さず、顧客行が一件に収束する。",
+      "tests": [
+        {
+          "name": "BillingCustomerLinkConcurrencyIT#concurrentReservationsSurviveUniqueCollision",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCustomerLinkConcurrencyIT.java"
+        },
+        {
+          "name": "BillingPlanChangeConflictRedIT#changeRestoresMissingCustomerLinkAfterPreview",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangeConflictRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "BillingCustomerLinkConcurrencyIT の既存の並行予約と、既存の顧客を再利用する予約の両方が成功する。",
+      "tests": [
+        {
+          "name": "BillingCustomerLinkConcurrencyIT#concurrentReservationsSurviveUniqueCollision",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCustomerLinkConcurrencyIT.java"
+        },
+        {
+          "name": "BillingCustomerLinkConcurrencyIT#reservationReusesExistingCustomer",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCustomerLinkConcurrencyIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50445170543
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-2350-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-2350-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-2350-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "顧客未紐付け契約の初回予約は、利用可能接続が一本の実 MySQL 環境で修正前には接続取得タイムアウトとなり、修正後は成功した。",
+      "test": "BillingCustomerLinkConcurrencyIT#firstReservationWithUnlinkedCustomerNeedsOnlyOneConnection",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5827",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50445170543/job/155651682150"
+    }
+  ]
+}

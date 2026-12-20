@@ -17234,6 +17234,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/person-reports/platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPlatformPersonReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pdf-signatures/verify": {
         parameters: {
             query?: never;
@@ -34743,6 +34759,22 @@ export interface paths {
         patch: operations["startReview_1"];
         trace?: never;
     };
+    "/api/v1/admin/moderation/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordPlatformPersonReportOutcome"];
+        trace?: never;
+    };
     "/api/v1/admin/feedbacks/{id}/status": {
         parameters: {
             query?: never;
@@ -50912,6 +50944,38 @@ export interface paths {
         };
         /** 通報詳細取得 */
         get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPlatformPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlatformPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -70840,6 +70904,13 @@ export interface components {
             id?: string;
             status?: string;
         };
+        PlatformCreate: {
+            description?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
+            targetKey?: string;
+            targetType?: string;
+        };
         PdfSignatureVerifyRequest: {
             expectedHash?: string;
             expectedToken?: string;
@@ -78648,6 +78719,15 @@ export interface components {
         UpdateSynonymRequest: {
             memo?: string;
             synonymDisplay?: string;
+        };
+        ApiResponsePlatformOutcome: {
+            data?: components["schemas"]["PlatformOutcome"];
+        };
+        PlatformOutcome: {
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            status?: string;
         };
         UpdateActionMemoRequest: {
             /** @enum {string} */
@@ -130831,6 +130911,41 @@ export interface operations {
             };
         };
     };
+    createPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCreate"];
+            };
+        };
+        responses: {
+            /** @description 受付完了 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+            /** @description 受付上限 */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+        };
+    };
     verify_1: {
         parameters: {
             query?: never;
@@ -164137,6 +164252,32 @@ export interface operations {
             };
         };
     };
+    recordPlatformPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePlatformOutcome"];
+                };
+            };
+        };
+    };
     updateFeedbackStatus_1: {
         parameters: {
             query?: never;
@@ -186996,6 +187137,51 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportResponse"];
+                };
+            };
+        };
+    };
+    listPlatformPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };

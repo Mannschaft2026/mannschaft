@@ -52,3 +52,4 @@ com/mannschaft/app/template/controller/SystemAdminModuleController.java	/api/v1/
 com/mannschaft/app/template/controller/SystemAdminTemplateController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/tournament/controller/SystemPresetController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/auth/service/RoleClaimResolver.java	JWT の roles クレーム解決の正本。SYSTEM_ADMIN ロールの付与はここだけ
+com/mannschaft/app/moderation/person/PlatformPersonReportAccess.java	運営宛て人通報専用の認可点。現役SYSTEM_ADMINをDBで確認し、対応更新ではユーザー行ロック後にも再確認する
