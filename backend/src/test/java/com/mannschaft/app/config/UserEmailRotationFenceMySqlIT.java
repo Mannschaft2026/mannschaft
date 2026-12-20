@@ -58,6 +58,30 @@ class UserEmailRotationFenceMySqlIT {
         }
     }
 
+    @Test
+    void selectOnlyOldPrincipalStillRequiresAccountLock() throws Exception {
+        try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
+                .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"))) {
+            mysql.start();
+            try (Connection admin = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
+                 Statement statement = admin.createStatement()) {
+                statement.execute("CREATE USER 'email_rotation_old'@'%' IDENTIFIED BY 'synthetic-rotation-password'");
+                statement.execute("GRANT SELECT ON " + mysql.getDatabaseName() + ".* TO 'email_rotation_old'@'%'");
+                assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
+                        "email_rotation_old", "%", "v2", "a".repeat(64)))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("再接続");
+
+                statement.execute("ALTER USER 'email_rotation_old'@'%' ACCOUNT LOCK");
+                assertThatThrownBy(() -> DriverManager.getConnection(mysql.getJdbcUrl(),
+                        "email_rotation_old", "synthetic-rotation-password"))
+                        .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Account is locked");
+                assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
+                        "email_rotation_old", "%", "v2", "a".repeat(64)))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("未実装");
+            }
+        }
+    }
+
     private static void assertState(Statement s, String expectedState, long expectedEpoch) throws Exception {
         try (var rows = s.executeQuery("SELECT migration_state, migration_epoch FROM user_email_key_metadata "
                 + "WHERE singleton_key = 1")) {
