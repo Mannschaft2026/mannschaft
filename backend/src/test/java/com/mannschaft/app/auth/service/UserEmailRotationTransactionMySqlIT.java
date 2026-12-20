@@ -70,6 +70,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private UserEmailRotationState rotationState;
     @Autowired private UserEmailKeySet emailKeys;
     @Autowired private UserEmailLookup emailLookup;
+    @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
@@ -216,6 +217,56 @@ class UserEmailRotationTransactionMySqlIT {
             });
         } finally {
             clearDualState();
+        }
+    }
+
+    @Test
+    void dualLookupFindsPartialAndCompleteRowsAndRejectsDifferentIds() {
+        String partialEmail = "dual-partial-" + java.util.UUID.randomUUID() + "@example.test";
+        String completeEmail = "dual-complete-" + java.util.UUID.randomUUID() + "@example.test";
+        var tx = new TransactionTemplate(transactionManager);
+        Long partialId = tx.execute(status -> {
+            var user = com.mannschaft.app.auth.entity.UserEntity.builder().email(partialEmail)
+                    .lastName("照合").firstName("試験").displayName("照合試験")
+                    .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                    .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+            entityManager.persist(user);
+            return user.getId();
+        });
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        try {
+            tx.executeWithoutResult(status -> {
+                var complete = com.mannschaft.app.auth.entity.UserEntity.builder().email(completeEmail)
+                        .lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(complete);
+                entityManager.flush();
+                assertThat(users.findByEmail(partialEmail)).isPresent().get()
+                        .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(partialId);
+                assertThat(users.findByEmail(completeEmail)).isPresent().get()
+                        .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(complete.getId());
+                var partialKeys = emailLookup.dualValues(partialEmail, UserEmailLookup.Slot.A);
+                jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", partialKeys.b(), complete.getId());
+                assertThatThrownBy(() -> users.findByEmail(partialEmail))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void missingMetadataIsNotAnEmptyLookup() {
+        jdbc.update("DELETE FROM user_email_key_metadata WHERE singleton_key = 1");
+        try {
+            assertThatThrownBy(() -> users.findByEmail("no-such-user@example.test"))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            jdbc.update("INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_slot, "
+                            + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
+                    emailKeys.current("users.email.lookup-key-check:v1"), emailKeys.currentId());
         }
     }
 
