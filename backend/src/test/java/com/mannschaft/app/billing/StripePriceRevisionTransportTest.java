@@ -67,6 +67,8 @@ class StripePriceRevisionTransportTest {
         http.respond(200, PRODUCT);
         assertThat(gateway.resolveOrCreateProduct(productCommand()).newlyCreated()).isFalse();
         assertThat(http.requests).hasSize(2);
+        assertThat(http.requests.get(0).options().getIdempotencyKey()).isEqualTo("product-key");
+        assertThat(http.requests.get(1).options().getIdempotencyKey()).isNull();
         assertLimits(http.requests);
     }
 
@@ -78,6 +80,9 @@ class StripePriceRevisionTransportTest {
         assertThat(gateway.createPrice(priceCommand()).stripePriceId()).isEqualTo("price_test");
         assertThat(gateway.findPriceByMetadata(REVISION, BAND)).isPresent();
         assertThat(http.requests).hasSize(3);
+        assertThat(http.requests.get(0).options().getIdempotencyKey()).isEqualTo("price-key");
+        assertThat(http.requests.get(1).options().getIdempotencyKey()).isNull();
+        assertThat(http.requests.get(2).options().getIdempotencyKey()).isNull();
         assertLimits(http.requests);
     }
 
