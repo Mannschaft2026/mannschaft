@@ -69,6 +69,11 @@ public class UserEntity extends BaseEntity {
         this.emailLookup = lookup;
     }
 
+    void updateEmailLookups(String slotA, String slotB) {
+        this.emailLookup = slotA;
+        this.emailLookupNext = slotB;
+    }
+
     void rememberEmail() {
         this.loadedEmail = email;
     }

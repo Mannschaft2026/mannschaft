@@ -25,8 +25,13 @@ public class UserEmailEntityListener {
     @PreUpdate
     public void updateLookup(UserEntity user) {
         if (user.needsEmailLookup()) {
-            rotationState.getObject().lockForSingleWriter();
-            user.updateEmailLookup(lookup.key(user.getEmail()));
+            var state = rotationState.getObject().lockForWriter();
+            if ("DUAL".equals(state.state())) {
+                var values = lookup.dualValues(user.getEmail(), UserEmailLookup.Slot.A);
+                user.updateEmailLookups(values.a(), values.b());
+            } else {
+                user.updateEmailLookup(lookup.key(user.getEmail()));
+            }
         }
     }
     @PostLoad

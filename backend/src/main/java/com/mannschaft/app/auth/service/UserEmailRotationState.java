@@ -23,16 +23,34 @@ public final class UserEmailRotationState {
     private final UserEmailKeySet keys;
     private final EntityManager entityManager;
     private final EntityManagerFactory entityManagerFactory;
+    private final UserEmailDualWriteAuthorization dualAuthorization;
 
     UserEmailRotationState(JdbcTemplate jdbc, UserEmailKeySet keys, EntityManager entityManager,
-            EntityManagerFactory entityManagerFactory) {
+            EntityManagerFactory entityManagerFactory, UserEmailDualWriteAuthorization dualAuthorization) {
         this.jdbc = jdbc;
         this.keys = keys;
         this.entityManager = entityManager;
         this.entityManagerFactory = entityManagerFactory;
+        this.dualAuthorization = dualAuthorization;
     }
 
     public Snapshot lockForSingleWriter() {
+        Snapshot state = lockState();
+        requireSingle(state, keys);
+        return state;
+    }
+
+    public Snapshot lockForWriter() {
+        Snapshot state = lockState();
+        if ("SINGLE".equals(state.state())) {
+            requireSingle(state, keys);
+        } else {
+            requireDual(state, keys, dualAuthorization);
+        }
+        return state;
+    }
+
+    private Snapshot lockState() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || jdbc.getDataSource() == null
                 || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())
@@ -56,9 +74,19 @@ public final class UserEmailRotationState {
                         rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7)));
         if (rows.size() != 1) throw new IllegalStateException("メール照合状態を一意に取得できません");
-        Snapshot state = rows.get(0);
-        requireSingle(state, keys);
-        return state;
+        return rows.get(0);
+    }
+
+    static void requireDual(Snapshot state, UserEmailKeySet keys,
+            UserEmailDualWriteAuthorization authorization) {
+        if (state == null || !"DUAL".equals(state.state()) || !"A".equals(state.activeSlot())
+                || state.epoch() < 0 || !keys.currentId().equals(state.activeKeyId())
+                || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())
+                || keys.nextId() == null || !keys.nextId().equals(state.pendingKeyId())
+                || !keys.next("users.email.lookup-key-check:v1").equals(state.pendingKeyCheck())
+                || !authorization.allowed()) {
+            throw new IllegalStateException("メール照合の鍵併用は許可されていません");
+        }
     }
 
     static void requireSingle(Snapshot state, UserEmailKeySet keys) {

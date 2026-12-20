@@ -26,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
@@ -62,6 +63,7 @@ class UserEmailRotationTransactionMySqlIT {
     }
 
     @MockitoBean private StringRedisTemplate redisTemplate;
+    @MockitoSpyBean private UserEmailDualWriteAuthorization dualAuthorization;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -147,7 +149,26 @@ class UserEmailRotationTransactionMySqlIT {
     }
 
     @Test
+    void dualStateIsRejectedWithoutAuthorization() {
+        setDualState();
+        try {
+            assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                        .email("dual-denied-" + java.util.UUID.randomUUID() + "@example.test")
+                        .lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(user);
+                entityManager.flush();
+            })).isInstanceOf(IllegalStateException.class).hasMessageContaining("許可されていません");
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
     void dualStateWritesBothSlotsForNewUser() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
         String email = "dual-new-" + java.util.UUID.randomUUID() + "@example.test";
         var expected = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
         setDualState();
@@ -170,6 +191,7 @@ class UserEmailRotationTransactionMySqlIT {
 
     @Test
     void dualStateUpdatesBothSlotsForExistingUser() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
         var tx = new TransactionTemplate(transactionManager);
         Long id = tx.execute(status -> {
             var user = com.mannschaft.app.auth.entity.UserEntity.builder()

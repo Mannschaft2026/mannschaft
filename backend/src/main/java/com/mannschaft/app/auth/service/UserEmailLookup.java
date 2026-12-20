@@ -8,9 +8,9 @@ import org.springframework.stereotype.Component;
 /** users.email の旧照合順序に従う等価検索キーを生成する。 */
 @Component
 public class UserEmailLookup {
-    enum Slot { A, B }
+    public enum Slot { A, B }
 
-    record SlotValues(String a, String b) { }
+    public record SlotValues(String a, String b) { }
 
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;
@@ -26,7 +26,7 @@ public class UserEmailLookup {
     }
 
     /** 準備中の二重書込み用。呼出しには別途状態・epoch の保護が必要。 */
-    SlotValues dualValues(String email, Slot currentSlot) {
+    public SlotValues dualValues(String email, Slot currentSlot) {
         Objects.requireNonNull(currentSlot);
         String input = weightedInput(email);
         if (input == null) return new SlotValues(null, null);

@@ -28,7 +28,8 @@ class UserEmailRotationStateTest {
     void writerCannotReadEpochWithoutTransaction() {
         var keys = new UserEmailKeySet(new byte[32], "v1", new byte[32], null, null);
         var state = new UserEmailRotationState(mock(JdbcTemplate.class), keys,
-                mock(jakarta.persistence.EntityManager.class), mock(jakarta.persistence.EntityManagerFactory.class));
+                mock(jakarta.persistence.EntityManager.class), mock(jakarta.persistence.EntityManagerFactory.class),
+                mock(UserEmailDualWriteAuthorization.class));
         assertThatThrownBy(state::lockForSingleWriter).isInstanceOf(IllegalStateException.class);
     }
 }
