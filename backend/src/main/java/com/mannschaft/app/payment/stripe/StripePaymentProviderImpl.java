@@ -230,14 +230,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (taxCode != null && !taxCode.isBlank()) {
                 builder.setTaxCode(taxCode);
             }
-            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+            RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
             Product product = Product.create(builder.build(), options);
             log.info("価格改定 Stripe Product 新規作成: id={}, name={}", product.getId(), productName);
             return new ProductResolutionInfo(product.getId(), true);
         } catch (InvalidRequestException e) {
             if (isResourceAlreadyExists(e)) {
                 try {
-                    Product existing = Product.retrieve(deterministicProductId);
+                    Product existing = Product.retrieve(deterministicProductId, priceRevisionOptions().build());
                     log.info("価格改定 Stripe Product 解決（競合によりretrieveへ収束）: id={}", existing.getId());
                     return new ProductResolutionInfo(existing.getId(), false);
                 } catch (StripeException retrieveError) {
@@ -283,7 +283,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .build())
                     .putAllMetadata(metadata == null ? Map.of() : metadata)
                     .build();
-            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+            RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
             Price price = Price.create(params, options);
             log.info("価格改定 Stripe Price 作成: id={}, productId={}, unitAmount={}",
                     price.getId(), stripeProductId, unitAmount);
@@ -304,12 +304,12 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         try {
             String query = "metadata['revisionId']:'" + revisionId + "' AND metadata['bandId']:'" + bandId + "'";
             PriceSearchParams params = PriceSearchParams.builder().setQuery(query).setLimit(1L).build();
-            PriceSearchResult result = Price.search(params);
+            PriceSearchResult result = Price.search(params, priceRevisionOptions().build());
             if (result.getData().isEmpty()) {
                 return java.util.Optional.empty();
             }
             Price price = result.getData().get(0);
-            Product product = Product.retrieve(price.getProduct());
+            Product product = Product.retrieve(price.getProduct(), priceRevisionOptions().build());
             Price.Recurring recurring = price.getRecurring();
             long unitAmount = price.getUnitAmount() == null ? 0L : price.getUnitAmount();
             int intervalCount = recurring == null || recurring.getIntervalCount() == null
@@ -324,6 +324,10 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             log.error("価格改定 Stripe Price metadata検索失敗: revisionId={}, bandId={}", revisionId, bandId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
+    }
+
+    private static RequestOptions.RequestOptionsBuilder priceRevisionOptions() {
+        return RequestOptions.builder().setConnectTimeout(8_000).setReadTimeout(8_000).setMaxNetworkRetries(1);
     }
 
     @Override
