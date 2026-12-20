@@ -392,6 +392,8 @@ class UserEmailRotationTransactionMySqlIT {
                     .startsWith("UPDATE USER_EMAIL_ROTATION_OPERATIONS"))).isTrue();
             assertThat(jdbc.queryForObject("SELECT email_lookup_next IS NULL FROM users WHERE id = ?",
                     Boolean.class, first)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT email_lookup_next FROM users WHERE id = ?",
+                    String.class, second)).isEqualTo("f".repeat(64));
             assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
                     + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isEqualTo(first - 1);
         } finally {
