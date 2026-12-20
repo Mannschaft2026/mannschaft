@@ -98,6 +98,21 @@
       },
       "forbidden": {
         "title": "権限がありません"
+      },
+      "search": {
+        "recipient_name": "宛名",
+        "issued_from": "発行日（開始）",
+        "issued_to": "発行日（終了）",
+        "amount_min": "金額（下限）",
+        "amount_max": "金額（上限）",
+        "is_voided": "無効化状態",
+        "all": "すべて",
+        "active": "有効",
+        "voided": "無効",
+        "submit": "検索",
+        "clear": "条件を解除",
+        "empty": "条件に一致する領収書はありません",
+        "limit": "候補が多すぎます。日付や金額で絞り込んで再検索してください。"
       }
     },
     "settings": {
