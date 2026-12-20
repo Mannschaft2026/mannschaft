@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.auth.OAuthLoginStateTestSupport;
 import com.mannschaft.app.auth.entity.OAuthAccountEntity;
 import com.mannschaft.app.auth.entity.OAuthLinkTokenEntity;
+import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.OAuthAccountRepository;
 import com.mannschaft.app.auth.repository.OAuthLinkTokenRepository;
 import com.mannschaft.app.auth.service.OAuthLoginStateService;
@@ -132,10 +133,6 @@ class OAuthLoginRefreshCookieIT extends MfaEmailOtpItSupport {
                 .expiresAt(expiresAt)
                 .build());
         return raw;
-    }
-
-    private String emailOf(long userId) {
-        return jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -274,9 +271,9 @@ class OAuthLoginRefreshCookieIT extends MfaEmailOtpItSupport {
 
         MvcResult r = oauthLogin(OAuthAccountEntity.OAuthProvider.GOOGLE, sub + "~" + email);
 
-        List<Long> created = jdbcTemplate.queryForList("SELECT id FROM users WHERE email = ?", Long.class, email);
-        oauthUserIds.addAll(created);
-        assertThat(created).as("AC-2 前提: 新規ユーザーが作られる: %s", body(r)).hasSize(1);
+        var created = userRepository.findByEmailIncludingDeleted(email).map(UserEntity::getId);
+        created.ifPresent(oauthUserIds::add);
+        assertThat(created).as("AC-2 前提: 新規ユーザーが作られる").isPresent();
         assertIssuedCookies("AC-2", r);
     }
 
