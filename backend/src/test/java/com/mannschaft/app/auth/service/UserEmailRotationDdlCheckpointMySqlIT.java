@@ -52,6 +52,7 @@ class UserEmailRotationDdlCheckpointMySqlIT {
     @Autowired private UserEmailLookup lookup;
     @Autowired private com.mannschaft.app.common.EncryptionService encryption;
     @Autowired private UserEmailRotationDdlCheckpoint checkpoints;
+    @Autowired private UserEmailRotationPromotionGuard promotionGuard;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
     private UUID operation;
@@ -124,6 +125,49 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         org.mockito.Mockito.doCallRealMethod().when(quiescence).requireStopped();
         assertThatThrownBy(this::intent).isInstanceOf(IllegalStateException.class).hasMessageContaining("停止を証明できません");
         assertThat(phase()).isEqualTo("VERIFIED");
+    }
+    @Test void promotionCheckAcceptsOnlyCompletedEvidenceAndLeavesMetadataUnchanged() {
+        prepareApplied();
+        checkPromotion();
+        assertPromotionState();
+    }
+    @Test void promotionCheckRejectsMissingAppliedPhase() {
+        intent();
+        ddl();
+        assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("進捗");
+        assertThat(phase()).isEqualTo("DDL_INTENT");
+        assertMetadataUnchanged();
+    }
+    @Test void promotionCheckRejectsChangedEpoch() {
+        prepareApplied();
+        jdbc.update("UPDATE user_email_rotation_operations SET verified_epoch=verified_epoch+1 WHERE id=UUID_TO_BIN(?)", operation.toString());
+        assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("進捗");
+        assertPromotionState();
+    }
+    @Test void promotionCheckRejectsChangedCount() {
+        prepareApplied();
+        jdbc.update("UPDATE user_email_rotation_operations SET verified_count=verified_count+1 WHERE id=UUID_TO_BIN(?)", operation.toString());
+        assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("件数");
+        assertPromotionState();
+    }
+    @Test void promotionCheckRejectsChangedActualSchema() {
+        prepareApplied();
+        jdbc.execute("ALTER TABLE users MODIFY COLUMN email_lookup_next VARCHAR(64) NULL");
+        assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("NOT NULL");
+        assertPromotionState();
+    }
+    @Test void promotionCheckRejectsUnprovenStop() {
+        prepareApplied();
+        org.mockito.Mockito.doCallRealMethod().when(quiescence).requireStopped();
+        assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("停止を証明できません");
+        assertPromotionState();
+    }
+    private void prepareApplied() { intent(); ddl(); applied(); }
+    private void checkPromotion() { new TransactionTemplate(transactionManager).executeWithoutResult(s -> promotionGuard.requireReady(operation)); }
+    private void assertPromotionState() { assertThat(phase()).isEqualTo("DDL_APPLIED"); assertMetadataUnchanged(); }
+    private void assertMetadataUnchanged() {
+        assertThat(jdbc.queryForObject("SELECT migration_state='DUAL' AND active_slot='A' AND migration_epoch=? "
+                + "FROM user_email_key_metadata WHERE singleton_key=1", Boolean.class, epoch)).isTrue();
     }
     private record Seed(long id, String ciphertext) {
         @Override public String toString() { return "Seed[redacted]"; }
