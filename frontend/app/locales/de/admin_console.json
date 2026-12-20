@@ -149,6 +149,16 @@
       }
     },
     "personReports": {
+    "destination": "Empfänger",
+    "platform": "Plattform",
+    "loading": "Wird geladen",
+    "retry": "Erneut versuchen",
+    "rateLimited": "Das Meldelimit wurde erreicht. Bitte später erneut versuchen.",
+    "rateLimitedSeconds": "Das Meldelimit wurde erreicht. Bitte in etwa {seconds} Sekunden erneut versuchen.",
+    "conflict": "Eine andere Administration hat die Meldung geändert. Bitte neu laden.",
+    "contentTab": "Inhaltsmeldungen",
+    "personTab": "Personenmeldungen",
+
       "title": "Personenmeldungen",
       "description": "Meldungen bearbeiten",
       "report": "Person melden",

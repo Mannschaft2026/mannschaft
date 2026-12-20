@@ -44,6 +44,7 @@ public class PersonReportService {
     private final MembershipService memberships;
     private final ScopeContentAccessGate gate;
     private final AccessControlService access;
+    private final PlatformPersonReportAccess platformAccess;
     private final NameResolverService names;
     private final PublicUserProfileQueryService publicProfiles;
     private final SocialProfileService socialProfiles;
@@ -89,14 +90,27 @@ public class PersonReportService {
             if (type != ScopeType.TEAM && type != ScopeType.ORGANIZATION) throw new IllegalArgumentException();
             scope = Long.valueOf(request.scopeId());
         } catch (IllegalArgumentException e) { throw missingTarget(); }
+        return withCreateErrors(() -> users.withActiveUsers(actor, target, () -> {
+            Long currentTarget = target(request.targetType(), request.targetKey());
+            if (!target.equals(currentTarget)) throw missingTarget();
+            if (!scopes.isReportScopeActive(type.name(), scope) || !memberships.isActiveMember(actor, type, scope) || !memberships.isActiveMember(target, type, scope))
+                throw missingTarget();
+            return transaction.create(actor, target, type.name(), scope, request);
+        }));
+    }
+
+    public Created createPlatform(Long actor, PlatformCreate request) {
+        Long target = target(request.targetType(), request.targetKey());
+        if (target == null || target.equals(actor)) throw missingTarget();
+        return withCreateErrors(() -> users.withActiveUsers(actor, target, () -> {
+            if (!target.equals(target(request.targetType(), request.targetKey()))) throw missingTarget();
+            return transaction.createPlatform(actor, target, request);
+        }));
+    }
+
+    private Created withCreateErrors(java.util.function.Supplier<Created> operation) {
         try {
-            return users.withActiveUsers(actor, target, () -> {
-                Long currentTarget = target(request.targetType(), request.targetKey());
-                if (!target.equals(currentTarget)) throw missingTarget();
-                if (!scopes.isReportScopeActive(type.name(), scope) || !memberships.isActiveMember(actor, type, scope) || !memberships.isActiveMember(target, type, scope))
-                    throw missingTarget();
-                return transaction.create(actor, target, type.name(), scope, request);
-            });
+            return operation.get();
         } catch (DataIntegrityViolationException e) {
             Throwable cause = e.getMostSpecificCause();
             if (cause instanceof java.sql.SQLException sql && sql.getErrorCode() == 1062
@@ -107,6 +121,41 @@ public class PersonReportService {
             if (e.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) throw missingTarget();
             throw e;
         }
+    }
+
+    private void authorizePlatform(Long actor) {
+        platformAccess.check(actor);
+    }
+
+    public Page<Item> platformList(Long actor, int page, int size) {
+        authorizePlatform(actor);
+        Page<PersonReportEntity> found = reports.findPlatformVisible(actor, PageRequests.of(page, size, 50));
+        List<Long> ids = found.stream().map(PersonReportEntity::getTargetUserId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, String> resolved = names.resolveUserDisplayNames(ids);
+        return found.map(r -> new Item(r.getId().toString(), r.getStatus(), r.getReason(), null,
+                r.getTargetUserId() == null ? null : r.getTargetUserId().toString(),
+                (r.getTargetUserId() == null ? null : resolved.get(r.getTargetUserId())), r.getTargetUserId() == null ? null : atUserOffset(r.getCreatedAt()),
+                atUserOffset(r.getReviewedAt()), null, null));
+    }
+
+    public Item platformDetail(Long actor, UUID id) {
+        authorizePlatform(actor);
+        var report = reports.findPlatformVisibleOne(id, actor).orElseThrow(PersonReportService::missingReport);
+        var events = history.findByReportIdOrderByCreatedAtAscIdAsc(id).stream()
+                .map(event -> new HistoryEntry(event.getAction(), atUserOffset(event.getCreatedAt()))).toList();
+        Long target = report.getTargetUserId();
+        return item(report, target == null ? null : names.resolveUserDisplayName(target), null, events);
+    }
+
+    public PlatformOutcome platformOutcome(Long actor, UUID id, Outcome request) {
+        authorizePlatform(actor);
+        if (!"RESOLVED".equals(request.status()) && !"DISMISSED".equals(request.status()))
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        var result = users.withActiveUser(actor, () -> {
+            authorizePlatform(actor);
+            return transaction.outcome(actor, "PLATFORM", 0L, id, request.status());
+        });
+        return new PlatformOutcome(result.id().toString(), result.status(), atUserOffset(result.reviewedAt()));
     }
 
     private Long scopeId(String kind, String key) {
