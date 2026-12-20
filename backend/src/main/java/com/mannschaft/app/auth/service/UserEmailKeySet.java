@@ -6,13 +6,13 @@ import java.util.Arrays;
 import java.util.Base64;
 
 /** メール照合専用の current / next 鍵。共有 EncryptionService の状態は変更しない。 */
-final class UserEmailKeySet {
+public final class UserEmailKeySet {
     private final String currentId;
     private final EncryptionService current;
     private final String nextId;
     private final EncryptionService next;
 
-    UserEmailKeySet(byte[] encryptionKey, String currentId, byte[] currentKey,
+    public UserEmailKeySet(byte[] encryptionKey, String currentId, byte[] currentKey,
             String nextId, byte[] nextKey) {
         if (currentId == null || currentId.isBlank() || currentKey == null) {
             throw new IllegalArgumentException("メール照合 current 鍵の設定が不完全です");
@@ -31,7 +31,7 @@ final class UserEmailKeySet {
     }
 
     /** 設定値は明示指定のみ受け、共有鍵への暗黙フォールバックを行わない。 */
-    static UserEmailKeySet fromBase64(String encryptionKey, String currentId, String currentKey,
+    public static UserEmailKeySet fromBase64(String encryptionKey, String currentId, String currentKey,
             String nextId, String nextKey) {
         if (encryptionKey == null || encryptionKey.isBlank()
                 || currentKey == null || currentKey.isBlank()) {
@@ -47,7 +47,7 @@ final class UserEmailKeySet {
         }
     }
 
-    String currentId() {
+    public String currentId() {
         return currentId;
     }
 
@@ -55,7 +55,7 @@ final class UserEmailKeySet {
         return nextId;
     }
 
-    String current(String input) {
+    public String current(String input) {
         return current.hmac(input);
     }
 

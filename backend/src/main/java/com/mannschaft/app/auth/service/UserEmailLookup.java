@@ -1,6 +1,5 @@
 package com.mannschaft.app.auth.service;
 
-import com.mannschaft.app.common.EncryptionService;
 import java.util.Base64;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -9,11 +8,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class UserEmailLookup {
     private final JdbcTemplate jdbc;
-    private final EncryptionService encryptionService;
+    private final UserEmailKeySet keys;
 
-    public UserEmailLookup(JdbcTemplate jdbc, EncryptionService encryptionService) {
+    public UserEmailLookup(JdbcTemplate jdbc, UserEmailKeySet keys) {
         this.jdbc = jdbc;
-        this.encryptionService = encryptionService;
+        this.keys = keys;
     }
 
     public String key(String email) {
@@ -26,6 +25,6 @@ public class UserEmailLookup {
         if (weight == null) {
             throw new IllegalStateException("メール照合重みの取得に失敗しました");
         }
-        return encryptionService.hmac("users.email:v1:" + Base64.getEncoder().encodeToString(weight));
+        return keys.current("users.email:v1:" + Base64.getEncoder().encodeToString(weight));
     }
 }

@@ -3,11 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// application-ci.yml のテスト専用 HMAC 鍵を参照する。
+// application-ci.yml のメール専用のテスト鍵を参照する。
 const ciConfig = fs.readFileSync(path.join(__dirname, '../src/main/resources/application-ci.yml'), 'utf8');
-const ciHmacKey = ciConfig.match(/^\s+hmac-key:\s*([^\s#]+)\s*$/m)?.[1];
+const ciHmacKey = ciConfig.match(/^\s+lookup-key:\s*([^\s#]+)\s*$/m)?.[1];
 const lookupKeyBytes = Buffer.from(ciHmacKey || '', 'base64');
-if (lookupKeyBytes.length < 32) throw new Error('E2E HMAC key must decode to at least 32 bytes');
+if (lookupKeyBytes.length < 32) throw new Error('E2E email lookup key must decode to at least 32 bytes');
 
 async function emailLookupForTest(conn, email) {
   // UserEmailLookup と同じ照合順序・表現を DB から取得する。

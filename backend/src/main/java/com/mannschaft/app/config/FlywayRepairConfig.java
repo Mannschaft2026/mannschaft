@@ -1,6 +1,7 @@
 package com.mannschaft.app.config;
 
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.auth.service.UserEmailKeySet;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -15,7 +16,7 @@ import org.springframework.context.annotation.Configuration;
 public class FlywayRepairConfig {
     @Bean
     public FlywayMigrationStrategy flywayMigrationStrategy(EncryptionService encryptionService,
-            @Value("${mannschaft.email-migration.phase:}") String phase) {
+            UserEmailKeySet emailKeys, @Value("${mannschaft.email-migration.phase:}") String phase) {
         return flyway -> {
             ShiftBudgetClosePeriodPreflight.check(flyway);
             try (Connection connection = flyway.getConfiguration().getDataSource().getConnection();
@@ -29,25 +30,25 @@ public class FlywayRepairConfig {
                     boolean fresh = UserEmailMigration.isEmpty(connection);
                     boolean old = UserEmailMigration.hasOldColumn(connection);
                     if (UserEmailMigration.hasKeyMetadata(connection)) {
-                        UserEmailMigration.verifyKey(connection, encryptionService, old && "prepare".equals(phase));
+                        UserEmailMigration.verifyKey(connection, emailKeys, old && "prepare".equals(phase));
                     }
                     if (!fresh && old && !"prepare".equals(phase) && !"cutover".equals(phase)) {
                         throw new IllegalStateException("メール移行には旧版停止後の prepare と cutover が必要です");
                     }
                     flyway.repair();
                     flyway.migrate();
-                    UserEmailMigration.verifyKey(connection, encryptionService, fresh || (old && "prepare".equals(phase)));
+                    UserEmailMigration.verifyKey(connection, emailKeys, fresh || (old && "prepare".equals(phase)));
                     if (!fresh && !old && UserEmailMigration.hasOldColumn(connection)) {
                         throw new IllegalStateException("既存スキーマのメール移行には明示的な準備が必要です");
                     }
                     if (fresh) {
-                        UserEmailMigration.run(connection, encryptionService, true, false);
-                        UserEmailMigration.run(connection, encryptionService, false, true);
+                        UserEmailMigration.run(connection, encryptionService, emailKeys, true, false);
+                        UserEmailMigration.run(connection, encryptionService, emailKeys, false, true);
                     } else if (old && "prepare".equals(phase)) {
-                        UserEmailMigration.run(connection, encryptionService, true, false);
+                        UserEmailMigration.run(connection, encryptionService, emailKeys, true, false);
                         throw new IllegalStateException("メール移行の準備が完了しました。検算と cutover が必要です");
                     } else if (old && "cutover".equals(phase)) {
-                        UserEmailMigration.run(connection, encryptionService, false, true);
+                        UserEmailMigration.run(connection, encryptionService, emailKeys, false, true);
                     }
                 } finally {
                     lock.execute("SELECT RELEASE_LOCK('mannschaft_user_email_migration')");

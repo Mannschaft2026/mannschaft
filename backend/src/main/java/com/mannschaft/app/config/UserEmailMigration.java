@@ -1,6 +1,7 @@
 package com.mannschaft.app.config;
 
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.auth.service.UserEmailKeySet;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -40,13 +41,13 @@ final class UserEmailMigration {
         }
     }
 
-    static void verifyKey(Connection c, EncryptionService encryption, boolean allowInitialize) throws SQLException {
-        String expected = encryption.hmac("users.email.lookup-key-check:v1");
+    static void verifyKey(Connection c, UserEmailKeySet keys, boolean allowInitialize) throws SQLException {
+        String expected = keys.current("users.email.lookup-key-check:v1");
         try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(
                 "SELECT lookup_key_check, active_slot, migration_state, active_key_id, pending_key_id, pending_key_check FROM user_email_key_metadata WHERE singleton_key = 1")) {
             if (r.next()) {
                 if (!"A".equals(r.getString(2)) || !"SINGLE".equals(r.getString(3))
-                        || !"legacy-shared".equals(r.getString(4)) || r.getString(5) != null
+                        || !keys.currentId().equals(r.getString(4)) || r.getString(5) != null
                         || r.getString(6) != null) {
                     throw new IllegalStateException("未対応のメール照合鍵移行状態です");
                 }
@@ -58,13 +59,15 @@ final class UserEmailMigration {
         }
         if (!allowInitialize) throw new IllegalStateException("メール照合鍵の移行情報がありません");
         try (PreparedStatement s = c.prepareStatement(
-                "INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check) VALUES (1, ?)")) {
+                "INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_key_id) VALUES (1, ?, ?)")) {
             s.setString(1, expected);
+            s.setString(2, keys.currentId());
             s.executeUpdate();
         }
     }
 
-    static void run(Connection c, EncryptionService encryption, boolean backfill, boolean cutover) throws SQLException {
+    static void run(Connection c, EncryptionService encryption, UserEmailKeySet keys,
+            boolean backfill, boolean cutover) throws SQLException {
         if (!hasOldColumn(c)) return;
         try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(
                 "SELECT COLLATION_NAME FROM information_schema.columns WHERE table_schema = DATABASE() "
@@ -86,7 +89,7 @@ final class UserEmailMigration {
                 String email = rows.getString(2);
                 byte[] weight = rows.getBytes(5);
                 if (email == null || weight == null) throw new IllegalStateException("メール移行の入力が不正です");
-                String key = encryption.hmac("users.email:v1:" + Base64.getEncoder().encodeToString(weight));
+                String key = keys.current("users.email:v1:" + Base64.getEncoder().encodeToString(weight));
                 if (!seen.add(key)) throw new IllegalStateException("メール照合の重複を検出しました");
                 String cipher = rows.getString(3);
                 String storedKey = rows.getString(4);

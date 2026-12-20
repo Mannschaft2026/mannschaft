@@ -24,28 +24,34 @@ class UserEmailMigrationMySqlIT {
             byte[] key = new byte[32];
             Arrays.fill(key, (byte) 7);
             EncryptionService encryption = new EncryptionService(key, key);
+            var emailKeys = new com.mannschaft.app.auth.service.UserEmailKeySet(key, "legacy-shared", key, null, null);
             Flyway flyway = Flyway.configure()
                     .dataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())
                     .locations("classpath:db/migration").load();
-            new FlywayRepairConfig().flywayMigrationStrategy(encryption, "").migrate(flyway);
+            new FlywayRepairConfig().flywayMigrationStrategy(encryption, emailKeys, "").migrate(flyway);
             try (Connection c = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
                  Statement s = c.createStatement();
                  var rows = s.executeQuery("SELECT email_ciphertext FROM users WHERE id = 1")) {
                 assertThat(UserEmailMigration.hasOldColumn(c)).isFalse();
                 byte[] wrongKey = new byte[32];
                 Arrays.fill(wrongKey, (byte) 9);
-                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, new EncryptionService(key, wrongKey), false))
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, new com.mannschaft.app.auth.service.UserEmailKeySet(
+                        key, "legacy-shared", wrongKey, null, null), false))
+                        .isInstanceOf(IllegalStateException.class);
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, new com.mannschaft.app.auth.service.UserEmailKeySet(
+                        key, "wrong-id", key, null, null), false))
                         .isInstanceOf(IllegalStateException.class);
                 assertThat(rows.next()).isTrue();
                 assertThat(encryption.decrypt(rows.getString(1))).isEqualTo("system@mannschaft.local");
                 Flyway observed = org.mockito.Mockito.spy(flyway);
                 assertThatThrownBy(() -> new FlywayRepairConfig()
-                        .flywayMigrationStrategy(new EncryptionService(key, wrongKey), "").migrate(observed))
+                        .flywayMigrationStrategy(encryption,
+                                new com.mannschaft.app.auth.service.UserEmailKeySet(key, "legacy-shared", wrongKey, null, null), "").migrate(observed))
                         .isInstanceOf(IllegalStateException.class);
                 org.mockito.Mockito.verify(observed, org.mockito.Mockito.never()).repair();
                 org.mockito.Mockito.verify(observed, org.mockito.Mockito.never()).migrate();
                 s.executeUpdate("UPDATE user_email_key_metadata SET migration_state = 'DUAL' WHERE singleton_key = 1");
-                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, encryption, false))
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, emailKeys, false))
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("未対応");
             }
@@ -63,14 +69,15 @@ class UserEmailMigrationMySqlIT {
                 byte[] key = new byte[32];
                 Arrays.fill(key, (byte) 7);
                 EncryptionService encryption = new EncryptionService(key, key);
-                UserEmailMigration.run(c, encryption, true, false);
+                var emailKeys = new com.mannschaft.app.auth.service.UserEmailKeySet(key, "legacy-shared", key, null, null);
+                UserEmailMigration.run(c, encryption, emailKeys, true, false);
                 assertThat(UserEmailMigration.hasOldColumn(c)).isTrue();
                 s.execute("UPDATE users SET email = 'changed@example.test' WHERE id = 1");
-                assertThatThrownBy(() -> UserEmailMigration.run(c, encryption, false, true))
+                assertThatThrownBy(() -> UserEmailMigration.run(c, encryption, emailKeys, false, true))
                         .isInstanceOf(IllegalStateException.class);
                 assertThat(UserEmailMigration.hasOldColumn(c)).isTrue();
-                UserEmailMigration.run(c, encryption, true, false);
-                UserEmailMigration.run(c, encryption, false, true);
+                UserEmailMigration.run(c, encryption, emailKeys, true, false);
+                UserEmailMigration.run(c, encryption, emailKeys, false, true);
                 assertThat(UserEmailMigration.hasOldColumn(c)).isFalse();
                 try (var rows = s.executeQuery("SELECT email_ciphertext, email_lookup FROM users WHERE id = 1")) {
                     assertThat(rows.next()).isTrue();
