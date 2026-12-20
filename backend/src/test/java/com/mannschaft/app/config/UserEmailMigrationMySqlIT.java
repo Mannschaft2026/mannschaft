@@ -59,6 +59,35 @@ class UserEmailMigrationMySqlIT {
     }
 
     @Test
+    void singleSlotBAllowsCurrentKeyAloneOnStartup() throws Exception {
+        try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
+                .withCommand("--log-bin-trust-function-creators=1")) {
+            mysql.start();
+            byte[] shared = new byte[32];
+            byte[] active = new byte[32];
+            Arrays.fill(shared, (byte) 7);
+            Arrays.fill(active, (byte) 9);
+            var old = new com.mannschaft.app.auth.service.UserEmailKeySet(shared, "old", shared, null, null);
+            var current = new com.mannschaft.app.auth.service.UserEmailKeySet(shared, "new", active, null, null);
+            var encryption = new EncryptionService(shared, shared);
+            var flyway = Flyway.configure().dataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())
+                    .locations("classpath:db/migration").load();
+            var startup = new FlywayRepairConfig();
+            startup.flywayMigrationStrategy(encryption, old, "").migrate(flyway);
+            try (var connection = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
+                 var promote = connection.prepareStatement("UPDATE user_email_key_metadata SET active_slot = 'B', "
+                         + "migration_epoch = 5, active_key_id = ?, lookup_key_check = ? WHERE singleton_key = 1")) {
+                promote.setString(1, current.currentId());
+                promote.setString(2, current.current("users.email.lookup-key-check:v1"));
+                assertThat(promote.executeUpdate()).isEqualTo(1);
+                assertThatThrownBy(() -> startup.flywayMigrationStrategy(encryption, old, "").migrate(flyway))
+                        .isInstanceOf(IllegalStateException.class);
+                startup.flywayMigrationStrategy(encryption, current, "").migrate(flyway);
+            }
+        }
+    }
+
+    @Test
     void prepareVerifyAndCutover() throws Exception {
         try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")) {
             mysql.start();

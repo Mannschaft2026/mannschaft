@@ -159,6 +159,74 @@ class UserEmailRotationTransactionMySqlIT {
     }
 
     @Test
+    void singleSlotBUsesOnlyCurrentKeyForInsertChangeAndLookup() {
+        jdbc.execute("ALTER TABLE users MODIFY email_lookup VARCHAR(64) NULL");
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                status.setRollbackOnly();
+                jdbc.update("UPDATE user_email_key_metadata SET active_slot = 'B' WHERE singleton_key = 1");
+                var user = insertRotationUser("single-b-cafe@example.test");
+                assertThat(user.getEmailLookup()).isNull();
+                assertThat(user.getEmailLookupNext()).isEqualTo(emailLookup.key("single-b-cafe@example.test"));
+                entityManager.clear();
+
+                var fetched = users.findByEmail("SINGLE-B-CAFÉ@example.test").orElseThrow();
+                fetched.updateEmail("single-b-changed@example.test");
+                entityManager.flush();
+                entityManager.clear();
+
+                assertThat(users.findByEmail("single-b-cafe@example.test")).isEmpty();
+                var changed = users.findByEmail("single-b-changed@example.test").orElseThrow();
+                assertThat(changed.getEmailLookup()).isNull();
+                assertThat(changed.getEmailLookupNext()).isEqualTo(emailLookup.key("single-b-changed@example.test"));
+                changed.requestDeletion();
+                entityManager.flush();
+                entityManager.clear();
+                assertThat(users.findByEmail("single-b-changed@example.test")).isEmpty();
+                assertThat(users.findByEmailIncludingDeleted("single-b-changed@example.test")).isPresent();
+            });
+        } finally {
+            jdbc.execute("ALTER TABLE users MODIFY email_lookup VARCHAR(64) NOT NULL");
+        }
+    }
+
+    @Test
+    void promotedSlotBKeepsBothSlotsForInsertChangeAndLookup() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            jdbc.update("UPDATE user_email_key_metadata SET active_slot = 'B', migration_state = 'PROMOTED', "
+                            + "pending_key_id = ?, pending_key_check = ? WHERE singleton_key = 1",
+                    emailKeys.nextId(), emailKeys.next("users.email.lookup-key-check:v1"));
+            var user = insertRotationUser("promoted-b-cafe@example.test");
+            var inserted = emailLookup.dualValues(user.getEmail(), UserEmailLookup.Slot.B);
+            assertThat(user.getEmailLookup()).isEqualTo(inserted.a());
+            assertThat(user.getEmailLookupNext()).isEqualTo(inserted.b());
+            entityManager.clear();
+
+            var fetched = users.findByEmail("PROMOTED-B-CAFÉ@example.test").orElseThrow();
+            fetched.updateEmail("promoted-b-changed@example.test");
+            entityManager.flush();
+            entityManager.clear();
+            var changed = users.findByEmail("promoted-b-changed@example.test").orElseThrow();
+            var expected = emailLookup.dualValues(changed.getEmail(), UserEmailLookup.Slot.B);
+            assertThat(changed.getEmailLookup()).isEqualTo(expected.a());
+            assertThat(changed.getEmailLookupNext()).isEqualTo(expected.b());
+            assertThat(users.findByEmail("promoted-b-cafe@example.test")).isEmpty();
+        });
+    }
+
+    private com.mannschaft.app.auth.entity.UserEntity insertRotationUser(String email) {
+        var user = com.mannschaft.app.auth.entity.UserEntity.builder().email(email)
+                .lastName("照合").firstName("試験").displayName("照合試験")
+                .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+        entityManager.persist(user);
+        entityManager.flush();
+        return user;
+    }
+
+    @Test
     void dualStateIsRejectedWithoutAuthorization() {
         setDualState();
         try {
