@@ -129,6 +129,70 @@ class EscrowWebhookServiceRefundTest {
     }
 
     @Test
+    void 承認付き返金は累計額と個別IDだけでは成功にしない() {
+        var event = refundEvent("evt_approved", "re_approved", 3_000L, 10_250L);
+        var target = approvedRefund(ESCROW_ID);
+        givenRefundEvent(event, target);
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(target.getStatus()).isEqualTo(RefundStatus.PENDING);
+        verify(refundRepository, never()).save(any());
+        verify(escrowTransactionRepository, never()).save(any());
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+    }
+
+    @Test
+    void 個別返金はロックした対象エスクローと一致する場合だけ更新する() {
+        var event = approvedRefundEvent("evt_other");
+        var refund = approvedRefund(UUID.randomUUID());
+        givenRefundEvent(event, refund);
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+        verify(refundRepository, never()).save(any());
+        verify(escrowTransactionRepository, never()).save(any());
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+    }
+
+    @Test
+    void 同じエスクローに属する成功証拠で承認付き返金を確定する() {
+        var event = approvedRefundEvent("evt_confirmed");
+        var refund = approvedRefund(ESCROW_ID);
+        givenRefundEvent(event, refund);
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of(refund));
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+        verify(refundRepository).save(refund);
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.PROCESSED);
+    }
+
+    private StripePaymentProvider.EscrowWebhookEventInfo approvedRefundEvent(String eventId) {
+        return new StripePaymentProvider.EscrowWebhookEventInfo(
+                eventId, "charge.refunded", false, "pi_abc", null, "re_approved", 3_000L, 10_250L,
+                java.util.Map.of(), true);
+    }
+
+    private RefundEntity approvedRefund(UUID escrowId) {
+        return RefundEntity.builder().escrowTransactionId(escrowId).stripeRefundId("re_approved")
+                .escrowRefundAttemptId(UUID.randomUUID()).amount(3_000L).currency("JPY")
+                .reason("cancellation").status(RefundStatus.PENDING).build();
+    }
+
+    private void givenRefundEvent(StripePaymentProvider.EscrowWebhookEventInfo event, RefundEntity refund) {
+        given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
+        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
+                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(idempotencyService.tryBegin(event.eventId(), "charge.refunded", false)).willReturn(true);
+        given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc"))
+                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(refundRepository.findByStripeRefundId(event.refundId())).willReturn(Optional.of(refund));
+    }
+
+    @Test
     @DisplayName("二重受信（同一 event_id）の 2 回目はハンドラを実行しない（冪等）・true 返却")
     void duplicateEvent_noOp() {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))

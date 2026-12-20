@@ -748,12 +748,21 @@ public interface StripePaymentProvider {
      * <p>{@code charge.refunded}（設計書 02 §6.1）では Charge の {@code payment_intent} を
      * {@code paymentIntentId} に、最新の Refund を {@code refundId} に、当該 Refund 額と Charge 総額を
      * {@code refundedAmountMinor}/{@code chargeAmountMinor} に格納する（{@code payment_intent.*} 系では
-     * これら refund フィールドは null）。全額/部分の判定と {@code refunds} 行の確定に用いる。</p>
+     * これら refund フィールドは null）。{@code hasSucceededRefundSnapshot} は署名済みイベントに
+     * 同じ PaymentIntent・Charge に属する個別返金の成功が明示された場合だけ true。</p>
      */
     record EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
                                   String paymentIntentId, String paymentIntentStatus,
                                   String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
-                                  Map<String, String> metadata) {}
+                                  Map<String, String> metadata, boolean hasSucceededRefundSnapshot) {
+        public EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
+                                      String paymentIntentId, String paymentIntentStatus,
+                                      String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
+                                      Map<String, String> metadata) {
+            this(eventId, type, livemode, paymentIntentId, paymentIntentStatus,
+                    refundId, refundedAmountMinor, chargeAmountMinor, metadata, false);
+        }
+    }
 
     /**
      * Connect 返金情報（設計書 02 §6.1・設定A）。

@@ -152,6 +152,17 @@ public class EscrowWebhookService {
                     event.refundId(), event.paymentIntentId());
             return WebhookProcessStatus.IGNORED;
         }
+        if (!escrow.getId().equals(refund.getEscrowTransactionId())) {
+            log.info("charge.refunded の返金とエスクローが一致しません refundId={}, escrowId={}",
+                    event.refundId(), escrow.getId());
+            return WebhookProcessStatus.IGNORED;
+        }
+        if (refund.getEscrowRefundAttemptId() != null
+                && (!event.refundId().equals(refund.getStripeRefundId())
+                    || !event.hasSucceededRefundSnapshot() || refund.getStatus() == RefundStatus.FAILED)) {
+            log.info("個別のエスクロー返金の成功を確認できません refundId={}", event.refundId());
+            return WebhookProcessStatus.IGNORED;
+        }
         if (refund.getStatus() == RefundStatus.SUCCEEDED) {
             log.info("charge.refunded だが既に SUCCEEDED 済み（冪等 no-op）: refundId={}", event.refundId());
             return WebhookProcessStatus.PROCESSED;

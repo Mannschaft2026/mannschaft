@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.stripe;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
@@ -1826,11 +1827,13 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         boolean livemode = Boolean.TRUE.equals(event.getLivemode());
 
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        Optional<StripeObject> signedObject = deserializer.getObject();
+        StripeObject stripeObject = signedObject.orElseGet(() -> resolveFromRawJson(deserializer.getRawJson()));
 
         String paymentIntentId = null;
         String paymentIntentStatus = null;
         String refundId = null;
+        boolean hasSucceededRefundSnapshot = false;
         Long refundedAmountMinor = null;
         Long chargeAmountMinor = null;
         Map<String, String> metadata = Map.of();
@@ -1848,14 +1851,57 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (charge.getRefunds() != null && charge.getRefunds().getData() != null
                     && !charge.getRefunds().getData().isEmpty()) {
                 List<Refund> refunds = charge.getRefunds().getData();
-                refundId = refunds.get(refunds.size() - 1).getId();
+                Refund refund = refunds.get(refunds.size() - 1);
+                refundId = refund.getId();
+                // 署名済みオブジェクトの個別返金だけを成功の根拠にする。
+                hasSucceededRefundSnapshot = signedObject.isPresent() && "charge.refunded".equals(eventType)
+                        && matchesSucceededRefundSnapshot(charge, refundId, refund.getStatus(),
+                                refund.getCharge(), refund.getPaymentIntent());
+            }
+            if (signedObject.isEmpty() && "charge.refunded".equals(eventType)) {
+                String signedRefundId = succeededRefundIdFromSignedCharge(deserializer.getRawJson(), charge);
+                if (signedRefundId != null && (refundId == null || signedRefundId.equals(refundId))) {
+                    refundId = signedRefundId;
+                    hasSucceededRefundSnapshot = true;
+                }
             }
         }
 
         log.info("Stripe Escrow Webhook 受信: id={}, type={}, piStatus={}, refundId={}",
                 event.getId(), eventType, paymentIntentStatus, refundId);
         return new EscrowWebhookEventInfo(event.getId(), eventType, livemode, paymentIntentId, paymentIntentStatus,
-                refundId, refundedAmountMinor, chargeAmountMinor, metadata);
+                refundId, refundedAmountMinor, chargeAmountMinor, metadata, hasSucceededRefundSnapshot);
+    }
+
+    /** 署名検証済みのバージョン違いの Charge では、明示された状態と参照だけを照合する。 */
+    private String succeededRefundIdFromSignedCharge(String signedRawCharge, Charge charge) {
+        if (signedRawCharge == null || signedRawCharge.isBlank() || charge.getId() == null
+                || charge.getPaymentIntent() == null) return null;
+        JsonNode snapshot;
+        try {
+            snapshot = webhookObjectMapper.readTree(signedRawCharge);
+        } catch (JsonProcessingException e) {
+            log.info("個別返金の署名済みスナップショットを解析できません chargeId={}", charge.getId());
+            return null;
+        }
+        if (snapshot == null || !"charge".equals(snapshot.path("object").textValue())
+                || !charge.getId().equals(snapshot.path("id").textValue())
+                || !charge.getPaymentIntent().equals(snapshot.path("payment_intent").textValue())) return null;
+        JsonNode refunds = snapshot.path("refunds").path("data");
+        if (!refunds.isArray() || refunds.isEmpty()) return null;
+        JsonNode refund = refunds.get(refunds.size() - 1);
+        String refundId = refund.path("id").textValue();
+        return "refund".equals(refund.path("object").textValue())
+                && matchesSucceededRefundSnapshot(charge, refundId, refund.path("status").textValue(),
+                        refund.path("charge").textValue(), refund.path("payment_intent").textValue()) ? refundId : null;
+    }
+
+    private boolean matchesSucceededRefundSnapshot(Charge charge, String refundId, String status,
+                                                     String refundChargeId, String refundPaymentIntentId) {
+        return refundId != null && !refundId.isBlank() && "succeeded".equals(status)
+                && charge.getId() != null && !charge.getId().isBlank() && charge.getId().equals(refundChargeId)
+                && charge.getPaymentIntent() != null && !charge.getPaymentIntent().isBlank()
+                && charge.getPaymentIntent().equals(refundPaymentIntentId);
     }
 
     // ========================================
