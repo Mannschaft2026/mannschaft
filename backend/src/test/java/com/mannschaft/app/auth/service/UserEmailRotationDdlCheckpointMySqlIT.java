@@ -49,6 +49,8 @@ class UserEmailRotationDdlCheckpointMySqlIT {
     @MockitoSpyBean private UserEmailDualWriteAuthorization dualAuthorization;
     @MockitoSpyBean private UserEmailRotationQuiescence quiescence;
     @Autowired private UserEmailKeySet keys;
+    @Autowired private UserEmailLookup lookup;
+    @Autowired private com.mannschaft.app.common.EncryptionService encryption;
     @Autowired private UserEmailRotationDdlCheckpoint checkpoints;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -61,12 +63,18 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         jdbc.update("UPDATE user_email_key_metadata SET migration_state='DUAL', pending_key_id=?, pending_key_check=? "
                 + "WHERE singleton_key=1", keys.nextId(), keys.next("users.email.lookup-key-check:v1"));
         epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata WHERE singleton_key=1", Long.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isZero();
+        var seeds = jdbc.query("SELECT id, email_ciphertext FROM users", (rs, row) ->
+                new Seed(rs.getLong(1), rs.getString(2)));
+        for (Seed seed : seeds) {
+            String email = encryption.decrypt(seed.ciphertext());
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?",
+                    lookup.dualValues(email, UserEmailLookup.Slot.A).b(), seed.id());
+        }
         operation = UUID.randomUUID();
         jdbc.update("INSERT INTO user_email_rotation_operations (id,active_key,source_epoch,source_slot,target_slot,phase,"
                         + "verified_epoch,verified_count,created_at,updated_at) "
-                        + "VALUES (UUID_TO_BIN(?),1,?,'A','B','VERIFIED',?,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))",
-                operation.toString(), epoch, epoch);
+                        + "VALUES (UUID_TO_BIN(?),1,?,'A','B','VERIFIED',?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))",
+                operation.toString(), epoch, epoch, seeds.size());
     }
     @AfterEach void cleanup() {
         jdbc.execute("ALTER TABLE users MODIFY COLUMN email_lookup_next VARCHAR(64) NULL");
@@ -103,7 +111,7 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         assertThat(phase()).isEqualTo("VERIFIED");
     }
     @Test void rejectsChangedCountWithoutRecordingIntent() {
-        jdbc.update("UPDATE user_email_rotation_operations SET verified_count=1 WHERE id=UUID_TO_BIN(?)", operation.toString());
+        jdbc.update("UPDATE user_email_rotation_operations SET verified_count=verified_count+1 WHERE id=UUID_TO_BIN(?)", operation.toString());
         assertThatThrownBy(this::intent).isInstanceOf(IllegalStateException.class).hasMessageContaining("件数");
         assertThat(phase()).isEqualTo("VERIFIED");
     }
@@ -111,5 +119,8 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         org.mockito.Mockito.doCallRealMethod().when(quiescence).requireStopped();
         assertThatThrownBy(this::intent).isInstanceOf(IllegalStateException.class).hasMessageContaining("停止を証明できません");
         assertThat(phase()).isEqualTo("VERIFIED");
+    }
+    private record Seed(long id, String ciphertext) {
+        @Override public String toString() { return "Seed[redacted]"; }
     }
 }
