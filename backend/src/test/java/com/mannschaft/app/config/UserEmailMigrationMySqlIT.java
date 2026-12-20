@@ -44,6 +44,10 @@ class UserEmailMigrationMySqlIT {
                         .isInstanceOf(IllegalStateException.class);
                 org.mockito.Mockito.verify(observed, org.mockito.Mockito.never()).repair();
                 org.mockito.Mockito.verify(observed, org.mockito.Mockito.never()).migrate();
+                s.executeUpdate("UPDATE user_email_key_metadata SET migration_state = 'DUAL' WHERE singleton_key = 1");
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(c, encryption, false))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("未対応");
             }
         }
     }
