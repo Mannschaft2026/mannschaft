@@ -295,6 +295,16 @@ public class ScopeContentAccessGate {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
     }
 
+    /** 書込み向けの指定権限照会。既存の TEAM 判定と例外を変更せず委譲する。 */
+    public void checkPermissionForWrite(Long userId, Long scopeId, String scopeType, String permissionName) {
+        accessControlService.checkPermission(userId, scopeId, scopeType, permissionName);
+    }
+
+    /** 書込み向けの組織管理権限照会。既存の ORG 判定と例外を変更せず委譲する。 */
+    public void checkAdminOrHasPermissionForWrite(Long userId, Long scopeId, String scopeType, String permissionName) {
+        accessControlService.checkAdminOrHasPermission(userId, scopeId, scopeType, permissionName);
+    }
+
     /**
      * 当該スコープの ADMIN / DEPUTY_ADMIN か（{@link AccessControlService#isAdminOrAbove} への委譲。判定は同一）。
      * 下書きを見せる管理権限の照会用（CMP-261126-2258）。

@@ -452,6 +452,23 @@ class ConnectChargeServiceRefundTest {
     }
 
     @Test
+    void 組織の返金権限拒否を従来どおり403に変換する() {
+        var svc = service();
+        var account = ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG).scopeId(77L).organizationId(77L)
+                .stripeAccountId("acct_org").payoutsEnabled(true).build();
+        account.setId(PAYEE_ACCOUNT_ID);
+        given(connectAccountRepository.findById(PAYEE_ACCOUNT_ID)).willReturn(Optional.of(account));
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                .given(accessControlService).checkAdminOrHasPermission(ACTOR_USER_ID, 77L, "ORGANIZATION", "MANAGE_RECRUITMENTS");
+        assertThatThrownBy(() -> svc.refund(ESCROW_ID, 100L, FeeBearer.PAYER, null, null, ACTOR_USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ConnectPaymentErrorCode.PAYMENT_FORBIDDEN);
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString());
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
+    }
+
+    @Test
     @DisplayName("IDOR: 受取側 scope の ADMIN でない→PAYMENT_FORBIDDEN（403相当）・Stripe never")
     void notPayeeAdmin_forbidden() {
         ConnectChargeService svc = service();
