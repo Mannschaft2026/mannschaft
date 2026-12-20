@@ -309,6 +309,33 @@ class UserEmailRotationTransactionMySqlIT {
         }
     }
 
+    @Test
+    void pageVerificationHandlesEmptyFirstAndLaterPages() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            tx.executeWithoutResult(status -> {
+                jdbc.execute("CREATE TEMPORARY TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT, "
+                        + "email_lookup VARCHAR(64), email_lookup_next VARCHAR(64))");
+                try {
+                    var first = pageVerifier.verifyPage(null, 10);
+                    assertThat(first.count()).isZero();
+                    assertThat(first.lastId()).isNull();
+                    assertThat(first.hasMore()).isFalse();
+                    var later = pageVerifier.verifyPage(5L, 10);
+                    assertThat(later.count()).isZero();
+                    assertThat(later.lastId()).isEqualTo(5L);
+                    assertThat(later.hasMore()).isFalse();
+                } finally {
+                    jdbc.execute("DROP TEMPORARY TABLE users");
+                }
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
     private Long insertDualUser(String prefix) {
         var user = com.mannschaft.app.auth.entity.UserEntity.builder()
                 .email(prefix + java.util.UUID.randomUUID() + "@example.test")
