@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
@@ -25,15 +26,21 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.GenericContainer;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -45,9 +52,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -73,11 +82,32 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     @Autowired private Clock clock;
     @Autowired private AuthTokenService tokens;
     @Autowired private PaymentApprovalStore approvalStore;
+    @Autowired private PaymentApprovalService approvalService;
+    private static GenericContainer<?> approvalValkey;
+    private static LettuceConnectionFactory approvalConnection;
+    private static StringRedisTemplate realRedis;
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
     private long owner;
     private long candidate;
     private long otherScopeAdmin;
     private long unprivileged;
+
+    @BeforeAll
+    static void startApprovalValkey() {
+        approvalValkey = new GenericContainer<>("valkey/valkey:8-alpine").withExposedPorts(6379);
+        approvalValkey.start();
+        approvalConnection = new LettuceConnectionFactory(approvalValkey.getHost(), approvalValkey.getMappedPort(6379));
+        approvalConnection.afterPropertiesSet();
+        approvalConnection.start();
+        realRedis = new StringRedisTemplate(approvalConnection);
+        realRedis.afterPropertiesSet();
+    }
+
+    @AfterAll
+    static void stopApprovalValkey() {
+        if (approvalConnection != null) approvalConnection.destroy();
+        if (approvalValkey != null) approvalValkey.stop();
+    }
 
     @BeforeEach
     void fixture() {
@@ -222,13 +252,23 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         var context = handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, admin);
         var quote = new CancelResumeQuote(context.subscriptionRef(), context.customerRef(), method,
                 "visa", "4242", "jpy", amount, amount, 0L, 1L, 2L, List.of());
-        var approval = new BillingHandoverRevertApproval(UUID.randomUUID(),
-                new PaymentApprovalActor(admin, "test-session"), context, quote, due);
-        var binding = approval.binding(kind, SCOPE_A, handoverId);
-        // 認証結果の補助。予約側は実際のValkeyから、同じ条件に束縛された承認を消費する。
-        assertThat(approvalStore.create(approval.id().toString(), binding)).isTrue();
-        assertThat(approvalStore.verify(approval.id().toString(), binding)).isTrue();
-        return approval;
+        var actor = new PaymentApprovalActor(admin, "test-session");
+        var binding = new BillingHandoverRevertApproval(null, actor, context, quote, due)
+                .binding(kind, SCOPE_A, handoverId);
+        useRealApprovalValkey();
+        UUID transactionId = approvalService.prepare(binding);
+        // 本人確認済みへの遷移だけをフィクスチャで行い、予約時の単回消費は実Valkeyで検証する。
+        assertThat(approvalStore.verify(transactionId.toString(), binding)).isTrue();
+        return new BillingHandoverRevertApproval(transactionId, actor, context, quote, due);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void useRealApprovalValkey() {
+        when(redisTemplate.opsForValue()).thenReturn(realRedis.opsForValue());
+        doAnswer(invocation -> {
+            Object[] raw = invocation.getRawArguments();
+            return realRedis.execute((RedisScript) raw[0], (List<String>) raw[1], (Object[]) raw[2]);
+        }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
     }
 
     private void verifyBoundary(EntitlementScopeKind kind) throws Exception {
