@@ -187,7 +187,8 @@ public class BillingPayerHandoverTxService {
 
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
-        requireEligibleAcceptor(handover, operatorUserId);
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(
+                operatorUserId, scopeKind, scopeId, handover.getOldPayerUserId());
         requireAcceptableStatus(handover, operatorUserId);
         if (approval != null) {
             BillingContractEntity contract = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
@@ -382,7 +383,8 @@ public class BillingPayerHandoverTxService {
         requireSameScope(handover, scopeKind, scopeId);
         // 承諾者の適格性は「実際に書き込む」本メソッドでも独立に検証する（public 入口ごとの二重防御）。
         // validateAcceptable を経ずに本メソッドだけを呼ばれても穴が開かないようにするため。
-        requireEligibleAcceptor(handover, operatorUserId);
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(
+                operatorUserId, scopeKind, scopeId, handover.getOldPayerUserId());
         requireAcceptableStatus(handover, operatorUserId);
 
         // ★【検証対象そのものを行ロックして読む】（PR-4 Codex検分5巡目 P1-3）
@@ -447,7 +449,6 @@ public class BillingPayerHandoverTxService {
 
     private void requireApproval(BillingPayerHandoverRequestEntity handover, BillingContractEntity contract,
                                  Long operatorUserId, ApprovedAcceptance approval) {
-        billingOperationAuthorizer.requireCanManage(operatorUserId, handover.getScopeKind(), handover.getScopeId());
         if (!operatorUserId.toString().equals(approval.binding().user())
                 || !handover.getId().toString().equals(approval.binding().purchaseKey())
                 || !approval.terms().equals(acceptanceTerms(contract, handover.getId()))
