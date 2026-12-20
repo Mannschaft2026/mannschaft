@@ -14,13 +14,16 @@ import com.mannschaft.app.billing.tax.BillingTaxCodeEntity;
 import com.mannschaft.app.billing.tax.BillingTaxCodeRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -41,8 +44,12 @@ class PriceRevisionMultipleFutureConcurrencyIT extends AbstractMySqlIntegrationT
     @Autowired private PlanRepository plans;
     @Autowired private BillingTaxCodeRepository taxCodes;
     @Autowired private AutowireCapableBeanFactory beanFactory;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private TransactionTemplate transactionTemplate;
 
     private PriceRevisionCreateService revisionCreator;
+    private String fixtureProduct;
+    private UUID fixtureTaxCodeId;
 
     @BeforeEach
     void configureReservationCreator() {
@@ -50,6 +57,25 @@ class PriceRevisionMultipleFutureConcurrencyIT extends AbstractMySqlIntegrationT
         revisionCreator = beanFactory.createBean(PriceRevisionCreateService.class);
         ReflectionTestUtils.setField(revisionCreator, "multipleFutureReservationsEnabled", true);
         assertThat(AopUtils.isAopProxy(revisionCreator)).isTrue();
+    }
+
+    @AfterEach
+    void cleanCatalogFixtures() {
+        if (fixtureProduct == null) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(tx -> {
+            jdbcTemplate.update("DELETE FROM billing_price_band_versions WHERE product_key = ?", fixtureProduct);
+            jdbcTemplate.update("DELETE FROM billing_price_versions WHERE product_key = ?", fixtureProduct);
+            jdbcTemplate.update("""
+                    DELETE FROM audit_logs WHERE event_type = 'PRICE_REVISION_CREATED'
+                    AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.productKey')) = ?
+                    """, fixtureProduct);
+            plans.deleteById(fixtureProduct);
+            if (fixtureTaxCodeId != null) {
+                taxCodes.deleteById(fixtureTaxCodeId);
+            }
+        });
     }
 
     @Test
@@ -88,14 +114,12 @@ class PriceRevisionMultipleFutureConcurrencyIT extends AbstractMySqlIntegrationT
     }
 
     private String seedCatalog() {
-        String product = "PRICE_IT_" + UUID.randomUUID().toString().substring(0, 18);
-        plans.saveAndFlush(PlanEntity.builder().planKey(product).enabled(true)
+        fixtureProduct = "PRICE_IT_" + UUID.randomUUID().toString().substring(0, 18);
+        plans.saveAndFlush(PlanEntity.builder().planKey(fixtureProduct).enabled(true)
                 .displayNameKey("name").descriptionKey("description").sortOrder(1).build());
-        if (taxCodes.findByCodeAndValidFromAndDeletedAtIsNull("JP_STANDARD_10", Instant.EPOCH).isEmpty()) {
-            taxCodes.saveAndFlush(BillingTaxCodeEntity.builder().code("JP_STANDARD_10")
-                    .displayName("標準税率10%").rateBasisPoints(1000).validFrom(Instant.EPOCH).enabled(true).build());
-        }
-        return product;
+        fixtureTaxCodeId = taxCodes.saveAndFlush(BillingTaxCodeEntity.builder().code(fixtureProduct)
+                .displayName("標準税率10%").rateBasisPoints(1000).validFrom(Instant.EPOCH).enabled(true).build()).getId();
+        return fixtureProduct;
     }
 
     private List<CreateOutcome> race(String product, Instant first, Instant second) throws Exception {
@@ -118,7 +142,7 @@ class PriceRevisionMultipleFutureConcurrencyIT extends AbstractMySqlIntegrationT
         }
         PriceRevisionCreateRequest request = new PriceRevisionCreateRequest(
                 BillingProductKind.PLAN, product, EntitlementScopeKind.TEAM, from, null,
-                List.of(new PriceBandInput(1, 1, null, 1_000L, BillingTaxBehavior.EXCLUSIVE, "JP_STANDARD_10")));
+                List.of(new PriceBandInput(1, 1, null, 1_000L, BillingTaxBehavior.EXCLUSIVE, product)));
         try {
             return new CreateOutcome(revisionCreator.create(request, 1L), null);
         } catch (RuntimeException exception) {
