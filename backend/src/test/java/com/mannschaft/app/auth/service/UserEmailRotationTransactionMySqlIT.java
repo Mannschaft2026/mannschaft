@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import java.sql.DriverManager;
 import java.util.Map;
@@ -30,18 +29,24 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.DockerClientFactory;
 
 /** 専用 MySQL でアプリの JPA と状態行ロックの実 TX 境界を確認する。 */
 @SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate"})
 @ActiveProfiles("test")
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@EnabledIf("dockerAvailable")
 class UserEmailRotationTransactionMySqlIT {
     private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
             .withDatabaseName("email_rotation_tx").withUsername("test").withPassword("test")
             .withCommand("--log-bin-trust-function-creators=1").withTmpFs(Map.of("/var/lib/mysql", "rw"));
 
     static {
-        if (AbstractMySqlIntegrationTest.isDockerAvailable()) MYSQL.start();
+        if (dockerAvailable()) MYSQL.start();
+    }
+
+    static boolean dockerAvailable() {
+        try { return DockerClientFactory.instance().isDockerAvailable(); }
+        catch (Exception e) { return false; }
     }
 
     @AfterAll
