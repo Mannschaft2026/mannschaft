@@ -35,7 +35,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
     @Override
     public Optional<UserEntity> findByEmailIncludingDeleted(String email) {
         if (email == null) return Optional.empty();
-        return entityManager.createNativeQuery("SELECT * FROM users WHERE email_lookup = :key LIMIT 1", UserEntity.class)
+        return entityManager.createNativeQuery("SELECT * FROM users WHERE email_lookup = :key", UserEntity.class)
                 .setParameter("key", lookup.key(email)).setMaxResults(1).getResultList().stream()
                 .map(UserEntity.class::cast).findFirst();
     }
