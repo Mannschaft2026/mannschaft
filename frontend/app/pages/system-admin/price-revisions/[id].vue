@@ -228,7 +228,7 @@ const busy = computed(() => loading.value || provisioning.value || retrying.valu
   || activating.value || cancelling.value)
 
 async function onProvisionClick() {
-  if (!revision.value || busy.value) return
+  if (revision.value?.status !== 'DRAFT' || busy.value) return
   provisioning.value = true
   const key = crypto.randomUUID()
   try {
@@ -249,7 +249,7 @@ async function onProvisionClick() {
 
 /** AC-158: 業務再試行ボタン。押下のたびに新しい Idempotency-Key を発行する。 */
 async function onRetryProvisionClick() {
-  if (!revision.value || busy.value) return
+  if (revision.value?.status !== 'PROVISION_FAILED' || busy.value) return
   retrying.value = true
   const key = crypto.randomUUID()
   try {
@@ -450,7 +450,7 @@ function onActivateClick() {
             icon="pi pi-play"
             aria-label="provision-price-revision"
             :loading="provisioning"
-            :disabled="loading || busy"
+            :disabled="loading || busy || revision.status !== 'DRAFT'"
             @click="onProvisionClick"
           />
           <Button
@@ -459,7 +459,7 @@ function onActivateClick() {
             severity="secondary"
             aria-label="retry-provision-price-revision"
             :loading="retrying"
-            :disabled="busy"
+            :disabled="revision.status !== 'PROVISION_FAILED' || busy"
             @click="onRetryProvisionClick"
           />
           <Button
