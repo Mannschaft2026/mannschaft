@@ -129,6 +129,8 @@ describe('admin 配下ページのガード網羅（番人）', () => {
     const src = readFileSync(join(ROOT, 'module-pricing.vue'), 'utf8')
     expect(src).toMatch(/middleware:\s*\[\s*'auth'\s*,\s*'system-admin'\s*\]/)
     expect(src).toMatch(/navigateTo\(\s*['"]\/system-admin\/price-revisions['"]/)
+    // SSR では auth / system-admin が早期 return するため、転送はクライアントに限る。
+    expect(src).toMatch(/if\s*\(\s*import\.meta\.client\s*\)\s*\{[^}]*navigateTo/s)
     expect(src).not.toMatch(/useModulePricingApi|system-admin\/module-pricing/)
   })
 
