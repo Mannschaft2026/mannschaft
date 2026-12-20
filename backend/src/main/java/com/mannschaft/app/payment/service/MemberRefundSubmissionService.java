@@ -103,16 +103,18 @@ public class MemberRefundSubmissionService {
     }
 
     private void requireMatching(MemberRefundAttemptEntity attempt, StripePaymentProvider.ExplicitRefundDetails refund) {
-        if (!attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
-                || !attempt.getStripeChargeId().equals(refund.chargeId())
-                || attempt.getAmountMinor() != refund.amountMinor()
-                || !attempt.getCurrency().equalsIgnoreCase(refund.currency())
-                || !attemptKey(attempt).equals(refund.attemptKey())
-                || !attempt.getMemberPaymentId().toString().equals(refund.memberPaymentId())
-                || !attempt.getActorUserId().toString().equals(refund.refundedBy())) {
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
-        }
+        if (!matchesRefund(attempt, refund)) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
     }
 
-    private String attemptKey(MemberRefundAttemptEntity attempt) { return "member-refund-" + attempt.getId(); }
+    static boolean matchesRefund(MemberRefundAttemptEntity attempt, StripePaymentProvider.ExplicitRefundDetails refund) {
+        return attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
+                && attempt.getStripeChargeId().equals(refund.chargeId())
+                && attempt.getAmountMinor() == refund.amountMinor()
+                && attempt.getCurrency().equalsIgnoreCase(refund.currency())
+                && attemptKey(attempt).equals(refund.attemptKey())
+                && attempt.getMemberPaymentId().toString().equals(refund.memberPaymentId())
+                && attempt.getActorUserId() != null && attempt.getActorUserId().toString().equals(refund.refundedBy());
+    }
+
+    static String attemptKey(MemberRefundAttemptEntity attempt) { return "member-refund-" + attempt.getId(); }
 }

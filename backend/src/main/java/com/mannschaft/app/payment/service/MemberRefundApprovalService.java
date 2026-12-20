@@ -350,7 +350,7 @@ public class MemberRefundApprovalService {
     }
 
     /** 両返金入口で escrow → member payment の順にロックし、他方の実行中試行を拒否する。 */
-    private MemberPaymentEntity lockPaymentAndEscrow(Long paymentId, Long itemId) {
+    MemberPaymentEntity lockPaymentAndEscrow(Long paymentId, Long itemId) {
         var initial = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
         UUID escrowId = initial.getEscrowTransactionId();

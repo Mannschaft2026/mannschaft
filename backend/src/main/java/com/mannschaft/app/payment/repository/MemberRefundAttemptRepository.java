@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -26,6 +27,9 @@ public interface MemberRefundAttemptRepository extends JpaRepository<MemberRefun
     @Query("SELECT a FROM MemberRefundAttemptEntity a WHERE a.memberPaymentId = :paymentId AND a.status <> :failed")
     List<MemberRefundAttemptEntity> findCurrentForUpdate(@Param("paymentId") Long paymentId,
                                                         @Param("failed") MemberRefundAttemptEntity.Status failed);
+
+    List<MemberRefundAttemptEntity> findByActorUserIdAndStatusInOrderByUpdatedAtAscIdAsc(
+            Long actorUserId, List<MemberRefundAttemptEntity.Status> statuses, Pageable page);
 
     @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM MemberRefundAttemptEntity a, MemberPaymentEntity p "
             + "WHERE p.id = a.memberPaymentId AND p.escrowTransactionId = :escrowId AND a.status <> :failed")
