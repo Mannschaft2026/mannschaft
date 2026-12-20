@@ -10,8 +10,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** writer の TX で状態行を共有ロックするための境界。DUAL は未対応として拒否する。 */
 @Component
-final class UserEmailRotationState {
-    record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
+public final class UserEmailRotationState {
+    public record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
             String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) {
         @Override
         public String toString() {
@@ -32,7 +32,7 @@ final class UserEmailRotationState {
         this.entityManagerFactory = entityManagerFactory;
     }
 
-    Snapshot lockForSingleWriter() {
+    public Snapshot lockForSingleWriter() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || jdbc.getDataSource() == null
                 || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())
