@@ -544,6 +544,61 @@ class UserEmailRotationTransactionMySqlIT {
     }
 
     @Test
+    void managedBackfillWaitsForJpaEmailChangeAndKeepsConcurrentInsert() throws Exception {
+        var operation = UUID.randomUUID();
+        var tx = new TransactionTemplate(transactionManager);
+        Long id = tx.execute(status -> insertRotationUser("managed-backfill-before@example.test").getId());
+        Long[] inserted = new Long[1];
+        var admin = new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+        var adminSql = new JdbcTemplate(admin);
+        var worker = Executors.newSingleThreadExecutor();
+        adminSql.execute("CREATE USER 'rotation_legacy_fixture'@'%' IDENTIFIED BY 'synthetic-legacy-fixture' ACCOUNT LOCK");
+        try {
+            setDualState();
+            insertBackfillOperation(operation, id - 1, id);
+            jdbc.update("UPDATE user_email_rotation_operations "
+                            + "SET legacy_writer_user = 'rotation_legacy_fixture', legacy_writer_host = '%' "
+                            + "WHERE id = UUID_TO_BIN(?)", operation.toString());
+            long epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata WHERE singleton_key = 1",
+                    Long.class);
+            var maintenance = new UserEmailRotationMaintenance(admin, emailKeys, encryptionService);
+            @SuppressWarnings("unchecked")
+            java.util.concurrent.Future<UserEmailRotationMaintenance.Page>[] pending = new java.util.concurrent.Future[1];
+            tx.executeWithoutResult(status -> {
+                rotationState.lockForWriter();
+                var original = entityManager.find(com.mannschaft.app.auth.entity.UserEntity.class,
+                        id, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+                original.updateEmail("managed-backfill-after@example.test");
+                inserted[0] = insertRotationUser("managed-backfill-inserted@example.test").getId();
+                pending[0] = worker.submit(() -> maintenance.backfill(operation, epoch, 1));
+                try {
+                    awaitLockWait(pending[0]);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+            assertThat(pending[0].get(15, TimeUnit.SECONDS).lastId()).isEqualTo(id);
+            assertThat(users.findByEmail("managed-backfill-before@example.test")).isEmpty();
+            for (String email : java.util.List.of("managed-backfill-after@example.test",
+                    "managed-backfill-inserted@example.test")) {
+                var user = users.findByEmail(email).orElseThrow();
+                var keys = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+                assertThat(user.getEmailLookup()).isEqualTo(keys.a());
+                assertThat(user.getEmailLookupNext()).isEqualTo(keys.b());
+            }
+        } finally {
+            worker.shutdownNow();
+            assertThat(worker.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+            jdbc.update("DELETE FROM users WHERE id = ?", id);
+            if (inserted[0] != null) jdbc.update("DELETE FROM users WHERE id = ?", inserted[0]);
+            adminSql.execute("DROP USER 'rotation_legacy_fixture'@'%'");
+        }
+    }
+
+    @Test
     void fullVerificationPersistsEpochAndTotalOnlyAfterAllPages() {
         UUID operation = UUID.randomUUID();
         org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
