@@ -75,4 +75,22 @@ final class UserEmailRotationPageVerifier {
         Long lastId = count == 0 ? afterId : Long.valueOf(rows.get(count - 1).id());
         return new PageSummary(count, lastId, rows.size() > batchSize);
     }
+
+    void verifyRow(UserEmailRotationState.Snapshot snapshot, String ciphertext,
+            UserEmailLookup.SlotValues actual, PendingRule rule) {
+        var active = snapshot.slot();
+        String current = actual.at(active);
+        String pending = actual.at(active.other());
+        if (ciphertext == null || current == null || (rule == PendingRule.REQUIRED && pending == null)) {
+            throw new IllegalStateException("メール照合値が欠落しています");
+        }
+        if (rule == PendingRule.EMPTY && pending != null) {
+            throw new IllegalStateException("廃止対象のメール照合値が残っています");
+        }
+        String email = encryption.decrypt(ciphertext);
+        var expected = lookup.writeValues(email, active, pending != null);
+        if (email == null || !Objects.equals(expected.a(), actual.a()) || !Objects.equals(expected.b(), actual.b())) {
+            throw new IllegalStateException("メール照合値が一致しません");
+        }
+    }
 }
