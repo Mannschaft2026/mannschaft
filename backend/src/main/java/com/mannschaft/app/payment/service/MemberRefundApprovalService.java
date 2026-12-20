@@ -351,17 +351,18 @@ public class MemberRefundApprovalService {
 
     /** 両返金入口で escrow → member payment の順にロックし、他方の実行中試行を拒否する。 */
     MemberPaymentEntity lockPaymentAndEscrow(Long paymentId, Long itemId) {
-        var initial = payments.findOneByIdAndPaymentItemId(paymentId, itemId)
+        var initial = payments.findRefundLockTarget(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-        UUID escrowId = initial.getEscrowTransactionId();
+        UUID escrowId = initial.getEscrowId();
         if (escrowId != null) {
             var escrow = escrows.findByIdForUpdate(escrowId).orElseThrow(this::required);
-            if (!Objects.equals(initial.getStripePaymentIntentId(), escrow.getStripePaymentIntentId())
+            if (!Objects.equals(initial.getPaymentIntentId(), escrow.getStripePaymentIntentId())
                     || !escrowRefundAttempts.findCurrentForUpdate(escrowId, EscrowRefundAttempt.Status.RESERVED).isEmpty()) throw required();
         }
         var locked = payments.findForRefundUpdate(paymentId, itemId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-        if (!Objects.equals(escrowId, locked.getEscrowTransactionId())) throw required();
+        if (!Objects.equals(escrowId, locked.getEscrowTransactionId())
+                || !Objects.equals(initial.getPaymentIntentId(), locked.getStripePaymentIntentId())) throw required();
         return locked;
     }
 

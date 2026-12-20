@@ -100,7 +100,7 @@ class MemberRefundRecoveryTest {
         var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
         when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
                 7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId, (PaymentApprovalStore.Binding) binding));
-        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
+        stubPaymentLock();
         when(attempts.findForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         when(attempts.findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED)).thenReturn(List.of(attempt));
         when(reauthorizations.findByApprovalId(approvalId)).thenReturn(Optional.empty());
@@ -138,7 +138,7 @@ class MemberRefundRecoveryTest {
         var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
         when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
                 7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId, binding));
-        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
+        stubPaymentLock();
         when(attempts.findForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         var recorded = MemberRefundReauthorizationEntity.builder().memberRefundAttemptId(attemptId)
                 .approvalId(approvalId).build();
@@ -155,6 +155,13 @@ class MemberRefundRecoveryTest {
         verify(approvals).requireConsumed(approvalId, binding);
         verify(approvals, never()).consume(any(), any());
         verifyNoInteractions(stripe);
+    }
+
+    private void stubPaymentLock() {
+        var route = mock(MemberPaymentRepository.RefundLockTarget.class);
+        when(route.getPaymentIntentId()).thenReturn("pi_original");
+        when(payments.findRefundLockTarget(30L, 20L)).thenReturn(Optional.of(route));
+        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
     }
 
     @Test void 確定の成否で本人情報を消し未確定は保持する() {

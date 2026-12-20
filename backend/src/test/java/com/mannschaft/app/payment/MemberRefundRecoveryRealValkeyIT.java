@@ -34,6 +34,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 
@@ -83,6 +84,29 @@ class MemberRefundRecoveryRealValkeyIT extends AbstractMySqlIntegrationTest {
         assertThatThrownBy(() -> transaction.execute(status -> refunds.prepare(
                 MemberRefundApprovalService.Scope.ORGANIZATION, 1L, 2L, 3L, actor)))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void 返金行のロック取得は直前にWebhookが確定した会費の状態を読む() {
+        var fixture = seed();
+        var refundTransaction = new TransactionTemplate(transactionManager);
+        var webhookTransaction = new TransactionTemplate(transactionManager);
+        webhookTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            refundTransaction.executeWithoutResult(tx -> {
+                var target = payments.findRefundLockTarget(fixture.paymentId(), fixture.itemId()).orElseThrow();
+                assertThat(target.getPaymentIntentId()).isEqualTo(INTENT);
+                webhookTransaction.executeWithoutResult(webhook ->
+                        payments.findByStripePaymentIntentId(INTENT).orElseThrow().markAsRefunded(REFUND));
+
+                var locked = payments.findForRefundUpdate(fixture.paymentId(), fixture.itemId()).orElseThrow();
+                assertThat(locked.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+                assertThat(locked.getStripeRefundId()).isEqualTo(REFUND);
+                assertThat(locked.getRefundedAt()).isNotNull();
+            });
+        } finally {
+            clean(fixture);
+        }
     }
 
     @Test
