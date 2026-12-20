@@ -48,6 +48,8 @@ class UserEmailRotationStateTest {
         when(authorization.allowed()).thenReturn(true);
         assertThatCode(() -> UserEmailRotationState.requireDualAfterSwitch(state, reversed, authorization))
                 .doesNotThrowAnyException();
+        assertThatThrownBy(() -> UserEmailRotationState.requireDual(state, reversed, authorization))
+                .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> UserEmailRotationState.requireDualAfterSwitch(state, oldOrder, authorization))
                 .isInstanceOf(IllegalStateException.class);
         when(authorization.allowed()).thenReturn(false);
