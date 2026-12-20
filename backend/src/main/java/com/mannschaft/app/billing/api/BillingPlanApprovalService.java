@@ -17,6 +17,7 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -40,6 +41,7 @@ public class BillingPlanApprovalService {
     private final BillingPlanApprovalAttemptRepository attempts;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Details(UUID contractId, UUID previewId, long contractVersion, String fromPlan, String toPlan,
                    UUID fromBand, UUID toBand, String stripePrice, long fromAmount, long nextAmount,
@@ -50,6 +52,7 @@ public class BillingPlanApprovalService {
                    String taxSnapshot, UUID priceVersion, Instant periodStart, Instant nextAt, Instant prorationAt,
                    Integer members, Long payer, UUID customerId, String stripeCustomer, String subscription, String paymentMethod, String paymentMethodBrand, String paymentMethodLast4) { }
     record Resolved(PaymentApprovalStore.ApprovalBinding binding, Details details) { }
+    public record ConsumedManualInvoiceApproval(UUID approvalId, Details details, String detailsSeal, Instant expiresAt) { }
     record Prepared(UUID transactionId, UUID contractId, UUID previewId, String fromPlan, String toPlan,
                     long amount, String currency, long nextAmount, Instant nextAt, Instant expiresAt,
                     java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
@@ -124,14 +127,17 @@ public class BillingPlanApprovalService {
                 preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
                 preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef(), paymentMethod, display.brand(), display.last4());
+        return new Resolved(binding(actor, contract, details), details);
+    }
+
+    private PaymentApprovalStore.ApprovalBinding binding(PaymentApprovalActor actor, BillingContractEntity contract, Details details) {
         String contents = json(details);
         String scope = contract.getScopeKind().name() + ":" + contract.getScopeId();
-        PaymentApprovalStore.ApprovalBinding binding = amount.stripeAmountDueNow() == 0
+        return details.initialAmount() == 0
                 ? new PaymentApprovalStore.ZeroAmountBinding(actor.userId().toString(), actor.sessionHash(), "BILLING_PLAN_CHANGE",
-                    scope, previewId.toString(), currency, contents, paymentMethod)
+                    scope, details.previewId().toString(), details.currency(), contents, details.paymentMethod())
                 : new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(), "BILLING_PLAN_CHANGE",
-                    scope, previewId.toString(), amount.stripeAmountDueNow(), currency, contents, paymentMethod);
-        return new Resolved(binding, details);
+                    scope, details.previewId().toString(), details.initialAmount(), details.currency(), contents, details.paymentMethod());
     }
 
     Prepared prepare(PaymentApprovalActor actor, UUID contractId, UUID previewId) {
@@ -160,6 +166,35 @@ public class BillingPlanApprovalService {
     public Details requireApprovedDetails(UUID changeId) {
         if (changeId == null) throw required();
         var attempt = attempts.findByChangeId(changeId).orElseThrow(BillingPlanApprovalService::required);
+        return readApprovedDetails(attempt);
+    }
+
+    /** 手動請求書の追加認証専用。予約済みの承認を再現し、元の承認の期限を使う。 */
+    public ConsumedManualInvoiceApproval requireConsumedManualInvoiceApproval(
+            PaymentApprovalActor actor, BillingContractEntity contract, UUID changeId) {
+        var attempt = requireOwnedAttempt(actor, contract.getId(), changeId, null, null);
+        if (!Objects.equals(actor.sessionHash(), attempt.getSessionHash())) throw required();
+        var details = readApprovedDetails(attempt);
+        var preview = previews.findByIdAndContractIdAndDeletedAtIsNull(details.previewId(), contract.getId())
+                .filter(p -> Objects.equals(p.getActorId(), actor.userId()) && p.getConsumedAt() != null
+                        && p.getScopeKind() == contract.getScopeKind() && Objects.equals(p.getScopeId(), contract.getScopeId())
+                        && Objects.equals(p.getBillingCustomerId(), contract.getBillingCustomerId()))
+                .orElseThrow(BillingPlanApprovalService::required);
+        Instant previewExpiry = preview.getExpiresAt();
+        Instant now = clock.instant();
+        if (previewExpiry == null || !previewExpiry.isAfter(now)
+                || details.initialAmount() <= 0 || !"JPY".equals(details.currency())) throw required();
+        Instant approvalExpiry = approvals.requireConsumedExpiry(attempt.getApprovalId(), binding(actor, contract, details));
+        if (!approvalExpiry.isAfter(clock.instant())) throw required();
+        return new ConsumedManualInvoiceApproval(attempt.getApprovalId(), details, detailsSeal(details),
+                approvalExpiry.isBefore(previewExpiry) ? approvalExpiry : previewExpiry);
+    }
+
+    String detailsSeal(Details details) {
+        return vault.hash(json(details));
+    }
+
+    private Details readApprovedDetails(BillingPlanApprovalAttemptEntity attempt) {
         if (attempt.getApprovedDetailsJson() == null || attempt.getApprovedDetailsJson().isBlank()) throw required();
         requireSafeSnapshot(attempt.getApprovedDetailsJson());
         final Details details;

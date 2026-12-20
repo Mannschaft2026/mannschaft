@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PreparedManualPlanInvoice;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 未配線の保存足場。署名検証・所有権・全明細の照合と切替不能の確証は呼出側の責務。 */
@@ -9,6 +11,19 @@ final class BillingPlanCompensationStore {
 
     record Snapshot(String state, String paidEvent, String switchKey, String refundKey, String refundRef) { }
     record OwnedInvoice(java.util.UUID operationId, String state) { }
+
+    /** 追加認証は送信開始済みで、入金確定前の同一承認にだけ返す。 */
+    Optional<PreparedManualPlanInvoice> findDispatchedInvoice(Reservation r) {
+        return jdbc.query("""
+                SELECT invoice_ref, intent_ref FROM billing_plan_compensation_attempts
+                WHERE operation_id=? AND approval_id=? AND state='PAY_CALLING'
+                  AND BINARY contract_ref=BINARY ? AND BINARY customer_ref=BINARY ? AND BINARY subscription_ref=BINARY ?
+                  AND BINARY payment_method_ref=BINARY ? AND amount=? AND BINARY currency=BINARY ? AND price_snapshot_hash=?
+                  AND BINARY pay_key=BINARY ? AND invoice_ref IS NOT NULL AND intent_ref IS NOT NULL
+                """, (rs, row) -> new PreparedManualPlanInvoice(rs.getString(1), rs.getString(2)),
+                r.operationId(), r.approvalId(), r.contract(), r.customer(), r.subscription(), r.paymentMethod(),
+                r.amount(), r.currency(), r.priceSnapshotHash(), r.payKey()).stream().findFirst();
+    }
 
     /** 予約段階から旧回収と旧 webhook の対象外にする。状態に依存しない。 */
     boolean existsForOperation(java.util.UUID operationId) {

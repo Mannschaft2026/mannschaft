@@ -12,6 +12,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -74,6 +75,11 @@ public class PaymentApprovalService {
 
     public void requireConsumed(UUID id, PaymentApprovalStore.ApprovalBinding binding) {
         if (id == null || !store.isConsumed(id.toString(), binding)) throw required();
+    }
+
+    public Instant requireConsumedExpiry(UUID id, PaymentApprovalStore.ApprovalBinding binding) {
+        if (id == null) throw required();
+        return store.consumedExpiresAt(id.toString(), binding).orElseThrow(this::required);
     }
 
     /** 承認IDを購入予約と決済に一意に結び付ける呼び出し元専用。同じ操作だけを再試行できる。 */

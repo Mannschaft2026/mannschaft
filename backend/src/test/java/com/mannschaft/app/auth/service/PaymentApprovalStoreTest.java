@@ -3,6 +3,7 @@ package com.mannschaft.app.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.Executors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -121,6 +122,24 @@ class PaymentApprovalStoreTest {
         assertThat(store.verify("retry", BINDING)).isFalse();
         org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(4))
                 .until(() -> !store.consumeForRetry("retry", BINDING));
+    }
+
+    @Test
+    void 元の絶対期限を同じ消費済み承認だけ確認できる() {
+        var store = new PaymentApprovalStore(redis, Duration.ofMinutes(1));
+        var other = new PaymentApprovalStore.Binding("user", "other-session", "purchase", "organization",
+                "purchase-key", 1000L, "JPY", "price-and-credits", "payment-method");
+        Instant before = Instant.now();
+        assertThat(store.create("consumed-expiry", BINDING)).isTrue();
+        assertThat(store.consumedExpiresAt("consumed-expiry", BINDING)).isEmpty();
+        assertThat(store.verify("consumed-expiry", BINDING)).isTrue();
+        assertThat(store.consumedExpiresAt("consumed-expiry", BINDING)).isEmpty();
+        assertThat(store.consume("consumed-expiry", BINDING)).isTrue();
+        var expiry = store.consumedExpiresAt("consumed-expiry", BINDING);
+        assertThat(expiry).isPresent();
+        assertThat(expiry.orElseThrow()).isAfter(before).isBefore(Instant.now().plusSeconds(60));
+        assertThat(store.consumedExpiresAt("consumed-expiry", BINDING)).isEqualTo(expiry);
+        assertThat(store.consumedExpiresAt("consumed-expiry", other)).isEmpty();
     }
 
     @Test
