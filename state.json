@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "37f4af03-eb16-41c6-a40f-571f3bf95eca",
+  "operation": "e7976b27-0be8-420a-be8f-2bd35f6cd42c",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1426,7 +1426,7 @@
     "wave-workflow": "",
     "pattern-workflow": "",
     "measurement-window": "親6354404196の10/23 09:40-23:00事前予約、6355206680のユーザー今から実行指示と全担当heavy投入停止周知。10:29-10:31 fresh実確認でWSL稼働distribution0、Windows他Java/Gradleなし、旧worker51516は同世代/親不在/CPU差0。活動Node28724はnpm-cache配下mulmoterminal/server/index.tsで制御系サーバと特定、重いビルドではない。共通gate不在、C空き約30GiB。attempt5時計/34負例/host検証済。各担当の新窓書面宣言は未受領と明記し、ユーザー即時実行指示と現在の実停止確認に基づき殿GO。各run前後の実観測+Windows共通gate、途中の偶発heavy連続検出は保証せず混入時不採用・停止。",
-    "return-targets": "https://github.com/kenta-0420/mannschaft/issues/4022#issuecomment-6471350351 第1ロットDuplicateNameNormalizerのみ3FQCN担当宣言、付録A/L1A非交差/先行対象/移設先確認済。後続164型全体の完了や未宣言ロットへの着手許可ではない。REQ-L1R-BRIDGE-01提供待ち、製品未着手。",
+    "return-targets": "第1ロット https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-6471350351 / 採用 #4352。第2ロット https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7896776236 / facility祝日3型・L1-Aとの非交差・移設先・互換方針照合。後続は個別宣言。",
     "bundle-map": "",
     "pilot-window": "",
     "pilot-continue": "",
