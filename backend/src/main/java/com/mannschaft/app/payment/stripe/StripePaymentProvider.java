@@ -417,6 +417,7 @@ public interface StripePaymentProvider {
     record EscrowReversalDetails(String reversalId, String transferId, long amountMinor, String currency,
                                  java.util.Map<String, String> metadata) { }
     java.util.Optional<EscrowRefundDetails> findEscrowRefund(String paymentIntentId, String attemptId);
+    EscrowRefundDetails retrieveEscrowRefund(String refundId);
     java.util.Optional<EscrowReversalDetails> findEscrowReversal(String transferId, String attemptId);
     EscrowReversalDetails retrieveEscrowReversal(String transferId, String reversalId);
 
