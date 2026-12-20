@@ -127,6 +127,7 @@
       "cancelSuccessFree": "Cancelado. Las funciones afectadas dejan de estar disponibles de inmediato",
       "cancelSuccessPaid": "La cancelación se ha completado. Podrá seguir usándolo hasta el {date}",
       "cancelError": "No se pudo cancelar",
+      "cancelReservedTitle": "Cancelación programada",
       "cancelReservationTitle": "¿Programar la cancelación?",
       "cancelReservationBody": "Podrá usarlo hasta el {endDate}. No se le facturará a partir del {nextBillingDate}.",
       "resumeCancelCta": "Deshacer la cancelación programada",
