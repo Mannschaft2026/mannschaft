@@ -35,13 +35,19 @@ public final class UserEmailRotationState {
     }
 
     public Snapshot lockForSingleWriter() {
-        Snapshot state = lockState();
+        Snapshot state = lockState(false);
         requireSingle(state, keys);
         return state;
     }
 
     public Snapshot lockForWriter() {
-        Snapshot state = lockState();
+        Snapshot state = lockState(false);
+        requireLookupState(state);
+        return state;
+    }
+
+    Snapshot lockForVerification() {
+        Snapshot state = lockState(true);
         requireLookupState(state);
         return state;
     }
@@ -55,7 +61,7 @@ public final class UserEmailRotationState {
         }
     }
 
-    private Snapshot lockState() {
+    private Snapshot lockState(boolean exclusive) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || jdbc.getDataSource() == null
                 || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())
@@ -75,7 +81,7 @@ public final class UserEmailRotationState {
         }
         List<Snapshot> rows = jdbc.query("SELECT active_slot, migration_state, migration_epoch, active_key_id, "
                 + "lookup_key_check, pending_key_id, pending_key_check FROM user_email_key_metadata "
-                + "WHERE singleton_key = 1 FOR SHARE", (rs, row) -> new Snapshot(
+                        + "WHERE singleton_key = 1 FOR " + (exclusive ? "UPDATE" : "SHARE"), (rs, row) -> new Snapshot(
                         rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7)));
         if (rows.size() != 1) throw new IllegalStateException("メール照合状態を一意に取得できません");
