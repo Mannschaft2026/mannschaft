@@ -67,6 +67,7 @@ class UserEmailRotationTransactionMySqlIT {
 
     @MockitoBean private StringRedisTemplate redisTemplate;
     @MockitoSpyBean private UserEmailDualWriteAuthorization dualAuthorization;
+    @MockitoSpyBean private UserEmailRotationQuiescence quiescence;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -77,6 +78,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private AuthService authService;
     @Autowired private UserEmailRotationPageVerifier pageVerifier;
     @Autowired private UserEmailRotationPageBackfill pageBackfill;
+    @Autowired private UserEmailRotationFullVerifier fullVerifier;
     @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
     @BeforeEach
@@ -433,6 +435,97 @@ class UserEmailRotationTransactionMySqlIT {
         } finally {
             jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
             clearDualState();
+        }
+    }
+
+    @Test
+    void fullVerificationPersistsEpochAndTotalOnlyAfterAllPages() {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        org.mockito.Mockito.doNothing().when(quiescence).requireStopped();
+        setDualState();
+        try {
+            insertBackfillOperation(operation, 3L, 3L);
+            jdbc.update("UPDATE user_email_rotation_operations SET phase = 'VERIFY' WHERE id = UUID_TO_BIN(?)",
+                    operation.toString());
+            long epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata WHERE singleton_key = 1", Long.class);
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> withVerificationUsers(false,
+                    () -> fullVerifier.verify(operation, 1, 3)));
+            assertThat(jdbc.queryForObject("SELECT verified_epoch FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)",
+                    Long.class, operation.toString())).isEqualTo(epoch);
+            assertThat(jdbc.queryForObject("SELECT verified_count FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)",
+                    Long.class, operation.toString())).isEqualTo(3L);
+            assertThat(jdbc.queryForObject("SELECT phase FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)",
+                    String.class, operation.toString())).isEqualTo("VERIFIED");
+        } finally {
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+        }
+    }
+
+    @Test
+    void fullVerificationRejectsMissingLastPageAndLeavesEvidenceUnchanged() {
+        assertFullVerificationRejected(true, false, 3, "欠落");
+    }
+
+    @Test
+    void fullVerificationRejectsDifferentEpochAndLeavesEvidenceUnchanged() {
+        assertFullVerificationRejected(false, true, 3, "進捗");
+    }
+
+    @Test
+    void fullVerificationRejectsCountMismatchAndLeavesEvidenceUnchanged() {
+        assertFullVerificationRejected(false, false, 4, "件数");
+    }
+
+    @Test
+    void fullVerificationRejectsUnprovenQuiescence() {
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                fullVerifier.verify(UUID.randomUUID(), 1, 0)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("停止を証明できません");
+    }
+
+    private void assertFullVerificationRejected(boolean missingLast, boolean wrongEpoch, long expected, String reason) {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        org.mockito.Mockito.doNothing().when(quiescence).requireStopped();
+        setDualState();
+        try {
+            insertBackfillOperation(operation, 3L, 3L);
+            jdbc.update("UPDATE user_email_rotation_operations SET phase = 'VERIFY', source_epoch = source_epoch + ? "
+                    + "WHERE id = UUID_TO_BIN(?)", wrongEpoch ? 1 : 0, operation.toString());
+            try (var capture = com.mannschaft.app.support.test.BoundSqlCapture.open()) {
+                assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                        withVerificationUsers(missingLast, () -> fullVerifier.verify(operation, 1, expected))))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining(reason);
+                if (missingLast) {
+                    assertThat(capture.statements().stream().filter(sql -> sql.toUpperCase(java.util.Locale.ROOT)
+                            .contains("FROM USERS") && sql.toUpperCase(java.util.Locale.ROOT)
+                            .contains("FOR SHARE")).count()).isGreaterThanOrEqualTo(3);
+                }
+            }
+            assertThat(jdbc.queryForObject("SELECT verified_epoch IS NULL AND verified_count IS NULL "
+                    + "AND phase = 'VERIFY' FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)",
+                    Boolean.class, operation.toString())).isTrue();
+        } finally {
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+        }
+    }
+
+    private void withVerificationUsers(boolean missingLast, Runnable action) {
+        jdbc.execute("CREATE TEMPORARY TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT, "
+                + "email_lookup VARCHAR(64), email_lookup_next VARCHAR(64))");
+        try {
+            for (long id = 1; id <= 3; id++) {
+                String email = "verification-" + id + "@example.test";
+                var slots = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+                jdbc.update("INSERT INTO users (id, email_ciphertext, email_lookup, email_lookup_next) VALUES (?, ?, ?, ?)",
+                        id, encryptionService.encrypt(email), slots.a(), missingLast && id == 3 ? null : slots.b());
+            }
+            action.run();
+        } finally {
+            jdbc.execute("DROP TEMPORARY TABLE users");
         }
     }
 

@@ -28,6 +28,8 @@ CREATE TABLE user_email_rotation_operations (
     phase VARCHAR(32) NOT NULL,
     high_water_id BIGINT UNSIGNED NULL,
     last_committed_id BIGINT UNSIGNED NULL,
+    verified_epoch BIGINT NULL,
+    verified_count BIGINT UNSIGNED NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     PRIMARY KEY (id),
