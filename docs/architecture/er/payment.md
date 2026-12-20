@@ -335,7 +335,7 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `binary(16)` | NO | （なし） |  |
 | `escrow_id` | `binary(16)` | NO | （なし） |  |
-| `actor_user_id` | `bigint` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(64)` | NO | （なし） |  |
 | `binding_hash` | `varchar(64)` | NO | （なし） |  |
 | `identity_hash` | `varchar(64)` | NO | （なし） |  |
@@ -474,9 +474,9 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `binary(16)` | NO | （なし） |  |
-| `member_payment_id` | `bigint` | NO | （なし） |  |
-| `payment_item_id` | `bigint` | NO | （なし） |  |
-| `actor_user_id` | `bigint` | NO | （なし） |  |
+| `member_payment_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(64)` | NO | （なし） |  |
 | `binding_hash` | `varchar(64)` | NO | （なし） |  |
 | `stripe_payment_intent_id` | `varchar(100)` | NO | （なし） |  |
@@ -490,7 +490,7 @@ erDiagram
 | `stripe_refund_id` | `varchar(100)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
-| `active_payment_id` | `bigint` | YES | NULL |  |
+| `active_payment_id` | `bigint unsigned` | YES | NULL |  |
 | `active_charge_id` | `varchar(100)` | YES | NULL |  |
 
 ### `membership_beneficiary_withdrawal_cancellations`

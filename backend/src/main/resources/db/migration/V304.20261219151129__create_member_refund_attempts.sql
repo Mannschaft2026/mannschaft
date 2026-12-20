@@ -1,9 +1,9 @@
 CREATE TABLE member_refund_attempts (
     id BINARY(16) NOT NULL PRIMARY KEY,
     approval_id BINARY(16) NOT NULL,
-    member_payment_id BIGINT NOT NULL,
-    payment_item_id BIGINT NOT NULL,
-    actor_user_id BIGINT NOT NULL,
+    member_payment_id BIGINT UNSIGNED NOT NULL,
+    payment_item_id BIGINT UNSIGNED NOT NULL,
+    actor_user_id BIGINT UNSIGNED NOT NULL,
     session_hash VARCHAR(64) NOT NULL,
     binding_hash VARCHAR(64) NOT NULL,
     stripe_payment_intent_id VARCHAR(100) NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE member_refund_attempts (
     stripe_refund_id VARCHAR(100) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
-    active_payment_id BIGINT GENERATED ALWAYS AS
+    active_payment_id BIGINT UNSIGNED GENERATED ALWAYS AS
         (CASE WHEN status = 'FAILED' THEN NULL ELSE member_payment_id END) STORED,
     active_charge_id VARCHAR(100) GENERATED ALWAYS AS
         (CASE WHEN status = 'FAILED' THEN NULL ELSE stripe_charge_id END) STORED,
@@ -29,4 +29,4 @@ CREATE TABLE member_refund_attempts (
         (amount_minor > 0 AND captured_minor > 0 AND refunded_minor >= 0
          AND refunded_minor + amount_minor <= captured_minor),
     CONSTRAINT chk_member_refund_status CHECK (status IN ('RESERVED', 'SENDING', 'SUBMITTED', 'SUCCEEDED', 'FAILED'))
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
