@@ -15,31 +15,24 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class BillingAccessRepository {
 
-    private static final String ADMIN_TEAM_SQL = """
-            SELECT COUNT(*)
+    private static final String ROLE_ROWS = """
               FROM user_roles ur
               JOIN roles r ON r.id = ur.role_id
-              JOIN users u ON u.id = ur.user_id
+            """;
+    private static final String ACTIVE_ROLE_ROWS = ROLE_ROWS + " JOIN users u ON u.id = ur.user_id ";
+    private static final String TEAM_ADMIN_SCOPE = """
              WHERE ur.user_id = ?
                AND ur.team_id = ?
                AND ur.organization_id IS NULL
                AND r.name = 'ADMIN'
-               AND u.deleted_at IS NULL
-               AND u.status = 'ACTIVE'
             """;
-
-    private static final String ADMIN_ORG_SQL = """
-            SELECT COUNT(*)
-              FROM user_roles ur
-              JOIN roles r ON r.id = ur.role_id
-              JOIN users u ON u.id = ur.user_id
+    private static final String ORG_ADMIN_SCOPE = """
              WHERE ur.user_id = ?
                AND ur.organization_id = ?
                AND ur.team_id IS NULL
                AND r.name = 'ADMIN'
-               AND u.deleted_at IS NULL
-               AND u.status = 'ACTIVE'
             """;
+    private static final String ACTIVE_USER_FILTER = " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
     private static final String DEPUTY_TEAM_PERMISSION_SQL = """
             SELECT COUNT(*)
@@ -173,10 +166,21 @@ public class BillingAccessRepository {
             return false;
         }
         return switch (scopeKind) {
-            case TEAM -> count(ADMIN_TEAM_SQL, userId, scopeId) > 0;
-            case ORG -> count(ADMIN_ORG_SQL, userId, scopeId) > 0;
+            case TEAM -> count("SELECT COUNT(*) " + ACTIVE_ROLE_ROWS + TEAM_ADMIN_SCOPE + ACTIVE_USER_FILTER, userId, scopeId) > 0;
+            case ORG -> count("SELECT COUNT(*) " + ACTIVE_ROLE_ROWS + ORG_ADMIN_SCOPE + ACTIVE_USER_FILTER, userId, scopeId) > 0;
             case USER -> false;
         };
+    }
+
+    /** users 行をロックした後、既存のMVCCスナップショットに依存せず現在のADMIN割当を読む。 */
+    boolean existsCurrentAdminUnderLock(Long userId, EntitlementScopeKind scopeKind, Long scopeId) {
+        String adminScope = switch (scopeKind) {
+            case TEAM -> TEAM_ADMIN_SCOPE;
+            case ORG -> ORG_ADMIN_SCOPE;
+            case USER -> null;
+        };
+        return adminScope != null && !jdbcTemplate.queryForList(
+                "SELECT ur.id " + ROLE_ROWS + adminScope + " FOR SHARE OF ur", Long.class, userId, scopeId).isEmpty();
     }
 
     public boolean existsDeputyPermissionGroup(

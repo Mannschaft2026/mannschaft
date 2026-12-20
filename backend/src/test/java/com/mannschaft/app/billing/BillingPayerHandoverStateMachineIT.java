@@ -3,6 +3,7 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.admin.entity.FeatureFlagEntity;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
@@ -23,6 +24,7 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -93,6 +95,8 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     @Autowired private CacheManager cacheManager;
     /** PR-4 5巡目 P1-4: 状態遷移そのものを実 DB で検証するため実 Bean を使う（モックでは何も保証されない）。 */
     @Autowired private BillingPayerHandoverTxService handoverTxService;
+    @Autowired private BillingAccessRepository billingAccessRepository;
+    @Autowired private UserRowLockService userRowLockService;
     @Autowired private BillingContractRepository billingContractRepository;
     @Autowired private BillingPayerHandoverRequestRepository handoverRequestRepository;
     @Autowired private ActiveContractPointerRepository activeContractPointerRepository;
@@ -233,6 +237,42 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         assertThat(handover.getNewPayerUserId()).as("承諾者は記録されない").isNull();
         assertThat(handover.getNewContractId()).as("新契約も作られない").isNull();
         assertThat(planPointerContractId()).as("旧 pointer は無傷").isEqualTo(oldContractId);
+    }
+
+    @Test
+    void 承諾は古いAdminを読んだ取引でも降格後の現在権限で拒否する() {
+        UUID handoverId = handoverService.requestHandover(
+                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId).handoverRequestId();
+        Mockito.clearInvocations(billingPaymentGateway);
+        var acceptance = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        acceptance.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var demotion = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        demotion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        assertThatThrownBy(() -> acceptance.executeWithoutResult(tx -> {
+            assertThat(billingAccessRepository.existsAdmin(adminAUserId, EntitlementScopeKind.TEAM, TEAM_ID)).isTrue();
+            demotion.executeWithoutResult(roleTx -> {
+                assertThat(userRowLockService.lock(adminAUserId)).isEqualTo(UserRowLockService.UserState.ACTIVE);
+                int updated = entityManager.createNativeQuery("""
+                        UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'DEPUTY_ADMIN')
+                        WHERE user_id = :userId AND team_id = :teamId AND organization_id IS NULL
+                        """).setParameter("userId", adminAUserId).setParameter("teamId", TEAM_ID).executeUpdate();
+                assertThat(updated).isEqualTo(1);
+            });
+            assertThat(billingAccessRepository.existsAdmin(adminAUserId, EntitlementScopeKind.TEAM, TEAM_ID)).isTrue();
+            handoverTxService.transitionToAccepted(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
+        })).isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR));
+
+        assertThatThrownBy(() -> handoverTxService.transitionToRequiresPaymentMethod(
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId))
+                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                        .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR));
+        var handover = reloadHandover(handoverId);
+        assertThat(handover.getStatus()).isEqualTo(PayerHandoverStatus.REQUESTED);
+        assertThat(handover.getNewContractId()).isNull();
+        assertThat(handover.getCheckoutApprovalId()).isNull();
+        Mockito.verifyNoInteractions(billingPaymentGateway);
     }
 
     // ============================================================
