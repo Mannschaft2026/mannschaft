@@ -38,7 +38,11 @@ public class MemberRefundWithdrawalPrivacyService {
                 SET proof.actor_user_id = NULL, proof.session_hash = NULL, proof.binding_hash = NULL
                 WHERE proof.actor_user_id = ? AND attempt.status IN ('SUCCEEDED', 'FAILED')
                 """, userId);
-        return !Boolean.TRUE.equals(jdbc.queryForObject("""
+        return !hasUnresolvedRefunds(userId);
+    }
+
+    public boolean hasUnresolvedRefunds(long userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM member_refund_attempts
                     WHERE actor_user_id = ? AND status NOT IN ('SUCCEEDED', 'FAILED')

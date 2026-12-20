@@ -168,6 +168,10 @@ public class PaymentPurgeEventListener {
         return !sentinelizeFailed && !stripeFailed && refundsCleared;
     }
 
+    public boolean hasUnresolvedRefunds(long userId) {
+        return refundPrivacy.hasUnresolvedRefunds(userId);
+    }
+
     private boolean clearResolvedRefunds(long userId) {
         try {
             return refundPrivacy.clearResolvedForWithdrawal(userId);

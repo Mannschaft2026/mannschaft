@@ -5,6 +5,7 @@ import com.mannschaft.app.chart.event.ChartPurgeEventListener;
 import com.mannschaft.app.errorreport.event.ErrorReportPurgeEventListener;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
+import com.mannschaft.app.gdpr.event.PaymentPurgeRetryRequestedEvent;
 import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
 import com.mannschaft.app.payment.event.PaymentPurgeEventListener;
 import com.mannschaft.app.proxy.event.ProxyPurgeEventListener;
@@ -150,6 +151,30 @@ class GdprPurgeRetryServiceTest {
             RetryResultResponse result = service.retryDomainPurge(userId, "payment");
 
             assertThat(result.retryCount()).isEqualTo(2); // 1 + 1
+            assertThat(result.succeeded()).isTrue();
+            assertThat(result.queued()).isFalse();
+        }
+
+        @Test
+        @DisplayName("未確定の会費返金がある再試行は受付に留める")
+        void 未確定返金の再試行は受付として記録する() {
+            Long userId = 301L;
+            AccountPurgeCompletionStatusEntity entity = buildPendingEntity(userId, "payment");
+            given(completionStatusRepository.findByUserIdAndDomainName(userId, "payment"))
+                    .willReturn(Optional.of(entity));
+            given(paymentPurgeEventListener.hasUnresolvedRefunds(userId)).willReturn(true);
+
+            RetryResultResponse result = service.retryDomainPurge(userId, "payment");
+
+            assertThat(result.queued()).isTrue();
+            assertThat(result.succeeded()).isFalse();
+            assertThat(result.newStatus()).isEqualTo("PENDING");
+            assertThat(result.retryCount()).isEqualTo(1);
+            assertThat(entity.getCompletedAt()).isNull();
+            var event = ArgumentCaptor.forClass(PaymentPurgeRetryRequestedEvent.class);
+            verify(eventPublisher).publish(event.capture());
+            assertThat(event.getValue().getUserId()).isEqualTo(userId);
+            verify(paymentPurgeEventListener, never()).retryPurge(userId);
         }
     }
 
