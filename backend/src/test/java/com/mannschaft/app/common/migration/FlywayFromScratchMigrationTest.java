@@ -1,5 +1,10 @@
 package com.mannschaft.app.common.migration;
 
+import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.mannschaft.app.cms.migration.FlywayBlogPostSharesDropMigrationTest;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.EncryptionServiceHolder;
@@ -318,6 +323,81 @@ class FlywayFromScratchMigrationTest {
      * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
      * コンテナ起動も Spring コンテキスト起動も増えない。</p>
      */
+    @Test
+    @Order(2)
+    @DisplayName("A裁可: 成立返金の操作者を保持し、照合済み情報だけ消去する")
+    void memberRefundWithdrawalObeysConfirmedOutcome() {
+        migrateFromScratch();
+        var dataSource = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+        var jdbc = new JdbcTemplate(dataSource);
+        var privacy = new MemberRefundWithdrawalPrivacyService(jdbc);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        tx.executeWithoutResult(transaction -> {
+            transaction.setRollbackOnly();
+            long actor = 1_649_001L;
+            var success = insertRefundWithdrawalAttempt(jdbc, actor, 1_649_001L, "SUCCEEDED");
+            var failed = insertRefundWithdrawalAttempt(jdbc, actor, 1_649_002L, "FAILED");
+            var unsent = insertRefundWithdrawalAttempt(jdbc, actor, 1_649_003L, "RESERVED");
+            var unknown = insertRefundWithdrawalAttempt(jdbc, actor, 1_649_004L, "SENDING");
+            var submitted = insertRefundWithdrawalAttempt(jdbc, actor, 1_649_005L, "SUBMITTED");
+            var unrelated = insertRefundWithdrawalAttempt(jdbc, actor + 1, 1_649_006L, "FAILED");
+
+            assertThat(privacy.clearResolvedForWithdrawal(actor)).isFalse();
+            assertThat(readRefundWithdrawalAttempt(jdbc, success))
+                    .containsEntry("actor_user_id", actor)
+                    .containsEntry("stripe_refund_id", "re_1649001")
+                    .containsEntry("session_hash", null).containsEntry("binding_hash", null);
+            assertThat(readRefundWithdrawalAttempt(jdbc, failed))
+                    .containsEntry("actor_user_id", null)
+                    .containsEntry("session_hash", null).containsEntry("binding_hash", null);
+            assertThat(readRefundWithdrawalAttempt(jdbc, unsent))
+                    .containsEntry("status", "FAILED").containsEntry("actor_user_id", null)
+                    .containsEntry("session_hash", null);
+            assertThat(readRefundWithdrawalAttempt(jdbc, unknown))
+                    .containsEntry("status", "SENDING").containsEntry("actor_user_id", actor)
+                    .containsEntry("session_hash", "session-test");
+            assertThat(readRefundWithdrawalAttempt(jdbc, submitted))
+                    .containsEntry("status", "SUBMITTED").containsEntry("actor_user_id", actor)
+                    .containsEntry("session_hash", "session-test");
+            assertThat(readRefundWithdrawalAttempt(jdbc, unrelated)).containsEntry("actor_user_id", actor + 1);
+
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM member_refund_reauthorizations
+                    WHERE actor_user_id = ? AND session_hash = 'session-test'
+                    """, Integer.class, actor)).isEqualTo(2);
+            assertThat(privacy.clearResolvedForWithdrawal(actor)).isFalse();
+            assertThat(privacy.clearResolvedForWithdrawal(actor + 2)).isTrue();
+        });
+    }
+
+    private String insertRefundWithdrawalAttempt(JdbcTemplate jdbc, long actor, long payment, String status) {
+        String id = java.util.UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO member_refund_attempts
+                    (id, approval_id, member_payment_id, payment_item_id, actor_user_id, session_hash, binding_hash,
+                     stripe_payment_intent_id, stripe_charge_id, amount_minor, captured_minor, refunded_minor,
+                     currency, status, stripe_refund_id, created_at, updated_at)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(UUID()), ?, 1, ?, 'session-test', 'binding-test',
+                        ?, ?, 100, 100, 0, 'JPY', ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                """, id, payment, actor, "pi_" + payment, "ch_" + payment, status,
+                "RESERVED".equals(status) || "SENDING".equals(status) ? null : "re_" + payment);
+        jdbc.update("""
+                INSERT INTO member_refund_reauthorizations
+                    (id, member_refund_attempt_id, approval_id, actor_user_id, session_hash, binding_hash, created_at)
+                VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(?), UUID_TO_BIN(UUID()), ?,
+                        'session-test', 'binding-test', UTC_TIMESTAMP(6))
+                """, id, actor);
+        return id;
+    }
+
+    private java.util.Map<String, Object> readRefundWithdrawalAttempt(JdbcTemplate jdbc, String id) {
+        return jdbc.queryForMap("""
+                SELECT CAST(actor_user_id AS SIGNED) AS actor_user_id, status, stripe_refund_id,
+                       session_hash, binding_hash
+                FROM member_refund_attempts WHERE id = UUID_TO_BIN(?)
+                """, id);
+    }
+
     @Test
     @Order(2)
     @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")

@@ -6,6 +6,7 @@ import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
+import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
@@ -33,6 +35,9 @@ class PaymentPurgeEventListenerTest {
 
     @Mock
     private AccountPurgeCompletionStatusRepository completionStatusRepository;
+
+    @Mock
+    private MemberRefundWithdrawalPrivacyService refundPrivacy;
 
     @InjectMocks
     private PaymentPurgeEventListener listener;
@@ -107,6 +112,24 @@ class PaymentPurgeEventListenerTest {
 
         verify(stripeCustomerRepository).findByUserId(USER_ID);
         verify(stripeCustomerRepository, never()).delete(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 結果不明の返金があると削除処理を再試行対象に残す() {
+        given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(false);
+
+        listener.on(new AccountPurgedEvent(USER_ID, "hash"));
+        assertThat(listener.retryPurge(USER_ID)).isFalse();
+
+        verify(completionStatusRepository, never()).findByUserIdAndDomainName(USER_ID, "payment");
+        verify(refundPrivacy, org.mockito.Mockito.times(2)).clearResolvedForWithdrawal(USER_ID);
+    }
+
+    @Test
+    void 返金照合が完了していれば退会の再試行を完了できる() {
+        given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(true);
+
+        assertThat(listener.retryPurge(USER_ID)).isTrue();
     }
 
     @Test

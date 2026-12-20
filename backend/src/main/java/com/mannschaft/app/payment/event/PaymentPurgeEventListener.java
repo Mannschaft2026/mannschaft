@@ -7,6 +7,7 @@ import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.repository.AccountPurgeCompletionStatusRepository;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
+import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -20,11 +21,12 @@ import java.time.LocalDateTime;
 
 /**
  * 30 日後物理削除（{@link AccountPurgedEvent}）を購読し、
- * payment ドメインの 2 種類の越境処理を実行する:
+ * payment ドメインの消去処理を実行する:
  * <ol>
  *   <li>{@code member_payments.user_id} を {@link UserConstants#SENTINEL_USER_ID} に
  *       差し替える（センチネル化）— 支払い履歴は会計税法 7 年保持要件のため保存する</li>
  *   <li>{@code stripe_customers} 行を物理削除する（外部 Stripe 顧客との紐付け解除）</li>
+ *   <li>会費返金の終端試行から一時的な認証情報を除去する</li>
  * </ol>
  *
  * <p><b>三重防御パターン:</b>
@@ -71,12 +73,13 @@ public class PaymentPurgeEventListener {
     private final MemberPaymentRepository memberPaymentRepository;
     private final StripeCustomerRepository stripeCustomerRepository;
     private final AccountPurgeCompletionStatusRepository completionStatusRepository;
+    private final MemberRefundWithdrawalPrivacyService refundPrivacy;
 
     /**
      * {@link AccountPurgedEvent} を購読し、対象ユーザーに紐付く payment ドメイン行を
      * GDPR Art. 17 に従って処理する（センチネル差替 + Stripe 顧客行物理削除）。
      *
-     * <p>2 操作はそれぞれ独立した try-catch で囲み、1 操作が失敗しても他の操作は
+     * <p>各操作は独立した try-catch で囲み、1 操作が失敗しても他の操作は
      * 継続実行する（GDPR 30 日タイムリミット遵守のため）。失敗件は WARN ログを残し、
      * 夜次補正バッチ（Phase D で導入予定）で再処理する運用とする。</p>
      */
@@ -120,8 +123,9 @@ public class PaymentPurgeEventListener {
                 "ユーザー退会 payment purge 完了: userId={}, sentinelizedPayments={}, stripeDeleted={}, sentinelizeFailed={}, stripeFailed={}",
                 userId, sentinelizedPayments, stripeDeleted, sentinelizeFailed, stripeFailed);
 
-        // Phase D-8: 処理完了を completion_status に記録（両操作とも失敗なしの場合のみ SUCCESS とする）
-        if (!sentinelizeFailed && !stripeFailed) {
+        boolean refundsCleared = clearResolvedRefunds(userId);
+        // 結果不明の返金参照は保持し、既存の退会処理の再試行対象に残す。
+        if (!sentinelizeFailed && !stripeFailed && refundsCleared) {
             completionStatusRepository.findByUserIdAndDomainName(userId, "payment")
                     .ifPresent(entity -> {
                         entity.setStatus("SUCCESS");
@@ -160,6 +164,16 @@ public class PaymentPurgeEventListener {
             log.warn("payment purge retry: stripe_customers 削除失敗 userId={}", userId, e);
         }
 
-        return !sentinelizeFailed && !stripeFailed;
+        boolean refundsCleared = clearResolvedRefunds(userId);
+        return !sentinelizeFailed && !stripeFailed && refundsCleared;
+    }
+
+    private boolean clearResolvedRefunds(long userId) {
+        try {
+            return refundPrivacy.clearResolvedForWithdrawal(userId);
+        } catch (RuntimeException failure) {
+            log.warn("payment purge: 会費返金の照合済み参照を消去できません userId={}", userId, failure);
+            return false;
+        }
     }
 }

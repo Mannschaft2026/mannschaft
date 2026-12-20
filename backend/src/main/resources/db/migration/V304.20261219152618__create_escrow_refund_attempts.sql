@@ -2,7 +2,7 @@ CREATE TABLE escrow_refund_attempts (
     id BINARY(16) NOT NULL PRIMARY KEY,
     approval_id BINARY(16) NOT NULL,
     escrow_id BINARY(16) NOT NULL,
-    actor_user_id BIGINT NOT NULL,
+    actor_user_id BIGINT UNSIGNED NOT NULL,
     session_hash VARCHAR(64) NOT NULL,
     binding_hash VARCHAR(64) NOT NULL,
     identity_hash VARCHAR(64) NOT NULL,
@@ -26,4 +26,4 @@ CREATE TABLE escrow_refund_attempts (
     KEY idx_escrow_refund_lookup (escrow_id, status),
     CONSTRAINT chk_escrow_refund_attempt_status CHECK (status IN ('RESERVED', 'COMPLETED')),
     CONSTRAINT chk_escrow_refund_attempt_amount CHECK (requested_amount IS NULL OR requested_amount > 0)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
