@@ -128,6 +128,87 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
         em.clear();
     }
 
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("受領者名の部分一致は自スコープの一致行だけを返す")
+    void recipientPartialMatchReturnsOnlyOwnScope(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", RECIPIENT_PREFIX + "other"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(f.otherReceiptId());
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("一致しない受領者名は空一覧を返す")
+    void recipientNoMatchReturnsEmptyPage(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", "存在しない合成受領者"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Object> rows = com.jayway.jsonpath.JsonPath.read(body, "$.data");
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(rows).isEmpty();
+        assertThat(total.longValue()).isZero();
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("日付と金額の範囲は両端を含む")
+    void dateAndAmountBoundsIncludeEndpoints(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long a = searchReceipt(f, "青空商店", "5500", 2, false);
+        Long b = searchReceipt(f, "青空工房", "7000", 3, true);
+        searchReceipt(f, "青空別店", "9000", 4, false);
+        em.flush();
+        em.clear();
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", "青空").param("issued_from", "2026-04-02")
+                .param("issued_to", "2026-04-03").param("amount_min", "5500")
+                .param("amount_max", "7000"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactlyInAnyOrder(a, b);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(2);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("無効状態で絞る")
+    void voidedFilterSeparatesStates(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long active = searchReceipt(f, "青空商店", "5500", 2, false);
+        Long voided = searchReceipt(f, "青空工房", "7000", 3, true);
+        em.flush();
+        em.clear();
+        for (boolean flag : List.of(false, true)) {
+            MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                    .param("recipient_name", "青空").param("is_voided", Boolean.toString(flag)),
+                    f.users().get(Role.DEPUTY_WITH_MANAGE))).andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            List<Number> ids = com.jayway.jsonpath.JsonPath.read(
+                    result.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data[*].id");
+            assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(flag ? voided : active);
+        }
+    }
+
+    private Long searchReceipt(Fixture f, String name, String amount, int day, boolean voided) {
+        return receipts.save(ReceiptEntity.builder().scopeType(f.scopeType()).scopeId(f.scopeId())
+                .receiptNumber("search-" + UUID.randomUUID()).recipientName(name).issuerName("合成発行者")
+                .description("合成試験").amount(new BigDecimal(amount)).taxAmount(BigDecimal.ZERO)
+                .amountExclTax(new BigDecimal(amount)).paymentDate(LocalDate.of(2026, 4, day))
+                .issuedAt(LocalDate.of(2026, 4, day).atTime(12, 0)).issuedBy(f.users().get(Role.ADMIN))
+                .voidedAt(voided ? LocalDate.of(2026, 4, day).atTime(13, 0) : null).build()).getId();
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ロール × 管理経路（一覧・詳細・PDF）
     // ═════════════════════════════════════════════════════════════════════
