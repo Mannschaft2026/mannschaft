@@ -14,11 +14,13 @@ import com.mannschaft.app.billing.tax.BillingTaxCodeEntity;
 import com.mannschaft.app.billing.tax.BillingTaxCodeRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,15 +35,22 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-// 実BEと同じく起動時に機能を解禁し、既定無効の共有Contextは変更しない。
-@TestPropertySource(properties = "mannschaft.billing.multiple-future-reservations-enabled=true")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PriceRevisionMultipleFutureConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private BillingPriceVersionRepository versions;
     @Autowired private PlanRepository plans;
     @Autowired private BillingTaxCodeRepository taxCodes;
-    @Autowired private PriceRevisionCreateService revisionCreator;
+    @Autowired private AutowireCapableBeanFactory beanFactory;
+
+    private PriceRevisionCreateService revisionCreator;
+
+    @BeforeEach
+    void configureReservationCreator() {
+        // 専用インスタンスだけ解禁し、共有Beanとトランザクションプロキシを保つ。
+        revisionCreator = beanFactory.createBean(PriceRevisionCreateService.class);
+        ReflectionTestUtils.setField(revisionCreator, "multipleFutureReservationsEnabled", true);
+        assertThat(AopUtils.isAopProxy(revisionCreator)).isTrue();
+    }
 
     @Test
     void concurrentCreatesInEmptySeriesWithDifferentBoundariesBothSucceed() throws Exception {
