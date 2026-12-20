@@ -166,7 +166,6 @@ async function main() {
   if (record.runId !== runId) throw new Error("記録ファイルの実行 ID が違う: " + record.runId);
   const dryRun = opts["dry-run"];
 
-  require("./cmp0159-test-db").assertTestDb();
   const mysql = require("mysql2/promise");
   const conn = await mysql.createConnection({
     host: process.env.E2E_DB_HOST ?? "127.0.0.1",

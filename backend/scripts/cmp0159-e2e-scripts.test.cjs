@@ -8,12 +8,22 @@
  * - seed: 記録ファイルを DB のコミットより前に書いて保存を確かめる。保存できなければ DB をロールバックする。
  */
 const test = require("node:test");
+const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { cleanup } = require("./cleanup-cmp0159-e2e.js");
 const { run } = require("./seed-cmp0159-e2e.js");
+
+const F18_KEY_BYTES = Buffer.from(
+  process.env.E2E_F18_ENCRYPTION_KEY_BASE64 ?? "pE8ozQmki8gdQ1nCFC86zcK1SSNJuVRLd7uhdpO4ihc=", "base64");
+function encryptFixture(value) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", F18_KEY_BYTES, iv);
+  const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
+}
 
 const RUN = "2612160001";
 
@@ -27,7 +37,7 @@ function fakeConn({ users = {}, teams = {} } = {}) {
     async rollback() { log.rollback++; },
     async execute(sql, params) {
       log.sql.push({ sql, params });
-      if (sql.startsWith("SELECT email FROM users")) return [users[params[0]] ? [{ email: users[params[0]] }] : []];
+      if (sql.startsWith("SELECT email_ciphertext FROM users")) return [users[params[0]] ? [{ email_ciphertext: encryptFixture(users[params[0]]) }] : []];
       if (sql.startsWith("SELECT slug FROM teams")) return [teams[params[0]] ? [{ slug: teams[params[0]] }] : []];
       if (sql.startsWith("SELECT id, visibility FROM teams")) {
         const id = Object.keys(teams).find((k) => teams[k] === params[0]);
@@ -54,7 +64,7 @@ function record() {
 test("後始末: 別の DB に古い記録を使う（同じ ID のユーザーのメールが違う）と、何も消さずに巻き戻す", async () => {
   const conn = fakeConn({ users: { 101: "real.person@example.com", 102: "e2e-0159-guest-" + RUN + "@test.mannschaft.local" },
     teams: { 201: "e2e-0159-" + RUN + "-private" } });
-  await assert.rejects(() => cleanup(conn, record()), /メールが記録と違う/);
+  await assert.rejects(() => cleanup(conn, record()), /所有確認に失敗/);
   assert.equal(mutations(conn.log).length, 0);
   assert.equal(conn.log.commit, 0);
   assert.equal(conn.log.rollback, 1);
@@ -114,4 +124,22 @@ test("seed: 記録ファイルを書いて読み戻せたあとにだけコミ�
   const rec = { runId: RUN, createdAt: "x", users: {}, teams: {}, membershipIds: [], userRoleIds: [] };
   await run("register-team", { "run-id": RUN, slug: "e2e-0159-" + RUN + "-private" }, conn, file, rec);
   assert.equal(conn.log.commit, 1);
+});
+
+
+test("後始末: 不正な認証タグは削除せず巻き戻す", async () => {
+  const conn = fakeConn();
+  const execute = conn.execute;
+  conn.execute = async (sql, params) => {
+    if (sql.startsWith("SELECT email_ciphertext FROM users")) {
+      const bytes = Buffer.from(encryptFixture("e2e-0159-supporter-" + RUN + "@test.mannschaft.local"), "base64");
+      bytes[bytes.length - 1] ^= 1;
+      return [[{ email_ciphertext: bytes.toString("base64") }]];
+    }
+    return execute(sql, params);
+  };
+  await assert.rejects(() => cleanup(conn, record()), /所有確認に失敗/);
+  assert.equal(mutations(conn.log).length, 0);
+  assert.equal(conn.log.rollback, 1);
+  assert.equal(conn.log.commit, 0);
 });

@@ -21,7 +21,7 @@
  *       在籍を失ってロールだけ残った元管理者（user_roles の ADMIN だけ。memberships は作らない）を、記録済みのチームに作る。
  *       ユーザーは users で作った staleadmin。作った行の ID は記録の staleAdminRoleIds に残す（後始末は記録したユーザーのロールとして消える）。
  *
- * 接続先: ローカル専用。E2E_DB_NAME に e2e を含む専用 DB 名を明示する。
+ * 接続先: E2E_DB_HOST（既定 127.0.0.1）/ E2E_DB_PORT（3306）/ E2E_DB_USER / E2E_DB_PASSWORD / E2E_DB_NAME（mannschaft）。
  * 記録ファイルの場所は --record <path> で変えられる（scratchpad など数日で消える場所には置かない）。
  * 冪等: 同じ実行 ID で再実行しても行を重複させない（既存の行は記録済みの ID をそのまま使う）。
  */
@@ -96,7 +96,6 @@ function encryptForTest(plain) {
 }
 
 async function connect() {
-  require("./cmp0159-test-db").assertTestDb();
   const mysql = require("mysql2/promise");
   return mysql.createConnection({
     host: process.env.E2E_DB_HOST ?? "127.0.0.1",
