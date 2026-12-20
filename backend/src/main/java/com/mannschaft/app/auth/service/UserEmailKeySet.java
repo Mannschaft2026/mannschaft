@@ -3,6 +3,7 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.common.EncryptionService;
 import java.util.Objects;
 import java.util.Arrays;
+import java.util.Base64;
 
 /** メール照合専用の current / next 鍵。共有 EncryptionService の状態は変更しない。 */
 final class UserEmailKeySet {
@@ -27,6 +28,23 @@ final class UserEmailKeySet {
         this.current = new EncryptionService(encryptionKey, currentKey);
         this.nextId = hasNextId ? nextId : null;
         this.next = hasNextId ? new EncryptionService(encryptionKey, nextKey) : null;
+    }
+
+    /** 設定値は明示指定のみ受け、共有鍵への暗黙フォールバックを行わない。 */
+    static UserEmailKeySet fromBase64(String encryptionKey, String currentId, String currentKey,
+            String nextId, String nextKey) {
+        if (encryptionKey == null || encryptionKey.isBlank()
+                || currentKey == null || currentKey.isBlank()) {
+            throw new IllegalArgumentException("メール照合鍵の設定が不完全です");
+        }
+        try {
+            byte[] aes = Base64.getDecoder().decode(encryptionKey);
+            byte[] current = Base64.getDecoder().decode(currentKey);
+            byte[] next = nextKey == null || nextKey.isBlank() ? null : Base64.getDecoder().decode(nextKey);
+            return new UserEmailKeySet(aes, currentId, current, nextId, next);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("メール照合鍵の設定が不正です");
+        }
     }
 
     String currentId() {
