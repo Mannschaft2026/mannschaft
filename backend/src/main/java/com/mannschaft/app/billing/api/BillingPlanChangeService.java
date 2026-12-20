@@ -222,8 +222,8 @@ public class BillingPlanChangeService {
             prepared = newTransactionTemplate.execute(tx -> prepare(actorId, contractId, request, requestBody, link, false, actor, true).reservation());
         } else prepared = first.reservation();
         var saved = approval.requireApprovedDetails(prepared.changeId());
-        String approvedSeal = detailsSeal(approved);
-        if (!approved.equals(saved) || !approvedSeal.equals(detailsSeal(saved))) {
+        String approvedSeal = approval.detailsSeal(approved);
+        if (!approved.equals(saved) || !approvedSeal.equals(approval.detailsSeal(saved))) {
             throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
         }
         var terms = new com.mannschaft.app.payment.stripe.StripePaymentProvider.ManualPlanInvoiceTerms(
@@ -243,11 +243,6 @@ public class BillingPlanChangeService {
         var current = changeRepository.findByIdAndDeletedAtIsNull(prepared.changeId())
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
         return new BillingContractChangeResponse(current.getId(), current.getStatus(), current.getEffectiveAt());
-    }
-
-    private String detailsSeal(BillingPlanApprovalService.Details details) {
-        try { return sha256(objectMapper.writeValueAsString(details)); }
-        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("承認内容を検証できません", e); }
     }
 
     /** operation → contract → change の順でロックし、同一 Invoice だけを一度保存する。 */

@@ -4,9 +4,11 @@ import com.mannschaft.app.common.token.BearerSecretValkeyKey;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
@@ -24,6 +26,10 @@ public class PaymentApprovalStore {
             if current ~= ARGV[1] then return 0 end
             redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
             return 1
+            """, Long.class);
+    private static final DefaultRedisScript<Long> CONSUMED_EXPIRY = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+            return redis.call('PEXPIRETIME', KEYS[1])
             """, Long.class);
     private final StringRedisTemplate redis;
     private final Duration lifetime;
@@ -84,6 +90,12 @@ public class PaymentApprovalStore {
     public boolean consume(String id, ApprovalBinding binding) { return transition(id, binding, "V", "C"); }
     public boolean isConsumed(String id, ApprovalBinding binding) {
         return value("C", binding).equals(redis.opsForValue().get(key(id)));
+    }
+
+    /** 同一の消費済み承認から期限を読み取る。状態も既存TTLも変えない。 */
+    Optional<Instant> consumedExpiresAt(String id, ApprovalBinding binding) {
+        Long expiresAt = redis.execute(CONSUMED_EXPIRY, List.of(key(id)), value("C", binding));
+        return expiresAt != null && expiresAt > 0 ? Optional.of(Instant.ofEpochMilli(expiresAt)) : Optional.empty();
     }
 
     /** 同一操作だけ既存の消費結果を再利用する。承認を検証待ちへ戻さず期限も延ばさない。 */
