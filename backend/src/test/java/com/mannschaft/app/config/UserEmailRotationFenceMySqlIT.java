@@ -15,7 +15,8 @@ import org.testcontainers.containers.MySQLContainer;
 class UserEmailRotationFenceMySqlIT {
     @Test
     void oldWriterMustBeExcludedBeforeDualState() throws Exception {
-        try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")) {
+        try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
+                .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"))) {
             mysql.start();
             try (Connection admin = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
                  Statement s = admin.createStatement()) {
