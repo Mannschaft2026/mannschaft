@@ -8,6 +8,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +25,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class BillingManualPlanInvoiceSettlementServiceTest {
+    private final Instant now = Instant.parse("2026-12-19T03:00:00Z");
     private final UUID operation = UUID.randomUUID();
     private final UUID contractId = UUID.randomUUID();
     private final UUID oldBand = UUID.randomUUID();
@@ -44,7 +48,8 @@ class BillingManualPlanInvoiceSettlementServiceTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final BillingManualPlanInvoiceSettlementService service = new BillingManualPlanInvoiceSettlementService(
-            operations, changes, contracts, prices, confirmation, store, provider, transactions, events);
+            operations, changes, contracts, prices, confirmation, store, provider, transactions, events,
+            Clock.fixed(now, ZoneOffset.UTC));
     private BillingContractChangeEntity change;
 
     @BeforeEach
@@ -58,7 +63,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         when(store.read(operationRef)).thenReturn(new BillingPlanCompensationStore.Snapshot("PAID", "evt_invoice_paid",
                 null, null, null));
         change = BillingContractChangeEntity.builder().contractId(contractId).stripeSubscriptionRef("sub_test")
-                .fromPriceBandVersionId(oldBand).toPriceBandVersionId(newBand).createdBy(42L).build();
+                .fromPriceBandVersionId(oldBand).toPriceBandVersionId(newBand).organizationId(76L).createdBy(42L).build();
         when(changes.findByOperationIdAndDeletedAtIsNull(operation)).thenReturn(Optional.of(change));
         when(contracts.findByIdAndDeletedAtIsNull(contractId)).thenReturn(Optional.of(
                 BillingContractEntity.builder().pspCustomerRef("cus_test").pspSubscriptionRef("sub_test").build()));
@@ -109,7 +114,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         assertThat(service.reconcile(invoice, terms)).isEqualTo(BillingManualPlanInvoiceSettlementService.Result.REFUNDED);
         verify(provider).refundManualPlanInvoice(refundTerms, refundKey);
         verify(confirmation).confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
-        verify(events).publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(42L));
+        verify(events).publishEvent(new BillingManualPlanRefundedEvent(operation, 76L, now));
         verify(confirmation, never()).confirmManualPaid(operation, "in_test", "pi_test", switchKey, store);
     }
 
@@ -130,7 +135,7 @@ class BillingManualPlanInvoiceSettlementServiceTest {
         verify(provider, never()).refundManualPlanInvoice(any(), anyString());
         verify(provider, never()).switchPaidPlanWithoutProration(terms, true);
         verify(confirmation).confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
-        verify(events).publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(42L));
+        verify(events).publishEvent(new BillingManualPlanRefundedEvent(operation, 76L, now));
     }
 
     @Test

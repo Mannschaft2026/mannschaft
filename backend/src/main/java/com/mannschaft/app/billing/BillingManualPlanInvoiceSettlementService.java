@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -26,22 +27,23 @@ public class BillingManualPlanInvoiceSettlementService {
     private final StripePaymentProvider stripe;
     private final TransactionTemplate transaction;
     private final ApplicationEventPublisher events;
+    private final Clock clock;
 
     @Autowired
     public BillingManualPlanInvoiceSettlementService(BillingContractOperationSagaService operations,
             BillingContractChangeRepository changes, BillingContractRepository contracts,
             BillingPriceBandVersionRepository prices, BillingPlanChangeConfirmationService confirmation,
             JdbcTemplate jdbc, StripePaymentProvider stripe, PlatformTransactionManager manager,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events, Clock clock) {
         this(operations, changes, contracts, prices, confirmation, new BillingPlanCompensationStore(jdbc), stripe,
-                manager, events);
+                manager, events, clock);
     }
 
     BillingManualPlanInvoiceSettlementService(BillingContractOperationSagaService operations,
             BillingContractChangeRepository changes, BillingContractRepository contracts,
             BillingPriceBandVersionRepository prices, BillingPlanChangeConfirmationService confirmation,
             BillingPlanCompensationStore attempts, StripePaymentProvider stripe, PlatformTransactionManager manager,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events, Clock clock) {
         this.operations = operations;
         this.changes = changes;
         this.contracts = contracts;
@@ -51,6 +53,7 @@ public class BillingManualPlanInvoiceSettlementService {
         this.stripe = stripe;
         this.transaction = new TransactionTemplate(manager);
         this.events = events;
+        this.clock = clock;
     }
 
     public enum Result { APPLIED, REFUNDED, AWAITING_RESULT }
@@ -153,7 +156,8 @@ public class BillingManualPlanInvoiceSettlementService {
                     refund.intentRef(), refund.amount(), reservation.currency())) return Result.AWAITING_RESULT;
             var change = changes.findByOperationIdAndDeletedAtIsNull(invoice.operationId()).orElseThrow(this::conflict);
             confirmation.confirmFailed(change, "MANUAL_PLAN_CHANGE_FULLY_REFUNDED");
-            events.publishEvent(new BillingManualPlanRefundNotificationListener.Refunded(change.getCreatedBy()));
+            events.publishEvent(new BillingManualPlanRefundedEvent(
+                    invoice.operationId(), change.getOrganizationId(), clock.instant()));
             return Result.REFUNDED;
         });
     }
