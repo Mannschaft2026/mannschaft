@@ -33,6 +33,20 @@ final class UserEmailRotationDdlCheckpoint {
     }
 
     private void advance(UUID operationId, String expectedPhase, String nextPhase, boolean requireSchema) {
+        requireEvidence(operationId, expectedPhase, requireSchema);
+        if (jdbc.update("UPDATE user_email_rotation_operations SET phase = ?, updated_at = UTC_TIMESTAMP(6) "
+                        + "WHERE id = UUID_TO_BIN(?) AND active_key = 1 AND phase = ?",
+                nextPhase, operationId.toString(), expectedPhase) != 1) {
+            throw new IllegalStateException("メール照合の DDL 進捗を記録できません");
+        }
+    }
+
+    /** ロックは呼出し元の TX 終了まで保持する。 */
+    void requirePromotionEvidence(UUID operationId) {
+        requireEvidence(operationId, "DDL_APPLIED", true);
+    }
+
+    private void requireEvidence(UUID operationId, String expectedPhase, boolean requireSchema) {
         if (operationId == null) throw new IllegalArgumentException("メール照合の操作指定が不正です");
         // 停止証明は未実装につき本番では常時拒否する。DDL と昇格を実行する経路は持たない。
         quiescence.requireStopped();
@@ -63,11 +77,6 @@ final class UserEmailRotationDdlCheckpoint {
             else UserEmailRotationSchemaCheck.requireBeforeDdlConstraint(connection);
             return null;
         });
-        if (jdbc.update("UPDATE user_email_rotation_operations SET phase = ?, updated_at = UTC_TIMESTAMP(6) "
-                        + "WHERE id = UUID_TO_BIN(?) AND active_key = 1 AND phase = ?",
-                nextPhase, operationId.toString(), expectedPhase) != 1) {
-            throw new IllegalStateException("メール照合の DDL 進捗を記録できません");
-        }
     }
 
     private static Long number(Object value) {
