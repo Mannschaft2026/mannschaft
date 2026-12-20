@@ -24,14 +24,16 @@ import java.util.UUID;
 public class PaymentRequestPaymentCoordinator {
 
     private final PaymentRequestPaymentTransactionService transactionService;
+    private final PaymentRequestApprovalService approvalDetails;
     private final StripeCustomerRepository stripeCustomerRepository;
     private final StripePaymentProvider stripePaymentProvider;
     private final ConnectChargeService connectChargeService;
 
     public PaymentRequestPayResult pay(Long teamId, UUID requestId, Long actorUserId, String session,
                                        String idempotencyKey, UUID approvalId) {
+        var issuerDisplay = approvalDetails.issuerDisplayForPayment(teamId, requestId, actorUserId);
         PaymentRequestPaymentTransactionService.PreparedPayment payment =
-                transactionService.prepare(teamId, requestId, actorUserId, session, idempotencyKey, approvalId);
+                transactionService.prepare(teamId, requestId, actorUserId, session, idempotencyKey, approvalId, issuerDisplay);
 
         if (payment.attemptStatus() == PaymentRequestPaymentAttemptStatus.SUCCEEDED) {
             return new PaymentRequestPayResult(payment.paymentRequestId(), payment.escrowTransactionId(), null, null);
