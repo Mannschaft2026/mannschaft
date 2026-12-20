@@ -96,3 +96,57 @@ test('運営: 課金マスタの既存リンクから価格改定の作成フォ
     expect(oldRequests).toEqual([])
   } finally { await context.close() }
 })
+
+test('運営: 390px の検索結果ゼロ件を表示する', async ({ browser, baseURL }) => {
+  test.skip(closed, '開放環境で検証')
+  if (!password) throw new Error('TEST_USER_PASSWORD が未設定')
+  const context = await browser.newContext({ baseURL, locale: 'ja-JP', viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  const oldRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/system-admin/module-pricing')) oldRequests.push(request.method())
+  })
+  try {
+    await loginViaApi(page, { email: accounts.operator, password }, { apiBaseUrl: API, deferNavigation: true })
+    await page.goto('/admin/module-pricing', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('heading', { name: '価格改定一覧' })).toBeVisible({ timeout: 60_000 })
+    await page.locator('#pr-filter-product-key').fill(`no-result-${Date.now()}`)
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/system-admin/billing/price-revisions' && r.request().method() === 'GET')
+    await page.getByRole('button', { name: '検索' }).click()
+    expect((await response).status()).toBe(200)
+    await expect(page.getByText('データがありません').filter({ visible: true })).toBeVisible()
+    expect(oldRequests).toEqual([])
+  } finally { await context.close() }
+})
+
+test('運営: 一覧 503 の後に検索すると実 API で復旧する', async ({ browser, baseURL }) => {
+  test.skip(closed, '開放環境で検証')
+  if (!password) throw new Error('TEST_USER_PASSWORD が未設定')
+  const context = await browser.newContext({ baseURL, locale: 'ja-JP', viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  let injected = 0
+  const oldRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/system-admin/module-pricing')) oldRequests.push(request.method())
+  })
+  await page.route('**/api/v1/system-admin/billing/price-revisions**', async route => {
+    if (route.request().method() === 'GET' && injected === 0) {
+      injected++
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+    } else await route.continue()
+  })
+  try {
+    await loginViaApi(page, { email: accounts.operator, password }, { apiBaseUrl: API, deferNavigation: true })
+    await page.goto('/admin/module-pricing', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('alert').filter({ hasText: '読み込みに失敗しました' })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('データがありません').filter({ visible: true })).toHaveCount(0)
+    await page.locator('#pr-filter-product-key').fill(`no-result-${Date.now()}`)
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/system-admin/billing/price-revisions' && r.request().method() === 'GET' && r.status() === 200)
+    await page.getByRole('button', { name: '検索' }).click()
+    expect((await response).status()).toBe(200)
+    await expect(page.getByRole('alert').filter({ hasText: '読み込みに失敗しました' })).toHaveCount(0)
+    await expect(page.getByText('データがありません').filter({ visible: true })).toBeVisible()
+    expect(injected).toBe(1)
+    expect(oldRequests).toEqual([])
+  } finally { await context.close() }
+})
