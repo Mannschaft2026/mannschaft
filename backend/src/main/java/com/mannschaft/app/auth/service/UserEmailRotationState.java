@@ -1,0 +1,45 @@
+package com.mannschaft.app.auth.service;
+
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/** writer の TX で状態行を共有ロックするための境界。DUAL は未対応として拒否する。 */
+@Component
+final class UserEmailRotationState {
+    record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
+            String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) { }
+
+    private final JdbcTemplate jdbc;
+    private final UserEmailKeySet keys;
+
+    UserEmailRotationState(JdbcTemplate jdbc, UserEmailKeySet keys) {
+        this.jdbc = jdbc;
+        this.keys = keys;
+    }
+
+    Snapshot lockForSingleWriter() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("メール照合状態にはトランザクションが必要です");
+        }
+        List<Snapshot> rows = jdbc.query("SELECT active_slot, migration_state, migration_epoch, active_key_id, "
+                + "lookup_key_check, pending_key_id, pending_key_check FROM user_email_key_metadata "
+                + "WHERE singleton_key = 1 FOR SHARE", (rs, row) -> new Snapshot(
+                        rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4),
+                        rs.getString(5), rs.getString(6), rs.getString(7)));
+        if (rows.size() != 1) throw new IllegalStateException("メール照合状態を一意に取得できません");
+        Snapshot state = rows.get(0);
+        requireSingle(state, keys);
+        return state;
+    }
+
+    static void requireSingle(Snapshot state, UserEmailKeySet keys) {
+        if (state == null || !"A".equals(state.activeSlot()) || !"SINGLE".equals(state.state())
+                || state.epoch() < 0 || state.pendingKeyId() != null || state.pendingKeyCheck() != null
+                || !keys.currentId().equals(state.activeKeyId())
+                || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())) {
+            throw new IllegalStateException("メール照合状態または鍵の設定が不正です");
+        }
+    }
+}
