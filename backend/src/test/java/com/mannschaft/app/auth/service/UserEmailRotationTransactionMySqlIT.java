@@ -61,6 +61,8 @@ class UserEmailRotationTransactionMySqlIT {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.hikari.data-source-properties.queryInterceptors",
+                com.mannschaft.app.support.test.BoundSqlCapture.class::getName);
     }
 
     @MockitoBean private StringRedisTemplate redisTemplate;
@@ -378,8 +380,16 @@ class UserEmailRotationTransactionMySqlIT {
             jdbc.update("UPDATE users SET email_lookup_next = NULL WHERE id = ?", first);
             jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", "f".repeat(64), second);
             insertBackfillOperation(operation, first - 1, second);
-            assertThatThrownBy(() -> tx.execute(status -> pageBackfill.backfillPage(operation, 2)))
-                    .isInstanceOf(IllegalStateException.class);
+            java.util.List<String> statements;
+            try (var capture = com.mannschaft.app.support.test.BoundSqlCapture.open()) {
+                assertThatThrownBy(() -> tx.execute(status -> pageBackfill.backfillPage(operation, 2)))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("メール照合値が一致しません");
+                statements = capture.statements();
+            }
+            assertThat(statements.stream().anyMatch(sql -> sql.toUpperCase(java.util.Locale.ROOT)
+                    .startsWith("UPDATE USERS SET EMAIL_LOOKUP_NEXT"))).isTrue();
+            assertThat(statements.stream().noneMatch(sql -> sql.toUpperCase(java.util.Locale.ROOT)
+                    .startsWith("UPDATE USER_EMAIL_ROTATION_OPERATIONS"))).isTrue();
             assertThat(jdbc.queryForObject("SELECT email_lookup_next IS NULL FROM users WHERE id = ?",
                     Boolean.class, first)).isTrue();
             assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
