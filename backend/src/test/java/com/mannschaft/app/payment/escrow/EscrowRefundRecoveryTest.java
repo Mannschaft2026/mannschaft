@@ -36,7 +36,7 @@ class EscrowRefundRecoveryTest {
                 .operation("REFUND").feeBearer(bearer).requestedAmount(100L).currency("JPY")
                 .stripeRefundAmount(stripeAmount).stripePaymentIntentId("pi_old").stripeChargeId("ch_old")
                 .stripeTransferId("tr_old").stripeRefundedBefore(0L).refundSequence(1).settlementAmount(100L).residualBefore(975L)
-                .status(EscrowRefundAttempt.Status.RESERVED).dispatchStartedAt(java.time.LocalDateTime.now()).build();
+                .status(EscrowRefundAttempt.Status.RESERVED).dispatchStartedAt(java.time.Instant.now()).build();
         attempt.setId(attemptId);
         var quote = new ConnectChargeService.RefundQuote(escrow, EscrowStatus.CAPTURED, "JPY", "pi_old", account,
                 bearer, 100L, stripeAmount, 975L, bearer == FeeBearer.PAYER, bearer == FeeBearer.PAYEE,
