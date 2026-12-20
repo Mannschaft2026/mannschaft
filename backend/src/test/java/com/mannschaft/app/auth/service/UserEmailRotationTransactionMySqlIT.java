@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
-import com.mannschaft.app.support.test.FakeOAuthProviders;
 import jakarta.persistence.EntityManager;
 import java.sql.DriverManager;
 import java.util.Map;
@@ -53,7 +52,6 @@ class UserEmailRotationTransactionMySqlIT {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
-        FakeOAuthProviders.registerProperties(registry);
     }
 
     @MockitoBean private StringRedisTemplate redisTemplate;
