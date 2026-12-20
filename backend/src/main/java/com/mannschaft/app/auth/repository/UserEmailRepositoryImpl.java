@@ -3,12 +3,12 @@ package com.mannschaft.app.auth.repository;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.service.UserEmailLookup;
 import com.mannschaft.app.auth.service.UserEmailRotationState;
+import com.mannschaft.app.common.EncryptionServiceHolder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 通常検索と退会済みを含む検索の対象範囲を維持する。 */
 public class UserEmailRepositoryImpl implements UserEmailRepository {
@@ -88,7 +88,9 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
         boolean deleted = ((Number) selected[11]).intValue() != 0;
         if (!Objects.equals(candidate.getEmailLookup(), slotA)
                 || !Objects.equals(candidate.getEmailLookupNext(), slotB)
-                || (candidate.getDeletedAt() != null) != deleted) return Optional.empty();
+                || (candidate.getDeletedAt() != null) != deleted
+                || !Objects.equals(candidate.getEmail(),
+                        EncryptionServiceHolder.getEncryptionService().decrypt(ciphertext))) return Optional.empty();
         UserEmailLookup.SearchKeys candidateKeys = lookup.searchKeys(candidate.getEmail());
         if (!Objects.equals(candidateKeys.a(), slotA)
                 || (slotB != null && !Objects.equals(candidateKeys.b(), slotB))) return Optional.empty();
@@ -99,7 +101,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
         return Optional.of(candidate);
     }
 
-    /** 書込み可能TXでは再照合と同時に行をロックし、commitまで変更を待たせる。 */
+    /** 同じ状態と保存値が現時点でも成立する場合だけ返す。 */
     private boolean stillMatches(Long id, UserEmailLookup.SearchKeys keys, UserEmailRotationState.Snapshot state,
             String slotA, String slotB, String ciphertext, boolean includingDeleted) {
         String sql = "SELECT u.id FROM user_email_key_metadata m STRAIGHT_JOIN users u ON u.id = :id "
@@ -109,10 +111,6 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 + "AND " + MATCH + " AND u.email_lookup <=> :storedA AND u.email_lookup_next <=> :storedB "
                 + "AND BINARY u.email_ciphertext = BINARY :ciphertext "
                 + (includingDeleted ? "" : "AND u.deleted_at IS NULL ");
-        boolean jpaWriteTx = TransactionSynchronizationManager.isActualTransactionActive()
-                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()
-                && TransactionSynchronizationManager.hasResource(entityManager.getEntityManagerFactory());
-        if (jpaWriteTx) sql += "FOR SHARE";
         Query query = entityManager.createNativeQuery(sql).setParameter("id", id)
                 .setParameter("slot", state.activeSlot()).setParameter("state", state.state())
                 .setParameter("epoch", state.epoch()).setParameter("keyId", state.activeKeyId())
