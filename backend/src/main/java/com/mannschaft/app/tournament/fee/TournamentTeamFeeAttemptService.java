@@ -9,8 +9,10 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.PaymentStatus;
 import com.mannschaft.app.payment.service.TeamHostedPaymentFacade;
-import java.time.LocalDateTime;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -39,8 +41,13 @@ public class TournamentTeamFeeAttemptService {
             rs.getString("session_hash"), rs.getString("client_key_hash"),
             read(rs.getString("binding_json")), rs.getLong("member_payment_id"), rs.getString("stripe_customer_id"),
             rs.getString("stripe_session_id"), rs.getString("attempt_state"),
-            rs.getObject("sending_started_at", LocalDateTime.class) == null ? null :
-                    rs.getObject("sending_started_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+            sendingStartedAt(rs));
+
+    private static Instant sendingStartedAt(ResultSet result) throws SQLException {
+        var stored = result.getObject("sending_started_at", LocalDateTime.class);
+        return stored == null ? null : stored.toInstant(ZoneOffset.UTC);
+    }
+
     public TournamentTeamFeeAttemptService(JdbcTemplate jdbc, TeamHostedPaymentFacade payments,
             ObjectMapper json, PlatformTransactionManager manager) {
         this.jdbc = jdbc; this.payments = payments; this.json = json;
@@ -98,11 +105,11 @@ public class TournamentTeamFeeAttemptService {
             }
             String customer = validateAndCustomer.apply(a);
             if ("RESERVED".equals(a.state())) {
-                var now = LocalDateTime.now(ZoneOffset.UTC);
                 jdbc.update("UPDATE tournament_team_fee_approval_attempts SET stripe_customer_id=?, attempt_state='SENDING', "
-                        + "sending_started_at=? WHERE approval_id=? AND attempt_state='RESERVED'", customer, now, id.toString());
-                return new Attempt(a.id(), a.payer(), a.team(), a.item(), a.session(), a.keyHash(), a.binding(),
-                        a.paymentId(), customer, a.stripeSessionId(), "SENDING", now.toInstant(ZoneOffset.UTC));
+                        + "sending_started_at=UTC_TIMESTAMP(6) WHERE approval_id=? AND attempt_state='RESERVED'",
+                        customer, id.toString());
+                return jdbc.queryForObject("SELECT * FROM tournament_team_fee_approval_attempts WHERE approval_id=?",
+                        mapper, id.toString());
             }
             return a;
         });
