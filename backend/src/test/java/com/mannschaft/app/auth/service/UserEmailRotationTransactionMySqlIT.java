@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import jakarta.persistence.EntityManager;
 import java.sql.DriverManager;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -72,6 +73,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private UserEmailLookup emailLookup;
     @Autowired private AuthService authService;
     @Autowired private UserEmailRotationPageVerifier pageVerifier;
+    @Autowired private UserEmailRotationPageBackfill pageBackfill;
     @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
     @BeforeEach
@@ -334,6 +336,66 @@ class UserEmailRotationTransactionMySqlIT {
         } finally {
             clearDualState();
         }
+    }
+
+    @Test
+    void backfillPageFillsMissingValueAndCommitsCursor() {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            Long first = tx.execute(status -> insertDualUser("fill-a-"));
+            Long second = tx.execute(status -> insertDualUser("fill-b-"));
+            jdbc.update("UPDATE users SET email_lookup_next = NULL WHERE id = ?", first);
+            insertBackfillOperation(operation, first - 1, second);
+            var summary = tx.execute(status -> pageBackfill.backfillPage(operation, 2));
+            assertThat(summary.count()).isEqualTo(2);
+            assertThat(summary.lastId()).isEqualTo(second);
+            assertThat(summary.hasMore()).isFalse();
+            assertThat(jdbc.queryForObject("SELECT email_lookup_next IS NOT NULL FROM users WHERE id = ?",
+                    Boolean.class, first)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
+                    + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isEqualTo(second);
+            var verified = tx.execute(status -> pageVerifier.verifyPage(first - 1, 2));
+            assertThat(verified.count()).isEqualTo(2);
+        } finally {
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+        }
+    }
+
+    @Test
+    void backfillPageMismatchRollsBackPriorRowAndCursor() {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            Long first = tx.execute(status -> insertDualUser("rollback-a-"));
+            Long second = tx.execute(status -> insertDualUser("rollback-b-"));
+            jdbc.update("UPDATE users SET email_lookup_next = NULL WHERE id = ?", first);
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", "f".repeat(64), second);
+            insertBackfillOperation(operation, first - 1, second);
+            assertThatThrownBy(() -> tx.execute(status -> pageBackfill.backfillPage(operation, 2)))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(jdbc.queryForObject("SELECT email_lookup_next IS NULL FROM users WHERE id = ?",
+                    Boolean.class, first)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
+                    + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isEqualTo(first - 1);
+        } finally {
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+        }
+    }
+
+    private void insertBackfillOperation(UUID id, Long cursor, Long highWater) {
+        Long epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata WHERE singleton_key = 1",
+                Long.class);
+        jdbc.update("INSERT INTO user_email_rotation_operations (id, active_key, source_epoch, source_slot, "
+                        + "target_slot, phase, high_water_id, last_committed_id, created_at, updated_at) "
+                        + "VALUES (UUID_TO_BIN(?), 1, ?, 'A', 'B', 'BACKFILL', ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+                id.toString(), epoch, highWater, cursor);
     }
 
     private Long insertDualUser(String prefix) {
