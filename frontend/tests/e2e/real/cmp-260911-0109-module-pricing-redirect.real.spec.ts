@@ -54,13 +54,15 @@ for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
       const response = await page.goto('/admin/module-pricing', { waitUntil: 'domcontentloaded' })
       if (closed) {
         expect(response?.status()).toBe(404)
-        await expect(page.getByTestId('error-page-feature-disabled')).toBeVisible()
+        await expect(page.getByTestId('error-page-feature-disabled')).toHaveCount(1)
+        expect(destinationRequests).toEqual([])
         await expect(page.getByRole('heading', { name: '価格改定一覧' })).toHaveCount(0)
       } else if (actor === 'operator') {
         await expect(page).toHaveURL(/\/system-admin\/price-revisions\/?$/, { timeout: 60_000 })
         await waitForHydration(page)
         await expect(page.getByRole('heading', { name: '価格改定一覧' })).toBeVisible({ timeout: 60_000 })
       } else {
+        await expect(page).toHaveURL(actor === 'anonymous' ? /\/login(?:\?|$)/ : /\/dashboard(?:\?|$)/, { timeout: 60_000 })
         await waitForHydration(page)
         await expect(page.getByRole('heading', { name: '価格改定一覧' })).toHaveCount(0)
         await expect(page.getByRole('button', { name: 'create-price-revision' })).toHaveCount(0)
