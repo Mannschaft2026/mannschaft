@@ -36,7 +36,10 @@ import java.util.Objects;
 @PersonalData(category = "account")
 @Entity
 @EntityListeners(UserEmailEntityListener.class)
-@Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uq_users_email_lookup", columnNames = "email_lookup"))
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_users_email_lookup", columnNames = "email_lookup"),
+        @UniqueConstraint(name = "uq_users_email_lookup_next", columnNames = "email_lookup_next")
+})
 @DynamicUpdate
 @SQLRestriction("deleted_at IS NULL")
 @Getter
@@ -50,6 +53,10 @@ public class UserEntity extends BaseEntity {
 
     @Column(name = "email_lookup", nullable = false, length = 64)
     private String emailLookup;
+
+    /** 次の鍵版へ移るための予備スロット。SINGLE 状態では NULL。 */
+    @Column(name = "email_lookup_next", length = 64)
+    private String emailLookupNext;
 
     @Transient
     private String loadedEmail;
