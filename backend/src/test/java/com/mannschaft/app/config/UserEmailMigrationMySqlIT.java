@@ -61,7 +61,7 @@ class UserEmailMigrationMySqlIT {
     @Test
     void singleSlotBAllowsCurrentKeyAloneOnStartup() throws Exception {
         try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
-                .withCommand("--log-bin-trust-function-creators=1")) {
+                .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"))) {
             mysql.start();
             byte[] shared = new byte[32];
             byte[] active = new byte[32];
@@ -69,20 +69,28 @@ class UserEmailMigrationMySqlIT {
             Arrays.fill(active, (byte) 9);
             var old = new com.mannschaft.app.auth.service.UserEmailKeySet(shared, "old", shared, null, null);
             var current = new com.mannschaft.app.auth.service.UserEmailKeySet(shared, "new", active, null, null);
-            var encryption = new EncryptionService(shared, shared);
-            var flyway = Flyway.configure().dataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())
-                    .locations("classpath:db/migration").load();
-            var startup = new FlywayRepairConfig();
-            startup.flywayMigrationStrategy(encryption, old, "").migrate(flyway);
-            try (var connection = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
-                 var promote = connection.prepareStatement("UPDATE user_email_key_metadata SET active_slot = 'B', "
-                         + "migration_epoch = 5, active_key_id = ?, lookup_key_check = ? WHERE singleton_key = 1")) {
-                promote.setString(1, current.currentId());
-                promote.setString(2, current.current("users.email.lookup-key-check:v1"));
-                assertThat(promote.executeUpdate()).isEqualTo(1);
-                assertThatThrownBy(() -> startup.flywayMigrationStrategy(encryption, old, "").migrate(flyway))
+
+            try (Connection connection = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword());
+                 Statement sql = connection.createStatement()) {
+                sql.execute("CREATE TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT NOT NULL, "
+                        + "email_lookup VARCHAR(64) UNIQUE, email_lookup_next VARCHAR(64) NOT NULL UNIQUE)");
+                sql.execute("CREATE TABLE user_email_key_metadata (singleton_key TINYINT PRIMARY KEY, active_slot CHAR(1), "
+                        + "migration_state VARCHAR(16), migration_epoch BIGINT, active_key_id VARCHAR(100), "
+                        + "lookup_key_check CHAR(64), pending_key_id VARCHAR(100), pending_key_check CHAR(64))");
+                try (var metadata = connection.prepareStatement("INSERT INTO user_email_key_metadata VALUES "
+                        + "(1, 'B', 'SINGLE', 5, ?, ?, NULL, NULL)")) {
+                    metadata.setString(1, current.currentId());
+                    metadata.setString(2, current.current("users.email.lookup-key-check:v1"));
+                    metadata.executeUpdate();
+                }
+
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(connection, old, false))
                         .isInstanceOf(IllegalStateException.class);
-                startup.flywayMigrationStrategy(encryption, current, "").migrate(flyway);
+                UserEmailMigration.verifyKey(connection, current, false);
+
+                sql.execute("ALTER TABLE users MODIFY email_lookup_next VARCHAR(64) NULL");
+                assertThatThrownBy(() -> UserEmailMigration.verifyKey(connection, current, false))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("NOT NULL");
             }
         }
     }
