@@ -10,7 +10,14 @@ import org.springframework.stereotype.Component;
 public class UserEmailLookup {
     public enum Slot { A, B }
 
-    public record SlotValues(String a, String b) { }
+    public record SlotValues(String a, String b) {
+        @Override public String toString() { return "SlotValues[redacted]"; }
+    }
+
+    /** 照合値自体を文字列化して出力しない。 */
+    public record SearchKeys(String a, String b) {
+        @Override public String toString() { return "SearchKeys[redacted]"; }
+    }
 
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;
@@ -23,6 +30,12 @@ public class UserEmailLookup {
     public String key(String email) {
         String input = weightedInput(email);
         return input == null ? null : keys.current(input);
+    }
+
+    public SearchKeys searchKeys(String email) {
+        String input = weightedInput(email);
+        if (input == null) return new SearchKeys(null, null);
+        return new SearchKeys(keys.current(input), keys.nextId() == null ? null : keys.next(input));
     }
 
     /** 準備中の二重書込み用。呼出しには別途状態・epoch の保護が必要。 */

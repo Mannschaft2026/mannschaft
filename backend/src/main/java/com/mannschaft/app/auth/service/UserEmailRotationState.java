@@ -42,12 +42,17 @@ public final class UserEmailRotationState {
 
     public Snapshot lockForWriter() {
         Snapshot state = lockState();
-        if ("SINGLE".equals(state.state())) {
+        requireLookupState(state);
+        return state;
+    }
+
+    /** 読取SQLと同じスナップショットで取得した metadata を検証する。 */
+    public void requireLookupState(Snapshot state) {
+        if (state != null && "SINGLE".equals(state.state())) {
             requireSingle(state, keys);
         } else {
             requireDual(state, keys, dualAuthorization);
         }
-        return state;
     }
 
     private Snapshot lockState() {
