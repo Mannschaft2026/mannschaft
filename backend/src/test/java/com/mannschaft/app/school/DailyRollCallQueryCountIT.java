@@ -125,6 +125,12 @@ class DailyRollCallQueryCountIT extends SchoolAttendanceAuthzFixture {
         assertThat(inserted.getFamilyNoticeId()).isEqualTo(notice);
         assertThat(inserted.getCreatedAt()).isNotNull().isEqualTo(inserted.getUpdatedAt());
         assertThat(inserted.getRecordedAt()).isEqualTo(inserted.getCreatedAt());
+        // JVM の既定タイムゾーンを経由せず、DB に保存された生の日時が UTC の現在時刻と一致することを確かめる。
+        assertThat(tx.<Long>execute(s -> count("""
+                SELECT COUNT(*) FROM daily_attendance_records
+                WHERE id IN (?1, ?2)
+                  AND updated_at BETWEEN TIMESTAMPADD(MINUTE, -2, UTC_TIMESTAMP()) AND UTC_TIMESTAMP()
+                """, updated.getId(), inserted.getId()))).isEqualTo(2L);
     }
 
     private StatementCounts saveAndCount(LocalDate day, List<Long> students, Scenario scenario) throws Exception {
