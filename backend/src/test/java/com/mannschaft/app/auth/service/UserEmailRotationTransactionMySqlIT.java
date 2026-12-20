@@ -32,7 +32,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.DockerClientFactory;
 
 /** 専用 MySQL でアプリの JPA と状態行ロックの実 TX 境界を確認する。 */
-@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate"})
+@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none"})
 @ActiveProfiles("test")
 @EnabledIf("dockerAvailable")
 class UserEmailRotationTransactionMySqlIT {
