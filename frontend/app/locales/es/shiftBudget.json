@@ -73,9 +73,13 @@
       "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'."
     },
     "consumption": {
-      "openByUser": "Desglose por miembro",
+      "openSummary": "Desglose del consumo",
+      "byWorkDate": "Por día de trabajo",
+      "workDate": "Día de trabajo",
+      "workDateEmpty": "No hay detalles de consumo por día de trabajo",
+      "totalHours": "Total {hours} horas",
       "user": "ID de usuario: {id}",
-      "total": "Total {amount} {currency} / {hours} horas",
+      "total": "Total {amount} / {hours} horas",
       "recordedRate": "Tarifa horaria al registrar",
       "hours": "Horas",
       "zeroHistory": "Historial registrado con importe cero (revisar tarifa horaria)",

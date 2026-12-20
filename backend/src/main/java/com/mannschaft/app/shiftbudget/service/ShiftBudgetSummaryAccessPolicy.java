@@ -15,19 +15,12 @@ public class ShiftBudgetSummaryAccessPolicy {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
-    /** SYSも実所属・VIEWを必須とし、詳細を返せるADMINかを返す。 */
+    /** 全ロールで実所属と VIEW を必須とし、記録時給の内訳を閲覧できる ADMIN かを返す。 */
     boolean requireViewAndDetectAdmin(Long userId, Long organizationId) {
         if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")
                 || !accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", "BUDGET_VIEW")) {
             throw new BusinessException(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED);
         }
         return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", "BUDGET_ADMIN");
-    }
-
-    /** 集計後の表示判定。所属・VIEW・ADMINのいずれかが失効すれば閲覧者の形状に伏せる。 */
-    boolean isBudgetAdmin(Long userId, Long organizationId) {
-        return scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")
-                && accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", "BUDGET_VIEW")
-                && accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", "BUDGET_ADMIN");
     }
 }

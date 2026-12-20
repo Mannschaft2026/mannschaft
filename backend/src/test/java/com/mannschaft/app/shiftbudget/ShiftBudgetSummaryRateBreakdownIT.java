@@ -79,6 +79,8 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
         summary(userId, organizationId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.by_user[0].amount").value(9600))
                 .andExpect(jsonPath("$.data.by_user[0].hours").value(16))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-01"))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(9600))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown.length()").value(2))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(0))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hours").value(8))
@@ -113,6 +115,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
         record("1400", "1", ShiftBudgetConsumptionStatus.CONFIRMED, true);
         summary(userId, organizationId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.by_user[0].hours").value(1))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].hours").value(1))
                 .andExpect(jsonPath("$.data.by_user[0].rate_breakdown.length()").value(1));
     }
 
@@ -137,13 +140,13 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void SYSの実組織閲覧権限では個人内訳を返さない() throws Exception {
+    void SYSの実組織閲覧権限で人別を返し記録時給を出さない() throws Exception {
         grant(true, false);
         record("1200", "1", ShiftBudgetConsumptionStatus.PLANNED, false);
         summary(userId, organizationId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.flags[0]").value("BY_USER_HIDDEN"))
-                .andExpect(jsonPath("$.data.by_user").isArray())
-                .andExpect(jsonPath("$.data.by_user").isEmpty());
+                .andExpect(jsonPath("$.data.flags").isEmpty())
+                .andExpect(jsonPath("$.data.by_user[0].user_id").value(userId))
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath());
     }
 
     @Test
@@ -155,13 +158,23 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 通常の閲覧者にも個人時給を返さない() throws Exception {
+    void 通常の閲覧者は二人の勤務日と時間と金額を取得できる() throws Exception {
         grant(false, false);
-        record("1200", "1", ShiftBudgetConsumptionStatus.PLANNED, false);
+        recordForUser(userId, "1000", "3", ShiftBudgetConsumptionStatus.PLANNED, false);
+        recordForUser(userId + 1, "1000", "3", ShiftBudgetConsumptionStatus.CONFIRMED, false);
         summary(userId, organizationId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.by_user").isArray())
-                .andExpect(jsonPath("$.data.by_user").isEmpty())
-                .andExpect(jsonPath("$.data.flags[0]").value("BY_USER_HIDDEN"));
+                .andExpect(jsonPath("$.data.flags").isEmpty())
+                .andExpect(jsonPath("$.data.by_user.length()").value(2))
+                .andExpect(jsonPath("$.data.by_user[0].user_id").value(userId))
+                .andExpect(jsonPath("$.data.by_user[1].user_id").value(userId + 1))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-01"))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].work_date").value("2026-06-01"))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].hours").value(3))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].hours").value(3))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(3000))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].amount").value(3000))
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.by_user[1].rate_breakdown").doesNotHaveJsonPath());
     }
 
     @Test
@@ -173,7 +186,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     @Test
     void 別組織の予算担当でも他組織の割当は取得できない() throws Exception {
         Long otherOrganizationId = insertOrganization();
-        grant(otherOrganizationId, false, true);
+        grant(otherOrganizationId, false, false);
         summary(userId, otherOrganizationId).andExpect(status().isNotFound());
     }
 
