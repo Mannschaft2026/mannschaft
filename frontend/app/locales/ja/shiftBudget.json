@@ -84,9 +84,13 @@
       "deleteBlocked": "確定済みの消化が {count} 件残っているため、このままでは削除できません。先に「確定済み消化を見る」から解除してください。"
     },
     "consumption": {
-      "openByUser": "人別内訳",
+      "openSummary": "消化内訳",
+      "byWorkDate": "勤務日別明細",
+      "workDate": "勤務日",
+      "workDateEmpty": "勤務日別の消化明細はありません",
+      "totalHours": "合計 {hours} 時間",
       "user": "利用者 ID: {id}",
-      "total": "合計 {amount} {currency} / {hours} 時間",
+      "total": "合計 {amount} / {hours} 時間",
       "recordedRate": "記録時点の時給",
       "hours": "時間",
       "zeroHistory": "0円で記録された履歴（時給要確認）",

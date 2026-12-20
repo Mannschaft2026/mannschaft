@@ -38,7 +38,7 @@ mockNuxtImport('useShiftBudgetApi', () => () => ({
   listAllocations, getConsumptionSummary: vi.fn(), listClosePeriods, executeMonthlyClose,
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget, ensureLoaded }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget: ref(true), ensureLoaded }),
 }))
 // 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
 vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {

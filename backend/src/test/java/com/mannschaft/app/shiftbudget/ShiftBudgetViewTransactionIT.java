@@ -123,10 +123,14 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 閲覧専用会員の消化サマリが個人別を隠し正常コミットする() {
+    void 閲覧専用会員の消化サマリが人別明細を返し正常コミットする() {
         var result = readOnly().execute(tx -> summaryFacade.getConsumptionSummary(org, allocation));
-        assertThat(result.byUser()).isEmpty();
-        assertThat(result.flags()).containsExactly("BY_USER_HIDDEN");
+        assertThat(result.byUser()).singleElement().satisfies(row -> {
+            assertThat(row.workDateBreakdown()).singleElement()
+                    .satisfies(day -> assertThat(day.workDate()).isEqualTo(LocalDate.of(2026, 6, 1)));
+            assertThat(row.rateBreakdown()).isEmpty();
+        });
+        assertThat(result.flags()).isEmpty();
         assertThat(result.consumedAmount()).isEqualByComparingTo("1200");
     }
 

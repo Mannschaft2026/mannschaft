@@ -73,9 +73,13 @@
       "deleteBlocked": "仍有 {count} 条已确定的消耗，因此无法直接删除。请先通过“查看已确定的消耗”解除。"
     },
     "consumption": {
-      "openByUser": "成员明细",
+      "openSummary": "消化明细",
+      "byWorkDate": "按工作日查看",
+      "workDate": "工作日期",
+      "workDateEmpty": "暂无按工作日记录的消化明细",
+      "totalHours": "合计 {hours} 小时",
       "user": "用户 ID：{id}",
-      "total": "合计 {amount} {currency} / {hours} 小时",
+      "total": "合计 {amount} / {hours} 小时",
       "recordedRate": "记录时的时薪",
       "hours": "小时",
       "zeroHistory": "以零金额记录的历史（时薪待确认）",

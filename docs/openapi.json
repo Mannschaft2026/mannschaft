@@ -65653,6 +65653,55 @@
         }
       }
     },
+    "/api/v1/person-reports/platform": {
+      "post": {
+        "tags": [
+          "person-report-controller"
+        ],
+        "operationId": "createPlatformPersonReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "受付完了",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCreated"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "受付上限",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pdf-signatures/verify": {
       "post": {
         "tags": [
@@ -117474,6 +117523,47 @@
         }
       }
     },
+    "/api/v1/admin/moderation/person-reports/{id}/outcome": {
+      "patch": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "recordPlatformPersonReportOutcome",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Outcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePlatformOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/feedbacks/{id}/status": {
       "patch": {
         "tags": [
@@ -136712,7 +136802,7 @@
         "tags": [
           "シフト予算 集計 (F08.7)"
         ],
-        "summary": "シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み)",
+        "summary": "シフト予算消化サマリの人別・勤務日別の内訳を取得",
         "operationId": "getConsumptionSummary",
         "parameters": [
           {
@@ -157655,6 +157745,79 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReportResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/moderation/person-reports": {
+      "get": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "listPlatformPersonReports",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/moderation/person-reports/{id}": {
+      "get": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "getPlatformPersonReport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
                 }
               }
             }
@@ -210031,6 +210194,39 @@
           }
         }
       },
+      "PlatformCreate": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SPAM",
+              "HARASSMENT",
+              "INAPPROPRIATE",
+              "VIOLENCE",
+              "MISINFORMATION",
+              "COPYRIGHT",
+              "OTHER"
+            ]
+          },
+          "targetKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetType": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "PdfSignatureVerifyRequest": {
         "type": "object",
         "properties": {
@@ -232004,6 +232200,29 @@
           }
         }
       },
+      "ApiResponsePlatformOutcome": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlatformOutcome"
+          }
+        }
+      },
+      "PlatformOutcome": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateActionMemoRequest": {
         "type": "object",
         "properties": {
@@ -249882,7 +250101,7 @@
           },
           "by_user": {
             "type": "array",
-            "description": "予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。",
+            "description": "人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。",
             "items": {
               "$ref": "#/components/schemas/UserConsumptionDto"
             }
@@ -249947,6 +250166,7 @@
           },
           "rate_breakdown": {
             "type": "array",
+            "description": "記録時給別の内訳。予算管理権限を持つ場合に返す。",
             "items": {
               "$ref": "#/components/schemas/HourlyRateConsumptionDto"
             }
@@ -249954,6 +250174,30 @@
           "user_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "work_date_breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkDateConsumptionDto"
+            }
+          }
+        }
+      },
+      "WorkDateConsumptionDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
