@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.UserConstants;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
+import com.mannschaft.app.payment.escrow.EscrowRefundWithdrawalPrivacyService;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -40,6 +42,9 @@ class PaymentPurgeEventListenerTest {
 
     @Mock
     private MemberRefundWithdrawalPrivacyService refundPrivacy;
+
+    @Mock
+    private EscrowRefundWithdrawalPrivacyService escrowRefundPrivacy;
 
     @InjectMocks
     private PaymentWithdrawalCleanupService cleanup;
@@ -137,11 +142,38 @@ class PaymentPurgeEventListenerTest {
     @Test
     void 返金照合が完了していれば退会の再試行を完了できる() {
         given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(true);
+        given(escrowRefundPrivacy.clearForWithdrawal(USER_ID)).willReturn(true);
 
         assertThat(listener.retryPurge(USER_ID)).isTrue();
         listener.on(new AccountPurgedEvent(USER_ID, "hash"));
 
         verify(completion).markDomainSuccess(USER_ID, "payment");
+    }
+
+    @Test
+    void エスクロー返金を先に照合し未確定なら他の消去後も完了にしない() {
+        given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(true);
+
+        listener.on(new AccountPurgedEvent(USER_ID, "hash"));
+
+        var order = inOrder(escrowRefundPrivacy, memberPaymentRepository, stripeCustomerRepository, refundPrivacy);
+        order.verify(escrowRefundPrivacy).clearForWithdrawal(USER_ID);
+        order.verify(memberPaymentRepository).anonymizeUserId(USER_ID, UserConstants.SENTINEL_USER_ID);
+        order.verify(stripeCustomerRepository).findByUserId(USER_ID);
+        order.verify(refundPrivacy).clearResolvedForWithdrawal(USER_ID);
+        verify(completion, never()).markDomainSuccess(USER_ID, "payment");
+    }
+
+    @Test
+    void エスクロー照合に失敗しても他の消去は続行する() {
+        given(escrowRefundPrivacy.clearForWithdrawal(USER_ID)).willThrow(new IllegalStateException("DB error"));
+        given(refundPrivacy.clearResolvedForWithdrawal(USER_ID)).willReturn(true);
+
+        assertThat(listener.retryPurge(USER_ID)).isFalse();
+
+        verify(memberPaymentRepository).anonymizeUserId(USER_ID, UserConstants.SENTINEL_USER_ID);
+        verify(stripeCustomerRepository).findByUserId(USER_ID);
+        verify(refundPrivacy).clearResolvedForWithdrawal(USER_ID);
     }
 
     @Test

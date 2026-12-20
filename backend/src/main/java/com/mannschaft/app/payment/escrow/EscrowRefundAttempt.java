@@ -26,9 +26,10 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private UUID approvalId;
     @Column(name = "escrow_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID escrowId;
-    @Column(name = "actor_user_id", nullable = false)
+    @Column(name = "actor_user_id")
     private Long actorUserId;
-    @Column(name = "session_hash", nullable = false, length = 64)
+    /** 旧行を段階移行する間の列。新規試行にセッションは保存しない。 */
+    @Column(name = "session_hash", length = 64)
     private String sessionHash;
     @Column(name = "binding_hash", nullable = false, length = 64)
     private String bindingHash;
@@ -42,6 +43,22 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private Long stripeRefundAmount;
     @Column(name = "requested_amount")
     private Long requestedAmount;
+    @Column(name = "stripe_payment_intent_id", length = 100)
+    private String stripePaymentIntentId;
+    @Column(name = "stripe_charge_id", length = 100)
+    private String stripeChargeId;
+    @Column(name = "stripe_transfer_id", length = 100)
+    private String stripeTransferId;
+    @Column(name = "dispatch_started_at")
+    private Instant dispatchStartedAt;
+    @Column(name = "stripe_refunded_before")
+    private Long stripeRefundedBefore;
+    @Column(name = "refund_sequence")
+    private Integer refundSequence;
+    @Column(name = "settlement_amount")
+    private Long settlementAmount;
+    @Column(name = "residual_before")
+    private Long residualBefore;
     @Enumerated(EnumType.STRING)
     @Column(name = "fee_bearer", nullable = false, length = 8)
     private FeeBearer feeBearer;
@@ -69,6 +86,17 @@ public class EscrowRefundAttempt extends UuidV7Entity {
         if (status == null) status = Status.RESERVED;
         if (createdAt == null) createdAt = Instant.now();
         if (updatedAt == null) updatedAt = createdAt;
+    }
+
+    /** 外部送信の前に独立して commit。結果不明時に同じ返金を新規起票しない。 */
+    public void markSending() {
+        if (status != Status.RESERVED || dispatchStartedAt != null || !"REFUND".equals(operation)
+                || stripePaymentIntentId == null || stripeChargeId == null || stripeTransferId == null
+                || refundSequence == null || settlementAmount == null || residualBefore == null || stripeRefundedBefore == null) {
+            throw new IllegalStateException("返金試行の送信正本がありません");
+        }
+        dispatchStartedAt = Instant.now();
+        updatedAt = dispatchStartedAt;
     }
 
     public void complete(ConnectChargeService.RefundResult result) {

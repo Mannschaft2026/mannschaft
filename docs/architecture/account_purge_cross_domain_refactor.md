@@ -925,6 +925,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `error_report_occurrences` | `user_id` | 匿名化 | `ErrorReportPurgeEventListener` が user_id・IP・UA を NULL 化 |
 | `error_reports` | `user_id` | 要裁可 | エラー報告本体の報告者（occurrence のみ匿名化済み） |
 | `escrow_refund_attempts` | `actor_user_id` | 保持 | CMP-261215-0852 裁可A。個別返金の成立を正本と照合した場合だけ操作者を会計記録と同じ期間保持する。照合済みの未成立は匿名化し、結果不明は照合完了まで保全する。 |
+| `escrow_refund_reauthorizations` | `actor_user_id` | 強消去 | CMP-261215-0852 裁可A。個別返金を照合した証明行を退会処理で消去する。結果が確定していない証明は照合まで保全する。 |
 | `event_care_notification_logs` | `care_recipient_user_id` / `watcher_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `event_checkins` | `roll_call_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `event_registrations` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
@@ -1057,7 +1058,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `reflection_spaced_reminders` | `user_id` | 強消去 | 本PRで追加。退会30日後の強匿名化で所有列一括DELETE（御裁可済）。既存 reflection 強消去 TX に同梱 |
 | `reflection_themes` | `user_id` | 要裁可 | 本人専用の本文（既存方針は本文を対象外としたが、他者と共有しない私有本文の保持根拠は未裁定） |
 | `refresh_tokens` | `user_id` | 強消去 | `AccountPurgeService` 本体TX（auth トークン・認証情報） |
-| `refunds` | `refunded_by_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
+| `refunds` | `refunded_by_user_id` | 保持 | 会計・契約・決済記録。エスクローを経由する手動返金で失敗が照合済みの行は、裁可Aに従い操作者と理由詳細を匿名化する。 |
 | `registered_vehicles` | `user_id` | 要裁可 | 本人の車両情報・定期来客（区画契約の根拠か本人データか） |
 | `registration_pending_invites` | `user_id` | 要裁可 | 招待付き新規登録の保留（CMP-261107-1833）。招待トークンのハッシュ・招待先ID・状態のみで氏名等は持たない。users の物理削除で CASCADE 削除されるが、論理削除・強匿名化では残る。auth 側の強消去リスナーで消すか、invite_token_claims と同じく保持とするかは未裁定 |
 | `reservation_lines` | `default_staff_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |

@@ -15,6 +15,18 @@ public class EscrowRefundSubmissionService {
     private final EscrowRefundAttemptRepository attempts;
     private final ConnectChargeService charges;
 
+    /** REFUND の送信担当を Stripe 呼び出しより先に一度だけ確定する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claim(UUID escrowId, UUID approvalId, EscrowRefundApprovalService.Request request,
+                         PaymentApprovalActor actor) {
+        var attempt = approvals.lockApproved(escrowId, approvalId, request, actor).attempt();
+        if (!"REFUND".equals(attempt.getOperation()) || attempt.getStatus() == EscrowRefundAttempt.Status.COMPLETED) return true;
+        if (attempt.getStatus() != EscrowRefundAttempt.Status.RESERVED || attempt.getDispatchStartedAt() != null) return false;
+        attempt.markSending();
+        attempts.saveAndFlush(attempt);
+        return true;
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ConnectChargeService.RefundResult submit(UUID escrowId, UUID approvalId,
             EscrowRefundApprovalService.Request request, PaymentApprovalActor actor) {
@@ -24,8 +36,11 @@ public class EscrowRefundSubmissionService {
             return new ConnectChargeService.RefundResult(escrowId, attempt.getResultStatus(),
                     attempt.getRefundedAmount(), attempt.getResidualAmount());
         }
+        if ("REFUND".equals(attempt.getOperation()) && attempt.getDispatchStartedAt() == null) {
+            throw new IllegalStateException("送信担当が確定していません");
+        }
         var result = charges.refundInApprovedTransaction(escrowId, attempt.getRequestedAmount(),
-                attempt.getFeeBearer(), attempt.getReason(), attempt.getReasonDetail(), actor.userId(), locked.quote());
+                attempt.getFeeBearer(), attempt.getReason(), attempt.getReasonDetail(), actor.userId(), locked.quote(), attempt.getId());
         attempt.complete(result);
         attempts.saveAndFlush(attempt);
         return result;

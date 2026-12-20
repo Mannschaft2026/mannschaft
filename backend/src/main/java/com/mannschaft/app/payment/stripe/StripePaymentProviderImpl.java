@@ -1200,6 +1200,93 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public ConnectRefundInfo createConnectRefund(String paymentIntentId, long amountMinor, String reason,
+            boolean reverseTransfer, boolean refundApplicationFee, String idempotencyKey, Map<String, String> metadata) {
+        try {
+            RefundCreateParams.Builder builder = RefundCreateParams.builder().setPaymentIntent(paymentIntentId)
+                    .setAmount(amountMinor).setReverseTransfer(reverseTransfer).setRefundApplicationFee(refundApplicationFee)
+                    .putAllMetadata(metadata);
+            RefundCreateParams.Reason mapped = toRefundReason(reason);
+            if (mapped != null) builder.setReason(mapped);
+            Refund refund = Refund.create(builder.build(), RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new ConnectRefundInfo(refund.getId(), refund.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public Optional<EscrowRefundDetails> findEscrowRefund(String paymentIntentId, String attemptId) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || attemptId == null || attemptId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            var params = RefundListParams.builder().setPaymentIntent(paymentIntentId).setLimit(100L).build();
+            var matches = new java.util.ArrayList<EscrowRefundDetails>();
+            int scanned = 0;
+            for (Refund refund : Refund.list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                var metadata = refund.getMetadata();
+                if (metadata == null || !attemptId.equals(metadata.get("mannschaftEscrowRefundAttempt"))) continue;
+                if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
+                        || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                matches.add(new EscrowRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(),
+                        refund.getCharge(), refund.getAmount(), refund.getCurrency(), refund.getTransferReversal(), Map.copyOf(metadata)));
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public Optional<EscrowReversalDetails> findEscrowReversal(String transferId, String attemptId) {
+        if (transferId == null || transferId.isBlank() || attemptId == null || attemptId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            Transfer transfer = Transfer.retrieve(transferId);
+            var params = com.stripe.param.TransferReversalCollectionListParams.builder().setLimit(100L).build();
+            var matches = new java.util.ArrayList<EscrowReversalDetails>();
+            int scanned = 0;
+            for (var reversal : transfer.getReversals().list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                var metadata = reversal.getMetadata();
+                if (metadata == null || !attemptId.equals(metadata.get("mannschaftEscrowRefundAttempt"))) continue;
+                if (reversal.getId() == null || reversal.getTransfer() == null || reversal.getAmount() == null || reversal.getCurrency() == null) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                matches.add(new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(),
+                        reversal.getCurrency(), Map.copyOf(metadata)));
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public EscrowReversalDetails retrieveEscrowReversal(String transferId, String reversalId) {
+        if (transferId == null || transferId.isBlank() || reversalId == null || reversalId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            var reversal = Transfer.retrieve(transferId).getReversals().retrieve(reversalId);
+            if (reversal.getId() == null || reversal.getTransfer() == null || reversal.getAmount() == null || reversal.getCurrency() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var metadata = reversal.getMetadata() == null ? Map.<String, String>of() : Map.copyOf(reversal.getMetadata());
+            return new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(), reversal.getCurrency(), metadata);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public String retrieveTransferDestination(String transferId) {
         if (transferId == null || transferId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         try {
@@ -1281,6 +1368,17 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             log.info("Stripe Transfer 巻き戻し（reversal）: transferId={}, amount={}", transferId, amountMinor);
         } catch (StripeException e) {
             log.error("Stripe Transfer 巻き戻し失敗: transferId={}, amount={}", transferId, amountMinor, e);
+            throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public void reverseTransfer(String transferId, long amountMinor, String idempotencyKey, Map<String, String> metadata) {
+        try {
+            Transfer transfer = Transfer.retrieve(transferId);
+            var params = TransferReversalCollectionCreateParams.builder().setAmount(amountMinor).putAllMetadata(metadata).build();
+            transfer.getReversals().create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        } catch (StripeException e) {
             throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
