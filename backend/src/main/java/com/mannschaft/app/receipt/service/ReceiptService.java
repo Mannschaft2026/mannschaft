@@ -584,6 +584,42 @@ public class ReceiptService {
         return PagedResponse.of(data, meta);
     }
 
+    /** 認可後に非PII条件で候補を絞り、名前指定時のみ上限を確認してから照合する。 */
+    public PagedResponse<ReceiptSummaryResponse> listReceipts(ReceiptScopeType scopeType, Long scopeId,
+            int page, int size, Long actorUserId, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
+            BigDecimal amountMin, BigDecimal amountMax, Boolean voided) {
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
+        if ((issuedFrom != null && issuedTo != null && issuedFrom.isAfter(issuedTo))
+                || (amountMin != null && amountMin.signum() < 0)
+                || (amountMax != null && amountMax.signum() < 0)
+                || (amountMin != null && amountMax != null && amountMin.compareTo(amountMax) > 0)) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        Pageable pageable = PageRequest.of(page, size);
+        LocalDateTime from = issuedFrom == null ? null : issuedFrom.atStartOfDay();
+        LocalDateTime to = issuedTo == null ? null : issuedTo.atTime(23, 59, 59, 999_999_000);
+        String name = recipientName == null ? "" : recipientName.strip();
+        if (name.isEmpty()) {
+            Page<ReceiptEntity> result = receiptRepository.findSearchPage(scopeType, scopeId, from, to,
+                    amountMin, amountMax, voided, pageable);
+            return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(result.getContent()),
+                    new PagedResponse.PageMeta(result.getTotalElements(), page, size, result.getTotalPages()));
+        }
+        final int candidateLimit = 500;
+        List<Long> ids = receiptRepository.findSearchCandidateIds(scopeType, scopeId, from, to,
+                amountMin, amountMax, voided, PageRequest.of(0, candidateLimit + 1));
+        if (ids.size() > candidateLimit) {
+            throw new BusinessException(ReceiptErrorCode.SEARCH_CANDIDATE_LIMIT);
+        }
+        List<ReceiptEntity> matches = ids.isEmpty() ? List.of() : receiptRepository.findSearchCandidates(scopeType, scopeId, ids)
+                .stream().filter(receipt -> receipt.getRecipientName() != null && receipt.getRecipientName().contains(name)).toList();
+        int start = (int) Math.min(pageable.getOffset(), matches.size());
+        int end = (int) Math.min((long) start + size, matches.size());
+        int totalPages = (int) ((matches.size() + (long) size - 1) / size);
+        return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(matches.subList(start, end)),
+                new PagedResponse.PageMeta(matches.size(), page, size, totalPages));
+    }
+
     /**
      * 領収書 PDF のバイト配列を取得する（種別指定つき）。
      * 認可はTX外のReceiptManagementReadFacadeが担い、本メソッドは自TXで再取得する。

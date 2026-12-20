@@ -18,6 +18,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -231,6 +232,51 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
         Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
         assertThat(total.longValue()).isEqualTo(2);
         assertThat(second).isGreaterThan(first);
+    }
+
+    @Test
+    @DisplayName("候補499件と500件は照合し501件は絞り込みエラー")
+    void candidateLimitBoundaries() throws Exception {
+        Fixture f = fixtures.get(ReceiptScopeType.TEAM);
+        for (int i = 0; i < 501; i++) {
+            searchReceipt(f, "上限試験受領者", Integer.toString(10000 + i), 2, false);
+        }
+        em.flush();
+        em.clear();
+        for (int count : List.of(499, 500, 501)) {
+            long start = System.nanoTime();
+            MvcResult result;
+            try (com.mannschaft.app.support.test.BoundSqlCapture.Window capture =
+                         com.mannschaft.app.support.test.BoundSqlCapture.open()) {
+                result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                        .param("recipient_name", "上限試験").param("amount_min", "10000")
+                        .param("amount_max", Integer.toString(9999 + count)), f.users().get(Role.ADMIN))).andReturn();
+                long receiptQueries = capture.statements().stream().map(String::toLowerCase)
+                        .filter(sql -> sql.startsWith("select") && sql.contains("from receipts ")).count();
+                assertThat(receiptQueries).isEqualTo(count > 500 ? 1 : 2);
+            }
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+            System.out.printf("領収書検索候補=%d 経過=%dms%n", count, elapsedMillis);
+            assertThat(result.getResponse().getStatus()).isEqualTo(count > 500 ? 400 : 200);
+            String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            if (count <= 500) {
+                Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+                assertThat(total.longValue()).isEqualTo(count);
+            } else {
+                assertThat(body).contains("RECEIPT_035");
+            }
+        }
+        em.clear();
+        MvcResult noName = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("issued_from", "2026-04-02").param("issued_to", "2026-04-02")
+                .param("amount_min", "10000").param("amount_max", "10500")
+                .param("page", "1").param("size", "20"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(noName.getResponse().getStatus()).isEqualTo(200);
+        String body = noName.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        List<Object> rows = com.jayway.jsonpath.JsonPath.read(body, "$.data");
+        assertThat(total.longValue()).isEqualTo(501);
+        assertThat(rows).hasSize(20);
     }
 
     private Long searchReceipt(Fixture f, String name, String amount, int day, boolean voided) {
