@@ -21,7 +21,7 @@
  *       在籍を失ってロールだけ残った元管理者（user_roles の ADMIN だけ。memberships は作らない）を、記録済みのチームに作る。
  *       ユーザーは users で作った staleadmin。作った行の ID は記録の staleAdminRoleIds に残す（後始末は記録したユーザーのロールとして消える）。
  *
- * 接続先: E2E_DB_HOST（既定 127.0.0.1）/ E2E_DB_PORT（3306）/ E2E_DB_USER / E2E_DB_PASSWORD / E2E_DB_NAME（mannschaft）。
+ * 接続先: ローカル専用。E2E_DB_NAME に e2e を含む専用 DB 名を明示する。
  * 記録ファイルの場所は --record <path> で変えられる（scratchpad など数日で消える場所には置かない）。
  * 冪等: 同じ実行 ID で再実行しても行を重複させない（既存の行は記録済みの ID をそのまま使う）。
  */
@@ -96,6 +96,7 @@ function encryptForTest(plain) {
 }
 
 async function connect() {
+  require("./cmp0159-test-db").assertTestDb();
   const mysql = require("mysql2/promise");
   return mysql.createConnection({
     host: process.env.E2E_DB_HOST ?? "127.0.0.1",
@@ -108,24 +109,26 @@ async function connect() {
 }
 
 async function seedUsers(conn, runId, record) {
+  const { emailLookupForTest } = require("./e2e-email-lookup");
   const bcrypt = require("bcryptjs");
   const password = bcrypt.hashSync(process.env.E2E_PASSWORD ?? "TestPass2026!", 8).replace("$2b$", "$2a$");
   for (const role of ROLES) {
     const email = emailOf(role, runId);
-    const [found] = await conn.execute("SELECT id FROM users WHERE email = ?", [email]);
+    const lookup = await emailLookupForTest(conn, email);
+    const [found] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [lookup]);
     let id;
     if (found.length > 0) {
       id = Number(found[0].id);
       if (record.users[role] !== id) {
         // 記録に無い同名の行は、このスクリプトが作ったと確かめられないので使わない（後始末の対象にもしない）
-        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + email + " id=" + id);
+        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + "id=" + id);
       }
     } else {
       const [res] = await conn.execute(
-        "INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, "
+        "INSERT INTO users (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name, is_searchable, "
           + "encryption_key_version, locale, timezone, status, reporting_restricted, created_at, updated_at) "
-          + "VALUES (?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
-        [email, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
+          + "VALUES (?, ?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        [encryptForTest(email), lookup, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
       id = Number(res.insertId);
     }
     if (PROTECTED_USER_IDS.has(id)) throw new Error("保護対象のテストユーザー ID に当たった: " + id);

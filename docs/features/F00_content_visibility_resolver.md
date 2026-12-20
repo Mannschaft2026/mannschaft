@@ -3579,6 +3579,8 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 未ログインは Cookie なしのブラウザで踏む。
 
+**接続条件**: これらのスクリプトはローカルの専用 E2E DB のみを対象とする。`E2E_DB_NAME` に `e2e` を含む DB 名を明示し、`E2E_DB_HOST` は localhost またはループバックにする。アプリは CI のメール照合鍵を使用し、暗号化鍵を変更した場合は seed と cleanup に同じ `E2E_F18_ENCRYPTION_KEY_BASE64` を設定する。
+
 **スクリプト（PR-Z）**: `node backend/scripts/seed-cmp0159-e2e.js users --run-id <実行ID>`（(d) のアカウント）→ UI / API で (c) のチームを作る → `register-team --run-id <実行ID> --slug e2e-0159-<実行ID>-…`（チームを記録するだけで変更しない）→ 非公開チームについて `fixture --run-id <実行ID> --slug …`（(b)）。作った行の ID は記録ファイル（既定 `~/.mannschaft-e2e/cmp0159-<実行ID>.json`。数日で消える scratchpad には置かない）に残し、後始末 `node backend/scripts/cleanup-cmp0159-e2e.js --run-id <実行ID> [--dry-run]` は記録した ID だけを、メール・slug が記録どおりであることを確かめたうえで 1 トランザクションで消す（チームは論理削除。テストユーザー 991783 / 991784 は触れない）。`users` は (d) に加えて副管理者（`deputy`）と、在籍を失ってロールだけ残った元管理者（`staleadmin`）のアカウントも作り、`stale-admin --run-id <実行ID> --slug …` で元管理者に `user_roles` の ADMIN 行だけ（`memberships` なし）を入れる。
 
 **実機 E2E の spec**: `frontend/tests/e2e/real/team-access-gate/cmp0159-members-only.real.spec.ts`（`playwright-cmp261124-0159.config.ts`。前提データの作成から後始末までを自分で行う）が、(a) の正規フロー・公開範囲の変更（AC-0159-60・60b・60d）・開いていたタブの再判定（AC-0159-98）・外された人の一覧と直打ち（AC-0159-61）・通知（AC-0159-36）・チャットの WebSocket（AC-0159-37 の一部）・主要画面の直打ち（AC-0159-86〜88）・活動統計（AC-0159-85）・ブログ下書きのプレビュートークン・元管理者・SYSTEM_ADMIN を、各ロールの実ログインで画面から踏む。サポーターの正規フローは範囲外機能の閉鎖キー（`FEATURE_EXTENDED_SCOPE_ENABLED`）が閉じていると `FEATURE_GATE_001` で拒否されるため、spec の間だけ管理 API で開けて元に戻す。全画面の表駆動（AC-0159-88）は `ac-0159-88.real.spec.ts` を、同じ前提データ（`CMP0159_KEEP_DATA=1` で残す）に対して流す。
