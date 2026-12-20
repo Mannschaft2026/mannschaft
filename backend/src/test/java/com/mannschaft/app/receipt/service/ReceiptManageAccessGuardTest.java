@@ -125,6 +125,23 @@ class ReceiptManageAccessGuardTest {
         }
 
         @Test
+        @DisplayName("一覧は認可後に検索し、拒否時は検索しない")
+        void listRequiresAccessBeforeSearch() {
+            facade().listReceipts(ReceiptScopeType.TEAM, SCOPE_ID, 0, 20, USER_ID,
+                    "合成名", null, null, null, null, null);
+            InOrder order = inOrder(accessPolicy, receiptService);
+            order.verify(accessPolicy).requireManage(USER_ID, ReceiptScopeType.TEAM, SCOPE_ID);
+            order.verify(receiptService).searchReceipts(ReceiptScopeType.TEAM, SCOPE_ID, 0, 20,
+                    "合成名", null, null, null, null, null);
+            org.mockito.Mockito.clearInvocations(receiptService, accessPolicy);
+            doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .when(accessPolicy).requireManage(USER_ID, ReceiptScopeType.TEAM, SCOPE_ID);
+            assertForbidden(() -> facade().listReceipts(ReceiptScopeType.TEAM, SCOPE_ID, 0, 20, USER_ID,
+                    "合成名", null, null, null, null, null));
+            verifyNoInteractions(receiptService);
+        }
+
+        @Test
         @DisplayName("権限があれば入力 scope で判定 → scope 照合（不在・不一致は 404 RECEIPT_002）→ 本文の順に進む")
         void allowedThenResolve() {
             given(receiptService.resolveManagementReadScope(ReceiptScopeType.TEAM, SCOPE_ID, RECEIPT_ID))
