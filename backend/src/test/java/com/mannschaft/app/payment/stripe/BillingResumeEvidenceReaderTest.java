@@ -30,4 +30,23 @@ class BillingResumeEvidenceReaderTest {
         subscription.setStatus("active"); subscription.setCurrentPeriodEnd(null);
         assertThat(reader.read("sub_test", "cus_test", operation)).isEmpty();
     }
+
+    @Test void 引継ぎ承認の証拠は他操作のメタデータを流用しない() throws Exception {
+        UUID approvalId = UUID.randomUUID();
+        Subscription subscription = new Subscription();
+        subscription.setId("sub_test");
+        subscription.setCustomer("cus_test");
+        subscription.setStatus("active");
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCurrentPeriodEnd(2000L);
+        subscription.setMetadata(Map.of("billingOperationId", approvalId.toString()));
+        var reader = new BillingResumeEvidenceReader(id -> subscription);
+        String key = "billingHandoverRevertApprovalId";
+        assertThat(reader.read("sub_test", "cus_test", approvalId, key)).isEmpty();
+        subscription.setMetadata(Map.of(key, approvalId.toString()));
+        assertThat(reader.read("sub_test", "cus_test", approvalId, key)).isPresent();
+        subscription.setCancelAtPeriodEnd(true);
+        assertThat(reader.read("sub_test", "cus_test", approvalId, key)).isEmpty();
+        assertThat(reader.read("sub_test", "cus_other", approvalId, key)).isEmpty();
+    }
 }

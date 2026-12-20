@@ -314,7 +314,8 @@ R3-P1-3裁定（§2.3・§3.1）は「承諾確定と同時に旧サブスクへ
 1. 手動介入通知の引継 ID を確認する。既存の管理用 `POST /api/v1/{teams|organizations}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume` を基点にする。
 2. 旧契約を継続する場合は、本人の認証済みセッションで同じパスの `/revert-approvals/prepare` を呼ぶ。確認には、今回の請求額0、次回の額・通貨・請求日、確認時点のカードブランドと下4桁を表示する。「次回の請求には、Stripeで請求が行われる時点の既定カードを使います」と伝えた上で継続を選んでもらう。Stripeの見積を確定できない場合は操作を保留する。
 3. 同じセッションで `/revert-approvals/passkey/begin` と `/passkey/complete`、または `/revert-approvals/email/send` と `/email/verify` で本人確認を完了する。各パスは `/resume` の下にあり、準備結果の `transactionId` を使う。
-4. `POST …/resume` に `X-Payment-Approval` として同じ `transactionId` を付け、`{"target":"FAILED","revertOldCancelSchedule":true}` を送る。承認・見積・権限が変わった場合は結果を確認し、手動介入状態なら新しい見積からやり直す。すでに後始末に移っている場合は既存の夜次回収で結果を確認する。
+4. `POST …/resume` に `X-Payment-Approval` として同じ `transactionId` を付け、`{"target":"FAILED","revertOldCancelSchedule":true}` を送る。手動介入状態か、送信前の条件変動・課金管理権限の喪失による再承認待ちであれば、現行の課金管理者が同じ引継ぎIDの `/revert-approvals/prepare` からやり直す。
+5. Stripeへの送信を記録した後や、送信記録の列を追加する前の承認済み要求は、夜次回収で同じ顧客・旧サブスク・承認世代・期末の撤回済み証拠を確認する。証拠が確認できるまで、要求を後始末状態に保持する。
 
 ### 3.7 `hardDeleteBySlot` の contract_id 一致化（P0-3 根治・実装項目）
 

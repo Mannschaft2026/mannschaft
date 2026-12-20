@@ -28,15 +28,23 @@ public class BillingOperationAuthorizer {
             Long operatorUserId,
             EntitlementScopeKind scopeKind,
             Long scopeId) {
-        if (operatorUserId == null || scopeKind == null || scopeId == null) {
+        if (!canManageUnderLock(operatorUserId, scopeKind, scopeId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /** 失権を業務状態へ記録する呼び出し元向け。同じロックと権限判定を使う。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean canManageUnderLock(Long operatorUserId, EntitlementScopeKind scopeKind, Long scopeId) {
+        if (operatorUserId == null || scopeKind == null || scopeId == null) {
+            return false;
         }
         userRowLockService.lock(operatorUserId);
         if (scopeKind != EntitlementScopeKind.USER) {
             billingAccessRepository.lockAssignedPermissionGroups(operatorUserId, scopeKind, scopeId);
         }
 
-        boolean allowed = switch (scopeKind) {
+        return switch (scopeKind) {
             case USER -> operatorUserId.equals(scopeId);
             case TEAM -> billingAccessRepository.existsAdmin(operatorUserId, scopeKind, scopeId)
                     || billingAccessRepository.existsDeputyPermissionGroup(
@@ -45,8 +53,5 @@ public class BillingOperationAuthorizer {
                     || billingAccessRepository.existsDeputyPermissionGroup(
                     operatorUserId, scopeKind, scopeId, ORGANIZATION_PERMISSION);
         };
-        if (!allowed) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
     }
 }

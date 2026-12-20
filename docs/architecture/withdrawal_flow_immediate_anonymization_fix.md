@@ -183,7 +183,7 @@ public void withdrawUser(Long userId) {
 | UserAnonymizedEvent | `com.mannschaft.app.actionmemo.event.ActionMemoAnonymizationEventListener` | actionmemo | `action_memos` を物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.actionmemo.event.ActionMemoAnonymizationEventListener` | actionmemo | `action_memo_tags`、`user_action_memo_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | UserAnonymizedEvent | `com.mannschaft.app.auth.event.AuthAnonymizationEventListener` | auth | `oauth_accounts` と `two_factor_auth` を物理削除 |
-| AccountPurgedEvent | `com.mannschaft.app.billing.BillingPurgeEventListener` | billing | ユーザー課金契約を取消し、Stripe subscription を即時解約 |
+| AccountPurgedEvent | `com.mannschaft.app.billing.BillingPurgeEventListener` | billing | 未送信の引継承認を再承認待ちへ移し、承認者参照を消去する。ユーザー課金契約を取消し、Stripe subscription を即時解約 |
 | AccountPurgedEvent | `com.mannschaft.app.billing.beta.BetaPerkPurgeEventListener` | billing | USERスコープのベータ特典と由来 entitlement を取消 |
 | AccountPurgedEvent | `com.mannschaft.app.chart.event.ChartPurgeEventListener` | chart | `chart_records.customer_user_id` を匿名化 |
 | AccountPurgedEvent | `com.mannschaft.app.errorreport.event.ErrorReportPurgeEventListener` | errorreport | `error_report_occurrences` のユーザー参照を匿名化 |

@@ -1023,21 +1023,31 @@ public class BillingPayerHandoverService {
      *
      * <p><b>必ず CAS で失敗確定の権利を取った後に呼ぶこと。</b> 完了の記録
      * （{@code old_cancel_scheduled_at} の NULL クリア）は全ての Stripe 呼び出しが成功した後にだけ行う。
-     * 途中で落ちれば列は残り、「{@code FAILED} なのに残っている」という証跡から
-     * 夜次バッチが回収して再試行する（Stripe 側の操作はいずれも冪等）。</p>
+     * 途中で落ちれば {@code FAILING_CLEANUP} に留まり、夜次バッチが回収する。
+     * 手動で承認した旧契約の撤回は、送信開始を記録した後は Stripe の読み取りで照合する。</p>
      *
      * @param oldSubscriptionRef 差し戻す旧サブスク（差し戻さない判断のときは {@code null}）
      */
-    private void cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
+    private boolean cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
             String newSubscriptionRef, boolean renotify) {
+        return cleanupAfterFailure(handoverRequestId, oldSubscriptionRef, newSubscriptionRef, renotify, null);
+    }
+
+    private boolean cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
+            String newSubscriptionRef, boolean renotify, UUID expectedApprovalId) {
         try {
             var intent = handoverTxService.loadRevertIntent(handoverRequestId).orElse(null);
+            if (!Objects.equals(expectedApprovalId, intent == null ? null : intent.approvalId())) {
+                return false;
+            }
             if (newSubscriptionRef != null) {
                 billingPaymentGateway.cancelHandoverNewSubscription(newSubscriptionRef, handoverRequestId);
             }
             if (intent != null) {
-                applyApprovedReversion(handoverRequestId, intent);
-            } else if (oldSubscriptionRef != null) {
+                return applyApprovedReversion(handoverRequestId, intent)
+                        && handoverTxService.finalizeApprovedReversion(handoverRequestId, intent.approvalId());
+            }
+            if (oldSubscriptionRef != null) {
                 billingPaymentGateway.revertCancelAtPeriodEndForHandover(
                         oldSubscriptionRef, handoverRequestId);
             }
@@ -1051,27 +1061,46 @@ public class BillingPayerHandoverService {
         // ★終端化・新契約の無効化・AC-20 の再要求を【1つの TX】で確定する（4巡目）。
         //   分けると、その間の停止で「元要求は FAILED・再要求は無し」が残り、
         //   終端は抽出対象外なので夜次バッチからも永久に見えなくなる。
-        handoverTxService.finalizeFailure(handoverRequestId, renotify);
+        return handoverTxService.finalizeFailure(handoverRequestId, renotify);
     }
 
-    private void applyApprovedReversion(UUID handoverRequestId, BillingPayerHandoverTxService.RevertIntent intent) {
-        // Stripe 応答後の停止では、同じ承認で既に撤回済みの操作として終端化だけを進める。
-        if (billingPaymentGateway.hasAppliedHandoverRevert(intent.subscriptionRef(), intent.approvalId())) {
-            return;
+    private boolean applyApprovedReversion(UUID handoverRequestId, BillingPayerHandoverTxService.RevertIntent intent) {
+        if (!Boolean.FALSE.equals(intent.dispatched())) {
+            // 送信済み・送信不明・移行前の世代は実物の照合だけを行う。
+            return hasAppliedReversion(intent);
+        }
+        if (intent.requiresReapproval()) {
+            return false;
         }
         var subscription = billingPaymentGateway.retrieveSubscription(intent.subscriptionRef());
-        if (subscription == null || !intent.subscriptionRef().equals(subscription.subscriptionRef())
+        if (subscription == null) {
+            return false;
+        }
+        if (!intent.subscriptionRef().equals(subscription.subscriptionRef())
                 || !subscription.cancelAtPeriodEnd() || subscription.currentPeriodEnd() == null
                 || !subscription.currentPeriodEnd().isAfter(clock.instant())) {
-            throw BillingHandoverRevertApproval.required();
+            return false;
         }
         var current = billingPaymentGateway.previewCancelResume(intent.subscriptionRef(), intent.customerRef());
-        if (current == null || !new com.mannschaft.app.common.token.SecretTokenVault().matches(
+        if (current == null) {
+            return false;
+        }
+        if (!new com.mannschaft.app.common.token.SecretTokenVault().matches(
                 BillingHandoverRevertApproval.quoteContents(current, subscription.currentPeriodEnd()),
                 intent.quoteHash())) {
-            throw BillingHandoverRevertApproval.required();
+            handoverTxService.advanceUnsentReversion(handoverRequestId, intent.approvalId(), true);
+            return false;
+        }
+        if (!handoverTxService.advanceUnsentReversion(handoverRequestId, intent.approvalId(), false)) {
+            return false;
         }
         billingPaymentGateway.revertApprovedHandoverCancel(intent.subscriptionRef(), handoverRequestId, intent.approvalId());
+        return hasAppliedReversion(intent);
+    }
+
+    private boolean hasAppliedReversion(BillingPayerHandoverTxService.RevertIntent intent) {
+        return billingPaymentGateway.hasAppliedHandoverRevert(
+                intent.subscriptionRef(), intent.customerRef(), intent.approvalId(), intent.nextChargeAt());
     }
 
     /**
@@ -1092,8 +1121,8 @@ public class BillingPayerHandoverService {
     /**
      * 失敗確定後に取り残された Stripe 後始末を再試行し、完了したら AC-20 の再要求まで進める。
      *
-     * <p>Stripe 側の操作（新サブスクの即時解約・旧サブスクの差し戻し）はいずれも冪等であり、
-     * 既に済んでいる場合も安全に再送できる。</p>
+     * <p>自動補償は既存の冪等キーで再試行する。手動承認の旧契約差し戻しは、承認世代の
+     * 送信記録に従って未送信の操作を実行するか、送信済みの結果を照合する。</p>
      *
      * @return 後始末を完了できたなら {@code true}
      */
@@ -1107,9 +1136,8 @@ public class BillingPayerHandoverService {
         //   ここで既定値を使うと、RESUME で「戻さない・再要求しない」と決めた行を
         //   夜次が勝手に旧契約へ差し戻し、再要求まで作ってしまう（＝運用判断の上書き）。
         //   loadFailureCleanupTarget は差し戻さない判断のとき oldSubscriptionRef を null で返す。
-        cleanupAfterFailure(handoverRequestId, target.oldSubscriptionRef(),
-                target.newSubscriptionRef(), target.renotify());
-        return true;
+        return cleanupAfterFailure(handoverRequestId, target.oldSubscriptionRef(),
+                target.newSubscriptionRef(), target.renotify(), target.revertApprovalId());
     }
 
     // ============================================================
@@ -1177,7 +1205,16 @@ public class BillingPayerHandoverService {
     public void resumeWithApprovedReversion(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
                                             BillingHandoverRevertApproval approval) {
         var ctx = handoverTxService.reserveApprovedReversion(kind, scopeId, handoverId, approval);
-        cleanupAfterFailure(handoverId, ctx.oldSubscriptionRef(), ctx.newSubscriptionRef(), false);
+        if (!cleanupAfterFailure(handoverId, ctx.oldSubscriptionRef(), ctx.newSubscriptionRef(), false, approval.id())) {
+            boolean requiresReapproval = handoverTxService.loadRevertIntent(handoverId)
+                    .filter(intent -> approval.id().equals(intent.approvalId()))
+                    .map(BillingPayerHandoverTxService.RevertIntent::requiresReapproval)
+                    .orElse(false);
+            if (requiresReapproval) {
+                throw BillingHandoverRevertApproval.required();
+            }
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
+        }
     }
 
     // ============================================================

@@ -46,7 +46,8 @@ class BillingHandoverRevertApprovalController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
     @Operation(summary = "引継ぎ失敗時の旧契約継続を確認する",
             description = "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。"
-                    + "次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。")
+                    + "次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。"
+                    + "送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。")
     public ApiResponse<BillingHandoverRevertApprovalService.Prepared> prepare(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             HttpServletRequest request) {

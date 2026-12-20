@@ -1384,6 +1384,10 @@ public interface StripePaymentProvider {
     /** 既存 RESUME 操作の撤回済み証拠。Stripe への変更は行わない。 */
     java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
             String subscriptionId, String customerId, java.util.UUID operationId);
+    /** 承認世代と旧契約が一致する引継ぎ差し戻しの証拠を、変更 API を呼ばずに取得する。 */
+    java.util.Optional<BillingResumeEvidence> readApprovedHandoverRevertEvidence(
+            String subscriptionId, String customerId, java.util.UUID approvalId);
+
     record BillingResumeEvidence(String subscriptionId, String customerId, java.util.UUID operationId, long periodEnd) { }
 
 }

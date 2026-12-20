@@ -2665,4 +2665,15 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
     }
 
+    @Override
+    public java.util.Optional<BillingResumeEvidence> readApprovedHandoverRevertEvidence(
+            String subscriptionId, String customerId, java.util.UUID approvalId) {
+        try {
+            return new BillingResumeEvidenceReader(Subscription::retrieve)
+                    .read(subscriptionId, customerId, approvalId, "billingHandoverRevertApprovalId");
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
 }

@@ -183,15 +183,16 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     private static final String HANDOVER_REVERT_APPROVAL_METADATA = "billingHandoverRevertApprovalId";
 
     @Override
-    public boolean hasAppliedHandoverRevert(String subscriptionRef, UUID approvalId) {
-        var detail = stripePaymentProvider.retrieveSubscriptionDetail(subscriptionRef);
-        return detail != null && subscriptionRef.equals(detail.subscriptionId()) && detail.metadata() != null
-                && approvalId.toString().equals(detail.metadata().get(HANDOVER_REVERT_APPROVAL_METADATA));
+    public boolean hasAppliedHandoverRevert(String subscriptionRef, String customerRef, UUID approvalId,
+                                             Instant periodEnd) {
+        return periodEnd != null && stripePaymentProvider
+                .readApprovedHandoverRevertEvidence(subscriptionRef, customerRef, approvalId)
+                .filter(evidence -> evidence.periodEnd() == periodEnd.getEpochSecond()).isPresent();
     }
 
     @Override
     public void revertApprovedHandoverCancel(String subscriptionRef, UUID handoverRequestId, UUID approvalId) {
-        stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(subscriptionRef, KEY_REVERT_CANCEL + handoverRequestId,
+        stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(subscriptionRef, "billing-handover-approved-revert-" + handoverRequestId + "-" + approvalId,
                 java.util.Map.of(HANDOVER_REVERT_APPROVAL_METADATA, approvalId.toString()));
     }
 
