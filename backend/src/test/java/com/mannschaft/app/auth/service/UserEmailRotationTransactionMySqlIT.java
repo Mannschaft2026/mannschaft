@@ -93,7 +93,7 @@ class UserEmailRotationTransactionMySqlIT {
                 }));
                 try {
                     assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
-                    awaitLockWait();
+                    awaitLockWait(future[0]);
                     assertThat(future[0].isDone()).isFalse();
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
@@ -129,7 +129,7 @@ class UserEmailRotationTransactionMySqlIT {
                 }));
                 try {
                     assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
-                    awaitLockWait();
+                    awaitLockWait(future[0]);
                     assertThat(future[0].isDone()).isFalse();
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
@@ -142,11 +142,15 @@ class UserEmailRotationTransactionMySqlIT {
         }
     }
 
-    private void awaitLockWait() throws Exception {
+    private void awaitLockWait(java.util.concurrent.Future<?> worker) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         try (var observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              var s = observer.createStatement()) {
             while (System.nanoTime() < deadline) {
+                if (worker.isDone()) {
+                    worker.get(); // worker の異常終了を期待するロック待ちと混同しない。
+                    throw new IllegalStateException("writer が状態行のロック待ちをせず完了しました");
+                }
                 try (var rows = s.executeQuery("SELECT COUNT(*) FROM performance_schema.data_lock_waits")) {
                     if (rows.next() && rows.getLong(1) > 0) return;
                 }
