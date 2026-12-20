@@ -1,66 +1,86 @@
 package com.mannschaft.app.payment.escrow;
 
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.support.DataAccessUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 個別の決着と取引の一致を確認できる返金から、退会後に不要な個人情報を取り除く。 */
+/** 個別の結果と取引の一致を確認できる返金の認証情報を退会時に消去する。 */
 @Service
 @RequiredArgsConstructor
 public class EscrowRefundWithdrawalPrivacyService {
     private final JdbcTemplate jdbc;
 
+    /** 結果不明の試行や照合できない証明が残る場合は退会処理を再試行できるようにする。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void clearSucceededForWithdrawal(long userId) {
-        // 会計監査に必要な試行・返金行の操作者は残す。再認証は元の署名付き返金と一致する行だけ消去。
-        jdbc.update("""
-                DELETE FROM escrow_refund_reauthorizations AS proof
-                WHERE proof.actor_user_id = ?
-                  AND EXISTS (
-                    SELECT 1
-                    FROM escrow_refund_attempts AS attempt
-                    JOIN refunds AS refund ON refund.escrow_refund_attempt_id = attempt.id
-                        AND refund.escrow_transaction_id = attempt.escrow_id
-                        AND refund.refunded_by_user_id = attempt.actor_user_id
-                    WHERE attempt.id = proof.escrow_refund_attempt_id
-                      AND attempt.actor_user_id = proof.actor_user_id
-                      AND attempt.operation = 'REFUND' AND attempt.status = 'COMPLETED'
-                      AND attempt.dispatch_started_at IS NOT NULL AND refund.status = 'SUCCEEDED'
-                      AND CAST(refund.stripe_refund_id AS BINARY(100)) = CAST(proof.stripe_refund_id AS BINARY(100))
-                  )
-                """, userId);
-        jdbc.update("""
-                UPDATE escrow_refund_attempts AS attempt
-                SET session_hash = NULL
-                WHERE attempt.actor_user_id = ? AND attempt.session_hash IS NOT NULL
-                  AND attempt.operation = 'REFUND' AND attempt.status = 'COMPLETED'
-                  AND attempt.dispatch_started_at IS NOT NULL
-                  AND EXISTS (
-                    SELECT 1
-                    FROM refunds AS refund
-                    WHERE refund.escrow_refund_attempt_id = attempt.id
-                      AND refund.escrow_transaction_id = attempt.escrow_id
-                      AND refund.refunded_by_user_id = attempt.actor_user_id AND refund.status = 'SUCCEEDED'
-                  )
-                """, userId);
+    public boolean clearForWithdrawal(long userId) {
+        // 送信と同じ行を先にロックする。保留中の試行に書き込まず、完了行の個別返金だけを照合する。
+        var attempts = jdbc.query("""
+                SELECT id, escrow_id, status, dispatch_started_at IS NOT NULL AS dispatched,
+                       settlement_amount, currency
+                FROM escrow_refund_attempts
+                WHERE actor_user_id = ? AND operation = 'REFUND'
+                ORDER BY id FOR UPDATE
+                """, (row, index) -> new Attempt(row.getBytes("id"), row.getBytes("escrow_id"),
+                row.getString("status"), row.getBoolean("dispatched"),
+                row.getObject("settlement_amount", Long.class), row.getString("currency")), userId);
+        boolean allResolved = true;
+        for (var attempt : attempts) {
+            var refund = terminalRefund(attempt, userId);
+            if (refund.isEmpty()) {
+                allResolved = false;
+                continue;
+            }
+            clearTerminalIdentity(attempt, refund.get(), userId);
+        }
+        return allResolved && !Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM escrow_refund_reauthorizations WHERE actor_user_id = ?)
+                """, Boolean.class, userId));
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void clearFailedForWithdrawal(long userId) {
-        // 対応不明・受付だけ完了した返金には触れない。台帳と試行を同時に匿名化する。
-        jdbc.update("""
-                UPDATE escrow_refund_attempts AS attempt
-                JOIN refunds AS refund ON refund.escrow_refund_attempt_id = attempt.id
-                    AND refund.escrow_transaction_id = attempt.escrow_id
-                    AND refund.refunded_by_user_id = attempt.actor_user_id
-                SET attempt.actor_user_id = NULL, attempt.session_hash = NULL, attempt.reason_detail = NULL,
-                    attempt.updated_at = UTC_TIMESTAMP(6),
-                    refund.refunded_by_user_id = NULL, refund.reason_detail = NULL
-                WHERE attempt.actor_user_id = ? AND attempt.operation = 'REFUND'
-                    AND attempt.status = 'COMPLETED' AND attempt.dispatch_started_at IS NOT NULL
-                    AND refund.status = 'FAILED'
-                """, userId);
+    private Optional<TerminalRefund> terminalRefund(Attempt attempt, long userId) {
+        if (!"COMPLETED".equals(attempt.status()) || !attempt.dispatched()
+                || attempt.amount() == null || attempt.amount() <= 0 || attempt.currency() == null) {
+            return Optional.empty();
+        }
+        return DataAccessUtils.optionalResult(jdbc.query("""
+                SELECT stripe_refund_id, status FROM refunds
+                WHERE escrow_refund_attempt_id = ? AND escrow_transaction_id = ? AND refunded_by_user_id = ?
+                  AND amount = ? AND UPPER(currency) = UPPER(?) AND stripe_refund_id <> ''
+                  AND status IN ('SUCCEEDED', 'FAILED')
+                FOR UPDATE
+                """, (row, index) -> new TerminalRefund(row.getString("stripe_refund_id"),
+                "FAILED".equals(row.getString("status"))),
+                attempt.id(), attempt.escrowId(), userId, attempt.amount(), attempt.currency()));
     }
+
+    private void clearTerminalIdentity(Attempt attempt, TerminalRefund refund, long userId) {
+        jdbc.update("""
+                DELETE FROM escrow_refund_reauthorizations
+                WHERE escrow_refund_attempt_id = ? AND actor_user_id = ?
+                  AND CAST(stripe_refund_id AS BINARY(100)) = CAST(? AS BINARY(100))
+                """, attempt.id(), userId, refund.stripeRefundId());
+        if (refund.failed()) {
+            jdbc.update("""
+                    UPDATE escrow_refund_attempts
+                    SET actor_user_id = NULL, session_hash = NULL, reason_detail = NULL
+                    WHERE id = ?
+                    """, attempt.id());
+            jdbc.update("""
+                    UPDATE refunds SET refunded_by_user_id = NULL, reason_detail = NULL
+                    WHERE escrow_refund_attempt_id = ?
+                    """, attempt.id());
+        } else {
+            jdbc.update("""
+                    UPDATE escrow_refund_attempts SET session_hash = NULL
+                    WHERE id = ? AND session_hash IS NOT NULL
+                    """, attempt.id());
+        }
+    }
+
+    private record Attempt(byte[] id, byte[] escrowId, String status, boolean dispatched, Long amount, String currency) {}
+    private record TerminalRefund(String stripeRefundId, boolean failed) {}
 }

@@ -26,7 +26,7 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private UUID approvalId;
     @Column(name = "escrow_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID escrowId;
-    @Column(name = "actor_user_id", nullable = false)
+    @Column(name = "actor_user_id")
     private Long actorUserId;
     /** 旧行を段階移行する間の列。新規試行にセッションは保存しない。 */
     @Column(name = "session_hash", length = 64)

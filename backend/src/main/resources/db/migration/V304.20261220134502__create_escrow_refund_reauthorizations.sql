@@ -9,5 +9,6 @@ CREATE TABLE escrow_refund_reauthorizations (
     created_at DATETIME(6) NOT NULL,
     UNIQUE KEY uq_escrow_refund_reauth_approval (approval_id),
     KEY idx_escrow_refund_reauth_attempt (escrow_refund_attempt_id),
+    KEY idx_escrow_refund_reauth_actor (actor_user_id),
     CONSTRAINT fk_escrow_refund_reauth_attempt FOREIGN KEY (escrow_refund_attempt_id) REFERENCES escrow_refund_attempts (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
