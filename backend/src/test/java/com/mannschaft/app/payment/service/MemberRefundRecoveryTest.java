@@ -23,7 +23,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class MemberRefundRecoveryTest {
-    @Mock AccessControlService access;
+    @Mock ScopeContentAccessGate access;
     @Mock PaymentItemService items;
     @Mock MemberPaymentRepository payments;
     @Mock MemberRefundAttemptRepository attempts;

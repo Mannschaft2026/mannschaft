@@ -4,7 +4,7 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -34,7 +34,7 @@ import org.springframework.transaction.annotation.Propagation;
 @Service
 @RequiredArgsConstructor
 public class MemberRefundApprovalService {
-    private final AccessControlService access;
+    private final ScopeContentAccessGate access;
     private final PaymentItemService items;
     private final MemberPaymentRepository payments;
     private final MemberRefundAttemptRepository attempts;
@@ -296,7 +296,7 @@ public class MemberRefundApprovalService {
     private PaymentItemEntity authorize(Scope scope, Long scopeId, Long itemId, PaymentApprovalActor actor) {
         if (scope == null || scopeId == null || itemId == null || actor == null
                 || actor.userId() == null || actor.sessionHash() == null || actor.sessionHash().isBlank()) throw required();
-        access.checkAdminOrAbove(actor.userId(), scopeId, scope.name());
+        access.checkAdminOrAboveForWrite(actor.userId(), scopeId, scope.name());
         return scope == Scope.TEAM ? items.findByIdAndTeamIdOrThrow(itemId, scopeId)
                 : items.findByIdAndOrganizationIdOrThrow(itemId, scopeId);
     }
