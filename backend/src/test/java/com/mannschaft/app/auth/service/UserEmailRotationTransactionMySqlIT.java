@@ -1,0 +1,386 @@
+package com.mannschaft.app.auth.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import jakarta.persistence.EntityManager;
+import java.sql.DriverManager;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.DockerClientFactory;
+
+/** 専用 MySQL でアプリの JPA と状態行ロックの実 TX 境界を確認する。 */
+@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none",
+        "mannschaft.user-email.lookup-next-key-id=v2",
+        "mannschaft.user-email.lookup-next-key=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="})
+@ActiveProfiles("test")
+@EnabledIf("dockerAvailable")
+class UserEmailRotationTransactionMySqlIT {
+    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
+            .withDatabaseName("email_rotation_tx").withUsername("test").withPassword("test")
+            .withCommand("--log-bin-trust-function-creators=1").withTmpFs(Map.of("/var/lib/mysql", "rw"));
+
+    static {
+        if (dockerAvailable()) MYSQL.start();
+    }
+
+    static boolean dockerAvailable() {
+        try { return DockerClientFactory.instance().isDockerAvailable(); }
+        catch (Exception e) { return false; }
+    }
+
+    @AfterAll
+    static void stopContainer() { MYSQL.stop(); }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @MockitoBean private StringRedisTemplate redisTemplate;
+    @MockitoSpyBean private UserEmailDualWriteAuthorization dualAuthorization;
+    @Autowired private EntityManager entityManager;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private UserEmailRotationState rotationState;
+    @Autowired private UserEmailKeySet emailKeys;
+    @Autowired private UserEmailLookup emailLookup;
+    @Autowired private AuthService authService;
+    @Autowired private UserEmailRotationPageVerifier pageVerifier;
+    @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void stubRedis() {
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(ops);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_email_key_metadata WHERE singleton_key = 1",
+                Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void stateLockAndJpaShareTransactionUntilCommit() throws Exception {
+        var started = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var tx = new TransactionTemplate(transactionManager);
+            @SuppressWarnings("unchecked")
+            var future = new java.util.concurrent.Future<?>[1];
+            tx.executeWithoutResult(status -> {
+                rotationState.lockForSingleWriter();
+                Number jpaId = (Number) entityManager.createNativeQuery("SELECT CONNECTION_ID()").getSingleResult();
+                assertThat(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class)).isEqualTo(jpaId.longValue());
+                future[0] = pool.submit(() -> tx.executeWithoutResult(other -> {
+                    started.countDown();
+                    jdbc.update("UPDATE user_email_key_metadata SET migration_epoch = migration_epoch + 1 "
+                            + "WHERE singleton_key = 1");
+                }));
+                try {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    awaitLockWait(future[0]);
+                    assertThat(future[0].isDone()).isFalse();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            future[0].get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void userInsertWaitsForEpochTransitionLock() throws Exception {
+        var started = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var tx = new TransactionTemplate(transactionManager);
+            @SuppressWarnings("unchecked")
+            var future = new java.util.concurrent.Future<?>[1];
+            tx.executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata "
+                        + "WHERE singleton_key = 1 FOR UPDATE", Long.class);
+                future[0] = pool.submit(() -> tx.executeWithoutResult(other -> {
+                    started.countDown();
+                    var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                            .email("epoch-" + java.util.UUID.randomUUID() + "@example.test")
+                            .lastName("照合").firstName("試験").displayName("照合試験")
+                            .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                            .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                    entityManager.persist(user);
+                    entityManager.flush();
+                }));
+                try {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    awaitLockWait(future[0]);
+                    assertThat(future[0].isDone()).isFalse();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            future[0].get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void dualStateIsRejectedWithoutAuthorization() {
+        setDualState();
+        try {
+            assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                        .email("dual-denied-" + java.util.UUID.randomUUID() + "@example.test")
+                        .lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(user);
+                entityManager.flush();
+            })).isInstanceOf(IllegalStateException.class).hasMessageContaining("許可されていません");
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void dualStateWritesBothSlotsForNewUser() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        String email = "dual-new-" + java.util.UUID.randomUUID() + "@example.test";
+        var expected = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+        setDualState();
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                        .email(email).lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(user);
+                entityManager.flush();
+                var stored = jdbc.queryForMap("SELECT email_lookup, email_lookup_next FROM users WHERE id = ?", user.getId());
+                assertThat(stored.get("email_lookup")).isEqualTo(expected.a());
+                assertThat(stored.get("email_lookup_next")).isEqualTo(expected.b());
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void dualStateUpdatesBothSlotsForExistingUser() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        var tx = new TransactionTemplate(transactionManager);
+        Long id = tx.execute(status -> {
+            var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                    .email("dual-old-" + java.util.UUID.randomUUID() + "@example.test")
+                    .lastName("照合").firstName("試験").displayName("照合試験")
+                    .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                    .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+            entityManager.persist(user);
+            return user.getId();
+        });
+        String newEmail = "dual-update-" + java.util.UUID.randomUUID() + "@example.test";
+        var expected = emailLookup.dualValues(newEmail, UserEmailLookup.Slot.A);
+        setDualState();
+        try {
+            tx.executeWithoutResult(status -> {
+                var user = entityManager.find(com.mannschaft.app.auth.entity.UserEntity.class, id);
+                user.updateEmail(newEmail);
+                entityManager.flush();
+                var stored = jdbc.queryForMap("SELECT email_lookup, email_lookup_next FROM users WHERE id = ?", id);
+                assertThat(stored.get("email_lookup")).isEqualTo(expected.a());
+                assertThat(stored.get("email_lookup_next")).isEqualTo(expected.b());
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void dualLookupFindsPartialAndCompleteRowsAndRejectsDifferentIds() {
+        String partialEmail = "dual-partial-" + java.util.UUID.randomUUID() + "@example.test";
+        String completeEmail = "dual-complete-" + java.util.UUID.randomUUID() + "@example.test";
+        var tx = new TransactionTemplate(transactionManager);
+        Long partialId = tx.execute(status -> {
+            var user = com.mannschaft.app.auth.entity.UserEntity.builder().email(partialEmail)
+                    .lastName("照合").firstName("試験").displayName("照合試験")
+                    .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                    .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+            entityManager.persist(user);
+            return user.getId();
+        });
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        Long completeId = null;
+        try {
+            completeId = tx.execute(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder().email(completeEmail)
+                        .lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(user);
+                return user.getId();
+            });
+            assertThat(users.findByEmail(partialEmail)).isPresent().get()
+                    .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(partialId);
+            assertThat(users.findByEmail(completeEmail)).isPresent().get()
+                    .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(completeId);
+            var partialKeys = emailLookup.dualValues(partialEmail, UserEmailLookup.Slot.A);
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", partialKeys.b(), completeId);
+            assertThatThrownBy(() -> users.findByEmail(partialEmail))
+                    .hasRootCauseInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
+            assertThatThrownBy(() -> authService.login(
+                    new com.mannschaft.app.auth.dto.LoginRequest(partialEmail, "Passw0rd!", false, null),
+                    "127.0.0.1", "synthetic-test"))
+                    .hasRootCauseInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
+        } finally {
+            if (completeId != null) jdbc.update("DELETE FROM users WHERE id = ?", completeId);
+            if (partialId != null) jdbc.update("DELETE FROM users WHERE id = ?", partialId);
+            clearDualState();
+        }
+    }
+
+    @Test
+    void missingMetadataIsNotAnEmptyLookup() {
+        jdbc.update("DELETE FROM user_email_key_metadata WHERE singleton_key = 1");
+        try {
+            assertThatThrownBy(() -> users.findByEmail("no-such-user@example.test"))
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("メール照合状態を取得できません");
+            assertThatThrownBy(() -> authService.login(
+                    new com.mannschaft.app.auth.dto.LoginRequest("no-such-user@example.test", "Passw0rd!", false, null),
+                    "127.0.0.1", "synthetic-test"))
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("メール照合状態を取得できません");
+        } finally {
+            jdbc.update("INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_slot, "
+                            + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
+                    emailKeys.current("users.email.lookup-key-check:v1"), emailKeys.currentId());
+        }
+    }
+
+    @Test
+    void pageVerificationUsesBoundedCursorAndRejectsWrongPendingValue() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            Long first = tx.execute(status -> insertDualUser("page-a-"));
+            Long second = tx.execute(status -> insertDualUser("page-b-"));
+            var one = tx.execute(status -> pageVerifier.verifyPage(first - 1, 1));
+            assertThat(one.count()).isEqualTo(1);
+            assertThat(one.lastId()).isEqualTo(first);
+            assertThat(one.hasMore()).isTrue();
+            var two = tx.execute(status -> pageVerifier.verifyPage(first, 1));
+            assertThat(two.count()).isEqualTo(1);
+            assertThat(two.lastId()).isEqualTo(second);
+            assertThat(two.hasMore()).isFalse();
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", "0".repeat(64), second);
+            assertThatThrownBy(() -> tx.execute(status -> pageVerifier.verifyPage(first, 1)))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void pageVerificationHandlesEmptyFirstAndLaterPages() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            tx.executeWithoutResult(status -> {
+                jdbc.execute("CREATE TEMPORARY TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT, "
+                        + "email_lookup VARCHAR(64), email_lookup_next VARCHAR(64))");
+                try {
+                    var first = pageVerifier.verifyPage(null, 10);
+                    assertThat(first.count()).isZero();
+                    assertThat(first.lastId()).isNull();
+                    assertThat(first.hasMore()).isFalse();
+                    var later = pageVerifier.verifyPage(5L, 10);
+                    assertThat(later.count()).isZero();
+                    assertThat(later.lastId()).isEqualTo(5L);
+                    assertThat(later.hasMore()).isFalse();
+                } finally {
+                    jdbc.execute("DROP TEMPORARY TABLE users");
+                }
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    private Long insertDualUser(String prefix) {
+        var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                .email(prefix + java.util.UUID.randomUUID() + "@example.test")
+                .lastName("照合").firstName("試験").displayName("照合試験")
+                .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+        entityManager.persist(user);
+        entityManager.flush();
+        return user.getId();
+    }
+
+    private void setDualState() {
+        jdbc.update("UPDATE user_email_key_metadata SET migration_state = 'DUAL', pending_key_id = ?, "
+                        + "pending_key_check = ? WHERE singleton_key = 1",
+                emailKeys.nextId(), emailKeys.next("users.email.lookup-key-check:v1"));
+    }
+
+    private void clearDualState() {
+        jdbc.update("UPDATE user_email_key_metadata SET migration_state = 'SINGLE', pending_key_id = NULL, "
+                + "pending_key_check = NULL WHERE singleton_key = 1");
+    }
+
+    private void awaitLockWait(java.util.concurrent.Future<?> worker) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        try (var observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             var s = observer.createStatement()) {
+            while (System.nanoTime() < deadline) {
+                if (worker.isDone()) {
+                    worker.get(); // worker の異常終了を期待するロック待ちと混同しない。
+                    throw new IllegalStateException("writer が状態行のロック待ちをせず完了しました");
+                }
+                try (var rows = s.executeQuery("SELECT COUNT(*) FROM performance_schema.data_lock_waits")) {
+                    if (rows.next() && rows.getLong(1) > 0) return;
+                }
+                Thread.sleep(50);
+            }
+        }
+        throw new IllegalStateException("状態行のロック待ちを観測できませんでした");
+    }
+
+    @Test
+    void unrelatedTransactionManagerMustNotAuthorizeStateLock() {
+        var otherDataSource = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+        var otherTx = new TransactionTemplate(new DataSourceTransactionManager(otherDataSource));
+        assertThatThrownBy(() -> otherTx.executeWithoutResult(status -> rotationState.lockForSingleWriter()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+}

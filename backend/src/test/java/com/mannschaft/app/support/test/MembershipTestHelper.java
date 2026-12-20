@@ -2,7 +2,6 @@ package com.mannschaft.app.support.test;
 
 import com.mannschaft.app.auth.entity.UserEmailConverter;
 import com.mannschaft.app.auth.service.UserEmailLookup;
-import com.mannschaft.app.common.EncryptionServiceHolder;
 import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -96,7 +95,7 @@ public final class MembershipTestHelper {
     /** JDBC フィクスチャ用。呼び出し側のトランザクションに紐づく接続を使う。 */
     public static UserEmailColumns userEmailColumns(JdbcTemplate jdbc, String email) {
         return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email),
-                new UserEmailLookup(jdbc, EncryptionServiceHolder.getEncryptionService()).key(email));
+                new UserEmailLookup(jdbc, com.mannschaft.app.auth.service.UserEmailKeySetHolder.get()).key(email));
     }
 
     public record UserEmailColumns(String ciphertext, String lookup) {
@@ -112,7 +111,7 @@ public final class MembershipTestHelper {
     private static String emailLookup(EntityManager em, String email) {
         return em.unwrap(Session.class).doReturningWork(connection ->
                 new UserEmailLookup(new JdbcTemplate(new SingleConnectionDataSource(connection, true)),
-                        EncryptionServiceHolder.getEncryptionService()).key(email));
+                        com.mannschaft.app.auth.service.UserEmailKeySetHolder.get()).key(email));
     }
 
     /**

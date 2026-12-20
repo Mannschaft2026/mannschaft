@@ -131,6 +131,8 @@ jobs:
 
       - name: Run seed script
         working-directory: backend/scripts
+        env:
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
         run: node seed-e2e-data.js
 
       # 領収書の管理 API（ReceiptAdminController）は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED 配下で既定閉鎖。

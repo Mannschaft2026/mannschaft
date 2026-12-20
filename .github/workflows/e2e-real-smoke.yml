@@ -178,6 +178,8 @@ jobs:
       # Flyway マイグレーション完了後に seed データを投入する
       - name: Run seed script
         working-directory: backend/scripts
+        env:
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
         run: node seed-e2e-data.js
 
       # CMP1921 の補助試験。実ブラウザ・住民・pure ADMIN の合格には使わない。
@@ -187,6 +189,7 @@ jobs:
         env:
           CMP1921_BASE_URL: http://localhost:8080
           CMP1921_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
         run: node check-cmp1921-http-contract.js
 
       # 未検証の失敗本文・login/token/cookie は含めない。

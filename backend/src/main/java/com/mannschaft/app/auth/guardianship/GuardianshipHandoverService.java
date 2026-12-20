@@ -44,11 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>子に既存（ルーティング可能な）メールあり ＋ {@code childEmail} 指定 → 400
  *       （既存メールの上書きはメール変更フローの迂回ゆえ拒否）。</li>
  *   <li>子に既存メールあり ＋ {@code childEmail} なし → 既存メールへパスワード設定リンク送付。</li>
- *   <li>子にメールなし ＋ {@code childEmail} 指定 → 重複チェック後 {@code users.email} へ登録してから送付。</li>
+ *   <li>子にメールなし ＋ {@code childEmail} 指定 → 重複チェック後、暗号化メール列と一意照合列へ登録してから送付。</li>
  *   <li>子にメールなし ＋ {@code childEmail} なし → 400（{@code GUARDIANSHIP_HANDOVER_EMAIL_REQUIRED}）。</li>
  * </ul>
  *
- * <p>{@code users.email} は NOT NULL UNIQUE のため、新規登録された子も何らかのメールを持つ。
+ * <p>暗号化メール列は NOT NULL、メール照合列は NOT NULL UNIQUE のため、新規登録された子も何らかのメールを持つ。
  * 「メールなし」は内部用プレースホルダ（{@code *.mannschaft.internal} ＝退会匿名化等の非ルーティング値）の場合を指す。
  * 通常の子は実メールを持つため {@code childEmail} 指定は 400 となる（設計意図どおり）。</p>
  *

@@ -14,6 +14,9 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.SqlResultSetMapping;
+import jakarta.persistence.EntityResult;
+import jakarta.persistence.ColumnResult;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Transient;
 import lombok.AccessLevel;
@@ -35,6 +38,19 @@ import java.util.Objects;
  */
 @PersonalData(category = "account")
 @Entity
+@SqlResultSetMapping(name = "UserEmailSnapshot", entities = @EntityResult(entityClass = UserEntity.class), columns = {
+        @ColumnResult(name = "snap_slot", type = String.class),
+        @ColumnResult(name = "snap_state", type = String.class),
+        @ColumnResult(name = "snap_epoch", type = Long.class),
+        @ColumnResult(name = "snap_key_id", type = String.class),
+        @ColumnResult(name = "snap_key_check", type = String.class),
+        @ColumnResult(name = "snap_pending_id", type = String.class),
+        @ColumnResult(name = "snap_pending_check", type = String.class),
+        @ColumnResult(name = "snap_lookup_a", type = String.class),
+        @ColumnResult(name = "snap_lookup_b", type = String.class),
+        @ColumnResult(name = "snap_ciphertext", type = String.class),
+        @ColumnResult(name = "snap_deleted", type = Integer.class)
+})
 @EntityListeners(UserEmailEntityListener.class)
 @Table(name = "users", uniqueConstraints = {
         @UniqueConstraint(name = "uq_users_email_lookup", columnNames = "email_lookup"),
@@ -67,6 +83,11 @@ public class UserEntity extends BaseEntity {
 
     void updateEmailLookup(String lookup) {
         this.emailLookup = lookup;
+    }
+
+    void updateEmailLookups(String slotA, String slotB) {
+        this.emailLookup = slotA;
+        this.emailLookupNext = slotB;
     }
 
     void rememberEmail() {

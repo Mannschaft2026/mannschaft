@@ -13,7 +13,8 @@ public final class UserEmailMigrationTestSupport {
         byte[] key = new byte[32];
         Arrays.fill(key, (byte) 7);
         EncryptionService encryption = new EncryptionService(key, key);
-        UserEmailMigration.run(connection, encryption, true, false);
-        UserEmailMigration.run(connection, encryption, false, true);
+        var emailKeys = new com.mannschaft.app.auth.service.UserEmailKeySet(key, "legacy-shared", key, null, null);
+        UserEmailMigration.run(connection, encryption, emailKeys, true, false);
+        UserEmailMigration.run(connection, encryption, emailKeys, false, true);
     }
 }
