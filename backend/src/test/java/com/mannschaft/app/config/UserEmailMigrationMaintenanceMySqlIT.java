@@ -8,18 +8,20 @@ import com.mannschaft.app.common.EncryptionService;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.Arrays;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** 旧スキーマからの単発移行と、各段階で通常起動を止める条件を確認する。 */
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@Testcontainers(disabledWithoutDocker = true)
 class UserEmailMigrationMaintenanceMySqlIT {
 
     @Test
     void maintenanceModesStopBeforeNormalStartupAndAfterSuccessfulCutover() throws Exception {
         try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
+                .withTmpFs(Map.of("/var/lib/mysql", "rw"))
                 .withCommand("--log-bin-trust-function-creators=1")) {
             mysql.start();
             var legacy = Flyway.configure().dataSource(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())
