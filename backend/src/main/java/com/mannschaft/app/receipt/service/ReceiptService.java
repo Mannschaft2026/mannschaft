@@ -585,10 +585,9 @@ public class ReceiptService {
     }
 
     /** 認可後に非PII条件で候補を絞り、名前指定時のみ上限を確認してから照合する。 */
-    public PagedResponse<ReceiptSummaryResponse> listReceipts(ReceiptScopeType scopeType, Long scopeId,
-            int page, int size, Long actorUserId, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
+    public PagedResponse<ReceiptSummaryResponse> searchReceipts(ReceiptScopeType scopeType, Long scopeId,
+            int page, int size, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
             BigDecimal amountMin, BigDecimal amountMax, Boolean voided) {
-        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
         if ((issuedFrom != null && issuedTo != null && issuedFrom.isAfter(issuedTo))
                 || (amountMin != null && amountMin.signum() < 0)
                 || (amountMax != null && amountMax.signum() < 0)

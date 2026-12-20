@@ -89,7 +89,7 @@ class ReceiptServiceListReceiptsAuthzTest {
         java.util.List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 501).boxed().toList();
         given(receiptRepository.findSearchCandidateIds(eq(SCOPE_TYPE), eq(SCOPE_ID), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), any()))
                 .willReturn(ids);
-        assertThatThrownBy(() -> service.listReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20, ACTOR_ID,
+        assertThatThrownBy(() -> service.searchReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20,
                 "合成名", null, null, null, null, null))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
@@ -107,7 +107,7 @@ class ReceiptServiceListReceiptsAuthzTest {
         RuntimeException failure = new IllegalStateException("合成データ取得失敗");
         given(receiptRepository.findSearchCandidates(eq(SCOPE_TYPE), eq(SCOPE_ID), eq(java.util.List.of(1L))))
                 .willThrow(failure);
-        assertThatThrownBy(() -> service.listReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20, ACTOR_ID,
+        assertThatThrownBy(() -> service.searchReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20,
                 "合成名", null, null, null, null, null)).isSameAs(failure);
     }
 

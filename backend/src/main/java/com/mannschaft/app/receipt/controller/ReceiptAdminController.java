@@ -229,7 +229,7 @@ public class ReceiptAdminController {
             @RequestParam(name = "amount_max", required = false) BigDecimal amountMax,
             @RequestParam(name = "is_voided", required = false) Boolean voided) {
         ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
-        PagedResponse<ReceiptSummaryResponse> response = receiptService.listReceipts(
+        PagedResponse<ReceiptSummaryResponse> response = readFacade.listReceipts(
                 type, scopeId, page, size, SecurityUtils.getCurrentUserId(), recipientName,
                 issuedFrom, issuedTo, amountMin, amountMax, voided);
         return ResponseEntity.ok(response);

@@ -166,7 +166,10 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
         Fixture f = fixtures.get(scopeType);
         Long a = searchReceipt(f, "青空商店", "5500", 2, false);
         Long b = searchReceipt(f, "青空工房", "7000", 3, true);
-        searchReceipt(f, "青空別店", "9000", 4, false);
+        searchReceipt(f, "青空日付前", "6000", 1, false);
+        searchReceipt(f, "青空日付後", "6000", 4, false);
+        searchReceipt(f, "青空金額下", "5499", 2, false);
+        searchReceipt(f, "青空金額上", "7001", 3, false);
         em.flush();
         em.clear();
         MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
