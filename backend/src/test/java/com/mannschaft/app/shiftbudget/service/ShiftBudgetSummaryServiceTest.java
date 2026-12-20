@@ -43,7 +43,7 @@ import static org.mockito.Mockito.lenient;
  * <p>カバレッジ:</p>
  * <ul>
  *   <li>BUDGET_ADMIN 保有時: by_user 実集計 + flags 空配列 + alerts 実データ</li>
- *   <li>BUDGET_VIEW のみ: by_user 空配列 + flags=BY_USER_HIDDEN + alerts 実データ</li>
+ *   <li>BUDGET_VIEW のみ: by_user に時間・金額・勤務日別の内訳 + alerts 実データ</li>
  *   <li>SystemAdmin も実組織の VIEW / ADMIN を持つ場合に by_user 実集計</li>
  *   <li>by_user 集計: user_id 別 SUM(amount)/SUM(hours)、CANCELLED 除外、user_id 昇順</li>
  *   <li>status 4段階 (OK / WARN / EXCEEDED / SEVERE_EXCEEDED)</li>
@@ -153,8 +153,8 @@ class ShiftBudgetSummaryServiceTest {
     class PermissionGating {
 
         @Test
-        @DisplayName("BUDGET_VIEW のみ: by_user=[] + flags=BY_USER_HIDDEN")
-        void viewerのみ_byUser空_flagsBY_USER_HIDDEN() {
+        @DisplayName("BUDGET_VIEW のみ: by_user に人別・勤務日別の内訳を返す")
+        void viewerのみ_勤務日別内訳あり() {
             givenBudgetViewerOnly();
             given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_ID, ORG_ID))
                     .willReturn(Optional.of(entityWith(
@@ -162,10 +162,20 @@ class ShiftBudgetSummaryServiceTest {
                             new BigDecimal("245000"),
                             new BigDecimal("200000"))));
 
+            given(consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(ALLOCATION_ID,
+                    List.of(ShiftBudgetConsumptionStatus.PLANNED, ShiftBudgetConsumptionStatus.CONFIRMED)))
+                    .willReturn(List.of(consumptionWith(5L, new BigDecimal("3000"), new BigDecimal("3"),
+                            ShiftBudgetConsumptionStatus.PLANNED)));
             ConsumptionSummaryResponse res = facade.getConsumptionSummary(ORG_ID, ALLOCATION_ID);
 
-            assertThat(res.byUser()).isNotNull().isEmpty();
-            assertThat(res.flags()).contains(ShiftBudgetSummaryService.FLAG_BY_USER_HIDDEN);
+            assertThat(res.byUser()).singleElement().satisfies(row -> {
+                assertThat(row.userId()).isEqualTo(5L);
+                assertThat(row.hours()).isEqualByComparingTo("3");
+                assertThat(row.amount()).isEqualByComparingTo("3000");
+                assertThat(row.workDateBreakdown()).hasSize(1);
+                assertThat(row.rateBreakdown()).isEmpty();
+            });
+            assertThat(res.flags()).isEmpty();
         }
 
         @Test

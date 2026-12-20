@@ -20,12 +20,12 @@ public class ShiftBudgetSummaryFacade {
 
     public ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
-        boolean budgetAdmin = policy.requireViewAndDetectAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+        boolean budgetAdmin = requireViewAndDetectAdmin(organizationId);
         return summaryService.getConsumptionSummary(organizationId, allocationId, budgetAdmin);
     }
 
-    /** Controllerの表示直前にも同じ実組織のPolicyで確認する（業務TX外）。 */
-    public boolean isBudgetAdmin(Long organizationId) {
-        return policy.isBudgetAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+    /** 集計前と表示直前に同じ実組織の認可を適用する（業務 TX 外）。 */
+    public boolean requireViewAndDetectAdmin(Long organizationId) {
+        return policy.requireViewAndDetectAdmin(SecurityUtils.getCurrentUserId(), organizationId);
     }
 }
