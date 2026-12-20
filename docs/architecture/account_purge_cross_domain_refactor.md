@@ -924,6 +924,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `equipment_ranking_exclusions` | `excluded_by_user_id` | 保持 | 共有物の作成者・行為者参照（行は共有物そのもの） |
 | `error_report_occurrences` | `user_id` | 匿名化 | `ErrorReportPurgeEventListener` が user_id・IP・UA を NULL 化 |
 | `error_reports` | `user_id` | 要裁可 | エラー報告本体の報告者（occurrence のみ匿名化済み） |
+| `escrow_refund_attempts` | `actor_user_id` | 要裁可 | CMP-261215-0852。第1段階は空表の読取り互換だけを配布。退会後の返金操作者参照と照合用情報の扱いを確定してから書込みを開始する |
 | `event_care_notification_logs` | `care_recipient_user_id` / `watcher_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `event_checkins` | `roll_call_user_id` | 保持 | 業務・契約・申請の記録（相手方・運営が参照する） |
 | `event_registrations` | `user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
@@ -960,6 +961,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `member_cards` | `active_platform_user_id` / `user_id` | 要裁可 | チームが参照する本人プロフィール・回答（PIIを含む） |
 | `member_payments` | `payer_user_id` / `user_id` | 匿名化 | `PaymentPurgeEventListener` がセンチネル化（会計7年保持との両立） |
 | `member_profiles` | `user_id` | 要裁可 | チームが参照する本人プロフィール・回答（PIIを含む） |
+| `member_refund_attempts` | `actor_user_id` | 要裁可 | CMP-261215-0852。第1段階は空表の読取り互換だけを配布。退会後の返金操作者参照と照合用情報の扱いを確定してから書込みを開始する |
 | `member_skills` | `user_id` | 要裁可 | 本人の勤務条件・技能（シフト業務の判断材料か本人設定か） |
 | `member_work_constraints` | `user_id` | 要裁可 | 本人の勤務条件・技能（シフト業務の判断材料か本人設定か） |
 | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |

@@ -320,6 +320,22 @@ class FlywayFromScratchMigrationTest {
      */
     @Test
     @Order(2)
+    @DisplayName("返金 enum の読取先行表は Flyway 適用後に空で読める")
+    void refundApprovalReadFirstTablesStartEmpty() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+             Statement statement = connection.createStatement()) {
+            try (var rows = statement.executeQuery("SELECT status FROM member_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+            try (var rows = statement.executeQuery("SELECT status, fee_bearer FROM escrow_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    @Test
+    @Order(2)
     @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")
     void validatesRecruitmentWaiverSchemaAndPlans() throws SQLException {
         migrateFromScratch();
