@@ -7,6 +7,7 @@ import com.stripe.model.SubscriptionSchedule;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.SetupIntent;
 import com.stripe.model.PaymentMethod;
+import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
@@ -36,6 +37,7 @@ class BillingApprovedCheckoutStripeGateway {
     SetupIntent retrieveSetupIntent(String id) throws StripeException { return SetupIntent.retrieve(id); }
     PaymentMethod retrievePaymentMethod(String id) throws StripeException { return PaymentMethod.retrieve(id); }
     SubscriptionSchedule retrieveSchedule(String id) throws StripeException { return SubscriptionSchedule.retrieve(id); }
+    Subscription retrieveSubscription(String id) throws StripeException { return Subscription.retrieve(id); }
     void verifyScheduleTerms(Terms terms, boolean livemode) throws StripeException { validate(terms); verifyStripeTerms(terms, livemode); }
 
     Session createCheckout(Terms t) throws StripeException {

@@ -120,4 +120,16 @@ class BillingCheckoutAttemptEntity extends UuidV7Entity {
         status = BillingCheckoutAttemptStatus.ACTIVE;
         updatedAt = now;
     }
+
+    void attachSubscription(String subscriptionRef, Instant now) {
+        if (stripeSubscriptionRef != null) {
+            if (!stripeSubscriptionRef.equals(subscriptionRef)) throw new IllegalStateException("Subscription が一致しません");
+            return;
+        }
+        if (status != BillingCheckoutAttemptStatus.ACTIVE || subscriptionRef == null || subscriptionRef.isBlank()) {
+            throw new IllegalStateException("Subscription を紐付けできません");
+        }
+        stripeSubscriptionRef = subscriptionRef;
+        updatedAt = now;
+    }
 }
