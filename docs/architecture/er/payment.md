@@ -218,7 +218,7 @@ erDiagram
     organizations |o..o{ connect_accounts : "ID参照(FKなし) organization_id"
     payment_items ||--o{ content_payment_gates : "payment_item_id"
     users |o..o{ content_payment_gates : "ID参照(FKなし) created_by"
-    users ||..o{ escrow_refund_attempts : "ID参照(FKなし) actor_user_id"
+    users |o..o{ escrow_refund_attempts : "ID参照(FKなし) actor_user_id"
     connect_accounts ||..o{ escrow_transactions : "ID参照(FKなし) payee_connect_account_id"
     organizations |o..o{ escrow_transactions : "ID参照(FKなし) organization_id"
     organizations |o..o{ fee_policy_assignments : "ID参照(FKなし) organization_id"
@@ -242,9 +242,9 @@ erDiagram
     users ||..o{ member_payments : "ID参照(FKなし) user_id"
     member_payments ||..o{ member_refund_attempts : "ID参照(FKなし) member_payment_id"
     payment_items ||..o{ member_refund_attempts : "ID参照(FKなし) payment_item_id"
-    users ||..o{ member_refund_attempts : "ID参照(FKなし) actor_user_id"
+    users |o..o{ member_refund_attempts : "ID参照(FKなし) actor_user_id"
     member_refund_attempts ||--o{ member_refund_reauthorizations : "member_refund_attempt_id"
-    users ||..o{ member_refund_reauthorizations : "ID参照(FKなし) actor_user_id"
+    users |o..o{ member_refund_reauthorizations : "ID参照(FKなし) actor_user_id"
     users ||..o{ membership_beneficiary_withdrawal_cancellations : "ID参照(FKなし) beneficiary_user_id"
     stripe_customers |o--o{ membership_card_setups : "customer_record_id"
     users ||..o{ membership_card_setups : "ID参照(FKなし) user_id"
@@ -428,8 +428,8 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `binary(16)` | NO | （なし） |  |
 | `escrow_id` | `binary(16)` | NO | （なし） |  |
-| `actor_user_id` | `bigint` | NO | （なし） |  |
-| `session_hash` | `varchar(64)` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | YES | NULL |  |
+| `session_hash` | `varchar(64)` | YES | NULL |  |
 | `binding_hash` | `varchar(64)` | NO | （なし） |  |
 | `identity_hash` | `varchar(64)` | NO | （なし） |  |
 | `operation` | `varchar(32)` | NO | （なし） |  |
@@ -611,11 +611,11 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `binary(16)` | NO | （なし） |  |
-| `member_payment_id` | `bigint` | NO | （なし） |  |
-| `payment_item_id` | `bigint` | NO | （なし） |  |
-| `actor_user_id` | `bigint` | NO | （なし） |  |
-| `session_hash` | `varchar(64)` | NO | （なし） |  |
-| `binding_hash` | `varchar(64)` | NO | （なし） |  |
+| `member_payment_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | YES | NULL |  |
+| `session_hash` | `varchar(64)` | YES | NULL |  |
+| `binding_hash` | `varchar(64)` | YES | NULL |  |
 | `stripe_payment_intent_id` | `varchar(100)` | NO | （なし） |  |
 | `stripe_charge_id` | `varchar(100)` | NO | （なし） |  |
 | `stripe_transfer_id` | `varchar(100)` | YES | NULL |  |
@@ -627,7 +627,7 @@ erDiagram
 | `stripe_refund_id` | `varchar(100)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
-| `active_payment_id` | `bigint` | YES | NULL |  |
+| `active_payment_id` | `bigint unsigned` | YES | NULL |  |
 | `active_charge_id` | `varchar(100)` | YES | NULL |  |
 
 ### `member_refund_reauthorizations`
@@ -637,9 +637,9 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `member_refund_attempt_id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `binary(16)` | NO | （なし） |  |
-| `actor_user_id` | `bigint` | NO | （なし） |  |
-| `session_hash` | `varchar(64)` | NO | （なし） |  |
-| `binding_hash` | `varchar(64)` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | YES | NULL |  |
+| `session_hash` | `varchar(64)` | YES | NULL |  |
+| `binding_hash` | `varchar(64)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `membership_approval_attempts`
