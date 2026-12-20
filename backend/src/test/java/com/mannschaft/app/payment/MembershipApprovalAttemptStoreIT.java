@@ -21,7 +21,7 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
     @BeforeEach void applyMigration() {
         jdbc.execute("DROP TABLE IF EXISTS membership_approval_attempts");
         new ResourceDatabasePopulator(new ClassPathResource(
-                "db/migration/V304.20261219150042__create_membership_approval_attempts.sql")).execute(dataSource);
+                "db/migration/V305.20261219150042__create_membership_approval_attempts.sql")).execute(dataSource);
     }
 
     @Test void 未確定の同一対象は別承認でも二重予約できず遷移は一度だけ() {
