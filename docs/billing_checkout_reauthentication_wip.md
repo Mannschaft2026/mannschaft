@@ -4,7 +4,9 @@
 
 将来 Schedule の開始後、署名された `customer.subscription.created` と Stripe 正本の Subscription・Schedule・PaymentMethod・Price・TaxRate を照合し、初回入金・Schedule とも確定した同じ試行と契約に Subscription ID を一度だけ保存する内部処理を用意した。Customer・支払手段・税・税込月額・JST の最初の対象期間・環境・metadata が異なる場合、または初回権利確定より先着した場合は再送を要求する。これはまだ webhook ルーティングには接続していない。
 
-翌月の最初の `invoice.paid` が `customer.subscription.created` より先着すると、既存の汎用 invoice 投影は Subscription と契約の紐付け前にイベントを処理する可能性がある。専用の先着保留・順序回収、署名イベントと実 DB の検証、既存更新・失敗・解約処理との接続が完了するまで、Checkout 利用者向けの入口は開かない。0 円の初回権利確定も未実装である。
+翌月の最初の `invoice.paid` が `customer.subscription.created` より先着すると、既存の汎用 invoice 投影は Subscription と契約の紐付け前にイベントを処理する可能性がある。未接続の専用処理では、Stripe API 2025-02-24.acacia の署名済み `invoice.paid` のうち、`billing_reason=subscription_create` かつ `subscription_details.metadata` に承認試行 ID を持つ請求を判定する。試行と契約に同じ Subscription ID が確定するまでは、汎用投影・イベント冪等ゲートの前で再送を要求する。紐付け後の再送は既存 Billing に委譲する。再送には Stripe の自動再試行か、運用者による同じイベントの再送を使い、受信側で raw payload は保存しない。
+
+専用処理を接続する際は、専用 Subscription 照合にも配信し、請求の専用判定を汎用処理より前に呼ぶ。実 Stripe で初回継続請求のメタデータ・請求理由を確認し、実 DB と署名 Webhook で先着・再送・重複を確認する。先着した `invoice.finalized` 等が既存投影の時刻判定で契約との紐付け更新を妨げないことも確かめる。既存更新・失敗・解約処理との接続を含めた確認が完了するまで、Checkout 利用者向けの入口は開かない。0 円の初回権利確定も未実装である。
 
 ユーザー承認済み 1A: 初月・翌月の税込合計を維持し、内税の内訳と受領書表示は実際の Stripe invoice を正本とする。初月0円では初回請求書を新設しない。以下は実装前の調査記録であり、この方針の承認だけでは未接続の決済を有効化しない。
 
