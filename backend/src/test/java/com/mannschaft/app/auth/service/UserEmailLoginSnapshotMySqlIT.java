@@ -70,4 +70,20 @@ class UserEmailLoginSnapshotMySqlIT extends AbstractMySqlIntegrationTest {
             assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
     }
+    @Test
+    @Transactional
+    void lookupDoesNotReturnStaleManagedEmailAfterDatabaseChange() {
+        String oldEmail = "managed-old-" + UUID.randomUUID() + "@example.test";
+        String newEmail = "managed-new-" + UUID.randomUUID() + "@example.test";
+        UserEntity managed = users.saveAndFlush(UserEntity.builder().email(oldEmail)
+                .passwordHash(passwordEncoder.encode("Passw0rd!")).lastName("照合").firstName("試験")
+                .displayName("照合試験").status(UserEntity.UserStatus.ACTIVE).isSearchable(true)
+                .locale("ja").timezone("Asia/Tokyo").build());
+        var columns = MembershipTestHelper.userEmailColumns(jdbc, newEmail);
+        assertThat(jdbc.update("UPDATE users SET email_ciphertext = ?, email_lookup = ? WHERE id = ?",
+                columns.ciphertext(), columns.lookup(), managed.getId())).isEqualTo(1);
+        var found = users.findByEmail(newEmail);
+        assertThat(found.isEmpty() || newEmail.equals(found.orElseThrow().getEmail())).isTrue();
+    }
+
 }
