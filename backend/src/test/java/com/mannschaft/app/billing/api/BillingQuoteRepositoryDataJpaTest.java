@@ -14,6 +14,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** BC-13: V196 billing_quotes の一回消費 CAS を JPA slice で固定する。 */
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",

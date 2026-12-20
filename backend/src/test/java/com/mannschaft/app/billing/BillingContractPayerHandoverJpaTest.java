@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>対象 AC: AC-1（payer_user_id の土台）／AC-14 の土台（contract_id 一致条件での hardDelete）。</p>
  */
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",

@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>合格側だけでなく「弾く側」（PENDING でない・別 session ref を既に持つ・論理削除済み・不在）を必ず観測する。</p>
  */
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",

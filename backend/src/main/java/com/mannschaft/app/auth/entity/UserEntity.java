@@ -10,9 +10,12 @@ import com.mannschaft.app.gdpr.PersonalData;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Transient;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.experimental.SuperBuilder;
@@ -32,7 +35,8 @@ import java.util.Objects;
  */
 @PersonalData(category = "account")
 @Entity
-@Table(name = "users")
+@EntityListeners(UserEmailEntityListener.class)
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uq_users_email_lookup", columnNames = "email_lookup"))
 @DynamicUpdate
 @SQLRestriction("deleted_at IS NULL")
 @Getter
@@ -40,8 +44,27 @@ import java.util.Objects;
 @SuperBuilder(toBuilder = true)
 public class UserEntity extends BaseEntity {
 
-    @Column(nullable = false, unique = true)
+    @Convert(converter = UserEmailConverter.class)
+    @Column(name = "email_ciphertext", nullable = false, columnDefinition = "TEXT")
     private String email;
+
+    @Column(name = "email_lookup", nullable = false, length = 64)
+    private String emailLookup;
+
+    @Transient
+    private String loadedEmail;
+
+    boolean needsEmailLookup() {
+        return emailLookup == null || !Objects.equals(email, loadedEmail);
+    }
+
+    void updateEmailLookup(String lookup) {
+        this.emailLookup = lookup;
+    }
+
+    void rememberEmail() {
+        this.loadedEmail = email;
+    }
 
     /** 現在の登録メールについて確認証拠を記録した時刻。未確認または旧証拠が不明なら NULL。 */
     private Instant emailVerifiedAt;

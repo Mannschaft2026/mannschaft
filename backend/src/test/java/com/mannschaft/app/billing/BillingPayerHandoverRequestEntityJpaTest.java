@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link BillingPayerHandoverFoundationFlywayIT} で検証する。ここでは Entity のデフォルト値・
  * 状態機械の 9 値保存・Repository のクエリメソッドを固定する。</p>
  */
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
