@@ -107,6 +107,7 @@ erDiagram
         bigint new_payer_user_id "ID参照"
         binary open_old_contract_id UK
         binary checkout_approval_id UK
+        bigint cleanup_revert_approver_user_id "ID参照"
     }
     billing_plan_approval_attempts {
         binary id PK
@@ -209,6 +210,7 @@ erDiagram
     billing_contracts |o--o{ billing_invoices : "contract_id"
     billing_customers ||--o{ billing_invoices : "billing_customer_id"
     organizations |o..o{ billing_invoices : "ID参照(FKなし) organization_id"
+    users |o..o{ billing_payer_handover_requests : "ID参照(FKなし) cleanup_revert_approver_user_id"
     users |o..o{ billing_payer_handover_requests : "ID参照(FKなし) new_payer_user_id"
     users ||..o{ billing_payer_handover_requests : "ID参照(FKなし) old_payer_user_id"
     billing_customers ||..o{ billing_plan_approval_attempts : "ID参照(FKなし) billing_customer_id"
@@ -625,6 +627,10 @@ erDiagram
 | `cleanup_revert_subscription_ref` | `varchar(255)` | YES | NULL |  |
 | `cleanup_revert_customer_ref` | `varchar(255)` | YES | NULL |  |
 | `cleanup_revert_quote_hash` | `varchar(64)` | YES | NULL |  |
+| `cleanup_revert_dispatched` | `tinyint(1)` | YES | NULL |  |
+| `cleanup_revert_reapproval_required` | `tinyint(1)` | YES | NULL |  |
+| `cleanup_revert_next_charge_at` | `datetime(6)` | YES | NULL |  |
+| `cleanup_revert_approver_user_id` | `bigint unsigned` | YES | NULL |  |
 
 ### `billing_plan_approval_attempts`
 
