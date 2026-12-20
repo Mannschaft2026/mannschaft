@@ -1,14 +1,70 @@
 package com.mannschaft.app.config;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Arrays;
 
-/** 鍵移行の状態遷移。旧 writer の排除を検証できるまで開始を拒否する。 */
+/** 鍵移行の状態遷移。旧 writer を検出し、未実装の DUAL 開始は拒否する。 */
 final class UserEmailRotationCoordinator {
     private UserEmailRotationCoordinator() { }
 
     static void beginDual(Connection connection, String oldUser, String oldHost,
-            String pendingKeyId, String pendingKeyCheck) {
-        // 状態遷移、writer 排除、epoch ロックの実装と試験が揃うまで fail closed とする。
+            String pendingKeyId, String pendingKeyCheck) throws SQLException {
+        if (oldUser == null || !oldUser.matches("[A-Za-z0-9_$.-]{1,32}")
+                || oldHost == null || !oldHost.matches("[A-Za-z0-9.%:_-]{1,255}")) {
+            throw new IllegalArgumentException("旧 writer の識別子が不正です");
+        }
+        requireProcessVisibility(connection);
+        int accounts;
+        try (PreparedStatement s = connection.prepareStatement("SELECT COUNT(*) FROM mysql.user WHERE User = ?")) {
+            s.setString(1, oldUser);
+            try (ResultSet r = s.executeQuery()) {
+                r.next();
+                accounts = r.getInt(1);
+            }
+        }
+        if (accounts > 1) throw new IllegalStateException("旧 writer の同名アカウントが残っています");
+        if (accounts == 1) {
+            // 識別子を厳格な許可文字で検証済み。SHOW GRANTS は識別子を束縛できない。
+            try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery(
+                    "SHOW GRANTS FOR '" + oldUser + "'@'" + oldHost + "'")) {
+                while (r.next()) {
+                    String grant = r.getString(1);
+                    int on = grant.indexOf(" ON ");
+                    String privileges = on < 0 ? "" : grant.substring(0, on);
+                    // ロール付与や解析できない権限は、書込みを持ち得るため拒否する。
+                    if (!"GRANT USAGE".equals(privileges) && !"GRANT SELECT".equals(privileges)) {
+                        throw new IllegalStateException("旧 writer の書込み権限またはロールが残っています");
+                    }
+                }
+            }
+        }
+        try (PreparedStatement s = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = ?")) {
+            s.setString(1, oldUser);
+            try (ResultSet r = s.executeQuery()) {
+                r.next();
+                if (r.getLong(1) != 0) throw new IllegalStateException("旧 writer の接続が残っています");
+            }
+        }
+        // 全 writer の両書きと epoch の TX 境界が未実装のため、状態はまだ変更しない。
         throw new IllegalStateException("メール照合鍵の二重書込み移行は未実装です");
+    }
+
+    private static void requireProcessVisibility(Connection connection) throws SQLException {
+        try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery("SHOW GRANTS FOR CURRENT_USER")) {
+            while (r.next()) {
+                String grant = r.getString(1);
+                int on = grant.indexOf(" ON *.* ");
+                if (on < 0 || !grant.startsWith("GRANT ")) continue;
+                String privileges = grant.substring(6, on);
+                if ("ALL PRIVILEGES".equals(privileges)
+                        || Arrays.stream(privileges.split(", ")).anyMatch("PROCESS"::equals)) return;
+            }
+        }
+        throw new IllegalStateException("旧 writer の接続を確認する権限がありません");
     }
 }
