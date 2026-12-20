@@ -3,6 +3,7 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.ParentalConsentLinkStatus;
 import com.mannschaft.app.auth.entity.ParentalConsentLinkEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.guardianship.GuardianshipHandoverService;
 import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -27,12 +28,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-/** 匿名化する各入口が、対象ユーザー行より先にメール照合状態をロックすることを実 MySQL で確認する。 */
+/** 利用者行を明示的にロックするメール書込みの入口で、状態行との取得順序を確認する。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
+class UserEmailWriterLockOrderIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private UserService userService;
     @Autowired private ParentalConsentCleanupBatchService cleanup;
+    @Autowired private GuardianshipHandoverService handover;
     @Autowired private UserRepository users;
     @Autowired private ParentalConsentLinkRepository links;
     @Autowired private AuthTokenService tokens;
@@ -41,6 +43,7 @@ class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
     @Autowired private EntityManager entityManager;
 
     private Long fixtureUserId;
+    private Long fixtureGuardianId;
 
     @AfterEach
     void removeOwnFixture() {
@@ -48,6 +51,9 @@ class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 jdbc.update("DELETE FROM parental_consent_links WHERE child_user_id = ?", fixtureUserId);
                 jdbc.update("DELETE FROM users WHERE id = ?", fixtureUserId);
+                if (fixtureGuardianId != null) {
+                    jdbc.update("DELETE FROM users WHERE id = ?", fixtureGuardianId);
+                }
             });
         }
     }
@@ -75,9 +81,37 @@ class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
         assertMetadataBeforeUser(fixtureUserId, cleanup::execute);
     }
 
+    @Test
+    void handoverWaitsForMetadataBeforeLockingGuardianAndChild() throws Exception {
+        var fixture = new TransactionTemplate(transactionManager).execute(status -> {
+            Long guardian = newUser(UserEntity.UserStatus.ACTIVE, "1985-01-22");
+            Long child = newUser(UserEntity.UserStatus.ACTIVE, "2012-01-22",
+                    UUID.randomUUID() + "@x.mannschaft.internal");
+            var link = ParentalConsentLinkEntity.builder()
+                    .childUserId(child)
+                    .parentEmail(UUID.randomUUID() + "@example.test")
+                    .tokenHash(tokens.hashToken(UUID.randomUUID().toString()))
+                    .expiresAt(LocalDateTime.now().plusDays(1))
+                    .build();
+            link.approve(guardian);
+            links.saveAndFlush(link);
+            return new Long[] {guardian, child};
+        });
+        fixtureGuardianId = fixture[0];
+        fixtureUserId = fixture[1];
+        String newEmail = UUID.randomUUID() + "@example.test";
+        assertMetadataBeforeUser(
+                () -> handover.initiateHandover(fixtureGuardianId, fixtureUserId, newEmail, "192.0.2.14"),
+                fixtureGuardianId, fixtureUserId);
+    }
+
     private Long newUser(UserEntity.UserStatus status, String birthDate) {
+        return newUser(status, birthDate, UUID.randomUUID() + "@example.test");
+    }
+
+    private Long newUser(UserEntity.UserStatus status, String birthDate, String email) {
         return users.saveAndFlush(UserEntity.builder()
-                .email(UUID.randomUUID() + "@example.test")
+                .email(email)
                 .lastName("合成").firstName("試験").displayName("合成試験")
                 .birthDate(birthDate)
                 .locale("ja").timezone("Asia/Tokyo").isSearchable(false).status(status)
@@ -85,6 +119,10 @@ class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
     }
 
     private void assertMetadataBeforeUser(Long userId, Runnable action) throws Exception {
+        assertMetadataBeforeUser(action, userId);
+    }
+
+    private void assertMetadataBeforeUser(Runnable action, Long... userIds) throws Exception {
         var pool = Executors.newSingleThreadExecutor();
         try (Connection holder = DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
              Connection observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
@@ -128,9 +166,11 @@ class AnonymizationMetadataLockOrderIT extends AbstractMySqlIntegrationTest {
                     return waits != null && waits > 0;
                 });
                 try (var probe = observer.prepareStatement("SELECT id FROM users WHERE id = ? FOR UPDATE NOWAIT")) {
-                    probe.setLong(1, userId);
-                    try (var rows = probe.executeQuery()) {
-                        assertThat(rows.next()).as("対象利用者行の存在").isTrue();
+                    for (Long userId : userIds) {
+                        probe.setLong(1, userId);
+                        try (var rows = probe.executeQuery()) {
+                            assertThat(rows.next()).as("対象利用者行の存在").isTrue();
+                        }
                     }
                 } catch (SQLException failure) {
                     if (failure.getErrorCode() == 3572) {
