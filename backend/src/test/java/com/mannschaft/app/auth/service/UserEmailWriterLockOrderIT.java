@@ -22,8 +22,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -100,9 +103,14 @@ class UserEmailWriterLockOrderIT extends AbstractMySqlIntegrationTest {
         fixtureGuardianId = fixture[0];
         fixtureUserId = fixture[1];
         String newEmail = UUID.randomUUID() + "@example.test";
-        assertMetadataBeforeUser(
-                () -> handover.initiateHandover(fixtureGuardianId, fixtureUserId, newEmail, "192.0.2.14"),
-                fixtureGuardianId, fixtureUserId);
+        assertMetadataBeforeUser(() -> {
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+            try {
+                handover.initiateHandover(fixtureGuardianId, fixtureUserId, newEmail, "192.0.2.14");
+            } finally {
+                RequestContextHolder.resetRequestAttributes();
+            }
+        }, fixtureGuardianId, fixtureUserId);
     }
 
     private Long newUser(UserEntity.UserStatus status, String birthDate) {
