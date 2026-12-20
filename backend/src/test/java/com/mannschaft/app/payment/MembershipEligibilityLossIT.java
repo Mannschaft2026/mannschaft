@@ -1252,8 +1252,7 @@ class MembershipEligibilityLossIT extends AbstractMySqlIntegrationTest {
                                     + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                     + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                     .setParameter("email", email).executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                    .setParameter("email", email).getSingleResult()).longValue();
+            return MembershipTestHelper.findUserIdByEmail(em, email);
         });
         createdUsers.add(id);
         return id;

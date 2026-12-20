@@ -450,9 +450,7 @@ class PaymentB1bScopeContractIT extends AbstractMySqlIntegrationTest {
                                 + "NOW(), NOW())")
                 .setParameter("email", email)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {

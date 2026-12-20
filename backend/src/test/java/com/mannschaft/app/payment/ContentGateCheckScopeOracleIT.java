@@ -526,9 +526,7 @@ class ContentGateCheckScopeOracleIT extends AbstractMySqlIntegrationTest {
                                 + "NOW(), NOW())")
                 .setParameter("email", email)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     /** slug は VARCHAR(30) のため {@code t-} + 16 桁に収める。 */

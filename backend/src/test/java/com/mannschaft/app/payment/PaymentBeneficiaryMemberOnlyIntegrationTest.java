@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
+
 import com.mannschaft.app.payment.dto.CreateManualPaymentRequest;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -249,8 +251,7 @@ class PaymentBeneficiaryMemberOnlyIntegrationTest extends AbstractMySqlIntegrati
                 .setParameter("email", email).setParameter("ln", lastName)
                 .setParameter("fn", firstName).setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {

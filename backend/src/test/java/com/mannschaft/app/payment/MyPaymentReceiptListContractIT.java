@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
+
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -205,8 +207,7 @@ class MyPaymentReceiptListContractIT extends AbstractMySqlIntegrationTest {
                     1, 1, 1, 'NOBODY', 'ANYONE', 1,
                     'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())
                 """).setParameter("email", email).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

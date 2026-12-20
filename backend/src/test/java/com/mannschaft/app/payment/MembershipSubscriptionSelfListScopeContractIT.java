@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
+
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
@@ -115,8 +117,6 @@ class MembershipSubscriptionSelfListScopeContractIT extends AbstractMySqlIntegra
                                 + "NOW(), NOW())")
                 .setParameter("email", email)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

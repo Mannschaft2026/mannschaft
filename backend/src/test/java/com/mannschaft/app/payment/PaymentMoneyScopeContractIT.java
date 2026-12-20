@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -519,9 +521,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
                                 + "NOW(), NOW())")
                 .setParameter("email", email)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {
