@@ -165,7 +165,7 @@ public interface BillingPaymentGateway {
      */
     void revertCancelAtPeriodEndForHandover(String subscriptionRef, UUID handoverRequestId);
 
-    boolean hasAppliedHandoverRevert(String subscriptionRef, UUID approvalId);
+    boolean hasAppliedHandoverRevert(String subscriptionRef, String customerRef, UUID approvalId, Instant periodEnd);
 
     void revertApprovedHandoverCancel(String subscriptionRef, UUID handoverRequestId, UUID approvalId);
 

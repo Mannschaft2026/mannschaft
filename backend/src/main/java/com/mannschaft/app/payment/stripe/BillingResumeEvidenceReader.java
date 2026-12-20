@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** 通常解約撤回の既存操作について、Stripe の一つの Subscription 実物からだけ証拠を作る。 */
+/** 期末解約撤回について、Stripe の一つの Subscription 実物から証拠を作る。 */
 final class BillingResumeEvidenceReader {
     interface Retrieval { Subscription retrieve(String id) throws StripeException; }
     private final Retrieval retrieval;
@@ -14,6 +14,11 @@ final class BillingResumeEvidenceReader {
 
     Optional<StripePaymentProvider.BillingResumeEvidence> read(String subscriptionId, String customerId, UUID operationId)
             throws StripeException {
+        return read(subscriptionId, customerId, operationId, "billingOperationId");
+    }
+
+    Optional<StripePaymentProvider.BillingResumeEvidence> read(
+            String subscriptionId, String customerId, UUID operationId, String metadataKey) throws StripeException {
         if (subscriptionId == null || subscriptionId.isBlank() || customerId == null || customerId.isBlank()
                 || operationId == null) return Optional.empty();
         Subscription sub = retrieval.retrieve(subscriptionId);
@@ -21,7 +26,7 @@ final class BillingResumeEvidenceReader {
                 || !("active".equals(sub.getStatus()) || "past_due".equals(sub.getStatus()))
                 || !Boolean.FALSE.equals(sub.getCancelAtPeriodEnd()) || sub.getCurrentPeriodEnd() == null
                 || sub.getCurrentPeriodEnd() <= 0 || sub.getMetadata() == null
-                || !operationId.toString().equals(sub.getMetadata().get("billingOperationId"))) return Optional.empty();
+                || !operationId.toString().equals(sub.getMetadata().get(metadataKey))) return Optional.empty();
         return Optional.of(new StripePaymentProvider.BillingResumeEvidence(sub.getId(), sub.getCustomer(),
                 operationId, sub.getCurrentPeriodEnd()));
     }

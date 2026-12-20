@@ -2,8 +2,11 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPaymentGateway;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPayerHandoverRequestRepository;
@@ -11,10 +14,14 @@ import com.mannschaft.app.billing.BillingPayerHandoverService;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
+import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.PayerHandoverStatus;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -36,6 +43,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,6 +72,7 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     @Autowired private BillingPayerHandoverTxService handoverTxService;
     @Autowired private Clock clock;
     @Autowired private AuthTokenService tokens;
+    @Autowired private PaymentApprovalStore approvalStore;
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
     private long owner;
     private long candidate;
@@ -132,6 +141,59 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         assertThat(requests.findById(prepared.handoverId()).orElseThrow().getStatus())
                 .isEqualTo(PayerHandoverStatus.MANUAL_INTERVENTION);
         verifyNoInteractions(billingPaymentGateway);
+    }
+
+    @Test
+    void 現管理者だけが同じ未送信の差し戻しを新しい承認へ置き換えられる() {
+        EntitlementScopeKind kind = EntitlementScopeKind.TEAM;
+        grantAdmin(owner, kind, SCOPE_A);
+        grantAdmin(candidate, kind, SCOPE_A);
+        UUID handoverId = prepareManualHandover(kind).handoverId();
+        var handover = requests.findById(handoverId).orElseThrow();
+        var oldContract = contracts.findById(handover.getOldContractId()).orElseThrow();
+        oldContract.setPspCustomerRef("cus_reapproval");
+        em.flush();
+        Instant due = oldContract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+
+        var initial = verifiedApproval(kind, handoverId, owner, due, "pm_old", 3800L);
+        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), true)).isTrue();
+
+        em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id AND team_id = :scope")
+                .setParameter("id", owner).setParameter("scope", SCOPE_A).executeUpdate();
+        em.flush();
+        em.clear();
+        assertThatThrownBy(() -> handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, owner))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
+
+        var replacement = verifiedApproval(kind, handoverId, candidate, due, "pm_new", 4100L);
+        assertThat(replacement.context().previousApprovalId()).isEqualTo(initial.id());
+        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, replacement);
+        assertThat(requests.findById(handoverId).orElseThrow().getStatus())
+                .isEqualTo(PayerHandoverStatus.FAILING_CLEANUP);
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
+        assertThat(handoverTxService.finalizeApprovedReversion(handoverId, initial.id())).isFalse();
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isTrue();
+        assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isFalse();
+        assertThatThrownBy(() -> handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, candidate))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE));
+        verifyNoInteractions(billingPaymentGateway);
+    }
+
+    private BillingHandoverRevertApproval verifiedApproval(EntitlementScopeKind kind, UUID handoverId,
+            long admin, Instant due, String method, long amount) {
+        var context = handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, admin);
+        var quote = new CancelResumeQuote(context.subscriptionRef(), context.customerRef(), method,
+                "visa", "4242", "jpy", amount, amount, 0L, 1L, 2L, List.of());
+        var approval = new BillingHandoverRevertApproval(UUID.randomUUID(),
+                new PaymentApprovalActor(admin, "test-session"), context, quote, due);
+        var binding = approval.binding(kind, SCOPE_A, handoverId);
+        // 認証結果の補助。予約側は実際のValkeyから、同じ条件に束縛された承認を消費する。
+        assertThat(approvalStore.create(approval.id().toString(), binding)).isTrue();
+        assertThat(approvalStore.verify(approval.id().toString(), binding)).isTrue();
+        return approval;
     }
 
     private void verifyBoundary(EntitlementScopeKind kind) throws Exception {

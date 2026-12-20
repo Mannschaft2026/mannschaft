@@ -161,6 +161,16 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
     @Column(name = "cleanup_revert_quote_hash", length = 64)
     private String cleanupRevertQuoteHash;
 
+    /** NULL は移行前の承認で、旧契約の撤回を未送信とみなさない。 */
+    @Column(name = "cleanup_revert_dispatched")
+    private Boolean cleanupRevertDispatched;
+
+    @Column(name = "cleanup_revert_reapproval_required")
+    private Boolean cleanupRevertReapprovalRequired;
+
+    @Column(name = "cleanup_revert_next_charge_at")
+    private Instant cleanupRevertNextChargeAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

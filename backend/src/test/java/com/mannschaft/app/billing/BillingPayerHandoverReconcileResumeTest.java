@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -294,49 +297,102 @@ class BillingPayerHandoverReconcileResumeTest {
     }
 
     @Test
-    void approvedRevertChecksFreshTermsBeforeReversingTheSchedule() {
-        UUID approvalId = UUID.randomUUID();
+    void changedCardWaitsForTheNextApprovalGenerationBeforeSending() {
+        UUID oldApprovalId = UUID.randomUUID();
+        UUID newApprovalId = UUID.randomUUID();
         var due = NOW.plusSeconds(86_400);
-        var context = new BillingPayerHandoverTxService.RevertContext(UUID.randomUUID(), 1L, OLD_SUB, "cus", NOW);
-        var quote = new com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote(
-                OLD_SUB, "cus", "pm", "visa", "4242", "jpy", 3800L, 3800L, 0L, 1L, 2L, java.util.List.of());
-        var approval = new BillingHandoverRevertApproval(approvalId,
-                new com.mannschaft.app.auth.service.PaymentApprovalActor(OPERATOR, "session"), context, quote, due);
-        given(handoverTxService.reserveApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, approval))
+        var contractId = UUID.randomUUID();
+        var context = new BillingPayerHandoverTxService.RevertContext(contractId, 1L, OLD_SUB, "cus", NOW, null);
+        var newContext = new BillingPayerHandoverTxService.RevertContext(
+                contractId, 1L, OLD_SUB, "cus", NOW, oldApprovalId);
+        var oldQuote = quote("pm_old", 3800L);
+        var newQuote = quote("pm_new", 4100L);
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(OPERATOR, "session");
+        var oldApproval = new BillingHandoverRevertApproval(oldApprovalId, actor, context, oldQuote, due);
+        var newApproval = new BillingHandoverRevertApproval(newApprovalId, actor, newContext, newQuote, due);
+        given(handoverTxService.reserveApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, oldApproval))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
-        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
-                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus",
-                        new com.mannschaft.app.common.token.SecretTokenVault().hash(
-                                BillingHandoverRevertApproval.quoteContents(quote, due)))));
-        given(billingPaymentGateway.previewCancelResume(OLD_SUB, "cus")).willReturn(quote);
+        given(handoverTxService.reserveApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, newApproval))
+                .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
+        var oldIntent = new BillingPayerHandoverTxService.RevertIntent(oldApprovalId, OLD_SUB, "cus",
+                quoteHash(oldQuote, due), false, false, due);
+        var newIntent = new BillingPayerHandoverTxService.RevertIntent(newApprovalId, OLD_SUB, "cus",
+                quoteHash(newQuote, due), false, false, due);
+        var pausedIntent = new BillingPayerHandoverTxService.RevertIntent(oldApprovalId, OLD_SUB, "cus",
+                quoteHash(oldQuote, due), false, true, due);
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(
+                java.util.Optional.of(oldIntent), java.util.Optional.of(pausedIntent), java.util.Optional.of(newIntent));
+        given(billingPaymentGateway.previewCancelResume(OLD_SUB, "cus")).willReturn(newQuote);
         given(billingPaymentGateway.retrieveSubscription(OLD_SUB))
-                .willReturn(new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due.plusSeconds(60), null),
-                        new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due, null));
+                .willReturn(new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due, null));
+        given(handoverTxService.advanceUnsentReversion(handoverId, oldApprovalId, true)).willReturn(true);
+        given(handoverTxService.advanceUnsentReversion(handoverId, newApprovalId, false)).willReturn(true);
+        given(billingPaymentGateway.hasAppliedHandoverRevert(OLD_SUB, "cus", newApprovalId, due)).willReturn(true);
+        given(handoverTxService.finalizeApprovedReversion(handoverId, newApprovalId)).willReturn(true);
 
-        assertThatThrownBy(() -> service.resumeWithApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, approval))
-                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.resumeWithApprovedReversion(
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, oldApproval))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode())
+                                .isEqualTo(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED));
         verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
-        verify(handoverTxService, never()).finalizeFailure(any(), anyBoolean());
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
 
-        service.resumeWithApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, approval);
-        verify(billingPaymentGateway).revertApprovedHandoverCancel(OLD_SUB, handoverId, approvalId);
-        verify(handoverTxService).finalizeFailure(handoverId, false);
+        service.resumeWithApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, newApproval);
+        verify(billingPaymentGateway).revertApprovedHandoverCancel(OLD_SUB, handoverId, newApprovalId);
+        verify(handoverTxService).finalizeApprovedReversion(handoverId, newApprovalId);
+        verify(handoverTxService, never()).finalizeApprovedReversion(handoverId, oldApprovalId);
+        verify(handoverTxService, never()).finalizeFailure(any(), anyBoolean());
     }
 
-    @Test
-    void nightCleanupRecognizesAnApprovedReversionAfterTheStripeResponseIsLost() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void nightCleanupUsesStrictPositiveEvidenceWhenPriorDispatchIsPossible(Boolean dispatched) {
         UUID approvalId = UUID.randomUUID();
+        var due = NOW.plusSeconds(86_400);
         given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
-                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, "other-sub", NEW_SUB, true, false));
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, approvalId));
         given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
-                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus", "quote-hash")));
-        given(billingPaymentGateway.hasAppliedHandoverRevert(OLD_SUB, approvalId)).willReturn(true);
+                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus", "quote-hash",
+                        dispatched, false, due)));
+        given(billingPaymentGateway.hasAppliedHandoverRevert(OLD_SUB, "cus", approvalId, due)).willReturn(false, true);
+        given(handoverTxService.finalizeApprovedReversion(handoverId, approvalId)).willReturn(true);
 
-        service.retryFailureCleanup(handoverId);
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+        assertThat(service.retryFailureCleanup(handoverId)).isTrue();
         verify(billingPaymentGateway, never()).previewCancelResume(anyString(), anyString());
         verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
         verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(anyString(), any());
-        verify(handoverTxService).finalizeFailure(handoverId, false);
+        verify(handoverTxService).finalizeApprovedReversion(handoverId, approvalId);
+    }
+
+    @Test
+    void staleCleanupGenerationDoesNotTouchStripeOrCloseTheReplacement() {
+        UUID oldApprovalId = UUID.randomUUID();
+        UUID newApprovalId = UUID.randomUUID();
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, oldApprovalId));
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
+                new BillingPayerHandoverTxService.RevertIntent(newApprovalId, OLD_SUB, "cus", "quote-hash",
+                        false, false, NOW.plusSeconds(86_400))));
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(billingPaymentGateway);
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+    }
+
+    private com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote quote(String method, long amount) {
+        return new com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote(
+                OLD_SUB, "cus", method, "visa", "4242", "jpy", amount, amount, 0L, 1L, 2L, java.util.List.of());
+    }
+
+    private String quoteHash(com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote quote, Instant due) {
+        return new com.mannschaft.app.common.token.SecretTokenVault().hash(
+                BillingHandoverRevertApproval.quoteContents(quote, due));
     }
 
     @Test

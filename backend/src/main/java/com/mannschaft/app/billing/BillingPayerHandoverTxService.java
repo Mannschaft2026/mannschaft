@@ -690,10 +690,37 @@ public class BillingPayerHandoverTxService {
     @Transactional
     public boolean finalizeFailure(UUID handoverRequestId, boolean renotify) {
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
-        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP) {
+        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
+                || handover.getCleanupRevertApprovalId() != null) {
             return false;
         }
+        closeFailedHandover(handover);
+        if (renotify) {
+            createRenewalRequest(handover);
+        }
+        return true;
+    }
 
+    /** 別の承認世代を見ていた実行者は、手動の後始末を終端化できない。 */
+    @Transactional
+    public boolean finalizeApprovedReversion(UUID handoverId, UUID approvalId) {
+        var handover = lockOrThrow(handoverId);
+        if (!approvalId.equals(handover.getCleanupRevertApprovalId())) {
+            return false;
+        }
+        if (handover.getStatus() == PayerHandoverStatus.FAILED) {
+            return true;
+        }
+        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
+                || Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                || !matchesRevertContractForUpdate(handover)) {
+            return false;
+        }
+        closeFailedHandover(handover);
+        return true;
+    }
+
+    private void closeFailedHandover(BillingPayerHandoverRequestEntity handover) {
         handover.setStatus(PayerHandoverStatus.FAILED);
         // 差し戻しと対で old_cancel_scheduled_at を NULL クリアする（§3.6.1 R5-P2）。
         handover.setOldCancelScheduledAt(null);
@@ -711,11 +738,6 @@ public class BillingPayerHandoverTxService {
                         billingContractRepository.save(c);
                     });
         }
-
-        if (renotify) {
-            createRenewalRequest(handover);
-        }
-        return true;
     }
 
     /**
@@ -819,7 +841,7 @@ public class BillingPayerHandoverTxService {
         boolean renotify = !Boolean.FALSE.equals(handover.getCleanupRenotify());
         return new FailureCleanupTarget(handover.getId(),
                 revert ? oldSubscriptionRef : null,
-                handover.getPspNewSubscriptionRef(), revert, renotify);
+                handover.getPspNewSubscriptionRef(), revert, renotify, handover.getCleanupRevertApprovalId());
     }
 
     /**
@@ -1103,6 +1125,9 @@ public class BillingPayerHandoverTxService {
         handover.setCleanupRevertApprovalId(approval.id());
         handover.setCleanupRevertSubscriptionRef(current.subscriptionRef());
         handover.setCleanupRevertCustomerRef(current.customerRef());
+        handover.setCleanupRevertDispatched(false);
+        handover.setCleanupRevertReapprovalRequired(false);
+        handover.setCleanupRevertNextChargeAt(approval.nextChargeAt());
         handover.setCleanupRevertQuoteHash(approvalContents.hash(
                 BillingHandoverRevertApproval.quoteContents(approval.quote(), approval.nextChargeAt())));
         handoverRequestRepository.save(handover);
@@ -1113,17 +1138,49 @@ public class BillingPayerHandoverTxService {
                                                EntitlementScopeKind kind, Long scopeId, Long actorId) {
         requireSameScope(handover, kind, scopeId);
         billingOperationAuthorizer.requireCanManage(actorId, kind, scopeId);
-        if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION) {
+        boolean replacing = handover.getStatus() == PayerHandoverStatus.FAILING_CLEANUP
+                && handover.getCleanupRevertApprovalId() != null
+                && Boolean.TRUE.equals(handover.getCleanupRevertOldCancel())
+                && Boolean.FALSE.equals(handover.getCleanupRenotify())
+                && Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                && Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired());
+        if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION && !replacing) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
         }
         var old = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
                 .filter(contract -> contract.getDeletedAt() == null)
                 .orElseThrow(BillingHandoverRevertApproval::required);
-        if (old.getPspSubscriptionRef() == null || old.getPspCustomerRef() == null) {
+        if (old.getPspSubscriptionRef() == null || old.getPspCustomerRef() == null
+                || (replacing && (!old.getPspSubscriptionRef().equals(handover.getCleanupRevertSubscriptionRef())
+                    || !old.getPspCustomerRef().equals(handover.getCleanupRevertCustomerRef())))) {
             throw BillingHandoverRevertApproval.required();
         }
         return new RevertContext(old.getId(), old.getVersion(), old.getPspSubscriptionRef(),
-                old.getPspCustomerRef(), handover.getUpdatedAt());
+                old.getPspCustomerRef(), handover.getUpdatedAt(), handover.getCleanupRevertApprovalId());
+    }
+
+    /** Stripe に送る権利と、条件変動で再承認を待つ遷移は同じ未送信世代を競う。 */
+    @Transactional
+    public boolean advanceUnsentReversion(UUID handoverId, UUID approvalId, boolean requiresReapproval) {
+        var handover = lockOrThrow(handoverId);
+        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
+                || !approvalId.equals(handover.getCleanupRevertApprovalId())
+                || !Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                || Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired())
+                || (!requiresReapproval && !matchesRevertContractForUpdate(handover))) {
+            return false;
+        }
+        handover.setCleanupRevertReapprovalRequired(requiresReapproval);
+        handover.setCleanupRevertDispatched(!requiresReapproval);
+        handoverRequestRepository.save(handover);
+        return true;
+    }
+
+    private boolean matchesRevertContractForUpdate(BillingPayerHandoverRequestEntity handover) {
+        return billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .filter(old -> Objects.equals(old.getPspSubscriptionRef(), handover.getCleanupRevertSubscriptionRef()))
+                .filter(old -> Objects.equals(old.getPspCustomerRef(), handover.getCleanupRevertCustomerRef()))
+                .isPresent();
     }
 
     @Transactional(readOnly = true)
@@ -1132,13 +1189,27 @@ public class BillingPayerHandoverTxService {
                 .filter(handover -> handover.getCleanupRevertApprovalId() != null)
                 .map(handover -> new RevertIntent(handover.getCleanupRevertApprovalId(),
                         handover.getCleanupRevertSubscriptionRef(), handover.getCleanupRevertCustomerRef(),
-                        handover.getCleanupRevertQuoteHash()));
+                        handover.getCleanupRevertQuoteHash(), handover.getCleanupRevertDispatched(),
+                        Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired()),
+                        approvedRevertPeriodEnd(handover)));
+    }
+
+    private Instant approvedRevertPeriodEnd(BillingPayerHandoverRequestEntity handover) {
+        if (handover.getCleanupRevertNextChargeAt() != null) {
+            return handover.getCleanupRevertNextChargeAt();
+        }
+        // 移行前の送信結果の照合には、同じ契約に保持中の期末を使う。
+        return billingContractRepository.findByIdAndDeletedAtIsNull(handover.getOldContractId())
+                .map(BillingContractEntity::getCurrentPeriodEnd)
+                .map(this::toInstant)
+                .orElse(null);
     }
 
     public record RevertContext(UUID contractId, Long contractVersion, String subscriptionRef,
-                                String customerRef, Instant handoverUpdatedAt) { }
+                                String customerRef, Instant handoverUpdatedAt, UUID previousApprovalId) { }
 
-    public record RevertIntent(UUID approvalId, String subscriptionRef, String customerRef, String quoteHash) { }
+    public record RevertIntent(UUID approvalId, String subscriptionRef, String customerRef, String quoteHash,
+                               Boolean dispatched, boolean requiresReapproval, Instant nextChargeAt) { }
 
     /**
      * {@code RESUME → 切替再試行}: {@code MANUAL_INTERVENTION} から {@code SWITCHING} へ戻す
@@ -1426,7 +1497,7 @@ public class BillingPayerHandoverTxService {
      */
     public record FailureCleanupTarget(
             UUID handoverRequestId, String oldSubscriptionRef, String newSubscriptionRef,
-            boolean revertOldCancelSchedule, boolean renotify) {
+            boolean revertOldCancelSchedule, boolean renotify, UUID revertApprovalId) {
     }
 
     /** {@code RESUME} の前提情報（{@link #loadResumeContext}・AC-37）。 */
