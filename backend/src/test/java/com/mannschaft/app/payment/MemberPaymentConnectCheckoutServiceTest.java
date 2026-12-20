@@ -88,7 +88,8 @@ class MemberPaymentConnectCheckoutServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
                         org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
-                        accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null),
+                        paymentBeneficiarySettingService, organizationMembershipService,
                         null, null));
     }
 

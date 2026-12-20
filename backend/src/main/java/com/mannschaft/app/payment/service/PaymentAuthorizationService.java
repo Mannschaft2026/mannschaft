@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.service;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PayerRelationship;
@@ -49,7 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentAuthorizationService {
 
     private final PaymentItemService paymentItemService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeAccess;
     private final ParentalConsentService parentalConsentService;
     private final CareLinkService careLinkService;
     /**
@@ -211,10 +212,10 @@ public class PaymentAuthorizationService {
         }
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(paymentItemId);
         if (item.getTeamId() != null) {
-            return accessControlService.isAdminOrAbove(payerUserId, item.getTeamId(), "TEAM");
+            return scopeAccess.isAdminOrAboveForWrite(payerUserId, item.getTeamId(), "TEAM");
         }
         if (item.getOrganizationId() != null) {
-            return accessControlService.isAdminOrAbove(payerUserId, item.getOrganizationId(), "ORGANIZATION");
+            return scopeAccess.isAdminOrAboveForWrite(payerUserId, item.getOrganizationId(), "ORGANIZATION");
         }
         // スコープ未設定の不整合データは ADMIN 判定不能 → 拒否側（fail-safe）に倒す。
         log.warn("payment_item にスコープ（team/org）が設定されていません: itemId={}", paymentItemId);

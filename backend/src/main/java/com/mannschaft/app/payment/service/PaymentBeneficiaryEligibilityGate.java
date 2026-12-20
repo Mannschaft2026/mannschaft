@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.service;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.payment.PaymentErrorCode;
@@ -53,7 +54,7 @@ import java.util.Set;
 public class PaymentBeneficiaryEligibilityGate {
 
     private final PaymentBeneficiaryBatchEligibility batchEligibility;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeAccess;
     private final PaymentBeneficiarySettingService paymentBeneficiarySettingService;
     private final OrganizationMembershipService organizationMembershipService;
     private final ParentalConsentService parentalConsentService;
@@ -100,17 +101,10 @@ public class PaymentBeneficiaryEligibilityGate {
             return false;
         }
 
-        if (!memberOnly) {
-            // 設定 OFF: 従来挙動（応援者も受益者可。TEAM は SUPPORTER 許容・ORG は配下 SUPPORTER 除外）。
-            return accessControlService.isMemberOrDescendant(beneficiaryUserId, scopeId, scopeType, false);
-        }
-
-        // 設定 ON（既定・会員のみ）: 全スコープで純 SUPPORTER を除外し、組織配下 MEMBER は許容する。
-        if ("ORGANIZATION".equals(scopeType)) {
-            return accessControlService.hasRoleOrAbove(beneficiaryUserId, scopeId, "ORGANIZATION", "MEMBER")
-                    || organizationMembershipService.isInOrgDistributionAudience(scopeId, beneficiaryUserId, false);
-        }
-        return accessControlService.hasRoleOrAbove(beneficiaryUserId, scopeId, "TEAM", "MEMBER");
+        // 組織配下 MEMBER の追加判定は、会員のみに制限する場合に従来どおり評価する。
+        return scopeAccess.isBeneficiaryMemberForWrite(beneficiaryUserId, scopeId, scopeType, memberOnly)
+                || (memberOnly && "ORGANIZATION".equals(scopeType)
+                    && organizationMembershipService.isInOrgDistributionAudience(scopeId, beneficiaryUserId, false));
     }
 
     /**

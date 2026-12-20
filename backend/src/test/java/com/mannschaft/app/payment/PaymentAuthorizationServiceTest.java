@@ -3,16 +3,17 @@ package com.mannschaft.app.payment;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.service.PaymentAuthorizationService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.proxy.ProxyInputContext;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -42,8 +43,13 @@ class PaymentAuthorizationServiceTest {
     @Mock private CareLinkService careLinkService;
     @Mock private ProxyInputContext proxyInputContext;
 
-    @InjectMocks
     private PaymentAuthorizationService service;
+
+    @BeforeEach
+    void wireAuthorization() {
+        service = new PaymentAuthorizationService(paymentItemService, new ScopeContentAccessGate(accessControlService, null),
+                parentalConsentService, careLinkService, proxyInputContext);
+    }
 
     private static final Long PAYER_ID = 100L;
     private static final Long BENEFICIARY_ID = 200L;
