@@ -1228,18 +1228,33 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
                 var metadata = refund.getMetadata();
                 if (metadata == null || !attemptId.equals(metadata.get("mannschaftEscrowRefundAttempt"))) continue;
-                if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
-                        || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null) {
-                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
-                }
-                matches.add(new EscrowRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(),
-                        refund.getCharge(), refund.getAmount(), refund.getCurrency(), refund.getTransferReversal(), Map.copyOf(metadata)));
+                matches.add(toEscrowRefundDetails(refund));
             }
             if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             return matches.stream().findFirst();
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
+    }
+
+    @Override
+    public EscrowRefundDetails retrieveEscrowRefund(String refundId) {
+        if (refundId == null || refundId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        try {
+            return toEscrowRefundDetails(Refund.retrieve(refundId));
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private EscrowRefundDetails toEscrowRefundDetails(Refund refund) {
+        if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
+                || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        var metadata = refund.getMetadata() == null ? Map.<String, String>of() : Map.copyOf(refund.getMetadata());
+        return new EscrowRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(),
+                refund.getCharge(), refund.getAmount(), refund.getCurrency(), refund.getTransferReversal(), metadata);
     }
 
     @Override

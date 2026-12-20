@@ -101,23 +101,20 @@ public class EscrowRefundRecoveryService {
                 || !Objects.equals(q.residualBefore(), a.getResidualBefore()) || !Objects.equals(q.stripeRefundAmount(), a.getStripeRefundAmount())
                 || !a.getCurrency().equalsIgnoreCase(q.currency()) || q.feeBearer() != a.getFeeBearer()) throw required();
         charges.verifyRefundTransfer(q.withTransferId(null), a.getStripeTransferId());
-        var refund = verifyStripe(a, q, actor);
+        var refund = verifyStripe(a, q);
         return new Details(a, q, refund);
     }
 
     private StripePaymentProvider.EscrowRefundDetails verifyStripe(EscrowRefundAttempt a,
-            ConnectChargeService.RefundQuote q, PaymentApprovalActor actor) {
+            ConnectChargeService.RefundQuote q) {
         // PAYEE は application fee の返金が同じ Refund に対応することを正本から証明できるまで保留する。
         if (a.getFeeBearer() == FeeBearer.PAYEE) throw required();
-        UUID escrowId = a.getEscrowId();
         var charge = stripe.retrieveRefundableCharge(a.getStripePaymentIntentId());
         if (!a.getStripePaymentIntentId().equals(charge.paymentIntentId()) || !a.getStripeChargeId().equals(charge.chargeId())
                 || !a.getStripeTransferId().equals(charge.transferId()) || charge.capturedMinor() != q.chargeAmount()
                 || charge.refundedMinor() != a.getStripeRefundedBefore() + a.getStripeRefundAmount()
                 || !a.getCurrency().equalsIgnoreCase(charge.currency())) throw required();
-        var metadata = Map.of("mannschaftEscrowRefundAttempt", a.getId().toString(), "mannschaftEscrowId", escrowId.toString(),
-                "mannschaftRefundActor", actor.userId().toString(), "mannschaftFeeBearer", a.getFeeBearer().name(),
-                "mannschaftRefundSequence", a.getRefundSequence().toString());
+        var metadata = stripeEvidenceMetadata(a);
         var refund = stripe.findEscrowRefund(a.getStripePaymentIntentId(), a.getId().toString()).orElseThrow(this::required);
         if (!"succeeded".equals(refund.status()) || !a.getStripePaymentIntentId().equals(refund.paymentIntentId())
                 || !a.getStripeChargeId().equals(refund.chargeId()) || a.getStripeRefundAmount() != refund.amountMinor()
@@ -137,6 +134,14 @@ public class EscrowRefundRecoveryService {
         return refund;
     }
 
+    static Map<String, String> stripeEvidenceMetadata(EscrowRefundAttempt attempt) {
+        return Map.of("mannschaftEscrowRefundAttempt", attempt.getId().toString(),
+                "mannschaftEscrowId", attempt.getEscrowId().toString(),
+                "mannschaftRefundActor", attempt.getActorUserId().toString(),
+                "mannschaftFeeBearer", attempt.getFeeBearer().name(),
+                "mannschaftRefundSequence", attempt.getRefundSequence().toString());
+    }
+
     private ConnectChargeService.RefundResult replay(UUID escrowId, UUID approvalId, PaymentApprovalActor actor,
             EscrowRefundQuoteStore.Draft draft, EscrowRefundReauthorizationEntity history) {
         if (!Objects.equals(history.getActorUserId(), actor.userId())
@@ -153,7 +158,7 @@ public class EscrowRefundRecoveryService {
         if (!Objects.equals(draft.transferId(), a.getStripeTransferId())
                 || !a.getStripeTransferId().equals(stripe.resolveTransferIdFromPaymentIntent(a.getStripePaymentIntentId()))
                 || !Objects.equals(current.payeeStripeAccountId(), stripe.retrieveTransferDestination(a.getStripeTransferId()))) throw required();
-        var refund = verifyStripe(a, current, actor);
+        var refund = verifyStripe(a, current);
         if (!history.getStripeRefundId().equals(refund.refundId())) throw required();
         var binding = binding(new Details(a, current, refund), actor);
         String hash = vault.hash(binding.toString());
