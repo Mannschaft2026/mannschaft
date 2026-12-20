@@ -46,12 +46,12 @@ class UserEmailRotationStateTest {
                 reversed.next("users.email.lookup-key-check:v1"));
         var authorization = mock(UserEmailDualWriteAuthorization.class);
         when(authorization.allowed()).thenReturn(true);
-        assertThatCode(() -> UserEmailRotationState.requireDual(state, reversed, authorization))
+        assertThatCode(() -> UserEmailRotationState.requireDualAfterSwitch(state, reversed, authorization))
                 .doesNotThrowAnyException();
-        assertThatThrownBy(() -> UserEmailRotationState.requireDual(state, oldOrder, authorization))
+        assertThatThrownBy(() -> UserEmailRotationState.requireDualAfterSwitch(state, oldOrder, authorization))
                 .isInstanceOf(IllegalStateException.class);
         when(authorization.allowed()).thenReturn(false);
-        assertThatThrownBy(() -> UserEmailRotationState.requireDual(state, reversed, authorization))
+        assertThatThrownBy(() -> UserEmailRotationState.requireDualAfterSwitch(state, reversed, authorization))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

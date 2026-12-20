@@ -90,7 +90,18 @@ public final class UserEmailRotationState {
 
     static void requireDual(Snapshot state, UserEmailKeySet keys,
             UserEmailDualWriteAuthorization authorization) {
-        if (state == null || !"DUAL".equals(state.state()) || !"A".equals(state.activeSlot())
+        requireDualSlot(state, keys, authorization, "A");
+    }
+
+    /** B 対応の試験用部品。通常の読書き経路には接続しない。 */
+    static void requireDualAfterSwitch(Snapshot state, UserEmailKeySet keys,
+            UserEmailDualWriteAuthorization authorization) {
+        requireDualSlot(state, keys, authorization, "B");
+    }
+
+    private static void requireDualSlot(Snapshot state, UserEmailKeySet keys,
+            UserEmailDualWriteAuthorization authorization, String slot) {
+        if (state == null || !"DUAL".equals(state.state()) || !slot.equals(state.activeSlot())
                 || state.epoch() < 0 || !keys.currentId().equals(state.activeKeyId())
                 || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())
                 || keys.nextId() == null || !keys.nextId().equals(state.pendingKeyId())
