@@ -70,6 +70,8 @@ class UserEmailRotationTransactionMySqlIT {
     void stubRedis() {
         ValueOperations<String, String> ops = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(ops);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_email_key_metadata WHERE singleton_key = 1",
+                Long.class)).isEqualTo(1L);
     }
 
     @Test
