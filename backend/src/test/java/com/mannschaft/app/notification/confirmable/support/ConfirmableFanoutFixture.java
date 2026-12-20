@@ -99,8 +99,24 @@ public final class ConfirmableFanoutFixture {
         if (ids == null || ids.isEmpty()) return;
         TransactionTemplate tx = new TransactionTemplate(txManager);
         tx.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
-        tx.executeWithoutResult(status -> em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
-                .setParameter("ids", ids).executeUpdate());
+        tx.executeWithoutResult(status -> {
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = em.createNativeQuery(
+                    "SELECT id, email_ciphertext FROM users WHERE id IN (:ids)")
+                    .setParameter("ids", ids).getResultList();
+            List<Long> owned = new ArrayList<>();
+            for (Object[] row : rows) {
+                String email = com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService()
+                        .decrypt((String) row[1]);
+                if (email.startsWith(emailPrefix + "-") && email.endsWith("@example.com")) {
+                    owned.add(((Number) row[0]).longValue());
+                }
+            }
+            if (!owned.isEmpty()) {
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", owned).executeUpdate();
+            }
+        });
         CREATED_IDS.remove(emailPrefix, ids);
     }
 
