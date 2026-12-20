@@ -7,7 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -55,14 +55,14 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     @Column(name = "stripe_refund_id", length = 100)
     private String stripeRefundId;
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     @PrePersist
     protected void onCreate() {
         if (status == null) status = Status.RESERVED;
-        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (createdAt == null) createdAt = Instant.now();
         if (updatedAt == null) updatedAt = createdAt;
     }
 
@@ -70,21 +70,21 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     public void markSending() {
         if (status != Status.RESERVED) throw new IllegalStateException("返金試行の状態が不正です");
         status = Status.SENDING;
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 
     /** Stripe 正本で同じ返金が確定した場合のみ、試行を確定する。 */
     public void markSucceeded() {
         if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
         status = Status.SUCCEEDED;
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 
     /** Stripe 正本で失敗・取消が確定した場合だけ新しい返金試行を許す。 */
     public void markFailed() {
         if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
         status = Status.FAILED;
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 
     /** Stripe の受付結果は pending を確定済みとしない。 */
@@ -94,6 +94,6 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
         }
         stripeRefundId = refundId;
         status = Status.SUBMITTED;
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 }

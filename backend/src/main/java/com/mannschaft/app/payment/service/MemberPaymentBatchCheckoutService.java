@@ -6,8 +6,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
@@ -82,7 +81,7 @@ public class MemberPaymentBatchCheckoutService {
         String stripeKey = "approval-" + lineId;
         boolean hasEscrow = charges.hasExistingIdempotencyKey(stripeKey);
         if (!hasEscrow) {
-            if (!MemberPaymentRetryWindow.permits(false, attempt.sendingStartedAt(), LocalDateTime.now(ZoneOffset.UTC))) {
+            if (!MemberPaymentRetryWindow.permits(false, attempt.sendingStartedAt(), Instant.now())) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
             if (!startedNow[0]) requireRedisAvailable();

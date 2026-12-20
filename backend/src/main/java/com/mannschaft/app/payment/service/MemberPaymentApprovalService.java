@@ -157,7 +157,7 @@ public class MemberPaymentApprovalService {
         if (!hasEscrow) {
             // Stripe の同一キー保持期間を超えた不明試行は、新しいPIになるため送らない。
             if (!MemberPaymentRetryWindow.permits(false, attempt.sendingStartedAt(),
-                    java.time.LocalDateTime.now(java.time.ZoneOffset.UTC))) {
+                    java.time.Instant.now())) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
             if (!startedNow[0]) requireRedisAvailable();
@@ -221,7 +221,7 @@ public class MemberPaymentApprovalService {
         PaymentItemEntity item = items.findByIdOrThrow(itemId);
         if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
                 || item.getAmount() == null || (item.getTermEndsOn() != null
-                && item.getTermEndsOn().isBefore(java.time.LocalDate.now()))) {
+                && item.getTermEndsOn().isBefore(java.time.LocalDate.now(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE)))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         long face;

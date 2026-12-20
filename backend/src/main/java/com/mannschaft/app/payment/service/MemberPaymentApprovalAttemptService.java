@@ -11,6 +11,9 @@ import com.mannschaft.app.payment.PaymentStatus;
 import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import java.util.List;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.function.Consumer;
@@ -35,7 +38,7 @@ public class MemberPaymentApprovalAttemptService {
     public record Attempt(UUID approvalId, Long payerId, Long beneficiaryId, Long itemId, String sessionHash,
                           String clientKeyHash, PaymentApprovalStore.Binding binding,
                           ApprovedChargeSnapshot snapshot, Long memberPaymentId,
-                          String state, LocalDateTime sendingStartedAt) { }
+                          String state, Instant sendingStartedAt) { }
 
     public MemberPaymentApprovalAttemptService(JdbcTemplate jdbc, MemberPaymentRepository payments,
             ObjectMapper json, PlatformTransactionManager manager) {
@@ -52,7 +55,12 @@ public class MemberPaymentApprovalAttemptService {
             rs.getString("client_key_hash"), read(rs.getString("binding_json"), PaymentApprovalStore.Binding.class),
             read(rs.getString("snapshot_json"), ApprovedChargeSnapshot.class),
             rs.getObject("member_payment_id", Long.class), rs.getString("attempt_state"),
-            rs.getObject("sending_started_at", LocalDateTime.class));
+            sendingStartedAt(rs));
+
+    private static Instant sendingStartedAt(ResultSet result) throws SQLException {
+        var stored = result.getObject("sending_started_at", LocalDateTime.class);
+        return stored == null ? null : stored.toInstant(ZoneOffset.UTC);
+    }
 
     public Attempt find(UUID approvalId) {
         List<Attempt> found = jdbc.query("SELECT * FROM member_payment_approval_attempts WHERE approval_id = ?",
@@ -72,12 +80,11 @@ public class MemberPaymentApprovalAttemptService {
             }
             validate.accept(attempt);
             if ("RESERVED".equals(attempt.state())) {
-                LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-                jdbc.update("UPDATE member_payment_approval_attempts SET attempt_state = 'SENDING', sending_started_at = ? "
-                        + "WHERE approval_id = ? AND attempt_state = 'RESERVED'", now, id.toString());
-                return new Attempt(attempt.approvalId(), attempt.payerId(), attempt.beneficiaryId(), attempt.itemId(),
-                        attempt.sessionHash(), attempt.clientKeyHash(), attempt.binding(), attempt.snapshot(),
-                        attempt.memberPaymentId(), "SENDING", now);
+                jdbc.update("UPDATE member_payment_approval_attempts "
+                        + "SET attempt_state = 'SENDING', sending_started_at = UTC_TIMESTAMP(6) "
+                        + "WHERE approval_id = ? AND attempt_state = 'RESERVED'", id.toString());
+                return jdbc.queryForObject("SELECT * FROM member_payment_approval_attempts WHERE approval_id = ?",
+                        attemptMapper, id.toString());
             }
             return attempt;
         });

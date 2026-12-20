@@ -23,7 +23,7 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.proxy.ProxyInputContext;
-import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +44,7 @@ public class MembershipInitialQuoteService {
     private final StripePaymentProvider stripe;
     private final ProxyInputContext proxy;
     private final WithdrawalStateQueryService withdrawal;
+    private final Clock clock;
 
     public record Quote(Long itemId, Long beneficiaryId, Long payerId, Short anchorDay, String itemName,
                         ScopeKind scopeKind, Long scopeId, Long organizationId, String customerId,
@@ -118,10 +119,11 @@ public class MembershipInitialQuoteService {
                 customer.getDefaultPaymentMethod(), true, fee.applicationFeeAmount(), policy, recovery);
         var interval = item.getBillingInterval() != null ? item.getBillingInterval()
                 : item.getType() == PaymentItemType.ANNUAL_FEE ? BillingInterval.YEARLY : BillingInterval.MONTHLY;
+        var now = clock.instant();
+        var billingTime = now.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE);
         long next = fixedNextChargeAt != null ? fixedNextChargeAt : (interval == BillingInterval.YEARLY
-                ? LocalDateTime.now().plusYears(1) : LocalDateTime.now().plusMonths(1))
-                .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toEpochSecond();
-        if (next <= java.time.Instant.now().getEpochSecond()) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
+                ? billingTime.plusYears(1) : billingTime.plusMonths(1)).toEpochSecond();
+        if (next <= now.getEpochSecond()) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
         return new Quote(itemId, beneficiaryId, payerId, anchorDay, item.getName(), scope, scopeId,
                 item.getOrganizationId(), customer.getStripeCustomerId(), customer.getDefaultPaymentMethod(),
                 item.getStripeProductId(), item.getStripePriceId(), interval, next, fee, policy, charge,

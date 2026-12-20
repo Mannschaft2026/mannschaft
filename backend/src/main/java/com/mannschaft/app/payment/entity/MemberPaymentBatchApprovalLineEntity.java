@@ -4,7 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -23,5 +23,5 @@ public class MemberPaymentBatchApprovalLineEntity extends com.mannschaft.app.com
     @Column(name = "line_json", nullable = false, columnDefinition = "TEXT") private String lineJson;
     @Column(name = "member_payment_id") private Long memberPaymentId;
     @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }

@@ -4,7 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -28,9 +28,9 @@ public class MemberPaymentApprovalAttemptEntity extends com.mannschaft.app.commo
     @Column(name = "member_payment_id") private Long memberPaymentId;
     @Column(name = "attempt_state", nullable = false, length = 16, columnDefinition = "VARCHAR(16) DEFAULT 'RESERVED'")
     private String attemptState;
-    @Column(name = "sending_started_at") private LocalDateTime sendingStartedAt;
+    @Column(name = "sending_started_at") private Instant sendingStartedAt;
     @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
     @Column(name = "updated_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

@@ -4,7 +4,7 @@ import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 /** 元の承認を変更せず、同じ返金試行に再認証を追記する。 */
@@ -17,6 +17,6 @@ public class MemberRefundReauthorizationEntity extends UuidV7Entity {
     @Column(name = "actor_user_id", nullable = false) private Long actorUserId;
     @Column(name = "session_hash", nullable = false, length = 64) private String sessionHash;
     @Column(name = "binding_hash", nullable = false, length = 64) private String bindingHash;
-    @Column(name = "created_at", nullable = false, updatable = false) private LocalDateTime createdAt;
-    @PrePersist void created() { if (createdAt == null) createdAt = LocalDateTime.now(); }
+    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    @PrePersist void created() { if (createdAt == null) createdAt = Instant.now(); }
 }

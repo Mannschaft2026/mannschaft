@@ -7,7 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -60,14 +60,14 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     @Column(name = "residual_amount")
     private Long residualAmount;
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     @PrePersist
     protected void onCreate() {
         if (status == null) status = Status.RESERVED;
-        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (createdAt == null) createdAt = Instant.now();
         if (updatedAt == null) updatedAt = createdAt;
     }
 
@@ -79,6 +79,6 @@ public class EscrowRefundAttempt extends UuidV7Entity {
         refundedAmount = result.refundedAmount();
         residualAmount = result.residualAmount();
         status = Status.COMPLETED;
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 }
