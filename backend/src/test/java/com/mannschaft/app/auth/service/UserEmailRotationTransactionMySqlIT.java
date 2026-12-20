@@ -263,7 +263,8 @@ class UserEmailRotationTransactionMySqlIT {
         jdbc.update("DELETE FROM user_email_key_metadata WHERE singleton_key = 1");
         try {
             assertThatThrownBy(() -> users.findByEmail("no-such-user@example.test"))
-                    .hasRootCauseInstanceOf(IllegalStateException.class);
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("メール照合状態を取得できません");
         } finally {
             jdbc.update("INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_slot, "
                             + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
