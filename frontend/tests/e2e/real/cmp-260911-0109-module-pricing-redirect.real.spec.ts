@@ -29,7 +29,9 @@ for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
     const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
     const page = await context.newPage()
     const oldRequests: string[] = []
+    const destinationRequests: string[] = []
     page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/system-admin/price-revisions')) destinationRequests.push(request.method())
       if (new URL(request.url()).pathname.startsWith('/api/v1/system-admin/module-pricing')) oldRequests.push(request.method())
     })
     try {
@@ -42,6 +44,12 @@ for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
         expect(identity.email).toBe(accounts[actor])
         if (actor === 'operator') expect(identity.systemRole).toBe('SYSTEM_ADMIN')
         else expect(identity.systemRole).not.toBe('SYSTEM_ADMIN')
+      }
+      if (!closed) {
+        const ssr = await context.request.get('/admin/module-pricing', { maxRedirects: 0, headers: { Accept: 'text/html' } })
+        expect(ssr.status()).toBe(200)
+        expect(ssr.headers().location ?? '').not.toContain('/system-admin/price-revisions')
+        expect(await ssr.text()).not.toContain('価格改定一覧')
       }
       const response = await page.goto('/admin/module-pricing', { waitUntil: 'domcontentloaded' })
       if (closed) {
@@ -56,6 +64,7 @@ for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
         await waitForHydration(page)
         await expect(page.getByRole('heading', { name: '価格改定一覧' })).toHaveCount(0)
         await expect(page.getByRole('button', { name: 'create-price-revision' })).toHaveCount(0)
+        expect(destinationRequests).toEqual([])
       }
       expect(oldRequests).toEqual([])
     } finally { await context.close() }
