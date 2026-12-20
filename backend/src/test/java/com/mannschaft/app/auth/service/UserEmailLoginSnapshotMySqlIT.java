@@ -63,7 +63,11 @@ class UserEmailLoginSnapshotMySqlIT extends AbstractMySqlIntegrationTest {
                     columns.ciphertext(), columns.lookup(), fixture.getId())).isEqualTo(1);
             release.countDown();
             String observedEmail = future.get(30, TimeUnit.SECONDS);
-            assertThat(observedEmail == null || oldEmail.equals(observedEmail)).isTrue();
+            assertThat(observedEmail).isNull();
+            Object newLogin = authService.login(new LoginRequest(newEmail, password, false, null),
+                    "127.0.0.1", "synthetic-test").getData();
+            assertThat(newLogin).isInstanceOf(LoginResponse.class);
+            assertThat(((LoginResponse) newLogin).getEmail()).isEqualTo(newEmail);
         } finally {
             release.countDown();
             pool.shutdownNow();
