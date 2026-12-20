@@ -42,16 +42,16 @@ final class UserEmailRotationDdlCheckpoint {
     }
 
     /** ロックは呼出し元の TX 終了まで保持する。 */
-    void requirePromotionEvidence(UUID operationId) {
-        requireEvidence(operationId, "DDL_APPLIED", true);
+    UserEmailRotationState.Snapshot requirePromotionEvidence(UUID operationId) {
+        return requireEvidence(operationId, "DDL_APPLIED", true);
     }
 
-    private void requireEvidence(UUID operationId, String expectedPhase, boolean requireSchema) {
+    private UserEmailRotationState.Snapshot requireEvidence(UUID operationId, String expectedPhase, boolean requireSchema) {
         if (operationId == null) throw new IllegalArgumentException("メール照合の操作指定が不正です");
         // 停止証明は未実装につき本番では常時拒否する。DDL と昇格を実行する経路は持たない。
         quiescence.requireStopped();
         UserEmailRotationState.Snapshot snapshot = state.lockForVerification();
-        if (!"DUAL".equals(snapshot.state()) || !"A".equals(snapshot.activeSlot())) {
+        if (!"DUAL".equals(snapshot.state())) {
             throw new IllegalStateException("メール照合状態が DDL 記録に適していません");
         }
         List<Operation> rows = jdbc.query("SELECT source_epoch, verified_epoch, verified_count, source_slot, "
@@ -61,22 +61,25 @@ final class UserEmailRotationDdlCheckpoint {
                         rs.getString(6), rs.getObject(7) == null ? null : rs.getInt(7)), operationId.toString());
         if (rows.size() != 1) throw new IllegalStateException("メール照合の操作進捗を取得できません");
         Operation operation = rows.get(0);
+        UserEmailLookup.Slot source = snapshot.slot();
+        UserEmailLookup.Slot target = source.other();
         if (operation.sourceEpoch() != snapshot.epoch() || operation.verifiedEpoch() == null
                 || operation.verifiedEpoch() != snapshot.epoch() || operation.verifiedCount() == null
-                || !"A".equals(operation.source()) || !"B".equals(operation.target())
+                || !source.name().equals(operation.source()) || !target.name().equals(operation.target())
                 || !expectedPhase.equals(operation.phase()) || !Integer.valueOf(1).equals(operation.active())) {
             throw new IllegalStateException("メール照合の操作進捗が一致しません");
         }
-        Counts counts = jdbc.queryForObject("SELECT COUNT(*), COUNT(email_lookup_next) FROM users",
+        Counts counts = jdbc.queryForObject("SELECT COUNT(*), COUNT(" + target.column() + ") FROM users",
                 (rs, row) -> new Counts(rs.getLong(1), rs.getLong(2)));
         if (counts == null || counts.total() != operation.verifiedCount() || counts.populated() != counts.total()) {
             throw new IllegalStateException("メール照合の件数または欠損が一致しません");
         }
         jdbc.execute((ConnectionCallback<Void>) connection -> {
-            if (requireSchema) UserEmailRotationSchemaCheck.requireNextConstraint(connection);
-            else UserEmailRotationSchemaCheck.requireBeforeDdlConstraint(connection);
+            UserEmailRotationSchemaCheck.requireSlotConstraint(connection, source, false);
+            UserEmailRotationSchemaCheck.requireSlotConstraint(connection, target, !requireSchema);
             return null;
         });
+        return snapshot;
     }
 
     private static Long number(Object value) {

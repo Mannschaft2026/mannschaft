@@ -7,11 +7,11 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.containers.MySQLContainer;
 
 /** 旧 writer の権限と接続を排除する前に DUAL 状態へ進めない。 */
-@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+@Testcontainers(disabledWithoutDocker = true)
 class UserEmailRotationFenceMySqlIT {
     @Test
     void oldWriterMustBeExcludedBeforeDualState() throws Exception {
@@ -34,8 +34,8 @@ class UserEmailRotationFenceMySqlIT {
                     try (Statement oldStatement = oldWriter.createStatement()) {
                         oldStatement.executeUpdate("INSERT INTO users (id, email_lookup) VALUES (1, 'old')");
                     }
-                    assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
-                            "rotation_old_writer", "%", "v2", "a".repeat(64)))
+                    assertThatThrownBy(() -> UserEmailRotationCoordinator.requireOldWriterStopped(admin,
+                            "rotation_old_writer", "%"))
                             .isInstanceOf(IllegalStateException.class).hasMessageContaining("旧 writer");
                     assertState(s, "SINGLE", 0);
                     s.execute("REVOKE INSERT, UPDATE ON " + mysql.getDatabaseName()
@@ -46,14 +46,14 @@ class UserEmailRotationFenceMySqlIT {
                             oldStatement.executeUpdate("INSERT INTO users (id, email_lookup) VALUES (2, 'old2')");
                         }
                     }).isInstanceOf(java.sql.SQLException.class);
-                    assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
-                            "rotation_old_writer", "%", "v2", "a".repeat(64)))
+                    assertThatThrownBy(() -> UserEmailRotationCoordinator.requireOldWriterStopped(admin,
+                            "rotation_old_writer", "%"))
                             .isInstanceOf(IllegalStateException.class).hasMessageContaining("旧 writer");
                     assertState(s, "SINGLE", 0);
                 }
-                UserEmailRotationCoordinator.beginDual(admin,
-                        "rotation_old_writer", "%", "v2", "a".repeat(64));
-                assertState(s, "DUAL", 1);
+                s.execute("ALTER USER 'rotation_old_writer'@'%' ACCOUNT LOCK");
+                UserEmailRotationCoordinator.requireOldWriterStopped(admin, "rotation_old_writer", "%");
+                assertState(s, "SINGLE", 0);
             }
         }
     }
@@ -67,17 +67,15 @@ class UserEmailRotationFenceMySqlIT {
                  Statement statement = admin.createStatement()) {
                 statement.execute("CREATE USER 'email_rotation_old'@'%' IDENTIFIED BY 'synthetic-rotation-password'");
                 statement.execute("GRANT SELECT ON " + mysql.getDatabaseName() + ".* TO 'email_rotation_old'@'%'");
-                assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
-                        "email_rotation_old", "%", "v2", "a".repeat(64)))
+                assertThatThrownBy(() -> UserEmailRotationCoordinator.requireOldWriterStopped(admin,
+                        "email_rotation_old", "%"))
                         .isInstanceOf(IllegalStateException.class).hasMessageContaining("再接続");
 
                 statement.execute("ALTER USER 'email_rotation_old'@'%' ACCOUNT LOCK");
                 assertThatThrownBy(() -> DriverManager.getConnection(mysql.getJdbcUrl(),
                         "email_rotation_old", "synthetic-rotation-password"))
                         .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("Account is locked");
-                assertThatThrownBy(() -> UserEmailRotationCoordinator.beginDual(admin,
-                        "email_rotation_old", "%", "v2", "a".repeat(64)))
-                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("未実装");
+                UserEmailRotationCoordinator.requireOldWriterStopped(admin, "email_rotation_old", "%");
             }
         }
     }

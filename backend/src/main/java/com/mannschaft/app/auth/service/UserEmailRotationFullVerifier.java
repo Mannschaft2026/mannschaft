@@ -30,7 +30,7 @@ final class UserEmailRotationFullVerifier {
         // 現段階では常時拒否する。未対応の直接 writer の停止証明は状態行ロックでは代替できない。
         quiescence.requireStopped();
         UserEmailRotationState.Snapshot snapshot = state.lockForVerification();
-        if (!"DUAL".equals(snapshot.state()) || !"A".equals(snapshot.activeSlot())) {
+        if (!"DUAL".equals(snapshot.state())) {
             throw new IllegalStateException("メール照合状態が全件検算に適していません");
         }
         List<Operation> operations = jdbc.query("SELECT source_epoch, source_slot, target_slot, phase, active_key "
@@ -38,7 +38,8 @@ final class UserEmailRotationFullVerifier {
                 (rs, row) -> new Operation(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getObject(5) == null ? null : rs.getInt(5)), operationId.toString());
         if (operations.size() != 1 || operations.get(0).epoch() != snapshot.epoch()
-                || !"A".equals(operations.get(0).source()) || !"B".equals(operations.get(0).target())
+                || !snapshot.slot().name().equals(operations.get(0).source())
+                || !snapshot.slot().other().name().equals(operations.get(0).target())
                 || !"VERIFY".equals(operations.get(0).phase()) || !Integer.valueOf(1).equals(operations.get(0).active())) {
             throw new IllegalStateException("メール照合の操作進捗が一致しません");
         }
@@ -46,7 +47,7 @@ final class UserEmailRotationFullVerifier {
         Long cursor = null;
         boolean more;
         do {
-            UserEmailRotationPageVerifier.PageSummary page = pages.verifyPage(cursor, pageSize);
+            UserEmailRotationPageVerifier.PageSummary page = pages.verifyPage(snapshot, cursor, pageSize, UserEmailRotationPageVerifier.PendingRule.REQUIRED);
             verified = Math.addExact(verified, page.count());
             cursor = page.lastId();
             more = page.hasMore();

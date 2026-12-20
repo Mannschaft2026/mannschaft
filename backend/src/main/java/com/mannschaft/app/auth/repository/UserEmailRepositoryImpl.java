@@ -60,8 +60,8 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 + "m.lookup_key_check AS snap_key_check, m.pending_key_id AS snap_pending_id, "
                 + "m.pending_key_check AS snap_pending_check, u.email_lookup AS snap_lookup_a, "
                 + "u.email_lookup_next AS snap_lookup_b, u.email_ciphertext AS snap_ciphertext, "
-                + "CASE WHEN u.deleted_at IS NULL THEN 0 ELSE 1 END AS snap_deleted "
-                + "FROM user_email_key_metadata m LEFT JOIN users u ON " + MATCH + " "
+                + "CASE WHEN u.deleted_at IS NULL THEN 0 ELSE 1 END AS snap_deleted, "
+                + UserEmailRotationState.ACTIVATED_OPERATION + " AS snap_operation FROM user_email_key_metadata m LEFT JOIN users u ON " + MATCH + " "
                 + (includingDeleted ? "" : "AND u.deleted_at IS NULL ")
                 + "WHERE m.singleton_key = 1";
         List<Object[]> rows = entityManager.createNativeQuery(sql, "UserEmailSnapshot")
@@ -70,7 +70,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
         Object[] first = rows.get(0);
         var state = new UserEmailRotationState.Snapshot((String) first[1], (String) first[2],
                 ((Number) first[3]).longValue(), (String) first[4], (String) first[5],
-                (String) first[6], (String) first[7]);
+                (String) first[6], (String) first[7], ((Number) first[12]).intValue() != 0);
         rotationState.requireLookupState(state);
         UserEntity candidate = null;
         Object[] selected = null;
@@ -118,6 +118,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 + "WHERE m.singleton_key = 1 AND m.active_slot = :slot AND m.migration_state = :state "
                 + "AND m.migration_epoch = :epoch AND m.active_key_id = :keyId AND m.lookup_key_check = :keyCheck "
                 + "AND m.pending_key_id <=> :pendingId AND m.pending_key_check <=> :pendingCheck "
+                + "AND (" + UserEmailRotationState.ACTIVATED_OPERATION + ") = :activatedOperation "
                 + "AND " + MATCH + " AND u.email_lookup <=> :storedA AND u.email_lookup_next <=> :storedB "
                 + "AND BINARY u.email_ciphertext = BINARY :ciphertext "
                 + (includingDeleted ? "" : "AND u.deleted_at IS NULL ");
@@ -125,7 +126,9 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 .setParameter("slot", state.activeSlot()).setParameter("state", state.state())
                 .setParameter("epoch", state.epoch()).setParameter("keyId", state.activeKeyId())
                 .setParameter("keyCheck", state.activeKeyCheck()).setParameter("pendingId", state.pendingKeyId())
-                .setParameter("pendingCheck", state.pendingKeyCheck()).setParameter("current", keys.current())
+                .setParameter("pendingCheck", state.pendingKeyCheck())
+                .setParameter("activatedOperation", state.activatedOperation() ? 1 : 0)
+                .setParameter("current", keys.current())
                 .setParameter("next", keys.next()).setParameter("storedA", slotA).setParameter("storedB", slotB)
                 .setParameter("ciphertext", ciphertext);
         return !query.getResultList().isEmpty();
@@ -134,12 +137,14 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
     @SuppressWarnings("unchecked")
     private void verifyStateUnchanged(UserEmailRotationState.Snapshot expected) {
         List<Object[]> rows = entityManager.createNativeQuery("SELECT active_slot, migration_state, migration_epoch, "
-                + "active_key_id, lookup_key_check, pending_key_id, pending_key_check "
-                + "FROM user_email_key_metadata WHERE singleton_key = 1").getResultList();
+                + "active_key_id, lookup_key_check, pending_key_id, pending_key_check, "
+                + UserEmailRotationState.ACTIVATED_OPERATION
+                + " FROM user_email_key_metadata m WHERE singleton_key = 1").getResultList();
         if (rows.size() != 1) throw new IllegalStateException("メール照合状態を取得できません");
         Object[] row = rows.get(0);
         var actual = new UserEmailRotationState.Snapshot(row[0] == null ? null : row[0].toString(), (String) row[1],
-                ((Number) row[2]).longValue(), (String) row[3], (String) row[4], (String) row[5], (String) row[6]);
+                ((Number) row[2]).longValue(), (String) row[3], (String) row[4], (String) row[5],
+                (String) row[6], Boolean.TRUE.equals(row[7]) || (row[7] instanceof Number n && n.intValue() != 0));
         rotationState.requireLookupState(actual);
         if (!actual.equals(expected)) throw new IllegalStateException("メール照合状態が途中で変わりました");
     }

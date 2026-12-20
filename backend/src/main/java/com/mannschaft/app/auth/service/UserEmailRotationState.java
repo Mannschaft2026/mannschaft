@@ -12,7 +12,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 public final class UserEmailRotationState {
     public record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
-            String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) {
+            String activeKeyCheck, String pendingKeyId, String pendingKeyCheck, boolean activatedOperation) {
+        public Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
+                String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) {
+            this(activeSlot, state, epoch, activeKeyId, activeKeyCheck, pendingKeyId, pendingKeyCheck, false);
+        }
+
         public UserEmailLookup.Slot slot() {
             return UserEmailLookup.Slot.valueOf(activeSlot);
         }
@@ -42,6 +47,10 @@ public final class UserEmailRotationState {
         this.dualAuthorization = dualAuthorization;
     }
 
+    static UserEmailRotationState forMaintenance(JdbcTemplate jdbc, UserEmailKeySet keys) {
+        return new UserEmailRotationState(jdbc, keys, null, null, new UserEmailDualWriteAuthorization());
+    }
+
     public Snapshot lockForSingleWriter() {
         Snapshot state = lockState(false);
         requireSingle(state, keys);
@@ -55,9 +64,31 @@ public final class UserEmailRotationState {
     }
 
     Snapshot lockForVerification() {
-        Snapshot state = lockState(true);
-        requireLookupState(state);
+        Snapshot state = lockForMaintenance();
+        requireMaintenanceKeys(state);
         return state;
+    }
+
+    Snapshot lockForMaintenance() {
+        requireJdbcTransaction();
+        return lockRow(true);
+    }
+
+    Snapshot lockForBackfill() {
+        requireJdbcTransaction();
+        return lockRow(false);
+    }
+
+    void requireMaintenanceKeys(Snapshot state) {
+        if (!hasKnownSlot(state) || !state.hasPendingLookup() || !hasBothConfiguredKeys(state, keys)) {
+            throw new IllegalStateException("メール照合の管理状態または鍵が一致しません");
+        }
+    }
+
+    void requireRetiring(Snapshot state) {
+        if (!"RETIRING".equals(state.state()) || !hasKnownSlot(state) || !hasBothConfiguredKeys(state, keys)) {
+            throw new IllegalStateException("メール照合の廃止状態または鍵が一致しません");
+        }
     }
 
     /** 読取SQLと同じスナップショットで取得した metadata を検証する。 */
@@ -70,10 +101,8 @@ public final class UserEmailRotationState {
     }
 
     private Snapshot lockState(boolean exclusive) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()
-                || jdbc.getDataSource() == null
-                || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())
-                || !TransactionSynchronizationManager.hasResource(entityManagerFactory)) {
+        requireJdbcTransaction();
+        if (entityManagerFactory == null || !TransactionSynchronizationManager.hasResource(entityManagerFactory)) {
             throw new IllegalStateException("メール照合状態には JPA と同じトランザクションが必要です");
         }
         // JPA の autoflush を起こさず、両経路が同じ実接続に参加していることを確認する。
@@ -87,25 +116,62 @@ public final class UserEmailRotationState {
         if (jdbcConnection == null || !jdbcConnection.equals(jpaConnection)) {
             throw new IllegalStateException("メール照合と JPA の接続が一致しません");
         }
-        List<Snapshot> rows = jdbc.query("SELECT active_slot, migration_state, migration_epoch, active_key_id, "
-                + "lookup_key_check, pending_key_id, pending_key_check FROM user_email_key_metadata "
-                        + "WHERE singleton_key = 1 FOR " + (exclusive ? "UPDATE" : "SHARE"), (rs, row) -> new Snapshot(
-                        rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), rs.getString(7)));
+        return lockRow(exclusive);
+    }
+
+    private void requireJdbcTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive() || jdbc.getDataSource() == null
+                || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())) {
+            throw new IllegalStateException("メール照合状態にはトランザクションが必要です");
+        }
+    }
+
+    private Snapshot lockRow(boolean exclusive) {
+        List<Snapshot> rows = jdbc.query("SELECT m.active_slot, m.migration_state, m.migration_epoch, m.active_key_id, "
+                + "m.lookup_key_check, m.pending_key_id, m.pending_key_check, " + UserEmailRotationState.ACTIVATED_OPERATION
+                + " FROM user_email_key_metadata m WHERE m.singleton_key = 1 FOR " + (exclusive ? "UPDATE" : "SHARE"),
+                (rs, row) -> new Snapshot(rs.getString(1), rs.getString(2), rs.getLong(3),
+                        rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8)));
         if (rows.size() != 1) throw new IllegalStateException("メール照合状態を一意に取得できません");
         return rows.get(0);
+    }
+
+    /** alias は m。状態と同じ SQL で管理操作の方向と世代を照合する。 */
+    public static final String ACTIVATED_OPERATION = """
+            EXISTS (SELECT 1 FROM user_email_rotation_operations o
+                WHERE o.active_key = 1 AND o.source_slot IN ('A', 'B') AND o.target_slot IN ('A', 'B')
+                AND o.source_slot <> o.target_slot
+                AND ((m.migration_state = 'DUAL' AND o.phase = 'BACKFILL'
+                      AND o.source_slot = m.active_slot AND o.source_epoch = m.migration_epoch
+                      AND o.legacy_writer_user IS NOT NULL AND o.legacy_writer_host IS NOT NULL)
+                  OR (m.migration_state = 'VERIFIED' AND o.phase = 'DDL_APPLIED'
+                      AND o.source_slot = m.active_slot AND o.source_epoch = m.migration_epoch - 1
+                      AND o.verified_epoch = o.source_epoch AND o.verified_count IS NOT NULL)
+                  OR (m.migration_state = 'PROMOTED' AND o.phase = 'PROMOTED'
+                      AND o.target_slot = m.active_slot AND o.source_epoch = m.migration_epoch - 2
+                      AND o.verified_epoch = o.source_epoch AND o.verified_count IS NOT NULL
+                      AND o.retire_after IS NOT NULL AND o.approval_ref IS NOT NULL)))
+            """;
+
+    public static void requireStartup(Snapshot state, UserEmailKeySet keys) {
+        if ("SINGLE".equals(state.state())) requireSingle(state, keys);
+        else requireDual(state, keys, new UserEmailDualWriteAuthorization());
     }
 
     static void requireDual(Snapshot state, UserEmailKeySet keys,
             UserEmailDualWriteAuthorization authorization) {
         if (state == null || !state.hasPendingLookup() || !hasKnownSlot(state)
-                || state.epoch() < 0 || !keys.currentId().equals(state.activeKeyId())
-                || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())
-                || keys.nextId() == null || !keys.nextId().equals(state.pendingKeyId())
-                || !keys.next("users.email.lookup-key-check:v1").equals(state.pendingKeyCheck())
-                || !authorization.allowed()) {
+                || !hasBothConfiguredKeys(state, keys)
+                || (!state.activatedOperation() && !authorization.allowed())) {
             throw new IllegalStateException("メール照合の鍵併用は許可されていません");
         }
+    }
+
+    private static boolean hasBothConfiguredKeys(Snapshot state, UserEmailKeySet keys) {
+        return state.epoch() >= 0 && keys.currentId().equals(state.activeKeyId())
+                && keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())
+                && keys.nextId() != null && keys.nextId().equals(state.pendingKeyId())
+                && keys.next("users.email.lookup-key-check:v1").equals(state.pendingKeyCheck());
     }
 
     public static void requireSingle(Snapshot state, UserEmailKeySet keys) {

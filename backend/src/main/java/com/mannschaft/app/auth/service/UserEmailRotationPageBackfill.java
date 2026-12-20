@@ -16,7 +16,7 @@ final class UserEmailRotationPageBackfill {
     record PageSummary(int count, Long lastId, boolean hasMore) { }
     private record Operation(long epoch, String source, String target, String phase,
             Long highWater, Long cursor, Integer activeKey) { }
-    private record Row(long id, String ciphertext, String current, String next) {
+    private record Row(long id, String ciphertext, String a, String b) {
         @Override public String toString() { return "Row[redacted]"; }
     }
 
@@ -38,10 +38,15 @@ final class UserEmailRotationPageBackfill {
         if (operationId == null || batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("ページ指定が不正です");
         }
-        UserEmailRotationState.Snapshot snapshot = state.lockForWriter();
-        if (!"DUAL".equals(snapshot.state()) || !"A".equals(snapshot.activeSlot())) {
+        return backfillPage(operationId, batchSize, state.lockForWriter());
+    }
+
+    PageSummary backfillPage(UUID operationId, int batchSize, UserEmailRotationState.Snapshot snapshot) {
+        if (!"DUAL".equals(snapshot.state())) {
             throw new IllegalStateException("メール照合状態がページ補完に適していません");
         }
+        UserEmailLookup.Slot source = snapshot.slot();
+        UserEmailLookup.Slot target = source.other();
         List<Operation> operations = jdbc.query("SELECT source_epoch, source_slot, target_slot, phase, "
                         + "high_water_id, last_committed_id, active_key FROM user_email_rotation_operations "
                         + "WHERE id = UUID_TO_BIN(?) FOR UPDATE", (rs, index) -> new Operation(
@@ -50,8 +55,8 @@ final class UserEmailRotationPageBackfill {
                         rs.getObject(7) == null ? null : rs.getInt(7)), operationId.toString());
         if (operations.size() != 1) throw new IllegalStateException("メール照合の操作進捗を取得できません");
         Operation operation = operations.get(0);
-        if (operation.epoch() != snapshot.epoch() || !"A".equals(operation.source())
-                || !"B".equals(operation.target()) || !"BACKFILL".equals(operation.phase())
+        if (operation.epoch() != snapshot.epoch() || !source.name().equals(operation.source())
+                || !target.name().equals(operation.target()) || !"BACKFILL".equals(operation.phase())
                 || !Integer.valueOf(1).equals(operation.activeKey())
                 || (operation.highWater() == null && operation.cursor() != null)
                 || (operation.highWater() != null && operation.highWater() < 0)
@@ -70,17 +75,20 @@ final class UserEmailRotationPageBackfill {
         int count = Math.min(rows.size(), batchSize);
         for (int i = 0; i < count; i++) {
             Row row = rows.get(i);
-            if (row.ciphertext() == null || row.current() == null) {
+            var stored = new UserEmailLookup.SlotValues(row.a(), row.b());
+            if (row.ciphertext() == null || stored.at(source) == null) {
                 throw new IllegalStateException("メール照合値が欠落しています");
             }
             String email = encryption.decrypt(row.ciphertext());
-            UserEmailLookup.SlotValues expected = lookup.dualValues(email, UserEmailLookup.Slot.A);
-            if (email == null || !Objects.equals(expected.a(), row.current())
-                    || (row.next() != null && !Objects.equals(expected.b(), row.next()))) {
+            UserEmailLookup.SlotValues expected = lookup.dualValues(email, source);
+            String currentTarget = stored.at(target);
+            if (email == null || !Objects.equals(expected.at(source), stored.at(source))
+                    || (currentTarget != null && !Objects.equals(expected.at(target), currentTarget))) {
                 throw new IllegalStateException("メール照合値が一致しません");
             }
-            if (row.next() == null && jdbc.update("UPDATE users SET email_lookup_next = ? "
-                    + "WHERE id = ? AND email_lookup_next IS NULL", expected.b(), row.id()) != 1) {
+            String targetColumn = target.column();
+            if (currentTarget == null && jdbc.update("UPDATE users SET " + targetColumn + " = ? "
+                    + "WHERE id = ? AND " + targetColumn + " IS NULL", expected.at(target), row.id()) != 1) {
                 throw new IllegalStateException("メール照合値の補完件数が不正です");
             }
         }

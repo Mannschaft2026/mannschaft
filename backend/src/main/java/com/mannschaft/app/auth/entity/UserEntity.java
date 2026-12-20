@@ -49,7 +49,8 @@ import java.util.Objects;
         @ColumnResult(name = "snap_lookup_a", type = String.class),
         @ColumnResult(name = "snap_lookup_b", type = String.class),
         @ColumnResult(name = "snap_ciphertext", type = String.class),
-        @ColumnResult(name = "snap_deleted", type = Integer.class)
+        @ColumnResult(name = "snap_deleted", type = Integer.class),
+        @ColumnResult(name = "snap_operation", type = Integer.class)
 })
 @EntityListeners(UserEmailEntityListener.class)
 @Table(name = "users", uniqueConstraints = {
