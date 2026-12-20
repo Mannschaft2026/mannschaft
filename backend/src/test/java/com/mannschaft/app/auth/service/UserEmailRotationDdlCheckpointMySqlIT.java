@@ -105,6 +105,11 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         assertThatThrownBy(this::applied).isInstanceOf(IllegalStateException.class).hasMessageContaining("進捗");
         assertThat(phase()).isEqualTo("VERIFIED");
     }
+    @Test void rejectsIntentRecordedAfterUnexpectedDdl() {
+        ddl();
+        assertThatThrownBy(this::intent).isInstanceOf(IllegalStateException.class).hasMessageContaining("DDL 前");
+        assertThat(phase()).isEqualTo("VERIFIED");
+    }
     @Test void rejectsChangedEpochWithoutRecordingIntent() {
         jdbc.update("UPDATE user_email_rotation_operations SET verified_epoch=verified_epoch+1 WHERE id=UUID_TO_BIN(?)", operation.toString());
         assertThatThrownBy(this::intent).isInstanceOf(IllegalStateException.class).hasMessageContaining("進捗");
