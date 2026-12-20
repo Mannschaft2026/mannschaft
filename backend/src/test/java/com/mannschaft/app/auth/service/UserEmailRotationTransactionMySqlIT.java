@@ -237,24 +237,31 @@ class UserEmailRotationTransactionMySqlIT {
         });
         org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
         setDualState();
+        Long completeId = null;
         try {
-            tx.executeWithoutResult(status -> {
-                var complete = com.mannschaft.app.auth.entity.UserEntity.builder().email(completeEmail)
+            completeId = tx.execute(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder().email(completeEmail)
                         .lastName("照合").firstName("試験").displayName("照合試験")
                         .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
                         .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
-                entityManager.persist(complete);
-                entityManager.flush();
-                assertThat(users.findByEmail(partialEmail)).isPresent().get()
-                        .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(partialId);
-                assertThat(users.findByEmail(completeEmail)).isPresent().get()
-                        .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(complete.getId());
-                var partialKeys = emailLookup.dualValues(partialEmail, UserEmailLookup.Slot.A);
-                jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", partialKeys.b(), complete.getId());
-                assertThatThrownBy(() -> users.findByEmail(partialEmail))
-                        .hasRootCauseInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
+                entityManager.persist(user);
+                return user.getId();
             });
+            assertThat(users.findByEmail(partialEmail)).isPresent().get()
+                    .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(partialId);
+            assertThat(users.findByEmail(completeEmail)).isPresent().get()
+                    .extracting(com.mannschaft.app.auth.entity.UserEntity::getId).isEqualTo(completeId);
+            var partialKeys = emailLookup.dualValues(partialEmail, UserEmailLookup.Slot.A);
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", partialKeys.b(), completeId);
+            assertThatThrownBy(() -> users.findByEmail(partialEmail))
+                    .hasRootCauseInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
+            assertThatThrownBy(() -> authService.login(
+                    new com.mannschaft.app.auth.dto.LoginRequest(partialEmail, "Passw0rd!", false, null),
+                    "127.0.0.1", "synthetic-test"))
+                    .hasRootCauseInstanceOf(IllegalStateException.class).hasMessageContaining("異なる利用者");
         } finally {
+            if (completeId != null) jdbc.update("DELETE FROM users WHERE id = ?", completeId);
+            if (partialId != null) jdbc.update("DELETE FROM users WHERE id = ?", partialId);
             clearDualState();
         }
     }
