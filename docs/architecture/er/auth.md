@@ -91,9 +91,10 @@ erDiagram
     }
     users {
         bigint id PK
-        varchar email UK
         varchar contact_handle UK
         bigint account_created_by_watcher_user_id "ID参照"
+        varchar email_lookup UK
+        varchar email_lookup_next UK
     }
     webauthn_credentials {
         bigint id PK
@@ -1057,7 +1058,6 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
 | `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `email` | `varchar(255)` | NO | （なし） |  |
 | `password_hash` | `varchar(255)` | YES | NULL |  |
 | `last_name` | `text` | NO | （なし） | 姓（AES-256-GCM暗号化） |
 | `first_name` | `text` | NO | （なし） | 名（AES-256-GCM暗号化） |
@@ -1112,6 +1112,9 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `public_profile_enabled` | `tinyint(1)` | NO | `0` |  |
 | `birth_profile_version` | `bigint` | NO | `0` |  |
 | `email_verified_at` | `datetime(6)` | YES | NULL |  |
+| `email_ciphertext` | `text` | NO | （なし） |  |
+| `email_lookup` | `varchar(64)` | NO | （なし） |  |
+| `email_lookup_next` | `varchar(64)` | YES | NULL |  |
 
 ### `webauthn_credentials`
 
