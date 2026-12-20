@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.service.UserEmailLookup;
 import jakarta.persistence.EntityManager;
 import java.util.Optional;
+import java.util.List;
 
 /** 通常検索と退会済みを含む検索の対象範囲を維持する。 */
 public class UserEmailRepositoryImpl implements UserEmailRepository {
@@ -39,4 +40,17 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 .setParameter("key", lookup.key(email)).setMaxResults(1).getResultList().stream()
                 .map(UserEntity.class::cast).findFirst();
     }
+    /** DUAL 対応準備。異なる ID への一致は選び取らず異常にする。 */
+    @SuppressWarnings("unchecked")
+    Optional<UserEntity> findByLookupSlots(String slotA, String slotB, boolean includingDeleted) {
+        if (slotA == null || slotB == null) {
+            throw new IllegalArgumentException("メール照合の両スロットが必要です");
+        }
+        String sql = "SELECT * FROM users WHERE (email_lookup = :a OR email_lookup_next = :b)"
+                + (includingDeleted ? "" : " AND deleted_at IS NULL");
+        List<UserEntity> rows = entityManager.createNativeQuery(sql, UserEntity.class)
+                .setParameter("a", slotA).setParameter("b", slotB).getResultList();
+        return UserEmailLookupResult.resolve(rows);
+    }
+
 }
