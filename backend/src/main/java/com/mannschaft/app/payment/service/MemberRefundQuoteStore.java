@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
@@ -24,12 +25,13 @@ public class MemberRefundQuoteStore {
     private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Draft(Long userId, String sessionHash, Long paymentId,
-                        StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID recoveryAttemptId) { }
+                        StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID recoveryAttemptId,
+                        PaymentApprovalStore.Binding binding) { }
 
     public void save(UUID approvalId, PaymentApprovalActor actor, Long paymentId,
-                     StripePaymentProvider.RefundableCharge charge, String bindingHash) {
+                     StripePaymentProvider.RefundableCharge charge, String bindingHash, PaymentApprovalStore.Binding binding) {
         try {
-            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, null));
+            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, null, binding));
             if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key(approvalId), value, LIFETIME))) throw required();
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("会費返金見積を保存できません", e);
@@ -37,9 +39,10 @@ public class MemberRefundQuoteStore {
     }
 
     public void saveRecovery(UUID approvalId, PaymentApprovalActor actor, Long paymentId,
-                             StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID attemptId) {
+                             StripePaymentProvider.RefundableCharge charge, String bindingHash, UUID attemptId,
+                             PaymentApprovalStore.Binding binding) {
         try {
-            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, attemptId));
+            String value = mapper.writeValueAsString(new Draft(actor.userId(), actor.sessionHash(), paymentId, charge, bindingHash, attemptId, binding));
             if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key(approvalId), value, LIFETIME))) throw required();
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("返金復旧見積を保存できません", e);

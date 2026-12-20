@@ -15,6 +15,10 @@ public interface MemberRefundAttemptRepository extends JpaRepository<MemberRefun
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberRefundAttemptEntity> findByApprovalId(UUID approvalId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM MemberRefundAttemptEntity a WHERE a.id = :id")
+    Optional<MemberRefundAttemptEntity> findForUpdate(@Param("id") UUID id);
+
     List<MemberRefundAttemptEntity> findByMemberPaymentIdAndStatusNot(Long paymentId,
                                                                      MemberRefundAttemptEntity.Status failed);
 

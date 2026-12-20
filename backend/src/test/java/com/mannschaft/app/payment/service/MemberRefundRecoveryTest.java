@@ -87,7 +87,7 @@ class MemberRefundRecoveryTest {
     @Test void 別セッションの同じ元実行者が同じStripe返金の再認証を準備できる() {
         var result = service.prepareRecovery(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, null, actor);
         assertThat(result.transactionId()).isEqualTo(approvalId);
-        verify(quotes).saveRecovery(eq(approvalId), eq(actor), eq(30L), any(), anyString(), eq(attemptId));
+        verify(quotes).saveRecovery(eq(approvalId), eq(actor), eq(30L), any(), anyString(), eq(attemptId), any());
         verify(payments, never()).findForRefundUpdate(30L, 20L);
         verify(attempts, never()).findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED);
         verify(stripe, never()).createExplicitRefund(anyString(), anyLong(), anyLong(), anyLong(), anyString());
@@ -99,8 +99,9 @@ class MemberRefundRecoveryTest {
         var binding = captured.getValue();
         var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
         when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
-                7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId));
+                7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId, (PaymentApprovalStore.Binding) binding));
         when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
+        when(attempts.findForUpdate(attemptId)).thenReturn(Optional.of(attempt));
         when(attempts.findCurrentForUpdate(30L, MemberRefundAttemptEntity.Status.FAILED)).thenReturn(List.of(attempt));
         when(reauthorizations.findByApprovalId(approvalId)).thenReturn(Optional.empty());
         var result = service.recover(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, approvalId, actor);
@@ -127,5 +128,51 @@ class MemberRefundRecoveryTest {
         assertThatThrownBy(() -> service.prepareRecovery(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L,
                 attemptId, actor)).isInstanceOf(BusinessException.class);
         verify(stripe, never()).createExplicitRefund(anyString(), anyLong(), anyLong(), anyLong(), anyString());
+    }
+    @Test void 終端の再承認はValkey照合だけで応答しStripeを呼ばない() {
+        service.prepareRecovery(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, attemptId, actor);
+        ArgumentCaptor<PaymentApprovalStore.ApprovalBinding> captured =
+                ArgumentCaptor.forClass(PaymentApprovalStore.ApprovalBinding.class);
+        verify(approvals).prepare(captured.capture());
+        var binding = (PaymentApprovalStore.Binding) captured.getValue();
+        var charge = new StripePaymentProvider.RefundableCharge("pi_original", "ch_original", 3000, 0, "jpy", null);
+        when(quotes.require(approvalId, actor, 30L)).thenReturn(new MemberRefundQuoteStore.Draft(
+                7L, "new-session", 30L, charge, vault.hash(binding.toString()), attemptId, binding));
+        when(payments.findForRefundUpdate(30L, 20L)).thenReturn(Optional.of(payment));
+        when(attempts.findForUpdate(attemptId)).thenReturn(Optional.of(attempt));
+        var recorded = MemberRefundReauthorizationEntity.builder().memberRefundAttemptId(attemptId)
+                .approvalId(approvalId).build();
+        when(reauthorizations.findByApprovalId(approvalId)).thenReturn(Optional.of(recorded));
+        when(attempt.getStatus()).thenReturn(MemberRefundAttemptEntity.Status.SUCCEEDED);
+        when(payment.getStatus()).thenReturn(PaymentStatus.REFUNDED);
+        when(payment.getStripeRefundId()).thenReturn("re_original");
+        when(attempt.getStripeRefundId()).thenReturn("re_original");
+        org.mockito.Mockito.clearInvocations(stripe);
+
+        var replay = service.recover(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, approvalId, actor);
+
+        assertThat(replay.status()).isEqualTo(MemberRefundAttemptEntity.Status.SUCCEEDED);
+        verify(approvals).requireConsumed(approvalId, binding);
+        verify(approvals, never()).consume(any(), any());
+        verifyNoInteractions(stripe);
+    }
+
+    @Test void 確定の成否で本人情報を消し未確定は保持する() {
+        var pending = MemberRefundAttemptEntity.builder().status(MemberRefundAttemptEntity.Status.SUBMITTED)
+                .actorUserId(7L).sessionHash("session").bindingHash("binding").build();
+        var success = pending.toBuilder().build();
+        var failure = pending.toBuilder().build();
+        assertThatThrownBy(pending::eraseConfirmedIdentity).isInstanceOf(IllegalStateException.class);
+        assertThat(pending.getSessionHash()).isEqualTo("session");
+
+        success.markSucceeded();
+        failure.markFailed();
+
+        assertThat(success.getActorUserId()).isEqualTo(7L);
+        assertThat(success.getSessionHash()).isNull();
+        assertThat(success.getBindingHash()).isNull();
+        assertThat(failure.getActorUserId()).isNull();
+        assertThat(failure.getSessionHash()).isNull();
+        assertThat(failure.getBindingHash()).isNull();
     }
 }

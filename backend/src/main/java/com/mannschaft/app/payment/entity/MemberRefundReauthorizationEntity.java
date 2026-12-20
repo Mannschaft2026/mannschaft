@@ -14,9 +14,14 @@ import java.util.UUID;
 public class MemberRefundReauthorizationEntity extends UuidV7Entity {
     @Column(name = "member_refund_attempt_id", nullable = false, columnDefinition = "BINARY(16)") private UUID memberRefundAttemptId;
     @Column(name = "approval_id", nullable = false, unique = true, columnDefinition = "BINARY(16)") private UUID approvalId;
-    @Column(name = "actor_user_id", nullable = false) private Long actorUserId;
-    @Column(name = "session_hash", nullable = false, length = 64) private String sessionHash;
-    @Column(name = "binding_hash", nullable = false, length = 64) private String bindingHash;
+    @Column(name = "actor_user_id") private Long actorUserId;
+    @Column(name = "session_hash", length = 64) private String sessionHash;
+    @Column(name = "binding_hash", length = 64) private String bindingHash;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    public void clearTerminalIdentity() {
+        actorUserId = null;
+        sessionHash = null;
+        bindingHash = null;
+    }
     @PrePersist void created() { if (createdAt == null) createdAt = Instant.now(); }
 }

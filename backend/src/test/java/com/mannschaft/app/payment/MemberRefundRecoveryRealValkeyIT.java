@@ -134,8 +134,19 @@ class MemberRefundRecoveryRealValkeyIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.data.refundId").doesNotExist());
         }
         verify(stripe, times(1)).createExplicitRefund(INTENT, 3000L, f.paymentId(), f.actorId(), key);
-        assertThat(attempts.findById(attempt.getId()).orElseThrow().getApprovalId()).isEqualTo(attempt.getApprovalId());
-        assertThat(reauthorizations.findAll()).filteredOn(row -> attempt.getId().equals(row.getMemberRefundAttemptId())).hasSize(1);
+        var confirmed = attempts.findById(attempt.getId()).orElseThrow();
+        assertThat(confirmed.getApprovalId()).isEqualTo(attempt.getApprovalId());
+        assertThat(confirmed.getActorUserId()).isEqualTo(f.actorId());
+        assertThat(confirmed.getSessionHash()).isNull();
+        assertThat(confirmed.getBindingHash()).isNull();
+        assertThat(reauthorizations.findByMemberRefundAttemptId(attempt.getId())).singleElement().satisfies(row -> {
+            assertThat(row.getActorUserId()).isNull();
+            assertThat(row.getSessionHash()).isNull();
+            assertThat(row.getBindingHash()).isNull();
+        });
+        send(f.path(), oldToken, Map.of("transactionId", first)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUCCEEDED"));
+        send(f.path(), newToken, Map.of("transactionId", first)).andExpect(status().isConflict());
         assertThat(payments.findById(f.paymentId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
     }
 

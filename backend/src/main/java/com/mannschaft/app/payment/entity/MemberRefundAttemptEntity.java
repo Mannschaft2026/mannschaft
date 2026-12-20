@@ -29,11 +29,11 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     private Long memberPaymentId;
     @Column(name = "payment_item_id", nullable = false)
     private Long paymentItemId;
-    @Column(name = "actor_user_id", nullable = false)
+    @Column(name = "actor_user_id")
     private Long actorUserId;
-    @Column(name = "session_hash", nullable = false, length = 64)
+    @Column(name = "session_hash", length = 64)
     private String sessionHash;
-    @Column(name = "binding_hash", nullable = false, length = 64)
+    @Column(name = "binding_hash", length = 64)
     private String bindingHash;
     @Column(name = "stripe_payment_intent_id", nullable = false, length = 100)
     private String stripePaymentIntentId;
@@ -77,6 +77,7 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     public void markSucceeded() {
         if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
         status = Status.SUCCEEDED;
+        eraseConfirmedIdentity();
         updatedAt = Instant.now();
     }
 
@@ -84,7 +85,18 @@ public class MemberRefundAttemptEntity extends UuidV7Entity {
     public void markFailed() {
         if (status != Status.SUBMITTED) throw new IllegalStateException("返金試行の状態が不正です");
         status = Status.FAILED;
+        eraseConfirmedIdentity();
         updatedAt = Instant.now();
+    }
+
+    /** 外部サービスの確定遷移後、既存の終端行を含めて短命な本人確認情報を消去する。 */
+    public void eraseConfirmedIdentity() {
+        if (status != Status.SUCCEEDED && status != Status.FAILED) {
+            throw new IllegalStateException("未確定の返金試行は匿名化できません");
+        }
+        sessionHash = null;
+        bindingHash = null;
+        if (status == Status.FAILED) actorUserId = null;
     }
 
     /** Stripe の受付結果は pending を確定済みとしない。 */

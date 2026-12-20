@@ -73,13 +73,14 @@ public class MemberRefundSubmissionService {
                 if (payment.getStatus() == PaymentStatus.PAID) {
                     payment.markAsRefunded(refund.refundId());
                     payments.save(payment);
-                } else if (payment.getStatus() != PaymentStatus.REFUNDED) {
+                } else if (payment.getStatus() != PaymentStatus.REFUNDED
+                        || !Objects.equals(payment.getStripeRefundId(), refund.refundId())) {
                     throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
                 }
-                attempt.markSucceeded();
+                approvals.finishTerminal(attempt, true);
                 attempts.saveAndFlush(attempt);
             } else if ("failed".equals(refund.status()) || "canceled".equals(refund.status())) {
-                attempt.markFailed();
+                approvals.finishTerminal(attempt, false);
                 attempts.saveAndFlush(attempt);
             } else if (!"pending".equals(refund.status()) && !"requires_action".equals(refund.status())) {
                 throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);

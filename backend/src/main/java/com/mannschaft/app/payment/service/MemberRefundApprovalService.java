@@ -64,7 +64,7 @@ public class MemberRefundApprovalService {
         var snapshot = snapshot(payment, item);
         var binding = binding(scope, scopeId, actor, snapshot);
         UUID approval = approvals.prepare(binding);
-        quotes.save(approval, actor, paymentId, snapshot.charge(), vault.hash(binding.toString()));
+        quotes.save(approval, actor, paymentId, snapshot.charge(), vault.hash(binding.toString()), binding);
         Long recipientId = payment.getPayerUserId() == null ? payment.getUserId() : payment.getPayerUserId();
         return new Prepared(approval, paymentId, item.getName(), names.resolveUserDisplayName(recipientId),
                 names.resolveScopeName(scope.name(), scopeId), snapshot.charge().remainingMinor(),
@@ -100,8 +100,13 @@ public class MemberRefundApprovalService {
         var existing = attempts.findByApprovalId(approvalId);
         if (existing.isPresent()) {
             var attempt = existing.get();
-            if (!attempt.getBindingHash().equals(draft.bindingHash())) throw required();
-            requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
+            if (isTerminal(attempt)) {
+                requireTerminalReplay(scope, scopeId, itemId, actor, item, payment, attempt, draft,
+                        approvalId, attempt.getBindingHash(), false);
+            } else {
+                if (!Objects.equals(attempt.getBindingHash(), draft.bindingHash())) throw required();
+                requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
+            }
             return result(attempt);
         }
         if (!attempts.findCurrentForUpdate(paymentId, MemberRefundAttemptEntity.Status.FAILED).isEmpty()) {
@@ -131,15 +136,21 @@ public class MemberRefundApprovalService {
         var payment = lockPaymentAndEscrow(paymentId, itemId);
         if (approvalId == null) throw required();
         var attempt = attempts.findByApprovalId(approvalId).orElseThrow(this::required);
-        requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
+        if (isTerminal(attempt)) {
+            var draft = quotes.require(approvalId, actor, paymentId);
+            requireTerminalReplay(scope, scopeId, itemId, actor, item, payment, attempt, draft,
+                    approvalId, attempt.getBindingHash(), false);
+        } else {
+            requireExisting(scope, scopeId, itemId, paymentId, actor, item, payment, attempt);
+        }
         return attempt;
     }
 
     private void requireExisting(Scope scope, Long scopeId, Long itemId, Long paymentId, PaymentApprovalActor actor,
                                  PaymentItemEntity item, MemberPaymentEntity payment, MemberRefundAttemptEntity attempt) {
         if (!attempt.getMemberPaymentId().equals(paymentId) || !attempt.getPaymentItemId().equals(itemId)
-                || !attempt.getActorUserId().equals(actor.userId())
-                || !attempt.getSessionHash().equals(actor.sessionHash())
+                || !Objects.equals(attempt.getActorUserId(), actor.userId())
+                || !Objects.equals(attempt.getSessionHash(), actor.sessionHash())
                 || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
                 || payment.getPaymentMethod() != PaymentMethod.STRIPE
                 || payment.getCurrency() == null || !payment.getCurrency().equalsIgnoreCase(attempt.getCurrency())
@@ -165,7 +176,7 @@ public class MemberRefundApprovalService {
         var recovery = recovery(scope, scopeId, itemId, paymentId, attemptId, actor, false);
         var binding = recoveryBinding(scope, scopeId, actor, recovery.snapshot(), recovery.attempt());
         UUID approvalId = approvals.prepare(binding);
-        quotes.saveRecovery(approvalId, actor, paymentId, recovery.snapshot().charge(), vault.hash(binding.toString()), recovery.attempt().getId());
+        quotes.saveRecovery(approvalId, actor, paymentId, recovery.snapshot().charge(), vault.hash(binding.toString()), recovery.attempt().getId(), binding);
         var p = recovery.snapshot().payment();
         Long recipient = p.getPayerUserId() == null ? p.getUserId() : p.getPayerUserId();
         return new Prepared(approvalId, paymentId, recovery.snapshot().item().getName(), names.resolveUserDisplayName(recipient),
@@ -179,11 +190,21 @@ public class MemberRefundApprovalService {
                                UUID approvalId, PaymentApprovalActor actor) {
         var draft = quotes.require(approvalId, actor, paymentId);
         if (draft.recoveryAttemptId() == null) throw required();
-        var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor, true);
+        var item = authorize(scope, scopeId, itemId, actor);
+        var payment = lockPaymentAndEscrow(paymentId, itemId);
+        var target = attempts.findForUpdate(draft.recoveryAttemptId()).orElseThrow(this::required);
+        var prior = reauthorizations.findByApprovalId(approvalId);
+        if (isTerminal(target)) {
+            var recorded = prior.orElseThrow(this::required);
+            if (!target.getId().equals(recorded.getMemberRefundAttemptId())) throw required();
+            requireTerminalReplay(scope, scopeId, itemId, actor, item, payment, target, draft,
+                    approvalId, recorded.getBindingHash(), true);
+            return result(target);
+        }
+        var recovery = recovery(scope, scopeId, itemId, paymentId, draft.recoveryAttemptId(), actor, true, item, payment);
         var binding = recoveryBinding(scope, scopeId, actor, recovery.snapshot(), recovery.attempt());
         String hash = vault.hash(binding.toString());
         if (!draft.bindingHash().equals(hash)) throw required();
-        var prior = reauthorizations.findByApprovalId(approvalId);
         if (prior.isPresent()) {
             var r = prior.get();
             if (!r.getMemberRefundAttemptId().equals(recovery.attempt().getId())
@@ -200,37 +221,88 @@ public class MemberRefundApprovalService {
         var refund = recovery.refund();
         if (attempt.getStatus() == MemberRefundAttemptEntity.Status.SENDING) attempt.recordSubmitted(refund.refundId());
         if ("succeeded".equals(refund.status()) && attempt.getStatus() == MemberRefundAttemptEntity.Status.SUBMITTED) {
-            var payment = recovery.snapshot().payment();
             if (payment.getStatus() == PaymentStatus.PAID) payment.markAsRefunded(refund.refundId());
             else if (payment.getStatus() != PaymentStatus.REFUNDED
                     || !Objects.equals(payment.getStripeRefundId(), refund.refundId())) throw required();
-            attempt.markSucceeded();
+            finishTerminal(attempt, true);
+        } else if ("failed".equals(refund.status()) || "canceled".equals(refund.status())) {
+            finishTerminal(attempt, false);
         }
         return result(attempt);
+    }
+
+    void finishTerminal(MemberRefundAttemptEntity attempt, boolean succeeded) {
+        if (succeeded) attempt.markSucceeded();
+        else attempt.markFailed();
+        for (var reauthorization : reauthorizations.findByMemberRefundAttemptId(attempt.getId())) {
+            reauthorization.clearTerminalIdentity();
+        }
+    }
+
+    private boolean isTerminal(MemberRefundAttemptEntity attempt) {
+        return attempt.getStatus() == MemberRefundAttemptEntity.Status.SUCCEEDED
+                || attempt.getStatus() == MemberRefundAttemptEntity.Status.FAILED;
+    }
+
+    private void requireTerminalReplay(Scope scope, Long scopeId, Long itemId, PaymentApprovalActor actor,
+            PaymentItemEntity item, MemberPaymentEntity payment, MemberRefundAttemptEntity attempt,
+            MemberRefundQuoteStore.Draft draft, UUID approvalId, String storedBindingHash, boolean recovery) {
+        if (!Objects.equals(attempt.getMemberPaymentId(), payment.getId())
+                || !Objects.equals(attempt.getPaymentItemId(), itemId)
+                || !Objects.equals(attempt.getStripePaymentIntentId(), payment.getStripePaymentIntentId())
+                || !Objects.equals(draft.recoveryAttemptId(), recovery ? attempt.getId() : null)
+                || (storedBindingHash != null && !storedBindingHash.equals(draft.bindingHash()))
+                || !Objects.equals(attempt.getStripeChargeId(), draft.charge().chargeId())
+                || !Objects.equals(attempt.getStripePaymentIntentId(), draft.charge().paymentIntentId())
+                || attempt.getAmountMinor() != draft.charge().remainingMinor()
+                || !attempt.getCurrency().equalsIgnoreCase(draft.charge().currency())
+                || (attempt.getStatus() == MemberRefundAttemptEntity.Status.SUCCEEDED
+                    && (!Objects.equals(attempt.getActorUserId(), actor.userId())
+                        || payment.getStatus() != PaymentStatus.REFUNDED
+                        || !Objects.equals(payment.getStripeRefundId(), attempt.getStripeRefundId())))) throw required();
+        var snapshot = new Snapshot(payment, item, draft.charge());
+        var binding = draft.binding();
+        if (binding == null) {
+            // 既存の短命な見積はセッション付きValkey証跡を復元できる間だけ従来どおり再送できる。
+            binding = recovery ? recoveryBinding(scope, scopeId, actor, snapshot, attempt)
+                    : binding(scope, scopeId, actor, snapshot);
+        }
+        if (!binding.scope().equals(scope.name() + ":" + scopeId)
+                || !binding.user().equals(actor.userId().toString())
+                || !binding.session().equals(actor.sessionHash())
+                || !binding.operation().equals(recovery ? "MEMBER_REFUND_RECOVERY" : "MEMBER_PAYMENT_REFUND")
+                || !binding.purchaseKey().equals(recovery ? attempt.getId().toString() : payment.getId().toString())
+                || !draft.bindingHash().equals(vault.hash(binding.toString()))) throw required();
+        approvals.requireConsumed(approvalId, binding);
     }
 
     private Recovery recovery(Scope scope, Long scopeId, Long itemId, Long paymentId, UUID attemptId,
                               PaymentApprovalActor actor, boolean lock) {
         var item = authorize(scope, scopeId, itemId, actor);
         var payment = lock ? lockPaymentAndEscrow(paymentId, itemId) : readPaymentAndEscrow(paymentId, itemId);
+        return recovery(scope, scopeId, itemId, paymentId, attemptId, actor, lock, item, payment);
+    }
+
+    private Recovery recovery(Scope scope, Long scopeId, Long itemId, Long paymentId, UUID attemptId,
+            PaymentApprovalActor actor, boolean lock, PaymentItemEntity item, MemberPaymentEntity payment) {
         var candidates = lock ? attempts.findCurrentForUpdate(paymentId, MemberRefundAttemptEntity.Status.FAILED)
                 : attempts.findByMemberPaymentIdAndStatusNot(paymentId, MemberRefundAttemptEntity.Status.FAILED);
         if (candidates.size() != 1) throw required();
         var attempt = candidates.get(0);
         if (attemptId != null && !attempt.getId().equals(attemptId)) throw required();
-        if (!attempt.getActorUserId().equals(actor.userId()) || !attempt.getPaymentItemId().equals(itemId)
+        if (!Objects.equals(attempt.getActorUserId(), actor.userId()) || !attempt.getPaymentItemId().equals(itemId)
                 || !attempt.getMemberPaymentId().equals(paymentId) || payment.getPaymentMethod() != PaymentMethod.STRIPE
                 || !Objects.equals(payment.getStripePaymentIntentId(), attempt.getStripePaymentIntentId())
                 || payment.getCurrency() == null || !payment.getCurrency().equalsIgnoreCase(attempt.getCurrency())
                 || (payment.getStatus() != PaymentStatus.PAID && payment.getStatus() != PaymentStatus.REFUNDED)
                 || (attempt.getStatus() != MemberRefundAttemptEntity.Status.SENDING
-                    && attempt.getStatus() != MemberRefundAttemptEntity.Status.SUBMITTED
-                    && attempt.getStatus() != MemberRefundAttemptEntity.Status.SUCCEEDED)) throw required();
+                    && attempt.getStatus() != MemberRefundAttemptEntity.Status.SUBMITTED)) throw required();
         var historical = new StripePaymentProvider.RefundableCharge(attempt.getStripePaymentIntentId(), attempt.getStripeChargeId(),
                 attempt.getCapturedMinor(), attempt.getRefundedMinor(), attempt.getCurrency(), attempt.getStripeTransferId());
         var snapshot = new Snapshot(payment, item, historical);
+        if (attempt.getSessionHash() == null) throw required();
         var originalActor = new PaymentApprovalActor(attempt.getActorUserId(), attempt.getSessionHash());
-        if (!attempt.getBindingHash().equals(vault.hash(binding(scope, scopeId, originalActor, snapshot).toString()))) throw required();
+        if (!Objects.equals(attempt.getBindingHash(), vault.hash(binding(scope, scopeId, originalActor, snapshot).toString()))) throw required();
         var charge = stripe.retrieveRefundableCharge(attempt.getStripePaymentIntentId());
         if (!attempt.getStripePaymentIntentId().equals(charge.paymentIntentId())
                 || !attempt.getStripeChargeId().equals(charge.chargeId())
@@ -251,8 +323,8 @@ public class MemberRefundApprovalService {
                 || ("succeeded".equals(refund.status())
                     && charge.refundedMinor() < attempt.getRefundedMinor() + attempt.getAmountMinor())
                 || (payment.getStatus() == PaymentStatus.REFUNDED && (!Objects.equals(payment.getStripeRefundId(), refund.refundId()) || !"succeeded".equals(refund.status())))
-                || (attempt.getStatus() == MemberRefundAttemptEntity.Status.SUCCEEDED && !"succeeded".equals(refund.status()))
-                || !("succeeded".equals(refund.status()) || "pending".equals(refund.status()) || "requires_action".equals(refund.status()))) throw required();
+                || !("succeeded".equals(refund.status()) || "pending".equals(refund.status()) || "requires_action".equals(refund.status()) || "failed".equals(refund.status())
+                        || "canceled".equals(refund.status()))) throw required();
         return new Recovery(attempt, snapshot, refund);
     }
 
