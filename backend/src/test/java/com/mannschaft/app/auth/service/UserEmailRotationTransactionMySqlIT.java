@@ -32,7 +32,9 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.DockerClientFactory;
 
 /** 専用 MySQL でアプリの JPA と状態行ロックの実 TX 境界を確認する。 */
-@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none"})
+@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none",
+        "mannschaft.user-email.lookup-next-key-id=v2",
+        "mannschaft.user-email.lookup-next-key=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="})
 @ActiveProfiles("test")
 @EnabledIf("dockerAvailable")
 class UserEmailRotationTransactionMySqlIT {
@@ -64,6 +66,8 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private UserEmailRotationState rotationState;
+    @Autowired private UserEmailKeySet emailKeys;
+    @Autowired private UserEmailLookup emailLookup;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
@@ -140,6 +144,68 @@ class UserEmailRotationTransactionMySqlIT {
             pool.shutdownNow();
             assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void dualStateWritesBothSlotsForNewUser() {
+        String email = "dual-new-" + java.util.UUID.randomUUID() + "@example.test";
+        var expected = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+        setDualState();
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                        .email(email).lastName("照合").firstName("試験").displayName("照合試験")
+                        .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                        .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+                entityManager.persist(user);
+                entityManager.flush();
+                var stored = jdbc.queryForMap("SELECT email_lookup, email_lookup_next FROM users WHERE id = ?", user.getId());
+                assertThat(stored.get("email_lookup")).isEqualTo(expected.a());
+                assertThat(stored.get("email_lookup_next")).isEqualTo(expected.b());
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    @Test
+    void dualStateUpdatesBothSlotsForExistingUser() {
+        var tx = new TransactionTemplate(transactionManager);
+        Long id = tx.execute(status -> {
+            var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                    .email("dual-old-" + java.util.UUID.randomUUID() + "@example.test")
+                    .lastName("照合").firstName("試験").displayName("照合試験")
+                    .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                    .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+            entityManager.persist(user);
+            return user.getId();
+        });
+        String newEmail = "dual-update-" + java.util.UUID.randomUUID() + "@example.test";
+        var expected = emailLookup.dualValues(newEmail, UserEmailLookup.Slot.A);
+        setDualState();
+        try {
+            tx.executeWithoutResult(status -> {
+                var user = entityManager.find(com.mannschaft.app.auth.entity.UserEntity.class, id);
+                user.updateEmail(newEmail);
+                entityManager.flush();
+                var stored = jdbc.queryForMap("SELECT email_lookup, email_lookup_next FROM users WHERE id = ?", id);
+                assertThat(stored.get("email_lookup")).isEqualTo(expected.a());
+                assertThat(stored.get("email_lookup_next")).isEqualTo(expected.b());
+            });
+        } finally {
+            clearDualState();
+        }
+    }
+
+    private void setDualState() {
+        jdbc.update("UPDATE user_email_key_metadata SET migration_state = 'DUAL', pending_key_id = ?, "
+                        + "pending_key_check = ? WHERE singleton_key = 1",
+                emailKeys.nextId(), emailKeys.next("users.email.lookup-key-check:v1"));
+    }
+
+    private void clearDualState() {
+        jdbc.update("UPDATE user_email_key_metadata SET migration_state = 'SINGLE', pending_key_id = NULL, "
+                + "pending_key_check = NULL WHERE singleton_key = 1");
     }
 
     private void awaitLockWait(java.util.concurrent.Future<?> worker) throws Exception {
