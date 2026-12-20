@@ -432,6 +432,7 @@ erDiagram
 | [parking](parking.md) | `stripe_connect_accounts` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `content_payment_gates` | `created_by` | ID参照 | `users` |
 | [payment](payment.md) | `escrow_refund_attempts` | `actor_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `escrow_refund_reauthorizations` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payment_approval_attempts` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payment_approval_attempts` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payment_batch_approval_attempts` | `payer_user_id` | ID参照 | `users` |

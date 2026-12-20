@@ -643,7 +643,7 @@ erDiagram
 | `change_id` | `binary(16)` | NO | （なし） |  |
 | `billing_customer_id` | `binary(16)` | NO | （なし） |  |
 | `stripe_customer_ref` | `varchar(255)` | NO | （なし） |  |
-| `actor_id` | `bigint` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `char(64)` | NO | （なし） |  |
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 

@@ -708,13 +708,13 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
 | `active_obligation` | `varchar(80)` | YES | NULL |  |
-| `payer_user_id` | `bigint` | NO | （なし） |  |
-| `team_id` | `bigint` | NO | （なし） |  |
-| `payment_item_id` | `bigint` | NO | （なし） |  |
+| `payer_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `team_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(128)` | NO | （なし） |  |
 | `client_key_hash` | `varchar(128)` | NO | （なし） |  |
 | `binding_json` | `text` | NO | （なし） |  |
-| `member_payment_id` | `bigint` | NO | （なし） |  |
+| `member_payment_id` | `bigint unsigned` | NO | （なし） |  |
 | `stripe_customer_id` | `varchar(100)` | YES | NULL |  |
 | `stripe_session_id` | `varchar(100)` | YES | NULL |  |
 | `attempt_state` | `varchar(16)` | NO | `RESERVED` |  |

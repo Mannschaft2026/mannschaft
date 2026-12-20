@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 33
+- テーブル数: 34
 - ビュー数: 0
 
 ## ER 図
@@ -30,6 +30,12 @@ erDiagram
         binary approval_id UK
         bigint actor_user_id "ID参照"
         binary active_escrow_id UK
+    }
+    escrow_refund_reauthorizations {
+        binary id PK
+        binary escrow_refund_attempt_id FK
+        binary approval_id UK
+        bigint actor_user_id "ID参照"
     }
     escrow_transactions {
         binary id PK
@@ -179,6 +185,7 @@ erDiagram
         binary escrow_transaction_id FK
         varchar stripe_refund_id UK
         bigint refunded_by_user_id "ID参照"
+        binary escrow_refund_attempt_id UK "ID参照"
     }
     stripe_customers {
         bigint id PK
@@ -219,6 +226,8 @@ erDiagram
     payment_items ||--o{ content_payment_gates : "payment_item_id"
     users |o..o{ content_payment_gates : "ID参照(FKなし) created_by"
     users |o..o{ escrow_refund_attempts : "ID参照(FKなし) actor_user_id"
+    escrow_refund_attempts ||--o{ escrow_refund_reauthorizations : "escrow_refund_attempt_id"
+    users ||..o{ escrow_refund_reauthorizations : "ID参照(FKなし) actor_user_id"
     connect_accounts ||..o{ escrow_transactions : "ID参照(FKなし) payee_connect_account_id"
     organizations |o..o{ escrow_transactions : "ID参照(FKなし) organization_id"
     organizations |o..o{ fee_policy_assignments : "ID参照(FKなし) organization_id"
@@ -271,6 +280,7 @@ erDiagram
     escrow_transactions |o..o{ payment_requests : "ID参照(FKなし) escrow_transaction_id"
     organizations ||..o{ payment_requests : "ID参照(FKなし) organization_id"
     users |o..o{ payment_requests : "ID参照(FKなし) created_by"
+    escrow_refund_attempts |o..o| refunds : "ID参照(FKなし) escrow_refund_attempt_id"
     escrow_transactions ||--o{ refunds : "escrow_transaction_id"
     users |o..o{ refunds : "ID参照(FKなし) refunded_by_user_id"
     users ||..o| stripe_customers : "ID参照(FKなし) user_id"
@@ -316,6 +326,11 @@ erDiagram
 | `escrow_refund_attempts` | `active_escrow_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `approval_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `escrow_id` | 参照先テーブルを特定できない |
+| `escrow_refund_attempts` | `stripe_charge_id` | 参照先テーブルを特定できない |
+| `escrow_refund_attempts` | `stripe_payment_intent_id` | 参照先テーブルを特定できない |
+| `escrow_refund_attempts` | `stripe_transfer_id` | 参照先テーブルを特定できない |
+| `escrow_refund_reauthorizations` | `approval_id` | 参照先テーブルを特定できない |
+| `escrow_refund_reauthorizations` | `stripe_refund_id` | 型が参照先 refunds.id と不一致（varchar ≠ binary） |
 | `escrow_transactions` | `payer_scope_id` | 参照先テーブルを特定できない |
 | `escrow_transactions` | `payer_stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
 | `escrow_transactions` | `source_id` | 参照先テーブルを特定できない |
@@ -446,6 +461,27 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
 | `active_escrow_id` | `binary(16)` | YES | NULL |  |
+| `stripe_payment_intent_id` | `varchar(100)` | YES | NULL |  |
+| `stripe_charge_id` | `varchar(100)` | YES | NULL |  |
+| `stripe_transfer_id` | `varchar(100)` | YES | NULL |  |
+| `refund_sequence` | `int` | YES | NULL |  |
+| `settlement_amount` | `bigint` | YES | NULL |  |
+| `residual_before` | `bigint` | YES | NULL |  |
+| `dispatch_started_at` | `datetime(6)` | YES | NULL |  |
+| `stripe_refunded_before` | `bigint` | YES | NULL |  |
+
+### `escrow_refund_reauthorizations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `escrow_refund_attempt_id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `binary(16)` | NO | （なし） |  |
+| `actor_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `session_hash` | `varchar(64)` | YES | NULL |  |
+| `binding_hash` | `varchar(64)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `stripe_refund_id` | `varchar(100)` | YES | NULL |  |
 
 ### `escrow_transactions`
 
@@ -540,14 +576,14 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
 | `active_obligation` | `varchar(64)` | YES | NULL |  |
-| `payer_user_id` | `bigint` | NO | （なし） |  |
-| `beneficiary_user_id` | `bigint` | NO | （なし） |  |
-| `payment_item_id` | `bigint` | NO | （なし） |  |
+| `payer_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `beneficiary_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(128)` | NO | （なし） |  |
 | `client_key_hash` | `varchar(128)` | NO | （なし） |  |
 | `binding_json` | `text` | NO | （なし） |  |
 | `snapshot_json` | `text` | NO | （なし） |  |
-| `member_payment_id` | `bigint` | YES | NULL |  |
+| `member_payment_id` | `bigint unsigned` | YES | NULL |  |
 | `attempt_state` | `varchar(16)` | NO | `RESERVED` |  |
 | `sending_started_at` | `datetime(6)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
@@ -559,7 +595,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
-| `payer_user_id` | `bigint` | NO | （なし） |  |
+| `payer_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(128)` | NO | （なし） |  |
 | `binding_json` | `text` | NO | （なし） |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
@@ -571,10 +607,10 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `line_id` | `char(36)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
-| `beneficiary_user_id` | `bigint` | NO | （なし） |  |
-| `payment_item_id` | `bigint` | NO | （なし） |  |
+| `beneficiary_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
 | `line_json` | `text` | NO | （なし） |  |
-| `member_payment_id` | `bigint` | YES | NULL |  |
+| `member_payment_id` | `bigint unsigned` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 
 ### `member_payments`
@@ -649,9 +685,9 @@ erDiagram
 | `id` | `binary(16)` | NO | （なし） |  |
 | `approval_id` | `char(36)` | NO | （なし） |  |
 | `operation` | `varchar(16)` | NO | （なし） |  |
-| `item_id` | `bigint` | NO | （なし） |  |
-| `beneficiary_id` | `bigint` | NO | （なし） |  |
-| `actor_id` | `bigint` | NO | （なし） |  |
+| `item_id` | `bigint unsigned` | NO | （なし） |  |
+| `beneficiary_id` | `bigint unsigned` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
 | `token_hash` | `char(64)` | NO | （なし） |  |
 | `snapshot` | `text` | NO | （なし） |  |
 | `stage` | `varchar(24)` | NO | （なし） |  |
@@ -883,6 +919,7 @@ erDiagram
 | `status` | `varchar(12)` | NO | `PENDING` | PENDING/SUCCEEDED/FAILED |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `escrow_refund_attempt_id` | `binary(16)` | YES | NULL | 個別の承認済み手動返金試行 |
 
 ### `stripe_customers`
 
