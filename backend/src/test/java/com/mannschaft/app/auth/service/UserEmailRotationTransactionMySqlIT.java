@@ -70,6 +70,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private UserEmailRotationState rotationState;
     @Autowired private UserEmailKeySet emailKeys;
+    @Autowired private com.mannschaft.app.common.EncryptionService encryptionService;
     @Autowired private UserEmailLookup emailLookup;
     @Autowired private AuthService authService;
     @Autowired private UserEmailRotationPageVerifier pageVerifier;
@@ -383,6 +384,40 @@ class UserEmailRotationTransactionMySqlIT {
                     Boolean.class, first)).isTrue();
             assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
                     + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isEqualTo(first - 1);
+        } finally {
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+        }
+    }
+
+    @Test
+    void backfillFirstPageIncludesZeroId() {
+        UUID operation = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        String email = "backfill-zero@example.test";
+        var slots = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            insertBackfillOperation(operation, null, 0L);
+            tx.executeWithoutResult(status -> {
+                jdbc.execute("CREATE TEMPORARY TABLE users (id BIGINT PRIMARY KEY, email_ciphertext TEXT, "
+                        + "email_lookup VARCHAR(64), email_lookup_next VARCHAR(64))");
+                try {
+                    jdbc.update("INSERT INTO users (id, email_ciphertext, email_lookup, email_lookup_next) "
+                            + "VALUES (0, ?, ?, NULL)", encryptionService.encrypt(email), slots.a());
+                    var page = pageBackfill.backfillPage(operation, 1);
+                    assertThat(page.count()).isEqualTo(1);
+                    assertThat(page.lastId()).isZero();
+                    assertThat(page.hasMore()).isFalse();
+                    assertThat(jdbc.queryForObject("SELECT email_lookup_next = ? FROM users WHERE id = 0",
+                            Boolean.class, slots.b())).isTrue();
+                } finally {
+                    jdbc.execute("DROP TEMPORARY TABLE users");
+                }
+            });
+            assertThat(jdbc.queryForObject("SELECT last_committed_id FROM user_email_rotation_operations "
+                    + "WHERE id = UUID_TO_BIN(?)", Long.class, operation.toString())).isZero();
         } finally {
             jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
             clearDualState();
