@@ -200,6 +200,39 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("逆転した範囲と負の金額は入力エラー")
+    void invalidRangesAreRejected() throws Exception {
+        Fixture f = fixtures.get(ReceiptScopeType.TEAM);
+        for (String[] pair : List.of(new String[]{"issued_from", "2026-04-03", "issued_to", "2026-04-02"},
+                new String[]{"amount_min", "2", "amount_max", "1"},
+                new String[]{"amount_min", "-1", "amount_max", "1"})) {
+            MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                    .param(pair[0], pair[1]).param(pair[2], pair[3]), f.users().get(Role.ADMIN))).andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    @DisplayName("同時刻の一致結果はID降順で全件照合後にページング")
+    void recipientMatchesArePagedAfterStableSort() throws Exception {
+        Fixture f = fixtures.get(ReceiptScopeType.TEAM);
+        Long first = searchReceipt(f, "順序試験商店", "100", 2, false);
+        Long second = searchReceipt(f, "順序試験工房", "100", 2, false);
+        em.flush();
+        em.clear();
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", " 順序試験 ").param("page", "1").param("size", "1"),
+                f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(first);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(2);
+        assertThat(second).isGreaterThan(first);
+    }
+
     private Long searchReceipt(Fixture f, String name, String amount, int day, boolean voided) {
         return receipts.save(ReceiptEntity.builder().scopeType(f.scopeType()).scopeId(f.scopeId())
                 .receiptNumber("search-" + UUID.randomUUID()).recipientName(name).issuerName("合成発行者")
