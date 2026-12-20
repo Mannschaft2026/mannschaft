@@ -42,6 +42,22 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private Long stripeRefundAmount;
     @Column(name = "requested_amount")
     private Long requestedAmount;
+    @Column(name = "stripe_payment_intent_id", length = 100)
+    private String stripePaymentIntentId;
+    @Column(name = "stripe_charge_id", length = 100)
+    private String stripeChargeId;
+    @Column(name = "stripe_transfer_id", length = 100)
+    private String stripeTransferId;
+    @Column(name = "dispatch_started_at")
+    private LocalDateTime dispatchStartedAt;
+    @Column(name = "stripe_refunded_before")
+    private Long stripeRefundedBefore;
+    @Column(name = "refund_sequence")
+    private Integer refundSequence;
+    @Column(name = "settlement_amount")
+    private Long settlementAmount;
+    @Column(name = "residual_before")
+    private Long residualBefore;
     @Enumerated(EnumType.STRING)
     @Column(name = "fee_bearer", nullable = false, length = 8)
     private FeeBearer feeBearer;
@@ -69,6 +85,17 @@ public class EscrowRefundAttempt extends UuidV7Entity {
         if (status == null) status = Status.RESERVED;
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (updatedAt == null) updatedAt = createdAt;
+    }
+
+    /** 外部送信の前に独立して commit。結果不明時に同じ返金を新規起票しない。 */
+    public void markSending() {
+        if (status != Status.RESERVED || dispatchStartedAt != null || !"REFUND".equals(operation)
+                || stripePaymentIntentId == null || stripeChargeId == null || stripeTransferId == null
+                || refundSequence == null || settlementAmount == null || residualBefore == null || stripeRefundedBefore == null) {
+            throw new IllegalStateException("返金試行の送信正本がありません");
+        }
+        dispatchStartedAt = LocalDateTime.now();
+        updatedAt = dispatchStartedAt;
     }
 
     public void complete(ConnectChargeService.RefundResult result) {

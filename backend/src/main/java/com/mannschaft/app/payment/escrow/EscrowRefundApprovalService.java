@@ -11,6 +11,7 @@ import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class EscrowRefundApprovalService {
     private final PaymentApprovalService approvals;
     private final EscrowRefundQuoteStore quotes;
     private final NameResolverService names;
+    private final StripePaymentProvider stripe;
     private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Request(Long amount, FeeBearer feeBearer, String reason, String reasonDetail) { }
@@ -74,27 +76,43 @@ public class EscrowRefundApprovalService {
         var existing = attempts.findByApprovalId(approvalId);
         if (existing.isPresent()) {
             var attempt = existing.get();
-            var quote = attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
+            var quote = attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED
                     ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
                             .withTransferId(draft.transferId()) : current;
             validateExisting(attempt, quote, normalized, actor);
-            if (attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED) {
+            if (attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED) {
                 requireDraft(draft, quote, normalized);
                 charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
             }
             return attempt.getId();
         }
-        if (attempts.existsByEscrowIdAndStatus(escrowId, EscrowRefundAttempt.Status.RESERVED)) throw required();
+        if (!attempts.findActiveForUpdate(escrowId, java.util.List.of(EscrowRefundAttempt.Status.RESERVED)).isEmpty()) throw required();
         var quote = charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
                 .withTransferId(draft.transferId());
         requireDraft(draft, quote, normalized);
         var binding = binding(quote, normalized, actor);
         approvals.consume(approvalId, binding);
         charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
+        StripePaymentProvider.RefundableCharge charge = null;
+        if ("REFUND".equals(quote.operation())) {
+            charge = stripe.retrieveRefundableCharge(quote.paymentIntentId());
+            if (!Objects.equals(charge.paymentIntentId(), quote.paymentIntentId())
+                    || charge.chargeId() == null || charge.chargeId().isBlank()
+                    || !Objects.equals(charge.transferId(), quote.transferId())
+                    || charge.capturedMinor() != quote.chargeAmount()
+                    || charge.remainingMinor() < quote.stripeRefundAmount()
+                    || !charge.currency().equalsIgnoreCase(quote.currency())) throw required();
+        }
         var attempt = attempts.saveAndFlush(EscrowRefundAttempt.builder().approvalId(approvalId).escrowId(escrowId)
                 .actorUserId(actor.userId()).sessionHash(actor.sessionHash())
                 .bindingHash(contents(quote, normalized)).identityHash(identity(quote))
                 .operation(quote.operation()).currency(quote.currency()).stripeRefundAmount(quote.stripeRefundAmount())
+                .stripePaymentIntentId(charge == null ? null : charge.paymentIntentId())
+                .stripeChargeId(charge == null ? null : charge.chargeId())
+                .stripeTransferId(charge == null ? null : charge.transferId())
+                .stripeRefundedBefore(charge == null ? null : charge.refundedMinor())
+                .refundSequence(quote.refundSequence()).settlementAmount(quote.settlementAmount())
+                .residualBefore(quote.residualBefore())
                 .requestedAmount(normalized.amount()).feeBearer(normalized.feeBearer()).reason(normalized.reason())
                 .reasonDetail(normalized.reasonDetail()).status(EscrowRefundAttempt.Status.RESERVED).build());
         return attempt.getId();
@@ -109,15 +127,39 @@ public class EscrowRefundApprovalService {
         if (memberRefundAttempts.existsActiveForEscrow(escrowId, MemberRefundAttemptEntity.Status.FAILED)) throw required();
         if (approvalId == null) throw required();
         var attempt = attempts.findByApprovalId(approvalId).orElseThrow(this::required);
-        var quote = attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
+        var quote = attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED
                 ? charges.previewRefundForUpdate(escrowId, normalized.amount(), normalized.feeBearer(), actor.userId())
                         .withTransferId(draft.transferId()) : current;
         validateExisting(attempt, quote, normalized, actor);
-        if (attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED) {
+        if (attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED) {
             requireDraft(draft, quote, normalized);
             quote = charges.verifyRefundTransfer(quote.withTransferId(null), draft.transferId());
+            if ("REFUND".equals(attempt.getOperation())) {
+                var charge = stripe.retrieveRefundableCharge(quote.paymentIntentId());
+                if (attempt.getStripePaymentIntentId() == null || attempt.getStripeChargeId() == null
+                        || attempt.getStripeTransferId() == null || attempt.getStripeRefundedBefore() == null
+                        || !attempt.getStripePaymentIntentId().equals(charge.paymentIntentId())
+                        || !attempt.getStripeChargeId().equals(charge.chargeId())
+                        || !attempt.getStripeTransferId().equals(charge.transferId())
+                        || attempt.getStripeRefundedBefore() != charge.refundedMinor()
+                        || charge.capturedMinor() != quote.chargeAmount()
+                        || charge.remainingMinor() < quote.stripeRefundAmount()
+                        || !quote.currency().equalsIgnoreCase(charge.currency())) throw required();
+            }
         }
         return new LockedAttempt(attempt, quote);
+    }
+
+    /** 未確定の正本が、元の承認時点と同じ取引を表しているか検証する。 */
+    void requireRecoverySnapshot(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote) {
+        var request = new Request(attempt.getRequestedAmount(), attempt.getFeeBearer(), attempt.getReason(), attempt.getReasonDetail());
+        if (!attempt.getEscrowId().equals(quote.escrowId()) || !attempt.getIdentityHash().equals(identity(quote))
+                || !attempt.getBindingHash().equals(contents(quote, request))) throw required();
+    }
+
+    /** 完了後は残額・状態が変わるため、不変な取引主体だけを照合する。 */
+    void requireRecoveryIdentity(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote current) {
+        if (!attempt.getEscrowId().equals(current.escrowId()) || !attempt.getIdentityHash().equals(identity(current))) throw required();
     }
 
     private void requireDraft(EscrowRefundQuoteStore.Draft draft, ConnectChargeService.RefundQuote quote, Request request) {
@@ -132,7 +174,7 @@ public class EscrowRefundApprovalService {
                 || !Objects.equals(attempt.getRequestedAmount(), request.amount()) || attempt.getFeeBearer() != request.feeBearer()
                 || !Objects.equals(attempt.getReason(), request.reason())
                 || !Objects.equals(attempt.getReasonDetail(), request.reasonDetail())) throw required();
-        if (attempt.getStatus() == EscrowRefundAttempt.Status.RESERVED
+        if (attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED
                 && !attempt.getBindingHash().equals(contents(quote, request))) throw required();
         approvals.requireConsumed(attempt.getApprovalId(), binding(attempt, actor));
     }

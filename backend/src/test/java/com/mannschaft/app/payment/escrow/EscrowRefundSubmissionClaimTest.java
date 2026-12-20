@@ -27,7 +27,11 @@ class EscrowRefundSubmissionClaimTest {
         when(approvals.lockApproved(escrow, approval, request, actor))
                 .thenReturn(new EscrowRefundApprovalService.LockedAttempt(attempt, null));
         assertThat(service.claim(escrow, approval, request, actor)).isTrue();
+        var started = attempt.getDispatchStartedAt();
+        assertThat(started).isNotNull();
+        assertThat(attempt.getStatus()).isEqualTo(EscrowRefundAttempt.Status.RESERVED);
         assertThat(service.claim(escrow, approval, request, actor)).isFalse();
+        assertThat(attempt.getDispatchStartedAt()).isEqualTo(started);
         verify(attempts, times(1)).saveAndFlush(any());
         verifyNoInteractions(charges);
     }

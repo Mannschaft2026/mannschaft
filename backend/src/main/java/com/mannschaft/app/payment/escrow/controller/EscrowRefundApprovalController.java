@@ -12,6 +12,8 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.escrow.EscrowRefundApprovalService;
+import com.mannschaft.app.payment.escrow.EscrowRefundRecoveryService;
+import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import com.mannschaft.app.payment.escrow.dto.RefundRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,10 +36,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class EscrowRefundApprovalController {
     private final EscrowRefundApprovalService refunds;
+    private final EscrowRefundRecoveryService recovery;
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit limit;
 
     public record Transaction(@NotNull UUID transactionId, @NotNull @Valid RefundRequest refund) { }
+    public record RecoveryTx(@NotNull UUID transactionId) { }
+    public record RecoveryPasskey(@NotNull UUID transactionId, @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion) { }
+    public record RecoveryEmail(@NotNull UUID transactionId, @NotBlank String code) { }
     public record Passkey(@NotNull UUID transactionId, @NotNull @Valid RefundRequest refund,
                           @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion) { }
     public record Email(@NotNull UUID transactionId, @NotNull @Valid RefundRequest refund, @NotBlank String code) { }
@@ -58,6 +64,48 @@ public class EscrowRefundApprovalController {
             @RequestBody @Valid RefundRequest request, HttpServletRequest httpRequest) {
         var actor = actor(httpRequest);
         return ApiResponse.of(refunds.prepare(id, input(request), actor));
+    }
+
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/prepare")
+    public ApiResponse<EscrowRefundApprovalService.Prepared> prepareRecovery(@PathVariable UUID id, HttpServletRequest request) {
+        return ApiResponse.of(recovery.prepare(id, actor(request)));
+    }
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/passkey/begin")
+    public ApiResponse<WebAuthnReauthenticateBeginResponse> recoveryBegin(@PathVariable UUID id,
+            @RequestBody @Valid RecoveryTx body, HttpServletRequest request) {
+        var actor = actor(request);
+        return approvals.beginPasskey(body.transactionId(), recovery.currentBinding(id, body.transactionId(), actor));
+    }
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/passkey/complete")
+    public ApiResponse<String> recoveryPasskey(@PathVariable UUID id,
+            @RequestBody @Valid RecoveryPasskey body, HttpServletRequest request) {
+        var actor = actor(request);
+        approvals.completePasskey(body.transactionId(), recovery.currentBinding(id, body.transactionId(), actor), body.assertion());
+        return ApiResponse.of("success");
+    }
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/email/send")
+    public ApiResponse<MfaEmailSendResponse> recoverySend(@PathVariable UUID id,
+            @RequestBody @Valid RecoveryTx body, HttpServletRequest request) {
+        var actor = actor(request);
+        return ApiResponse.of(approvals.sendEmail(body.transactionId(), recovery.currentBinding(id, body.transactionId(), actor)));
+    }
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/email/verify")
+    public ApiResponse<String> recoveryEmail(@PathVariable UUID id,
+            @RequestBody @Valid RecoveryEmail body, HttpServletRequest request) {
+        var actor = actor(request);
+        approvals.verifyEmail(body.transactionId(), recovery.currentBinding(id, body.transactionId(), actor), body.code());
+        return ApiResponse.of("success");
+    }
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存返金の状況を確認するため")
+    @PostMapping("/recovery/complete")
+    public ApiResponse<ConnectChargeService.RefundResult> recoveryComplete(@PathVariable UUID id,
+            @RequestBody @Valid RecoveryTx body, HttpServletRequest request) {
+        return ApiResponse.of(recovery.recover(id, body.transactionId(), actor(request)));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存エスクローの返金義務を履行するため")

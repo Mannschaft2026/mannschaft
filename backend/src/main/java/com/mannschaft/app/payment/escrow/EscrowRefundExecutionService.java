@@ -18,6 +18,9 @@ public class EscrowRefundExecutionService {
     public ConnectChargeService.RefundResult execute(UUID escrowId, UUID approvalId,
             EscrowRefundApprovalService.Request request, PaymentApprovalActor actor) {
         approvals.reserve(escrowId, approvalId, request, actor);
+        if (!submission.claim(escrowId, approvalId, request, actor)) {
+            throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
         return submission.submit(escrowId, approvalId, request, actor);
     }
 }

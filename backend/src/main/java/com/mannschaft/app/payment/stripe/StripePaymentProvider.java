@@ -405,6 +405,21 @@ public interface StripePaymentProvider {
                                           boolean reverseTransfer, boolean refundApplicationFee,
                                           String idempotencyKey);
 
+    /** 手動承認済み試行の復旧に必要な metadata を Stripe 側にも固定する。 */
+    ConnectRefundInfo createConnectRefund(String paymentIntentId, long amountMinor, String reason,
+                                          boolean reverseTransfer, boolean refundApplicationFee,
+                                          String idempotencyKey, java.util.Map<String, String> metadata);
+
+    /** 同一試行 metadata を持つ既存返金・明示巻戻しを読み取る。外部書込みは行わない。 */
+    record EscrowRefundDetails(String refundId, String status, String paymentIntentId, String chargeId,
+                               long amountMinor, String currency, String transferReversalId,
+                               java.util.Map<String, String> metadata) { }
+    record EscrowReversalDetails(String reversalId, String transferId, long amountMinor, String currency,
+                                 java.util.Map<String, String> metadata) { }
+    java.util.Optional<EscrowRefundDetails> findEscrowRefund(String paymentIntentId, String attemptId);
+    java.util.Optional<EscrowReversalDetails> findEscrowReversal(String transferId, String attemptId);
+    EscrowReversalDetails retrieveEscrowReversal(String transferId, String reversalId);
+
     /**
      * Destination Charge の PaymentIntent に紐づく Stripe Transfer ID（{@code tr_xxx}）を解決する
      * （支払者負担モデルの decouple 返金・設計書 02 §6.1）。
@@ -466,6 +481,10 @@ public interface StripePaymentProvider {
      * @param idempotencyKey 冪等性キー（{@code reversal-{escrowId}-{seq}}・設計書 02 §9）
      */
     void reverseTransfer(String transferId, long amountMinor, String idempotencyKey);
+
+    /** 手動返金時の明示巻戻しを元の試行へ紐付ける。 */
+    void reverseTransfer(String transferId, long amountMinor, String idempotencyKey,
+                         java.util.Map<String, String> metadata);
 
     // ========================================
     /** 決済に使わず、完了時にも Customer へ自動保存しない通知カード登録を開始する。 */
