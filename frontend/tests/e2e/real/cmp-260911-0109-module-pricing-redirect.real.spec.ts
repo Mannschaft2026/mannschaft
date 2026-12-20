@@ -15,6 +15,15 @@ const accounts = {
 test.use({ storageState: { cookies: [], origins: [] }, trace: 'off', video: 'off', screenshot: 'off' })
 test.setTimeout(180_000)
 
+test.beforeAll(async ({ request }) => {
+  const response = await request.get(`${API}/api/v1/public/feature-flags`)
+  expect(response.status()).toBe(200)
+  const flags = (await response.json()).data as { flagKey: string; enabled: boolean }[]
+  const scope = flags.find(flag => flag.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED')
+  expect(scope, '公開範囲フラグが存在する').toBeDefined()
+  expect(scope!.enabled, '実行環境の公開範囲設定').toBe(!closed)
+})
+
 for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
   test(`${actor}: 旧 URL のアクセス制御と旧 API 非呼出`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
@@ -37,6 +46,7 @@ for (const actor of ['operator', 'user', 'tenantAdmin', 'anonymous'] as const) {
       const response = await page.goto('/admin/module-pricing', { waitUntil: 'domcontentloaded' })
       if (closed) {
         expect(response?.status()).toBe(404)
+        await expect(page.getByTestId('error-page-feature-disabled')).toBeVisible()
         await expect(page.getByRole('heading', { name: '価格改定一覧' })).toHaveCount(0)
       } else if (actor === 'operator') {
         await expect(page).toHaveURL(/\/system-admin\/price-revisions\/?$/, { timeout: 60_000 })
