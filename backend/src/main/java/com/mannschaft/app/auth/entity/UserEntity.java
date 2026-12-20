@@ -67,22 +67,19 @@ public class UserEntity extends BaseEntity {
     @Column(name = "email_ciphertext", nullable = false, columnDefinition = "TEXT")
     private String email;
 
-    @Column(name = "email_lookup", nullable = false, length = 64)
+    /** 鍵移行に用いる物理スロット A。使わないスロットは NULL。 */
+    @Column(name = "email_lookup", length = 64)
     private String emailLookup;
 
-    /** 次の鍵版へ移るための予備スロット。SINGLE 状態では NULL。 */
+    /** 鍵移行に用いる物理スロット B。使わないスロットは NULL。 */
     @Column(name = "email_lookup_next", length = 64)
     private String emailLookupNext;
 
     @Transient
     private String loadedEmail;
 
-    boolean needsEmailLookup() {
-        return emailLookup == null || !Objects.equals(email, loadedEmail);
-    }
-
-    void updateEmailLookup(String lookup) {
-        this.emailLookup = lookup;
+    boolean hasEmailChanged() {
+        return !Objects.equals(email, loadedEmail);
     }
 
     void updateEmailLookups(String slotA, String slotB) {

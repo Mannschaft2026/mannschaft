@@ -8,14 +8,39 @@ import org.springframework.stereotype.Component;
 /** users.email の旧照合順序に従う等価検索キーを生成する。 */
 @Component
 public class UserEmailLookup {
-    public enum Slot { A, B }
+    public enum Slot {
+        A("email_lookup"), B("email_lookup_next");
+
+        private final String column;
+
+        Slot(String column) {
+            this.column = column;
+        }
+
+        Slot other() {
+            return this == A ? B : A;
+        }
+
+        String column() {
+            return column;
+        }
+    }
 
     public record SlotValues(String a, String b) {
+        String at(Slot slot) {
+            return slot == Slot.A ? a : b;
+        }
+
         @Override public String toString() { return "SlotValues[redacted]"; }
     }
 
     /** 照合値自体を文字列化して出力しない。 */
-    public record SearchKeys(String a, String b) {
+    public record SearchKeys(String current, String next) {
+        public SlotValues forSlots(Slot activeSlot, boolean bothSlots) {
+            String pending = bothSlots ? next : null;
+            return activeSlot == Slot.A ? new SlotValues(current, pending) : new SlotValues(pending, current);
+        }
+
         @Override public String toString() { return "SearchKeys[redacted]"; }
     }
 
@@ -38,14 +63,19 @@ public class UserEmailLookup {
         return new SearchKeys(keys.current(input), keys.nextId() == null ? null : keys.next(input));
     }
 
-    /** 準備中の二重書込み用。呼出しには別途状態・epoch の保護が必要。 */
-    public SlotValues dualValues(String email, Slot currentSlot) {
+    /** 呼出し側が検証した active slot に従って保存値を割り当てる。 */
+    public SlotValues writeValues(String email, Slot currentSlot, boolean bothSlots) {
         Objects.requireNonNull(currentSlot);
         String input = weightedInput(email);
         if (input == null) return new SlotValues(null, null);
         String current = keys.current(input);
-        String next = keys.next(input);
-        return currentSlot == Slot.A ? new SlotValues(current, next) : new SlotValues(next, current);
+        String next = bothSlots ? keys.next(input) : null;
+        return new SearchKeys(current, next).forSlots(currentSlot, bothSlots);
+    }
+
+    /** 呼出し側は状態行を同じ TX でロックしたうえで、両スロットを使う。 */
+    public SlotValues dualValues(String email, Slot currentSlot) {
+        return writeValues(email, currentSlot, true);
     }
 
     private String weightedInput(String email) {

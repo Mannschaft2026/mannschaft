@@ -8,11 +8,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** writer の TX で状態行を共有ロックするための境界。DUAL は未対応として拒否する。 */
+/** 照合状態の検査と、writer の TX で状態行を共有ロックするための境界。 */
 @Component
 public final class UserEmailRotationState {
     public record Snapshot(String activeSlot, String state, long epoch, String activeKeyId,
             String activeKeyCheck, String pendingKeyId, String pendingKeyCheck) {
+        public UserEmailLookup.Slot slot() {
+            return UserEmailLookup.Slot.valueOf(activeSlot);
+        }
+
+        public boolean hasPendingLookup() {
+            return "DUAL".equals(state) || "VERIFIED".equals(state) || "PROMOTED".equals(state);
+        }
+
         @Override
         public String toString() {
             return "Snapshot[activeSlot=" + activeSlot + ", state=" + state + ", epoch=" + epoch + "]";
@@ -90,18 +98,7 @@ public final class UserEmailRotationState {
 
     static void requireDual(Snapshot state, UserEmailKeySet keys,
             UserEmailDualWriteAuthorization authorization) {
-        requireDualSlot(state, keys, authorization, "A");
-    }
-
-    /** B 対応の試験用部品。通常の読書き経路には接続しない。 */
-    static void requireDualAfterSwitch(Snapshot state, UserEmailKeySet keys,
-            UserEmailDualWriteAuthorization authorization) {
-        requireDualSlot(state, keys, authorization, "B");
-    }
-
-    private static void requireDualSlot(Snapshot state, UserEmailKeySet keys,
-            UserEmailDualWriteAuthorization authorization, String slot) {
-        if (state == null || !"DUAL".equals(state.state()) || !slot.equals(state.activeSlot())
+        if (state == null || !state.hasPendingLookup() || !hasKnownSlot(state)
                 || state.epoch() < 0 || !keys.currentId().equals(state.activeKeyId())
                 || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())
                 || keys.nextId() == null || !keys.nextId().equals(state.pendingKeyId())
@@ -111,12 +108,16 @@ public final class UserEmailRotationState {
         }
     }
 
-    static void requireSingle(Snapshot state, UserEmailKeySet keys) {
-        if (state == null || !"A".equals(state.activeSlot()) || !"SINGLE".equals(state.state())
+    public static void requireSingle(Snapshot state, UserEmailKeySet keys) {
+        if (state == null || !hasKnownSlot(state) || !"SINGLE".equals(state.state())
                 || state.epoch() < 0 || state.pendingKeyId() != null || state.pendingKeyCheck() != null
                 || !keys.currentId().equals(state.activeKeyId())
                 || !keys.current("users.email.lookup-key-check:v1").equals(state.activeKeyCheck())) {
             throw new IllegalStateException("メール照合状態または鍵の設定が不正です");
         }
+    }
+
+    private static boolean hasKnownSlot(Snapshot state) {
+        return "A".equals(state.activeSlot()) || "B".equals(state.activeSlot());
     }
 }

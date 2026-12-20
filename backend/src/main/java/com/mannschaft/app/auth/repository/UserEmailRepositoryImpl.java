@@ -43,9 +43,12 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
         return findByEmailInternal(email, true);
     }
 
-    private static final String MATCH = "((m.migration_state = 'SINGLE' AND m.active_slot = 'A' "
-            + "AND u.email_lookup = :a) OR (m.migration_state = 'DUAL' AND m.active_slot = 'A' "
-            + "AND (u.email_lookup = :a OR u.email_lookup_next = :b)))";
+    private static final String MATCH = """
+            ((m.active_slot = 'A' AND (u.email_lookup = :current
+                OR (m.migration_state IN ('DUAL', 'VERIFIED', 'PROMOTED') AND u.email_lookup_next = :next)))
+            OR (m.active_slot = 'B' AND (u.email_lookup_next = :current
+                OR (m.migration_state IN ('DUAL', 'VERIFIED', 'PROMOTED') AND u.email_lookup = :next))))
+            """;
 
     /** metadata と entity・両列を同じ SQL のスナップショットで取得する。 */
     @SuppressWarnings("unchecked")
@@ -62,7 +65,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 + (includingDeleted ? "" : "AND u.deleted_at IS NULL ")
                 + "WHERE m.singleton_key = 1";
         List<Object[]> rows = entityManager.createNativeQuery(sql, "UserEmailSnapshot")
-                .setParameter("a", keys.a()).setParameter("b", keys.b()).getResultList();
+                .setParameter("current", keys.current()).setParameter("next", keys.next()).getResultList();
         if (rows.isEmpty()) throw new IllegalStateException("メール照合状態を取得できません");
         Object[] first = rows.get(0);
         var state = new UserEmailRotationState.Snapshot((String) first[1], (String) first[2],
@@ -91,14 +94,21 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 || (candidate.getDeletedAt() != null) != deleted
                 || !Objects.equals(candidate.getEmail(),
                         EncryptionServiceHolder.getEncryptionService().decrypt(ciphertext))) return Optional.empty();
-        UserEmailLookup.SearchKeys candidateKeys = lookup.searchKeys(candidate.getEmail());
-        if (!Objects.equals(candidateKeys.a(), slotA)
-                || (slotB != null && !Objects.equals(candidateKeys.b(), slotB))) return Optional.empty();
+        var candidateValues = lookup.searchKeys(candidate.getEmail()).forSlots(state.slot(), state.hasPendingLookup());
+        boolean activeA = state.slot() == UserEmailLookup.Slot.A;
+        if (!matchesStored(candidateValues.a(), slotA, !activeA && "DUAL".equals(state.state()))
+                || !matchesStored(candidateValues.b(), slotB, activeA && "DUAL".equals(state.state()))) {
+            return Optional.empty();
+        }
         if (!stillMatches(candidate.getId(), keys, state, slotA, slotB, ciphertext, includingDeleted)) {
             verifyStateUnchanged(state);
             return Optional.empty();
         }
         return Optional.of(candidate);
+    }
+
+    private static boolean matchesStored(String expected, String stored, boolean mayBeMissing) {
+        return Objects.equals(expected, stored) || (mayBeMissing && stored == null);
     }
 
     /** 同じ状態と保存値が現時点でも成立する場合だけ返す。 */
@@ -115,8 +125,8 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 .setParameter("slot", state.activeSlot()).setParameter("state", state.state())
                 .setParameter("epoch", state.epoch()).setParameter("keyId", state.activeKeyId())
                 .setParameter("keyCheck", state.activeKeyCheck()).setParameter("pendingId", state.pendingKeyId())
-                .setParameter("pendingCheck", state.pendingKeyCheck()).setParameter("a", keys.a())
-                .setParameter("b", keys.b()).setParameter("storedA", slotA).setParameter("storedB", slotB)
+                .setParameter("pendingCheck", state.pendingKeyCheck()).setParameter("current", keys.current())
+                .setParameter("next", keys.next()).setParameter("storedA", slotA).setParameter("storedB", slotB)
                 .setParameter("ciphertext", ciphertext);
         return !query.getResultList().isEmpty();
     }

@@ -22,18 +22,21 @@ public class UserEmailEntityListener {
     }
 
     @PrePersist
-    @PreUpdate
-    public void updateLookup(UserEntity user) {
-        if (user.needsEmailLookup()) {
-            var state = rotationState.getObject().lockForWriter();
-            if ("DUAL".equals(state.state())) {
-                var values = lookup.dualValues(user.getEmail(), UserEmailLookup.Slot.A);
-                user.updateEmailLookups(values.a(), values.b());
-            } else {
-                user.updateEmailLookup(lookup.key(user.getEmail()));
-            }
-        }
+    public void onInsert(UserEntity user) {
+        updateLookup(user);
     }
+
+    @PreUpdate
+    public void onUpdate(UserEntity user) {
+        if (user.hasEmailChanged()) updateLookup(user);
+    }
+
+    private void updateLookup(UserEntity user) {
+        var state = rotationState.getObject().lockForWriter();
+        var values = lookup.writeValues(user.getEmail(), state.slot(), state.hasPendingLookup());
+        user.updateEmailLookups(values.a(), values.b());
+    }
+
     @PostLoad
     @PostPersist
     @PostUpdate
