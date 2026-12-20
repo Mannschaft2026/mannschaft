@@ -245,6 +245,7 @@ async function run(command, opts, conn, file, record) {
   const before = JSON.stringify(record);
   try {
     await conn.beginTransaction();
+    await require("./e2e-email-lookup").verifyEmailLookupState(conn);
     if (command === "users") await seedUsers(conn, opts["run-id"], record);
     if (command === "register-team") await registerTeam(conn, opts["run-id"], opts.slug, record);
     if (command === "fixture") await seedFixture(conn, opts["run-id"], opts.slug, record);

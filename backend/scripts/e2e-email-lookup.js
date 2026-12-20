@@ -1,22 +1,49 @@
-// CI の合成 fixture 専用。UserEmailLookup と同じ照合キーを生成する。
+// 合成 fixture 専用。アプリと同じ専用照合鍵・DB 状態であることを確認する。
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// application-ci.yml のメール専用のテスト鍵を参照する。
-const ciConfig = fs.readFileSync(path.join(__dirname, '../src/main/resources/application-ci.yml'), 'utf8');
-const ciHmacKey = ciConfig.match(/^\s+lookup-key:\s*([^\s#]+)\s*$/m)?.[1];
-const lookupKeyBytes = Buffer.from(ciHmacKey || '', 'base64');
-if (lookupKeyBytes.length < 32) throw new Error('E2E email lookup key must decode to at least 32 bytes');
+function configuredKey() {
+  let encoded = process.env.MANNSCHAFT_USER_EMAIL_LOOKUP_KEY;
+  let keyId = process.env.MANNSCHAFT_USER_EMAIL_LOOKUP_KEY_ID;
+  if (!encoded && !keyId && process.env.MANNSCHAFT_E2E_CI_PROFILE === 'true') {
+    const config = fs.readFileSync(path.join(__dirname, '../src/main/resources/application-ci.yml'), 'utf8');
+    encoded = config.match(/^\s+lookup-key:\s*([^\s#]+)\s*$/m)?.[1];
+    keyId = config.match(/^\s+lookup-key-id:\s*([^\s#]+)\s*$/m)?.[1];
+  }
+  if (!encoded || !keyId || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw new Error('E2Eメール照合鍵の設定が不完全です');
+  }
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length < 32 || bytes.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
+    throw new Error('E2Eメール照合鍵の設定が不正です');
+  }
+  return { bytes, keyId };
+}
+
+async function verifyEmailLookupState(conn) {
+  const { bytes, keyId } = configuredKey();
+  const [states] = await conn.execute(
+    'SELECT active_slot, migration_state, active_key_id, lookup_key_check, pending_key_id, pending_key_check ' +
+      'FROM user_email_key_metadata WHERE singleton_key = 1'
+  );
+  const expected = crypto.createHmac('sha256', bytes).update('users.email.lookup-key-check:v1', 'utf8').digest('hex');
+  if (states.length !== 1 || states[0].active_slot !== 'A' || states[0].migration_state !== 'SINGLE' ||
+      states[0].active_key_id !== keyId || states[0].lookup_key_check !== expected ||
+      states[0].pending_key_id !== null || states[0].pending_key_check !== null) {
+    throw new Error('E2Eメール照合鍵またはDB状態が一致しません');
+  }
+  return bytes;
+}
 
 async function emailLookupForTest(conn, email) {
-  // UserEmailLookup と同じ照合順序・表現を DB から取得する。
+  const bytes = await verifyEmailLookupState(conn);
   const [[row]] = await conn.execute(
     'SELECT WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci) AS weight', [email]
   );
-  if (!Buffer.isBuffer(row.weight)) throw new Error('E2E email collation weight unavailable');
-  return crypto.createHmac('sha256', lookupKeyBytes)
+  if (!Buffer.isBuffer(row.weight)) throw new Error('E2Eメール照合重みを取得できません');
+  return crypto.createHmac('sha256', bytes)
     .update('users.email:v1:' + row.weight.toString('base64'), 'utf8').digest('hex');
 }
 
-module.exports = { emailLookupForTest };
+module.exports = { emailLookupForTest, verifyEmailLookupState };

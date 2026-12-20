@@ -26,9 +26,14 @@ function encryptFixture(value) {
 }
 
 const RUN = "2612160001";
+const LOOKUP_KEY = Buffer.alloc(32, 7);
+process.env.MANNSCHAFT_USER_EMAIL_LOOKUP_KEY = LOOKUP_KEY.toString("base64");
+process.env.MANNSCHAFT_USER_EMAIL_LOOKUP_KEY_ID = "cmp0159-test";
+const LOOKUP_CHECK = crypto.createHmac("sha256", LOOKUP_KEY)
+  .update("users.email.lookup-key-check:v1").digest("hex");
 
 /** users / teams の行だけを持つ偽の接続。実行した SQL とトランザクションの操作を記録する。 */
-function fakeConn({ users = {}, teams = {} } = {}) {
+function fakeConn({ users = {}, teams = {}, invalidEmailState = false } = {}) {
   const log = { sql: [], begin: 0, commit: 0, rollback: 0 };
   return {
     log,
@@ -37,6 +42,9 @@ function fakeConn({ users = {}, teams = {} } = {}) {
     async rollback() { log.rollback++; },
     async execute(sql, params) {
       log.sql.push({ sql, params });
+      if (sql.startsWith("SELECT active_slot")) return [[{ active_slot: "A", migration_state: "SINGLE",
+        active_key_id: invalidEmailState ? "other" : "cmp0159-test", lookup_key_check: LOOKUP_CHECK,
+        pending_key_id: null, pending_key_check: null }]];
       if (sql.startsWith("SELECT email_ciphertext FROM users")) return [users[params[0]] ? [{ email_ciphertext: encryptFixture(users[params[0]]) }] : []];
       if (sql.startsWith("SELECT slug FROM teams")) return [teams[params[0]] ? [{ slug: teams[params[0]] }] : []];
       if (sql.startsWith("SELECT id, visibility FROM teams")) {
@@ -60,6 +68,24 @@ function record() {
     userRoleIds: [401],
   };
 }
+
+test("seed: DBのメール鍵状態が異なる場合は書込み前に巻き戻す", async () => {
+  const conn = fakeConn({ invalidEmailState: true });
+  const file = path.join(os.tmpdir(), "unused-cmp0159-" + process.pid);
+  await assert.rejects(() => run("register-team", { "run-id": RUN, slug: "synthetic" }, conn, file, record()),
+    /一致しません/);
+  assert.equal(mutations(conn.log).length, 0);
+  assert.equal(conn.log.commit, 0);
+  assert.equal(conn.log.rollback, 1);
+});
+
+test("後始末: DBのメール鍵状態が異なる場合は削除せず巻き戻す", async () => {
+  const conn = fakeConn({ invalidEmailState: true });
+  await assert.rejects(() => cleanup(conn, record()), /一致しません/);
+  assert.equal(mutations(conn.log).length, 0);
+  assert.equal(conn.log.commit, 0);
+  assert.equal(conn.log.rollback, 1);
+});
 
 test("後始末: 別の DB に古い記録を使う（同じ ID のユーザーのメールが違う）と、何も消さずに巻き戻す", async () => {
   const conn = fakeConn({ users: { 101: "real.person@example.com", 102: "e2e-0159-guest-" + RUN + "@test.mannschaft.local" },

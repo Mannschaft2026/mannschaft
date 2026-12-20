@@ -102,6 +102,7 @@ async function cleanup(conn, record, { dryRun = false } = {}) {
   const report = {};
   try {
     await conn.beginTransaction();
+    await require("./e2e-email-lookup").verifyEmailLookupState(conn);
     const { userIds, teamIds } = await verifyRecord(conn, record);
     if (teamIds.length > 0) {
       const t = placeholders(teamIds);
