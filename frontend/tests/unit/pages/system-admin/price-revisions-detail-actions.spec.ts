@@ -21,6 +21,8 @@ import { flushPromises } from '@vue/test-utils'
 const getPriceRevision = vi.fn()
 const cancelPriceRevision = vi.fn()
 const reconcileProvisionPriceRevision = vi.fn()
+const provisionPriceRevision = vi.fn()
+const retryProvisionPriceRevision = vi.fn()
 const notifySuccess = vi.fn()
 const notifyError = vi.fn()
 
@@ -28,8 +30,8 @@ mockNuxtImport('useBillingApi', () => () => ({
   getPriceRevision,
   cancelPriceRevision,
   reconcileProvisionPriceRevision,
-  provisionPriceRevision: vi.fn(),
-  retryProvisionPriceRevision: vi.fn(),
+  provisionPriceRevision,
+  retryProvisionPriceRevision,
   activatePriceRevision: vi.fn(),
 }))
 mockNuxtImport('useAuthStore', () => () => ({ isSystemAdmin: true, user: { timezone: 'Asia/Tokyo' }, loadFromStorage: vi.fn() }))
@@ -84,6 +86,8 @@ beforeEach(() => {
   getPriceRevision.mockReset()
   cancelPriceRevision.mockReset().mockResolvedValue({ data: revision('CANCELLED') })
   reconcileProvisionPriceRevision.mockReset()
+  provisionPriceRevision.mockReset().mockResolvedValue({ data: revision('PROVISIONING') })
+  retryProvisionPriceRevision.mockReset().mockResolvedValue({ data: revision('PROVISIONING') })
   notifySuccess.mockReset()
   notifyError.mockReset()
   mockConfirmRequire.mockClear()
@@ -133,6 +137,32 @@ describe('/system-admin/price-revisions/[id] 取り消し', () => {
   it.each(['PROVISIONING', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'])('%s では取り消しボタンを出さない', async (status) => {
     const wrapper = await mountPage(status)
     expect(wrapper.find('button[aria-label="cancel-price-revision"]').exists()).toBe(false)
+  })
+})
+
+describe('/system-admin/price-revisions/[id] provision', () => {
+  it.each(['DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'])(
+    '%s の操作可否はサーバーの状態契約に従う', async (status) => {
+      const wrapper = await mountPage(status)
+      const provision = wrapper.get('button[aria-label="provision-price-revision"]')
+      const retry = wrapper.get('button[aria-label="retry-provision-price-revision"]')
+
+      expect(provision.attributes('disabled') !== undefined).toBe(status !== 'DRAFT')
+      expect(retry.attributes('disabled') !== undefined).toBe(status !== 'PROVISION_FAILED')
+      await provision.trigger('click')
+      await retry.trigger('click')
+      expect(provisionPriceRevision).toHaveBeenCalledTimes(status === 'DRAFT' ? 1 : 0)
+      expect(retryProvisionPriceRevision).toHaveBeenCalledTimes(status === 'PROVISION_FAILED' ? 1 : 0)
+    },
+  )
+
+  it('DRAFT の取り消し後は provision と retry が無効になる', async () => {
+    const wrapper = await mountPage('DRAFT')
+    await wrapper.get('button[aria-label="cancel-price-revision"]').trigger('click')
+    await confirmAcceptCallback!()
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="provision-price-revision"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="retry-provision-price-revision"]').attributes('disabled')).toBeDefined()
   })
 })
 
