@@ -14,4 +14,4 @@ CREATE TABLE membership_card_setups (
     KEY idx_membership_card_setups_user (user_id, expires_at),
     CONSTRAINT fk_membership_card_setup_customer FOREIGN KEY (customer_record_id)
         REFERENCES stripe_customers (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -7,11 +7,11 @@ CREATE TABLE billing_plan_approval_attempts (
     change_id BINARY(16) NOT NULL,
     billing_customer_id BINARY(16) NOT NULL,
     stripe_customer_ref VARCHAR(255) NOT NULL,
-    actor_id BIGINT NOT NULL,
+    actor_id BIGINT UNSIGNED NOT NULL,
     session_hash CHAR(64) NOT NULL,
     created_at DATETIME(6) NOT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_bpa_approval (approval_id),
     UNIQUE KEY uk_bpa_preview (preview_id),
     UNIQUE KEY uk_bpa_change (change_id)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -3,9 +3,9 @@ CREATE TABLE membership_approval_attempts (
     id BINARY(16) NOT NULL,
     approval_id CHAR(36) NOT NULL,
     operation VARCHAR(16) NOT NULL,
-    item_id BIGINT NOT NULL,
-    beneficiary_id BIGINT NOT NULL,
-    actor_id BIGINT NOT NULL,
+    item_id BIGINT UNSIGNED NOT NULL,
+    beneficiary_id BIGINT UNSIGNED NOT NULL,
+    actor_id BIGINT UNSIGNED NOT NULL,
     token_hash CHAR(64) NOT NULL,
     snapshot TEXT NOT NULL,
     stage VARCHAR(24) NOT NULL,
@@ -18,4 +18,4 @@ CREATE TABLE membership_approval_attempts (
     KEY idx_membership_attempt_cleanup (stage, created_at),
     UNIQUE KEY uk_membership_attempt_approval (approval_id),
     UNIQUE KEY uk_membership_attempt_active (operation, item_id, beneficiary_id, active_slot)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
