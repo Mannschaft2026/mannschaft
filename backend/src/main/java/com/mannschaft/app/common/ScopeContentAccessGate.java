@@ -287,6 +287,13 @@ public class ScopeContentAccessGate {
         return accessControlService.isMember(userId, scopeId, scopeType);
     }
 
+    /** 受益者に適用するスコープ所属を照会する。権限判定と配下組織の応援者条件は既存の定義に従う。 */
+    public boolean isBeneficiaryMemberForWrite(Long userId, Long scopeId, String scopeType, boolean memberOnly) {
+        return memberOnly
+                ? accessControlService.hasRoleOrAbove(userId, scopeId, scopeType, "MEMBER")
+                : accessControlService.isMemberOrDescendant(userId, scopeId, scopeType, false);
+    }
+
     /**
      * 決済などの書き込み操作に対する当該スコープの管理権限を照会する。
      * 既存の管理権限判定を使用し、コンテンツの閲覧範囲は適用しない。
@@ -303,6 +310,11 @@ public class ScopeContentAccessGate {
     /** 書込み向けの組織管理権限照会。既存の ORG 判定と例外を変更せず委譲する。 */
     public void checkAdminOrHasPermissionForWrite(Long userId, Long scopeId, String scopeType, String permissionName) {
         accessControlService.checkAdminOrHasPermission(userId, scopeId, scopeType, permissionName);
+    }
+
+    /** 決済などの書き込みに用いる、同じ管理権限照会の真偽版。 */
+    public boolean isAdminOrAboveForWrite(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
     }
 
     /**

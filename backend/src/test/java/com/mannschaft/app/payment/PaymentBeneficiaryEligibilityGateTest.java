@@ -3,15 +3,16 @@ package com.mannschaft.app.payment;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate;
 import com.mannschaft.app.payment.service.PaymentBeneficiarySettingService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -42,8 +43,13 @@ class PaymentBeneficiaryEligibilityGateTest {
     @Mock private ParentalConsentService parentalConsentService;
     @Mock private CareLinkService careLinkService;
 
-    @InjectMocks
     private PaymentBeneficiaryEligibilityGate gate;
+
+    @BeforeEach
+    void wireEligibilityGate() {
+        gate = new PaymentBeneficiaryEligibilityGate(null, new ScopeContentAccessGate(accessControlService, null),
+                paymentBeneficiarySettingService, organizationMembershipService, parentalConsentService, careLinkService);
+    }
 
     private static final Long VIEWER_ID = 100L;
     private static final Long BENEFICIARY_ID = 200L;
