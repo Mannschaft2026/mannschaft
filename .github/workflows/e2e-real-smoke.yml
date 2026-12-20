@@ -42,6 +42,7 @@ on:
   pull_request:
     paths:
       - 'backend/scripts/seed-e2e-data.js'
+      - 'backend/scripts/e2e-email-lookup.js'
       - 'backend/scripts/seed/**'
       - 'backend/scripts/check-cmp1921-http-contract.js'
       - 'backend/src/main/java/**/schedule/**/*.java'

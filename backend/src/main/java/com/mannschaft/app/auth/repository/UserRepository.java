@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 /**
  * ユーザーリポジトリ。
  */
-public interface UserRepository extends JpaRepository<UserEntity, Long> {
+public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEmailRepository {
 
     /** 表示投影に必要なscalarだけを読む。inactiveの表示値はService境界で破棄する。 */
     interface ActiveDisplayStateRow {
@@ -117,7 +117,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             nativeQuery = true)
     Optional<Integer> findPurgeStartedFlag(@Param("id") Long id);
 
-    Optional<UserEntity> findByEmail(String email);
 
     /** @ハンドルでユーザーを取得する（F04.8 連絡先機能）。 */
     Optional<UserEntity> findByContactHandle(String contactHandle);
@@ -161,22 +160,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "WHERE u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
             + "AND u.deletedAt IS NULL")
     Page<Long> findActiveUserIdsForBeta(Pageable pageable);
-
-    boolean existsByEmail(String email);
-
-    /**
-     * メールアドレスの使用有無を確認する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会処理中の保持期間中は再登録を防ぐ。
-     */
-    @Query(value = "SELECT COUNT(*) > 0 FROM users WHERE email = :email", nativeQuery = true)
-    boolean existsByEmailIncludingDeleted(@Param("email") String email);
-
-    /**
-     * メールアドレスでユーザーを取得する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会取り消しログイン時に使用する。
-     */
-    @Query(value = "SELECT * FROM users WHERE email = :email LIMIT 1", nativeQuery = true)
-    Optional<UserEntity> findByEmailIncludingDeleted(@Param("email") String email);
 
     long countByStatus(UserEntity.UserStatus status);
 

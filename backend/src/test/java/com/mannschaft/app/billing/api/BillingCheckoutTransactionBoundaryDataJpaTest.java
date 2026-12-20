@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@Import({BillingQuoteRepositoryAdapter.class, BillingReturnStateNonceRepositoryAdapter.class,
+@Import({com.mannschaft.app.support.test.UserEmailSliceConfiguration.class, BillingQuoteRepositoryAdapter.class, BillingReturnStateNonceRepositoryAdapter.class,
         BillingApiIdempotencyRepositoryAdapter.class,
         BillingCheckoutTransactionBoundaryDataJpaTest.ObjectMapperConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)

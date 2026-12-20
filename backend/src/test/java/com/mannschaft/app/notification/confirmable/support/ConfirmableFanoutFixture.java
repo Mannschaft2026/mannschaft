@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.support;
 
+import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.fanout.NotificationFanoutJob;
 import com.mannschaft.app.notification.fanout.NotificationFanoutJobRepository;
@@ -14,16 +15,19 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 
 /**
  * CMP-260920-1040 試練B: 確認通知の非同期配信ワーカー系テスト共通フィクスチャ。
  *
- * <p>{@code users} テーブルの NOT NULL 全列を明示的に充填した利用者を、1 回の多値 INSERT で
- * 大量投入する（{@code ConfirmableNotificationScopeContractIT#insertUser} の単発版を、
+ * <p>{@code users} の保存処理を通して利用者を投入する（{@code ConfirmableNotificationScopeContractIT#insertUser} の単発版を、
  * 1,201 人規模のチャンク処理系テスト向けにバルク化したもの）。</p>
  */
 public final class ConfirmableFanoutFixture {
+
+    private static final Map<String, List<Long>> CREATED_IDS = new ConcurrentHashMap<>();
 
     private ConfirmableFanoutFixture() {
     }
@@ -49,33 +53,25 @@ public final class ConfirmableFanoutFixture {
             PlatformTransactionManager txManager, EntityManager em, int count, String emailPrefix) {
         TransactionTemplate tx = new TransactionTemplate(txManager);
         tx.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
-        return tx.execute(status -> {
-            StringBuilder sql = new StringBuilder(
-                    "INSERT INTO users (email, last_name, first_name, display_name, status, "
-                            + "is_searchable, handle_searchable, contact_approval_required, "
-                            + "online_visibility, dm_receive_from, encryption_key_version, "
-                            + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                            + "care_notification_enabled, offline_only, created_at, updated_at) VALUES ");
+        List<Long> ids = tx.execute(status -> {
+            List<Long> created = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                if (i > 0) {
-                    sql.append(',');
-                }
-                sql.append("('").append(emailPrefix).append('-').append(i).append("@example.com', ")
-                        .append("'CFX', 'テスト', 'CFXテスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, ")
-                        .append("'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())");
+                UserEntity user = UserEntity.builder().email(emailPrefix + "-" + i + "@example.com")
+                        .lastName("CFX").firstName("テスト").displayName("CFXテスト")
+                        .status(UserEntity.UserStatus.ACTIVE).isSearchable(true)
+                        .locale("ja").timezone("Asia/Tokyo").build();
+                em.persist(user);
+                created.add(user.getId());
             }
-            em.createNativeQuery(sql.toString()).executeUpdate();
-
-            List<Object> rows = em.createNativeQuery(
-                            "SELECT id FROM users WHERE email LIKE :prefix ORDER BY id")
-                    .setParameter("prefix", emailPrefix + "-%")
-                    .getResultList();
-            List<Long> ids = new ArrayList<>(rows.size());
-            for (Object o : rows) {
-                ids.add(((Number) o).longValue());
-            }
-            return ids;
+            em.flush();
+            return created;
         });
+        CREATED_IDS.merge(emailPrefix, ids, (oldIds, newIds) -> {
+            List<Long> combined = new ArrayList<>(oldIds);
+            combined.addAll(newIds);
+            return combined;
+        });
+        return ids;
     }
 
     /**
@@ -99,11 +95,29 @@ public final class ConfirmableFanoutFixture {
 
     /** 指定した接頭辞で投入した利用者をすべて削除する（{@code @AfterEach} 用）。 */
     public static void deleteUsers(PlatformTransactionManager txManager, EntityManager em, String emailPrefix) {
+        List<Long> ids = CREATED_IDS.get(emailPrefix);
+        if (ids == null || ids.isEmpty()) return;
         TransactionTemplate tx = new TransactionTemplate(txManager);
         tx.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
-        tx.executeWithoutResult(status -> em.createNativeQuery("DELETE FROM users WHERE email LIKE :prefix")
-                .setParameter("prefix", emailPrefix + "-%")
-                .executeUpdate());
+        tx.executeWithoutResult(status -> {
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = em.createNativeQuery(
+                    "SELECT id, email_ciphertext FROM users WHERE id IN (:ids)")
+                    .setParameter("ids", ids).getResultList();
+            List<Long> owned = new ArrayList<>();
+            for (Object[] row : rows) {
+                String email = com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService()
+                        .decrypt((String) row[1]);
+                if (email.startsWith(emailPrefix + "-") && email.endsWith("@example.com")) {
+                    owned.add(((Number) row[0]).longValue());
+                }
+            }
+            if (!owned.isEmpty()) {
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", owned).executeUpdate();
+            }
+        });
+        CREATED_IDS.remove(emailPrefix, ids);
     }
 
     /**
