@@ -70,11 +70,11 @@ class BillingDurableIdempotencyService {
                 BillingIdempotencyRecord raced =
                         repository.find(actorId, httpMethod, requestPath, idempotencyKey)
                                 .orElseThrow(() -> e);
-                return evaluateExisting(raced, requestHash, leaseOwner, now);
+                return evaluateExisting(raced, requestHash, leaseOwner, now, leaseDuration);
             }
         }
 
-        return evaluateExisting(existing.get(), requestHash, leaseOwner, now);
+        return evaluateExisting(existing.get(), requestHash, leaseOwner, now, leaseDuration);
     }
 
     /**
@@ -87,7 +87,7 @@ class BillingDurableIdempotencyService {
      */
     private BillingIdempotencyDecision evaluateExisting(BillingIdempotencyRecord record,
                                                         String requestHash, String leaseOwner,
-                                                        Instant now) {
+                                                        Instant now, Duration leaseDuration) {
         if (!requestHash.equals(record.requestHash())) {
             // 既存 response 本文は漏らさず、コード由来の定型メッセージだけを返す。
             throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
@@ -95,7 +95,7 @@ class BillingDurableIdempotencyService {
         if (record.status() == BillingIdempotencyStatus.PROCESSING) {
             Instant leaseExpiresAt = record.leaseExpiresAt();
             if (leaseExpiresAt != null && !leaseExpiresAt.isAfter(now)
-                    && recoverStale(record.id(), record.leaseOwner(), leaseExpiresAt, leaseOwner)) {
+                    && recoverStale(record.id(), record.leaseOwner(), leaseExpiresAt, leaseOwner, now, leaseDuration)) {
                 return new BillingIdempotencyDecision(BillingIdempotencyDecisionKind.ACQUIRED,
                         record.id(), null, null, 0L);
             }
@@ -155,10 +155,14 @@ class BillingDurableIdempotencyService {
      */
     boolean recoverStale(UUID id, String previousLeaseOwner, Instant observedExpiry,
                          String newLeaseOwner) {
-        Instant now = clock.instant();
+        return recoverStale(id, previousLeaseOwner, observedExpiry, newLeaseOwner, clock.instant(), LEASE_DURATION);
+    }
+
+    private boolean recoverStale(UUID id, String previousLeaseOwner, Instant observedExpiry,
+                                 String newLeaseOwner, Instant now, Duration leaseDuration) {
         // 観測した owner と expiry を CAS 条件に含め、他 worker との二重回収を防ぐ。
         return repository.recoverStaleLease(id, previousLeaseOwner, observedExpiry, newLeaseOwner,
-                now.plus(LEASE_DURATION), now) == 1;
+                now.plus(leaseDuration), now) == 1;
     }
 }
 
