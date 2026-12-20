@@ -86,16 +86,8 @@ test.describe('ADMIN-020〜043: 管理画面表示確認（拡張）', () => {
     ).toBeVisible({ timeout: 10_000 })
   })
 
-  test('ADMIN-032: 旧モジュール価格 URL は価格改定画面へ遷移し旧 API を呼ばない', async ({ page }) => {
-    const oldApi: string[] = []
-    page.on('request', request => {
-      if (request.url().includes('/api/v1/system-admin/module-pricing')) oldApi.push(request.url())
-    })
-    await page.goto('/admin/module-pricing')
-    await expect(page).toHaveURL(/\/system-admin\/price-revisions(?:[?#]|$)/)
-    await waitForHydration(page)
-    expect(oldApi).toEqual([])
-  })
+  // ADMIN-032: 旧 URL の認可と価格改定一覧への互換遷移は、SYSTEM_ADMIN と
+  // 機能スコープ開放が必要なため CMP-260911-0109 の専用実機 spec で検証する。
 
   // ADMIN-033（旧: 組織数課金設定ページが表示される）は CMP-260909-1141・マスター裁可で
   // ページごと削除（お蔵入り）。確定設計 F20.1 は org_type による課金額変更を採用しておらず、
