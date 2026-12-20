@@ -998,6 +998,7 @@ public class ConnectChargeService {
         // refunds に PENDING で記録（charge.refunded webhook で SUCCEEDED 確定）。amount=精算額 R（transferベース・両モード共通）。
         RefundEntity refundEntity = RefundEntity.builder()
                 .escrowTransactionId(escrowId)
+                .escrowRefundAttemptId(approvedAttemptId)
                 .stripeRefundId(refundInfo.refundId())
                 .amount(refundAmount)
                 .currency(escrow.getCurrency())

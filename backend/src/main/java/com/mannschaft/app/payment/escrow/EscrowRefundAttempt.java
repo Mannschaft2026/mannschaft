@@ -28,7 +28,8 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private UUID escrowId;
     @Column(name = "actor_user_id", nullable = false)
     private Long actorUserId;
-    @Column(name = "session_hash", nullable = false, length = 64)
+    /** 旧行を段階移行する間の列。新規試行にセッションは保存しない。 */
+    @Column(name = "session_hash", length = 64)
     private String sessionHash;
     @Column(name = "binding_hash", nullable = false, length = 64)
     private String bindingHash;

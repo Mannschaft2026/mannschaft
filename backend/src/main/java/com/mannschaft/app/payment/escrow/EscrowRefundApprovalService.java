@@ -104,7 +104,7 @@ public class EscrowRefundApprovalService {
                     || !charge.currency().equalsIgnoreCase(quote.currency())) throw required();
         }
         var attempt = attempts.saveAndFlush(EscrowRefundAttempt.builder().approvalId(approvalId).escrowId(escrowId)
-                .actorUserId(actor.userId()).sessionHash(actor.sessionHash())
+                .actorUserId(actor.userId())
                 .bindingHash(contents(quote, normalized)).identityHash(identity(quote))
                 .operation(quote.operation()).currency(quote.currency()).stripeRefundAmount(quote.stripeRefundAmount())
                 .stripePaymentIntentId(charge == null ? null : charge.paymentIntentId())
@@ -169,13 +169,14 @@ public class EscrowRefundApprovalService {
 
     private void validateExisting(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote,
                                   Request request, PaymentApprovalActor actor) {
-        if (!attempt.getEscrowId().equals(quote.escrowId()) || !attempt.getActorUserId().equals(actor.userId())
-                || !attempt.getSessionHash().equals(actor.sessionHash()) || !attempt.getIdentityHash().equals(identity(quote))
+        if (!attempt.getEscrowId().equals(quote.escrowId()) || !Objects.equals(attempt.getActorUserId(), actor.userId())
+                || !attempt.getIdentityHash().equals(identity(quote))
                 || !Objects.equals(attempt.getRequestedAmount(), request.amount()) || attempt.getFeeBearer() != request.feeBearer()
                 || !Objects.equals(attempt.getReason(), request.reason())
                 || !Objects.equals(attempt.getReasonDetail(), request.reasonDetail())) throw required();
         if (attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED
                 && !attempt.getBindingHash().equals(contents(quote, request))) throw required();
+        // 呼出元の短命見積と、消費済み承認の両方で同じJWTセッションを照合する。
         approvals.requireConsumed(attempt.getApprovalId(), binding(attempt, actor));
     }
 

@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.escrow;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.*;
 import com.mannschaft.app.common.*;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -7,7 +8,9 @@ import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -16,13 +19,17 @@ import static org.mockito.Mockito.*;
 /** 復旧後の応答喪失でも元の再認証と返金結果へ収束する。 */
 class EscrowRefundRecoveryReplayTest {
     @ParameterizedTest
-    @EnumSource(FeeBearer.class)
-    void 同じ再認証で復旧済み結果をStripe書込みなしに再取得する(FeeBearer bearer) {
+    @CsvSource({"PAYER,false", "PAYER,true", "PAYEE,false"})
+    @SuppressWarnings("unchecked")
+    void 同じ再認証で復旧済み結果をStripe書込みなしに再取得する(FeeBearer bearer, boolean legacy) {
         var charges = mock(ConnectChargeService.class);
         var attempts = mock(EscrowRefundAttemptRepository.class);
         var members = mock(MemberRefundAttemptRepository.class);
         var approvals = mock(PaymentApprovalService.class);
-        var quotes = mock(EscrowRefundQuoteStore.class);
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        var quotes = new EscrowRefundQuoteStore(redis, new ObjectMapper());
         var names = mock(NameResolverService.class);
         var stripe = mock(StripePaymentProvider.class);
         var originals = mock(EscrowRefundApprovalService.class);
@@ -48,9 +55,16 @@ class EscrowRefundRecoveryReplayTest {
         var binding = new PaymentApprovalStore.Binding("7", "new-session", "ESCROW_REFUND_RECOVERY", "ESCROW:" + escrow,
                 attemptId.toString(), stripeAmount, "JPY", vault.hash("binding:identity:re_old"), "ORIGINAL_PAYMENT_METHOD");
         String hash = vault.hash(binding.toString());
-        when(quotes.require(approval, actor, escrow)).thenReturn(new EscrowRefundQuoteStore.Draft(7L, "new-session", escrow, "tr_old", hash));
+        var storedQuote = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(values.setIfAbsent(anyString(), anyString(), eq(java.time.Duration.ofMinutes(5)))).thenAnswer(call -> {
+            storedQuote.set(call.getArgument(1));
+            return true;
+        });
+        when(values.get(anyString())).thenAnswer(call -> storedQuote.get());
+        quotes.save(approval, actor, escrow, "tr_old", hash);
         var history = EscrowRefundReauthorizationEntity.builder().escrowRefundAttemptId(attemptId).approvalId(approval)
-                .actorUserId(7L).sessionHash("new-session").bindingHash(hash).stripeRefundId("re_old").build();
+                .actorUserId(7L).sessionHash(legacy ? "new-session" : null)
+                .bindingHash(legacy ? hash : binding.contents()).stripeRefundId("re_old").build();
         when(histories.findByApprovalId(approval)).thenReturn(Optional.of(history));
         when(charges.previewRefundForUpdate(escrow, null, FeeBearer.PAYER, 7L)).thenReturn(q);
         when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(a));
@@ -68,7 +82,11 @@ class EscrowRefundRecoveryReplayTest {
                 new StripePaymentProvider.EscrowReversalDetails("trr_payee", "tr_old", 100, "jpy", Map.of()));
         when(refunds.findByStripeRefundId("re_old")).thenReturn(Optional.of(RefundEntity.builder()
                 .escrowTransactionId(escrow).stripeRefundId("re_old").amount(100L).currency("JPY")
+                .escrowRefundAttemptId(legacy ? null : attemptId)
                 .refundedByUserId(7L).status(RefundStatus.SUCCEEDED).build()));
+        assertThatThrownBy(() -> service.recover(escrow, approval, new PaymentApprovalActor(7L, "other-session")))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(approvals);
         if (bearer == FeeBearer.PAYEE) {
             assertThatThrownBy(() -> service.recover(escrow, approval, actor)).isInstanceOf(BusinessException.class);
             verify(charges, never()).recoverApprovedRefund(any(), any(), any(), any(), any(), any(), any(), any(), any());

@@ -69,7 +69,7 @@ public class EscrowRefundRecoveryService {
         if (!Objects.equals(draft.transferId(), details.quote().transferId()) || !draft.contentsHash().equals(hash)) throw required();
         approvals.consume(approvalId, binding);
         histories.saveAndFlush(EscrowRefundReauthorizationEntity.builder().escrowRefundAttemptId(details.attempt().getId())
-                .approvalId(approvalId).actorUserId(actor.userId()).sessionHash(actor.sessionHash()).bindingHash(hash)
+                .approvalId(approvalId).actorUserId(actor.userId()).bindingHash(binding.contents())
                 .stripeRefundId(details.refund().refundId()).build());
         var a = details.attempt();
         var result = charges.recoverApprovedRefund(escrowId, a.getRequestedAmount(), a.getFeeBearer(), a.getReason(),
@@ -139,7 +139,7 @@ public class EscrowRefundRecoveryService {
 
     private ConnectChargeService.RefundResult replay(UUID escrowId, UUID approvalId, PaymentApprovalActor actor,
             EscrowRefundQuoteStore.Draft draft, EscrowRefundReauthorizationEntity history) {
-        if (!history.getActorUserId().equals(actor.userId()) || !history.getSessionHash().equals(actor.sessionHash())
+        if (!Objects.equals(history.getActorUserId(), actor.userId())
                 || history.getStripeRefundId() == null) throw required();
         var current = charges.previewRefundForUpdate(escrowId, null, FeeBearer.PAYER, actor.userId());
         var a = attempts.findByIdForUpdate(history.getEscrowRefundAttemptId()).orElseThrow(this::required);
@@ -157,10 +157,13 @@ public class EscrowRefundRecoveryService {
         if (!history.getStripeRefundId().equals(refund.refundId())) throw required();
         var binding = binding(new Details(a, current, refund), actor);
         String hash = vault.hash(binding.toString());
-        if (!history.getBindingHash().equals(hash) || !draft.contentsHash().equals(hash)) throw required();
+        // SQLに書くのはセッションに依存しない明細正本。既存行の全体ハッシュも元の短命承認で検証する。
+        if (!(Objects.equals(history.getBindingHash(), binding.contents()) || Objects.equals(history.getBindingHash(), hash))
+                || !draft.contentsHash().equals(hash)) throw required();
         approvals.requireConsumed(approvalId, binding);
         var persisted = refunds.findByStripeRefundId(refund.refundId()).orElseThrow(this::required);
         if (!escrowId.equals(persisted.getEscrowTransactionId()) || !a.getSettlementAmount().equals(persisted.getAmount())
+                || (persisted.getEscrowRefundAttemptId() != null && !a.getId().equals(persisted.getEscrowRefundAttemptId()))
                 || !a.getCurrency().equalsIgnoreCase(persisted.getCurrency()) || !actor.userId().equals(persisted.getRefundedByUserId())
                 || persisted.getStatus() != RefundStatus.SUCCEEDED) throw required();
         return new ConnectChargeService.RefundResult(escrowId, a.getResultStatus(), a.getRefundedAmount(), a.getResidualAmount());
