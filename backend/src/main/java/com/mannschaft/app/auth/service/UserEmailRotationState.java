@@ -1,6 +1,9 @@
 package com.mannschaft.app.auth.service;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
+import org.hibernate.Session;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -18,15 +21,34 @@ final class UserEmailRotationState {
 
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;
+    private final EntityManager entityManager;
+    private final EntityManagerFactory entityManagerFactory;
 
-    UserEmailRotationState(JdbcTemplate jdbc, UserEmailKeySet keys) {
+    UserEmailRotationState(JdbcTemplate jdbc, UserEmailKeySet keys, EntityManager entityManager,
+            EntityManagerFactory entityManagerFactory) {
         this.jdbc = jdbc;
         this.keys = keys;
+        this.entityManager = entityManager;
+        this.entityManagerFactory = entityManagerFactory;
     }
 
     Snapshot lockForSingleWriter() {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new IllegalStateException("メール照合状態にはトランザクションが必要です");
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || jdbc.getDataSource() == null
+                || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())
+                || !TransactionSynchronizationManager.hasResource(entityManagerFactory)) {
+            throw new IllegalStateException("メール照合状態には JPA と同じトランザクションが必要です");
+        }
+        // JPA の autoflush を起こさず、両経路が同じ実接続に参加していることを確認する。
+        Long jpaConnection = entityManager.unwrap(Session.class).doReturningWork(connection -> {
+            try (var statement = connection.createStatement(); var result = statement.executeQuery("SELECT CONNECTION_ID()")) {
+                if (!result.next()) throw new IllegalStateException("JPA 接続を確認できません");
+                return result.getLong(1);
+            }
+        });
+        Long jdbcConnection = jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class);
+        if (jdbcConnection == null || !jdbcConnection.equals(jpaConnection)) {
+            throw new IllegalStateException("メール照合と JPA の接続が一致しません");
         }
         List<Snapshot> rows = jdbc.query("SELECT active_slot, migration_state, migration_epoch, active_key_id, "
                 + "lookup_key_check, pending_key_id, pending_key_check FROM user_email_key_metadata "
