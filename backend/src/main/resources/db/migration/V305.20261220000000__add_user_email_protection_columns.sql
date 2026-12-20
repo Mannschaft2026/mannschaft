@@ -10,6 +10,7 @@ CREATE TABLE user_email_key_metadata (
     singleton_key TINYINT NOT NULL PRIMARY KEY,
     lookup_key_check CHAR(64) NOT NULL,
     active_slot CHAR(1) NOT NULL DEFAULT 'A',
+    active_key_id VARCHAR(100) NOT NULL DEFAULT 'legacy-shared',
     migration_state VARCHAR(16) NOT NULL DEFAULT 'SINGLE',
     migration_epoch BIGINT NOT NULL DEFAULT 0,
     pending_key_id VARCHAR(100) NULL,

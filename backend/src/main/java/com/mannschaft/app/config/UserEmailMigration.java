@@ -43,9 +43,11 @@ final class UserEmailMigration {
     static void verifyKey(Connection c, EncryptionService encryption, boolean allowInitialize) throws SQLException {
         String expected = encryption.hmac("users.email.lookup-key-check:v1");
         try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(
-                "SELECT lookup_key_check, active_slot, migration_state FROM user_email_key_metadata WHERE singleton_key = 1")) {
+                "SELECT lookup_key_check, active_slot, migration_state, active_key_id, pending_key_id, pending_key_check FROM user_email_key_metadata WHERE singleton_key = 1")) {
             if (r.next()) {
-                if (!"A".equals(r.getString(2)) || !"SINGLE".equals(r.getString(3))) {
+                if (!"A".equals(r.getString(2)) || !"SINGLE".equals(r.getString(3))
+                        || !"legacy-shared".equals(r.getString(4)) || r.getString(5) != null
+                        || r.getString(6) != null) {
                     throw new IllegalStateException("未対応のメール照合鍵移行状態です");
                 }
                 if (!expected.equals(r.getString(1))) {
