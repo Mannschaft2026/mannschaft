@@ -70,6 +70,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private UserEmailRotationState rotationState;
     @Autowired private UserEmailKeySet emailKeys;
     @Autowired private UserEmailLookup emailLookup;
+    @Autowired private AuthService authService;
     @Autowired private UserEmailRotationPageVerifier pageVerifier;
     @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
@@ -263,6 +264,11 @@ class UserEmailRotationTransactionMySqlIT {
         jdbc.update("DELETE FROM user_email_key_metadata WHERE singleton_key = 1");
         try {
             assertThatThrownBy(() -> users.findByEmail("no-such-user@example.test"))
+                    .hasRootCauseInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("メール照合状態を取得できません");
+            assertThatThrownBy(() -> authService.login(
+                    new com.mannschaft.app.auth.dto.LoginRequest("no-such-user@example.test", "Passw0rd!", false, null),
+                    "127.0.0.1", "synthetic-test"))
                     .hasRootCauseInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("メール照合状態を取得できません");
         } finally {
