@@ -68,7 +68,7 @@ class ConnectChargeServiceChargeTest {
         // R1: 会費は MEMBERSHIP の DEFAULT（率5%＋固定0）を解決し、額面10,000→appFee500 の後方互換を保つ。
         // 早期 throw 経路（口座未READY/不在・非正額面・冪等）では resolve 未到達のため lenient で許容する。
         org.mockito.Mockito.lenient().when(feePolicyResolver.resolve(any(), any())).thenReturn(FeePolicy.defaultPolicy());
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new com.mannschaft.app.payment.connect.PayeeScopeResolver(), feePolicyResolver,

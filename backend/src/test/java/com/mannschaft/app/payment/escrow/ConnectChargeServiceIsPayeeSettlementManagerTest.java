@@ -51,7 +51,7 @@ class ConnectChargeServiceIsPayeeSettlementManagerTest {
     private static final Long ACTOR_ID = 55L;
 
     private ConnectChargeService service() {
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver,

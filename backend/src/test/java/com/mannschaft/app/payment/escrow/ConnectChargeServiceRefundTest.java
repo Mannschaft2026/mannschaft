@@ -63,7 +63,7 @@ class ConnectChargeServiceRefundTest {
 
     private ConnectChargeService service() {
         // 返金は escrow 保存値（amount − application_fee）ベースで rate 非依存ゆえ resolver は未使用（モックのみ渡す）。
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver, feeRecoveryBalanceRepository);

@@ -127,49 +127,6 @@ public class ConnectChargeService {
     private final PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService;
     private final ScopeContentAccessGate refundAccessGate;
 
-    /** 既存の単体試験向け、在籍上限を追加しない権限ゲート。 */
-    public ConnectChargeService(EscrowTransactionRepository escrowTransactionRepository,
-            ConnectAccountRepository connectAccountRepository, PaymentFeeCalculator paymentFeeCalculator,
-            StripePaymentProvider stripePaymentProvider, AccessControlService accessControlService,
-            LedgerEntryRepository ledgerEntryRepository, RefundRepository refundRepository,
-            PayeeScopeResolver payeeScopeResolver, FeePolicyResolver feePolicyResolver,
-            FeeRecoveryBalanceRepository feeRecoveryBalanceRepository,
-            PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService) {
-        this(escrowTransactionRepository, connectAccountRepository, paymentFeeCalculator, stripePaymentProvider,
-                accessControlService, ledgerEntryRepository, refundRepository, payeeScopeResolver, feePolicyResolver,
-                feeRecoveryBalanceRepository, paymentRequestEscrowPersistenceService,
-                new ScopeContentAccessGate(accessControlService, null));
-    }
-
-
-    /** Compatibility constructor for existing charge-service unit tests. */
-    public ConnectChargeService(
-            EscrowTransactionRepository escrowTransactionRepository,
-            ConnectAccountRepository connectAccountRepository,
-            PaymentFeeCalculator paymentFeeCalculator,
-            StripePaymentProvider stripePaymentProvider,
-            AccessControlService accessControlService,
-            LedgerEntryRepository ledgerEntryRepository,
-            RefundRepository refundRepository,
-            PayeeScopeResolver payeeScopeResolver,
-            FeePolicyResolver feePolicyResolver,
-            FeeRecoveryBalanceRepository feeRecoveryBalanceRepository) {
-        this(
-                escrowTransactionRepository,
-                connectAccountRepository,
-                paymentFeeCalculator,
-                stripePaymentProvider,
-                accessControlService,
-                ledgerEntryRepository,
-                refundRepository,
-                payeeScopeResolver,
-                feePolicyResolver,
-                feeRecoveryBalanceRepository,
-                new PaymentRequestEscrowPersistenceService(
-                        escrowTransactionRepository,
-                        new PaymentRequestEscrowInsertService(escrowTransactionRepository)));
-    }
-
     /**
      * 謝礼の与信を開始する（設計書 02 §5.1）。
      *

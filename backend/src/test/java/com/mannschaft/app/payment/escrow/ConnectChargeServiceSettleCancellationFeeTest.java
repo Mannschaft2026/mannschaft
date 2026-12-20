@@ -71,7 +71,7 @@ class ConnectChargeServiceSettleCancellationFeeTest {
     private static final long CANCELLATION_FEE = 3_000L;
 
     private ConnectChargeService service() {
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver,
@@ -380,7 +380,7 @@ class ConnectChargeServiceSettleCancellationFeeTest {
         assertThat(captureFee.getValue()).isEqualTo(Math.min(APPLICATION_FEE, CANCELLATION_FEE));
 
         // ── 経路 2: 確定済み（差額返金）──
-        ConnectChargeService refundSvc = new ConnectChargeService(
+        ConnectChargeService refundSvc = ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver,
