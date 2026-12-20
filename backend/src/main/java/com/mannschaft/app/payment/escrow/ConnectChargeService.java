@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.escrow;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -124,6 +125,22 @@ public class ConnectChargeService {
     private final FeePolicyResolver feePolicyResolver;
     private final FeeRecoveryBalanceRepository feeRecoveryBalanceRepository;
     private final PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService;
+    private final ScopeContentAccessGate refundAccessGate;
+
+    /** 既存の単体試験向け、在籍上限を追加しない権限ゲート。 */
+    public ConnectChargeService(EscrowTransactionRepository escrowTransactionRepository,
+            ConnectAccountRepository connectAccountRepository, PaymentFeeCalculator paymentFeeCalculator,
+            StripePaymentProvider stripePaymentProvider, AccessControlService accessControlService,
+            LedgerEntryRepository ledgerEntryRepository, RefundRepository refundRepository,
+            PayeeScopeResolver payeeScopeResolver, FeePolicyResolver feePolicyResolver,
+            FeeRecoveryBalanceRepository feeRecoveryBalanceRepository,
+            PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService) {
+        this(escrowTransactionRepository, connectAccountRepository, paymentFeeCalculator, stripePaymentProvider,
+                accessControlService, ledgerEntryRepository, refundRepository, payeeScopeResolver, feePolicyResolver,
+                feeRecoveryBalanceRepository, paymentRequestEscrowPersistenceService,
+                new ScopeContentAccessGate(accessControlService, null));
+    }
+
 
     /** Compatibility constructor for existing charge-service unit tests. */
     public ConnectChargeService(
@@ -1780,9 +1797,9 @@ public class ConnectChargeService {
         }
         try {
             switch (payeeKind) {
-                case TEAM -> accessControlService.checkPermission(actorUserId, payee.getScopeId(),
+                case TEAM -> refundAccessGate.checkPermissionForWrite(actorUserId, payee.getScopeId(),
                         payeeScopeResolver.toAccessControlScopeType(payeeKind), PERMISSION_MANAGE_PAYMENT);
-                case ORG -> accessControlService.checkAdminOrHasPermission(actorUserId, payee.getScopeId(),
+                case ORG -> refundAccessGate.checkAdminOrHasPermissionForWrite(actorUserId, payee.getScopeId(),
                         payeeScopeResolver.toAccessControlScopeType(payeeKind), PERMISSION_MANAGE_PAYMENT);
                 default -> throw new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND);
             }
