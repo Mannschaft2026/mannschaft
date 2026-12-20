@@ -70,6 +70,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private UserEmailRotationState rotationState;
     @Autowired private UserEmailKeySet emailKeys;
     @Autowired private UserEmailLookup emailLookup;
+    @Autowired private UserEmailRotationPageVerifier pageVerifier;
     @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
     @BeforeEach
@@ -268,6 +269,41 @@ class UserEmailRotationTransactionMySqlIT {
                             + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
                     emailKeys.current("users.email.lookup-key-check:v1"), emailKeys.currentId());
         }
+    }
+
+    @Test
+    void pageVerificationUsesBoundedCursorAndRejectsWrongPendingValue() {
+        org.mockito.Mockito.doReturn(true).when(dualAuthorization).allowed();
+        setDualState();
+        var tx = new TransactionTemplate(transactionManager);
+        try {
+            Long first = tx.execute(status -> insertDualUser("page-a-"));
+            Long second = tx.execute(status -> insertDualUser("page-b-"));
+            var one = tx.execute(status -> pageVerifier.verifyPage(first - 1, 1));
+            assertThat(one.count()).isEqualTo(1);
+            assertThat(one.lastId()).isEqualTo(first);
+            assertThat(one.hasMore()).isTrue();
+            var two = tx.execute(status -> pageVerifier.verifyPage(first, 1));
+            assertThat(two.count()).isEqualTo(1);
+            assertThat(two.lastId()).isEqualTo(second);
+            assertThat(two.hasMore()).isFalse();
+            jdbc.update("UPDATE users SET email_lookup_next = ? WHERE id = ?", "0".repeat(64), second);
+            assertThatThrownBy(() -> tx.execute(status -> pageVerifier.verifyPage(first, 1)))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            clearDualState();
+        }
+    }
+
+    private Long insertDualUser(String prefix) {
+        var user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                .email(prefix + java.util.UUID.randomUUID() + "@example.test")
+                .lastName("照合").firstName("試験").displayName("照合試験")
+                .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+        entityManager.persist(user);
+        entityManager.flush();
+        return user.getId();
     }
 
     private void setDualState() {
