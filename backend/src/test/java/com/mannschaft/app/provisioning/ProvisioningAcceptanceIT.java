@@ -176,11 +176,9 @@ class ProvisioningAcceptanceIT extends AbstractMySqlIntegrationTest {
         @DisplayName("AC5: 承諾者がADMINになりスコープがACTIVEになる")
         void acceptGrantsAdminAndActivatesScope() throws Exception {
             Long orgId = insertOrganization("AC5承諾テスト組織", "PROVISIONED");
-            Long acceptorId = insertUser("ac5-acceptor-" + System.nanoTime() + "@example.com");
             // ログインユーザーのメールと招待先メールを一致させる（AC4前提の正常系）。
-            String inviteEmail = em.createNativeQuery("SELECT email FROM users WHERE id = :id")
-                    .setParameter("id", acceptorId)
-                    .getSingleResult().toString();
+            String inviteEmail = "ac5-acceptor-" + System.nanoTime() + "@example.com";
+            Long acceptorId = insertUser(inviteEmail);
 
             String plaintextToken = "ac5-plaintext-token-" + UUID.randomUUID();
             String tokenHash = sha256Hex(plaintextToken);
@@ -286,11 +284,9 @@ class ProvisioningAcceptanceIT extends AbstractMySqlIntegrationTest {
         @DisplayName("ACCEPTED済みへの本人再acceptは冪等200、他者は404")
         void reacceptByAcceptorIsIdempotentAndByOtherUserIs404() throws Exception {
             Long orgId = insertOrganization("AC9冪等再承諾テスト組織", "PROVISIONED");
-            Long acceptorId = insertUser("ac9-acceptor-" + System.nanoTime() + "@example.com");
+            String inviteEmail = "ac9-acceptor-" + System.nanoTime() + "@example.com";
+            Long acceptorId = insertUser(inviteEmail);
             Long otherUserId = insertUser("ac9-other-" + System.nanoTime() + "@example.com");
-            String inviteEmail = em.createNativeQuery("SELECT email FROM users WHERE id = :id")
-                    .setParameter("id", acceptorId)
-                    .getSingleResult().toString();
 
             String plaintextToken = "ac9-plaintext-token-" + UUID.randomUUID();
             String tokenHash = sha256Hex(plaintextToken);
