@@ -67,6 +67,14 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
         if (connection != null) connection.destroy();
         if (valkey != null) valkey.stop();
     }
+    @BeforeEach void createJdbcOnlyCompensationTable() throws java.io.IOException {
+        // test profile uses Hibernate create with Flyway disabled; the JDBC-only table has no entity.
+        var resource = new org.springframework.core.io.ClassPathResource(
+                "db/migration/V304.20261219223019__create_billing_plan_compensation_attempts.sql");
+        String ddl = resource.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                .replace("CREATE TABLE billing_plan_compensation_attempts", "CREATE TABLE IF NOT EXISTS billing_plan_compensation_attempts");
+        jdbc.execute(ddl);
+    }
     @BeforeEach @SuppressWarnings({"unchecked", "rawtypes"}) void setup() {
         seedUpgradableContract("approval-flow");
         jwt = tokens.issueAccessToken(userId, List.of("USER"));

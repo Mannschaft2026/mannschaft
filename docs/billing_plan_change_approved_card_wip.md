@@ -21,3 +21,9 @@
 - 切替成功後に応答を失った場合、再照合は成功を復元し返金ゼロ。切替が不明/可能性ありも返金ゼロ。確定不能な旧契約のみ同一 PI の全額返金を一回。返金の応答喪失・重複通知は照合と同じ冪等キーに収束。
 - 切替と返金の並行 CAS、プロセス停止位置、契約更新/期間境界/解約との競合、通知 outbox の再送を実 DB で検証。
 - 手動 invoice の明細・日割り・税・丸め・割引が承認済み Stripe 見積と一致し、既存領収書投影も受け入れることを test sandbox で立証。負額旧プラン控除は現行投影が manual に許さないため要改修。実際の 3DS 完了と署名 webhook、返金の test-only 実証も必要。
+
+## 差額 0 円の候補（未公開）
+
+Stripe test sandbox では JPY 0 明細1件の manual invoice が finalize のみで paid となり、due / paid / total は 0、PaymentIntent は null、paid_out_of_band=false、paid_at あり、明細・通貨・指定 PM が一致した。署名 Webhook の受信と全条件・競合は未検証。
+
+本人による ZeroAmountBinding と同じ proration_at の0円再見積・明細/税/割引・次回条件を確かめ、0円専用の予約と確定キーを先に保存する。manual invoice の実額・通貨・完全明細・Customer・Subscription・operation metadata・PI 不存在・paid を照合し、署名済み invoice.paid を同一 invoice に紐付ける。イベントが bind 前に先着したら保留または再送待ちとし、切替や権利を反映しない。両方が揃った後にのみ、同じ切替試行を proration なしで送り、Stripe の陽性確認と契約 tx2 の CAS を行う。カード pay・架空の PI・返金は行わない。既存 Store の正額制約・PI 必須・状態遷移は使えないため、読取先行 migration と専用状態、署名・順不同・再送・応答喪失・競合の試練が必要。実証まで公開しない。
