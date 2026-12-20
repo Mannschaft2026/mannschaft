@@ -1,5 +1,11 @@
 # Billing Checkout 本人確認の作業メモ
 
+## 翌月 Subscription の照合（未接続）
+
+将来 Schedule の開始後、署名された `customer.subscription.created` と Stripe 正本の Subscription・Schedule・PaymentMethod・Price・TaxRate を照合し、初回入金・Schedule とも確定した同じ試行と契約に Subscription ID を一度だけ保存する内部処理を用意した。Customer・支払手段・税・税込月額・JST の最初の対象期間・環境・metadata が異なる場合、または初回権利確定より先着した場合は再送を要求する。これはまだ webhook ルーティングには接続していない。
+
+翌月の最初の `invoice.paid` が `customer.subscription.created` より先着すると、既存の汎用 invoice 投影は Subscription と契約の紐付け前にイベントを処理する可能性がある。専用の先着保留・順序回収、署名イベントと実 DB の検証、既存更新・失敗・解約処理との接続が完了するまで、Checkout 利用者向けの入口は開かない。0 円の初回権利確定も未実装である。
+
 ユーザー承認済み 1A: 初月・翌月の税込合計を維持し、内税の内訳と受領書表示は実際の Stripe invoice を正本とする。初月0円では初回請求書を新設しない。以下は実装前の調査記録であり、この方針の承認だけでは未接続の決済を有効化しない。
 
 この変更は未完成であり、出荷可能な決済実装ではない。署名済みアクセストークン、見積の所有者・現在のスコープ権限、価格版、Customer、税込金額、月次期間を照合して本人確認を準備する。検証時にも同じ見積を再照合し、初回0円・次回有料の見積にも将来の月額を含めて承認する。無料契約の既存経路は維持する。

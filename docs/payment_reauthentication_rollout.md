@@ -20,6 +20,8 @@
 
 `CreatePaymentRequestRequest` は通貨を最大3文字で受け付け、`PaymentRequestService` は指定値を保存する。一方、`ConnectChargeService` はStripeの決済通貨をJPYに設定する。円限定を採用する場合は新規発行の通貨を検証し、既存の円以外の請求は額・通貨を読み替えず決済前に停止する。複数通貨を扱う場合は、Stripeの送信額・手数料・最小通貨単位と、見積・表示・承認・記帳を揃える設計が先行する。
 
+Billing Checkout の将来開始 Schedule では、翌月の最初の `invoice.paid` が `customer.subscription.created` に先着すると、Subscription ID の紐付け前に既存の汎用投影がイベントを処理し得る。専用 Subscription 照合は未ルーティングであり、先着イベントの保留・順序回収と実 DB／署名 Webhook の検証が完了するまで、利用者向け Checkout 開始を有効化しない。詳細は [Billing Checkout 作業メモ](billing_checkout_reauthentication_wip.md) に記録する。
+
 ## 構成案
 
 - 各業務の既存Facadeが認可した対象からサーバー側の承認内容を組み立てる。ログイン利用者と現セッション、業務操作、スコープ、支払対象・受益者、実請求額・通貨・品目・受領先を束縛する。保存済みカードを指定できる入口ではカードの識別子も束縛する。
