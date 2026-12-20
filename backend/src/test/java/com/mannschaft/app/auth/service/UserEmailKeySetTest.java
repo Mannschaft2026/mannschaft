@@ -31,6 +31,8 @@ class UserEmailKeySetTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new UserEmailKeySet(key, "v1", key, "v1", key))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new UserEmailKeySet(key, "v1", key, "v2", key))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new UserEmailKeySet(key, "v1", key, null, null).next("lookup"))
                 .isInstanceOf(IllegalStateException.class);
     }

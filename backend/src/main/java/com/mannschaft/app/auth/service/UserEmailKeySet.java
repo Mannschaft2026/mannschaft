@@ -2,6 +2,7 @@ package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.common.EncryptionService;
 import java.util.Objects;
+import java.util.Arrays;
 
 /** メール照合専用の current / next 鍵。共有 EncryptionService の状態は変更しない。 */
 final class UserEmailKeySet {
@@ -19,8 +20,8 @@ final class UserEmailKeySet {
         if (hasNextId != (nextKey != null)) {
             throw new IllegalArgumentException("メール照合 next 鍵の設定が不完全です");
         }
-        if (hasNextId && Objects.equals(currentId, nextId)) {
-            throw new IllegalArgumentException("メール照合鍵の版が重複しています");
+        if (hasNextId && (Objects.equals(currentId, nextId) || Arrays.equals(currentKey, nextKey))) {
+            throw new IllegalArgumentException("メール照合鍵の版または素材が重複しています");
         }
         this.currentId = currentId;
         this.current = new EncryptionService(encryptionKey, currentKey);
