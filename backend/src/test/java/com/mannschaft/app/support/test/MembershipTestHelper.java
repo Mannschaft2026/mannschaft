@@ -70,8 +70,7 @@ public final class MembershipTestHelper {
         }
         String email = "auth-contract-" + userId + "@example.com";
         // 固定 ID は IDENTITY の JPA persist で指定できないため、同じ暗号化・照合 API を使う。
-        String lookup = emailLookup(em, email);
-        String ciphertext = new UserEmailConverter().convertToDatabaseColumn(email);
+        UserEmailColumns columns = userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
                                 + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
@@ -83,10 +82,18 @@ public final class MembershipTestHelper {
                                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                 .setParameter("id", userId)
-                .setParameter("ciphertext", ciphertext)
-                .setParameter("lookup", lookup)
+                .setParameter("ciphertext", columns.ciphertext())
+                .setParameter("lookup", columns.lookup())
                 .setParameter("displayName", "認可契約" + userId)
                 .executeUpdate();
+    }
+
+    /** native INSERT 用に、製品と同じメール暗号列と照合列を生成する。 */
+    public static UserEmailColumns userEmailColumns(EntityManager em, String email) {
+        return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email), emailLookup(em, email));
+    }
+
+    public record UserEmailColumns(String ciphertext, String lookup) {
     }
 
     /** 論理削除済みも含め、メールに一致するユーザー ID を 1 件取得する。 */
