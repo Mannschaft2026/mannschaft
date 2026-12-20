@@ -156,6 +156,18 @@ class UserEmailRotationDdlCheckpointMySqlIT {
         assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class).hasMessageContaining("NOT NULL");
         assertPromotionState();
     }
+    @Test void promotionCheckRejectsMissingSourceConstraint() {
+        prepareApplied();
+        jdbc.execute("ALTER TABLE users MODIFY COLUMN email_lookup VARCHAR(64) NULL");
+        try {
+            assertThatThrownBy(this::checkPromotion).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("NOT NULL");
+            assertPromotionState();
+        } finally {
+            jdbc.execute("ALTER TABLE users MODIFY COLUMN email_lookup VARCHAR(64) NOT NULL");
+        }
+    }
+
     @Test void promotionCheckRejectsUnprovenStop() {
         prepareApplied();
         org.mockito.Mockito.doCallRealMethod().when(quiescence).requireStopped();
