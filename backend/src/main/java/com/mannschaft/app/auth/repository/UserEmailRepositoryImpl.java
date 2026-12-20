@@ -57,7 +57,7 @@ public class UserEmailRepositoryImpl implements UserEmailRepository {
                 .setParameter("a", keys.a()).setParameter("b", keys.b()).getResultList();
         if (rows.isEmpty()) throw new IllegalStateException("メール照合状態を取得できません");
         Object[] first = rows.get(0);
-        var state = new UserEmailRotationState.Snapshot((String) first[0], (String) first[1],
+        var state = new UserEmailRotationState.Snapshot(first[0] == null ? null : first[0].toString(), (String) first[1],
                 ((Number) first[2]).longValue(), (String) first[3], (String) first[4],
                 (String) first[5], (String) first[6]);
         rotationState.requireLookupState(state);
