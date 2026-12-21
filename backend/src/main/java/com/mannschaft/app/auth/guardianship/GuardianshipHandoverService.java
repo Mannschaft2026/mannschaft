@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthPasswordResetService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.service.CareLinkService;
@@ -67,6 +68,7 @@ public class GuardianshipHandoverService {
     private final CareLinkService careLinkService;
     private final UserRepository userRepository;
     private final UserRowLockService userRowLockService;
+    private final UserEmailRotationState userEmailRotationState;
     private final AuthPasswordResetService authPasswordResetService;
     private final AuthenticationCriticalOperationGuard authenticationCriticalOperationGuard;
     private final AuditLogService auditLogService;
@@ -84,7 +86,12 @@ public class GuardianshipHandoverService {
     public void initiateHandover(Long guardianUserId, Long childUserId, String childEmail, String ipAddress) {
         // 1. acting-as（後見切替セッション）中は拒否。本操作は保護者本人の権原で行う。
         authenticationCriticalOperationGuard.assertNotActingAs();
-        // 複数usersをID昇順で先にlockし、旧managed/detachedプロフィールを後から保存しない。
+        String requestedEmail = normalizeOrNull(childEmail);
+        if (requestedEmail != null) {
+            // 新しいメールを登録し得る操作は、照合状態を利用者行より先にロックする。
+            userEmailRotationState.lockForWriter();
+        }
+        // 利用者行はID昇順でロックし、古いプロフィールを後から保存しない。
         userRowLockService.lockAll(guardianUserId, childUserId);
 
         // 2. 有効な保護者リンク検証（IDOR 防止）。リンクなし／他人の子は 403。
@@ -105,7 +112,6 @@ public class GuardianshipHandoverService {
         }
 
         boolean hasUsableEmail = hasRoutableEmail(child);
-        String requestedEmail = normalizeOrNull(childEmail);
 
         String targetEmail;
         boolean registeredNewEmail = false;
