@@ -8,6 +8,8 @@
 
 同じ [回帰試験](../../frontend/tests/unit/composables/useDailyRollCallApi.spec.ts) を修正前 `cc1441516737f501061999b41ffded4462b5cc07` と修正候補で実行した。修正前は実API形式の混在と内訳0件の2ケースで失敗し、403の伝播は成功した。修正候補は3件すべて成功し、変更した3ファイルのESLintも成功した。ローカルの既存モックE2Eはページ初期化で止まったため、合格件数には含めていない。[Frontend CI](https://github.com/Mannschaft2026/mannschaft/actions/runs/50720228668)・[Smoke E2E](https://github.com/Mannschaft2026/mannschaft/actions/runs/50720228562) は成功した。
 
+実装候補SHAの通常CIに加え、保護付きキューの合成SHAでも [Compile & Test](https://github.com/Mannschaft2026/mannschaft/actions/runs/50724459235) と [Task-List PR Gate](https://github.com/Mannschaft2026/mannschaft/actions/runs/50724459133) が成功した。
+
 ## 採用後の実機
 
 2026-12-21 JST。採用後の最新 `main` を検証 runner で固定し、専用BE、FE、MySQL 8.0、Valkey、合成学級データで確認。ブラウザーの通常ログインから日次点呼を開き、4名を画面で登録した。両方のPOSTは HTTP 201。MySQL の保存行も画面の操作と一致した。
