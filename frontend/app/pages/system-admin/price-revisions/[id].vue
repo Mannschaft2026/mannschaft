@@ -76,6 +76,14 @@ function backToList() {
 
 const bands = computed<PriceRevisionBandResponse[]>(() => revision.value?.bands ?? [])
 
+// 回収後に対応が必要な band だけを運営の確認事項として示す。
+function provisionTodo(band: PriceRevisionBandResponse): string {
+  if (band.status === 'READY') return ''
+  if (band.provisionErrorCode === 'RECONCILE_PRICE_NOT_FOUND') return t('billing.priceRevisions.todoPriceNotFound')
+  if (band.provisionErrorCode === 'RECONCILE_ATTRIBUTE_MISMATCH') return t('billing.priceRevisions.todoAttributeMismatch')
+  return ''
+}
+
 /** AC-152: 全 band が READY のときだけ Activate が押せる。 */
 const allBandsReady = computed(() =>
   bands.value.length > 0 && bands.value.every((b) => b.status === 'READY'))
@@ -434,6 +442,7 @@ function onActivateClick() {
                 class="text-xs text-red-600 dark:text-red-400"
                 :aria-label="`band-error-${row.bandNo}`"
               >{{ bandErrorMessage(row.provisionErrorCode) }}</span>
+              <p v-if="provisionTodo(row)" class="mt-2 text-sm" data-testid="provision-recovery-todo">{{ provisionTodo(row) }}</p>
             </template>
           </Column>
         </DataTable>
