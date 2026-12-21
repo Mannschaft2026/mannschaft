@@ -127,6 +127,7 @@
       "cancelSuccessFree": "解約しました。対象機能はすぐに使えなくなります",
       "cancelSuccessPaid": "解約手続きが完了しました。{date}まで引き続き利用できます",
       "cancelError": "解約に失敗しました",
+      "cancelReservedTitle": "解約予約済み",
       "cancelReservationTitle": "解約を予約しますか？",
       "cancelReservationBody": "{endDate}まで利用できます。{nextBillingDate}以降は請求されません。",
       "resumeCancelCta": "解約予約を取り消す",
