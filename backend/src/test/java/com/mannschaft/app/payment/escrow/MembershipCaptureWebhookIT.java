@@ -94,6 +94,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
         assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(subscriptions.findById(subscriptionId).orElseThrow().getStatus()).isEqualTo(MembershipSubscriptionStatus.PENDING);
         assertThat(webhookEvents.findByEventId(eventId).orElseThrow().getProcessStatus()).isNotEqualTo(WebhookProcessStatus.PROCESSED);
+        assertNoNotificationOrRefund();
 
         jdbc.update("UPDATE payment_items SET deleted_at = NULL WHERE id = ?", itemId);
         postSucceeded(1025L).andExpect(status().isOk());
@@ -155,6 +156,14 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
         assertThat(webhookEvents.findByEventId(eventId).orElseThrow().getProcessStatus()).isEqualTo(WebhookProcessStatus.PROCESSED);
         assertThat(escrows.findById(escrowId).orElseThrow().getStatus()).isEqualTo(EscrowStatus.CAPTURED);
         assertThat(ledger.findByEscrowTransactionIdOrderByCreatedAtAsc(escrowId)).hasSize(3);
+        assertNoNotificationOrRefund();
+    }
+
+    private void assertNoNotificationOrRefund() {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id IN (?, ?)",
+                Long.class, PAYER, BENEFICIARY)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM refunds WHERE escrow_transaction_id = ?",
+                Long.class, bytes(escrowId))).isZero();
     }
 
     private void seed(boolean recurring, EscrowStatus escrowStatus) {
