@@ -6960,7 +6960,7 @@ export interface paths {
          * 引継ぎ失敗時の旧契約継続を確認する
          * @description 今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。
          */
-        post: operations["prepare"];
+        post: operations["prepareBillingHandoverRevertApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6976,7 +6976,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["complete"];
+        post: operations["completeBillingHandoverRevertApprovalPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6992,7 +6992,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["begin"];
+        post: operations["beginBillingHandoverRevertApprovalPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7008,7 +7008,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["verify"];
+        post: operations["verifyBillingHandoverRevertApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7024,7 +7024,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["send"];
+        post: operations["sendBillingHandoverRevertApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12720,7 +12720,7 @@ export interface paths {
         get: operations["list_32"];
         put?: never;
         /** 確認通知送信 */
-        post: operations["send_1"];
+        post: operations["send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17277,7 +17277,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** PDF の内部署名トークンを検証する */
-        post: operations["verify_1"];
+        post: operations["verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21536,7 +21536,7 @@ export interface paths {
         get: operations["list_69"];
         put?: never;
         /** 確認通知送信（組織） */
-        post: operations["send_2"];
+        post: operations["send_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22336,7 +22336,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** QRスキャン認証 */
-        post: operations["verify_2"];
+        post: operations["verify_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22713,7 +22713,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["complete_1"];
+        post: operations["complete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24134,7 +24134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["prepare_1"];
+        post: operations["prepareBillingCancelResumeApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24150,7 +24150,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["complete_2"];
+        post: operations["completeBillingCancelResumeApprovalPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24166,7 +24166,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["begin_1"];
+        post: operations["beginBillingCancelResumeApprovalPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24182,7 +24182,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["verify_3"];
+        post: operations["verifyBillingCancelResumeApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24198,7 +24198,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["send_3"];
+        post: operations["sendBillingCancelResumeApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29510,7 +29510,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 居住者確認 */
-        patch: operations["verify_4"];
+        patch: operations["verify_2"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/residents/{id}/move-out": {
@@ -29930,7 +29930,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** チーム来場者予約完了 */
-        patch: operations["complete_3"];
+        patch: operations["complete_1"];
         trace?: never;
     };
     "/api/v1/teams/{teamId}/parking/visitor-reservations/{id}/check-in": {
@@ -32573,7 +32573,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 組織来場者予約完了 */
-        patch: operations["complete_4"];
+        patch: operations["complete_2"];
         trace?: never;
     };
     "/api/v1/organizations/{organizationId}/parking/visitor-reservations/{id}/check-in": {
@@ -33183,7 +33183,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 居住者確認 */
-        patch: operations["verify_5"];
+        patch: operations["verify_3"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/residents/{id}/move-out": {
@@ -33242,7 +33242,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** 協会請求の配信（SENT・通知一斉送信） */
-        patch: operations["send_4"];
+        patch: operations["send_2"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/payment-requests/{id}/cancel": {
@@ -110994,7 +110994,7 @@ export interface operations {
             };
         };
     };
-    prepare: {
+    prepareBillingHandoverRevertApproval: {
         parameters: {
             query?: never;
             header?: never;
@@ -111018,7 +111018,7 @@ export interface operations {
             };
         };
     };
-    complete: {
+    completeBillingHandoverRevertApprovalPasskey: {
         parameters: {
             query?: never;
             header?: never;
@@ -111046,7 +111046,7 @@ export interface operations {
             };
         };
     };
-    begin: {
+    beginBillingHandoverRevertApprovalPasskey: {
         parameters: {
             query?: never;
             header?: never;
@@ -111074,7 +111074,7 @@ export interface operations {
             };
         };
     };
-    verify: {
+    verifyBillingHandoverRevertApprovalEmailCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -111102,7 +111102,7 @@ export interface operations {
             };
         };
     };
-    send: {
+    sendBillingHandoverRevertApprovalEmailCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -122938,7 +122938,7 @@ export interface operations {
             };
         };
     };
-    send_1: {
+    send: {
         parameters: {
             query?: never;
             header?: never;
@@ -131313,7 +131313,7 @@ export interface operations {
             };
         };
     };
-    verify_1: {
+    verify: {
         parameters: {
             query?: never;
             header?: never;
@@ -139772,7 +139772,7 @@ export interface operations {
             };
         };
     };
-    send_2: {
+    send_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -141106,7 +141106,7 @@ export interface operations {
             };
         };
     };
-    verify_2: {
+    verify_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -141786,7 +141786,7 @@ export interface operations {
             };
         };
     };
-    complete_1: {
+    complete: {
         parameters: {
             query?: never;
             header: {
@@ -144113,7 +144113,7 @@ export interface operations {
             };
         };
     };
-    prepare_1: {
+    prepareBillingCancelResumeApproval: {
         parameters: {
             query?: never;
             header?: never;
@@ -144139,7 +144139,7 @@ export interface operations {
             };
         };
     };
-    complete_2: {
+    completeBillingCancelResumeApprovalPasskey: {
         parameters: {
             query?: never;
             header?: never;
@@ -144165,7 +144165,7 @@ export interface operations {
             };
         };
     };
-    begin_1: {
+    beginBillingCancelResumeApprovalPasskey: {
         parameters: {
             query?: never;
             header?: never;
@@ -144191,7 +144191,7 @@ export interface operations {
             };
         };
     };
-    verify_3: {
+    verifyBillingCancelResumeApprovalEmailCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -144217,7 +144217,7 @@ export interface operations {
             };
         };
     };
-    send_3: {
+    sendBillingCancelResumeApprovalEmailCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -153976,7 +153976,7 @@ export interface operations {
             };
         };
     };
-    verify_4: {
+    verify_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -154858,7 +154858,7 @@ export interface operations {
             };
         };
     };
-    complete_3: {
+    complete_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -159994,7 +159994,7 @@ export interface operations {
             };
         };
     };
-    complete_4: {
+    complete_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -161225,7 +161225,7 @@ export interface operations {
             };
         };
     };
-    verify_5: {
+    verify_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -161342,7 +161342,7 @@ export interface operations {
             };
         };
     };
-    send_4: {
+    send_2: {
         parameters: {
             query?: never;
             header?: never;

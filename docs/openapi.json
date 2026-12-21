@@ -33747,7 +33747,7 @@
         ],
         "summary": "引継ぎ失敗時の旧契約継続を確認する",
         "description": "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。",
-        "operationId": "prepare",
+        "operationId": "prepareBillingHandoverRevertApproval",
         "parameters": [
           {
             "name": "scopeType",
@@ -33795,7 +33795,7 @@
         "tags": [
           "billing-handover-revert-approval-controller"
         ],
-        "operationId": "complete",
+        "operationId": "completeBillingHandoverRevertApprovalPasskey",
         "parameters": [
           {
             "name": "scopeType",
@@ -33853,7 +33853,7 @@
         "tags": [
           "billing-handover-revert-approval-controller"
         ],
-        "operationId": "begin",
+        "operationId": "beginBillingHandoverRevertApprovalPasskey",
         "parameters": [
           {
             "name": "scopeType",
@@ -33911,7 +33911,7 @@
         "tags": [
           "billing-handover-revert-approval-controller"
         ],
-        "operationId": "verify",
+        "operationId": "verifyBillingHandoverRevertApprovalEmailCode",
         "parameters": [
           {
             "name": "scopeType",
@@ -33969,7 +33969,7 @@
         "tags": [
           "billing-handover-revert-approval-controller"
         ],
-        "operationId": "send",
+        "operationId": "sendBillingHandoverRevertApprovalEmailCode",
         "parameters": [
           {
             "name": "scopeType",
@@ -53999,7 +53999,7 @@
           "チーム確認通知"
         ],
         "summary": "確認通知送信",
-        "operationId": "send_1",
+        "operationId": "send",
         "parameters": [
           {
             "name": "teamId",
@@ -67228,7 +67228,7 @@
           "PDF Signature Verify"
         ],
         "summary": "PDF の内部署名トークンを検証する",
-        "operationId": "verify_1",
+        "operationId": "verify",
         "requestBody": {
           "content": {
             "application/json": {
@@ -82077,7 +82077,7 @@
           "組織確認通知"
         ],
         "summary": "確認通知送信（組織）",
-        "operationId": "send_2",
+        "operationId": "send_1",
         "parameters": [
           {
             "name": "orgId",
@@ -84281,7 +84281,7 @@
           "QR会員証"
         ],
         "summary": "QRスキャン認証",
-        "operationId": "verify_2",
+        "operationId": "verify_1",
         "requestBody": {
           "content": {
             "application/json": {
@@ -85289,7 +85289,7 @@
         "tags": [
           "recall-session-controller"
         ],
-        "operationId": "complete_1",
+        "operationId": "complete",
         "parameters": [
           {
             "name": "sessionId",
@@ -88749,7 +88749,7 @@
         "tags": [
           "billing-cancel-resume-approval-controller"
         ],
-        "operationId": "prepare_1",
+        "operationId": "prepareBillingCancelResumeApproval",
         "parameters": [
           {
             "name": "contractId",
@@ -88790,7 +88790,7 @@
         "tags": [
           "billing-cancel-resume-approval-controller"
         ],
-        "operationId": "complete_2",
+        "operationId": "completeBillingCancelResumeApprovalPasskey",
         "parameters": [
           {
             "name": "contractId",
@@ -88831,7 +88831,7 @@
         "tags": [
           "billing-cancel-resume-approval-controller"
         ],
-        "operationId": "begin_1",
+        "operationId": "beginBillingCancelResumeApprovalPasskey",
         "parameters": [
           {
             "name": "contractId",
@@ -88872,7 +88872,7 @@
         "tags": [
           "billing-cancel-resume-approval-controller"
         ],
-        "operationId": "verify_3",
+        "operationId": "verifyBillingCancelResumeApprovalEmailCode",
         "parameters": [
           {
             "name": "contractId",
@@ -88913,7 +88913,7 @@
         "tags": [
           "billing-cancel-resume-approval-controller"
         ],
-        "operationId": "send_3",
+        "operationId": "sendBillingCancelResumeApprovalEmailCode",
         "parameters": [
           {
             "name": "contractId",
@@ -104350,7 +104350,7 @@
           "居住者管理（チーム）"
         ],
         "summary": "居住者確認",
-        "operationId": "verify_4",
+        "operationId": "verify_2",
         "parameters": [
           {
             "name": "teamId",
@@ -105921,7 +105921,7 @@
           "チーム来場者予約"
         ],
         "summary": "チーム来場者予約完了",
-        "operationId": "complete_3",
+        "operationId": "complete_1",
         "parameters": [
           {
             "name": "teamId",
@@ -114112,7 +114112,7 @@
           "組織来場者予約"
         ],
         "summary": "組織来場者予約完了",
-        "operationId": "complete_4",
+        "operationId": "complete_2",
         "parameters": [
           {
             "name": "organizationId",
@@ -116397,7 +116397,7 @@
           "居住者管理（組織）"
         ],
         "summary": "居住者確認",
-        "operationId": "verify_5",
+        "operationId": "verify_3",
         "parameters": [
           {
             "name": "orgId",
@@ -116603,7 +116603,7 @@
           "協会請求（協会視点）"
         ],
         "summary": "協会請求の配信（SENT・通知一斉送信）",
-        "operationId": "send_4",
+        "operationId": "send_2",
         "parameters": [
           {
             "name": "orgId",

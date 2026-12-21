@@ -10,6 +10,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -43,28 +44,33 @@ public class BillingCancelResumeApprovalController {
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存契約の解約撤回の本人確認")
     @PostMapping("/prepare")
+    @Operation(operationId = "prepareBillingCancelResumeApproval")
     public ApiResponse<BillingCancelResumeApprovalService.Prepared> prepare(@PathVariable UUID contractId,
             @Valid @RequestBody Prepare input, HttpServletRequest request) {
         return ApiResponse.of(service.prepare(actor(request), contractId, input.version(), input.idempotencyKey()));
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存契約の解約撤回の本人確認")
     @PostMapping("/passkey/begin")
+    @Operation(operationId = "beginBillingCancelResumeApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable UUID contractId,
             @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var a = actor(request); return approvals.beginPasskey(input.transactionId(), service.resolve(a, contractId, input.version(), input.idempotencyKey()).binding());
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存契約の解約撤回の本人確認")
     @PostMapping("/passkey/complete")
+    @Operation(operationId = "completeBillingCancelResumeApprovalPasskey")
     public ApiResponse<String> complete(@PathVariable UUID contractId, @Valid @RequestBody Passkey input, HttpServletRequest request) {
         var a = actor(request); approvals.completePasskey(input.transactionId(), service.resolve(a, contractId, input.version(), input.idempotencyKey()).binding(), input.assertion()); return ApiResponse.of("success");
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存契約の解約撤回の本人確認")
     @PostMapping("/email/send")
+    @Operation(operationId = "sendBillingCancelResumeApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable UUID contractId, @Valid @RequestBody Transaction input, HttpServletRequest request) {
         var a = actor(request); return ApiResponse.of(approvals.sendEmail(input.transactionId(), service.resolve(a, contractId, input.version(), input.idempotencyKey()).binding()));
     }
     @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "既存契約の解約撤回の本人確認")
     @PostMapping("/email/verify")
+    @Operation(operationId = "verifyBillingCancelResumeApprovalEmailCode")
     public ApiResponse<String> verify(@PathVariable UUID contractId, @Valid @RequestBody Email input, HttpServletRequest request) {
         var a = actor(request); approvals.verifyEmail(input.transactionId(), service.resolve(a, contractId, input.version(), input.idempotencyKey()).binding(), input.code()); return ApiResponse.of("success");
     }
