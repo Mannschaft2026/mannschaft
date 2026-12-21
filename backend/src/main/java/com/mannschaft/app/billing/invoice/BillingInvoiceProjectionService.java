@@ -326,9 +326,14 @@ public class BillingInvoiceProjectionService {
      * 日割り・割引・数量が1以外の行は、この flat price の照合では判定できない。
      */
     private Map<String, UUID> resolveRetiredContractBands(InvoiceView invoice, BillingInvoiceOwner owner) {
-        if (!"subscription_cycle".equals(invoice.billingReason()) || owner.contractId() == null
-                || invoice.lines().stream().noneMatch(line -> !line.proration() && line.discountAmount() == 0
-                        && line.quantity().compareTo(BigDecimal.ONE) == 0)) {
+        if (!"subscription_cycle".equals(invoice.billingReason()) || owner.contractId() == null) {
+            return Map.of();
+        }
+        List<InvoiceLineView> flatLines = invoice.lines().stream()
+                .filter(line -> !line.proration() && line.discountAmount() == 0
+                        && line.quantity().compareTo(BigDecimal.ONE) == 0)
+                .toList();
+        if (flatLines.isEmpty()) {
             return Map.of();
         }
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(owner.contractId())
@@ -349,9 +354,14 @@ public class BillingInvoiceProjectionService {
         if (band.getStripePriceRef() == null || band.getStripePriceRef().isBlank()) {
             throw new IllegalStateException("契約の保存済み価格帯にStripe Priceがありません: contract=" + contract.getId());
         }
-        List<InvoiceLineView> candidates = invoice.lines().stream()
-                .filter(line -> band.getStripePriceRef().equals(line.priceRef()) && !line.proration()
-                        && line.discountAmount() == 0 && line.quantity().compareTo(BigDecimal.ONE) == 0)
+        for (InvoiceLineView line : flatLines) {
+            if ((line.subscriptionItem() || invoice.lines().size() == 1)
+                    && (line.priceRef() == null || line.priceRef().isBlank())) {
+                throw new IllegalStateException("継続請求のStripe Priceを確認できません: line=" + line.id());
+            }
+        }
+        List<InvoiceLineView> candidates = flatLines.stream()
+                .filter(line -> band.getStripePriceRef().equals(line.priceRef()))
                 .toList();
         if (candidates.isEmpty()) {
             return Map.of();
@@ -372,7 +382,7 @@ public class BillingInvoiceProjectionService {
             long expectedAmount = inclusive ? band.getAmountIncludingTax() : band.getAmountExcludingTax();
             // taxNameSnapshot はアプリの税マスタ表示名、line.taxName は Stripe の表示名。
             // 名称には共通の正規化・同一性の契約がないため、税率・税額・税込方式を照合する。
-            if (band.getTaxBehavior() == null || line.taxInclusive() != inclusive
+            if (!line.comparableNumbersPresent() || band.getTaxBehavior() == null || line.taxInclusive() != inclusive
                     || line.amount() != expectedAmount || !Objects.equals(line.taxAmount(), band.getTaxAmount())
                     || !Objects.equals(line.taxRateBasisPoints(), band.getTaxRateBasisPoints())) {
                 throw new IllegalStateException("契約の保存済み価格帯と請求明細の金額または税が一致しません: line=" + line.id());

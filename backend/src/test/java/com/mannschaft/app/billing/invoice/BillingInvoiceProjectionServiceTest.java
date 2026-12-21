@@ -317,6 +317,63 @@ class BillingInvoiceProjectionServiceTest {
         }
 
         @Test
+        @DisplayName("保存済み旧価格帯を照合できる場合はStripeの新形式の価格参照も同じ価格帯に結ぶ")
+        void 新形式の価格参照を照合する() {
+            InvoiceView parsed = parseRenewalLine("""
+                    "quantity":1,"amount":1000,"pricing":{"type":"price_details",
+                       "price_details":{"price":"price_old"}},"tax_amounts":[{"amount":100}],
+                    "tax_rates":[{"percentage":"10","display_name":"消費税"}]
+                    """, 1_000, 100);
+            mockInvoiceSave();
+            service.project(parsed, owner, "invoice.paid", 1_770_000_000L);
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            ArgumentCaptor<List<BillingInvoiceLineEntity>> captured = ArgumentCaptor.forClass(List.class);
+            verify(invoiceLineRepository).saveAllAndFlush(captured.capture());
+            assertThat(captured.getValue()).singleElement()
+                    .extracting(BillingInvoiceLineEntity::getPriceBandVersionId).isEqualTo(bandId);
+        }
+
+        @Test
+        @DisplayName("旧価格の単一継続明細にPriceがない場合は再送する")
+        void 価格の識別子が欠けた継続請求は保存しない() {
+            InvoiceView parsed = parseRenewalLine("""
+                    "quantity":1,"amount":999,"tax_amounts":[{"amount":99}],
+                    "tax_rates":[{"percentage":"10","display_name":"消費税"}]
+                    """, 999, 99);
+            assertThatThrownBy(() -> service.project(parsed, owner, "invoice.paid", 1_770_000_000L))
+                    .isInstanceOf(IllegalStateException.class)
+                    .isNotInstanceOf(BillingInvoiceProjectionRejectedException.class);
+            verify(invoiceRepository, never()).saveAndFlush(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"\"quantity\":1", "\"amount\":0"})
+        @DisplayName("明示額0と欠損額、明示数量1と欠損数量を区別する")
+        void 無料でも金額または数量が欠けた場合は保存しない(String numericField) {
+            band.setAmountExcludingTax(0L);
+            band.setAmountIncludingTax(0L);
+            band.setTaxAmount(0L);
+            band.setTaxRateBasisPoints(0);
+            billingContractRepository.findByIdAndDeletedAtIsNull(contractId).orElseThrow().setPriceJpySnapshot(0);
+            InvoiceView parsed = parseRenewalLine(numericField
+                    + ",\"price\":{\"id\":\"price_old\"},\"tax_rates\":[{\"percentage\":\"0\"}]", 0, 0);
+            assertThatThrownBy(() -> service.project(parsed, owner, "invoice.paid", 1_770_000_000L))
+                    .isInstanceOf(IllegalStateException.class)
+                    .isNotInstanceOf(BillingInvoiceProjectionRejectedException.class);
+            verify(invoiceRepository, never()).saveAndFlush(any());
+        }
+
+        private InvoiceView parseRenewalLine(String fields, int subtotal, int tax) {
+            String payload = """
+                    {"id":"in_check","object":"invoice","customer":"cus_unit","subscription":"sub_unit",
+                     "status":"paid","billing_reason":"subscription_cycle","currency":"jpy",
+                     "subtotal":%d,"tax":%d,"total":%d,"lines":{"has_more":false,"data":[
+                       {"id":"il_check","description":"BASIC",%s}]}}
+                    """.formatted(subtotal, tax, subtotal + tax, fields);
+            return new StripeBillingPayloadParser(new ObjectMapper()).parseInvoiceObject(payload).orElseThrow();
+        }
+
+        @Test
         @DisplayName("税名が異なっても税込方式の不一致は再送する")
         void 税込方式は厳密に照合する() {
             assertThatThrownBy(() -> service.project(
