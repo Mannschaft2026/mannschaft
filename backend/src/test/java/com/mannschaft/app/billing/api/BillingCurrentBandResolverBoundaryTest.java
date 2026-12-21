@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -47,7 +48,8 @@ class BillingCurrentBandResolverBoundaryTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository);
+        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                new BillingPriceSnapshotReader(priceVersionRepository, bandRepository));
         revision = revision();
         flatBand = band(1, 1, 20, 1_100L);
         midBand = band(2, 21, 50, 2_200L);
@@ -55,7 +57,7 @@ class BillingCurrentBandResolverBoundaryTest {
 
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
                 .willReturn(List.of(revision));
         given(bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId()))
                 .willReturn(List.of(flatBand, midBand, topBand));
@@ -91,6 +93,32 @@ class BillingCurrentBandResolverBoundaryTest {
         assertThat(resolver.resolveCurrentBand(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 51, NOW))
                 .get().isEqualTo(topBand);
+    }
+
+    @Test
+    void resolvesDueReservationOnFirstReadWithoutPromotingIt() {
+        revision.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        revision.setEffectiveFrom(NOW);
+        List.of(flatBand, midBand, topBand).forEach(band -> {
+            band.setStatus(BillingPriceVersionStatus.SCHEDULED);
+            band.setEffectiveFrom(NOW);
+        });
+
+        assertThat(resolver.resolveCurrentBand(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 20, NOW))
+                .contains(flatBand);
+        assertThat(revision.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+        assertThat(flatBand.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+    }
+
+    @Test
+    void refusesTheReservationWhenAnyBandDoesNotMatchItsRevision() {
+        revision.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        flatBand.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        midBand.setStatus(BillingPriceVersionStatus.SCHEDULED);
+
+        assertThat(resolver.resolveCurrentBand(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 20, NOW)).isEmpty();
     }
 
     private static BillingPriceVersionEntity revision() {

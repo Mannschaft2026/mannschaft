@@ -665,6 +665,8 @@ erDiagram
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
 | `future_reservation_key` | `varchar(200)` | YES | NULL |  |
 | `provision_heartbeat_at` | `datetime(6)` | YES | NULL |  |
+| `multiple_future_allowed` | `tinyint(1)` | NO | `0` |  |
+| `future_start_key` | `datetime(6)` | YES | NULL |  |
 
 ### `billing_quotes`
 

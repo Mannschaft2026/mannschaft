@@ -67,7 +67,7 @@ class PriceRevisionActivationServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.READY);
         BillingPriceBandVersionEntity ready = band(revision, 1, BillingPriceVersionStatus.READY);
         BillingPriceBandVersionEntity notReady = band(revision, 2, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        givenSeries(revision, List.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId()))
                 .willReturn(List.of(ready, notReady));
 
@@ -85,7 +85,7 @@ class PriceRevisionActivationServiceTest {
                 BillingPriceVersionStatus.PROVISIONING,
                 BillingPriceVersionStatus.DRAFT)) {
             BillingPriceVersionEntity revision = revision(status);
-            given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+            givenSeries(revision, List.of(revision));
 
             assertThatThrownBy(() -> service().activate(revision.getId(), revision.getLockVersion(), 700_001L))
                     .as("status=" + status)
@@ -99,11 +99,8 @@ class PriceRevisionActivationServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.READY);
         revision.setEffectiveFrom(NOW.plusSeconds(86_400));
         BillingPriceBandVersionEntity readyBand = band(revision, 1, BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        givenSeries(revision, List.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(readyBand));
-        given(versionRepository.findAllForUpdate(
-                revision.getProductKind(), revision.getProductKey(), revision.getScopeKind()))
-                .willReturn(List.of(revision));
 
         service().activate(revision.getId(), revision.getLockVersion(), 700_001L);
 
@@ -120,11 +117,8 @@ class PriceRevisionActivationServiceTest {
         BillingPriceVersionEntity newRevision = revision(BillingPriceVersionStatus.READY);
         newRevision.setEffectiveFrom(NOW.minusSeconds(1));
         BillingPriceBandVersionEntity newReadyBand = band(newRevision, 1, BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(newRevision.getId())).willReturn(Optional.of(newRevision));
+        givenSeries(newRevision, List.of(oldActive, newRevision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(newRevision.getId())).willReturn(List.of(newReadyBand));
-        given(versionRepository.findAllForUpdate(
-                newRevision.getProductKind(), newRevision.getProductKey(), newRevision.getScopeKind()))
-                .willReturn(List.of(oldActive, newRevision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(oldActive.getId())).willReturn(List.of(oldActiveBand));
 
         service().activate(newRevision.getId(), newRevision.getLockVersion(), 700_001L);
@@ -148,11 +142,8 @@ class PriceRevisionActivationServiceTest {
         BillingPriceVersionEntity futureB = revision(BillingPriceVersionStatus.READY);
         futureB.setEffectiveFrom(NOW.plusSeconds(86_400));
         BillingPriceBandVersionEntity futureBBand = band(futureB, 1, BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(futureB.getId())).willReturn(Optional.of(futureB));
+        givenSeries(futureB, List.of(activeA, futureB));
         given(bandRepository.findAllByPriceVersionIdForUpdate(futureB.getId())).willReturn(List.of(futureBBand));
-        given(versionRepository.findAllForUpdate(
-                futureB.getProductKind(), futureB.getProductKey(), futureB.getScopeKind()))
-                .willReturn(List.of(activeA, futureB));
         given(bandRepository.findAllByPriceVersionIdForUpdate(activeA.getId())).willReturn(List.of(activeABand));
 
         service().activate(futureB.getId(), futureB.getLockVersion(), 700_001L);
@@ -162,16 +153,38 @@ class PriceRevisionActivationServiceTest {
     }
 
     @Test
+    @DisplayName("CMP-260930-2356: Cを末尾確定しても、現行Aの終了はBの開始のまま")
+    void activatingThirdRevisionClosesScheduledPredecessorWithoutExtendingActive() {
+        BillingPriceVersionEntity active = revision(BillingPriceVersionStatus.ACTIVE);
+        active.setEffectiveFrom(NOW.minusSeconds(60));
+        BillingPriceVersionEntity scheduled = revision(BillingPriceVersionStatus.SCHEDULED);
+        scheduled.setEffectiveFrom(NOW.plusSeconds(60));
+        active.setEffectiveUntil(scheduled.getEffectiveFrom());
+        BillingPriceVersionEntity ready = revision(BillingPriceVersionStatus.READY);
+        ready.setEffectiveFrom(NOW.plusSeconds(120));
+        scheduled.setMultipleFutureAllowed(true);
+        BillingPriceBandVersionEntity scheduledBand = band(scheduled, 1, BillingPriceVersionStatus.SCHEDULED);
+        BillingPriceBandVersionEntity readyBand = band(ready, 1, BillingPriceVersionStatus.READY);
+        givenSeries(ready, List.of(active, scheduled, ready));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(ready.getId())).willReturn(List.of(readyBand));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(scheduled.getId())).willReturn(List.of(scheduledBand));
+
+        service().activate(ready.getId(), ready.getLockVersion(), 700_001L);
+
+        assertThat(active.getEffectiveUntil()).isEqualTo(scheduled.getEffectiveFrom());
+        assertThat(scheduled.getEffectiveUntil()).isEqualTo(ready.getEffectiveFrom());
+        assertThat(scheduledBand.getEffectiveUntil()).isEqualTo(ready.getEffectiveFrom());
+        assertThat(ready.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+    }
+
+    @Test
     @DisplayName("AC-110: Aが存在しない(初回投入)場合、Bのactivateは他revisionのeffectiveUntilを書き換えない")
     void activateWithoutExistingActiveDoesNotTouchOthers() {
         BillingPriceVersionEntity onlyRevision = revision(BillingPriceVersionStatus.READY);
         onlyRevision.setEffectiveFrom(NOW.plusSeconds(86_400));
         BillingPriceBandVersionEntity readyBand = band(onlyRevision, 1, BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(onlyRevision.getId())).willReturn(Optional.of(onlyRevision));
+        givenSeries(onlyRevision, List.of(onlyRevision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(onlyRevision.getId())).willReturn(List.of(readyBand));
-        given(versionRepository.findAllForUpdate(
-                onlyRevision.getProductKind(), onlyRevision.getProductKey(), onlyRevision.getScopeKind()))
-                .willReturn(List.of(onlyRevision));
 
         service().activate(onlyRevision.getId(), onlyRevision.getLockVersion(), 700_001L);
 
@@ -183,7 +196,7 @@ class PriceRevisionActivationServiceTest {
     void concurrentActivateOnlyOneSucceedsViaCas() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.READY);
         revision.setEffectiveFrom(NOW.plusSeconds(86_400));
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        givenSeries(revision, List.of(revision));
 
         assertThatThrownBy(() -> service().activate(revision.getId(), revision.getLockVersion() + 1, 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -195,7 +208,7 @@ class PriceRevisionActivationServiceTest {
     @DisplayName("AC-116: activate済みのrevisionに再度activateすると409")
     void reactivatingAlreadyActiveRevisionIsConflict() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.ACTIVE);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        givenSeries(revision, List.of(revision));
 
         assertThatThrownBy(() -> service().activate(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -212,6 +225,75 @@ class PriceRevisionActivationServiceTest {
                 .noneMatch(constructor -> Arrays.stream(constructor.getParameterTypes())
                         .anyMatch(BillingPricePromotionService.class::equals))
                 .as("即時activateとpromoteDueの責務分離（決定4）。BillingPricePromotionServiceは無改修のまま");
+    }
+
+    @Test
+    @DisplayName("先行未確定のBがあれば、後続Cを確定しない")
+    void blocksLaterActivationUntilEarlierRevisionIsResolved() {
+        BillingPriceVersionEntity earlier = revision(BillingPriceVersionStatus.PROVISION_FAILED);
+        earlier.setEffectiveFrom(NOW.plusSeconds(60));
+        BillingPriceVersionEntity later = revision(BillingPriceVersionStatus.READY);
+        later.setEffectiveFrom(NOW.plusSeconds(120));
+        later.setMultipleFutureAllowed(true);
+        givenSeries(later, List.of(earlier, later));
+
+        assertThatThrownBy(() -> service().activate(later.getId(), later.getLockVersion(), 700_001L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+        assertThat(later.getStatus()).isEqualTo(BillingPriceVersionStatus.READY);
+    }
+
+    @Test
+    @DisplayName("明示終了と後続開始の間に空白があっても、先行価格の期間を延長しない")
+    void addingRevisionAfterExplicitEndPreservesGap() {
+        BillingPriceVersionEntity earlier = revision(BillingPriceVersionStatus.SCHEDULED);
+        earlier.setEffectiveFrom(NOW.plusSeconds(60));
+        Instant explicitEnd = NOW.plusSeconds(120);
+        earlier.setEffectiveUntil(explicitEnd);
+        BillingPriceVersionEntity later = revision(BillingPriceVersionStatus.READY);
+        later.setEffectiveFrom(NOW.plusSeconds(180));
+        earlier.setMultipleFutureAllowed(true);
+        givenSeries(later, List.of(earlier, later));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(later.getId()))
+                .willReturn(List.of(band(later, 1, BillingPriceVersionStatus.READY)));
+
+        service().activate(later.getId(), later.getLockVersion(), 700_001L);
+
+        assertThat(earlier.getEffectiveUntil()).isEqualTo(explicitEnd);
+        assertThat(later.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+    }
+
+    @Test
+    @DisplayName("解禁前の旧系列は旧版と同じく現行価格の終期を次の開始まで延長する")
+    void legacySeriesFollowsExistingIntervalRulesBeforeRollout() {
+        BillingPriceVersionEntity active = revision(BillingPriceVersionStatus.ACTIVE);
+        active.setEffectiveFrom(NOW.minusSeconds(60));
+        active.setEffectiveUntil(NOW.plusSeconds(60));
+        BillingPriceBandVersionEntity activeBand = band(active, 1, BillingPriceVersionStatus.ACTIVE);
+        BillingPriceVersionEntity draft = revision(BillingPriceVersionStatus.READY);
+        draft.setEffectiveFrom(NOW.plusSeconds(180));
+        givenSeries(draft, List.of(active, draft));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(draft.getId()))
+                .willReturn(List.of(band(draft, 1, BillingPriceVersionStatus.READY)));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(active.getId()))
+                .willReturn(List.of(activeBand));
+
+        service().activate(draft.getId(), draft.getLockVersion(), 700_001L);
+
+        assertThat(active.getEffectiveUntil()).isEqualTo(draft.getEffectiveFrom());
+        assertThat(activeBand.getEffectiveUntil()).isEqualTo(draft.getEffectiveFrom());
+    }
+
+    private void givenSeries(BillingPriceVersionEntity revision, List<BillingPriceVersionEntity> revisions) {
+        BillingPriceVersionRepository.RevisionSeries series = org.mockito.Mockito.mock(
+                BillingPriceVersionRepository.RevisionSeries.class);
+        given(series.getProductKind()).willReturn(revision.getProductKind());
+        given(series.getProductKey()).willReturn(revision.getProductKey());
+        given(series.getScopeKind()).willReturn(revision.getScopeKind());
+        given(versionRepository.findRevisionSeries(revision.getId())).willReturn(Optional.of(series));
+        given(versionRepository.findAllForUpdate(revision.getProductKind(), revision.getProductKey(),
+                revision.getScopeKind())).willReturn(revisions);
     }
 
     private static BillingPriceVersionEntity revision(BillingPriceVersionStatus status) {

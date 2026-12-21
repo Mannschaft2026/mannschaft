@@ -176,6 +176,7 @@ class BillingPlanChangeGuardExistenceRedIT extends AbstractMySqlIntegrationTest 
             "V227.20260929040838__create_billing_tax_codes.sql",
             "V227.20260929040839__add_billing_price_band_provision_tracking.sql",
             "V227.20260929040840__create_billing_stripe_products.sql",
+            "V305.20261221101622__allow_multiple_future_billing_price_reservations.sql",
             "V9.027__create_promotion_billing_records_table.sql");
 
     @Test
