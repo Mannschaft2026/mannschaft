@@ -78,6 +78,8 @@ export default defineConfig({
         '**/real/action-memo-team-post-split.spec.ts',
         // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する
         '**/real/cmp260902-1017-receipt-void.real.spec.ts',
+        // CMP-260902-0058 は専用 DB と起動済みの検証 BE/FE を要求する。
+        '**/real/cmp260902-0058-shared-schedule-detail.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
