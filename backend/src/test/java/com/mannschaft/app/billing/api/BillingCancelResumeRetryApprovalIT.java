@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -131,15 +132,15 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
                 .thenReturn(Optional.of(new BillingResumeEvidence(SUB, customer, operationId, periodEnd + 1)),
                         Optional.of(new BillingResumeEvidence(SUB, customer, operationId, periodEnd)));
 
-        postSubscriptionUpdated(UUID.randomUUID(), customer, periodEnd);
-        postSubscriptionUpdated(operationId, "cus_other", periodEnd);
+        postSubscriptionUpdated(UUID.randomUUID(), customer, periodEnd).andExpect(status().isOk());
+        postSubscriptionUpdated(operationId, "cus_other", periodEnd).andExpect(status().is5xxServerError());
         assertThat(stripeCallsFor("readResumeEvidence", SUB)).isZero();
-        postSubscriptionUpdated(operationId, customer, periodEnd);
+        postSubscriptionUpdated(operationId, customer, periodEnd).andExpect(status().isOk());
         assertThat(reloadContract(contractId).getCancelledAt()).isNotNull();
         assertThat(pointers.findById(contractId)).isPresent();
 
-        postSubscriptionUpdated(operationId, customer, periodEnd);
-        postSubscriptionUpdated(operationId, customer, periodEnd);
+        postSubscriptionUpdated(operationId, customer, periodEnd).andExpect(status().isOk());
+        postSubscriptionUpdated(operationId, customer, periodEnd).andExpect(status().isOk());
         var recovered = reloadContract(contractId);
         assertThat(recovered.getCancelledAt()).isNull();
         assertThat(recovered.getCurrentPeriodEnd()).isEqualTo(end);
@@ -152,17 +153,16 @@ class BillingCancelResumeRetryApprovalIT extends AbstractBillingCancelResumeApiI
         verifyNoInteractions(approval);
     }
 
-    private void postSubscriptionUpdated(UUID operationId, String customer, long periodEnd) throws Exception {
+    private ResultActions postSubscriptionUpdated(UUID operationId, String customer, long periodEnd) throws Exception {
         String object = """
                 {"id":"%s","object":"subscription","customer":"%s","status":"active",
                  "cancel_at_period_end":false,"current_period_end":%d,"metadata":{"billingOperationId":"%s"}}
                 """.formatted(SUB, customer, periodEnd, operationId);
         String payload = StripeWebhookPayloadFixture.event("evt_resume_recovery_" + UUID.randomUUID(),
                 "customer.subscription.updated", object);
-        mockMvc.perform(post("/api/v1/webhooks/stripe")
+        return mockMvc.perform(post("/api/v1/webhooks/stripe")
                         .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
-                        .contentType(MediaType.APPLICATION_JSON).content(payload))
-                .andExpect(status().isOk());
+                        .contentType(MediaType.APPLICATION_JSON).content(payload));
     }
 
 }
