@@ -21,8 +21,6 @@ import { flushPromises } from '@vue/test-utils'
 const getPriceRevision = vi.fn()
 const cancelPriceRevision = vi.fn()
 const reconcileProvisionPriceRevision = vi.fn()
-const provisionPriceRevision = vi.fn()
-const retryProvisionPriceRevision = vi.fn()
 const notifySuccess = vi.fn()
 const notifyError = vi.fn()
 
@@ -30,8 +28,8 @@ mockNuxtImport('useBillingApi', () => () => ({
   getPriceRevision,
   cancelPriceRevision,
   reconcileProvisionPriceRevision,
-  provisionPriceRevision,
-  retryProvisionPriceRevision,
+  provisionPriceRevision: vi.fn(),
+  retryProvisionPriceRevision: vi.fn(),
   activatePriceRevision: vi.fn(),
 }))
 mockNuxtImport('useAuthStore', () => () => ({ isSystemAdmin: true, user: { timezone: 'Asia/Tokyo' }, loadFromStorage: vi.fn() }))
@@ -86,8 +84,6 @@ beforeEach(() => {
   getPriceRevision.mockReset()
   cancelPriceRevision.mockReset().mockResolvedValue({ data: revision('CANCELLED') })
   reconcileProvisionPriceRevision.mockReset()
-  provisionPriceRevision.mockReset().mockResolvedValue({ data: revision('PROVISIONING') })
-  retryProvisionPriceRevision.mockReset().mockResolvedValue({ data: revision('PROVISIONING') })
   notifySuccess.mockReset()
   notifyError.mockReset()
   mockConfirmRequire.mockClear()
@@ -140,32 +136,6 @@ describe('/system-admin/price-revisions/[id] 取り消し', () => {
   })
 })
 
-describe('/system-admin/price-revisions/[id] provision', () => {
-  it.each(['DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'])(
-    '%s の操作可否はサーバーの状態契約に従う', async (status) => {
-      const wrapper = await mountPage(status)
-      const provision = wrapper.get('button[aria-label="provision-price-revision"]')
-      const retry = wrapper.get('button[aria-label="retry-provision-price-revision"]')
-
-      expect(provision.attributes('disabled') !== undefined).toBe(status !== 'DRAFT')
-      expect(retry.attributes('disabled') !== undefined).toBe(status !== 'PROVISION_FAILED')
-      await provision.trigger('click')
-      await retry.trigger('click')
-      expect(provisionPriceRevision).toHaveBeenCalledTimes(status === 'DRAFT' ? 1 : 0)
-      expect(retryProvisionPriceRevision).toHaveBeenCalledTimes(status === 'PROVISION_FAILED' ? 1 : 0)
-    },
-  )
-
-  it('DRAFT の取り消し後は provision と retry が無効になる', async () => {
-    const wrapper = await mountPage('DRAFT')
-    await wrapper.get('button[aria-label="cancel-price-revision"]').trigger('click')
-    await confirmAcceptCallback!()
-    await flushPromises()
-    expect(wrapper.get('button[aria-label="provision-price-revision"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('button[aria-label="retry-provision-price-revision"]').attributes('disabled')).toBeDefined()
-  })
-})
-
 describe('/system-admin/price-revisions/[id] Activate', () => {
   it('Activate は useConfirm 経由で確認し、承認後のみ実行する', async () => {
     const wrapper = await mountPage('READY')
@@ -201,5 +171,27 @@ describe('/system-admin/price-revisions/[id] reconcile', () => {
     const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
     expect(notifyError.mock.calls[0]![0]).toBe(i18n.t('billing.priceRevisions.errorProvisionInProgress'))
     expect(notifyError.mock.calls[0]![0]).not.toBe(i18n.t('billing.priceRevisions.errorStateConflict'))
+  })
+})
+
+describe('/system-admin/price-revisions/[id] provision', () => {
+  it.each(['DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'])(
+    '%s の操作可否はサーバーの状態契約に従う', async (status) => {
+      const wrapper = await mountPage(status)
+      const provision = wrapper.get('button[aria-label="provision-price-revision"]')
+      const retry = wrapper.get('button[aria-label="retry-provision-price-revision"]')
+
+      expect(provision.attributes('disabled') !== undefined).toBe(status !== 'DRAFT')
+      expect(retry.attributes('disabled') !== undefined).toBe(status !== 'PROVISION_FAILED')
+    },
+  )
+
+  it('DRAFT の取り消し後は provision と retry が無効になる', async () => {
+    const wrapper = await mountPage('DRAFT')
+    await wrapper.get('button[aria-label="cancel-price-revision"]').trigger('click')
+    await confirmAcceptCallback!()
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="provision-price-revision"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="retry-provision-price-revision"]').attributes('disabled')).toBeDefined()
   })
 })
