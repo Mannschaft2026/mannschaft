@@ -66,6 +66,8 @@ export default defineConfig({
         '**/real/team-access-gate/**',
         // CMP-260930-2346 は専用DBを明示する専用設定でのみ実行する（共有DBへの混在を防ぐ）。
         '**/real/cmp-260930-2346-attendance-start.real.spec.ts',
+        // CMP-260930-2356 の確定済み予約は廃棄専用DBでのみ作成する。
+        '**/real/cmp-260930-2356-price-reservations.real.spec.ts',
         // CMP-260910-1608 は専用DB・専用コンテナを検証する設定でのみ実行する（共有DBへの混在を防ぐ）。
         '**/real/g3457-admin-batch-real.spec.ts',
         // 専用設定 playwright-cmp261201-2347-closure.config.ts でのみ実行（閉鎖キー・機能別キーを管理 API で切り替えるため、BE を共有する他 spec と並べない）
@@ -80,6 +82,8 @@ export default defineConfig({
         '**/real/cmp260902-1017-receipt-void.real.spec.ts',
         // CMP-260902-0058 は専用 DB と起動済みの検証 BE/FE を要求する。
         '**/real/cmp260902-0058-shared-schedule-detail.real.spec.ts',
+        // CMP-260901-1246 も専用 MySQL を検証する Playwright 設定だけで実行する。
+        '**/real/cmp260901-1246-calendar-color.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],

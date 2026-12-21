@@ -1,8 +1,13 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
+import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPricePromotionService;
+import com.mannschaft.app.billing.BillingPriceVersionStatus;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.billing.api.dto.CreateBillingQuoteRequest;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.GlobalExceptionHandler;
@@ -22,11 +27,17 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -80,6 +91,45 @@ class BillingQuoteServiceTrialTest {
                         Instant.parse("2028-03-01T00:00:00Z"), clock.instant());
         assertThat(response.initialTotal().amountIncludingTax()).isEqualTo(1000L);
         assertThat(response.nextMonthlyTotal().amountIncludingTax()).isEqualTo(3000L);
+    }
+
+    @Test
+    void firstQuoteAtReservationBoundaryPromotesBeforeLookingUpThePrice() {
+        var bands = mock(BillingPriceBandVersionRepository.class);
+        var promotion = mock(BillingPricePromotionService.class);
+        var customers = mock(BillingCustomerJpaRepository.class);
+        var members = mock(ScopeMemberCountService.class);
+        var calculator = new BillingPriceBandQuoteCalculator(bands, promotion, customers, members);
+        service = new BillingQuoteService(clock, scopeGuard, quoteRepository, calculator);
+        var request = request(EntitlementScopeKind.TEAM, SCOPE_ID, "PRO");
+        var dueBand = BillingPriceBandVersionEntity.builder()
+                .currency("JPY").stripePriceRef("price_due")
+                .amountIncludingTax(3_300L).amountExcludingTax(3_000L).taxAmount(300L)
+                .effectiveFrom(clock.instant()).status(BillingPriceVersionStatus.ACTIVE)
+                .build();
+        dueBand.setId(BAND_ID);
+        var customer = BillingCustomerEntity.builder().build();
+        customer.setId(CUSTOMER_ID);
+        given(members.countActiveMembers(EntitlementScopeKind.TEAM, SCOPE_ID)).willReturn(21);
+        given(customers.findByScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
+                EntitlementScopeKind.TEAM, SCOPE_ID, "ACTIVE")).willReturn(Optional.of(customer));
+        given(bands.findEffectiveCandidates(
+                BillingProductKind.PLAN, "PRO", EntitlementScopeKind.TEAM,
+                List.of(BillingPriceVersionStatus.ACTIVE), clock.instant(), 21))
+                .willReturn(List.of(dueBand));
+        given(quoteRepository.save(any(BillingQuoteSnapshot.class))).willAnswer(call -> call.getArgument(0));
+
+        var response = service.create(ACTOR_ID, request, "00000000-0000-0000-0000-000000000005");
+
+        var priceSelection = inOrder(promotion, bands);
+        priceSelection.verify(promotion).promoteDue(
+                BillingProductKind.PLAN, "PRO", EntitlementScopeKind.TEAM, clock.instant());
+        priceSelection.verify(bands).findEffectiveCandidates(
+                BillingProductKind.PLAN, "PRO", EntitlementScopeKind.TEAM,
+                List.of(BillingPriceVersionStatus.ACTIVE), clock.instant(), 21);
+        assertThat(response.nextMonthlyTotal().amountIncludingTax()).isEqualTo(3_300L);
+        verify(quoteRepository).save(argThat(snapshot ->
+                BAND_ID.equals(snapshot.priceBandVersionId()) && "price_due".equals(snapshot.stripePriceRef())));
     }
 
     @ParameterizedTest(name = "scopeId={0}")

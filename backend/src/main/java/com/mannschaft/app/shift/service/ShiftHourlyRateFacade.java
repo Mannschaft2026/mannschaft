@@ -16,8 +16,7 @@ import java.util.List;
  * 認可を {@code @Transactional} の {@link ShiftHourlyRateService} の中で行うと tx 入口から他ドメインの Repository へ
  * 到達してしまう（D-3T）。そのため認可を本クラス（tx なし）で済ませ、{@link ShiftHourlyRateService} は
  * 認可なしの tx 本体に徹する。本クラスは {@code @Transactional} を<b>付けない</b>（クラスにもメソッドにも）。
- * Controller は参照系では本クラスだけを呼ぶ（登録・訂正は従来どおり {@link ShiftHourlyRateService#createHourlyRate}、
- * 削除は {@link ShiftHourlyRateDeletionFacade}）。</p>
+ * Controller は参照系では本クラスだけを呼び、登録・訂正は {@link ShiftHourlyRateService#createHourlyRate} を呼ぶ。</p>
  *
  * <p>SYSTEM_ADMIN は特別扱いしない（チームロールを持たない SYSTEM_ADMIN は拒否。
  * docs/security/03_role_authority_model.md §3.6）。名前を {@code *AccessService} / {@code *AccessGate} にしないのは、

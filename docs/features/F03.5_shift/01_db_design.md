@@ -370,6 +370,7 @@ INDEX idx_hourly_rates_team (team_id, user_id)                                 -
 
 **制約・備考**
 - 時給は履歴管理。改定時は新しい `effective_from` のレコードを追加し、過去の時給は保持（過去シフトの給与概算に使用）
+- 時給履歴は、同一適用開始日の登録による訂正を行う。時給設定を削除する画面や API は提供しない（CMP-261014-1423）
 - 現在の時給 = `effective_from <= TODAY` の最新レコード
 - 時給の閲覧権限: **本人 + ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）のみ**。他メンバーの時給は非公開
 - 時給の登録・同日訂正: 当該チームの **ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN は特別扱いしない（CMP-261125-2114 で既存例外を廃止。CMP-261021-0659 で閲覧権限とは分離済み）

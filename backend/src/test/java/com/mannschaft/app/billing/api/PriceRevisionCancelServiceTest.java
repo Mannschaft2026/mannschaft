@@ -59,7 +59,7 @@ class PriceRevisionCancelServiceTest {
         BillingPriceBandVersionEntity b2 = PriceRevisionProvisionServiceTest.band(revision, 2, "txcd_99999999");
         b1.setStatus(status == BillingPriceVersionStatus.READY ? BillingPriceVersionStatus.READY : status);
         b2.setStatus(BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1, b2));
 
         PriceRevisionResponse response = service().cancel(revision.getId(), revision.getLockVersion(), 700_001L);
@@ -78,7 +78,7 @@ class PriceRevisionCancelServiceTest {
     @DisplayName("PROVISIONING（実行中）・SCHEDULED/ACTIVE/RETIRED（販売に関与済み）・CANCELLED は409で何も変えない")
     void nonCancellableStatusesAreConflict(BillingPriceVersionStatus status) {
         BillingPriceVersionEntity revision = PriceRevisionProvisionServiceTest.revision(status);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> service().cancel(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -93,7 +93,7 @@ class PriceRevisionCancelServiceTest {
     @DisplayName("lockVersion 不一致は409（CAS）")
     void lockVersionMismatchIsConflict() {
         BillingPriceVersionEntity revision = PriceRevisionProvisionServiceTest.revision(BillingPriceVersionStatus.DRAFT);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> service().cancel(revision.getId(), revision.getLockVersion() + 1, 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -106,7 +106,7 @@ class PriceRevisionCancelServiceTest {
     @DisplayName("存在しない id は404")
     void unknownIdIsNotFound() {
         UUID missing = UUID.randomUUID();
-        given(versionRepository.findByIdAndDeletedAtIsNull(missing)).willReturn(Optional.empty());
+        given(versionRepository.findByIdForProvisionUpdate(missing)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().cancel(missing, 0L, 700_001L))
                 .isInstanceOf(BusinessException.class)

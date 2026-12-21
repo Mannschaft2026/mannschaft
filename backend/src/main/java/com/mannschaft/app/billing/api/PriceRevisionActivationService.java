@@ -11,17 +11,20 @@ import com.mannschaft.app.billing.api.dto.PriceRevisionResponse;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * 試練隊（第2陣）G群: {@code POST /price-revisions/{id}/activate}（第6版・future 単一制限で全面改訂）。
+ * 試練隊（第2陣）G群: {@code POST /price-revisions/{id}/activate}。
  *
  * <p>全 band READY のときだけ activate が成功する（AC-105）。即時 activate は本サービス自身が
  * 同一トランザクションで旧 ACTIVE → RETIRED・対象 → ACTIVE を直接書き込む。
@@ -32,6 +35,9 @@ import java.util.UUID;
  */
 @Service
 public class PriceRevisionActivationService {
+
+    @Value("${mannschaft.billing.multiple-future-reservations-enabled:false}")
+    private boolean multipleFutureReservationsEnabled;
 
     private final BillingPriceVersionRepository versionRepository;
     private final BillingPriceBandVersionRepository bandRepository;
@@ -51,54 +57,46 @@ public class PriceRevisionActivationService {
 
     @Transactional
     public PriceRevisionResponse activate(UUID id, long lockVersion, Long actorId) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionRepository.RevisionSeries series = versionRepository.findRevisionSeries(id)
+                .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
+        List<BillingPriceVersionEntity> siblings = versionRepository.findAllForUpdate(
+                series.getProductKind(), series.getProductKey(), series.getScopeKind());
+        BillingPriceVersionEntity revision = siblings.stream()
+                .filter(sibling -> id.equals(sibling.getId()))
+                .findFirst()
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
 
-        // AC-115: lockVersion CAS。
         if (revision.getLockVersion() == null || revision.getLockVersion() != lockVersion) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);
         }
-        // AC-106/AC-116: READY 以外（DRAFT/PROVISIONING/PROVISION_FAILED/SCHEDULED/ACTIVE/RETIRED）は409。
         if (revision.getStatus() != BillingPriceVersionStatus.READY) {
             throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
         }
 
+        // 解禁前は旧版と同じ区間更新を維持する。一度解禁した系列は、
+        // 作成を再び無効化しても確定済み予約の順序・終期を守る。
+        boolean multipleFutureSeries = multipleFutureReservationsEnabled
+                || siblings.stream().anyMatch(BillingPriceVersionEntity::isMultipleFutureAllowed);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant from = revision.getEffectiveFrom();
+        BillingPriceVersionEntity previous = multipleFutureSeries
+                ? validateScheduleOrder(revision, siblings, now)
+                : siblings.stream()
+                        .filter(sibling -> sibling.getStatus() == BillingPriceVersionStatus.ACTIVE)
+                        .findFirst()
+                        .orElse(null);
+
         List<BillingPriceBandVersionEntity> bands = bandRepository.findAllByPriceVersionIdForUpdate(id);
-        // AC-105: 1件でもREADYでなければ409（bandが1件も無い場合も不正として拒否する）。
-        boolean allReady = !bands.isEmpty()
-                && bands.stream().allMatch(band -> band.getStatus() == BillingPriceVersionStatus.READY);
-        if (!allReady) {
+        if (bands.isEmpty() || bands.stream().anyMatch(band -> band.getStatus() != BillingPriceVersionStatus.READY)) {
             throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
         }
 
-        Instant now = clock.instant();
-        boolean immediate = !revision.getEffectiveFrom().isAfter(now);
-
-        List<BillingPriceVersionEntity> siblings = versionRepository.findAllForUpdate(
-                revision.getProductKind(), revision.getProductKey(), revision.getScopeKind());
-        BillingPriceVersionEntity previousActive = siblings.stream()
-                .filter(sibling -> sibling.getStatus() == BillingPriceVersionStatus.ACTIVE
-                        && !sibling.getId().equals(revision.getId()))
-                .findFirst()
-                .orElse(null);
-
-        if (previousActive != null) {
-            // AC-109: SCHEDULED化のみでも、旧ACTIVEのeffectiveUntilは同一Tx内でB.effectiveFromに揃える。
-            previousActive.setEffectiveUntil(revision.getEffectiveFrom());
-            List<BillingPriceBandVersionEntity> previousActiveBands =
-                    bandRepository.findAllByPriceVersionIdForUpdate(previousActive.getId());
-            for (BillingPriceBandVersionEntity previousBand : previousActiveBands) {
-                previousBand.setEffectiveUntil(revision.getEffectiveFrom());
-                if (immediate) {
-                    // AC-108/AC-108a: 即時activateは旧ACTIVEをRETIREDへ直接書き込む（promoteDueは呼ばない）。
-                    previousBand.setStatus(BillingPriceVersionStatus.RETIRED);
-                }
-            }
-            if (immediate) {
-                previousActive.setStatus(BillingPriceVersionStatus.RETIRED);
-            }
-            versionRepository.save(previousActive);
-            bandRepository.saveAll(previousActiveBands);
+        // AがACTIVEでも、確定済みBがあればCはBの直後に接続する。
+        // BがまだSCHEDULEDの場合は、時刻境界をまたいだ適用を同じ遅延昇格経路に任せる。
+        boolean immediate = !from.isAfter(now)
+                && (previous == null || previous.getStatus() != BillingPriceVersionStatus.SCHEDULED);
+        if (previous != null && previous.getStatus() != BillingPriceVersionStatus.RETIRED) {
+            closePredecessor(previous, from, immediate, multipleFutureSeries);
         }
 
         BillingPriceVersionStatus targetStatus =
@@ -122,6 +120,65 @@ public class PriceRevisionActivationService {
                 "{\"revisionId\":\"" + revision.getId() + "\",\"status\":\"" + revision.getStatus() + "\"}");
 
         return toResponse(revision, bands);
+    }
+
+    private BillingPriceVersionEntity validateScheduleOrder(
+            BillingPriceVersionEntity revision, List<BillingPriceVersionEntity> siblings, Instant now) {
+        Instant from = revision.getEffectiveFrom();
+        if (from.isBefore(now)) {
+            throw new BusinessException(PriceRevisionErrorCode.INVALID_EFFECTIVE_PERIOD);
+        }
+        if (siblings.stream().anyMatch(sibling -> sibling.getStatus().isUnconfirmedPriceRevision()
+                && sibling.getEffectiveFrom().isBefore(from))) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+        }
+
+        BillingPriceVersionEntity previous = siblings.stream()
+                .filter(PriceRevisionActivationService::isPublished)
+                .max(Comparator.comparing(BillingPriceVersionEntity::getEffectiveFrom))
+                .orElse(null);
+        if (previous != null && !from.isAfter(previous.getEffectiveFrom())) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+        }
+        if (previous != null && previous.getEffectiveUntil() != null
+                && previous.getEffectiveUntil().isAfter(from)) {
+            throw new BusinessException(PriceRevisionErrorCode.REVISION_OVERLAP);
+        }
+        return previous;
+    }
+
+    private static boolean isPublished(BillingPriceVersionEntity revision) {
+        return switch (revision.getStatus()) {
+            case SCHEDULED, ACTIVE, RETIRED -> true;
+            default -> false;
+        };
+    }
+
+    private void closePredecessor(BillingPriceVersionEntity previous, Instant from, boolean immediate,
+            boolean preserveExplicitEnd) {
+        boolean updateEnd = !preserveExplicitEnd || previous.getEffectiveUntil() == null;
+        if (!updateEnd && !immediate) {
+            return;
+        }
+
+        List<BillingPriceBandVersionEntity> previousBands =
+                bandRepository.findAllByPriceVersionIdForUpdate(previous.getId());
+        if (previousBands.isEmpty() || previousBands.stream().anyMatch(band ->
+                band.getStatus() != previous.getStatus()
+                        || !java.util.Objects.equals(band.getEffectiveFrom(), previous.getEffectiveFrom())
+                        || !java.util.Objects.equals(band.getEffectiveUntil(), previous.getEffectiveUntil()))) {
+            throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
+        }
+        if (updateEnd) {
+            previous.setEffectiveUntil(from);
+            previousBands.forEach(band -> band.setEffectiveUntil(from));
+        }
+        if (immediate) {
+            previous.setStatus(BillingPriceVersionStatus.RETIRED);
+            previousBands.forEach(band -> band.setStatus(BillingPriceVersionStatus.RETIRED));
+        }
+        versionRepository.save(previous);
+        bandRepository.saveAll(previousBands);
     }
 
     private PriceRevisionResponse toResponse(

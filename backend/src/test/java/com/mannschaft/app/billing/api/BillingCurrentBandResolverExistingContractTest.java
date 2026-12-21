@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -48,7 +49,8 @@ class BillingCurrentBandResolverExistingContractTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository);
+        resolver = new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                new BillingPriceSnapshotReader(priceVersionRepository, bandRepository));
         revision = revision();
         oldBand = band(1, 1, 20, 1_100L);
         newBandForIncreasedCount = band(2, 21, 50, 2_200L);
@@ -75,7 +77,7 @@ class BillingCurrentBandResolverExistingContractTest {
     void nextQuoteSelectsNewBandAfterBoundaryCrossing() {
         given(priceVersionRepository.findEffectiveCandidates(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
-                List.of(BillingPriceVersionStatus.ACTIVE), NOW))
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
                 .willReturn(List.of(revision));
         given(bandRepository.findByPriceVersionIdAndDeletedAtIsNullOrderByBandNoAsc(revision.getId()))
                 .willReturn(List.of(oldBand, newBandForIncreasedCount));

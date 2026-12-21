@@ -73,6 +73,30 @@ class PriceRevisionSingleFutureConstraintIT extends AbstractMySqlIntegrationTest
                 BillingProductKind.PLAN, productKey, EntitlementScopeKind.TEAM)).hasSize(2);
     }
 
+    @Test
+    @DisplayName("新規行は開始日時単位、旧行は従来の1本制限で守られる")
+    void multipleFutureRowsHaveDistinctStartsWhileLegacyRowsKeepTheirConstraint() {
+        String product = "SFIT" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        BillingPriceVersionEntity first = revision(product, 1L, BillingPriceVersionStatus.DRAFT);
+        versionRepository.saveAndFlush(first);
+
+        BillingPriceVersionEntity later = revision(product, 2L, BillingPriceVersionStatus.SCHEDULED);
+        later.setMultipleFutureAllowed(true);
+        versionRepository.saveAndFlush(later);
+
+        BillingPriceVersionEntity duplicate = revision(product, 3L, BillingPriceVersionStatus.READY);
+        duplicate.setMultipleFutureAllowed(true);
+        duplicate.setEffectiveFrom(first.getEffectiveFrom());
+        assertThatThrownBy(() -> versionRepository.saveAndFlush(duplicate))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(failure -> assertThat(rootMessage(failure)).contains("uk_bpv_future_start"));
+
+        BillingPriceVersionEntity additionalLegacy = revision(product, 4L, BillingPriceVersionStatus.DRAFT);
+        assertThatThrownBy(() -> versionRepository.saveAndFlush(additionalLegacy))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(failure -> assertThat(rootMessage(failure)).contains("uk_bpv_single_future"));
+    }
+
     private static String rootMessage(Throwable e) {
         Throwable root = e;
         while (root.getCause() != null) {
