@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { SwitchableChild } from '~/types/guardianship'
 import type { MembershipApprovalPreview, SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
@@ -30,6 +31,7 @@ import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
  */
 definePageMeta({ middleware: 'auth' })
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { t, locale } = useI18n()
 const { formatDate } = useDatetime()
 const route = useRoute()
@@ -302,7 +304,7 @@ async function completeCardApproval() {
   if (!id || processing.value) return
   processing.value = true
   try {
-    const { data } = await subscriptionApi.createSetupIntent(id)
+    const { data } = await runStripeOperation(() => subscriptionApi.createSetupIntent(id))
     if (!data.clientSecret || !data.setupIntentId) {
       pageError.value = t('payment.membership.subscribe.genericError')
       return
@@ -326,7 +328,7 @@ async function finalizeSubscription(setupIntentId: string) {
   step.value = 'confirm'
   try {
     const beneficiary = beneficiaryUserId.value
-    await subscriptionApi.confirmPaymentMethod({ setupIntentId })
+    await runStripeOperation(() => subscriptionApi.confirmPaymentMethod({ setupIntentId }))
     pendingSubscription.value = { beneficiaryUserId: beneficiary, idempotencyKey: newIdempotencyKey() }
     await prepareSubscriptionApproval()
   } catch (err) {
@@ -357,7 +359,7 @@ async function executeSubscription() {
   processing.value = true
   pageError.value = null
   try {
-    await subscriptionApi.subscribe(itemId.value, { ...pending, transactionId: id })
+    await runStripeOperation(() => subscriptionApi.subscribe(itemId.value, { ...pending, transactionId: id }))
     approvedSubscriptionId.value = null
     pendingSubscription.value = null
     step.value = 'done'
@@ -747,7 +749,7 @@ onMounted(initialize)
       </section>
     </template>
     <PurchaseReauthDialog
-      v-if="cardApprovalId"
+      stripe-notice      v-if="cardApprovalId"
       :open="true"
       :item="$t('payment.membership.subscribe.stepCard')"
       :passkey-available="cardApproval.passkeyAvailable.value"
@@ -759,7 +761,7 @@ onMounted(initialize)
       @authenticated="completeCardApproval"
     />
     <PurchaseReauthDialog
-      v-if="subscriptionQuote"
+      stripe-notice      v-if="subscriptionQuote"
       :open="true"
       :organization="subscriptionQuote.payeeName || undefined"
       :item="subscriptionQuote.itemName"

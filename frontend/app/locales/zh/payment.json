@@ -315,6 +315,11 @@
     "ticket": {
       "create_success": "已添加商品"
     },
+    "stripeOperation": {
+      "before": "确认后，此操作将发送到 Stripe。请保持此页面打开，看到结果前请勿刷新。",
+      "pending": "Stripe 正在处理此操作。看到结果前，请勿关闭或刷新此页面。",
+      "delayed": "Stripe 处理时间比平时长。如果未显示结果，请先查看交易状态，再重复操作。"
+    },
     "purchaseReauth": {
       "paymentMethod": "付款方式",
       "verifiedEmailRequired": "电子邮件验证需要已验证的账户邮箱。请使用通行密钥验证身份。",

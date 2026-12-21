@@ -315,6 +315,11 @@
     "ticket": {
       "create_success": "Produkt hinzugefügt"
     },
+    "stripeOperation": {
+      "before": "Mit der Bestätigung wird dieser Vorgang an Stripe gesendet. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",
+      "pending": "Stripe verarbeitet den Vorgang. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",
+      "delayed": "Die Verarbeitung bei Stripe dauert länger als üblich. Falls kein Ergebnis angezeigt wird, prüfen Sie den Transaktionsstatus, bevor Sie den Vorgang wiederholen."
+    },
     "purchaseReauth": {
       "paymentMethod": "Zahlungsmethode",
       "verifiedEmailRequired": "Für die Bestätigung per E-Mail ist eine verifizierte Kontoadresse erforderlich. Bestätigen Sie Ihre Identität mit einem Passkey.",

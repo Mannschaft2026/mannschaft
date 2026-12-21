@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
 import { parseApiError } from '~/utils/apiError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -8,6 +9,7 @@ definePageMeta({ middleware: 'auth', layout: 'default' })
 const POLL_INTERVAL_MS = 1000
 const MAX_POLL_ATTEMPTS = 20
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const route = useRoute()
 const { t, locale } = useI18n()
 const paymentRequestApi = usePaymentRequestApi()
@@ -159,7 +161,7 @@ async function startPayment(): Promise<void> {
   try {
     const approvalId = currentApprovalId()
     if (!approvalId) throw new Error('approval missing')
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId, approvalId)
+    const response = await runStripeOperation(() => paymentRequestApi.payPaymentRequest(id, detailId, approvalId))
     if (!isCurrent()) return
     if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
     clientSecret.value = response.data.clientSecret
@@ -193,7 +195,7 @@ async function resumePayment(): Promise<void> {
   let needsApproval = false
   startingPayment.value = true
   try {
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId, approvalId)
+    const response = await runStripeOperation(() => paymentRequestApi.payPaymentRequest(id, detailId, approvalId))
     if (!isCurrent()) return
     if (!response.data.clientSecret) {
       if ((await fetchDetail())?.status === 'PAID') return
@@ -328,7 +330,7 @@ onUnmounted(() => {
       </div>
     </SectionCard>
     <PurchaseReauthDialog
-      :open="approvalOpen"
+      stripe-notice      :open="approvalOpen"
       :organization="prepared?.payeeName ?? ''"
       :item="prepared?.title ?? ''"
       :amount="prepared ? new Intl.NumberFormat(locale, { style: 'currency', currency: prepared.currency }).format(prepared.amount) : ''"

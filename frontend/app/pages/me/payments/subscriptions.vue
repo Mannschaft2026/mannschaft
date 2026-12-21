@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type {
   MembershipApprovalPreview,
   MembershipSubscriptionListItem,
@@ -22,6 +23,7 @@ import {
  */
 definePageMeta({ middleware: 'auth' })
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { t, locale } = useI18n()
 const api = useMembershipSubscriptionApi()
 const notification = useNotification()
@@ -237,7 +239,7 @@ async function executeResume() {
   if (!sub || !quote || processing.value) return
   processing.value = true
   try {
-    await api.resumeSubscription(sub.id, quote.transactionId)
+    await runStripeOperation(() => api.resumeSubscription(sub.id, quote.transactionId))
     notification.success(t('payment.membership.subscription.resumeSuccess'))
   } catch (err) {
     if (!isSubscriptionServerError(err)) notification.error(actionErrorMessage('resume', err))
@@ -419,7 +421,7 @@ onMounted(() => load())
     </template>
 
     <PurchaseReauthDialog
-      v-if="resumeQuote"
+      stripe-notice      v-if="resumeQuote"
       :open="true"
       :item="resumeQuote.itemName"
       :organization="resumeQuote.payeeName || undefined"

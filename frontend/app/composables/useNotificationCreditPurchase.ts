@@ -1,3 +1,4 @@
+import { useStripeOperationNotice } from './useStripeOperationNotice'
 import type {
   NotificationCreditApprovalTransaction, NotificationCreditPackage,
   NotificationCreditPaymentIntent, NotificationCreditSavedCard,
@@ -17,6 +18,7 @@ export function useNotificationCreditPurchase(options: {
 }) {
   const { orgId, paymentMode, savedCards, packages, reload } = options
   const { t } = useI18n()
+  const { run: runStripeOperation } = useStripeOperationNotice()
   const toast = useToast()
   const creditApi = useNotificationCreditApi()
   const { confirmPaymentAction } = useStripeSetup()
@@ -153,7 +155,7 @@ export function useNotificationCreditPurchase(options: {
     finishingPayment.value = true
     paymentNeedsRetry.value = false
     try {
-      const res = await creditApi.createCheckout(id, tx.packageId, tx.transactionId)
+      const res = await runStripeOperation(() => creditApi.createCheckout(id, tx.packageId, tx.transactionId))
       if (current === generation && id === orgId.value) window.location.href = res.data.checkoutUrl
     } catch (error) {
       if (current !== generation || id !== orgId.value) return
@@ -207,7 +209,7 @@ export function useNotificationCreditPurchase(options: {
         paymentNeedsRetry.value = true
         return
       }
-      const confirmation = (await creditApi.confirmPaymentIntent(id, result.purchaseId)).data
+      const confirmation = (await runStripeOperation(() => creditApi.confirmPaymentIntent(id, result.purchaseId))).data
       if (current !== generation || id !== orgId.value) return
       if (confirmation.status === 'requires_action') {
         paymentNeedsRetry.value = true
@@ -235,8 +237,8 @@ export function useNotificationCreditPurchase(options: {
     paymentNeedsRetry.value = false
     try {
       const res = purchaseId
-        ? await creditApi.confirmPaymentIntent(id, purchaseId)
-        : request && await creditApi.createPaymentIntent(id, request)
+        ? await runStripeOperation(() => creditApi.confirmPaymentIntent(id, purchaseId))
+        : request && await runStripeOperation(() => creditApi.createPaymentIntent(id, request))
       if (res) await showPaymentResult(res.data, id, current)
     } catch (error) {
       if (current !== generation || id !== orgId.value) return

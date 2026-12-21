@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 /** 募集謝礼の確定内容を承認し、既存 PaymentIntent の確認を進める。 */
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const marketPaymentApi = useMarketPaymentApi()
 const { mountPaymentElement, confirmPayment } = useStripeSetup()
 const approval = useEscrowPaymentApproval()
@@ -139,7 +142,7 @@ async function approved() {
   const generation = approvalGeneration
   submitting.value = true
   try {
-    const secret = await approval.paymentIntent()
+    const secret = await runStripeOperation(approval.paymentIntent)
     if (generation !== approvalGeneration || !props.visible || !view.value) return
     view.value = { ...view.value, clientSecret: secret }
     await mountElement(secret)
@@ -371,6 +374,7 @@ function extractHttpStatus(e: unknown): number | null {
         :disabled="loading || submitting"
         @click="load"
       />
+      <StripeOperationNotice v-if="needsConfirm" phase="before" />
       <!-- clientSecret あり: 与信・即時徴収確認 -->
       <Button
         v-if="needsConfirm"
@@ -390,7 +394,7 @@ function extractHttpStatus(e: unknown): number | null {
     </template>
   </Dialog>
   <PurchaseReauthDialog
-    v-if="approval.prepared.value"
+    stripe-notice    v-if="approval.prepared.value"
     :open="reauthOpen"
     :organization="approval.prepared.value.payeeName"
     :item="approval.prepared.value.listingTitle"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 /**
  * F20.1 U-1: プラン一覧（カタログ）。
  *
@@ -17,6 +18,7 @@ import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ middleware: 'auth' })
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { t, locale } = useI18n()
 const { formatDateTime } = useDatetime()
 const route = useRoute()
@@ -233,7 +235,7 @@ async function executeCheckout(approval: CheckoutApproval) {
     || confirmTarget.value?.planKey !== approval.productKey) return
   confirmSubmitting.value = true
   try {
-    const { data } = await billingApi.createApprovedCheckout(approval.quoteId, approval.transactionId)
+    const { data } = await runStripeOperation(() => billingApi.createApprovedCheckout(approval.quoteId, approval.transactionId))
     if (!data.checkoutUrl) throw new Error('billing_checkout_url_missing')
     checkoutRedirecting.value = true
     confirmVisible.value = false
@@ -451,7 +453,7 @@ onMounted(async () => {
       </template>
     </Dialog>
     <PurchaseReauthDialog
-      v-if="checkoutApproval"
+      stripe-notice      v-if="checkoutApproval"
       :open="true"
       :organization="scopeKind === 'USER' ? undefined : queryScopeSlug"
       :item="confirmTarget?.displayNameKey ? t(confirmTarget.displayNameKey) : checkoutApproval.productKey"

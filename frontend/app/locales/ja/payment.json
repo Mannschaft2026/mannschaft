@@ -315,6 +315,11 @@
     "ticket": {
       "create_success": "商品を追加しました"
     },
+    "stripeOperation": {
+      "before": "この操作を確定するとStripeへ送信します。結果が表示されるまで、この画面を閉じたり更新したりしないでください。",
+      "pending": "Stripeで処理中です。結果が表示されるまで、画面を閉じたり更新したりしないでください。",
+      "delayed": "Stripeの処理に時間がかかっています。結果が表示されない場合は、同じ操作をやり直す前に取引の状況を確認してください。"
+    },
     "purchaseReauth": {
       "paymentMethod": "支払い方法",
       "verifiedEmailRequired": "確認済みの登録メールが必要です。パスキーで本人確認してください。",

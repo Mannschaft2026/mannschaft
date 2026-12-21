@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import { parseApiError } from '~/utils/apiError'
@@ -6,6 +7,7 @@ import { parseApiError } from '~/utils/apiError'
 const props = defineProps<{ visible: boolean, scopeType: 'team' | 'organization', scopeId: string, itemId: number, paymentId: number, recovery?: boolean }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; submitted: [status: 'SUBMITTED' | 'SUCCEEDED'] }>()
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const approval = useMemberRefundApproval()
 const loading = ref(false)
 const reauthOpen = ref(false)
@@ -35,7 +37,7 @@ async function execute() {
   loading.value = true
   error.value = ''
   try {
-    const response = await approval.execute()
+    const response = await (props.recovery ? approval.execute() : runStripeOperation(approval.execute))
     if (current !== generation || !props.visible) return
     if (!['SUBMITTED', 'SUCCEEDED'].includes(response.data.status)) throw new Error('refund_not_submitted')
     emit('submitted', response.data.status as 'SUBMITTED' | 'SUCCEEDED')
@@ -72,7 +74,7 @@ watch(() => [props.visible, props.scopeType, props.scopeId, props.itemId, props.
     </template>
   </Dialog>
   <PurchaseReauthDialog
-    v-if="approval.prepared.value"
+    :stripe-notice="!recovery"    v-if="approval.prepared.value"
     :key="approval.prepared.value.transactionId"
     :open="reauthOpen"
     :organization="approval.prepared.value.scopeName"

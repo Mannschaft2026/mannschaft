@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { PayableDueItem } from '~/types/payment'
 import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
 import type { BatchPrepared, BatchSelection } from '~/composables/usePayableDuesApi'
@@ -19,6 +20,7 @@ import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const route = useRoute()
 const router = useRouter()
 const payableDuesApi = usePayableDuesApi()
@@ -210,7 +212,7 @@ async function processNext() {
     const line = opened.data.lines.find(item => item.paymentItemId === next.paymentItemId
       && item.beneficiaryUserId === next.beneficiaryUserId)
     if (!line) throw new Error('approved_line_not_found')
-    const res = await payableDuesApi.checkoutBatchLine(selection, approval.transactionId, line.lineId)
+    const res = await runStripeOperation(() => payableDuesApi.checkoutBatchLine(selection, approval.transactionId, line.lineId))
     if (!res.data.clientSecret) {
       replaceRunStatus(key, 'FAILED')
       await stopRun(t('payment.guardianBulkPayment.paymentError'))
@@ -699,7 +701,7 @@ onMounted(async () => {
     </template>
 
     <PurchaseReauthDialog
-      :open="Boolean(prepared)"
+      stripe-notice      :open="Boolean(prepared)"
       :organization="prepared ? [...new Set(prepared.items.map(item => item.recipient))].join('、') : ''"
       :item="prepared ? prepared.items.map(item => `${item.beneficiaryName} — ${item.recipient} — ${item.itemName} (${item.faceAmount} + ${item.payerFee} = ${item.amount} ${item.currency})`).join(' / ') : ''"
       :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"

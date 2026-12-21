@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeOperationNotice from './StripeOperationNotice.vue'
 import { parseApiError } from '~/utils/apiError'
 interface Props {
   open: boolean
@@ -6,6 +7,7 @@ interface Props {
   item: string
   amount?: string
   paymentMethod?: string
+  stripeNotice?: boolean
   passkeyAvailable: boolean
   emailAvailable: boolean
   authenticatePasskey: () => Promise<boolean>
@@ -96,6 +98,7 @@ function cancel() {
       </template>
     </dl>
     <slot />
+    <StripeOperationNotice v-if="stripeNotice && !completed" phase="before" />
     <p v-if="error" role="alert">{{ errorDetail || t('payment.purchaseReauth.error') }}</p>
     <button v-if="passkeyAvailable" type="button" data-testid="passkey" :disabled="busy || completed" @click="tryPasskey">{{ t('payment.purchaseReauth.passkey') }}</button>
     <button v-if="emailAvailable && (!passkeyAvailable || passkeyFailed) && !emailUnavailable && !emailSent && !completed" type="button" data-testid="email" :disabled="busy" @click="sendEmail">{{ t('payment.purchaseReauth.email') }}</button>

@@ -315,6 +315,11 @@
     "ticket": {
       "create_success": "Producto añadido"
     },
+    "stripeOperation": {
+      "before": "Al confirmar, la operación se envía a Stripe. Mantén esta página abierta y no la actualices hasta que veas el resultado.",
+      "pending": "Stripe está procesando la operación. Mantén esta página abierta y no la actualices hasta que veas el resultado.",
+      "delayed": "Stripe tarda más de lo habitual. Si no aparece ningún resultado, comprueba el estado de la transacción antes de repetir la operación."
+    },
     "purchaseReauth": {
       "paymentMethod": "Método de pago",
       "verifiedEmailRequired": "Para verificar por correo necesitas una dirección confirmada. Verifica tu identidad con una clave de acceso.",

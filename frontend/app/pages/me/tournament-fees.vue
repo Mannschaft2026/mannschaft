@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { MyTournamentFeeItem } from '~/types/tournament'
 import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -18,6 +19,7 @@ import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { getMyTournamentFees, checkoutFee, prepareApproval, approvalStep } = useTournamentFeeApi()
 const paymentApi = usePaymentApi()
 const { retrievePaymentIntent } = useStripeSetup()
@@ -128,7 +130,7 @@ async function resumeAttempt() {
   if (!attempt || processing.value) return
   processing.value = attempt.feeId
   try {
-    const result = await checkoutFee(attempt.feeId, { approvalId: attempt.approvalId, idempotencyKey: attempt.idempotencyKey })
+    const result = await runStripeOperation(() => checkoutFee(attempt.feeId, { approvalId: attempt.approvalId, idempotencyKey: attempt.idempotencyKey }))
     if (!result.data.clientSecret) throw new Error('missing_client_secret')
     attempt.memberPaymentId = result.data.memberPaymentId
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attempt))
@@ -266,7 +268,7 @@ onMounted(async () => {
       </div>
     </div>
     <PurchaseReauthDialog
-      :open="Boolean(prepared)"
+      stripe-notice      :open="Boolean(prepared)"
       :organization="prepared?.payment.recipient ?? ''"
       :item="prepared ? `${prepared.tournamentName} — ${prepared.feeTitle} — ${prepared.payment.beneficiaryName}` : ''"
       :amount="prepared ? `${prepared.payment.amount.toLocaleString()} ${prepared.payment.currency}` : ''"

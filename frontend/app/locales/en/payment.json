@@ -315,6 +315,11 @@
     "ticket": {
       "create_success": "Product added"
     },
+    "stripeOperation": {
+      "before": "Confirming this action sends it to Stripe. Keep this page open and avoid refreshing until you see the result.",
+      "pending": "Stripe is processing your request. Keep this page open and avoid refreshing until you see the result.",
+      "delayed": "Stripe is taking longer than usual. If no result appears, check the transaction status before repeating the action."
+    },
     "purchaseReauth": {
       "paymentMethod": "Payment method",
       "verifiedEmailRequired": "Email verification requires a verified account address. Verify your identity with a passkey.",

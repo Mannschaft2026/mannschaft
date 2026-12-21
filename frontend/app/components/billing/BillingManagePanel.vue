@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 /**
  * F20.1 U-3/U-4/U-5: 課金管理パネル（個人・チーム・組織で共通利用する本体コンポーネント）。
  *
@@ -38,6 +39,7 @@ import { parseApiError } from '~/utils/apiError'
  */
 type BillingActiveContractWithVersion = BillingActiveContract
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const props = defineProps<{
   scopeKind: BillingScopeKind
   /** USER スコープは API 呼び出しに使わないため空文字で可。 */
@@ -124,11 +126,13 @@ async function portalEmailVerify(code: string) {
   return generation === portalGeneration
 }
 async function openPortal() {
-  if (portalBusy.value || !portalPrepared.value || !portalKey) return
+  const prepared = portalPrepared.value
+  const key = portalKey
+  if (portalBusy.value || !prepared || !key) return
   const generation = portalGeneration
   portalBusy.value = true
   try {
-    const result = await portalApi.open(portalPrepared.value, portalKey)
+    const result = await runStripeOperation(() => portalApi.open(prepared, key))
     if (generation !== portalGeneration) return
     const url = new URL(result.data.url)
     if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') throw new Error('invalid_portal_url')
@@ -313,8 +317,8 @@ async function executeResumeReservation(attempt: ResumeAttempt) {
   resumeBusy = true
   const generation = resumeGeneration
   try {
-    await billingApi.resumeContractCancellation(attempt.contractId, attempt.version,
-      attempt.transactionId, attempt.approvalContext, attempt.idempotencyKey)
+    await runStripeOperation(() => billingApi.resumeContractCancellation(attempt.contractId, attempt.version,
+      attempt.transactionId, attempt.approvalContext, attempt.idempotencyKey))
     if (generation !== resumeGeneration || reservationTarget.value?.contractId !== attempt.contractId) return
     clearResumeApproval()
     notification.success(t('billing.manage.resumeSuccess'))
@@ -502,7 +506,8 @@ async function cancelPendingChange() {
   const change = plan?.pendingChange
   if (cancellationSubmitting.value || !canCancelPendingChange.value || !plan?.contractId
     || typeof plan.version !== 'number' || !change?.changeId || !change.toPlanKey) return
-  if (!window.confirm(t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey }))) return
+  const confirmation = t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey })
+  if (!window.confirm([confirmation, t('payment.stripeOperation.before')].join('\n\n'))) return
   cancellationSubmitting.value = true
   const changeId = change.changeId
   const version = plan.version
@@ -510,7 +515,8 @@ async function cancelPendingChange() {
     cancellationKey.value = { changeId, version, key: crypto.randomUUID() }
   }
   try {
-    await billingApi.cancelPendingPlanChange(plan.contractId, changeId, version, cancellationKey.value.key)
+    const key = cancellationKey.value.key
+    await runStripeOperation(() => billingApi.cancelPendingPlanChange(plan.contractId, changeId, version, key))
     acceptedCancellationChangeId.value = changeId
     cancellationKey.value = null
     if (await load() && cancellationStatus.value === 'PROCESSING') await pollCancellation()
@@ -593,7 +599,8 @@ async function onPlanChangeTargetSelected(planKey: string) {
 
   const contractId = planChangeTarget.value?.contractId
   if (!contractId) return
-  if (planChangeVersion.value === undefined) {
+  const version = planChangeVersion.value
+  if (version === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
     return
   }
@@ -692,7 +699,8 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
   const contractId = planChangeTarget.value?.contractId
   const preview = planChangePreview.value
   if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId) return
-  if (planChangeVersion.value === undefined) {
+  const version = planChangeVersion.value
+  if (version === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
     return
   }
@@ -700,11 +708,11 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
   planChangeSubmitting.value = true
   planChangeError.value = null
   try {
-    const res = await billingApi.executePlanChange(contractId, {
+    const res = await runStripeOperation(() => billingApi.executePlanChange(contractId, {
       previewId: preview.previewId,
-      version: planChangeVersion.value,
+      version,
       transactionId: approval.transactionId,
-    })
+    }))
     const { changeId, status, effectiveAt } = res.data
     // 生成型では changeId/status/effectiveAt がすべて optional。欠けたまま「受理できた」と
     // 偽装せず、明示的に失敗として扱う（対処療法禁止・根治治療の原則）。
@@ -1059,14 +1067,14 @@ defineExpose({ load })
     </template>
 
     <PurchaseReauthDialog
-      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
+      stripe-notice      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
       :item="t('billing.manage.portal.description')" :passkey-available="portalPasskeyAvailable" :email-available="true"
       :authenticate-passkey="portalPasskey" :send-email-code="portalEmailSend" :authenticate-email="portalEmailVerify"
       @cancel="cancelPortal" @authenticated="openPortal"
     />
 
     <PurchaseReauthDialog
-      v-if="resumePrepared"
+      stripe-notice      v-if="resumePrepared"
       :open="true"
       :organization="`${scopeKind}: ${scopeId}`"
       :item="reservationTarget?.planKey || reservationTarget?.featureKey || resumePrepared.contractId"
@@ -1109,7 +1117,7 @@ defineExpose({ load })
     />
 
     <PurchaseReauthDialog
-      v-if="displayedPlanChangeApproval"
+      stripe-notice      v-if="displayedPlanChangeApproval"
       :open="true"
       :item="displayedPlanChangeApproval.toPlan"
       :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"

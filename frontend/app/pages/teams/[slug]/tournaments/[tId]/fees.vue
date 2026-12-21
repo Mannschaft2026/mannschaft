@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { components } from '~/types/generated/index'
 import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -9,6 +10,7 @@ type CheckoutResponse = components['schemas']['CheckoutResponse']
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const tId = Number(route.params.tId)
@@ -108,7 +110,7 @@ async function resumeCheckout() {
   if (!attempt || checkingOutFeeId.value) return
   checkingOutFeeId.value = attempt.feeId
   try {
-    const result: CheckoutResponse = await checkout(attempt.feeId, attempt.teamId, attempt.approvalId, attempt.idempotencyKey)
+    const result: CheckoutResponse = await runStripeOperation(() => checkout(attempt.feeId, attempt.teamId, attempt.approvalId, attempt.idempotencyKey))
     if (!result.checkoutUrl) throw new Error('missing_checkout_url')
     const url = new URL(result.checkoutUrl, window.location.origin)
     const stripeUrl = url.protocol === 'https:' && url.hostname === 'checkout.stripe.com'
@@ -231,7 +233,7 @@ onMounted(async () => {
       </div>
     </template>
     <PurchaseReauthDialog
-      :open="Boolean(prepared)" :organization="prepared?.recipient ?? ''"
+      stripe-notice      :open="Boolean(prepared)" :organization="prepared?.recipient ?? ''"
       :item="prepared ? `${prepared.tournamentName} — ${prepared.feeTitle} — ${prepared.teamName} — ${prepared.organizerName}` : ''"
       :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"
       :passkey-available="passkeyAvailable" :email-available="true"

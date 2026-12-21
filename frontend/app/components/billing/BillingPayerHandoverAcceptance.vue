@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 
 interface Quote {
@@ -14,6 +15,7 @@ interface Quote {
   paymentMethodRegistered: boolean
 }
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const props = defineProps<{ scopeKind: 'TEAM' | 'ORG', scopeId: number, requestId: string }>()
 const { t, locale } = useI18n()
 const { formatDate } = useDatetime()
@@ -65,9 +67,9 @@ async function accept() {
   const current = generation
   busy.value = true
   try {
-    const { data } = await api<{ data: { status: string, checkoutUrl?: string | null } }>(path.value, {
+    const { data } = await runStripeOperation(() => api<{ data: { status: string, checkoutUrl?: string | null } }>(path.value, {
       method: 'POST', headers: { 'X-Payment-Approval': selection.transactionId },
-    })
+    }))
     if (current !== generation) return
     if (data.status === 'REQUIRES_PAYMENT_METHOD') {
       registeredMethodNeeded.value = true
@@ -104,7 +106,7 @@ function amount(value: number) {
       <Button :label="t('billing.manage.handover.action')" :disabled="busy" @click="prepare" />
     </template>
     <PurchaseReauthDialog
-      v-if="quote"
+      stripe-notice      v-if="quote"
       :open="true"
       :item="quote.productName"
       :amount="amount(quote.amountNow)"
