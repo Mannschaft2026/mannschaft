@@ -43,14 +43,19 @@ class MembershipInitialApprovalContractIT extends AbstractMySqlIntegrationTest {
     @MockitoBean StripePaymentProvider stripe;
 
     @Test void 本人確認なしの初回請求は発行されない() throws Exception {
+        String email = "initial-approval@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery("""
-                INSERT INTO users (email,last_name,first_name,display_name,status,is_searchable,handle_searchable,
+                INSERT INTO users (email_ciphertext, email_lookup,last_name,first_name,display_name,status,is_searchable,handle_searchable,
                   contact_approval_required,online_visibility,dm_receive_from,encryption_key_version,locale,timezone,
                   reporting_restricted,follow_list_visibility,care_notification_enabled,offline_only,created_at,updated_at)
-                VALUES ('initial-approval@example.com','本人','確認','本人','ACTIVE',1,1,1,'NOBODY','ANYONE',1,
+                VALUES (:ciphertext, :lookup,'本人','確認','本人','ACTIVE',1,1,1,'NOBODY','ANYONE',1,
                   'ja','Asia/Tokyo',0,'PUBLIC',1,0,NOW(),NOW())
-                """).executeUpdate();
-        long user = ((Number) em.createNativeQuery("SELECT id FROM users WHERE email='initial-approval@example.com'").getSingleResult()).longValue();
+                """)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
+                .executeUpdate();
+        long user = MembershipTestHelper.findUserIdByEmail(em, email);
         customers.saveAndFlush(StripeCustomerEntity.builder().userId(user).stripeCustomerId("cus_initial").defaultPaymentMethod("pm_initial").build());
         em.createNativeQuery("""
                 INSERT INTO teams (name,slug,visibility,supporter_enabled,version,member_count,created_at,updated_at)

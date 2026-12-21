@@ -11,6 +11,7 @@ import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.service.MembershipCardApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -137,16 +138,17 @@ class MembershipCardSetupRetryIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long createUser() {
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, EMAIL);
         jdbc.update("""
-                INSERT INTO users (email, last_name, first_name, display_name, status,
+                INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status,
                     is_searchable, handle_searchable, contact_approval_required,
                     online_visibility, dm_receive_from, encryption_key_version,
                     locale, timezone, reporting_restricted, follow_list_visibility,
                     care_notification_enabled, offline_only, created_at, updated_at)
-                VALUES (?, '本人', '確認', '本人 確認', 'ACTIVE',
+                VALUES (?, ?, '本人', '確認', '本人 確認', 'ACTIVE',
                     1, 1, 1, 'NOBODY', 'ANYONE', 1,
                     'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())
-                """, EMAIL);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, EMAIL);
+                """, emailColumns.ciphertext(), emailColumns.lookup());
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
     }
 }

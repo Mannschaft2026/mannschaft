@@ -90,8 +90,9 @@ class EscrowRefundApprovalContractIT extends AbstractMySqlIntegrationTest {
         transactions.executeWithoutResult(status -> {
             jdbc.update("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, supporter_enabled, version, slug, created_at, updated_at) VALUES (?, 'OTHER', 'PUBLIC', 'NONE', 1, 0, ?, NOW(), NOW())", orgName, "s-" + nonce.substring(0, 8));
             orgId = jdbc.queryForObject("SELECT id FROM organizations WHERE name = ?", Long.class, orgName);
-            jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, is_searchable, handle_searchable, contact_approval_required, online_visibility, dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) VALUES (?, 'A', 'B', 'A B', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-            adminId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+            var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, email);
+            jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, is_searchable, handle_searchable, contact_approval_required, online_visibility, dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) VALUES (?, ?, 'A', 'B', 'A B', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", emailColumns.ciphertext(), emailColumns.lookup());
+            adminId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
             MembershipTestHelper.insertMembership(em, adminId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", null, orgId);
             var account = accounts.saveAndFlush(ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG).scopeId(orgId)

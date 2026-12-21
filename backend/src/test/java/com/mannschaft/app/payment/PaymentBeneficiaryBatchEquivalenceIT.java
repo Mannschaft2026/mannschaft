@@ -3,6 +3,8 @@ package com.mannschaft.app.payment;
 import com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate;
 import com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate.EligibilitySubject;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
@@ -25,9 +27,9 @@ class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest 
     private Long team, org, team2, org2, descendantTeam, member, supporter, directOrg, descendant, inactive, outsider;
 
     @BeforeEach void seed() {
-        insertRole("ADMIN", "管理者", 2, true);
-        insertRole("MEMBER", "メンバー", 4, false);
-        insertRole("SUPPORTER", "支援者", 5, false);
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
+        RoleSeedSupport.ensureCanonical(em, "MEMBER");
+        RoleSeedSupport.ensureCanonical(em, "SUPPORTER");
         team = insertTeam("AC07 batch team");
         org = insertOrganization("AC07 batch org");
         team2 = insertTeam("AC07 second team");
@@ -74,7 +76,8 @@ class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest 
         insertBeneficiarySetting(null,org,false);
         em.createNativeQuery("UPDATE memberships SET left_at=NOW() WHERE user_id=:uid AND scope_type='TEAM' AND scope_id=:sid")
                 .setParameter("uid", member).setParameter("sid",team).executeUpdate();
-        em.createNativeQuery("UPDATE roles SET priority=1 WHERE name='SUPPORTER'").executeUpdate();
+        em.createNativeQuery("UPDATE memberships SET role_kind='MEMBER' WHERE user_id=:uid AND scope_type='TEAM' AND scope_id=:sid")
+                .setParameter("uid", supporter).setParameter("sid", team).executeUpdate();
         em.flush(); em.clear();
         assertMatchesSingles(rows);
     }
@@ -98,43 +101,27 @@ class PaymentBeneficiaryBatchEquivalenceIT extends AbstractMySqlIntegrationTest 
         } finally { stats.setStatisticsEnabled(enabled); }
     }
 
-    private void insertRole(String name, String displayName, int priority, boolean isSystem) {
-        // 冪等化: roles はグローバル参照テーブルのため、既存なら再利用し二重INSERTしない
-        // （同一 name の重複INSERTは roles の UNIQUE 制約違反になる。CI shard 再編成で
-        // 同一 JVM 内の同居テストが変わり得るため、盲目的 INSERT は禁止）。
-        Number existingRoleCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult();
-        if (existingRoleCount.longValue() > 0) {
-            return;
-        }
-        em.createNativeQuery(
-                "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                        + "VALUES (:name, :dn, :pri, :sys, NOW(), NOW())")
-                .setParameter("name", name).setParameter("dn", displayName)
-                .setParameter("pri", priority).setParameter("sys", isSystem ? 1 : 0)
-                .executeUpdate();
-    }
-
     private Long roleId(String name) {
         return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
                 .setParameter("name", name).getSingleResult()).longValue();
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', 1, 1, 1, "
+                        + "VALUES (:ciphertext, :lookup, :ln, :fn, :dn, 'ACTIVE', 1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("email", email).setParameter("ln", lastName)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
+                .setParameter("ln", lastName)
                 .setParameter("fn", firstName).setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {

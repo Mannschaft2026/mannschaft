@@ -11,6 +11,7 @@ import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
 import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
@@ -107,8 +108,10 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
 
     private Fixture seed() {
         LocalDateTime now = LocalDateTime.now();
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, is_searchable, handle_searchable, contact_approval_required, online_visibility, dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) VALUES ('escrow-payee@example.com', 'A', 'B', '謝礼の受取人', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())");
-        Long payeeUserId = jdbc.queryForObject("SELECT id FROM users WHERE email = 'escrow-payee@example.com'", Long.class);
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, "escrow-payee@example.com");
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, is_searchable, handle_searchable, contact_approval_required, online_visibility, dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) VALUES (?, ?, 'A', 'B', '謝礼の受取人', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
+                emailColumns.ciphertext(), emailColumns.lookup());
+        Long payeeUserId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
         var listing = listings.saveAndFlush(RecruitmentListingEntity.builder()
                 .scopeType(RecruitmentScopeType.TEAM).scopeId(10L).categoryId(1L).title("謝礼の募集")
                 .participationType(RecruitmentParticipationType.INDIVIDUAL).startAt(now.plusDays(3))
