@@ -23,7 +23,8 @@ const scopeType = ref<ScopeType>(initial.type)
 const scopeIdInput = ref(initial.id)
 const activeType = ref<ScopeType>(initial.type)
 const activeId = ref(validId(initial.id) ? initial.id : '')
-const scopeConfirmed = computed(() => scopeType.value === activeType.value && scopeIdInput.value === activeId.value && validId(activeId.value))
+const scopeDirty = ref(false)
+const scopeConfirmed = computed(() => !scopeDirty.value && scopeType.value === activeType.value && scopeIdInput.value === activeId.value && validId(activeId.value))
 const { ready } = useAdminScopeGuard('DEPUTY_ADMIN', { scopeType: activeType, scopeId: activeId })
 const promotions = ref<PromotionResponse[]>([])
 const loading = ref(false)
@@ -51,7 +52,8 @@ function clear() {
   showCreateDialog.value = false
 }
 watch([scopeType, scopeIdInput], () => {
-  if (!scopeConfirmed.value) { generation++; request++; promotions.value = []; loading.value = false; showCreateDialog.value = false }
+  scopeDirty.value = true
+  generation++; request++; promotions.value = []; loading.value = false; showCreateDialog.value = false
 }, { flush: 'sync' })
 function applyScope() {
   clear()
@@ -59,6 +61,7 @@ function applyScope() {
   const same = activeType.value === scopeType.value && activeId.value === scopeIdInput.value
   activeType.value = scopeType.value
   activeId.value = scopeIdInput.value
+  scopeDirty.value = false
   if (same && ready.value) void load()
 }
 watch(() => [route.query.scopeType, route.query.scopeId], () => {
