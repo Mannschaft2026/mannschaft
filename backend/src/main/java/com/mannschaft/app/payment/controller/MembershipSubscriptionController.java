@@ -183,6 +183,8 @@ public class MembershipSubscriptionController {
             @PathVariable UUID id, @RequestBody(required = false) ResumeApprovalRequest body,
             HttpServletRequest request) {
         var actor = PaymentApprovalActor.require(request);
+        // 承認の状態を返す前に、不在と無権原を同じ 404 に揃える。
+        membershipSubscriptionService.findOwnedOrThrow(id, actor.userId());
         if (body == null || body.transactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         return ResponseEntity.ok(ApiResponse.of(membershipResumeApprovalService.execute(id, actor, body.transactionId())));
     }

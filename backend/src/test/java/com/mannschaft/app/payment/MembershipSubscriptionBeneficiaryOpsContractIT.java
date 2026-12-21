@@ -2,8 +2,14 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.payment.connect.ConnectAccountEntity;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
+import com.mannschaft.app.payment.connect.OnboardingStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
@@ -19,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,18 +34,23 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * CMP-261203-2305: 保護者が払う継続課金を、受益者（子）本人が解約・スキップ・再開できてしまう欠陥の契約テスト。
@@ -70,12 +83,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegrationTest {
 
     private static final String NOT_FOUND = "MEMBERSHIP_BILLING_015";
+    private static final String JTI = "beneficiary-operations-contract";
+    private static final String STRIPE_ACCOUNT = "acct_bop";
+    private static final String STRIPE_PRICE = "price_bop";
+    private static final String STRIPE_CUSTOMER = "cus_bop";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private ConnectAccountRepository connectAccounts;
+    @MockitoBean private PaymentApprovalService approvals;
     @PersistenceContext private EntityManager em;
 
     private final List<UUID> createdContracts = new ArrayList<>();
@@ -95,6 +114,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     private Long outsider;
     private Long itemA;
     private Long itemB;
+    private UUID payeeAccountId;
 
     @BeforeEach
     void setUp() {
@@ -111,8 +131,12 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
             insertGuardianLink(parent, child);
             itemA = insertRecurringItem("BOP 月会費A", teamId);
             itemB = insertRecurringItem("BOP 月会費B", teamId);
+            payeeAccountId = connectAccounts.saveAndFlush(ConnectAccountEntity.builder()
+                    .scopeKind(ScopeKind.TEAM).scopeId(teamId).stripeAccountId(STRIPE_ACCOUNT)
+                    .onboardingStatus(OnboardingStatus.READY).chargesEnabled(true).payoutsEnabled(true).build()).getId();
         });
 
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L);
         when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(anyString(), anyString()))
                 .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_bop", "active", null));
     }
@@ -135,6 +159,8 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 }
             }
             for (Long id : createdItems) {
+                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE payment_item_id = :id")
+                        .setParameter("id", id).executeUpdate();
                 em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
                         .executeUpdate();
             }
@@ -148,6 +174,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                         .executeUpdate();
                 em.createNativeQuery("DELETE FROM users WHERE id = :id").setParameter("id", id).executeUpdate();
             }
+            if (payeeAccountId != null) connectAccounts.deleteById(payeeAccountId);
             for (Long id : createdTeams) {
                 em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", id).executeUpdate();
             }
@@ -219,7 +246,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
         UUID sub = newContract(child, parent, itemA, false);
 
         assertThat(skip(parent, sub).getStatus()).isEqualTo(200);
-        assertThat(resume(parent, sub).getStatus()).isEqualTo(200);
+        assertThat(resumeApproved(parent, sub).getStatus()).isEqualTo(200);
         MockHttpServletResponse cancelled = cancel(parent, sub);
         assertThat(cancelled.getStatus()).as(cancelled.getContentAsString()).isEqualTo(200);
         assertThat(find(sub).getCancelAtPeriodEnd()).isTrue();
@@ -231,7 +258,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
         UUID sub = newContract(adult, adult, itemA, false);
 
         assertThat(skip(adult, sub).getStatus()).isEqualTo(200);
-        assertThat(resume(adult, sub).getStatus()).isEqualTo(200);
+        assertThat(resumeApproved(adult, sub).getStatus()).isEqualTo(200);
         assertThat(cancel(adult, sub).getStatus()).isEqualTo(200);
         assertThat(find(sub).getCancelAtPeriodEnd()).isTrue();
     }
@@ -241,7 +268,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     void AC4_払い手は状態409まで進む() throws Exception {
         UUID sub = newContract(child, parent, itemA, false);
 
-        MockHttpServletResponse response = resume(parent, sub);
+        MockHttpServletResponse response = prepareResume(parent, sub);
 
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(code(response)).isEqualTo("MEMBERSHIP_BILLING_022");
@@ -366,8 +393,49 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
 
     private MockHttpServletResponse resume(Long actor, UUID subscriptionId) throws Exception {
         setAuthentication(actor);
-        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId))
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor)))
                 .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse prepareResume(Long actor, UUID subscriptionId) throws Exception {
+        setAuthentication(actor);
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/prepare", subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse resumeApproved(Long actor, UUID subscriptionId) throws Exception {
+        var subscription = find(subscriptionId);
+        String stripeId = subscription.getStripeSubscriptionId();
+        long resumesAt = subscription.getSkipUntil().atStartOfDay(UserZoneLocalDateTimeParser.SERVER_ZONE).toEpochSecond();
+        when(stripePaymentProvider.retrieveMembershipResumeSnapshot(stripeId))
+                .thenReturn(new StripePaymentProvider.MembershipResumeSnapshot(
+                        stripeId, STRIPE_CUSTOMER, "active", false, "pm_bop", STRIPE_ACCOUNT, "void", resumesAt,
+                        Instant.now().plusSeconds(86400).getEpochSecond(), 3000, "JPY",
+                        List.of(new StripePaymentProvider.MembershipRecurringItem(
+                                "si_bop", STRIPE_PRICE, 1, 3000, "JPY", "month", 1))));
+        UUID approvalId = UUID.randomUUID();
+        when(approvals.prepare(any())).thenReturn(approvalId);
+        var prepared = prepareResume(actor, subscriptionId);
+        assertThat(prepared.getStatus()).as(prepared.getContentAsString()).isEqualTo(200);
+        assertThat(objectMapper.readTree(prepared.getContentAsString()).at("/data/transactionId").asText())
+                .isEqualTo(approvalId.toString());
+
+        String approval = objectMapper.writeValueAsString(Map.of("transactionId", approvalId, "code", "123456"));
+        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/email/verify", subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                        .contentType(MediaType.APPLICATION_JSON).content(approval))
+                .andExpect(status().isOk());
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("transactionId", approvalId))))
+                .andReturn().getResponse();
+    }
+
+    private VerifiedAccessToken verifiedAccess(Long userId) {
+        return new VerifiedAccessToken(userId, JTI, Long.MAX_VALUE);
     }
 
     private String code(MockHttpServletResponse response) throws Exception {
@@ -379,8 +447,9 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     }
 
     private void setAuthentication(Long userId) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+        var authentication = new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of());
+        authentication.setDetails(Map.of("jti", JTI));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
     }
 
     private UUID newContract(Long beneficiary, Long payer, Long itemId, boolean skipping) {
@@ -390,13 +459,15 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 .payerUserId(payer)
                 .scopeKind(ScopeKind.TEAM)
                 .scopeId(teamId)
-                .payeeConnectAccountId(UUID.randomUUID())
+                .payeeConnectAccountId(payeeAccountId)
                 .billingInterval(BillingInterval.MONTHLY)
                 .status(MembershipSubscriptionStatus.ACTIVE)
                 .feePolicyKey("DEFAULT")
                 .faceAmount(3_000)
                 .currency("JPY")
                 .stripeSubscriptionId("sub_bop_" + UUID.randomUUID())
+                .stripeCustomerId(STRIPE_CUSTOMER)
+                .stripePriceId(STRIPE_PRICE)
                 .currentPeriodStart(LocalDate.of(2026, 12, 1))
                 .currentPeriodEnd(LocalDate.of(2026, 12, 31))
                 .cancelAtPeriodEnd(false)
