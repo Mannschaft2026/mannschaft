@@ -19,6 +19,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EscrowRefundAttempt extends UuidV7Entity {
     public enum Status { RESERVED, COMPLETED }
+    public enum PayerDispatchStage { READY, REVERSAL_DISPATCHED, REVERSAL_VERIFIED, REFUND_DISPATCHED }
+
     @Column(name = "approval_id", nullable = false, unique = true, columnDefinition = "BINARY(16)")
     private UUID approvalId;
     @Column(name = "escrow_id", nullable = false, columnDefinition = "BINARY(16)")
@@ -42,6 +44,11 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     @Enumerated(EnumType.STRING)
     @Column(name = "fee_bearer", nullable = false, length = 8)
     private FeeBearer feeBearer;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payer_dispatch_stage", length = 24, insertable = false, updatable = false)
+    private PayerDispatchStage payerDispatchStage;
+    @Column(name = "stripe_transfer_reversal_id", length = 100, insertable = false, updatable = false)
+    private String stripeTransferReversalId;
     @Column(name = "reason", length = 32)
     private String reason;
     @Column(name = "reason_detail", length = 500)
