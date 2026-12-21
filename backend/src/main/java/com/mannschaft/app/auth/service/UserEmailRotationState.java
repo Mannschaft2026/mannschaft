@@ -139,7 +139,9 @@ public final class UserEmailRotationState {
     /** alias は m。状態と同じ SQL で管理操作の方向と世代を照合する。 */
     public static final String ACTIVATED_OPERATION = """
             EXISTS (SELECT 1 FROM user_email_rotation_operations o
-                WHERE o.active_key = 1 AND o.source_slot IN ('A', 'B') AND o.target_slot IN ('A', 'B')
+                WHERE o.active_key = 1
+                AND BINARY CONCAT(o.current_writer_user, '@', o.current_writer_host) = BINARY CURRENT_USER()
+                AND o.source_slot IN ('A', 'B') AND o.target_slot IN ('A', 'B')
                 AND o.source_slot <> o.target_slot
                 AND ((m.migration_state = 'DUAL' AND o.phase = 'BACKFILL'
                       AND o.source_slot = m.active_slot AND o.source_epoch = m.migration_epoch

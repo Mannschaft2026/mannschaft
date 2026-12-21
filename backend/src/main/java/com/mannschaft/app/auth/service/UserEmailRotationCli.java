@@ -16,7 +16,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 public final class UserEmailRotationCli {
     private static final String USAGE = """
             ./gradlew rotateUserEmailLookup --args='<操作> <対象スキーマ> <操作UUID> <期待epoch> [追加引数]'
-              begin <旧アカウント名> <旧アカウントの接続元>
+              begin <旧アカウント名> <旧アカウントの接続元> <現行アカウント名> <現行アカウントの接続元>
               backfill <ページサイズ>
               verify <ページサイズ> <予定件数>
               make-target-not-null
@@ -61,7 +61,7 @@ public final class UserEmailRotationCli {
             return 0;
         } catch (SQLException | RuntimeException ignored) {
             // SQL、メール、鍵、資格情報が含まれ得る例外内容は端末へ出さない。
-            err.println("メール照合鍵の保守処理に失敗しました。");
+            err.println("メール照合鍵の保守処理に失敗しました。再実行の前に対象DBの状態と操作進捗を照会してください。");
             return 1;
         }
     }
@@ -77,10 +77,12 @@ public final class UserEmailRotationCli {
         long epoch = nonnegative(args[3]);
         Operation operation = switch (args[0]) {
             case "begin" -> {
-                requireArguments(args, 6);
+                requireArguments(args, 8);
                 String oldUser = args[4];
                 String oldHost = args[5];
-                yield (maintenance, out) -> epoch(out, maintenance.begin(id, epoch, oldUser, oldHost));
+                String writer = args[6];
+                String writerHost = args[7];
+                yield (maintenance, out) -> epoch(out, maintenance.begin(id, epoch, oldUser, oldHost, writer, writerHost));
             }
             case "backfill" -> {
                 requireArguments(args, 5);

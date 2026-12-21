@@ -27,16 +27,19 @@ public final class UserEmailRotationMaintenance {
         this.encryption = Objects.requireNonNull(encryption);
     }
 
-    public long begin(UUID id, long epoch, String oldUser, String oldHost) throws SQLException {
+    public long begin(UUID id, long epoch, String oldUser, String oldHost, String writer, String writerHost)
+            throws SQLException {
         requireInput(id, epoch);
         if (keys.nextId() == null) throw new IllegalArgumentException("次のメール照合鍵が必要です");
         return run(context -> {
             UserEmailRotationCoordinator.requireOldWriterStopped(context.connection(), oldUser, oldHost);
-            return context.transaction().execute(status -> beginLocked(context, id, epoch, oldUser, oldHost));
+            UserEmailRotationCoordinator.requireWriterFleet(context.connection(), writer, writerHost);
+            return context.transaction().execute(status -> beginLocked(context, id, epoch, oldUser, oldHost, writer, writerHost));
         });
     }
 
-    private Long beginLocked(Session context, UUID id, long epoch, String oldUser, String oldHost) {
+    private Long beginLocked(Session context, UUID id, long epoch, String oldUser, String oldHost,
+            String writer, String writerHost) {
         var snapshot = context.rotation().lockForMaintenance();
         long dualEpoch = Math.incrementExact(epoch);
         if ("DUAL".equals(snapshot.state()) && snapshot.epoch() == dualEpoch) {
@@ -44,7 +47,8 @@ public final class UserEmailRotationMaintenance {
             var operation = UserEmailRotationOperation.lock(context.jdbc(), id);
             requireDirection(snapshot, operation, dualEpoch);
             if (operation.isActiveIn("BACKFILL") && oldUser.equals(operation.oldWriter())
-                    && oldHost.equals(operation.oldHost())) return dualEpoch;
+                    && oldHost.equals(operation.oldHost()) && writer.equals(operation.writer())
+                    && writerHost.equals(operation.writerHost())) return dualEpoch;
             throw new IllegalStateException("メール照合は別の段階に進んでいます");
         }
         if (snapshot.epoch() != epoch) throw new IllegalStateException("メール照合の開始世代が一致しません");
@@ -59,9 +63,11 @@ public final class UserEmailRotationMaintenance {
         }
         Long highWater = context.jdbc().queryForObject("SELECT MAX(id) FROM users", Long.class);
         if (context.jdbc().update("INSERT INTO user_email_rotation_operations (id, active_key, source_epoch, source_slot, "
-                        + "target_slot, phase, high_water_id, legacy_writer_user, legacy_writer_host, created_at, updated_at) "
-                        + "VALUES (UUID_TO_BIN(?), 1, ?, ?, ?, 'BACKFILL', ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
-                id.toString(), dualEpoch, snapshot.activeSlot(), snapshot.slot().other().name(), highWater, oldUser, oldHost) != 1
+                        + "target_slot, phase, high_water_id, legacy_writer_user, legacy_writer_host, current_writer_user, "
+                        + "current_writer_host, created_at, updated_at) "
+                        + "VALUES (UUID_TO_BIN(?), 1, ?, ?, ?, 'BACKFILL', ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+                id.toString(), dualEpoch, snapshot.activeSlot(), snapshot.slot().other().name(), highWater,
+                oldUser, oldHost, writer, writerHost) != 1
                 || context.jdbc().update("UPDATE user_email_key_metadata SET migration_state = 'DUAL', migration_epoch = ?, "
                         + "pending_key_id = ?, pending_key_check = ? WHERE singleton_key = 1",
                 dualEpoch, keys.nextId(), keys.next("users.email.lookup-key-check:v1")) != 1) {
@@ -78,11 +84,12 @@ public final class UserEmailRotationMaintenance {
             requireDual(context, snapshot, epoch);
             var operation = UserEmailRotationOperation.lock(context.jdbc(), id);
             requireDirection(snapshot, operation, epoch);
-            if (!snapshot.activatedOperation() || !operation.isActiveIn("BACKFILL")) {
+            if (!operation.isActiveIn("BACKFILL")) {
                 throw new IllegalStateException("メール照合の補完を許可できません");
             }
             context.jdbc().execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
                 UserEmailRotationCoordinator.requireOldWriterStopped(connection, operation.oldWriter(), operation.oldHost());
+                UserEmailRotationCoordinator.requireWriterFleet(connection, operation.writer(), operation.writerHost());
                 return null;
             });
             var page = context.backfill().backfillPage(id, size, snapshot);

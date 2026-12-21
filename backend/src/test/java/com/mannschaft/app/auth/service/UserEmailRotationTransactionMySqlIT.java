@@ -554,11 +554,13 @@ class UserEmailRotationTransactionMySqlIT {
         var worker = Executors.newSingleThreadExecutor();
         adminSql.execute("CREATE USER 'rotation_legacy_fixture'@'%' IDENTIFIED BY 'synthetic-legacy-fixture' ACCOUNT LOCK");
         try {
+            adminSql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
             setDualState();
             insertBackfillOperation(operation, id - 1, id);
             jdbc.update("UPDATE user_email_rotation_operations "
-                            + "SET legacy_writer_user = 'rotation_legacy_fixture', legacy_writer_host = '%' "
-                            + "WHERE id = UUID_TO_BIN(?)", operation.toString());
+                            + "SET legacy_writer_user = 'rotation_legacy_fixture', legacy_writer_host = '%', "
+                            + "current_writer_user = SUBSTRING_INDEX(CURRENT_USER(), '@', 1), "
+                            + "current_writer_host = SUBSTRING_INDEX(CURRENT_USER(), '@', -1) WHERE id = UUID_TO_BIN(?)", operation.toString());
             long epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata WHERE singleton_key = 1",
                     Long.class);
             var maintenance = new UserEmailRotationMaintenance(admin, emailKeys, encryptionService);

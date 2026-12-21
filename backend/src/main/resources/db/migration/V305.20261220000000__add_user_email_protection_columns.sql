@@ -34,6 +34,8 @@ CREATE TABLE user_email_rotation_operations (
     approval_ref VARCHAR(80) NULL,
     legacy_writer_user VARCHAR(32) NULL,
     legacy_writer_host VARCHAR(255) NULL,
+    current_writer_user VARCHAR(32) NULL,
+    current_writer_host VARCHAR(255) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     PRIMARY KEY (id),

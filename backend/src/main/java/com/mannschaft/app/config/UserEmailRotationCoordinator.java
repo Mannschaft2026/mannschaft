@@ -60,6 +60,52 @@ public final class UserEmailRotationCoordinator {
         }
     }
 
+    /** 現行版専用の主体と管理接続以外に、接続可能な DB アカウントが残っていないことを確認する。 */
+    public static void requireWriterFleet(Connection connection, String writer, String host) throws SQLException {
+        if (writer == null || !writer.matches("[A-Za-z0-9_$.-]{1,32}")
+                || host == null || !host.matches("[A-Za-z0-9.%:_-]{1,255}")) {
+            throw new IllegalArgumentException("現行 writer の識別子が不正です");
+        }
+        String schema = connection.getCatalog();
+        if (schema == null || !schema.matches("[A-Za-z0-9_]{1,64}")) {
+            throw new IllegalStateException("メール照合の対象スキーマを確認できません");
+        }
+        String currentAccount;
+        try (var statement = connection.createStatement(); var rows = statement.executeQuery("SELECT CURRENT_USER()")) {
+            if (!rows.next()) throw new IllegalStateException("メール照合の管理主体を確認できません");
+            currentAccount = rows.getString(1);
+        }
+        if (currentAccount.equals(writer + "@" + host)) {
+            throw new IllegalStateException("メール writer と管理アカウントを分離する必要があります");
+        }
+        try (var statement = connection.createStatement(); var rows = statement.executeQuery(
+                "SELECT User, Host FROM mysql.user WHERE account_locked = 'N'")) {
+            boolean writerFound = false;
+            while (rows.next()) {
+                String account = rows.getString(1) + "@" + rows.getString(2);
+                if (account.equals(writer + "@" + host)) writerFound = true;
+                else if (!account.equals(currentAccount)) {
+                    throw new IllegalStateException("想定外の接続可能な DB アカウントが残っています");
+                }
+            }
+            if (!writerFound) throw new IllegalStateException("現行 writer の登録済みアカウントを確認できません");
+        }
+        boolean schemaGrant = false;
+        try (var statement = connection.createStatement(); var rows = statement.executeQuery(
+                "SHOW GRANTS FOR '" + writer + "'@'" + host + "'")) {
+            while (rows.next()) {
+                String grant = rows.getString(1);
+                if (grant.startsWith("GRANT USAGE ON *.* TO ") && !grant.contains("WITH GRANT OPTION")) continue;
+                String scope = " ON " + (char) 96 + schema + (char) 96 + ".";
+                if (!grant.startsWith("GRANT ") || !grant.contains(scope) || grant.contains("WITH GRANT OPTION")) {
+                    throw new IllegalStateException("現行 writer にスキーマ外の権限またはロールがあります");
+                }
+                schemaGrant = true;
+            }
+        }
+        if (!schemaGrant) throw new IllegalStateException("現行 writer のスキーマ権限を確認できません");
+    }
+
     private static void requireProcessVisibility(Connection connection) throws SQLException {
         try (Statement s = connection.createStatement(); ResultSet r = s.executeQuery("SHOW GRANTS FOR CURRENT_USER")) {
             while (r.next()) {

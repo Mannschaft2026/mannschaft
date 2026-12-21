@@ -44,28 +44,33 @@ class UserEmailRotationMaintenanceMySqlIT {
 
             var operation = UUID.randomUUID();
             var start = new UserEmailRotationMaintenance(admin, firstPair, encryption);
-            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%"))
+            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("停止");
             execute(admin, "SET GLOBAL offline_mode = ON");
             try (var secondAdmin = admin.getConnection()) {
-                assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%"))
+                assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
                         .isInstanceOf(IllegalStateException.class).hasMessageContaining("停止");
             }
-            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%"))
+            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("再接続");
             execute(admin, "ALTER USER 'old_mail_writer'@'%' ACCOUNT LOCK");
             assertThatThrownBy(() -> DriverManager.getConnection(mysql.getJdbcUrl(),
                     "old_mail_writer", "synthetic-old-writer-password")).isInstanceOf(java.sql.SQLException.class);
 
-            assertThat(start.begin(operation, 0, "old_mail_writer", "%")).isEqualTo(1);
-            assertThat(start.begin(operation, 0, "old_mail_writer", "%")).isEqualTo(1);
-            assertThatThrownBy(() -> start.begin(UUID.randomUUID(), 0, "old_mail_writer", "%"))
+            execute(admin, "CREATE USER 'unknown_rotation_fixture'@'%' IDENTIFIED BY 'synthetic-unknown-principal'");
+            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("想定外");
+            execute(admin, "ALTER USER 'unknown_rotation_fixture'@'%' ACCOUNT LOCK");
+            assertThat(start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(1);
+            assertThat(start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(1);
+            assertThatThrownBy(() -> start.begin(UUID.randomUUID(), 0, "old_mail_writer", "%", "new_mail_writer", "%"))
                     .isInstanceOf(IllegalStateException.class);
-            verifyStartup(admin, firstPair);
+            verifyStartupAsWriter(admin, firstPair);
+            assertThatThrownBy(() -> verifyStartup(admin, firstPair)).isInstanceOf(IllegalStateException.class);
             long promoted = populateAndPromote(start, operation, 1, "second");
             assertThat(promoted).isEqualTo(3);
-            verifyStartup(admin, secondPair);
-            assertThatThrownBy(() -> verifyStartup(admin, firstPair)).isInstanceOf(IllegalStateException.class);
+            verifyStartupAsWriter(admin, secondPair);
+            assertThatThrownBy(() -> verifyStartupAsWriter(admin, firstPair)).isInstanceOf(IllegalStateException.class);
 
             var retire = new UserEmailRotationMaintenance(admin, secondPair, encryption);
             assertThatThrownBy(() -> retire.beginRetirement(operation, 2))
@@ -102,7 +107,7 @@ class UserEmailRotationMaintenanceMySqlIT {
 
             var reverse = new UserEmailRotationMaintenance(admin, nextPair, encryption);
             UUID reverseId = UUID.randomUUID();
-            assertThat(reverse.begin(reverseId, 5, "old_mail_writer", "%")).isEqualTo(6);
+            assertThat(reverse.begin(reverseId, 5, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(6);
             assertThat(populateAndPromote(reverse, reverseId, 6, "third")).isEqualTo(8);
             awaitRetention(admin);
             var retireReverse = new UserEmailRotationMaintenance(admin, thirdPair, encryption);
@@ -152,6 +157,16 @@ class UserEmailRotationMaintenanceMySqlIT {
         }
     }
 
+    private static void verifyStartupAsWriter(DriverManagerDataSource admin, UserEmailKeySet keys) throws Exception {
+        execute(admin, "SET GLOBAL offline_mode = OFF");
+        try {
+            verifyStartup(new DriverManagerDataSource(admin.getUrl(),
+                    "new_mail_writer", "synthetic-new-writer-password"), keys);
+        } finally {
+            execute(admin, "SET GLOBAL offline_mode = ON");
+        }
+    }
+
     private static void prepare(DriverManagerDataSource admin, UserEmailKeySet keySet, EncryptionService encryption)
             throws Exception {
         var resources = new PathMatchingResourcePatternResolver()
@@ -171,8 +186,12 @@ class UserEmailRotationMaintenanceMySqlIT {
                 encryption.encrypt("first@example.test"), lookup.key("first@example.test"),
                 encryption.encrypt("second@example.test"), lookup.key("second@example.test"));
         execute(admin, "CREATE USER 'old_mail_writer'@'%' IDENTIFIED BY 'synthetic-old-writer-password'");
+        execute(admin, "CREATE USER 'new_mail_writer'@'%' IDENTIFIED BY 'synthetic-new-writer-password'");
         try (var connection = admin.getConnection(); var sql = connection.createStatement()) {
             sql.execute("GRANT SELECT ON " + connection.getCatalog() + ".users TO 'old_mail_writer'@'%'");
+            sql.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON " + connection.getCatalog() + ".* TO 'new_mail_writer'@'%'");
+            sql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
+            sql.execute("ALTER USER IF EXISTS 'test'@'%' ACCOUNT LOCK");
         }
     }
 
