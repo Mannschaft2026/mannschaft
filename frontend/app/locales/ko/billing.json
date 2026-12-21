@@ -127,6 +127,7 @@
       "cancelSuccessFree": "해지했습니다. 대상 기능은 즉시 사용할 수 없게 됩니다",
       "cancelSuccessPaid": "해지 절차가 완료되었습니다. {date}까지 계속 이용하실 수 있습니다",
       "cancelError": "해지에 실패했습니다",
+      "cancelReservedTitle": "해지 예약됨",
       "cancelReservationTitle": "해지를 예약하시겠습니까?",
       "cancelReservationBody": "{endDate}까지 이용할 수 있습니다. {nextBillingDate} 이후에는 청구되지 않습니다.",
       "resumeCancelCta": "해지 예약 취소",

@@ -127,6 +127,7 @@
       "cancelSuccessFree": "Cancelled. The affected features are now disabled",
       "cancelSuccessPaid": "Cancellation received. You can keep using it until {date}",
       "cancelError": "Failed to cancel",
+      "cancelReservedTitle": "Cancellation scheduled",
       "cancelReservationTitle": "Schedule cancellation?",
       "cancelReservationBody": "You can keep using it until {endDate}. You will not be billed from {nextBillingDate} onward.",
       "resumeCancelCta": "Undo scheduled cancellation",

@@ -127,6 +127,7 @@
       "cancelSuccessFree": "已解约。相关功能将立即无法使用",
       "cancelSuccessPaid": "解约手续已完成。可继续使用至 {date}",
       "cancelError": "解约失败",
+      "cancelReservedTitle": "已预约解约",
       "cancelReservationTitle": "要预约解约吗？",
       "cancelReservationBody": "可使用至 {endDate}。自 {nextBillingDate} 起不再收费。",
       "resumeCancelCta": "撤销预约解约",

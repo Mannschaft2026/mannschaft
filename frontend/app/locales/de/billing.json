@@ -127,6 +127,7 @@
       "cancelSuccessFree": "Gekündigt. Die betroffenen Funktionen stehen sofort nicht mehr zur Verfügung",
       "cancelSuccessPaid": "Die Kündigung ist abgeschlossen. Sie können den Tarif noch bis {date} nutzen",
       "cancelError": "Kündigung fehlgeschlagen",
+      "cancelReservedTitle": "Kündigung vorgemerkt",
       "cancelReservationTitle": "Kündigung vormerken?",
       "cancelReservationBody": "Sie können den Tarif bis {endDate} nutzen. Ab {nextBillingDate} wird nichts mehr berechnet.",
       "resumeCancelCta": "Vorgemerkte Kündigung zurücknehmen",
