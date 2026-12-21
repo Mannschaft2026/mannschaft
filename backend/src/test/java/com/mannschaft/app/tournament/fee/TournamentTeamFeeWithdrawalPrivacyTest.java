@@ -48,7 +48,7 @@ class TournamentTeamFeeWithdrawalPrivacyTest {
                     jdbc.queryForObject("SELECT * FROM tournament_team_fee_approval_attempts WHERE member_payment_id = 63",
                             (rs, row) -> {
                                 var attempt = mock(TournamentTeamFeeAttemptEntity.class);
-                                when(attempt.getApprovalId()).thenReturn(UUID.fromString(rs.getString("approval_id")));
+                                when(attempt.getApprovalId()).thenReturn(rs.getString("approval_id"));
                                 when(attempt.getStripeCustomerId()).thenReturn(rs.getString("stripe_customer_id"));
                                 when(attempt.getStripeSessionId()).thenReturn(rs.getString("stripe_session_id"));
                                 return attempt;
