@@ -37,13 +37,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** CMP-261215-0852 AC-04: 未承認の直接実行を実セキュリティ境界で拒否する。 */
 @AutoConfigureMockMvc
 @Transactional
-@MockitoBean(types = StripePaymentProvider.class)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class PaymentCheckoutReauthenticationIT extends AbstractMySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired AuthTokenService tokens;
     @Autowired MemberPaymentRepository payments;
-    @Autowired StripePaymentProvider stripe;
+    @MockitoBean StripePaymentProvider stripe;
     @Autowired ConnectAccountRepository accounts;
     @Autowired StripeCustomerRepository customers;
     @PersistenceContext EntityManager em;
