@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.billing.api.BillingAccessGuard;
 import com.mannschaft.app.notification.NotificationScopeType;
@@ -37,6 +38,8 @@ class BillingContractPriceHoldNotificationListenerTest {
     @Mock BillingAccessGuard access;
     @Mock TeamService teams;
     @Mock OrganizationService organizations;
+    @Mock FeatureFlagService featureFlags;
+    @Mock BillingContractPriceReconcileService reconcileService;
     private final UUID contractId = UUID.randomUUID();
 
     @Test
@@ -68,6 +71,28 @@ class BillingContractPriceHoldNotificationListenerTest {
         given(locales.getLocales(List.of(11L))).willThrow(new IllegalStateException("lookup failed"));
         listener().onHold(event());
         verify(runner).sendOne(any());
+    }
+
+    @Test
+    void extendedScopeClosureSkipsTheImmediateStripeCheck() {
+        listener().onSubscriptionUpdated(new BillingContractPriceReconcileRequestedEvent(contractId));
+        verifyNoInteractions(reconcileService);
+    }
+
+    @Test
+    void paymentClosureSkipsTheImmediateStripeCheck() {
+        given(featureFlags.isEnabled("FEATURE_EXTENDED_SCOPE_ENABLED")).willReturn(true);
+        listener().onSubscriptionUpdated(new BillingContractPriceReconcileRequestedEvent(contractId));
+        verify(featureFlags).isEnabled("FEATURE_BILLING_PAYMENT_ENABLED");
+        verifyNoInteractions(reconcileService);
+    }
+
+    @Test
+    void operationsRecipientsRejectNonPersonalScopesBeforeReadingPlatformRoles() {
+        var recipients = new BillingPriceHoldOperationsRecipients(roles);
+        assertThat(recipients.forScope(EntitlementScopeKind.TEAM)).isEmpty();
+        assertThat(recipients.forScope(EntitlementScopeKind.ORG)).isEmpty();
+        verifyNoInteractions(roles);
     }
 
     @Test
@@ -167,7 +192,8 @@ class BillingContractPriceHoldNotificationListenerTest {
 
     private BillingContractPriceHoldNotificationListener listener() {
         return new BillingContractPriceHoldNotificationListener(runner, roles, locales, messages(),
-                mock(BillingContractPriceReconcileService.class), access, teams, organizations);
+                reconcileService, access, teams, organizations, new BillingPriceHoldOperationsRecipients(roles),
+                featureFlags);
     }
 
     private ResourceBundleMessageSource messages() {

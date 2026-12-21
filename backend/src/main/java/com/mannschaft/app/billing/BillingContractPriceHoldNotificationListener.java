@@ -1,9 +1,10 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.billing.api.BillingAccessGuard;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
-import com.mannschaft.app.billing.api.BillingAccessGuard;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
@@ -43,6 +44,8 @@ public class BillingContractPriceHoldNotificationListener {
     private final BillingAccessGuard billingAccessGuard;
     private final TeamService teamService;
     private final OrganizationService organizationService;
+    private final BillingPriceHoldOperationsRecipients operationsRecipients;
+    private final FeatureFlagService featureFlagService;
 
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -94,7 +97,7 @@ public class BillingContractPriceHoldNotificationListener {
     private List<Long> recipients(BillingContractPriceHoldEvent event) {
         if (event.scopeKind() == EntitlementScopeKind.USER) {
             // 個人宛先は今回拡張しない。従来の運営警報と運営一覧を維持する。
-            return roleService.getSystemAdminUserIds();
+            return operationsRecipients.forScope(event.scopeKind());
         }
         if (event.scopeId() == null) {
             return List.of();
@@ -136,11 +139,14 @@ public class BillingContractPriceHoldNotificationListener {
 
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = {"FEATURE_BILLING_PAYMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
-            reason = "機能閉栓中は購入・変更も停止し、確認待ちになっている契約は再開後の有界バッチで再照合できる")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "決済機能が閉じていてもWebhookが受け付けた照合依頼は契約行に保持する。閉栓中の即時照合は見送り、再開後のバッチが依頼を拾う")
     public void onSubscriptionUpdated(BillingContractPriceReconcileRequestedEvent event) {
         try {
+            if (!featureFlagService.isEnabled("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    || !featureFlagService.isEnabled("FEATURE_BILLING_PAYMENT_ENABLED")) {
+                return;
+            }
             reconcileService.reconcile(event.contractId());
         } catch (RuntimeException e) {
             log.warn("更新後の料金照合を完了できませんでした contractId={}", event.contractId());

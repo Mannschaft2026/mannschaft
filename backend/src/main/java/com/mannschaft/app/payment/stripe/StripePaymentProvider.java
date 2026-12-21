@@ -833,9 +833,9 @@ public interface StripePaymentProvider {
      * F20.1 実決済 Webhook イベント情報（設計書 02）。
      *
      * <p>{@code eventId} は冪等キー（{@code evt_xxx}）。{@code checkout.session.*} では {@code sessionId}/
-     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を、{@code invoice.*} /
-     * {@code customer.subscription.deleted} では {@code subscriptionId}/{@code currentPeriodEndEpochSec} を格納する
-     * （非該当フィールドは null）。</p>
+     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を格納する。
+     * {@code invoice.*} と {@code customer.subscription.*} には {@code subscriptionId}/{@code currentPeriodEndEpochSec} を、
+     * {@code customer.subscription.*} には契約の所有確認用の {@code customerId} も格納する（非該当フィールドは null）。</p>
      *
      * @param eventId                  Stripe イベント ID（{@code evt_xxx}・冪等キー）
      * @param type                     イベント種別

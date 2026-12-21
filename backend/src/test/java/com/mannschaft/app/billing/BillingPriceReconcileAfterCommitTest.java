@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
 import com.mannschaft.app.role.service.RoleService;
@@ -85,10 +86,14 @@ class BillingPriceReconcileAfterCommitTest {
         @Bean BillingContractPriceHoldNotificationListener listener(NotificationDeliveryRunner runner,
                 RoleService roles, UserLocaleCache locales, StaticMessageSource messages,
                 BillingContractPriceReconcileService service) {
+            var featureFlags = mock(FeatureFlagService.class);
+            given(featureFlags.isEnabled("FEATURE_EXTENDED_SCOPE_ENABLED")).willReturn(true);
+            given(featureFlags.isEnabled("FEATURE_BILLING_PAYMENT_ENABLED")).willReturn(true);
             return new BillingContractPriceHoldNotificationListener(runner, roles, locales, messages, service,
                     mock(com.mannschaft.app.billing.api.BillingAccessGuard.class),
                     mock(com.mannschaft.app.team.service.TeamService.class),
-                    mock(com.mannschaft.app.organization.service.OrganizationService.class));
+                    mock(com.mannschaft.app.organization.service.OrganizationService.class),
+                    new BillingPriceHoldOperationsRecipients(roles), featureFlags);
         }
         @Bean PlatformTransactionManager transactionManager() {
             // この試練は永続化ではなく Spring のコミット/ロールバック同期登録だけを検証する。
