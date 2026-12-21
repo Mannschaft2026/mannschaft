@@ -102,7 +102,9 @@ HTTP|com.mannschaft.app.billing.api.BillingPlanChangeCancelController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangePaymentActionController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingPriceReconcileAdminController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingReturnController|0|4
+HTTP|com.mannschaft.app.billing.api.BillingScopePriceReconcileController|0|3
 HTTP|com.mannschaft.app.billing.api.PriceRevisionController|0|8
 HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15

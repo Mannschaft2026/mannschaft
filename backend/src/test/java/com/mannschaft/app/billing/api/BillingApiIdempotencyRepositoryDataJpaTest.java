@@ -59,6 +59,18 @@ class BillingApiIdempotencyRepositoryDataJpaTest {
     }
 
     @Test
+    @DisplayName("価格準備の延長は有効ownerだけに許し、期限切れや完了済み行は復活させない")
+    void renew_所有者と有効期限とPROCESSINGの一致が必要() {
+        BillingApiIdempotencyEntity entity = repository.saveAndFlush(processing("owner-a", NOW.plusSeconds(60)));
+        assertThat(repository.renewLease(entity.getId(), "owner-b", NOW, NOW.plusSeconds(540))).isZero();
+        assertThat(repository.renewLease(entity.getId(), "owner-a", NOW, NOW.plusSeconds(540))).isEqualTo(1);
+        assertThat(repository.findById(entity.getId()).orElseThrow().getLeaseExpiresAt()).isEqualTo(NOW.plusSeconds(540));
+        assertThat(repository.renewLease(entity.getId(), "owner-a", NOW.plusSeconds(540), NOW.plusSeconds(1080))).isZero();
+        repository.completeIfLeaseOwner(entity.getId(), "owner-a", 200, "{}", NOW.plusSeconds(1));
+        assertThat(repository.renewLease(entity.getId(), "owner-a", NOW.plusSeconds(2), NOW.plusSeconds(540))).isZero();
+    }
+
+    @Test
     @DisplayName("P2-1: 同一 actor/method/path/key の二重予約は uk_bai_actor_request で必ず弾かれる")
     void reserve_同一キーの二重予約はUNIQUE違反になる() {
         repository.saveAndFlush(processing("owner-a", NOW.plusSeconds(60)));

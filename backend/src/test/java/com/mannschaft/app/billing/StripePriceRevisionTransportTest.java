@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import com.mannschaft.app.billing.api.BillingPriceProvisionExecutionSessions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,6 +85,38 @@ class StripePriceRevisionTransportTest {
         assertThat(http.requests.get(0).options().getIdempotencyKey()).isEqualTo("price-key");
         assertThat(http.requests.get(1).options().getIdempotencyKey()).isNull();
         assertThat(http.requests.get(2).options().getIdempotencyKey()).isNull();
+        assertLimits(http.requests);
+    }
+
+    @Test
+    void Product作成競合後に所有権を失ったらretrieveを送らない() {
+        http.respond(400, "{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"resource_already_exists\",\"message\":\"exists\"}}");
+        AtomicInteger checks = new AtomicInteger();
+        var owned = gateway.withOwnershipCheck(() -> {
+            if (checks.incrementAndGet() == 2) {
+                throw new BillingPriceProvisionExecutionSessions.OwnershipLostException(null);
+            }
+        });
+
+        assertThatThrownBy(() -> owned.resolveOrCreateProduct(productCommand()))
+                .isInstanceOf(BillingPriceProvisionExecutionSessions.OwnershipLostException.class);
+        assertThat(http.requests).hasSize(1);
+        assertLimits(http.requests);
+    }
+
+    @Test
+    void Price検索後に所有権を失ったらProduct取得を送らない() {
+        http.respond(200, "{\"object\":\"search_result\",\"data\":[" + PRICE + "]}");
+        AtomicInteger checks = new AtomicInteger();
+        var owned = gateway.withOwnershipCheck(() -> {
+            if (checks.incrementAndGet() == 2) {
+                throw new BillingPriceProvisionExecutionSessions.OwnershipLostException(null);
+            }
+        });
+
+        assertThatThrownBy(() -> owned.findPriceByMetadata(REVISION, BAND))
+                .isInstanceOf(BillingPriceProvisionExecutionSessions.OwnershipLostException.class);
+        assertThat(http.requests).hasSize(1);
         assertLimits(http.requests);
     }
 
