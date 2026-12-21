@@ -198,7 +198,7 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
     private void verifyContinuationAtRefundEndpoint() throws Exception {
         String paymentIntent = escrows.findById(escrowId).orElseThrow().getStripePaymentIntentId();
         String destination = accounts.findById(accountId).orElseThrow().getStripeAccountId();
-        String requestBody = "{"amount":100,"feeBearer":"PAYER"}";
+        var requestBody = json.createObjectNode().put("amount", 100).put("feeBearer", "PAYER");
         String oldToken = tokens.issueAccessToken(adminId, List.of("USER"));
         String newToken = tokens.issueAccessToken(adminId, List.of("USER"));
         var originalActor = new PaymentApprovalActor(adminId, SessionHashUtil.hash(tokens.parseAccessToken(oldToken).getId()));
@@ -214,7 +214,7 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         String writePath = "/api/v1/payment/escrow/{id}/refund";
         String recoveryPath = "/api/v1/payment/escrow/{id}/refund/approvals/recovery";
         var prepared = mvc.perform(post(preparePath, escrowId).header("Authorization", "Bearer " + oldToken)
-                        .contentType(MediaType.APPLICATION_JSON).content(requestBody))
+                        .contentType(MediaType.APPLICATION_JSON).content(requestBody.toString()))
                 .andExpect(status().isOk()).andReturn();
         UUID initialId = UUID.fromString(json.readTree(prepared.getResponse().getContentAsString())
                 .path("data").path("transactionId").asText());
@@ -222,7 +222,7 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         assertThat(approvals.verify(initialId.toString(), approvalFlow.currentBinding(escrowId, initialId, request, originalActor)))
                 .isTrue();
         mvc.perform(post(writePath, escrowId).header("Authorization", "Bearer " + oldToken).contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody.substring(0, requestBody.length() - 1) + ","transactionId":"" + initialId + ""}"))
+                        .content(requestBody.deepCopy().put("transactionId", initialId.toString()).toString()))
                 .andExpect(status().isConflict());
 
         var attempt = transactions.execute(tx -> attempts.findByApprovalId(initialId).orElseThrow());
@@ -238,7 +238,7 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         UUID continuationId = UUID.fromString(json.readTree(continuation.getResponse().getContentAsString())
                 .path("data").path("transactionId").asText());
         var binding = recovery.currentBinding(escrowId, continuationId, newActor);
-        String continuationBody = "{"transactionId":"" + continuationId + ""}";
+        String continuationBody = json.createObjectNode().put("transactionId", continuationId.toString()).toString();
         mvc.perform(post(recoveryPath + "/complete", escrowId).header("Authorization", "Bearer " + newToken)
                         .contentType(MediaType.APPLICATION_JSON).content(continuationBody))
                 .andExpect(status().isConflict());
