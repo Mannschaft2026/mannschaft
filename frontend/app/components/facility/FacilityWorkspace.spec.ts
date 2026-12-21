@@ -28,7 +28,7 @@ async function render(scopeType: 'team' | 'organization', canManage: boolean, ca
   const wrapper = mount(FacilityWorkspace, {
     props: { scopeType, scopeId: 'scope-1', canManage, canBook },
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'ja', missingWarn: false, fallbackWarn: false, messages: { ja: {} } })],
+      plugins: [createI18n({ legacy: false, locale: 'ja', missingWarn: false, fallbackWarn: false, messages: { ja: {}, en: {}, zh: {}, ko: {}, es: {}, de: {} } })],
       stubs: {
         ScopeNotFound: { template: '<div data-testid="scope-not-found" />' },
         PageHeader: true,
@@ -166,7 +166,7 @@ describe.each(['team', 'organization'] as const)('%s 共用施設', (scope) => {
     await w.get(byId('facility-book-form')).trigger('submit')
     await flushPromises()
     expect(w.find(byId('facility-book-result')).exists()).toBe(false)
-    expect(w.get(byId('facility-book-form')).exists()).toBe(true)
+    expect(w.find(byId('facility-book-form')).exists()).toBe(true)
     expect((w.get(byId('facility-date')).element as HTMLInputElement).value).toBe('2027-01-01')
     expect(state.handleApiError).toHaveBeenCalled()
   })
