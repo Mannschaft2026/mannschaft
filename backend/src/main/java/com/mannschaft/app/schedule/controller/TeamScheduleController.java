@@ -8,6 +8,7 @@ import com.mannschaft.app.schedule.dto.CreateScheduleRequest;
 import com.mannschaft.app.schedule.dto.CrossInviteRequest;
 import com.mannschaft.app.schedule.CalendarSyncScopeType;
 import com.mannschaft.app.schedule.dto.CrossRefResponse;
+import com.mannschaft.app.schedule.dto.ScheduleDetailResponse;
 import com.mannschaft.app.schedule.dto.ScheduleResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
@@ -100,7 +101,7 @@ public class TeamScheduleController {
     @GetMapping("/{scheduleId}")
     @Operation(summary = "チームスケジュール詳細")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<ScheduleResponse>> getSchedule(
+    public ResponseEntity<ApiResponse<ScheduleDetailResponse>> getSchedule(
             @PathVariable TeamScopeId teamPublicId,
             @PathVariable Long scheduleId) {
         Long teamId = teamPublicId.value();
@@ -113,8 +114,11 @@ public class TeamScheduleController {
                 .orElse(null);
         var targetResponse = scheduleService.targetResponseForViewer(
                 entity, SecurityUtils.getCurrentUserId());
-        ScheduleResponse response = ScheduleResponse.builder()
+        ScheduleDetailResponse response = ScheduleDetailResponse.builder()
                 .id(entity.getId())
+                .detail(new ScheduleDetailResponse.ScheduleDetailContentDto(
+                        entity.getDescription(), entity.getVisibility().name(), entity.getColor(),
+                        entity.getCommentOption() != null ? entity.getCommentOption().name() : null))
                 .allowProxyAttendance(entity.getAllowProxyAttendance())
                 .isProxyAutoAccept(entity.getIsProxyAutoAccept())
                 .content(new ScheduleResponse.ScheduleContentDto(

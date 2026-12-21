@@ -1,8 +1,12 @@
 package com.mannschaft.app.receipt.service;
 
+import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.ReceiptResponse;
+import com.mannschaft.app.receipt.dto.ReceiptSummaryResponse;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +24,15 @@ public class ReceiptManagementReadFacade {
 
     private final ReceiptService receiptService;
     private final ReceiptManageAccessGuard receiptManageAccessGuard;
+
+    /** 入力スコープを認可してから、一覧検索の業務TXに入る。 */
+    public PagedResponse<ReceiptSummaryResponse> listReceipts(ReceiptScopeType scopeType, Long scopeId,
+            int page, int size, Long actorUserId, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
+            BigDecimal amountMin, BigDecimal amountMax, Boolean voided) {
+        receiptManageAccessGuard.requireManage(actorUserId, scopeType, scopeId);
+        return receiptService.searchReceipts(scopeType, scopeId, page, size, recipientName,
+                issuedFrom, issuedTo, amountMin, amountMax, voided);
+    }
 
     /** 領収書の管理者に領収書詳細を返す。 */
     public ReceiptResponse getReceipt(ReceiptScopeType scopeType, Long scopeId, Long receiptId, Long actorUserId) {

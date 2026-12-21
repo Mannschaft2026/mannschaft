@@ -29,6 +29,7 @@ const getDashboard = vi.fn()
 const listModules = vi.fn()
 const getFeedbacks = vi.fn()
 const getPromotions = vi.fn()
+const createPromotion = vi.fn()
 const apiMock = vi.fn()
 
 vi.mock('~/composables/useAdminDashboardApi', () => ({
@@ -44,7 +45,7 @@ vi.mock('~/composables/useAdminReportApi', () => ({
 vi.mock('~/composables/usePromotionApi', () => ({
   usePromotionApi: () => ({
     getPromotions,
-    createPromotion: vi.fn(),
+    createPromotion,
     publishPromotion: vi.fn(),
     cancelPromotion: vi.fn(),
     deletePromotion: vi.fn(),
@@ -74,7 +75,8 @@ beforeEach(() => {
   getDashboard.mockReset().mockResolvedValue({})
   listModules.mockReset().mockResolvedValue([])
   getFeedbacks.mockReset().mockResolvedValue({ data: [] })
-  getPromotions.mockReset().mockResolvedValue({ data: [] })
+  getPromotions.mockReset().mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
+  createPromotion.mockReset().mockResolvedValue({ data: { status: 'DRAFT' } })
   apiMock.mockReset().mockImplementation(async (url: string) =>
     url === '/api/v1/admin/member-permissions' ? { data: { permissions: [] } } : { data: [] },
   )
@@ -125,6 +127,80 @@ describe('pages/admin member-permissions — 最低ロール ADMIN', () => {
   })
 })
 
+describe('CMP-260917-0121 — 切替後のスコープ認可', () => {
+  it('権限のない別チームに切り替えたら、その一覧を取得しない', async () => {
+    const wrapper = await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=7' })
+    await settle()
+    getPromotions.mockClear()
+    await wrapper.get('input[inputmode="numeric"]').setValue('555')
+    await wrapper.get('[data-testid="promotion-load"]').trigger('click')
+    await settle()
+    expect(getPromotions).not.toHaveBeenCalledWith('team', '555', expect.anything())
+    expect(getPromotions).not.toHaveBeenCalledWith('team', '555')
+  })
+})
+
+describe('CMP-260917-0121 — 一覧と遅着', () => {
+  it('meta の総件数とページ数を表示し、次ページを取得する', async () => {
+    getPromotions.mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 21, totalPages: 2 } })
+    const wrapper = await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=7' })
+    await settle()
+    const pager = wrapper.get('[data-testid="promotion-pagination"]')
+    expect(pager.text()).toContain('1 / 2 (21)')
+    await pager.findAll('button')[1]!.trigger('click')
+    await settle()
+    expect(getPromotions).toHaveBeenLastCalledWith('team', '7', { page: 1, size: 20 })
+  })
+
+  it('スコープ入力変更後に旧一覧が遅着しても画面に表示しない', async () => {
+    let finish!: (value: unknown) => void
+    getPromotions.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=7' })
+    await settle()
+    await wrapper.get('input[inputmode="numeric"]').setValue('555')
+    finish({ data: [{ id: 1, title: '旧スコープの機密', status: 'DRAFT' }], meta: { page: 0, size: 20, total: 1, totalPages: 1 } })
+    await settle()
+    expect(wrapper.text()).not.toContain('旧スコープの機密')
+  })
+})
+
+describe('CMP-260917-0121 — 下書き作成', () => {
+  it('作成結果が不明なとき再送させず一覧確認を促す', async () => {
+    createPromotion.mockRejectedValue(new Error('network unavailable'))
+    const wrapper = await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=7', global: { stubs: { teleport: true } } })
+    await settle()
+    await wrapper.get('[data-testid="promotion-create"]').trigger('click')
+    await settle()
+    await wrapper.get('input[maxlength="200"]').setValue('春の案内')
+    await wrapper.findAll('[role="dialog"] button').at(-1)!.trigger('click')
+    await settle()
+    expect(createPromotion).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[role="dialog"]').text()).toMatch(/check list/i)
+    expect(wrapper.findAll('[role="dialog"] button').some(b => b.text() === 'Create')).toBe(false)
+  })
+
+  it('本文を body で送信し scheduledAt を含めず、処理中の再送を防ぐ', async () => {
+    let finish!: (value: unknown) => void
+    createPromotion.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=7', global: { stubs: { teleport: true } } })
+    await settle()
+    await wrapper.get('[data-testid="promotion-create"]').trigger('click')
+    await settle()
+    await wrapper.get('input[maxlength="200"]').setValue('春の案内')
+    await wrapper.get('textarea').setValue('本文')
+    const submit = wrapper.findAll('[role="dialog"] button').at(-1)
+    expect(submit).toBeDefined()
+    await submit!.trigger('click')
+    await submit!.trigger('click')
+    expect(createPromotion).toHaveBeenCalledTimes(1)
+    const payload = createPromotion.mock.calls[0]![2]
+    expect(payload).toMatchObject({ title: '春の案内', body: '本文' })
+    expect(payload).not.toHaveProperty('scheduledAt')
+    finish({ data: { status: 'DRAFT' } })
+    await settle()
+  })
+})
+
 describe('pages/admin promotions — 初期スコープと URL 直打ち', () => {
   it('AGB-PR-004: 他テナントの scopeId を URL 直打ちしても API を呼ばず戻す', async () => {
     await mountSuspended(PromotionsPage, { route: '/admin/promotions?scopeType=team&scopeId=555' })
@@ -139,7 +215,7 @@ describe('pages/admin promotions — 初期スコープと URL 直打ち', () =>
     })
     await settle()
     // scopeType は既定（選択中のチーム）へ戻り、所属チーム 7 の ADMIN として通る。
-    expect(getPromotions).toHaveBeenCalledWith('team', '7')
+    expect(getPromotions).toHaveBeenCalledWith('team', '7', { page: 0, size: 20 })
     expect(navigateToMock).not.toHaveBeenCalledWith('/dashboard')
   })
 
@@ -151,7 +227,7 @@ describe('pages/admin promotions — 初期スコープと URL 直打ち', () =>
     vi.spyOn(orgStore, 'fetchMyOrganizationsWithResult').mockResolvedValue({ ok: true })
     await mountSuspended(PromotionsPage, { route: '/admin/promotions' })
     await settle()
-    expect(getPromotions).toHaveBeenCalledWith('organization', '9')
+    expect(getPromotions).toHaveBeenCalledWith('organization', '9', { page: 0, size: 20 })
     expect(navigateToMock).not.toHaveBeenCalledWith('/dashboard')
   })
 
@@ -164,6 +240,6 @@ describe('pages/admin promotions — 初期スコープと URL 直打ち', () =>
       route: '/admin/promotions?scopeType=organization&scopeId=4',
     })
     await settle()
-    expect(getPromotions).toHaveBeenCalledWith('organization', '4')
+    expect(getPromotions).toHaveBeenCalledWith('organization', '4', { page: 0, size: 20 })
   })
 })

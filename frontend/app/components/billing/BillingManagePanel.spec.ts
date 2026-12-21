@@ -86,6 +86,7 @@ describe('BillingManagePanel — 新解約ダイアログへの導線（Codex �
 
     const dialog = wrapper.find('[role="dialog"]')
     expect(dialog.exists()).toBe(true)
+    expect(dialog.get(`#${dialog.attributes('aria-labelledby')}`).text()).toBe('billing.manage.cancelReservationTitle')
     expect(wrapper.find('[data-testid="cancel-confirm-button"]').exists()).toBe(true)
   })
 
@@ -105,8 +106,24 @@ describe('BillingManagePanel — 新解約ダイアログへの導線（Codex �
     await wrapper.get('[data-testid="billing-cancel-plan"]').trigger('click')
     await flushPromises()
 
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get(`#${dialog.attributes('aria-labelledby')}`).text()).toBe('billing.manage.cancelReservedTitle')
     expect(wrapper.find('[data-testid="resume-cancel-button"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="cancel-confirm-button"]').exists()).toBe(false)
+  })
+
+  it.each([
+    { canCancel: false, canResume: true, cancel: null },
+    { canCancel: false, canResume: false, cancel: { scheduledAt: '2026-09-01T00:00:00Z', endAt: '2026-09-30T15:00:00Z' } },
+  ])('予約情報または撤回のみ可能な投影は予約済み見出しを表示する', async (state) => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(activePlanFixture(state)))
+    const wrapper = await mountSuspended(BillingManagePanel, {
+      props: { scopeKind: 'USER', scopeId: '', canManage: true },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="billing-cancel-plan"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get(`#${dialog.attributes('aria-labelledby')}`).text()).toBe('billing.manage.cancelReservedTitle')
   })
 
   it('期末を跨いだ後（canResume=false）は撤回ボタンが表示されない', async () => {
@@ -166,7 +183,7 @@ describe('BillingManagePanel — 新解約ダイアログへの導線（Codex �
     // 3回目: onConfirm 成功後に onRefetch が呼ぶ権利再取得（getEntitlements）— わざと遅延させる
     let resolveRefetch: (() => void) | undefined
     const refetchPending = new Promise((resolve) => {
-      resolveRefetch = () => resolve(entitlementsResponse(activePlanFixture({ version: 1, canCancel: false, canResume: true })))
+      resolveRefetch = () => resolve(entitlementsResponse(activePlanFixture({ version: 1, canCancel: false, canResume: true, cancel: { scheduledAt: '2026-09-15T00:00:00Z', endAt: '2026-09-30T15:00:00Z' } })))
     })
     mockApi.mockImplementationOnce(() => refetchPending)
 
@@ -196,6 +213,16 @@ describe('BillingManagePanel — 新解約ダイアログへの導線（Codex �
     resolveRefetch?.()
     await flushPromises()
     await flushPromises()
+
+    // 再取得後は開いたまま見出しと撤回導線が更新され、再表示時も予約状態を示す。
+    let dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get(`#${dialog.attributes('aria-labelledby')}`).text()).toBe('billing.manage.cancelReservedTitle')
+    expect(dialog.text()).toContain('2026-09-30T15:00:00Z')
+    expect(dialog.text()).toContain('2026-10-01T15:00:00.000Z')
+    await wrapper.get('[data-testid="cancel-dismiss-button"]').trigger('click')
+    await wrapper.get('[data-testid="billing-cancel-plan"]').trigger('click')
+    dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get(`#${dialog.attributes('aria-labelledby')}`).text()).toBe('billing.manage.cancelReservedTitle')
 
     // 再取得完了後は disabled が解除され、更新後の投影（撤回ボタン）が反映されている
     expect(wrapper.find('[data-testid="resume-cancel-button"]').exists()).toBe(true)

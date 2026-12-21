@@ -141,17 +141,18 @@ class NotificationFanoutOrgIdempotencyBoundaryIT extends AbstractMySqlIntegratio
 
     private void insertBoundaryUser(long userId, String status, LocalDateTime deletedAt) {
         LocalDateTime now = LocalDateTime.now();
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, "fanout500k-boundary-" + userId + "@example.test");
         jdbc.update("INSERT INTO users ("
-                        + "id, email, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
+                        + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
                         + "handle_searchable, contact_approval_required, online_visibility, is_searchable, dm_receive_from, "
                         + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only"
                         + ") VALUES ("
-                        + "?, ?, 'L', 'F', ?, ?, ?, ?, ?, "
+                        + "?, ?, ?, 'L', 'F', ?, ?, ?, ?, ?, "
                         + "1, 1, 'NOBODY', 1, 'ANYONE', "
                         + "1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0)",
-                userId, "fanout500k-boundary-" + userId + "@example.test", "U" + userId, status, deletedAt, now, now);
+                userId, emailColumns.ciphertext(), emailColumns.lookup(), "U" + userId, status, deletedAt, now, now);
     }
 
     private void insertUserRole(long userId, long organizationId) {

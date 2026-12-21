@@ -918,9 +918,9 @@ public interface StripePaymentProvider {
      * F20.1 実決済 Webhook イベント情報（設計書 02）。
      *
      * <p>{@code eventId} は冪等キー（{@code evt_xxx}）。{@code checkout.session.*} では {@code sessionId}/
-     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を、{@code invoice.*} /
-     * {@code customer.subscription.deleted} では {@code subscriptionId}/{@code currentPeriodEndEpochSec} を格納する
-     * （非該当フィールドは null）。</p>
+     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を格納する。
+     * {@code invoice.*} と {@code customer.subscription.*} には {@code subscriptionId}/{@code currentPeriodEndEpochSec} を、
+     * {@code customer.subscription.*} には契約の所有確認用の {@code customerId} も格納する（非該当フィールドは null）。</p>
      *
      * @param eventId                  Stripe イベント ID（{@code evt_xxx}・冪等キー）
      * @param type                     イベント種別
@@ -1003,6 +1003,12 @@ public interface StripePaymentProvider {
         public MembershipResumeSnapshot { items = java.util.List.copyOf(items); }
     }
     MembershipResumeSnapshot retrieveMembershipResumeSnapshot(String subscriptionId);
+
+    /** Read-only price observation. Incomplete responses must not be treated as a match. */
+    PriceObservation observeSubscriptionPrice(String subscriptionId);
+    record PriceObservationItem(String priceRef, java.math.BigDecimal unitAmountDecimal, String currency) {}
+    record PriceObservation(String subscriptionRef, String customerRef, java.util.List<PriceObservationItem> items,
+                            boolean itemsComplete, String pendingChange) {}
 
 
     /**
@@ -1339,6 +1345,17 @@ public interface StripePaymentProvider {
     ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
             Map<String, String> metadata, String taxCode, String idempotencyKey);
 
+    /** 価格準備セッション用。通信ごとの所有確認に対応しない実装は操作全体の前後で確認する。 */
+    default ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
+            Map<String, String> metadata, String taxCode, String idempotencyKey, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return resolveOrCreateProduct(deterministicProductId, productName, metadata, taxCode, idempotencyKey);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
+
     /**
      * 価格改定戦役 E群・F群: band snapshot から Stripe Price を作成する。
      *
@@ -1356,6 +1373,19 @@ public interface StripePaymentProvider {
             String recurringInterval, int recurringIntervalCount, String taxBehavior,
             Map<String, String> metadata, String idempotencyKey);
 
+    /** 既存callerの引数とSDK再試行設定を維持し、実行所有者だけを追加する。 */
+    default String createPriceForRevision(String stripeProductId, long unitAmount, String currency,
+            String recurringInterval, int recurringIntervalCount, String taxBehavior,
+            Map<String, String> metadata, String idempotencyKey, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return createPriceForRevision(stripeProductId, unitAmount, currency, recurringInterval,
+                    recurringIntervalCount, taxBehavior, metadata, idempotencyKey);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
+
     /**
      * 価格改定戦役 F群: {@code revisionId}/{@code bandId} の metadata で既存 Stripe Price を検索する。
      *
@@ -1367,6 +1397,17 @@ public interface StripePaymentProvider {
      * @return 見つかった Price の snapshot（無ければ empty）
      */
     java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(String revisionId, String bandId);
+
+    /** 検索後のProduct取得にも所有確認を引き継ぐための価格準備専用overload。 */
+    default java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
+            String revisionId, String bandId, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return findPriceByRevisionAndBandMetadata(revisionId, bandId);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
 
     /**
      * 価格改定戦役: 決定的 Product ID の解決結果。

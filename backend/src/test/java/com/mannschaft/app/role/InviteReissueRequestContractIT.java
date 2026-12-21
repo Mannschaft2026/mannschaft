@@ -146,7 +146,7 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requesterDisplayName")).isEqualTo(a.requesterName());
         assertThat(JsonPath.<String>read(json, "$.data.content[0].roleName")).isEqualTo("MEMBER");
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requestedAt")).isNotBlank();
-        String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, a.requester());
+        String email = new com.mannschaft.app.auth.entity.UserEmailConverter().convertToEntityAttribute(jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, a.requester()));
         String hash = (String) fx.pendingRow(a.requester()).get("token_hash");
         assertThat(json).doesNotContain(email).doesNotContain(hash).doesNotContain(other.pendingId().toString())
                 .doesNotContain("tokenHash").doesNotContain("email");

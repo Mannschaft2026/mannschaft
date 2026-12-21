@@ -36,31 +36,43 @@ public class PriceRevisionRetryProvisionService {
     private final BillingStripeProductRepository stripeProductRepository;
     private final BillingPriceProvisionGateway gateway;
     private final StripeEnvironmentIdentifier environmentIdentifier;
+    private final BillingPriceProvisionExecutionSessions executionSessions;
 
     public PriceRevisionRetryProvisionService(
             PriceRevisionProvisionStateWriter stateWriter,
             BillingStripeProductRepository stripeProductRepository,
             BillingPriceProvisionGateway gateway,
-            StripeEnvironmentIdentifier environmentIdentifier) {
+            StripeEnvironmentIdentifier environmentIdentifier,
+            BillingPriceProvisionExecutionSessions executionSessions) {
         this.stateWriter = stateWriter;
         this.stripeProductRepository = stripeProductRepository;
         this.gateway = gateway;
         this.environmentIdentifier = environmentIdentifier;
+        this.executionSessions = executionSessions;
     }
 
     public PriceRevisionResponse retryProvision(UUID id, long lockVersion, Long actorId) {
+        return retryProvision(id, lockVersion, actorId, null);
+    }
+
+    public PriceRevisionResponse retryProvision(UUID id, long lockVersion, Long actorId,
+            BillingPriceProvisionExecutionSessions.ApiLease apiLease) {
         // AC-94/AC-95: PROVISION_FAILED 以外（READY/SCHEDULED/ACTIVE/RETIRED/PROVISIONING）は409。
-        PriceRevisionProvisionStateWriter.ProvisionPlan plan = stateWriter.begin(
-                id, lockVersion, BillingPriceVersionStatus.PROVISION_FAILED, RETRY_TARGET_BAND_STATUSES);
+        PriceRevisionProvisionStateWriter.ProvisionPlan plan = executionSessions.prepare(apiLease,
+                () -> stateWriter.begin(id, lockVersion, BillingPriceVersionStatus.PROVISION_FAILED,
+                        RETRY_TARGET_BAND_STATUSES));
 
-        List<PriceRevisionProvisionStateWriter.BandOutcome> outcomes = new ArrayList<>();
-        for (PriceRevisionProvisionStateWriter.BandTarget band : plan.bands()) {
-            outcomes.add(PriceRevisionProvisionSupport.attemptProvisionBand(
-                    stripeProductRepository, gateway, plan.revisionId(),
-                    plan.productKind(), plan.productKey(), band,
-                    environmentIdentifier.environmentId()));
+        try (var session = executionSessions.start(plan.revisionId(), plan.lockVersion(), apiLease)) {
+            List<PriceRevisionProvisionStateWriter.BandOutcome> outcomes = new ArrayList<>();
+            for (PriceRevisionProvisionStateWriter.BandTarget band : plan.bands()) {
+                session.checkOwnership();
+                outcomes.add(PriceRevisionProvisionSupport.attemptProvisionBand(
+                        stripeProductRepository, session.ownedGateway(gateway), plan.revisionId(),
+                        plan.productKind(), plan.productKey(), band,
+                        environmentIdentifier.environmentId(), session));
+            }
+            return session.complete(() -> stateWriter.complete(id, plan.lockVersion(), outcomes,
+                    actorId, AuditEventType.PRICE_REVISION_RETRY_PROVISIONED));
         }
-
-        return stateWriter.complete(id, plan.lockVersion(), outcomes, actorId, AuditEventType.PRICE_REVISION_RETRY_PROVISIONED);
     }
 }

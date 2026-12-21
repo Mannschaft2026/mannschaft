@@ -135,6 +135,7 @@
       "cancelSuccessFree": "해지했습니다. 대상 기능은 즉시 사용할 수 없게 됩니다",
       "cancelSuccessPaid": "해지 절차가 완료되었습니다. {date}까지 계속 이용하실 수 있습니다",
       "cancelError": "해지에 실패했습니다",
+      "cancelReservedTitle": "해지 예약됨",
       "cancelReservationTitle": "해지를 예약하시겠습니까?",
       "cancelReservationBody": "{endDate}까지 이용할 수 있습니다. {nextBillingDate} 이후에는 청구되지 않습니다.",
       "resumeCancelCta": "해지 예약 취소",
@@ -346,6 +347,30 @@
         "load": "베타 혜택 정보를 가져오지 못했습니다"
       }
     },
+    "scopePriceReconcile": {
+      "title": "계약 요금 확인",
+      "loading": "불러오는 중…",
+      "loadError": "요금 확인 정보를 불러오지 못했습니다.",
+      "retry": "다시 불러오기",
+      "notice": "계약 요금 정보를 확인해야 합니다.",
+      "details": "확인하기",
+      "notFound": "대상을 찾을 수 없습니다. 이미 확인이 완료되었을 수 있습니다.",
+      "detailError": "요금 정보를 확인하지 못했습니다. 다시 시도해 주세요.",
+      "appAmount": "앱 계약에 저장된 단가",
+      "stripeAmount": "Stripe 구독에서 확인한 단가",
+      "observedAt": "Stripe 확인 시각",
+      "checkedAt": "마지막 대조 시각",
+      "unverified": "미확인",
+      "stopped": "이 대상의 신규 계약과 이 계약의 플랜 변경이 일시 중지되었습니다.",
+      "step1": "계약 내용과 앱에 저장된 단가를 확인해 주세요.",
+      "step2": "Stripe 계약 가격을 확인하고 필요한 수정은 Stripe를 사용할 권한이 있는 담당자에게 요청해 주세요.",
+      "step3": "수정 후 「다시 대조」를 눌러 주세요. 계약 요금 정보가 일치하면 중지가 해제됩니다.",
+      "step4": "중지 해제 후 새 가격을 적용하려면 일반 플랜 변경에서 내용을 확인하고 진행해 주세요.",
+      "reconcile": "다시 대조",
+      "resultHELD": "계약의 요금 정보가 일치하지 않아 중지가 유지됩니다.",
+      "resultRECOVERED": "계약의 요금 정보가 일치하여 접수가 자동으로 재개되었습니다.",
+      "resultUNVERIFIED": "계약의 요금 정보를 확인할 수 없어 중지가 유지됩니다."
+    },
     "admin": {
       "title": "과금 마스터 관리",
       "tabs": {
@@ -354,6 +379,35 @@
         "priceBands": "인원 밴드",
         "grants": "수동 부여",
         "contracts": "계약 통합 검색"
+      },
+      "priceReconcile": {
+        "title": "요금 확인 대기",
+        "loadError": "목록을 불러오지 못했습니다.",
+        "retry": "다시 불러오기",
+        "empty": "요금 확인을 기다리는 계약이 없습니다.",
+        "contractId": "계약 ID",
+        "product": "상품",
+        "checkedAt": "확인 일시",
+        "details": "상세",
+        "loading": "불러오는 중…",
+        "notFound": "계약을 찾을 수 없습니다. 이미 복구되었을 수 있습니다.",
+        "detailError": "처리에 실패했습니다. 다시 시도해 주세요.",
+        "explanation": "앱에 저장된 금액과 Stripe에 등록된 금액이 다르거나 확인되지 않은 계약입니다.",
+        "scope": "대상",
+        "expected": "앱 저장 금액",
+        "observed": "Stripe 등록 금액",
+        "unverified": "미확인",
+        "stopped": "이 대상의 신규 계약과 이 계약의 플랜 변경이 일시 중지되었습니다.",
+        "instructions": "신청 당시의 계약 내용과 Stripe의 계약 가격을 대조하고 필요한 수정을 마친 후 「다시 대조」를 눌러 주세요. 양쪽 계약 정보가 일치하면 접수를 재개합니다.",
+        "reconcile": "다시 대조",
+        "resultRECOVERED": "계약의 요금 정보가 일치하여 접수가 자동으로 재개되었습니다.",
+        "resultHELD": "계약의 요금 정보가 일치하지 않아 중지가 유지됩니다.",
+        "resultUNVERIFIED": "계약의 요금 정보를 확인할 수 없어 중지가 유지됩니다.",
+        "reason": "사유",
+        "reasonItemNotFound": "가격 항목을 찾을 수 없습니다",
+        "reasonItemAmbiguous": "가격 항목이 여러 개입니다",
+        "reasonItemMismatch": "가격 정보가 일치하지 않습니다",
+        "reasonUnknown": "사유를 확인해 주세요"
       },
       "priceWarning": "가격을 설정하면 이후 신규 계약은 결제가 필수가 됩니다",
       "plansTab": {
@@ -451,6 +505,8 @@
       "generic": "처리에 실패했습니다. 잠시 후 다시 시도해 주세요"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "일치하는 Stripe 가격을 찾지 못했습니다. 상품과 가격을 확인한 후 이 화면에서 준비를 다시 시도하세요.",
+      "todoAttributeMismatch": "Stripe 가격 정보가 일치하지 않습니다. 금액, 통화, 세금, 청구 주기를 확인하고 올바른 가격을 준비한 후 다시 시도하세요.",
       "createTitle": "가격 개정 생성",
       "listTitle": "가격 개정 목록",
       "detailTitle": "가격 개정 상세",

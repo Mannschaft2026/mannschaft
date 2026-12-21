@@ -4,6 +4,7 @@ import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
+import jakarta.persistence.Index;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -39,6 +40,7 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "billing_contracts",
+        indexes = @Index(name = "idx_bc_scope", columnList = "scope_kind,scope_id,status"),
         // uk_bc_psp_subscription は V151 の ADD UNIQUE KEY と同一（uk_bcc_invoice と同型の宣言漏れ）。
         uniqueConstraints = {
                 @UniqueConstraint(
@@ -117,6 +119,18 @@ public class BillingContractEntity extends UuidV7Entity {
      */
     @Column(name = "version", nullable = false)
     private Long version;
+
+    /** Stripe の現在価格との確定不一致。NULL は販売停止なし。 */
+    @Column(name = "price_reconcile_reason", length = 64, updatable = false)
+    private String priceReconcileReason;
+
+    /** 最後に同一契約の参照・世代を確認して照合を反映した時刻。 */
+    @Column(name = "price_reconcile_checked_at", updatable = false)
+    private java.time.Instant priceReconcileCheckedAt;
+
+    /** Webhookから受け付けた、未完了の価格照合要求。 */
+    @Column(name = "price_reconcile_requested_at", updatable = false)
+    private java.time.Instant priceReconcileRequestedAt;
 
     @Column(name = "contracted_at", nullable = false)
     private LocalDateTime contractedAt;

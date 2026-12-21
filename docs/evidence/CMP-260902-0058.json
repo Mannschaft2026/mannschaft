@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260902-0058",
+  "scope": "app",
+  "implementation": {
+    "pr": 3582,
+    "sha": "9157f48c635446f8d0ce727689d6f1ab48687f2d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "正規の閲覧者がチーム・組織の共有予定の詳細で保存済み説明文を読める",
+      "tests": [
+        {
+          "name": "共有予定の説明文と色を画面へ渡す",
+          "evidence": "frontend/app/utils/scheduleCalendar.spec.ts"
+        },
+        {
+          "name": "マイカレンダーと各団体の実画面で説明文が表示される",
+          "evidence": "docs/evidence/CMP-260902-0058-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "共有予定の説明文が編集フォームに復元され、無変更保存後も残る",
+      "tests": [
+        {
+          "name": "TEAM・ORG 共有予定の説明をフォームに復元し、そのまま更新する",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.spec.ts"
+        },
+        {
+          "name": "通常管理者の実画面で PATCH 後に説明文・色を再取得する",
+          "evidence": "frontend/tests/e2e/real/cmp260902-0058-shared-schedule-detail.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "従来の閲覧境界を適用し、通常の非所属者と非所属の運営者にメンバー限定予定の説明文と対象者名を開示しない",
+      "tests": [
+        {
+          "name": "非所属者と非所属運営には共有予定の詳細を開示しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleAuthzScopeContractIT.java"
+        },
+        {
+          "name": "非所属の2セッションに対し、実 GET 拒否と画面終端の非表示を確認する",
+          "evidence": "frontend/tests/e2e/real/cmp260902-0058-shared-schedule-detail.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "選択対象者の同一・部分重複集合を再保存しても他予定を変えず、説明文と保存済み色を保持する",
+      "tests": [
+        {
+          "name": "同集合・部分重複集合の更新と全員へのクリアは他予定を変更しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleAuthzScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50764147082
+    },
+    {
+      "runId": 50764138966
+    },
+    {
+      "runId": 50764139111
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3582"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-0058-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-0058-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "共有予定の詳細 DTO に説明文が保存されている場合、二つのカレンダー詳細へ渡す",
+      "test": "保存済みの説明文・色をチーム予定とカレンダー詳細へ渡す",
+      "redEvidence": "docs/evidence/CMP-260902-0058-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260902-0058-verification.md"
+    }
+  ]
+}

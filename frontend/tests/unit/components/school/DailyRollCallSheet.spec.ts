@@ -33,6 +33,25 @@ describe('欠席理由の選択肢', () => {
     expectBeReasons(select.props('options') as Array<{ value: string; label: unknown }>)
   })
 
+  it.each([
+    { from: 'ABSENT', to: 'ATTENDING', reason: undefined },
+    { from: 'PARTIAL', to: 'UNDECIDED', reason: undefined },
+    { from: 'ABSENT', to: 'PARTIAL', reason: 'SICK' },
+    { from: 'PARTIAL', to: 'ABSENT', reason: 'SICK' },
+  ] as const)('DailyRollCallSheet: $from から $to に変更すると理由は $reason になる', async ({ from, to, reason }) => {
+    const wrapper = await mountSuspended(DailyRollCallSheet, {
+      props: {
+        date: '2026-09-30',
+        entries: [{ studentUserId: 1, displayName: '1', status: from, absenceReason: 'SICK', comment: '備考' }],
+      },
+    })
+    await wrapper.get(`[data-testid="roll-call-row-1-${to.toLowerCase()}"]`).trigger('click')
+    expect(wrapper.emitted('change')).toEqual([[[{
+      studentUserId: 1, displayName: '1', status: to, absenceReason: reason, comment: '備考',
+    }]]])
+    expect(wrapper.emitted('touch')).toEqual([[1]])
+  })
+
   it('PeriodAttendanceSheet: 欠席理由の選択 UI が無い（時限点呼に absence_reason 列は無い）', async () => {
     const wrapper = await mountSuspended(PeriodAttendanceSheet, {
       props: {

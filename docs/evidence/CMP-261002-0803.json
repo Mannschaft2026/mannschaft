@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-0803",
+  "scope": "app",
+  "implementation": {
+    "pr": 6057,
+    "sha": "ea93c8449edac15fc3642ba912b4eef2727b725b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "既存の時限候補は、1人と200人で対象テーブルのSELECTが各2文。第1時限・候補0件は1文。直前時限の欠損や別学級の行を誤って表示しない。",
+      "tests": [
+        {
+          "name": "SchoolAttendancePeriodCandidatesQueryCountIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendancePeriodCandidatesQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "日次点呼は、新規・既存・混在の各構成で人数を最大200人に増やしても読み書きのSQL文数が変わらない。既存ID、初回記録日時、登校場所、任意値の置換、UTC保存時刻を確認する。",
+      "tests": [
+        {
+          "name": "DailyRollCallQueryCountIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/DailyRollCallQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同時初回保存は片方だけ成功し、409で拒否された側の先行更新も取り消す。通知の失敗と業務コミットの境界を維持する。",
+      "tests": [
+        {
+          "name": "SchoolAttendanceInitialSaveConflictIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceInitialSaveConflictIT.java"
+        },
+        {
+          "name": "SchoolAttendanceNotificationTransactionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceNotificationTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "担任の同日再送で不要な欠席理由を解除し、同じ日次行を更新する。閲覧委任者は前時限を画面から参照でき、一般メンバーは拒否される。",
+      "tests": [
+        {
+          "name": "DailyRollCallSheet",
+          "evidence": "frontend/tests/unit/components/school/DailyRollCallSheet.spec.ts"
+        },
+        {
+          "name": "正式実機・独立探索",
+          "evidence": "docs/evidence/CMP-261002-0803-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50697650018
+    },
+    {
+      "runId": 50697649996
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-0803-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-0803-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261002-0803-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧実装は1→200人で時限候補のSELECTが2→201文に増えた。",
+      "test": "SchoolAttendancePeriodCandidatesQueryCountIT#candidateCountsOfOneAndTwoHundredUseTwoPeriodSelects",
+      "redEvidence": "docs/evidence/CMP-261002-0803-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261002-0803-verification.md"
+    },
+    {
+      "description": "旧実装は日次点呼の新規・更新とも生徒別にSQLを実行した。",
+      "test": "DailyRollCallQueryCountIT#statementCountDoesNotGrow",
+      "redEvidence": "docs/evidence/CMP-261002-0803-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261002-0803-verification.md"
+    },
+    {
+      "description": "画面で欠席から出席に変更した際に、再送の本文に不要な欠席理由が残った。",
+      "test": "DailyRollCallSheet",
+      "redEvidence": "docs/evidence/CMP-261002-0803-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261002-0803-verification.md"
+    }
+  ]
+}

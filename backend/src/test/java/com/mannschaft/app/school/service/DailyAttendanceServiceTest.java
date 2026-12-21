@@ -14,6 +14,7 @@ import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.event.DailyRollCallRecordedEvent;
 import com.mannschaft.app.school.entity.FamilyAttendanceNoticeEntity;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyRollCallBatchWriter;
 import com.mannschaft.app.school.repository.FamilyAttendanceNoticeRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.DisplayName;
@@ -44,7 +45,7 @@ import org.mockito.ArgumentCaptor;
  * <p>設計書 §4.1 / §5.1 の日次出欠 CRUD を検証する:</p>
  * <ul>
  *   <li>submitDailyRollCall 正常系 — 新規登録成功（サマリ集計確認）</li>
- *   <li>submitDailyRollCall 正常系 — 既存レコードの upsert 更新</li>
+ *   <li>submitDailyRollCall 正常系 — 既存レコードの ID を通知イベントへ渡す</li>
  *   <li>getDailyAttendance 正常系 — 一覧・集計取得</li>
  *   <li>updateDailyRecord 正常系 — 部分更新</li>
  *   <li>updateDailyRecord 異常系 — DAILY_RECORD_NOT_FOUND</li>
@@ -55,6 +56,9 @@ class DailyAttendanceServiceTest {
 
     @Mock
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
+
+    @Mock
+    private DailyRollCallBatchWriter dailyRollCallBatchWriter;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -118,16 +122,8 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry1, entry2, entry3));
 
 
-            // 既存レコードなし
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    any(), any(), any())).willReturn(Optional.empty());
-
-            java.util.concurrent.atomic.AtomicLong seq = new java.util.concurrent.atomic.AtomicLong(1000L);
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> {
-                DailyAttendanceRecordEntity e = inv.getArgument(0);
-                ReflectionTestUtils.setField(e, "id", seq.incrementAndGet());
-                return e;
-            });
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(1001L, 1002L, 1003L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -142,8 +138,6 @@ class DailyAttendanceServiceTest {
             assertThat(summary.getUndecidedCount()).isEqualTo(1);
             assertThat(summary.getRecordedAt()).isNotNull();
 
-            verify(dailyAttendanceRecordRepository, times(3)).save(any());
-
             // Issue #2990 L6: 業務TX内では通知を直接呼ばず、登録した行の ID を載せたイベントを
             // 1 回だけ publish する。UNDECIDED を含む全件を載せ、送るか否かの判定は
             // SchoolAttendanceNotificationService（＝リスナー側）に残す。
@@ -156,7 +150,7 @@ class DailyAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("正常系: 既存レコードがある場合は upsert で更新される")
+        @DisplayName("正常系: 既存レコードの ID を通知イベントへ渡す")
         void success_upsertExistingRecord() {
             // Arrange
             DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
@@ -166,12 +160,8 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
 
-            // 既存レコードあり（UNDECIDED → ABSENT に更新）
-            DailyAttendanceRecordEntity existingEntity = buildEntity(10L, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    TEAM_ID, STUDENT_USER_ID_1, ATTENDANCE_DATE)).willReturn(Optional.of(existingEntity));
-
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(10L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -181,9 +171,6 @@ class DailyAttendanceServiceTest {
             assertThat(summary.getTotalCount()).isEqualTo(1);
             assertThat(summary.getAbsentCount()).isEqualTo(1);
             assertThat(summary.getPresentCount()).isEqualTo(0);
-
-            // save が呼ばれたこと（更新パスを通過）を確認
-            verify(dailyAttendanceRecordRepository, times(1)).save(any());
 
             // Issue #2990 L6: 更新パスでも既存行の ID を載せたイベントを publish する。
             ArgumentCaptor<DailyRollCallRecordedEvent> eventCaptor =
@@ -202,15 +189,8 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    any(), any(), any())).willReturn(Optional.empty());
-            // 新規行は save で採番される。Issue #2990 L6 のイベントは採番後の ID を載せるため、
-            // 実装と同じく save 後に ID が入る振る舞いを再現する。
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> {
-                DailyAttendanceRecordEntity e = inv.getArgument(0);
-                ReflectionTestUtils.setField(e, "id", 2001L);
-                return e;
-            });
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(2001L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -252,7 +232,7 @@ class DailyAttendanceServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
 
-            verify(dailyAttendanceRecordRepository, never()).save(any());
+            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any());
         }
 
         @Test
@@ -416,34 +396,6 @@ class DailyAttendanceServiceTest {
             assertThat(saved.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
         }
 
-        @Test
-        @DisplayName("submitDailyRollCall upsert: 既存行を id 保持のまま UPDATE する（toBuilder ではなく applyRollCallUpdate）")
-        void submitDailyRollCall_upsert_既存行をUPDATE_id保持() {
-            // Given
 
-            DailyAttendanceRecordEntity existing = buildEntity(null, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
-            ReflectionTestUtils.setField(existing, "id", EXISTING_ID);
-
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    TEAM_ID, STUDENT_USER_ID_1, ATTENDANCE_DATE)).willReturn(Optional.of(existing));
-
-            ArgumentCaptor<DailyAttendanceRecordEntity> captor =
-                    ArgumentCaptor.forClass(DailyAttendanceRecordEntity.class);
-            given(dailyAttendanceRecordRepository.save(captor.capture())).willAnswer(inv -> inv.getArgument(0));
-
-            DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
-            DailyRollCallRequest request = new DailyRollCallRequest();
-            ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
-            ReflectionTestUtils.setField(request, "entries", List.of(entry));
-
-            // When
-            dailyAttendanceService.submitDailyRollCall(TEAM_ID, request, OPERATOR_USER_ID);
-
-            // Then: 同一インスタンス・id 保持・新ステータス反映
-            DailyAttendanceRecordEntity saved = captor.getValue();
-            assertThat(saved).isSameAs(existing);
-            assertThat(saved.getId()).isEqualTo(EXISTING_ID);
-            assertThat(saved.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
-        }
     }
 }

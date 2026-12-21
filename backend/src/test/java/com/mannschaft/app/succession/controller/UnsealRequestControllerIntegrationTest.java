@@ -324,8 +324,9 @@ class UnsealRequestControllerIntegrationTest extends AbstractSuccessionIntegrati
     private void insertUser(Long userId, String email, String displayName,
                             String encLastName, String encFirstName,
                             String encLastNameKana, String encFirstNameKana) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
-                "INSERT INTO users (id, email, password_hash, last_name, first_name,"
+                "INSERT INTO users (id, email_ciphertext, email_lookup, password_hash, last_name, first_name,"
                         + " last_name_kana, first_name_kana, display_name,"
                         + " is_searchable, status,"
                         + " handle_searchable, contact_approval_required,"
@@ -333,7 +334,7 @@ class UnsealRequestControllerIntegrationTest extends AbstractSuccessionIntegrati
                         + " locale, timezone, reporting_restricted, follow_list_visibility,"
                         + " care_notification_enabled, offline_only,"
                         + " created_at, updated_at)"
-                        + " VALUES (:userId, :email, 'hash',"
+                        + " VALUES (:userId, :ciphertext, :lookup, 'hash',"
                         + " :encLastName, :encFirstName, :encLastNameKana, :encFirstNameKana,"
                         + " :displayName, 1, 'ACTIVE',"
                         + " 1, 1,"
@@ -342,7 +343,8 @@ class UnsealRequestControllerIntegrationTest extends AbstractSuccessionIntegrati
                         + " 1, 0,"
                         + " NOW(), NOW())")
                 .setParameter("userId", userId)
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .setParameter("encLastName", encLastName)
                 .setParameter("encFirstName", encFirstName)
                 .setParameter("encLastNameKana", encLastNameKana)

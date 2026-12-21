@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { emailLookupForTest } = require('./e2e-email-lookup');
 
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const invariant = (ok, label) => {
@@ -39,7 +40,8 @@ function setup() {
   } else invariant(receipt.binding.head === checkout, '非 PR head と checkout 不一致');
   receipt.sourcePins = [
     '.github/workflows/e2e-real-smoke.yml', 'backend/scripts/seed-e2e-data.js',
-    'backend/scripts/check-cmp1921-http-contract.js',
+    'backend/scripts/check-cmp1921-http-contract.js', 'backend/scripts/e2e-email-lookup.js',
+    'backend/src/main/resources/application-ci.yml',
     'backend/src/main/java/com/mannschaft/app/config/OpenApiConfig.java',
     'backend/src/main/java/com/mannschaft/app/match/controller/MatchRecordController.java',
     'backend/src/main/java/com/mannschaft/app/match/controller/MatchStatsController.java',
@@ -86,7 +88,8 @@ async function fixture() {
     const users = {};
     for (const label of labels) {
       const name = label === 'member' ? 'user' : label;
-      users[label] = await one('SELECT id FROM users WHERE email = ? AND status = ?', [`e2e-${name}@test.mannschaft.local`, 'ACTIVE'], 'user fixture 不一致');
+      const lookup = await emailLookupForTest(db, `e2e-${name}@test.mannschaft.local`);
+      users[label] = await one('SELECT id FROM users WHERE email_lookup = ? AND status = ?', [lookup, 'ACTIVE'], 'user fixture 不一致');
     }
     invariant(new Set(labels.map(label => String(users[label].id))).size === 3, 'actor fixture が重複');
     for (const label of ['member', 'admin']) await one('SELECT role_kind FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ? AND left_at IS NULL AND role_kind = ?', [users[label].id, 'TEAM', team.id, 'MEMBER'], 'target membership 不一致');

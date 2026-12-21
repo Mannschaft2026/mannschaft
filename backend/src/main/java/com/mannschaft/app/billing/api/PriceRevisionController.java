@@ -49,6 +49,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.Function;
 
 /**
  * 出陣隊（第3陣）D/I群: {@code /api/v1/system-admin/billing/price-revisions}（決定2・決定2b・決定9改訂）。
@@ -131,7 +132,7 @@ public class PriceRevisionController {
         PriceRevisionLockVersionRequest body = requestOrDefault(request);
         String path = BASE_PATH + "/" + id + "/provision";
         return idempotent(actorId, "POST", path, idempotencyKey, body, HttpStatus.OK, PROVISION_LEASE_DURATION,
-                () -> provisionService.provision(id, body.lockVersion(), actorId));
+                lease -> provisionService.provision(id, body.lockVersion(), actorId, lease));
     }
 
     @PostMapping("/{id}/retry-provision")
@@ -145,7 +146,7 @@ public class PriceRevisionController {
         PriceRevisionLockVersionRequest body = requestOrDefault(request);
         String path = BASE_PATH + "/" + id + "/retry-provision";
         return idempotent(actorId, "POST", path, idempotencyKey, body, HttpStatus.OK, PROVISION_LEASE_DURATION,
-                () -> retryProvisionService.retryProvision(id, body.lockVersion(), actorId));
+                lease -> retryProvisionService.retryProvision(id, body.lockVersion(), actorId, lease));
     }
 
     @PostMapping("/{id}/reconcile-provision")
@@ -159,7 +160,7 @@ public class PriceRevisionController {
         PriceRevisionLockVersionRequest body = requestOrDefault(request);
         String path = BASE_PATH + "/" + id + "/reconcile-provision";
         return idempotent(actorId, "POST", path, idempotencyKey, body, HttpStatus.OK, PROVISION_LEASE_DURATION,
-                () -> reconcileService.reconcileProvision(id, body.lockVersion(), actorId));
+                lease -> reconcileService.reconcileProvision(id, body.lockVersion(), actorId, lease));
     }
 
     @PostMapping("/{id}/activate")
@@ -210,6 +211,14 @@ public class PriceRevisionController {
     private ResponseEntity<Object> idempotent(
             Long actorId, String method, String path, String idempotencyKey, Object requestBody,
             HttpStatus successStatus, Duration leaseDuration, Supplier<?> action) {
+        return idempotent(actorId, method, path, idempotencyKey, requestBody,
+                successStatus, leaseDuration, lease -> action.get());
+    }
+
+    private ResponseEntity<Object> idempotent(
+            Long actorId, String method, String path, String idempotencyKey, Object requestBody,
+            HttpStatus successStatus, Duration leaseDuration,
+            Function<BillingPriceProvisionExecutionSessions.ApiLease, ?> action) {
         String requestHash = requestHash(actorId, method, path, requestBody);
         String leaseOwner = UUID.randomUUID().toString();
         BillingIdempotencyDecision decision = leaseDuration == null
@@ -223,9 +232,19 @@ public class PriceRevisionController {
             return replay(decision);
         }
 
+        // 価格準備だけが実行中にownerを延長し、終局状態と応答をサービスの短TXで一緒に保存する。
+        BillingPriceProvisionExecutionSessions.ApiLease apiLease = leaseDuration == null ? null
+                : new BillingPriceProvisionExecutionSessions.ApiLease(
+                        () -> idempotencyService.renew(decision.id(), leaseOwner, leaseDuration),
+                        response -> idempotencyService.complete(decision.id(), leaseOwner,
+                                successStatus.value(), writeJson(ApiResponse.of(response))));
+
         Object result;
         try {
-            result = action.get();
+            result = action.apply(apiLease);
+        } catch (BillingPriceProvisionExecutionSessions.OwnershipLostException e) {
+            // 新ownerへ譲った後は旧workerが失敗や409応答を確定してはならない。
+            throw e;
         } catch (BusinessException e) {
             // 決定2b: 業務上想定される4xx（バリデーション400・404・状態競合/CAS/overlap 409）は
             // complete として保存し再送で再生する。fail() は真に予期しない例外専用。
@@ -238,19 +257,33 @@ public class PriceRevisionController {
                         e.getErrorCode().getCode(),
                         new ErrorMessageResolver(messageSource).resolve(e.getErrorCode(), e.getMessageArgs()),
                         e.getFieldErrors()));
-                idempotencyService.complete(decision.id(), leaseOwner, status.value(), writeJson(errorBody));
+                finishError(decision.id(), leaseOwner, leaseDuration,
+                        () -> idempotencyService.complete(decision.id(), leaseOwner, status.value(), writeJson(errorBody)));
             } else {
-                idempotencyService.fail(decision.id(), leaseOwner);
+                finishError(decision.id(), leaseOwner, leaseDuration,
+                        () -> idempotencyService.fail(decision.id(), leaseOwner));
             }
             throw e;
         } catch (RuntimeException e) {
-            idempotencyService.fail(decision.id(), leaseOwner);
+            finishError(decision.id(), leaseOwner, leaseDuration,
+                    () -> idempotencyService.fail(decision.id(), leaseOwner));
             throw e;
         }
 
         ApiResponse<Object> envelope = ApiResponse.of(result);
-        idempotencyService.complete(decision.id(), leaseOwner, successStatus.value(), writeJson(envelope));
+        if (apiLease == null) {
+            idempotencyService.complete(decision.id(), leaseOwner, successStatus.value(), writeJson(envelope));
+        }
         return ResponseEntity.status(successStatus).body(envelope);
+    }
+
+    /** 非価格操作の既定2分と既存CASはそのまま使い、価格3EPだけ例外確定前に所有権を確認する。 */
+    private void finishError(UUID id, String leaseOwner, Duration leaseDuration, Runnable writeError) {
+        if (leaseDuration == null) {
+            writeError.run();
+            return;
+        }
+        idempotencyService.finishProvisionError(id, leaseOwner, leaseDuration, writeError);
     }
 
     /** 保存済み応答をそのまま再生する（成功・業務4xxのいずれも本処理は再実行しない）。 */

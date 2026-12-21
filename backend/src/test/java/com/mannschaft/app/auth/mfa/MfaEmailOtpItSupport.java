@@ -138,9 +138,11 @@ public abstract class MfaEmailOtpItSupport extends MfaItSupport {
         return u;
     }
 
-    /** ユーザーのメールアドレスを書き換える（JPA 一次キャッシュを介さず確定させる）。 */
+    /** ユーザーのメールアドレスを正規の JPA 保存経路で書き換える。 */
     protected void updateEmail(long userId, String email) {
-        jdbcTemplate.update("UPDATE users SET email = ? WHERE id = ?", email, userId);
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        user.updateEmail(email);
+        userRepository.saveAndFlush(user);
     }
 
     /** 「メールなし」ユーザーのアドレス（既存規約の内部プレースホルダ。非ルーティング）。 */

@@ -23,7 +23,14 @@ export interface SlugRouteParts {
 export function parseSlugRoute(path: string): SlugRouteParts | null {
   const match = /^\/(teams|organizations)\/([^/]+)(\/.*)?$/.exec(path)
   if (!match) return null
-  const slug = decodeURIComponent(match[2] ?? '')
+  let slug: string
+  try {
+    slug = decodeURIComponent(match[2] ?? '')
+  } catch {
+    // 不正なパーセントエンコードは URL の入力不備として扱う。
+    // eslint-disable-next-line no-restricted-syntax
+    return null
+  }
   if (!slug) return null
   return {
     entity: match[1] as 'teams' | 'organizations',

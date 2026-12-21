@@ -98,6 +98,21 @@
       },
       "forbidden": {
         "title": "没有权限"
+      },
+      "search": {
+        "recipient_name": "收件人",
+        "issued_from": "开具日期（起）",
+        "issued_to": "开具日期（止）",
+        "amount_min": "最低金额",
+        "amount_max": "最高金额",
+        "is_voided": "作废状态",
+        "all": "全部",
+        "active": "有效",
+        "voided": "已作废",
+        "submit": "搜索",
+        "clear": "清除条件",
+        "empty": "没有符合条件的收据。",
+        "limit": "候选结果过多。请按日期或金额缩小范围后重新搜索。"
       }
     },
     "settings": {
