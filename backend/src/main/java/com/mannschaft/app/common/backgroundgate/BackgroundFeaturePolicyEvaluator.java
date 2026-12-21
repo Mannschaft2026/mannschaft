@@ -1,7 +1,9 @@
 package com.mannschaft.app.common.backgroundgate;
 
+import com.mannschaft.app.admin.api.BackgroundFeaturePolicyEvaluatorApi;
 import com.mannschaft.app.admin.service.FeatureFlagService;
-import lombok.RequiredArgsConstructor;
+import com.mannschaft.app.common.annotation.TransitionalBridge;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.stereotype.Component;
 
@@ -23,10 +25,19 @@ import java.util.Optional;
  * SYSTEM_ADMIN が自分の権限を疑い始めるため採らない。</p>
  */
 @Component
-@RequiredArgsConstructor
+@TransitionalBridge(reason = "admin所有の機能停止判定への互換入口", removalLane = "L5")
 public class BackgroundFeaturePolicyEvaluator {
 
-    private final FeatureFlagService featureFlagService;
+    private final BackgroundFeaturePolicyEvaluatorApi api;
+
+    public BackgroundFeaturePolicyEvaluator(FeatureFlagService featureFlagService) {
+        this(new BackgroundFeaturePolicyEvaluatorApi(featureFlagService));
+    }
+
+    @Autowired
+    private BackgroundFeaturePolicyEvaluator(BackgroundFeaturePolicyEvaluatorApi api) {
+        this.api = api;
+    }
 
     /**
      * 手動実行を拒否すべきかを判定する。
@@ -44,15 +55,6 @@ public class BackgroundFeaturePolicyEvaluator {
             return Optional.empty();
         }
 
-        // gateKeys は AND。1 つでも無効なら、そのキーを名指しして拒否する。
-        for (String key : policy.gateKeys()) {
-            // 行が無い未知キーは isEnabled が false を返す＝フェイルクローズ。
-            if (!featureFlagService.isEnabled(key)) {
-                return Optional.of(
-                        "フィーチャーフラグ " + key + " が無効のため実行できません。"
-                                + "実行するには管理コンソールで当該フラグを有効化してください。");
-            }
-        }
-        return Optional.empty();
+        return api.manualExecutionRejection(policy.gateKeys());
     }
 }
