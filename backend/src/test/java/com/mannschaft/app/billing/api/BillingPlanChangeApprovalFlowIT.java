@@ -68,7 +68,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
             Object[] raw = invocation.getRawArguments();
             return actualRedis.execute((RedisScript) raw[0], (List<String>) raw[1], (Object[]) raw[2]);
         }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
-        when(planChangeGateway.previewPlanChange(any())).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
             BillingPlanChangeGateway.PlanChangePreviewCommand command = invocation.getArgument(0);
             Instant at = command.prorationAt() == null ? Instant.now(clock) : command.prorationAt();
             Instant start = Instant.parse("2026-12-01T00:00:00Z");
@@ -85,7 +85,7 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                     "消費税", 1000, start, end, at,
                     List.of(new InvoicePreviewLine("jpy", value, value - 70, 1L,
                             start.getEpochSecond(), end.getEpochSecond(), true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade")), next);
-        });
+        }).when(planChangeGateway).previewPlanChange(any());
     }
     @AfterEach void teardown() {
         transactionTemplate.executeWithoutResult(tx -> entityManager.createNativeQuery(

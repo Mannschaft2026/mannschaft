@@ -30,7 +30,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 /**
  * Billing Center PR6b-1 — G群 認可（AC-123/AC-124）の受け入れテスト（試練C・red）。
@@ -232,7 +231,7 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
 
             mockMvc.perform(MockMvcRequestBuilders.get(
                                     String.format(PAYMENT_ACTION_PATH, contractId, UUID.randomUUID()))
-                            .with(user(String.valueOf(stranger.userId()))))
+                            .header("Authorization", authorization(stranger.userId())))
                     .andExpect(MockMvcResultMatchers.status().isNotFound());
         }
 
@@ -243,7 +242,7 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
 
             mockMvc.perform(MockMvcRequestBuilders.get(
                                     String.format(PAYMENT_ACTION_PATH, contractId, UUID.randomUUID()))
-                            .with(user(String.valueOf(stranger.userId()))))
+                            .header("Authorization", authorization(stranger.userId())))
                     .andExpect(MockMvcResultMatchers.status().isNotFound());
 
             verifyNoInteractions(idempotencyServiceSpy);

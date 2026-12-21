@@ -3,6 +3,9 @@ package com.mannschaft.app.billing.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.billing.BillingChangePreviewEntity;
 import com.mannschaft.app.billing.BillingChangePreviewRepository;
 import com.mannschaft.app.billing.BillingContractChangeEntity;
@@ -24,12 +27,17 @@ import com.mannschaft.app.billing.EntitlementEntity;
 import com.mannschaft.app.billing.EntitlementRepository;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.EntitlementSourceKind;
+import com.mannschaft.app.common.util.SessionHashUtil;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.FutureInvoicePreview;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -38,14 +46,24 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Billing Center PR6b-1 — A群（事前見積り）/ B群（upgrade の実行）の受け入れテスト共通土台（試練・red）。
@@ -60,7 +78,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * POST /api/v1/me/billing/contracts/{contractId}/changes
  *      header: Idempotency-Key
- *      body  : {"previewId":"...","version":N}
+ *      body  : {"previewId":"...","version":N,"transactionId":"承認ID"}
  *      202   : $.data = {changeId:UUID, status:enum, effectiveAt}   ← clientSecret は返さない（AC-25）
  * </pre>
  * <p>{@code Money = {currency, amountIncludingTax, amountExcludingTax, taxAmount, taxName, taxRateBasisPoints}}
@@ -108,6 +126,9 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     @MockitoBean protected BillingPlanChangeGateway planChangeGateway;
 
     @Autowired protected MockMvc mockMvc;
+    @Autowired private AuthTokenService planChangeTokens;
+    @Autowired private BillingPlanApprovalService planChangeApprovals;
+    @Autowired private PaymentApprovalStore planChangeApprovalStore;
     @Autowired protected BillingContractRepository billingContractRepository;
     @Autowired protected BillingChangePreviewRepository changePreviewRepository;
     @Autowired protected BillingContractOperationRepository operationRepository;
@@ -117,6 +138,36 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     @PersistenceContext protected EntityManager entityManager;
 
     protected final ObjectMapper objectMapper = new ObjectMapper();
+    private static final String APPROVAL_REDIS_PREFIX = "mannschaft:payment-approval:";
+    private static final String APPROVAL_RATE_REDIS_PREFIX = "mannschaft:payment-approval-rate:";
+    private final Map<Long, String> accessTokens = new ConcurrentHashMap<>();
+    private final Map<UUID, UUID> confirmations = new ConcurrentHashMap<>();
+
+    @BeforeEach
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void stubApprovalValkey() {
+        // 二要素・Valkey実装専用の試練は既存 ApprovalFlowIT が担当する。
+        // こちらは同じ承認を消費できる状態だけを模擬し、認証・承認束縛・DBの操作は実際の入口を通す。
+        Map<String, String> states = new ConcurrentHashMap<>();
+        var values = redisTemplate.opsForValue();
+        when(values.setIfAbsent(startsWith(APPROVAL_REDIS_PREFIX), anyString(), any(Duration.class)))
+                .thenAnswer(invocation -> states.putIfAbsent(invocation.getArgument(0), invocation.getArgument(1)) == null);
+        when(values.get(startsWith(APPROVAL_REDIS_PREFIX)))
+                .thenAnswer(invocation -> states.get(invocation.getArgument(0)));
+        doAnswer(invocation -> {
+            Object[] raw = invocation.getRawArguments();
+            List<String> keys = (List<String>) raw[1];
+            if (keys.size() != 1) return null;
+            String redisKey = keys.get(0);
+            if (redisKey.startsWith(APPROVAL_RATE_REDIS_PREFIX)) return 1L;
+            Object[] args = (Object[]) raw[2];
+            if (redisKey.startsWith(APPROVAL_REDIS_PREFIX) && args != null && args.length == 2) {
+                return states.replace(redisKey, (String) args[0], (String) args[1]) ? 1L : 0L;
+            }
+            return null;
+        }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
+    }
+
 
     protected Long userId;
     protected UUID customerId;
@@ -170,13 +221,33 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
 
     /** AC-2: Stripe の見積り API が返す額を仕込む（こちらで日割りしないことの観測点）。 */
     protected void stubStripeQuote(long amountDueNow) {
-        org.mockito.BDDMockito.given(planChangeGateway.previewPlanChange(
-                        org.mockito.ArgumentMatchers.any()))
-                .willReturn(new BillingPlanChangeGateway.PlanChangeQuote(
-                        "JPY", amountDueNow, amountDueNow - 70L, 70L, "消費税", 1_000,
-                        Instant.now().truncatedTo(ChronoUnit.SECONDS),
-                        Instant.now().plus(20, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS),
-                        Instant.now().truncatedTo(ChronoUnit.SECONDS)));
+        doAnswer(invocation -> {
+            BillingPlanChangeGateway.PlanChangePreviewCommand command = invocation.getArgument(0);
+            BillingContractEntity contract = billingContractRepository
+                    .findByPspSubscriptionRefAndDeletedAtIsNull(command.subscriptionRef()).orElseThrow();
+            Instant renewal = contract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+            Instant renewalEnd = renewal.atZone(clock.getZone()).plusMonths(1).toInstant();
+            Instant proration = command.prorationAt() != null ? command.prorationAt()
+                    : clock.instant().truncatedTo(ChronoUnit.SECONDS);
+            BillingPriceBandVersionEntity target = entityManager.createQuery("""
+                    SELECT band FROM BillingPriceBandVersionEntity band
+                     WHERE band.stripePriceRef = :price AND band.deletedAt IS NULL
+                    """, BillingPriceBandVersionEntity.class)
+                    .setParameter("price", command.targetStripePriceRef()).getSingleResult();
+            var nextLine = new InvoicePreviewLine("jpy", target.getAmountIncludingTax(),
+                    target.getAmountExcludingTax(), 1L, renewal.getEpochSecond(), renewalEnd.getEpochSecond(),
+                    false, "subscription", command.targetStripePriceRef(), "Renewal");
+            var nextInvoice = new FutureInvoicePreview("jpy", target.getAmountIncludingTax(),
+                    target.getAmountExcludingTax(), target.getTaxAmount(), renewal.getEpochSecond(),
+                    renewalEnd.getEpochSecond(), List.of(nextLine));
+            long tax = Math.min(70L, amountDueNow);
+            var initialLine = new InvoicePreviewLine("jpy", amountDueNow, amountDueNow - tax, 1L,
+                    proration.getEpochSecond(), renewal.getEpochSecond(), true,
+                    "subscription", command.targetStripePriceRef(), "Plan change");
+            return new BillingPlanChangeGateway.PlanChangeQuote("JPY", amountDueNow, amountDueNow - tax,
+                    tax, target.getTaxNameSnapshot(), target.getTaxRateBasisPoints(), proration, renewal, proration,
+                    List.of(initialLine), nextInvoice);
+        }).when(planChangeGateway).previewPlanChange(any());
     }
 
     /**
@@ -228,7 +299,7 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     protected ResultActions previewRaw(long actorId, UUID targetContractId, String idempotencyKey,
                                        String body) throws Exception {
         return mockMvc.perform(post(String.format(PREVIEW_PATH, targetContractId))
-                .with(user(String.valueOf(actorId)))
+                .header("Authorization", authorization(actorId))
                 .header("Idempotency-Key", idempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
@@ -237,11 +308,13 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     /** 変更の実行。 */
     protected ResultActions change(long actorId, UUID targetContractId, UUID previewId,
                                    long version, String idempotencyKey) throws Exception {
+        UUID transactionId = confirmations.getOrDefault(previewId, UUID.randomUUID());
         return mockMvc.perform(post(String.format(CHANGES_PATH, targetContractId))
-                .with(user(String.valueOf(actorId)))
+                .header("Authorization", authorization(actorId))
                 .header("Idempotency-Key", idempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"previewId\":\"" + previewId + "\",\"version\":" + version + "}"));
+                .content("{\"previewId\":\"" + previewId + "\",\"version\":" + version
+                        + ",\"transactionId\":\"" + transactionId + "\"}"));
     }
 
     /** 見積りを作って previewId を取り出す（B群の前段）。 */
@@ -255,8 +328,33 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
                     + result.getResponse().getStatus()
                     + ", body=" + result.getResponse().getContentAsString(StandardCharsets.UTF_8));
         }
-        return UUID.fromString(id);
+        UUID previewId = UUID.fromString(id);
+        approvePreview(userId, contractId, previewId);
+        return previewId;
     }
+
+    protected String authorization(long actorId) {
+        return "Bearer " + accessToken(actorId);
+    }
+
+    private String accessToken(long actorId) {
+        return accessTokens.computeIfAbsent(actorId, id -> planChangeTokens.issueAccessToken(id, List.of("USER")));
+    }
+
+    protected void approvePreview(long actorId, UUID targetContractId, UUID previewId) throws Exception {
+        var result = mockMvc.perform(post("/api/v1/me/billing/contracts/{id}/changes/approvals/prepare", targetContractId)
+                        .header("Authorization", authorization(actorId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.createObjectNode().put("previewId", previewId.toString()).toString()))
+                .andExpect(status().isOk()).andReturn();
+        UUID transactionId = UUID.fromString(body(result).path("data").path("transactionId").asText());
+        String tokenId = planChangeTokens.parseAccessToken(accessToken(actorId)).getId();
+        var actor = new PaymentApprovalActor(actorId, SessionHashUtil.hash(tokenId));
+        var binding = planChangeApprovals.resolve(actor, targetContractId, previewId).binding();
+        assertThat(planChangeApprovalStore.verify(transactionId.toString(), binding)).isTrue();
+        confirmations.put(previewId, transactionId);
+    }
+
 
     protected JsonNode body(MvcResult result) throws Exception {
         return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
@@ -606,6 +704,10 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     protected void cleanupScopeOf(Long scopeOwnerId) {
         final Long targetId = scopeOwnerId;
         transactionTemplate.executeWithoutResult(tx -> {
+            entityManager.createNativeQuery(
+                            "DELETE FROM billing_plan_approval_attempts WHERE contract_id IN "
+                                    + "(SELECT id FROM billing_contracts WHERE scope_id = :id)")
+                    .setParameter("id", targetId).executeUpdate();
             entityManager.createNativeQuery("DELETE FROM entitlements WHERE scope_id = :id")
                     .setParameter("id", targetId).executeUpdate();
             entityManager.createNativeQuery(
