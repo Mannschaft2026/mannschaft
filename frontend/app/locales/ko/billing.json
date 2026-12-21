@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "패키지 관리",
+      "notice": "패키지 판매는 현재 보류 중입니다.",
+      "billingLink": "요금제 및 기능 관리",
+      "priceRevisionsLink": "가격 개정 관리"
+    },
     "plans": {
       "title": "요금 플랜",
       "subtitle": "필요한 기능만 선택할 수 있습니다. 베타 기간 중에는 모두 무료로 체험하실 수 있습니다.",

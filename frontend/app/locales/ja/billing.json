@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "パッケージ管理",
+      "notice": "パッケージ販売は現在保留しています。",
+      "billingLink": "プラン・機能の管理",
+      "priceRevisionsLink": "価格改定の管理"
+    },
     "plans": {
       "title": "料金プラン",
       "subtitle": "必要な機能だけを選べます。ベータ期間中はすべて無料でお試しいただけます。",

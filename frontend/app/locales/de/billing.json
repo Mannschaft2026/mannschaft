@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Paketverwaltung",
+      "notice": "Der Paketverkauf ist derzeit ausgesetzt.",
+      "billingLink": "Tarife und Funktionen verwalten",
+      "priceRevisionsLink": "Preisänderungen verwalten"
+    },
     "plans": {
       "title": "Preise und Tarife",
       "subtitle": "Wählen Sie nur die Funktionen, die Sie brauchen. Während der Beta-Phase können Sie alles kostenlos testen.",
