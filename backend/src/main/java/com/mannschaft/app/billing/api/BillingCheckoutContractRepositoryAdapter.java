@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.billing.ActiveContractPointerEntity;
 import com.mannschaft.app.billing.ActiveContractPointerRepository;
 import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.billing.BillingContractPriceHoldGuard;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.BillingProductKind;
@@ -47,10 +48,15 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         // 代表親組織の解決は team ドメインの読み取りを伴うため、この契約 tx の外で先に行う
         // （@Transactional の入口から他ドメインの Repository へ到達させない・CLAUDE.md DB 設計の原則 #5）。
         Long organizationId = tenantOrganizationResolver.resolveForCreate(quote.scopeKind(), quote.scopeId());
-        return transactionTemplate.execute(status -> insertPendingContract(quote, actorId, organizationId));
+        TransactionTemplate reservation = new TransactionTemplate(
+                transactionTemplate.getTransactionManager(), transactionTemplate);
+        reservation.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return reservation.execute(status -> insertPendingContract(quote, actorId, organizationId));
     }
 
     private UUID insertPendingContract(BillingQuoteSnapshot quote, long actorId, Long organizationId) {
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(
+                billingContractRepository, quote.scopeKind(), quote.scopeId());
         ContractKind contractKind = quote.productKind() == BillingProductKind.ADDON
                 ? ContractKind.ADDON : ContractKind.PLAN;
         boolean addon = contractKind == ContractKind.ADDON;

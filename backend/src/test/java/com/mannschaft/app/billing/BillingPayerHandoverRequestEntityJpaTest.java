@@ -1,9 +1,9 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.api.BillingRepositoryJpaTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -21,11 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link BillingPayerHandoverFoundationFlywayIT} で検証する。ここでは Entity のデフォルト値・
  * 状態機械の 9 値保存・Repository のクエリメソッドを固定する。</p>
  */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_payer_handover_requests エンティティ/リポジトリ DataJpaTest")
 class BillingPayerHandoverRequestEntityJpaTest {

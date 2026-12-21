@@ -34,32 +34,44 @@ public class PriceRevisionProvisionService {
     private final BillingStripeProductRepository stripeProductRepository;
     private final BillingPriceProvisionGateway gateway;
     private final StripeEnvironmentIdentifier environmentIdentifier;
+    private final BillingPriceProvisionExecutionSessions executionSessions;
 
     public PriceRevisionProvisionService(
             PriceRevisionProvisionStateWriter stateWriter,
             BillingStripeProductRepository stripeProductRepository,
             BillingPriceProvisionGateway gateway,
-            StripeEnvironmentIdentifier environmentIdentifier) {
+            StripeEnvironmentIdentifier environmentIdentifier,
+            BillingPriceProvisionExecutionSessions executionSessions) {
         this.stateWriter = stateWriter;
         this.stripeProductRepository = stripeProductRepository;
         this.gateway = gateway;
         this.environmentIdentifier = environmentIdentifier;
+        this.executionSessions = executionSessions;
     }
 
     public PriceRevisionResponse provision(UUID id, long lockVersion, Long actorId) {
+        return provision(id, lockVersion, actorId, null);
+    }
+
+    public PriceRevisionResponse provision(UUID id, long lockVersion, Long actorId,
+            BillingPriceProvisionExecutionSessions.ApiLease apiLease) {
         // AC-76/AC-77/AC-78: CAS と「DRAFT からのみ」の検査の後、PROVISIONING を commit する。
         // provision は revision 配下の全 band を対象にする。
-        PriceRevisionProvisionStateWriter.ProvisionPlan plan = stateWriter.begin(
-                id, lockVersion, BillingPriceVersionStatus.DRAFT, EnumSet.allOf(BillingPriceVersionStatus.class));
+        PriceRevisionProvisionStateWriter.ProvisionPlan plan = executionSessions.prepare(apiLease,
+                () -> stateWriter.begin(id, lockVersion, BillingPriceVersionStatus.DRAFT,
+                        EnumSet.allOf(BillingPriceVersionStatus.class)));
 
-        List<PriceRevisionProvisionStateWriter.BandOutcome> outcomes = new ArrayList<>();
-        for (PriceRevisionProvisionStateWriter.BandTarget band : plan.bands()) {
-            outcomes.add(PriceRevisionProvisionSupport.attemptProvisionBand(
-                    stripeProductRepository, gateway, plan.revisionId(),
-                    plan.productKind(), plan.productKey(), band,
-                    environmentIdentifier.environmentId()));
+        try (var session = executionSessions.start(plan.revisionId(), plan.lockVersion(), apiLease)) {
+            List<PriceRevisionProvisionStateWriter.BandOutcome> outcomes = new ArrayList<>();
+            for (PriceRevisionProvisionStateWriter.BandTarget band : plan.bands()) {
+                session.checkOwnership();
+                outcomes.add(PriceRevisionProvisionSupport.attemptProvisionBand(
+                        stripeProductRepository, session.ownedGateway(gateway), plan.revisionId(),
+                        plan.productKind(), plan.productKey(), band,
+                        environmentIdentifier.environmentId(), session));
+            }
+            return session.complete(() -> stateWriter.complete(id, plan.lockVersion(), outcomes,
+                    actorId, AuditEventType.PRICE_REVISION_PROVISIONED));
         }
-
-        return stateWriter.complete(id, plan.lockVersion(), outcomes, actorId, AuditEventType.PRICE_REVISION_PROVISIONED);
     }
 }

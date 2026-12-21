@@ -192,7 +192,6 @@ NO_ARG_NOW|com.mannschaft.app.dashboard.entity.DashboardWidgetRoleVisibilityEnti
 NO_ARG_NOW|com.mannschaft.app.dashboard.entity.DashboardWidgetSettingEntity|2
 NO_ARG_NOW|com.mannschaft.app.dashboard.service.DashboardService|8
 NO_ARG_NOW|com.mannschaft.app.dashboard.service.ScopeWidgetSummaryService|2
-NO_ARG_NOW|com.mannschaft.app.devtools.CreateTestUserRunner|1
 NO_ARG_NOW|com.mannschaft.app.digest.entity.TimelineDigestConfigEntity|1
 NO_ARG_NOW|com.mannschaft.app.digest.entity.TimelineDigestEntity|1
 NO_ARG_NOW|com.mannschaft.app.digest.service.DigestGenerationService|2

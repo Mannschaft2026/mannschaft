@@ -6,6 +6,7 @@ import {
   API, FE, RUN, apiAs, createTeam, expect, gotoAndHydrate, joinAsMember, must, openAs, readAssets, responseOf, sql,
   type Actor, type Scope,
 } from './helpers/n1p1-world'
+import { activateRegisteredFixture, assertUnusedFixtureName } from './helpers/registered-fixture'
 
 /**
  * CMP-261202-0850: 会費加入・単発決済の受益者スコープ所属チェック（実BE・実FE・実ブラウザ・モックなし）。
@@ -28,6 +29,7 @@ async function registerActor(label: string, birthDate = '1990-01-01'): Promise<A
   const slug = label.toLowerCase().replace(/[^a-z0-9]/g, '')
   const email = `e2e-0850-${slug}-${RUN}@test.mannschaft.local`
   const nickname = `s0850${slug}${RUN}`
+  assertUnusedFixtureName(sql, nickname)
   // 登録の連続試行レート制限（開発 Valkey）を解除してから登録する（n1p1-world の createActor と同じ流儀）
   execFileSync('docker', ['exec', 'mannschaft-valkey', 'valkey-cli', 'DEL', 'mannschaft:auth:register_attempt:127.0.0.1'], { stdio: 'pipe', timeout: 60_000 })
   const res = await fetch(`${API}/api/v1/auth/register`, {
@@ -39,8 +41,7 @@ async function registerActor(label: string, birthDate = '1990-01-01'): Promise<A
     }),
   })
   if (res.status !== 201) throw new Error(`利用者登録失敗 ${label}: ${res.status} ${await res.text()}`)
-  sql(`UPDATE users SET status='ACTIVE' WHERE email='${email}' AND status='PENDING_VERIFICATION';`)
-  const id = Number(sql(`SELECT id FROM users WHERE email='${email}';`))
+  const id = activateRegisteredFixture(sql, nickname)
   return { label, email, password: PASSWORD, id, nickname }
 }
 

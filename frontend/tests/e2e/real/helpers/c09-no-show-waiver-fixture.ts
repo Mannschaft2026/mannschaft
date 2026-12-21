@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { expect, type APIRequestContext, type APIResponse } from '@playwright/test'
+import { cloneProtectedUser } from './protected-user-clone'
 import {
   authHeaders,
   createNoShowFixture,
@@ -110,16 +111,24 @@ async function createActor(db: FixtureDb, tag: string, label: string): Promise<N
   const name = tag + '-' + label
   const bcrypt = setupRequire('bcryptjs') as { hashSync(plaintext: string, rounds: number): string }
   const passwordHash = bcrypt.hashSync(credentials.password, 8).replace('$2b$', '$2a$')
-  // Reuse the synthetic, encrypted name columns from the official E2E seed with this database's key.
-  const [insert] = await db.execute<Result>(
-    "INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, "
-    + "encryption_key_version, locale, timezone, status, reporting_restricted, created_at, updated_at) "
-    + "SELECT ?, ?, last_name, first_name, ?, 1, encryption_key_version, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, "
-    + "UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM users WHERE email = 'e2e-user@test.mannschaft.local'",
-    [credentials.email, passwordHash, name],
-  )
-  expect(insert.affectedRows, 'The official E2E user seed must exist').toBe(1)
-  return { ...credentials, id: insert.insertId, name }
+  const id = await cloneProtectedUser({
+    async scalar(statement, params) {
+      const [rows] = await db.execute<{ fixture_value: string }[]>(statement, params)
+      expect(rows.length).toBeLessThanOrEqual(1)
+      return rows[0]?.fixture_value ?? null
+    },
+    async insert(statement, params) {
+      const [row] = await db.execute<Result>(statement, params)
+      return row
+    },
+  }, {
+    email: credentials.email,
+    templateEmail: 'e2e-user@test.mannschaft.local',
+    displayName: name,
+    passwordHash,
+    searchable: true,
+  })
+  return { ...credentials, id, name }
 }
 
 async function createScope(db: FixtureDb, type: NoShowScope['type'], slug: string): Promise<NoShowScope> {

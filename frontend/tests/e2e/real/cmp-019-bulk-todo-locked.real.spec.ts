@@ -41,6 +41,15 @@ function auth(token: string): Record<string, string> {
   return { Authorization: `Bearer ${token}` }
 }
 
+async function authenticatedUserId(api: APIRequestContext, token: string): Promise<string> {
+  const response = await api.get('/api/v1/users/me', { headers: auth(token) })
+  expect(response.status()).toBe(200)
+  const { data } = (await response.json()) as { data: { id: string | number } }
+  const id = String(data.id)
+  expect(id).toMatch(/^[1-9][0-9]*$/)
+  return id
+}
+
 async function login(api: APIRequestContext, email: string): Promise<string> {
   const response = await api.post('/api/v1/auth/login', { data: { email, password: PASSWORD } })
   expect(response.status(), `${email} ログイン`).toBe(200)
@@ -115,9 +124,9 @@ async function runScenario(browser: Browser, scope: Scope): Promise<void> {
   try {
     token = await login(api, scope.editor)
     const outsiderToken = await login(api, OUTSIDER)
-    const membershipCount = (email: string) => Number(mysql(`SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.email='${email}' AND m.scope_type='${scope.type.toUpperCase()}' AND m.scope_id=${scope.numericId} AND m.left_at IS NULL`))
-    expect(membershipCount(scope.editor), `${scope.editor} の現役所属`).toBe(1)
-    expect(membershipCount(OUTSIDER), `${OUTSIDER} はスコープ非所属`).toBe(0)
+    const membershipCount = (userId: string) => Number(mysql(`SELECT COUNT(*) FROM memberships WHERE user_id=${userId} AND scope_type='${scope.type.toUpperCase()}' AND scope_id=${scope.numericId} AND left_at IS NULL`))
+    expect(membershipCount(await authenticatedUserId(api, token)), '編集者の現役所属').toBe(1)
+    expect(membershipCount(await authenticatedUserId(api, outsiderToken)), '別の利用者はスコープ非所属').toBe(0)
     const root = base(scope)
     const projectId = await create(api, `${root}/projects`, token, {
       title: `${RUN_TAG}_${scope.type}_project`, description: 'Wave11 実機専用',

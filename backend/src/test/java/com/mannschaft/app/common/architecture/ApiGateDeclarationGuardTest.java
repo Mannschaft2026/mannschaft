@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3855);   // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本
+                .isEqualTo(3860);   // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
+                                    //   5本ともクラス単位の閉鎖キーで宣言済み（0|2・0|3）。
+                                    // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本
                                     // 3851 = 3850 + CMP-261008-1704 USER フォロー状態 GET /users/{id}/follow-state 1本
                                     //   （UserFollowController。同クラスの既存フォロー API と同じく feature gate 未宣言の流儀で 4|5 → 5|6。
                                     //   @SelfScopedEndpoint＋契約テスト UserFollowBlockContractIT で自己スコープを固定）。

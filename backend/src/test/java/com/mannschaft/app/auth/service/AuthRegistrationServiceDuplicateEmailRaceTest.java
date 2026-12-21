@@ -27,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * 同一メールの同時登録で、存在チェックと INSERT の間の競合により users.uq_users_email の
@@ -71,8 +72,22 @@ class AuthRegistrationServiceDuplicateEmailRaceTest {
     @DisplayName("メール一意制約違反は AUTH_004 になる")
     void emailUniqueViolation_becomesAuth004() {
         passChecks();
-        given(userRepository.save(any())).willThrow(new DataIntegrityViolationException(
-                "could not execute statement; Duplicate entry 'race@example.com' for key 'users.uq_users_email'"));
+        doThrow(new DataIntegrityViolationException(
+                "could not execute statement; Duplicate entry 'race@example.com' for key 'users.uq_users_email'"))
+                .when(userRepository).flush();
+
+        assertThatThrownBy(() -> service.register(request(), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(AuthErrorCode.AUTH_004);
+    }
+
+    @Test
+    @DisplayName("次スロットのメール一意制約違反も AUTH_004 になる")
+    void nextEmailUniqueViolation_becomesAuth004() {
+        passChecks();
+        doThrow(new DataIntegrityViolationException("Duplicate entry for key 'users.uq_users_email_lookup_next'"))
+                .when(userRepository).flush();
 
         assertThatThrownBy(() -> service.register(request(), "127.0.0.1"))
                 .isInstanceOf(BusinessException.class)

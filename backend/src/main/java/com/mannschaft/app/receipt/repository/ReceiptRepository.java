@@ -12,6 +12,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +27,31 @@ public interface ReceiptRepository extends JpaRepository<ReceiptEntity, Long>, J
      */
     Page<ReceiptEntity> findByScopeTypeAndScopeIdOrderByIssuedAtDesc(
             ReceiptScopeType scopeType, Long scopeId, Pageable pageable);
+
+    String SEARCH_FILTER = " r.scopeType = :scopeType AND r.scopeId = :scopeId "
+            + "AND (:issuedFrom IS NULL OR r.issuedAt >= :issuedFrom) "
+            + "AND (:issuedTo IS NULL OR r.issuedAt <= :issuedTo) "
+            + "AND (:amountMin IS NULL OR r.amount >= :amountMin) "
+            + "AND (:amountMax IS NULL OR r.amount <= :amountMax) "
+            + "AND (:voided IS NULL OR (:voided = true AND r.voidedAt IS NOT NULL) "
+            + "OR (:voided = false AND r.voidedAt IS NULL))";
+
+    @Query("SELECT r.id FROM ReceiptEntity r WHERE " + SEARCH_FILTER + " ORDER BY r.issuedAt DESC, r.id DESC")
+    List<Long> findSearchCandidateIds(@Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("issuedFrom") LocalDateTime issuedFrom, @Param("issuedTo") LocalDateTime issuedTo,
+            @Param("amountMin") BigDecimal amountMin, @Param("amountMax") BigDecimal amountMax,
+            @Param("voided") Boolean voided, Pageable pageable);
+
+    @Query("SELECT r FROM ReceiptEntity r WHERE " + SEARCH_FILTER + " ORDER BY r.issuedAt DESC, r.id DESC")
+    Page<ReceiptEntity> findSearchPage(@Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("issuedFrom") LocalDateTime issuedFrom, @Param("issuedTo") LocalDateTime issuedTo,
+            @Param("amountMin") BigDecimal amountMin, @Param("amountMax") BigDecimal amountMax,
+            @Param("voided") Boolean voided, Pageable pageable);
+
+    @Query("SELECT r FROM ReceiptEntity r WHERE r.scopeType = :scopeType AND r.scopeId = :scopeId "
+            + "AND r.id IN :ids ORDER BY r.issuedAt DESC, r.id DESC")
+    List<ReceiptEntity> findSearchCandidates(@Param("scopeType") ReceiptScopeType scopeType,
+            @Param("scopeId") Long scopeId, @Param("ids") List<Long> ids);
 
     /**
      * 受領者ユーザー ID で領収書を発行日降順で取得する。
