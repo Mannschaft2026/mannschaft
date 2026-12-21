@@ -329,6 +329,7 @@ erDiagram
 | `escrow_refund_attempts` | `stripe_charge_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `stripe_payment_intent_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `stripe_transfer_id` | 参照先テーブルを特定できない |
+| `escrow_refund_attempts` | `stripe_transfer_reversal_id` | 参照先テーブルを特定できない |
 | `escrow_refund_reauthorizations` | `approval_id` | 参照先テーブルを特定できない |
 | `escrow_refund_reauthorizations` | `stripe_refund_id` | 型が参照先 refunds.id と不一致（varchar ≠ binary） |
 | `escrow_transactions` | `payer_scope_id` | 参照先テーブルを特定できない |
@@ -461,6 +462,8 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
 | `active_escrow_id` | `binary(16)` | YES | NULL |  |
+| `payer_dispatch_stage` | `varchar(24)` | YES | NULL |  |
+| `stripe_transfer_reversal_id` | `varchar(100)` | YES | NULL |  |
 | `stripe_payment_intent_id` | `varchar(100)` | YES | NULL |  |
 | `stripe_charge_id` | `varchar(100)` | YES | NULL |  |
 | `stripe_transfer_id` | `varchar(100)` | YES | NULL |  |
