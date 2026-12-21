@@ -14,7 +14,10 @@ function summary(change: unknown = pending, cancellation: unknown = null) {
   return { data: { activePlan: { contractId: 'contract-1', planKey: 'BASIC', version: 3, pendingChange: change, pendingChangeCancellation: cancellation }, activeAddons: [], entitledFeatures: [] } }
 }
 async function mount(canManage = false) {
-  const wrapper = await mountSuspended(BillingManagePanel, { props: { scopeKind: 'TEAM', scopeId: 'team', canManage } })
+  const wrapper = await mountSuspended(BillingManagePanel, {
+    props: { scopeKind: 'TEAM', scopeId: 'team', canManage },
+    global: { stubs: { BillingPriceReconcileTodo: true } },
+  })
   await flushPromises()
   return wrapper
 }

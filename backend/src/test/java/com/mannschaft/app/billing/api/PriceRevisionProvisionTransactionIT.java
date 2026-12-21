@@ -83,6 +83,16 @@ class PriceRevisionProvisionTransactionIT extends AbstractMySqlIntegrationTest {
     private PlanRepository planRepository;
     @Autowired
     private BillingTaxCodeRepository taxCodeRepository;
+    @Autowired
+    private BillingDurableIdempotencyService idempotencyService;
+    @Autowired
+    private PriceRevisionProvisionStateWriter provisionStateWriter;
+    @Autowired
+    private com.mannschaft.app.billing.BillingPriceProvisionHeartbeatService heartbeatService;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired
+    private BillingApiIdempotencyRepository idempotencyRepository;
 
     private final ExecutorService observer = Executors.newSingleThreadExecutor();
 
@@ -184,6 +194,62 @@ class PriceRevisionProvisionTransactionIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo(BillingPriceVersionStatus.PROVISIONING);
         assertThat(observeInOtherThread(() -> versionRepository.findById(revisionId).orElseThrow().getStatus()))
                 .isEqualTo(BillingPriceVersionStatus.PROVISIONING);
+    }
+
+    @Test
+    @DisplayName("終局状態とAPI応答は同じ短TXに参加し、応答保存後の失敗でも共にロールバックする")
+    void 終局状態とAPI応答を共にロールバックする() {
+        PriceRevisionResponse draft = createDraft();
+        given(gateway.resolveOrCreateProduct(any()))
+                .willReturn(new BillingPriceProvisionGateway.ProductResolution("prod_atomic", true));
+        given(gateway.createPrice(any()))
+                .willReturn(new BillingPriceProvisionGateway.PriceCreationResult("price_atomic"));
+        String path = "/price-revisions/" + draft.getId() + "/provision";
+        String key = UUID.randomUUID().toString();
+        String owner = UUID.randomUUID().toString();
+        String hash = "a".repeat(64);
+        BillingIdempotencyDecision acquired = idempotencyService.begin(1L, "POST", path, key, hash, owner,
+                java.time.Duration.ofMinutes(9));
+        var apiLease = new BillingPriceProvisionExecutionSessions.ApiLease(() -> true, response -> {
+            idempotencyService.complete(acquired.id(), owner, 200, "{\"data\":{}}");
+            throw new IllegalStateException("応答保存後の同一TX内の障害");
+        });
+
+        assertThatThrownBy(() -> provisionService.provision(draft.getId(), draft.getLockVersion(), 1L, apiLease))
+                .isInstanceOf(IllegalStateException.class).hasMessage("応答保存後の同一TX内の障害");
+
+        assertThat(versionRepository.findById(draft.getId()).orElseThrow().getStatus())
+                .isEqualTo(BillingPriceVersionStatus.PROVISIONING);
+        assertThat(bandRepository.findById(draft.getBands().get(0).getId()).orElseThrow().getStatus())
+                .isEqualTo(BillingPriceVersionStatus.PROVISIONING);
+        assertThat(idempotencyService.begin(1L, "POST", path, key, hash, "another-owner").kind())
+                .isEqualTo(BillingIdempotencyDecisionKind.PROCESSING);
+    }
+
+    @Test
+    @DisplayName("準備開始のAPI owner延長とPROVISIONING変更も同じ短TXでロールバックする")
+    void 準備開始_API延長と状態変更を共にロールバックする() {
+        PriceRevisionResponse draft = createDraft();
+        String path = "/price-revisions/" + draft.getId() + "/provision";
+        String key = UUID.randomUUID().toString();
+        String owner = UUID.randomUUID().toString();
+        var leaseDuration = java.time.Duration.ofMinutes(9);
+        var acquired = idempotencyService.begin(1L, "POST", path, key, "b".repeat(64), owner, leaseDuration);
+        Instant initialExpiry = idempotencyRepository.find(1L, "POST", path, key).orElseThrow().leaseExpiresAt();
+        var sessions = new BillingPriceProvisionExecutionSessions(heartbeatService, transactionManager, true);
+        var apiLease = new BillingPriceProvisionExecutionSessions.ApiLease(
+                () -> idempotencyService.renew(acquired.id(), owner, leaseDuration), response -> { });
+
+        assertThatThrownBy(() -> sessions.prepare(apiLease, () -> {
+            provisionStateWriter.begin(draft.getId(), draft.getLockVersion(), BillingPriceVersionStatus.DRAFT,
+                    java.util.EnumSet.allOf(BillingPriceVersionStatus.class));
+            throw new IllegalStateException("準備開始TXの同時巻き戻しを検査する");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(versionRepository.findById(draft.getId()).orElseThrow().getStatus())
+                .isEqualTo(BillingPriceVersionStatus.DRAFT);
+        assertThat(idempotencyRepository.find(1L, "POST", path, key).orElseThrow().leaseExpiresAt())
+                .isEqualTo(initialExpiry);
     }
 
     private <T> T observeInOtherThread(java.util.concurrent.Callable<T> query) throws RuntimeException {

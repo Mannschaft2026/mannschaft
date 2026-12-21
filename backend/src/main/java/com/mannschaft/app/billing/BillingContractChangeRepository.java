@@ -21,6 +21,10 @@ import java.util.UUID;
 public interface BillingContractChangeRepository
         extends AbstractTenantAwareRepository<BillingContractChangeEntity, UUID> {
 
+    /** 予約変更も現在価格の正常一致の証拠に混ぜない。 */
+    boolean existsByContractIdAndStatusInAndDeletedAtIsNull(
+            UUID contractId, List<BillingContractChangeStatus> statuses);
+
     /** operation 単位で取得する（{@code uk_bcc_operation}・1:1 対応）。 */
     Optional<BillingContractChangeEntity> findByOperationIdAndDeletedAtIsNull(UUID operationId);
 
