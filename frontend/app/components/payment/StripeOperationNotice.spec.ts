@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import StripeOperationNotice from './StripeOperationNotice.vue'
 import { provideStripeOperationNotice, useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 
-vi.stubGlobal('useI18n', () => ({ t: (key: string) => key }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 describe('Stripe操作の共通案内', () => {
   afterEach(() => vi.useRealTimers())

@@ -315,6 +315,12 @@
     "ticket": {
       "create_success": "已添加商品"
     },
+      "escrowRefundRecovery": {
+        "check": "检查中断的退款",
+        "continue": "收款方的转账已撤销。验证身份后，我们会将下方金额退回原支付方式。",
+        "reconcile": "退款请求已发送至 Stripe。验证身份后，我们会查询并记录 Stripe 的处理结果。",
+        "unavailable": "无法确认可继续处理的退款。发起新的退款前，请在列表中查看处理状态。"
+      },
     "stripeOperation": {
       "before": "确认后，此操作将发送到 Stripe。请保持此页面打开，看到结果前请勿刷新。",
       "pending": "Stripe 正在处理此操作。看到结果前，请勿关闭或刷新此页面。",

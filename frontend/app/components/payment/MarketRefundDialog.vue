@@ -21,6 +21,8 @@ import Textarea from 'primevue/textarea'
 import RadioButton from 'primevue/radiobutton'
 import type { FeeBearer, MarketRefundResponse } from '~/types/marketPayment'
 import { parseApiError } from '~/utils/apiError'
+import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 
 interface Props {
   /** ダイアログ表示状態（v-model:visible）。 */
@@ -42,6 +44,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const approval = useEscrowRefundApproval()
+const { run: runStripeOperation } = useStripeOperationNotice()
+const recovery = computed(() => approval.prepared.value?.operation === 'REFUND_CONTINUE'
+  || approval.prepared.value?.operation === 'REFUND_RECOVERY')
+const writesToStripe = computed(() => approval.prepared.value?.operation === 'REFUND'
+  || approval.prepared.value?.operation === 'CANCEL_AUTHORIZATION'
+  || approval.prepared.value?.operation === 'REFUND_CONTINUE')
 const reauthOpen = ref(false)
 const approvalVerified = ref(false)
 let generation = 0
@@ -101,7 +109,7 @@ function validate(): boolean {
 }
 
 function onSubmitClick() {
-  if (!validate()) {
+  if (submitting.value || !validate()) {
     return
   }
   // PAYEE は手数料が受取側負担になるため最終確認を挟む。
@@ -109,7 +117,7 @@ function onSubmitClick() {
     showPayeeConfirm.value = true
     return
   }
-  if (approvalVerified.value) void doRefund()
+  if (approvalVerified.value && !recovery.value) void doRefund()
   else void prepareApproval()
 }
 
@@ -118,6 +126,8 @@ async function prepareApproval() {
   submitting.value = true
   errorMessage.value = null
   showPayeeConfirm.value = false
+  approvalVerified.value = false
+  approval.clear()
   const current = ++generation
   try {
     await approval.prepare(props.escrowId, {
@@ -137,7 +147,29 @@ async function prepareApproval() {
   }
 }
 
+async function prepareRecovery() {
+  if (submitting.value || reauthOpen.value) return
+  submitting.value = true
+  approvalVerified.value = false
+  errorMessage.value = null
+  const current = ++generation
+  try {
+    await approval.prepareRecovery(props.escrowId)
+    if (current !== generation || !props.visible) return
+    const quote = approval.prepared.value
+    if (!quote || quote.currency?.toUpperCase() !== props.currency.toUpperCase()) throw new Error('refund_currency_changed')
+    reauthOpen.value = true
+  } catch {
+    if (current !== generation || !props.visible) return
+    approval.clear()
+    errorMessage.value = t('payment.escrowRefundRecovery.unavailable')
+  } finally {
+    if (current === generation) submitting.value = false
+  }
+}
+
 async function approved() {
+  if (!reauthOpen.value || !props.visible) return
   reauthOpen.value = false
   approvalVerified.value = true
   await doRefund()
@@ -151,17 +183,23 @@ async function doRefund() {
   errorMessage.value = null
   showPayeeConfirm.value = false
   const current = generation
+  const recovering = recovery.value
   try {
-    const res = await approval.execute()
+    const res = await (writesToStripe.value ? runStripeOperation(approval.execute) : approval.execute())
     if (current !== generation || !props.visible) return
     emit('refunded', res.data)
     reset()
     close()
   } catch (e: unknown) {
     if (current !== generation || !props.visible) return
+    if (recovering) {
+      approvalVerified.value = false
+      approval.clear()
+      errorMessage.value = t('payment.escrowRefundRecovery.unavailable')
+      return
+    }
     if (parseApiError(e).code === 'PAYMENT_APPROVAL_001') approvalVerified.value = false
-    errorMessage.value
-      = e instanceof Error ? e.message : t('market.payment.refund.failed')
+    errorMessage.value = e instanceof Error ? e.message : t('market.payment.refund.failed')
   } finally {
     if (current === generation) submitting.value = false
   }
@@ -169,8 +207,8 @@ async function doRefund() {
 
 // ダイアログを開くたびに初期化する。
 watch(
-  () => props.visible,
-  (v) => {
+  [() => props.visible, () => props.escrowId],
+  ([v]) => {
     if (v) {
       reset()
     } else {
@@ -196,12 +234,15 @@ function amountLabel(amount: number | null, currency: string | null): string {
 const approvalSummary = computed(() => {
   const p = approval.prepared.value
   if (!p) return ''
-  return t('market.refundApproval.summary', {
+  const summary = t('market.refundApproval.summary', {
     payer: p.payerName,
     source: `${p.sourceKind} #${p.sourceId}${p.sourceParticipantId == null ? '' : ` / #${p.sourceParticipantId}`}`,
     mode: t(`market.payment.refund.feeBearer.${p.feeBearer}`),
     settlement: p.operation === 'NO_OP' ? t('market.refundApproval.noOp') : amountLabel(p.settlementAmount, p.currency),
   })
+  if (p.operation === 'REFUND_CONTINUE') return `${t('payment.escrowRefundRecovery.continue')} ${summary}`
+  if (p.operation === 'REFUND_RECOVERY') return `${t('payment.escrowRefundRecovery.reconcile')} ${summary}`
+  return summary
 })
 const approvalAmount = computed(() => {
   const p = approval.prepared.value
@@ -217,6 +258,8 @@ const approvalAmount = computed(() => {
     modal
     :draggable="false"
     :header="t('market.payment.refund.title')"
+    :closable="!submitting"
+    :close-on-escape="!submitting"
     :style="{ width: '32rem' }"
     :breakpoints="{ '640px': '92vw' }"
     @update:visible="(v: boolean) => emit('update:visible', v)"
@@ -229,11 +272,11 @@ const approvalAmount = computed(() => {
         </p>
         <div class="flex flex-col gap-2">
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="feeBearer" input-id="feeBearer-payer" value="PAYER" />
+            <RadioButton v-model="feeBearer" input-id="feeBearer-payer" :disabled="submitting || reauthOpen" value="PAYER" />
             <span>{{ t('market.payment.refund.feeBearer.PAYER') }}</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="feeBearer" input-id="feeBearer-payee" value="PAYEE" />
+            <RadioButton v-model="feeBearer" input-id="feeBearer-payee" :disabled="submitting || reauthOpen" value="PAYEE" />
             <span>{{ t('market.payment.refund.feeBearer.PAYEE') }}</span>
           </label>
         </div>
@@ -249,17 +292,18 @@ const approvalAmount = computed(() => {
         </p>
         <div class="flex flex-col gap-2">
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="amountMode" input-id="amount-full" value="full" />
+            <RadioButton v-model="amountMode" input-id="amount-full" :disabled="submitting || reauthOpen" value="full" />
             <span>{{ t('market.payment.refund.amountFull') }}</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="amountMode" input-id="amount-partial" value="partial" />
+            <RadioButton v-model="amountMode" input-id="amount-partial" :disabled="submitting || reauthOpen" value="partial" />
             <span>{{ t('market.payment.refund.amountPartial') }}</span>
           </label>
         </div>
         <div v-if="amountMode === 'partial'" class="mt-2">
           <InputNumber
             v-model="partialAmount"
+            :disabled="submitting || reauthOpen"
             class="w-full"
             mode="decimal"
             :max-fraction-digits="0"
@@ -278,8 +322,17 @@ const approvalAmount = computed(() => {
         <label class="block text-sm font-medium mb-1">
           {{ t('market.payment.refund.reasonLabel') }}
         </label>
-        <Textarea v-model="reasonDetail" class="w-full" rows="2" :maxlength="500" />
+        <Textarea v-model="reasonDetail" :disabled="submitting || reauthOpen" class="w-full" rows="2" :maxlength="500" />
       </div>
+
+      <Button
+        data-testid="escrow-refund-recovery"
+        :label="t('payment.escrowRefundRecovery.check')"
+        severity="secondary"
+        outlined
+        :disabled="submitting"
+        @click="prepareRecovery"
+      />
 
       <p v-if="errorMessage" class="text-red-600 text-sm" role="alert">
         {{ errorMessage }}
@@ -326,13 +379,15 @@ const approvalAmount = computed(() => {
       <Button
         :label="t('market.payment.refund.submit')"
         :loading="submitting"
-        @click="approvalVerified ? doRefund() : prepareApproval()"
+        @click="approvalVerified && !recovery ? doRefund() : prepareApproval()"
       />
     </template>
   </Dialog>
   <PurchaseReauthDialog
     v-if="approval.prepared.value"
+    :key="approval.prepared.value.transactionId"
     :open="reauthOpen"
+    :stripe-notice="writesToStripe"
     :organization="approval.prepared.value.payeeName"
     :item="approvalSummary"
     :amount="approvalAmount"

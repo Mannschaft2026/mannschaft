@@ -315,6 +315,12 @@
     "ticket": {
       "create_success": "Produkt hinzugefügt"
     },
+      "escrowRefundRecovery": {
+        "check": "Unterbrochene Erstattung prüfen",
+        "continue": "Die Überweisung an den Empfänger wurde rückgängig gemacht. Nach der Identitätsprüfung erstatten wir den unten angezeigten Betrag über die ursprüngliche Zahlungsmethode.",
+        "reconcile": "Die Erstattung wurde bereits an Stripe gesendet. Nach der Identitätsprüfung prüfen und erfassen wir das Stripe-Ergebnis.",
+        "unavailable": "Es konnte keine fortsetzbare Erstattung bestätigt werden. Prüfen Sie den Status in der Liste, bevor Sie eine weitere Erstattung starten."
+      },
     "stripeOperation": {
       "before": "Mit der Bestätigung wird dieser Vorgang an Stripe gesendet. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",
       "pending": "Stripe verarbeitet den Vorgang. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",

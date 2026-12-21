@@ -315,6 +315,12 @@
     "ticket": {
       "create_success": "Product added"
     },
+      "escrowRefundRecovery": {
+        "check": "Check interrupted refund",
+        "continue": "The recipient’s transfer has been reversed. After verifying your identity, we’ll refund the amount below to the original payment method.",
+        "reconcile": "The refund was already sent to Stripe. After verifying your identity, we’ll check and record the Stripe result.",
+        "unavailable": "We could not confirm a refund that can be resumed. Check its status in the list before starting another refund."
+      },
     "stripeOperation": {
       "before": "Confirming this action sends it to Stripe. Keep this page open and avoid refreshing until you see the result.",
       "pending": "Stripe is processing your request. Keep this page open and avoid refreshing until you see the result.",
