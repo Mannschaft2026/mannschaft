@@ -5,6 +5,7 @@ import { waitForHydration } from '../helpers/wait'
 // 専用隔離DB以外では実行しない。外部配信・予約・課金APIは呼ばない。
 const enabled = process.env.CMP_0121_ISOLATED_DB === '1'
 const closed = process.env.CMP_0121_SCOPE_CLOSED === '1'
+const featureOff = process.env.CMP_0121_FEATURE_OFF === '1'
 const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const tag = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const accounts = { admin: 'e2e-user@test.mannschaft.local', deputy: 'e2e-dummy-6@test.mannschaft.local', member: 'e2e-dummy-7@test.mannschaft.local', outsider: 'e2e-outsider@test.mannschaft.local', operator: 'e2e-operator@test.mannschaft.local' } as const
@@ -91,6 +92,14 @@ test.beforeAll(async ({ request }) => {
   const flags = (await flagsResponse.json()).data as { flagKey: string; enabled: boolean }[]
   expect(flags.find(f => f.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED')?.enabled).toBe(!closed)
   if (closed) return
+  if (featureOff) {
+    await signIn('operator')
+    const response = await api('operator').get('/api/v1/system-admin/feature-flags')
+    expect(response.status()).toBe(200)
+    const all = (await response.json()).data as { flagKey: string; isEnabled: boolean }[]
+    expect(all.find(f => f.flagKey === 'FEATURE_PROMOTION_ENABLED')?.isEnabled).toBe(false)
+    return
+  }
   try {
     for (const actor of Object.keys(accounts) as Actor[]) await signIn(actor)
     const adminFlags = await api('operator').get('/api/v1/system-admin/feature-flags')
@@ -114,8 +123,22 @@ test('閉鎖時は旧管理画面が 404 で販促 API を呼ばない', async (
   expect(calls).toEqual([])
 })
 
+test('販促フラグ閉鎖時は管理画面に入らず販促 API を呼ばない', async ({ browser, baseURL }) => {
+  test.skip(!featureOff, '販促フラグ閉鎖環境で検証')
+  const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
+  contexts.add(context)
+  const page = await context.newPage()
+  const calls: string[] = []
+  page.on('request', r => { if (/\/api\/v1\/.*\/promotions/.test(new URL(r.url()).pathname)) calls.push(r.method()) })
+  await loginViaApi(page, { email: accounts.admin, password: password() }, { apiBaseUrl: API, deferNavigation: true })
+  await page.goto('/admin/promotions?scopeType=team&scopeId=1', { waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL(/\/dashboard(?:\?|$)/, { timeout: 60_000 })
+  await expect(page.getByTestId('promotion-create')).toHaveCount(0)
+  expect(calls).toEqual([])
+})
+
 test('管理者の画面: 空一覧から DRAFT を作成し reload 後も確認する', async ({ browser, baseURL }) => {
-  test.skip(closed, '開放環境で検証')
+  test.skip(closed || featureOff, '両フラグ開放環境で検証')
   const scope = scopes[0]!
   const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
   contexts.add(context)
@@ -144,7 +167,7 @@ test('管理者の画面: 空一覧から DRAFT を作成し reload 後も確認
 
 for (const actor of ['deputy', 'member', 'outsider', 'operator', 'anonymous'] as const) {
   test(`${actor}: 画面入口の権限`, async ({ browser, baseURL }) => {
-    test.skip(closed, '開放環境で検証')
+    test.skip(closed || featureOff, '両フラグ開放環境で検証')
     for (const scope of scopes) {
       const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
       contexts.add(context)
@@ -169,7 +192,7 @@ for (const actor of ['deputy', 'member', 'outsider', 'operator', 'anonymous'] as
 
 for (const index of [0, 1]) {
   test(`${index === 0 ? 'TEAM' : 'ORG'}: API 所属境界・ページング・DRAFT`, async () => {
-    test.skip(closed, '開放環境で検証')
+    test.skip(closed || featureOff, '両フラグ開放環境で検証')
     const scope = scopes[index]!
     for (const actor of ['admin', 'deputy', 'member'] as const) expect((await api(actor).get(base(scope))).status(), actor).toBe(200)
     for (const actor of ['outsider', 'operator'] as const) expect([403, 404]).toContain((await api(actor).get(base(scope))).status())
@@ -211,7 +234,7 @@ for (const index of [0, 1]) {
 }
 
 test('画面ページングとスコープ切替で一覧を再取得する', async ({ browser, baseURL }) => {
-  test.skip(closed, '開放環境で検証')
+  test.skip(closed || featureOff, '両フラグ開放環境で検証')
   const team = scopes[0]!
   const org = scopes[1]!
   const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
