@@ -478,6 +478,10 @@ public class MembershipSubscriptionService {
             }
             return found;
         }
+        // 売上Webhookと同じく、継続加入と会費の起票より先にエスクローをロックする。
+        boolean alreadyCaptured = initialEscrows.findByIdForUpdate(result.escrowTransactionId())
+                .filter(e -> e.getStatus() == com.mannschaft.app.payment.escrow.EscrowStatus.CAPTURED)
+                .isPresent();
         MembershipSubscriptionEntity subscription = MembershipSubscriptionEntity.builder()
                 .organizationId(quote.organizationId()).paymentItemId(quote.itemId())
                 .beneficiaryUserId(quote.beneficiaryId()).payerUserId(quote.payerId())
@@ -492,11 +496,11 @@ public class MembershipSubscriptionService {
         memberPaymentService.recordSubscriptionInitialChargePending(quote.beneficiaryId(), quote.itemId(),
                 BigDecimal.valueOf(quote.fee().faceAmount()), "JPY", quote.payerId(), relationship,
                 result.escrowTransactionId(), subscription.getId());
-        // CAPTURED が先着済みなら、業務行の commit 後に既存の冪等リスナを再駆動する。
-        initialEscrows.findByIdForUpdate(result.escrowTransactionId())
-                .filter(e -> e.getStatus() == com.mannschaft.app.payment.escrow.EscrowStatus.CAPTURED)
-                .ifPresent(e -> initialEvents.publishEvent(new com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent(
-                        result.escrowTransactionId(), EscrowSourceKind.MEMBERSHIP)));
+        // CAPTURED が先着済みなら、会費を起票したトランザクション内で確定させる。
+        if (alreadyCaptured) {
+            initialEvents.publishEvent(new com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent(
+                    result.escrowTransactionId(), EscrowSourceKind.MEMBERSHIP));
+        }
         return subscription;
     }
 
@@ -521,7 +525,7 @@ public class MembershipSubscriptionService {
      *
      * @param subscriptionId 活性化対象の継続課金 ID（連結 member_payment 由来）
      */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public void activateOnInitialChargeIfPending(UUID subscriptionId) {
         if (subscriptionId == null) {
             return;

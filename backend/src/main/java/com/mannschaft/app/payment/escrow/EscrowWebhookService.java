@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * F22.1 統一決済 P2-b: 与信系 platform Webhook の受信サービス（設計書 02 §4.2）。
@@ -73,6 +74,7 @@ public class EscrowWebhookService {
         boolean shouldProcess =
                 idempotencyService.tryBegin(event.eventId(), event.type(), event.livemode());
         if (!shouldProcess) {
+            recoverPreviouslyCapturedMembership(event);
             return;
         }
 
@@ -206,7 +208,7 @@ public class EscrowWebhookService {
             case "payment_intent.payment_failed" -> event.metadata().containsKey("paymentAttemptId")
                     ? applyPaymentRequestFailure(event.paymentIntentId())
                     : applyCanceled(event.paymentIntentId(), event.type());
-            case "payment_intent.succeeded" -> applySucceeded(event.paymentIntentId());
+            case "payment_intent.succeeded" -> applySucceeded(event);
             default -> {
                 log.info("未対応の Escrow Webhook イベント: type={}", event.type());
                 yield WebhookProcessStatus.IGNORED;
@@ -310,26 +312,23 @@ public class EscrowWebhookService {
      * （manual の amount_capturable 段を経ず）直接 {@code payment_intent.succeeded} を発火するため、本ハンドラの
      * 既存 AUTHORIZED 経路がそのまま CAPTURED 化＋記帳する（追加分岐は不要）。</p>
      *
-     * <p><b>会費の PAID 反映（F08.9 P1 Wave4・02 §1.1 / §4.2）:</b> CAPTURED へ遷移したとき
-     * {@link EscrowCapturedEvent} を発火する。本イベントは {@code member_payments} を知らない escrow ドメインと
-     * 会費ドメイン（{@link MembershipPaymentCaptureListener}）の境界を保つための結節点であり、リスナが
-     * {@code sourceKind=MEMBERSHIP} のみ拾って {@code member_payments} を PENDING→PAID にする。発火は CAPTURED へ
-     * <b>新規に遷移した場合のみ</b>（既に CAPTURED の冪等 no-op パスでは発火しない＝二重 PAID 反映を避ける。
-     * リスナ側も冪等だが、発火自体を遷移時に限定して無駄な配送を抑える）。{@code AFTER_COMMIT} 配送は
-     * リスナ側の {@code TransactionalEventListener(AFTER_COMMIT)} が担保する（CAPTURED 確定が durable に
-     * なってから PAID 反映が走る）。</p>
+     * <p>会費では売上確定・仕訳と会費の反映を同じトランザクションで確定する。
+     * {@link EscrowCapturedEvent} は決済ドメイン内の連携に使い、会費投影はリスナーで実行する。</p>
      */
-    private WebhookProcessStatus applySucceeded(String paymentIntentId) {
-        // 二重記帳防止（根治・02 §5.3）: capture（同期フック）と本 webhook の read-then-write を行ロックで
-        // 直列化する。ロック取得後に status を再判定（CAPTURED なら no-op）するため、ロック付きで取得する。
+    private WebhookProcessStatus applySucceeded(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        String paymentIntentId = event.paymentIntentId();
+        // 同期 capture と webhook を直列化してから状態と署名済み決済内容を照合する。
         EscrowTransactionEntity escrow = findEscrowForUpdateOrNull(paymentIntentId);
         if (escrow == null) {
             return WebhookProcessStatus.IGNORED;
         }
+        boolean membership = escrow.getSourceKind() == EscrowSourceKind.MEMBERSHIP;
+        if (membership && !matchesMembershipCapture(escrow, event)) {
+            log.warn("会費売上を確定できません。署名済み決済内容とエスクローの明細が不一致です: escrowId={}", escrow.getId());
+            return WebhookProcessStatus.IGNORED;
+        }
         if (escrow.getStatus() == EscrowStatus.CAPTURED) {
-            // 既に capture 済み（同期フック先着）。ledger 二重記帳を避け no-op（冪等）。
-            log.info("payment_intent.succeeded だが既に CAPTURED 済み（冪等 no-op）: escrowId={}, piId={}",
-                    escrow.getId(), paymentIntentId);
+            if (membership) publishCaptured(escrow);
             return WebhookProcessStatus.PROCESSED;
         }
         if (escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
@@ -350,16 +349,39 @@ public class EscrowWebhookService {
             log.info("payment_intent.succeeded → capture 確定 CAPTURED: escrowId={}, piId={}, capture={}, transfer={}, fee={}",
                     escrow.getId(), paymentIntentId, captureAmount, transferOut, feeAmount);
 
-            // 会費の PAID 反映トリガ（F08.9 P1 Wave4・02 §1.1）: CAPTURED へ新規遷移した場合のみイベント発火。
-            // escrow は member_payments を知らないため、payment(F08.9)側の MembershipPaymentCaptureListener が
-            // sourceKind=MEMBERSHIP のみ拾って PENDING→PAID にする（ドメイン境界を維持・逆依存を作らない）。
-            // 配送は AFTER_COMMIT（リスナ側）— CAPTURED 確定が durable になってから PAID 反映が走る。
-            eventPublisher.publishEvent(new EscrowCapturedEvent(escrow.getId(), escrow.getSourceKind()));
+            publishCaptured(escrow);
         } else {
             log.info("payment_intent.succeeded だが対象 escrow は capture 不能状態のため無視: escrowId={}, status={}",
                     escrow.getId(), escrow.getStatus());
         }
         return WebhookProcessStatus.PROCESSED;
+    }
+
+    /** 旧コールバックで確定したエスクローだけを照合し、会費投影を収束させる。 */
+    private void recoverPreviouslyCapturedMembership(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        if (!"payment_intent.succeeded".equals(event.type()) || !"succeeded".equals(event.paymentIntentStatus())
+                || event.paymentIntentReceivedMinor() == null || event.paymentIntentCurrency() == null) {
+            return;
+        }
+        var escrow = findEscrowForUpdateOrNull(event.paymentIntentId());
+        if (escrow != null && escrow.getSourceKind() == EscrowSourceKind.MEMBERSHIP
+                && escrow.getStatus() == EscrowStatus.CAPTURED && escrow.getCapturedAt() != null
+                && matchesMembershipCapture(escrow, event)) {
+            publishCaptured(escrow);
+        }
+    }
+
+    private boolean matchesMembershipCapture(EscrowTransactionEntity escrow,
+            StripePaymentProvider.EscrowWebhookEventInfo event) {
+        return "succeeded".equals(event.paymentIntentStatus())
+                && Objects.equals(escrow.getStripePaymentIntentId(), event.paymentIntentId())
+                && Objects.equals(escrow.getAmount(), event.paymentIntentReceivedMinor())
+                && escrow.getCurrency() != null && escrow.getCurrency().equalsIgnoreCase(event.paymentIntentCurrency())
+                && Objects.equals(escrow.getPayerStripeCustomerId(), event.paymentIntentCustomer());
+    }
+
+    private void publishCaptured(EscrowTransactionEntity escrow) {
+        eventPublisher.publishEvent(new EscrowCapturedEvent(escrow.getId(), escrow.getSourceKind()));
     }
 
     private EscrowTransactionEntity findEscrowOrNull(String paymentIntentId) {

@@ -237,6 +237,11 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
      */
     Optional<MemberPaymentEntity> findByEscrowTransactionId(UUID escrowTransactionId);
 
+    /** 売上確定はエスクローを先にロックし、取消・返金に対して会費の状態を再確認する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.escrowTransactionId = :escrowId")
+    Optional<MemberPaymentEntity> findByEscrowTransactionIdForUpdate(@Param("escrowId") UUID escrowTransactionId);
+
     /**
      * payer_user_id で支払い記録一覧を取得する（払い手視点の履歴表示用）。
      *

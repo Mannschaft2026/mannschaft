@@ -315,7 +315,7 @@ class MemberPaymentConnectCheckoutServiceTest {
                     .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PENDING)
                     .escrowTransactionId(ESCROW_ID)
                     .build();
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.of(pending));
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.of(pending));
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
@@ -336,7 +336,7 @@ class MemberPaymentConnectCheckoutServiceTest {
                     .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PAID)
                     .escrowTransactionId(ESCROW_ID)
                     .build();
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.of(paid));
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.of(paid));
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
 
@@ -347,7 +347,7 @@ class MemberPaymentConnectCheckoutServiceTest {
         @Test
         @DisplayName("冪等: 対応する member_payment が無ければ no-op")
         void 対象なしはNoOp() {
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.empty());
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.empty());
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
 

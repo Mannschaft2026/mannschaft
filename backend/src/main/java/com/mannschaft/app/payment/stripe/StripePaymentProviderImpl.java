@@ -1895,10 +1895,16 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         boolean hasSucceededRefundSnapshot = false;
         Long refundedAmountMinor = null;
         Long chargeAmountMinor = null;
+        Long paymentIntentReceivedMinor = null;
+        String paymentIntentCurrency = null;
+        String paymentIntentCustomer = null;
         Map<String, String> metadata = Map.of();
         if (stripeObject instanceof PaymentIntent pi) {
             paymentIntentId = pi.getId();
             paymentIntentStatus = pi.getStatus();
+            paymentIntentReceivedMinor = pi.getAmountReceived();
+            paymentIntentCurrency = pi.getCurrency();
+            paymentIntentCustomer = pi.getCustomer();
             if (pi.getMetadata() != null) {
                 metadata = Map.copyOf(pi.getMetadata());
             }
@@ -1929,7 +1935,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         log.info("Stripe Escrow Webhook 受信: id={}, type={}, piStatus={}, refundId={}",
                 event.getId(), eventType, paymentIntentStatus, refundId);
         return new EscrowWebhookEventInfo(event.getId(), eventType, livemode, paymentIntentId, paymentIntentStatus,
-                refundId, refundedAmountMinor, chargeAmountMinor, metadata, hasSucceededRefundSnapshot);
+                refundId, refundedAmountMinor, chargeAmountMinor, metadata, hasSucceededRefundSnapshot,
+                paymentIntentReceivedMinor, paymentIntentCurrency, paymentIntentCustomer);
     }
 
     /** 署名検証済みのバージョン違いの Charge では、明示された状態と参照だけを照合する。 */

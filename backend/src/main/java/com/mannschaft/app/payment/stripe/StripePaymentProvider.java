@@ -755,7 +755,16 @@ public interface StripePaymentProvider {
     record EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
                                   String paymentIntentId, String paymentIntentStatus,
                                   String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
-                                  Map<String, String> metadata, boolean hasSucceededRefundSnapshot) {
+                                  Map<String, String> metadata, boolean hasSucceededRefundSnapshot,
+                                  Long paymentIntentReceivedMinor, String paymentIntentCurrency, String paymentIntentCustomer) {
+        public EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
+                                      String paymentIntentId, String paymentIntentStatus,
+                                      String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
+                                      Map<String, String> metadata, boolean hasSucceededRefundSnapshot) {
+            this(eventId, type, livemode, paymentIntentId, paymentIntentStatus, refundId, refundedAmountMinor,
+                    chargeAmountMinor, metadata, hasSucceededRefundSnapshot, null, null, null);
+        }
+
         public EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
                                       String paymentIntentId, String paymentIntentStatus,
                                       String refundId, Long refundedAmountMinor, Long chargeAmountMinor,

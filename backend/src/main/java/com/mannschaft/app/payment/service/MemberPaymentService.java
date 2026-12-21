@@ -40,6 +40,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -525,7 +526,7 @@ public class MemberPaymentService {
      * PENDING→PAID に反映する（設計書 02 §1.1 / §4.2）。
      *
      * <p>{@link com.mannschaft.app.payment.escrow.MembershipPaymentCaptureListener} が
-     * {@code EscrowCapturedEvent}（AFTER_COMMIT）を受けて呼ぶ。{@code escrow_transaction_id} で member_payment を
+     * {@code EscrowCapturedEvent}（BEFORE_COMMIT）を受けて呼ぶ。{@code escrow_transaction_id} で member_payment を
      * 突合し、PENDING のときのみ PAID 化して有効期間（type 別: ANNUAL_FEE+365 / MONTHLY_FEE+31 / ITEM・DONATION=null）
      * を設定する。</p>
      *
@@ -538,10 +539,10 @@ public class MemberPaymentService {
      *         連結）の場合はその継続課金 ID（呼び出し側＝リスナが PENDING→ACTIVE 化の起点に用いる・F08.9 P5 第三波）。
      *         会費外/未連結/既に PAID/後段状態/単発（subscription 連結なし）の場合は {@code null}。
      */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public UUID applyMembershipPaidByEscrow(UUID escrowTransactionId) {
         MemberPaymentEntity payment = memberPaymentRepository
-                .findByEscrowTransactionId(escrowTransactionId)
+                .findByEscrowTransactionIdForUpdate(escrowTransactionId)
                 .orElse(null);
         if (payment == null) {
             // 会費以外の escrow（RECRUITMENT 等）や、Connect checkout を経由しない記録には member_payment が無い。no-op。
