@@ -38,4 +38,15 @@ public class DiscountCampaignEntity extends UuidV7Entity {
         this.updatedBy = actorId;
         this.updatedAt = java.util.Objects.requireNonNull(updatedAt);
     }
+
+    /** 同一施策の行ロックを保持した状態でのみ遷移する。 */
+    public void changeLifecycle(String expectedStatus, String nextStatus, long actorId, Instant now) {
+        if (!status.equals(expectedStatus) || !("DRAFT".equals(expectedStatus) && "PUBLISHED".equals(nextStatus)
+                || "PUBLISHED".equals(expectedStatus) && "STOPPED".equals(nextStatus))) {
+            throw new IllegalStateException("施策の状態が変わりました");
+        }
+        status = nextStatus;
+        updatedBy = actorId;
+        updatedAt = java.util.Objects.requireNonNull(now);
+    }
 }
