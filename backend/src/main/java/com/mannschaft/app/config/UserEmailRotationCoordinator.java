@@ -90,13 +90,20 @@ public final class UserEmailRotationCoordinator {
             }
             if (!writerFound) throw new IllegalStateException("現行 writer の登録済みアカウントを確認できません");
         }
+        // 部分 REVOKE が無効の MySQL では、DB スコープの "_" はエスケープなしだとワイルドカードになる。
+        boolean literalGrants;
+        try (var statement = connection.createStatement(); var rows = statement.executeQuery("SELECT @@GLOBAL.partial_revokes")) {
+            if (!rows.next()) throw new IllegalStateException("DB 権限のスコープ設定を確認できません");
+            literalGrants = rows.getBoolean(1);
+        }
+        String grantSchema = literalGrants ? schema : schema.replace("_", "\\_");
+        String scope = " ON " + (char) 96 + grantSchema + (char) 96 + ".";
         boolean schemaGrant = false;
         try (var statement = connection.createStatement(); var rows = statement.executeQuery(
                 "SHOW GRANTS FOR '" + writer + "'@'" + host + "'")) {
             while (rows.next()) {
                 String grant = rows.getString(1);
                 if (grant.startsWith("GRANT USAGE ON *.* TO ") && !grant.contains("WITH GRANT OPTION")) continue;
-                String scope = " ON " + (char) 96 + schema + (char) 96 + ".";
                 if (!grant.startsWith("GRANT ") || !grant.contains(scope) || grant.contains("WITH GRANT OPTION")) {
                     throw new IllegalStateException("現行 writer にスキーマ外の権限またはロールがあります");
                 }
