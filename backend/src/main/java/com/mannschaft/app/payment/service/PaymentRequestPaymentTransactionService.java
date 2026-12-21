@@ -195,6 +195,14 @@ public class PaymentRequestPaymentTransactionService {
         if (!attemptId.equals(request.getCurrentPaymentAttemptId()) || !Objects.equals(owner, attempt.getDispatchOwnerId())) {
             throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
         }
+        if (request.getStatus() == PaymentRequestStatus.PAID) {
+            if (attempt.getStatus() == PaymentRequestPaymentAttemptStatus.SUCCEEDED
+                    && Objects.equals(attempt.getStripePaymentIntentId(), paymentIntentId)
+                    && Objects.equals(attempt.getEscrowTransactionId(), escrowId)) {
+                return attempt;
+            }
+            throw new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_INVALID_STATUS);
+        }
         if (attempt.getStatus() == PaymentRequestPaymentAttemptStatus.CREATING) {
             attempt.attachStripe(paymentIntentId, escrowId);
         }
