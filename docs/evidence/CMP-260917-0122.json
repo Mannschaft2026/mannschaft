@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-0122",
+  "scope": "app",
+  "implementation": {
+    "pr": 6099,
+    "sha": "0de4c1348a909841c94cf72b7446a3d0f9c755a6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "開放中の旧URLに販売保留と既存のプラン・機能、価格改定への案内が表示される。",
+      "tests": [
+        {
+          "name": "運営管理者の案内と両方の遷移",
+          "evidence": "frontend/tests/e2e/real/cmp-260917-0122-packages.real.spec.ts"
+        },
+        {
+          "name": "6言語の案内キーとリンク先",
+          "evidence": "frontend/tests/unit/pages/packages-notice.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "旧URLの既存認証と運営権限が働き、閉鎖時とフラグ取得失敗時は案内が表示されない。",
+      "tests": [
+        {
+          "name": "運営管理者、一般会員、組織管理者、未認証者と閉鎖の実機",
+          "evidence": "frontend/tests/e2e/real/cmp-260917-0122-packages.real.spec.ts"
+        },
+        {
+          "name": "フラグ取得失敗の実通信",
+          "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "初回と再訪で旧パッケージ・モジュールの一覧取得をせず、既存のリンク先では既存エラーを表示する。",
+      "tests": [
+        {
+          "name": "旧API通信と作成操作がないことを確認",
+          "evidence": "frontend/tests/e2e/real/cmp-260917-0122-packages.real.spec.ts"
+        },
+        {
+          "name": "リンク先のエラー表示",
+          "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "既存の運営ナビからプラン・機能と価格改定を開ける。",
+      "tests": [
+        {
+          "name": "既存の入口からの移動",
+          "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実ブラウザーと3役の独立セッションで案内、入口と権限制御を検証する。",
+      "tests": [
+        {
+          "name": "独立した運営、組織管理、一般会員の探索",
+          "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50816133055
+    },
+    {
+      "runId": 50816133053
+    },
+    {
+      "runId": 50816132978
+    },
+    {
+      "runId": 50816133105
+    },
+    {
+      "runId": 50816132988
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0122-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧URLはバックエンドに対応する機能がない状態でパッケージ管理を表示し、現行の運営料金管理へ案内できなかった。",
+      "test": "旧ページの現行料金管理へのリンクを確認",
+      "redEvidence": "docs/evidence/CMP-260917-0122-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260917-0122-verification.md"
+    }
+  ]
+}
