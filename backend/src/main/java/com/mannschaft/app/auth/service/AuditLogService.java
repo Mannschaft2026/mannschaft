@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -36,9 +37,9 @@ public class AuditLogService {
     /** 確実配信で扱う確定済みの支払監査。書込み失敗は再配信のため呼出元へ伝播させる。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordPaymentRequestPaidOnce(UUID advanceId, Long payerUserId, Long organizationId,
-            String metadata, LocalDateTime paidAt) {
+            String metadata, Instant paidAt) {
         auditLogRepository.insertFromPublication(advanceId.toString(), AuditEventType.PAYMENT_REQUEST_PAID.name(),
-                payerUserId, organizationId, metadata, paidAt);
+                payerUserId, organizationId, metadata, paidAt.getEpochSecond());
     }
 
     // ─────────────────────────────────────────────

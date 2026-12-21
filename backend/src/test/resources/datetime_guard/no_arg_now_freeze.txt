@@ -450,7 +450,6 @@ NO_ARG_NOW|com.mannschaft.app.payment.escrow.EscrowWebhookService|3
 NO_ARG_NOW|com.mannschaft.app.payment.escrow.LedgerEntryEntity|1
 NO_ARG_NOW|com.mannschaft.app.payment.escrow.RecruitmentChargeAuthorizationListener|1
 NO_ARG_NOW|com.mannschaft.app.payment.escrow.RefundEntity|1
-NO_ARG_NOW|com.mannschaft.app.payment.event.PaymentPurgeEventListener|1
 NO_ARG_NOW|com.mannschaft.app.payment.recovery.FeeRecoveryBalanceEntity|2
 NO_ARG_NOW|com.mannschaft.app.payment.service.MemberPaymentService|2
 NO_ARG_NOW|com.mannschaft.app.payment.service.MembershipSubscriptionService|3

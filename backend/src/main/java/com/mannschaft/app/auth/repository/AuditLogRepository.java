@@ -20,12 +20,13 @@ public interface AuditLogRepository extends JpaRepository<AuditLogEntity, Long> 
     @Modifying
     @Query(value = """
             INSERT INTO audit_logs (source_event_id, event_type, user_id, organization_id, metadata, created_at)
-            VALUES (UUID_TO_BIN(:sourceEventId), :eventType, :userId, :organizationId, :metadata, :createdAt)
+            VALUES (UUID_TO_BIN(:sourceEventId), :eventType, :userId, :organizationId, :metadata,
+                    TIMESTAMPADD(SECOND, :occurredAtEpochSecond, TIMESTAMP '1970-01-01 00:00:00'))
             ON DUPLICATE KEY UPDATE id = id
             """, nativeQuery = true)
     int insertFromPublication(@Param("sourceEventId") String sourceEventId, @Param("eventType") String eventType,
             @Param("userId") Long userId, @Param("organizationId") Long organizationId, @Param("metadata") String metadata,
-            @Param("createdAt") LocalDateTime createdAt);
+            @Param("occurredAtEpochSecond") long occurredAtEpochSecond);
 
     /** GDPR 本人エクスポート用。対象者ではなく行為者本人に限定して全件取得する。 */
     List<AuditLogEntity> findByUserIdOrderByCreatedAtDescIdDesc(Long userId);

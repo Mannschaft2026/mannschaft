@@ -27,6 +27,6 @@ public class PaymentRequestPaidAuditListener {
                 "escrowId", event.escrowId().toString(),
                 "paymentRequestId", event.paymentRequestId().toString()));
         auditLogs.recordPaymentRequestPaidOnce(event.advanceId(), event.payerUserId(), event.organizationId(),
-                metadata, event.occurredAt());
+                metadata, event.occurredAtInstant());
     }
 }

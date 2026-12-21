@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.Map;
@@ -97,7 +98,8 @@ class PaymentRequestPaymentWebhookServiceTest {
         verify(attempt).succeed();
         verify(request).markAsPaid(escrowId);
         verify(teamPaymentAdvanceService).createAdvance(1L, 2L, 3L, escrowId, requestId, 3000, "JPY");
-        verify(events).publishEvent(new PaymentRequestPaidAuditEvent(3L, 1L, advanceId, escrowId, requestId, paidAt));
+        verify(events).publishEvent(new PaymentRequestPaidAuditEvent(3L, 1L, advanceId, escrowId, requestId,
+                Instant.parse("2026-12-21T15:25:00Z")));
     }
 
     @Test

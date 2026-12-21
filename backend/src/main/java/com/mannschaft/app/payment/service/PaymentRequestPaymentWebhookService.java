@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PaymentRequestPaymentAttemptStatus;
 import com.mannschaft.app.payment.PaymentRequestStatus;
@@ -74,7 +75,8 @@ public class PaymentRequestPaymentWebhookService {
                 request.getOrganizationId(), request.getPayerScopeId(), attempt.getPayerUserId(),
                 attempt.getEscrowTransactionId(), attempt.getPaymentRequestId(), request.getFaceAmount(), request.getCurrency());
         events.publishEvent(new PaymentRequestPaidAuditEvent(attempt.getPayerUserId(), request.getOrganizationId(),
-                advance.getId(), attempt.getEscrowTransactionId(), attempt.getPaymentRequestId(), request.getPaidAt()));
+                advance.getId(), attempt.getEscrowTransactionId(), attempt.getPaymentRequestId(),
+                request.getPaidAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
     }
 
     @Transactional
