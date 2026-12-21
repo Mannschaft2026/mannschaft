@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "套餐管理",
+      "notice": "套餐销售目前暂缓。",
+      "billingLink": "管理方案和功能",
+      "priceRevisionsLink": "管理价格调整"
+    },
     "plans": {
       "title": "资费套餐",
       "subtitle": "只需选择您需要的功能。测试期间全部可免费试用。",

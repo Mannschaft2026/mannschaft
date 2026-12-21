@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Package management",
+      "notice": "Package sales are currently on hold.",
+      "billingLink": "Manage plans and features",
+      "priceRevisionsLink": "Manage price revisions"
+    },
     "plans": {
       "title": "Pricing plans",
       "subtitle": "Choose only the features you need. Everything is free during the beta period.",

@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Gestión de paquetes",
+      "notice": "La venta de paquetes está actualmente en pausa.",
+      "billingLink": "Gestionar planes y funciones",
+      "priceRevisionsLink": "Gestionar revisiones de precios"
+    },
     "plans": {
       "title": "Planes y precios",
       "subtitle": "Elija solo las funciones que necesite. Durante el periodo beta, puede probarlo todo gratis.",

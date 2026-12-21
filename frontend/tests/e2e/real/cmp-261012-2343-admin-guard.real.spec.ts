@@ -303,7 +303,6 @@ const ADMIN_APIS: Record<string, string[]> = {
   moderation: ['/api/v1/admin/moderation/reports'],
   modules: ['/api/v1/system-admin/modules'],
   organizations: ['/api/v1/system-admin/dashboard/organizations'],
-  packages: ['/api/v1/system-admin/packages', '/api/v1/system-admin/modules'],
   'point-card-synonyms': ['/api/v1/admin/point-cards/synonyms'],
   reports: ['/api/v1/system-admin/reports', '/api/v1/admin/reports/stats'],
   'seasonal-wallpapers': ['/api/v1/system-admin/template-wallpapers'],
@@ -364,7 +363,6 @@ test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403
 const KNOWN_ADMIN_API_DEFECTS: Record<string, string> = {
   campaigns: 'CMP-260917-0121: BE に system-admin/discount-campaigns の Controller が無い',
   'tax-settings': 'CMP-260917-0123: BE に system-admin/tax-settings の Controller が無い（税設定は billing/tax-codes のみ）',
-  packages: 'CMP-261123-1833: BE に system-admin/packages の Controller が無い',
   'storage-plans': 'CMP-261123-1833: BE に system-admin/storage-plans・storage-usage の Controller が無い',
 }
 
