@@ -3933,5 +3933,43 @@
     "load_more": "더 보기",
     "reissue_context": "재초대",
     "decline_context": "재초대 요청 거절"
+  },
+  "promotions": {
+    "heading": "프로모션 관리",
+    "team": "팀",
+    "organization": "조직",
+    "scopeType": "범위 유형",
+    "scopeId": "범위 ID",
+    "load": "불러오기",
+    "create": "만들기",
+    "empty": "프로모션이 없습니다",
+    "title": "제목",
+    "status": "상태",
+    "target": "대상 수",
+    "start": "시작",
+    "end": "종료",
+    "actions": "작업",
+    "cancel": "취소",
+    "delete": "삭제",
+    "previous": "이전",
+    "next": "다음",
+    "pageSize": "페이지 크기",
+    "body": "설명",
+    "invalidScope": "올바른 범위 ID를 입력하세요",
+    "loadFailed": "목록을 불러오지 못했습니다",
+    "actionSuccess": "작업이 완료되었습니다",
+    "actionFailed": "작업에 실패했습니다. 현재 상태를 확인하세요",
+    "created": "프로모션을 만들었습니다",
+    "createUnknown": "생성 결과를 확인할 수 없습니다. 재시도 전에 목록을 확인하세요",
+    "statuses": {
+      "DRAFT": "초안",
+      "PENDING_APPROVAL": "승인 대기",
+      "APPROVED": "승인됨",
+      "SCHEDULED": "예약됨",
+      "PUBLISHING": "발송 중",
+      "PUBLISHED": "발송 완료",
+      "FAILED": "실패",
+      "CANCELLED": "취소됨"
+    }
   }
 }

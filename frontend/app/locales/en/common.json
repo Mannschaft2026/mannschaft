@@ -3933,5 +3933,43 @@
     "load_more": "Show more",
     "reissue_context": "re-inviting",
     "decline_context": "declining the re-invitation request"
+  },
+  "promotions": {
+    "heading": "Promotions",
+    "team": "Team",
+    "organization": "Organization",
+    "scopeType": "Scope type",
+    "scopeId": "Scope ID",
+    "load": "Load",
+    "create": "Create",
+    "empty": "No promotions",
+    "title": "Title",
+    "status": "Status",
+    "target": "Audience",
+    "start": "Start",
+    "end": "End",
+    "actions": "Actions",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "previous": "Previous",
+    "next": "Next",
+    "pageSize": "Page size",
+    "body": "Description",
+    "invalidScope": "Enter a valid scope ID",
+    "loadFailed": "Could not load promotions",
+    "actionSuccess": "Action completed",
+    "actionFailed": "Action failed. Check the current status",
+    "created": "Promotion created",
+    "createUnknown": "Could not confirm creation. Check the list before trying again",
+    "statuses": {
+      "DRAFT": "Draft",
+      "PENDING_APPROVAL": "Pending approval",
+      "APPROVED": "Approved",
+      "SCHEDULED": "Scheduled",
+      "PUBLISHING": "Publishing",
+      "PUBLISHED": "Published",
+      "FAILED": "Failed",
+      "CANCELLED": "Cancelled"
+    }
   }
 }

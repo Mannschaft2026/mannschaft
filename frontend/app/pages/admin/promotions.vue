@@ -1,312 +1,168 @@
 <script setup lang="ts">
-import type { PromotionResponse, PromotionStatus } from '~/types/promotion'
+import type { PromotionResponse } from '~/types/promotion'
 
 definePageMeta({ middleware: 'auth' })
 const route = useRoute()
-
-const { getPromotions, createPromotion, publishPromotion, cancelPromotion, deletePromotion } =
-  usePromotionApi()
+const scopeStore = useScopeStore()
+const { t, te } = useI18n()
+const { getPromotions, createPromotion, cancelPromotion, deletePromotion } = usePromotionApi()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
-
-// スコープ設定（クエリパラメータ → 無ければ選択中のスコープ → 既定 team）
-const scopeStore = useScopeStore()
-const storeType =
-  scopeStore.current.type === 'organization' || scopeStore.current.type === 'team'
-    ? scopeStore.current.type
-    : null
-// クエリの scopeType は外部入力なので team / organization 以外は捨てて既定（選択中のスコープ → team）へ戻す。
-const queryScopeType =
-  route.query.scopeType === 'team' || route.query.scopeType === 'organization'
-    ? route.query.scopeType
-    : null
-const initialScopeType: 'team' | 'organization' = queryScopeType || storeType || 'team'
-const initialScopeId = route.query.scopeId
-  ? String(route.query.scopeId)
-  : storeType === initialScopeType && scopeStore.current.id
-    ? String(scopeStore.current.id)
-    : ''
-const scopeType = ref<'team' | 'organization'>(initialScopeType)
-const scopeIdInput = ref(initialScopeId)
-const scopeId = computed(() => scopeIdInput.value || '')
-
-// 入口ガード: 開いた時点のスコープの ADMIN / DEPUTY_ADMIN（BE の PromotionService は checkAdminOrAbove。CMP-261121-2127）。
-// 入力欄はユーザーが自由に打てるため、入力途中の値では判定せず（打鍵ごとに戻されてしまう）、
-// 開いた時点の値で判定する。入力した別スコープへの操作は BE が checkAdminOrAbove で拒否する。
-const { ready } = useAdminScopeGuard('DEPUTY_ADMIN', {
-  scopeType: ref<string>(initialScopeType),
-  scopeId: ref<string>(initialScopeId),
-})
-
-const scopeTypeOptions = [
-  { label: 'チーム', value: 'team' },
-  { label: '組織', value: 'organization' },
-]
-
+type ScopeType = 'team' | 'organization'
+const storeType = scopeStore.current.type === 'organization' || scopeStore.current.type === 'team' ? scopeStore.current.type : null
+function routeScope() {
+  const type: ScopeType = route.query.scopeType === 'team' || route.query.scopeType === 'organization' ? route.query.scopeType : storeType || 'team'
+  const id = typeof route.query.scopeId === 'string' ? route.query.scopeId : storeType === type ? String(scopeStore.current.id || '') : ''
+  return { type, id }
+}
+function validId(id: string) { return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) }
+const initial = routeScope()
+const scopeType = ref<ScopeType>(initial.type)
+const scopeIdInput = ref(initial.id)
+const activeType = ref<ScopeType>(initial.type)
+const activeId = ref(validId(initial.id) ? initial.id : '')
+const { ready } = useAdminScopeGuard('DEPUTY_ADMIN', { scopeType: activeType, scopeId: activeId })
 const promotions = ref<PromotionResponse[]>([])
 const loading = ref(false)
-
-// 新規作成ダイアログ
+const page = ref(0)
+const size = ref(20)
+const total = ref(0)
+const totalPages = ref(0)
 const showCreateDialog = ref(false)
-const createForm = ref({
-  title: '',
-  body: '',
-  scheduledAt: '',
-  expiresAt: '',
-})
+const createForm = ref({ title: '', body: '', expiresAt: '' })
 const createSubmitting = ref(false)
-
+const actionSubmitting = ref(false)
+let generation = 0
+let request = 0
+function clear() {
+  generation++
+  request++
+  promotions.value = []
+  total.value = 0
+  totalPages.value = 0
+  page.value = 0
+  loading.value = false
+  showCreateDialog.value = false
+}
+function applyScope() {
+  clear()
+  if (!validId(scopeIdInput.value)) { activeId.value = ''; showError(t('promotions.invalidScope')); return }
+  const same = activeType.value === scopeType.value && activeId.value === scopeIdInput.value
+  activeType.value = scopeType.value
+  activeId.value = scopeIdInput.value
+  if (same && ready.value) void load()
+}
+watch(() => [route.query.scopeType, route.query.scopeId], () => {
+  const next = routeScope()
+  scopeType.value = next.type
+  scopeIdInput.value = next.id
+  applyScope()
+})
 async function load() {
-  // 入口ガードの判定が通るまで admin API を呼ばない。
-  if (!ready.value || !scopeId.value) return
+  if (!ready.value || !validId(activeId.value)) return
+  const seq = ++request
+  const epoch = generation
+  const type = activeType.value
+  const id = activeId.value
   loading.value = true
   try {
-    const res = await getPromotions(scopeType.value, scopeId.value)
-    promotions.value = res.data
+    const result = await getPromotions(type, id, { page: page.value, size: size.value })
+    if (seq !== request || epoch !== generation) return
+    if (!result.meta || !Array.isArray(result.data)) throw new Error('Invalid page response')
+    promotions.value = result.data
+    total.value = result.meta.total ?? 0
+    totalPages.value = result.meta.totalPages ?? 0
   } catch {
-    showError('プロモーション一覧の取得に失敗しました')
+    if (seq === request && epoch === generation) { promotions.value = []; showError(t('promotions.loadFailed')) }
   } finally {
-    loading.value = false
+    if (seq === request && epoch === generation) loading.value = false
   }
 }
-
-async function handlePublish(id: number) {
+whenAdminGuardReady(ready, load)
+function safePromotionId(id: number | undefined): id is number { return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 }
+async function action(kind: 'cancel' | 'delete', id: number | undefined) {
+  if (!ready.value || !validId(activeId.value) || !safePromotionId(id) || actionSubmitting.value) return
+  const epoch = generation
+  const type = activeType.value
+  const scope = activeId.value
+  actionSubmitting.value = true
   try {
-    await publishPromotion(scopeType.value, scopeId.value, id)
-    success('公開しました')
-    load()
+    if (kind === 'cancel') await cancelPromotion(type, scope, id)
+    else await deletePromotion(type, scope, id)
+    if (epoch !== generation) return
+    success(t('promotions.actionSuccess'))
+    await load()
   } catch {
-    showError('公開に失敗しました')
-  }
+    if (epoch === generation) showError(t('promotions.actionFailed'))
+  } finally { actionSubmitting.value = false }
 }
-
-async function handleCancel(id: number) {
-  try {
-    await cancelPromotion(scopeType.value, scopeId.value, id)
-    success('キャンセルしました')
-    load()
-  } catch {
-    showError('キャンセルに失敗しました')
-  }
-}
-
-async function handleDelete(id: number) {
-  try {
-    await deletePromotion(scopeType.value, scopeId.value, id)
-    success('削除しました')
-    load()
-  } catch {
-    showError('削除に失敗しました')
-  }
-}
-
-function openCreateDialog() {
-  createForm.value = { title: '', body: '', scheduledAt: '', expiresAt: '' }
-  showCreateDialog.value = true
-}
-
+function openCreateDialog() { createForm.value = { title: '', body: '', expiresAt: '' }; showCreateDialog.value = true }
 async function submitCreate() {
-  if (!createForm.value.title) return
+  const title = createForm.value.title.trim()
+  if (!title || title.length > 200 || createSubmitting.value || !ready.value || !validId(activeId.value)) return
+  const epoch = generation
+  const type = activeType.value
+  const id = activeId.value
   createSubmitting.value = true
   try {
-    await createPromotion(scopeType.value, scopeId.value, {
-      title: createForm.value.title,
-      body: createForm.value.body || null,
-      scheduledAt: createForm.value.scheduledAt || null,
-      expiresAt: createForm.value.expiresAt || null,
-    })
-    success('プロモーションを作成しました')
+    await createPromotion(type, id, { title, ...(createForm.value.body ? { body: createForm.value.body } : {}), ...(createForm.value.expiresAt ? { expiresAt: createForm.value.expiresAt } : {}) })
+    if (epoch !== generation) return
+    success(t('promotions.created'))
     showCreateDialog.value = false
-    load()
+    page.value = 0
+    await load()
   } catch {
-    showError('プロモーションの作成に失敗しました')
-  } finally {
-    createSubmitting.value = false
-  }
+    if (epoch === generation) showError(t('promotions.createUnknown'))
+  } finally { createSubmitting.value = false }
 }
-
-function statusSeverity(status: PromotionStatus): string {
-  switch (status) {
-    case 'DRAFT': return 'secondary'
-    case 'PENDING_APPROVAL': return 'warning'
-    case 'APPROVED': return 'info'
-    case 'PUBLISHED': return 'success'
-    case 'CANCELLED': return 'danger'
-    default: return 'secondary'
-  }
+function changePage(next: number) { if (next < 0 || next >= totalPages.value || loading.value) return; page.value = next; void load() }
+function statusLabel(status: string | undefined) {
+  if (!status) return '-'
+  const key = `promotions.statuses.${status}`
+  return te(key) ? t(key) : status
 }
-
-function statusLabel(status: PromotionStatus): string {
-  switch (status) {
-    case 'DRAFT': return '下書き'
-    case 'PENDING_APPROVAL': return '承認待ち'
-    case 'APPROVED': return '承認済'
-    case 'PUBLISHED': return '公開中'
-    case 'CANCELLED': return 'キャンセル'
-    default: return status
-  }
-}
-
-watch([scopeType, scopeIdInput], () => {
-  if (scopeId.value) load()
-})
-
-whenAdminGuardReady(ready, load)
+const scopeTypeOptions = computed(() => [{ label: t('promotions.team'), value: 'team' }, { label: t('promotions.organization'), value: 'organization' }])
 </script>
 
 <template>
-  <div v-if="ready" class="mx-auto max-w-6xl">
+  <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex flex-wrap items-center gap-3">
-      <PageHeader title="プロモーション管理" />
+      <PageHeader :title="t('promotions.heading')" />
       <div class="ml-auto flex flex-wrap items-center gap-2">
-        <!-- スコープ選択 -->
-        <Select
-          v-model="scopeType"
-          :options="scopeTypeOptions"
-          option-label="label"
-          option-value="value"
-          placeholder="対象種別"
-          class="w-36"
-        />
-        <InputText
-          v-model="scopeIdInput"
-          type="number"
-          placeholder="スコープID"
-          class="w-32"
-        />
-        <Button label="読み込む" icon="pi pi-refresh" severity="secondary" outlined @click="load" />
-        <Button label="新規作成" icon="pi pi-plus" :disabled="!scopeId" @click="openCreateDialog" />
+        <Select v-model="scopeType" :options="scopeTypeOptions" option-label="label" option-value="value" :aria-label="t('promotions.scopeType')" class="w-36" />
+        <InputText v-model="scopeIdInput" inputmode="numeric" :placeholder="t('promotions.scopeId')" class="w-32" />
+        <Button :label="t('promotions.load')" data-testid="promotion-load" @click="applyScope" />
+        <Button :label="t('promotions.create')" data-testid="promotion-create" :disabled="!ready || !activeId" @click="openCreateDialog" />
       </div>
     </div>
-
-    <PageLoading v-if="loading" size="40px" />
-
-    <DataTable
-      v-else
-      :value="promotions"
-      data-key="id"
-      striped-rows
-    >
-      <template #empty>
-        <DashboardEmptyState icon="pi pi-megaphone" message="プロモーションがありません" />
-      </template>
-
-      <Column field="title" header="タイトル" />
-
-      <Column header="ステータス" style="width: 120px">
-        <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
-        </template>
-      </Column>
-
-      <Column header="対象数" style="width: 90px">
-        <template #body="{ data }">
-          <span class="text-sm">{{ data.recipientCount.toLocaleString('ja-JP') }}</span>
-        </template>
-      </Column>
-
-      <Column header="開始日" style="width: 140px">
-        <template #body="{ data }">
-          <span class="text-sm">
-            {{ data.scheduledAt ? formatDate(data.scheduledAt) : '-' }}
-          </span>
-        </template>
-      </Column>
-
-      <Column header="終了日" style="width: 140px">
-        <template #body="{ data }">
-          <span class="text-sm">
-            {{ data.expiresAt ? formatDate(data.expiresAt) : '-' }}
-          </span>
-        </template>
-      </Column>
-
-      <Column header="操作" style="width: 260px">
-        <template #body="{ data }">
-          <div class="flex flex-wrap gap-1">
-            <Button
-              v-if="data.status === 'DRAFT' || data.status === 'APPROVED'"
-              label="公開"
-              size="small"
-              severity="success"
-              @click="handlePublish(data.id)"
-            />
-            <Button
-              v-if="data.status === 'PUBLISHED'"
-              label="キャンセル"
-              size="small"
-              severity="warning"
-              outlined
-              @click="handleCancel(data.id)"
-            />
-            <Button
-              v-tooltip="'削除'"
-              icon="pi pi-trash"
-              size="small"
-              severity="danger"
-              text
-              @click="handleDelete(data.id)"
-            />
-          </div>
-        </template>
-      </Column>
-    </DataTable>
-
-    <!-- 新規作成ダイアログ -->
-    <Dialog
-      v-model:visible="showCreateDialog"
-      header="プロモーションを作成"
-      :style="{ width: '520px' }"
-      modal
-      :draggable="false"
-    >
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium">タイトル <span class="text-red-500">*</span></label>
-          <InputText
-            v-model="createForm.title"
-            class="w-full"
-            placeholder="例: 春の特別キャンペーン"
-          />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">説明・本文</label>
-          <Textarea
-            v-model="createForm.body"
-            class="w-full"
-            rows="4"
-            placeholder="プロモーションの詳細を入力してください"
-          />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="mb-1 block text-sm font-medium">開始日時</label>
-            <InputText
-              v-model="createForm.scheduledAt"
-              type="datetime-local"
-              class="w-full"
-            />
-          </div>
-          <div>
-            <label class="mb-1 block text-sm font-medium">終了日時</label>
-            <InputText
-              v-model="createForm.expiresAt"
-              type="datetime-local"
-              class="w-full"
-            />
-          </div>
-        </div>
+    <template v-if="ready && activeId">
+      <PageLoading v-if="loading" size="40px" />
+      <DataTable v-else :value="promotions" data-key="id" striped-rows>
+        <template #empty><DashboardEmptyState icon="pi pi-megaphone" :message="t('promotions.empty')" /></template>
+        <Column field="title" :header="t('promotions.title')" />
+        <Column :header="t('promotions.status')"><template #body="{ data }">{{ statusLabel(data.status) }}</template></Column>
+        <Column :header="t('promotions.target')"><template #body="{ data }">{{ data.targetCount ?? '-' }}</template></Column>
+        <Column :header="t('promotions.start')"><template #body="{ data }">{{ data.scheduledAt ? formatDate(data.scheduledAt) : '-' }}</template></Column>
+        <Column :header="t('promotions.end')"><template #body="{ data }">{{ data.expiresAt ? formatDate(data.expiresAt) : '-' }}</template></Column>
+        <Column :header="t('promotions.actions')"><template #body="{ data }">
+          <Button v-if="data.status === 'APPROVED' || data.status === 'SCHEDULED'" :label="t('promotions.cancel')" :disabled="!safePromotionId(data.id) || actionSubmitting" @click="action('cancel', data.id)" />
+          <Button :label="t('promotions.delete')" :disabled="!safePromotionId(data.id) || actionSubmitting" @click="action('delete', data.id)" />
+        </template></Column>
+      </DataTable>
+      <div class="mt-4 flex flex-wrap items-center gap-2" data-testid="promotion-pagination">
+        <Button :label="t('promotions.previous')" :disabled="page === 0 || loading" @click="changePage(page - 1)" />
+        <span>{{ page + 1 }} / {{ Math.max(totalPages, 1) }} ({{ total }})</span>
+        <Button :label="t('promotions.next')" :disabled="page + 1 >= totalPages || loading" @click="changePage(page + 1)" />
+        <Select v-model="size" :options="[20, 50]" :aria-label="t('promotions.pageSize')" @change="page = 0; load()" />
       </div>
-      <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showCreateDialog = false" />
-        <Button
-          label="作成する"
-          icon="pi pi-check"
-          :loading="createSubmitting"
-          :disabled="!createForm.title"
-          @click="submitCreate"
-        />
-      </template>
+    </template>
+    <Dialog v-model:visible="showCreateDialog" :header="t('promotions.create')" :style="{ width: 'min(520px, 95vw)' }" modal :draggable="false">
+      <div class="flex flex-col gap-4">
+        <label>{{ t('promotions.title') }} <InputText v-model="createForm.title" maxlength="200" class="w-full" /></label>
+        <label>{{ t('promotions.body') }} <Textarea v-model="createForm.body" class="w-full" rows="4" /></label>
+        <label>{{ t('promotions.end') }} <InputText v-model="createForm.expiresAt" type="datetime-local" class="w-full" /></label>
+      </div>
+      <template #footer><Button :label="t('promotions.cancel')" text @click="showCreateDialog = false" /><Button :label="t('promotions.create')" :loading="createSubmitting" :disabled="!createForm.title.trim() || createForm.title.trim().length > 200 || createSubmitting" @click="submitCreate" /></template>
     </Dialog>
   </div>
 </template>
