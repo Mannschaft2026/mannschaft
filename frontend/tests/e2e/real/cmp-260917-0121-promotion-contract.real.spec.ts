@@ -198,7 +198,7 @@ for (const index of [0, 1]) {
     expect(capped.status()).toBe(200)
     expect(capValue.meta).toMatchObject({ total: 51, page: 1, size: 50, totalPages: 2 })
     expect(capValue.data).toHaveLength(1)
-    const id = drafts.find(d => d.scope === scope)!.id
+    const id = drafts.filter(d => d.scope === scope).at(-1)!.id
     const detail = await api('member').get(`${base(scope)}/${id}`)
     expect(detail.status()).toBe(200)
     expect((await detail.json()).data.status).toBe('DRAFT')
