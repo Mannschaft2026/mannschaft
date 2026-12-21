@@ -54,6 +54,38 @@ beforeEach(() => {
 afterEach(() => { for (const w of wrappers.splice(0)) w.unmount() })
 
 describe.each(['team', 'organization'] as const)('%s 共用施設', (scope) => {
+  it('施設作成をキャンセルすると未保存の入力を破棄する', async () => {
+    const w = await render(scope, true)
+    await w.get(byId('facility-create-open')).trigger('click')
+    await w.get(byId('facility-name')).setValue('未保存の施設')
+    await w.get(byId('facility-capacity')).setValue(20)
+    await w.get(byId('facility-base-rate')).setValue(500)
+    await w.get(byId('facility-create-cancel')).trigger('click')
+    expect(w.find(byId('facility-create-form')).exists()).toBe(false)
+    expect(state.createFacility).not.toHaveBeenCalled()
+
+    await w.get(byId('facility-create-open')).trigger('click')
+    expect(w.get<HTMLInputElement>(byId('facility-name')).element.value).toBe('')
+    expect(w.get<HTMLInputElement>(byId('facility-capacity')).element.value).toBe('1')
+    expect(w.get<HTMLInputElement>(byId('facility-base-rate')).element.value).toBe('0')
+  })
+
+  it('同じ施設でも予約をキャンセルした入力は再表示しない', async () => {
+    const w = await render(scope, false)
+    await w.get(byId('facility-book-open-7')).trigger('click')
+    await w.get(byId('facility-date')).setValue('2027-01-01')
+    await w.get(byId('facility-start')).setValue('10:00')
+    await w.get(byId('facility-end')).setValue('11:00')
+    await w.get(byId('facility-book-cancel')).trigger('click')
+    expect(w.find(byId('facility-book-form')).exists()).toBe(false)
+    expect(state.createBooking).not.toHaveBeenCalled()
+
+    await w.get(byId('facility-book-open-7')).trigger('click')
+    expect(w.get<HTMLInputElement>(byId('facility-date')).element.value).toBe('')
+    expect(w.get<HTMLInputElement>(byId('facility-start')).element.value).toBe('')
+    expect(w.get<HTMLInputElement>(byId('facility-end')).element.value).toBe('')
+  })
+
   it.each([403, 404])('一覧 API の拒否 %i は空一覧や作成導線にせず存在秘匿へ渡す', async (statusCode) => {
     state.getFacilities.mockRejectedValueOnce({ statusCode })
     const w = await render(scope, true)

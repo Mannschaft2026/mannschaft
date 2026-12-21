@@ -19,8 +19,10 @@ const selectedId = ref<number | null>(null)
 const bookingResult = ref<FacilityBookingResponse | null>(null)
 const bookingRates = ref<TimeRateResponse[]>([])
 const selectedFacility = computed(() => facilities.value.find(item => item.id === selectedId.value))
-const facility = reactive({ name: '', facilityType: 'MEETING_ROOM', capacity: 1, ratePerSlot: 0 })
-const booking = reactive({ bookingDate: '', timeFrom: '', timeTo: '', purpose: '', attendeeCount: 1 })
+const initialFacility = { name: '', facilityType: 'MEETING_ROOM', capacity: 1, ratePerSlot: 0 }
+const facility = reactive({ ...initialFacility })
+const initialBooking = { bookingDate: '', timeFrom: '', timeTo: '', purpose: '', attendeeCount: 1 }
+const booking = reactive({ ...initialBooking })
 type RateRow = { dayType: string; timeFrom: string; timeTo: string; ratePerSlot: number }
 const rates = ref<RateRow[]>([])
 const facilityTypes = ['GUEST_ROOM', 'MEETING_ROOM', 'PARTY_ROOM', 'BBQ_AREA', 'MULTIPURPOSE_HALL', 'KIDS_ROOM', 'FITNESS_ROOM', 'LAUNDRY_ROOM', 'STUDY_ROOM', 'MUSIC_ROOM', 'ROOFTOP', 'OTHER']
@@ -48,8 +50,7 @@ async function create() {
   actionError.value = false
   try {
     await api.createFacility(props.scopeType, props.scopeId, { ...facility, name: facility.name.trim() })
-    showCreate.value = false
-    facility.name = ''
+    closeCreate()
     await load()
   } catch (error) {
     actionError.value = true
@@ -63,6 +64,11 @@ function openCreate() {
   showBooking.value = false
   actionError.value = false
 }
+function closeCreate() {
+  Object.assign(facility, initialFacility)
+  showCreate.value = false
+  actionError.value = false
+}
 async function openBooking(id: number) {
   if (saving.value || !props.canBook) return
   saving.value = true
@@ -70,7 +76,7 @@ async function openBooking(id: number) {
   try {
     const response = await api.getFacilityRates(props.scopeType, props.scopeId, id)
     if (selectedId.value !== id) {
-      Object.assign(booking, { bookingDate: '', timeFrom: '', timeTo: '', purpose: '', attendeeCount: 1 })
+      Object.assign(booking, initialBooking)
     }
     selectedId.value = id
     bookingRates.value = response.data
@@ -89,11 +95,16 @@ async function book() {
   actionError.value = false
   try {
     bookingResult.value = (await api.createBooking(props.scopeType, props.scopeId, { facilityId: selectedId.value, ...booking })).data
-    showBooking.value = false
+    closeBooking()
   } catch (error) {
     actionError.value = true
     handleApiError(error, 'facility-booking', t('facilityBooking.saveError'))
   } finally { saving.value = false }
+}
+function closeBooking() {
+  Object.assign(booking, initialBooking)
+  showBooking.value = false
+  actionError.value = false
 }
 async function openRates(id: number) {
   if (!props.canManage || saving.value) return
@@ -144,7 +155,7 @@ onMounted(() => { void load() })
         <label>{{ t('facilityBooking.type') }} <select v-model="facility.facilityType" data-testid="facility-type" class="w-full rounded border p-2"><option v-for="type in facilityTypes" :key="type" :value="type">{{ t(`facilityBooking.facilityType.${type}`) }}</option></select></label>
         <label>{{ t('facilityBooking.capacity') }} <input v-model.number="facility.capacity" data-testid="facility-capacity" type="number" min="1" required class="w-full rounded border p-2"></label>
         <label>{{ t('facilityBooking.basicRate') }} <input v-model.number="facility.ratePerSlot" data-testid="facility-base-rate" type="number" min="0" required class="w-full rounded border p-2"></label>
-        <div class="flex gap-3"><Button data-testid="facility-create-submit" type="submit" :disabled="saving" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.create')" /><Button type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="showCreate = false" /></div>
+        <div class="flex gap-3"><Button data-testid="facility-create-submit" type="submit" :disabled="saving" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.create')" /><Button data-testid="facility-create-cancel" type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="closeCreate" /></div>
       </form>
       <DashboardEmptyState v-if="facilities.length === 0" data-testid="facility-empty" icon="pi pi-building" :message="t('facilityBooking.empty')" />
       <ul v-else class="my-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -175,7 +186,7 @@ onMounted(() => { void load() })
         <p v-else-if="(booking.timeFrom && !halfHour(booking.timeFrom)) || (booking.timeTo && !halfHour(booking.timeTo))" role="alert">{{ t('facilityBooking.halfHourRequired') }}</p>
         <label>{{ t('facilityBooking.purpose') }} <input v-model="booking.purpose" maxlength="500" class="w-full rounded border p-2"></label>
         <label>{{ t('facilityBooking.attendees') }} <input v-model.number="booking.attendeeCount" type="number" min="1" required class="w-full rounded border p-2"></label>
-        <div class="flex gap-3"><Button data-testid="facility-book-submit" type="submit" :disabled="saving || !validBooking" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.book')" /><Button type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="showBooking = false" /></div>
+        <div class="flex gap-3"><Button data-testid="facility-book-submit" type="submit" :disabled="saving || !validBooking" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.book')" /><Button data-testid="facility-book-cancel" type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="closeBooking" /></div>
       </form>
       <div v-if="bookingResult" data-testid="facility-book-result" role="status" class="my-4 rounded border p-4">
         <p>{{ t('facilityBooking.success') }}</p><p>{{ t('facilityBooking.date') }}: {{ bookingResult.bookingDate }} {{ bookingResult.timeFrom }}–{{ bookingResult.timeTo }}</p><p>{{ t('facilityBooking.totalFee') }}: {{ bookingResult.totalFee }}</p><p>{{ t('facilityBooking.status') }}: {{ bookingResult.status === 'PENDING_APPROVAL' ? t('facilityBooking.pendingApproval') : bookingResult.status === 'CONFIRMED' ? t('facilityBooking.confirmed') : bookingResult.status }}</p>
